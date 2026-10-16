@@ -1,0 +1,17 @@
+{
+  "schema": "memory-pressure-post-shutdown-observation-v1",
+  "source_artifact": "memory-pressure-review-low.json",
+  "pressure_run_status": "FAIL",
+  "pressure_completed_at_utc": "2026-10-15T18:26:31.180977+00:00",
+  "observed_at_utc": "2026-10-15T18:28:27.383354+00:00",
+  "seconds_after_pressure_completion": 116.202,
+  "server_port_8325_accepting_health": false,
+  "server_health_probe_error": "URLError",
+  "available_before_allocation_bytes": 17725706240,
+  "available_after_worker_release_bytes": 9531469824,
+  "available_after_server_exit_bytes": 23862161408,
+  "recovery_tolerance_bytes": 2147483648,
+  "post_shutdown_memory_recovered_to_preallocation_tolerance": true,
+  "oom_count_in_pressure_run": 0,
+  "note": "Separate post-run host observation. The pressure artifact remains FAIL because in-server available RAM did not recover to its configured tolerance before server shutdown."
+}

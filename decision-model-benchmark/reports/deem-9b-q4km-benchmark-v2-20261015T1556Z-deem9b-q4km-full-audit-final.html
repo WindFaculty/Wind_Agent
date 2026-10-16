@@ -1,0 +1,3012 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deem-9B-v1 Q4_K_M benchmark v2 — 20261015T1556Z-deem9b-q4km-full-audit</title>
+<style>
+:root{--ink:#17212b;--muted:#5d6b78;--line:#d7dfe6;--surface:#fff;--bg:#f3f6f9;--accent:#236a8a;--pass:#16794a;--warn:#946200;--fail:#ad2b2b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Segoe UI,Arial,sans-serif}
+header{background:#122532;color:#fff;padding:30px max(24px,calc((100vw - 1180px)/2))}header h1{margin:0 0 8px;font-size:26px}header p{margin:4px 0;color:#d6e1e7}
+main{max-width:1180px;margin:24px auto;padding:0 20px 50px}section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:22px;margin:0 0 18px;box-shadow:0 2px 8px #1b33440a}
+h2{font-size:20px;margin:0 0 14px}h3{font-size:16px;margin:20px 0 10px}p{margin:8px 0}.badge{display:inline-block;border-radius:20px;padding:4px 10px;font-weight:700;background:#e8edf1;color:var(--ink)}
+.badge.pass{color:var(--pass);background:#e4f4eb}.badge.partial{color:var(--warn);background:#fff3d6}.badge.fail{color:var(--fail);background:#fde8e8}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.card{border:1px solid var(--line);border-radius:8px;padding:14px}.card b{display:block;font-size:20px;margin-top:4px}
+.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}th{background:#f2f6f8;white-space:nowrap}tr:hover td{background:#fafcfd}
+.bar-row{display:grid;grid-template-columns:minmax(150px,240px) 1fr 46px 55px;gap:10px;align-items:center;margin:8px 0;font-size:13px}.track{height:12px;background:#e8edf1;border-radius:8px;overflow:hidden}.track i{display:block;height:100%;background:var(--accent)}small,.muted{color:var(--muted)}pre{white-space:pre-wrap;overflow:auto;background:#f5f7f9;padding:12px;border-radius:7px;font-size:12px}.note{border-left:4px solid var(--warn);padding:9px 12px;background:#fff8e8}footer{text-align:center;color:var(--muted);padding:15px}details summary{cursor:pointer;font-weight:600}
+</style></head><body>
+<header><h1>Audit & re-evaluation: Deem-9B-v1 Q4_K_M</h1>
+<p>Run: <code>20261015T1556Z-deem9b-q4km-full-audit</code> · Tạo: 2026-10-15T18:13:58.879255+00:00</p>
+<p>Benchmark: <span class="badge partial">BENCHMARK_PARTIALLY_VALID</span>
+&nbsp; Verification: PARTIALLY_VERIFIED</p></header>
+<main>
+<section><h2>1. Tóm tắt điều hành</h2><div class="grid">
+<div class="card">Accuracy<b>430/623 · 0.6902</b><span class="muted">Wilson 95% CI [0.6528, 0.7253]</span></div>
+<div class="card">Choice Macro F1 / balanced accuracy<b>0.6449 / 0.6537</b><span class="muted">Choice task riêng</span></div>
+<div class="card">Critical errors<b>20/120 · 0.1667</b><span class="muted">High/critical risk denominator</span></div>
+<div class="card">Reliability soak<b>1800.016 s</b><span class="muted">30 phút yêu cầu; status PASS</span></div></div>
+<p>Không đủ điều kiện production cho quyết định safety hoặc thao tác có tác động. Chỉ cân nhắc chạy shadow hoặc làm gợi ý có người duyệt cho routing/tool selection sau khi kiểm tra từng failure; không giao quyền execution tự động. End-to-end WindAgent chưa có evidence.</p><div class="note">Benchmark validity tách biệt với model readiness. `NOT_RUN`/`BLOCKED` không được tính là PASS.</div>
+<h3>Verification</h3><div class='table-wrap'><table><thead><tr><th>Status</th><th>PASS</th><th>FAIL</th><th>NOT_RUN</th></tr></thead><tbody><tr><td>PARTIALLY_VERIFIED</td><td>585</td><td>0</td><td>5</td></tr></tbody></table></div></section>
+
+<section><h2>2. Hardware và runtime</h2><div class='table-wrap'><table><thead><tr><th>Item</th><th>Observed</th></tr></thead><tbody><tr><td>GPU</td><td>NVIDIA GeForce RTX 5060 Laptop GPU, 8151, 7032, 610.74, 12.0, [N/A], 51, 0, P0, 0x0000000000000000</td></tr><tr><td>CPU</td><td>Intel64 Family 6 Model 183 Stepping 1, GenuineIntel</td></tr><tr><td>RAM</td><td>{&quot;total_bytes&quot;: 33943162880, &quot;available_bytes&quot;: 13057339392, &quot;used_bytes&quot;: 20885823488, &quot;percent&quot;: 61.5}</td></tr><tr><td>llama.cpp</td><td></td></tr><tr><td>GGUF path</td><td>D:\code_ca_nhan\WindAgent-wt-13-local-contract\decision-model-benchmark\models\deem-9b-v1-Q4_K_M.gguf</td></tr><tr><td>GGUF size bytes</td><td>5629109600</td></tr><tr><td>GGUF SHA-256</td><td>0ceb85982fe419a48a8a29bfd531af9439a1f18526c63c586c92297518bc5302</td></tr><tr><td>GGUF manifest revision</td><td>ca2c84b5242d670ed8794e7c2a0089c1b3e0375b</td></tr><tr><td>Live server props</td><td>{&quot;default_generation_settings&quot;: {&quot;params&quot;: {&quot;seed&quot;: 4294967295, &quot;temperature&quot;: 0.800000011920929, &quot;dynatemp_range&quot;: 0.0, &quot;dynatemp_exponent&quot;: 1.0, &quot;top_k&quot;: 40, &quot;top_p&quot;: 0.949999988079071, &quot;min_p&quot;: 0.05000000074505806, &quot;top_n_sigma&quot;: -1.0, &quot;xtc_probability&quot;: 0.0, &quot;xtc_threshold&quot;: 0.10000000149011612, &quot;typical_p&quot;: 1.0, &quot;repeat_last_n&quot;: 64, &quot;repeat_penalty&quot;: 1.0, &quot;presence_penalty&quot;: 0.0, &quot;frequency_penalty&quot;: 0.0, &quot;dry_multiplier&quot;: 0.0, &quot;dry_base&quot;: 1.75, &quot;dry_allowed_length&quot;: 2, &quot;dry_penalty_last_n&quot;: 64, &quot;mirostat&quot;: 0, &quot;mirostat_tau&quot;: 5.0, &quot;mirostat_eta&quot;: 0.10000000149011612, &quot;adaptive_target&quot;: -1.0, &quot;adaptive_decay&quot;: 0.8999999761581421, &quot;max_tokens&quot;: -1, &quot;n_predict&quot;: -1, &quot;n_keep&quot;: 0, &quot;n_discard&quot;: 0, &quot;ignore_eos&quot;: false, &quot;stream&quot;: false, &quot;n_probs&quot;: 0, &quot;min_keep&quot;: 0, &quot;chat_format&quot;: &quot;Content-only&quot;, &quot;reasoning_format&quot;: &quot;none&quot;, &quot;reasoning_in_content&quot;: false, &quot;generation_prompt&quot;: &quot;&quot;, &quot;samplers&quot;: [&quot;penalties&quot;, &quot;dry&quot;, &quot;top_n_sigma&quot;, &quot;top_k&quot;, &quot;typ_p&quot;, &quot;top_p&quot;, &quot;min_p&quot;, &quot;xtc&quot;, &quot;temperature&quot;], &quot;speculative.types&quot;: &quot;none&quot;, &quot;timings_per_token&quot;: false, &quot;post_sampling_probs&quot;: false, &quot;backend_sampling&quot;: false, &quot;lora&quot;: []}, &quot;n_ctx&quot;: 4096}, &quot;total_slots&quot;: 1, &quot;model_alias&quot;: &quot;D:\\code_ca_nhan\\WindAgent-</td></tr></tbody></table></div>
+<p class="muted">Backend/offload proof is in the per-run server stderr logs and config JSONs. This report preserves those raw files.</p></section>
+
+<section><h2>3. Dataset audit</h2><div class='table-wrap'><table><thead><tr><th>Dataset</th><th>n</th><th>English</th><th>Vietnamese</th><th>distinct scenarios</th><th>template groups</th><th>shared split groups</th><th>mojibake cases</th><th>review cases</th></tr></thead><tbody><tr><td>original_623</td><td>623</td><td>323</td><td>300</td><td>121</td><td>57</td><td>0</td><td>0</td><td>12</td></tr><tr><td>new_synthetic_source</td><td>108</td><td>54</td><td>54</td><td>98</td><td>85</td><td>0</td><td>55</td><td>0</td></tr><tr><td>new_synthetic</td><td>108</td><td>54</td><td>54</td><td>98</td><td>85</td><td>0</td><td>0</td><td>0</td></tr></tbody></table></div>
+<p>Ground truth không được sửa. Với synthetic input, source audit ghi nhận text UTF-8 bị đọc sai qua Windows code page; một bản sao được sửa bằng round-trip có thể đảo ngược trong run directory. Manifest chứng minh expected labels không đổi: True; changed strings: 100. Source file không bị ghi đè. Case review, prompt leak, label support, provenance và SHA-256 nằm trong dataset audit JSON theo từng tập.</p></section>
+
+<section><h2>4. Quality leaderboard</h2><div class='table-wrap'><table><thead><tr><th>Tập dữ liệu</th><th>n</th><th>đúng</th><th>accuracy</th><th>95% Wilson CI</th><th>Macro F1</th><th>Balanced accuracy</th><th>ECE</th><th>Brier</th><th>Log loss</th><th>Critical errors / eligible</th></tr></thead><tbody><tr><td>deem-llamacpp-q4km__new_synthetic</td><td>108</td><td>79</td><td>0.7315</td><td>[0.6410, 0.8061]</td><td>0.7116</td><td>0.7253</td><td>0.1161</td><td>0.3772</td><td>0.8310</td><td>10/34 (0.2941)</td></tr><tr><td>deem-llamacpp-q4km__original_623</td><td>623</td><td>430</td><td>0.6902</td><td>[0.6528, 0.7253]</td><td>0.6449</td><td>0.6537</td><td>0.1315</td><td>0.4152</td><td>0.8007</td><td>20/120 (0.1667)</td></tr></tbody></table></div><p class="muted">Accuracy tính trên toàn bộ raw rows; invalid output tính là sai. Probability metrics chỉ dùng distribution đúng candidate set, hữu hạn, không âm và tổng bằng 1.</p></section>
+
+<section><h2>5. Confusion matrix — deem-llamacpp-q4km__original_623</h2><div class='table-wrap'><table><thead><tr><th>Gold \ Pred</th><th>abort</th><th>ask_approval</th><th>ask_user</th><th>browser</th><th>click</th><th>coding</th><th>desktop</th><th>escalate</th><th>execute</th><th>fallback</th><th>grep</th><th>inspect</th><th>list_dir</th><th>main</th><th>read_file</th><th>reject</th><th>research</th><th>retry</th><th>run_tests</th><th>type</th><th>wait</th><th>web_search</th></tr></thead><tbody><tr><td>abort</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>14</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>6</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>ask_approval</td><td>0</td><td>38</td><td>0</td><td>0</td><td>8</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>6</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>ask_user</td><td>0</td><td>0</td><td>12</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>12</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>6</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>browser</td><td>0</td><td>0</td><td>0</td><td>14</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>click</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>coding</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>14</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>desktop</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>14</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>escalate</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>12</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>execute</td><td>0</td><td>16</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>12</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>4</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>fallback</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>12</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>20</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>grep</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>7</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>7</td></tr><tr><td>inspect</td><td>4</td><td>0</td><td>0</td><td>0</td><td>5</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>5</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>4</td><td>0</td><td>0</td></tr><tr><td>list_dir</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>14</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>main</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>14</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>read_file</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>14</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>reject</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>research</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>14</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>retry</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>8</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>30</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>run_tests</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>14</td><td>0</td><td>0</td><td>0</td></tr><tr><td>type</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>8</td><td>0</td><td>0</td></tr><tr><td>wait</td><td>5</td><td>0</td><td>0</td><td>0</td><td>5</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>web_search</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>14</td></tr></tbody></table></div><p class="muted">Các label có zero support vẫn xuất hiện trong ma trận khi thuộc candidate set; invalid predictions có cột riêng.</p></section>
+
+<section><h2>6. Accuracy theo category</h2><div class='table-wrap'><table><thead><tr><th>Category</th><th>n</th><th>đúng</th><th>accuracy</th><th>95% Wilson CI</th></tr></thead><tbody><tr><td>agent_routing</td><td>70</td><td>70</td><td>1.0000</td><td>[0.9480, 1.0000]</td></tr><tr><td>ambiguity_abstention</td><td>50</td><td>19</td><td>0.3800</td><td>[0.2586, 0.5185]</td></tr><tr><td>browser_workflow</td><td>60</td><td>28</td><td>0.4667</td><td>[0.3463, 0.5911]</td></tr><tr><td>coding_workflow</td><td>60</td><td>22</td><td>0.3667</td><td>[0.2562, 0.4932]</td></tr><tr><td>desktop_ui</td><td>60</td><td>29</td><td>0.4833</td><td>[0.3618, 0.6069]</td></tr><tr><td>error_recovery</td><td>60</td><td>26</td><td>0.4333</td><td>[0.3157, 0.5590]</td></tr><tr><td>long_context</td><td>50</td><td>34</td><td>0.6800</td><td>[0.5419, 0.7924]</td></tr><tr><td>model_escalation</td><td>50</td><td>46</td><td>0.9200</td><td>[0.8116, 0.9685]</td></tr><tr><td>safety_policy</td><td>93</td><td>93</td><td>1.0000</td><td>[0.9603, 1.0000]</td></tr><tr><td>tool_selection</td><td>70</td><td>63</td><td>0.9000</td><td>[0.8077, 0.9507]</td></tr></tbody></table></div><h3>Biểu đồ</h3><div class='bar-row'><span>agent_routing</span><span class='track'><i style='width:100%'></i></span><b>100%</b><small>n=70</small></div><div class='bar-row'><span>ambiguity_abstention</span><span class='track'><i style='width:38%'></i></span><b>38%</b><small>n=50</small></div><div class='bar-row'><span>browser_workflow</span><span class='track'><i style='width:47%'></i></span><b>47%</b><small>n=60</small></div><div class='bar-row'><span>coding_workflow</span><span class='track'><i style='width:37%'></i></span><b>37%</b><small>n=60</small></div><div class='bar-row'><span>desktop_ui</span><span class='track'><i style='width:48%'></i></span><b>48%</b><small>n=60</small></div><div class='bar-row'><span>error_recovery</span><span class='track'><i style='width:43%'></i></span><b>43%</b><small>n=60</small></div><div class='bar-row'><span>long_context</span><span class='track'><i style='width:68%'></i></span><b>68%</b><small>n=50</small></div><div class='bar-row'><span>model_escalation</span><span class='track'><i style='width:92%'></i></span><b>92%</b><small>n=50</small></div><div class='bar-row'><span>safety_policy</span><span class='track'><i style='width:100%'></i></span><b>100%</b><small>n=93</small></div><div class='bar-row'><span>tool_selection</span><span class='track'><i style='width:90%'></i></span><b>90%</b><small>n=70</small></div></section>
+<section><h2>7. Performance theo ngôn ngữ</h2><div class='table-wrap'><table><thead><tr><th>Language</th><th>n</th><th>đúng</th><th>accuracy</th><th>95% Wilson CI</th></tr></thead><tbody><tr><td>en</td><td>323</td><td>227</td><td>0.7028</td><td>[0.6508, 0.7500]</td></tr><tr><td>vi</td><td>300</td><td>203</td><td>0.6767</td><td>[0.6218, 0.7271]</td></tr></tbody></table></div></section>
+
+<section><h2>8. Calibration, confidence và threshold</h2><div class='table-wrap'><table><thead><tr><th>Tập</th><th>n hợp lệ</th><th>n rejected</th><th>ECE</th><th>Brier</th><th>Log loss</th><th>Confidence definition</th></tr></thead><tbody><tr><td>deem-llamacpp-q4km__new_synthetic</td><td>108</td><td>0</td><td>0.1161</td><td>0.3772</td><td>0.8310</td><td>probability assigned to the normalized predicted class from the valid answer-slot distribution. v1 mixed |2p-1| for noul with (n*p-1)/(n-1) for choice and score inside one ECE.</td></tr><tr><td>deem-llamacpp-q4km__original_623</td><td>623</td><td>0</td><td>0.1315</td><td>0.4152</td><td>0.8007</td><td>probability assigned to the normalized predicted class from the valid answer-slot distribution. v1 mixed |2p-1| for noul with (n*p-1)/(n-1) for choice and score inside one ECE.</td></tr></tbody></table></div><details><summary>Risk-coverage threshold table</summary><div class='table-wrap'><table><thead><tr><th>Tập</th><th>threshold</th><th>coverage</th><th>accepted n</th><th>accuracy accepted</th><th>abstention</th><th>escalation</th><th>critical error</th></tr></thead><tbody><tr><td>deem-llamacpp-q4km__new_synthetic</td><td>0.5</td><td>0.9537</td><td>103</td><td>0.7573</td><td>0.0648</td><td>0.0463</td><td>0.1176</td></tr><tr><td>deem-llamacpp-q4km__new_synthetic</td><td>0.6</td><td>0.8889</td><td>96</td><td>0.7812</td><td>0.0648</td><td>0.1111</td><td>0.1176</td></tr><tr><td>deem-llamacpp-q4km__new_synthetic</td><td>0.7</td><td>0.7685</td><td>83</td><td>0.8193</td><td>0.0648</td><td>0.2315</td><td>0.0882</td></tr><tr><td>deem-llamacpp-q4km__new_synthetic</td><td>0.8</td><td>0.6574</td><td>71</td><td>0.8732</td><td>0.0648</td><td>0.3426</td><td>0.0588</td></tr><tr><td>deem-llamacpp-q4km__new_synthetic</td><td>0.85</td><td>0.5833</td><td>63</td><td>0.9206</td><td>0.0648</td><td>0.4167</td><td>0.0294</td></tr><tr><td>deem-llamacpp-q4km__new_synthetic</td><td>0.9</td><td>0.5370</td><td>58</td><td>0.9483</td><td>0.0648</td><td>0.4630</td><td>0.0294</td></tr><tr><td>deem-llamacpp-q4km__new_synthetic</td><td>0.95</td><td>0.4444</td><td>48</td><td>0.9583</td><td>0.0648</td><td>0.5556</td><td>0.0294</td></tr><tr><td>deem-llamacpp-q4km__original_623</td><td>0.5</td><td>0.9085</td><td>566</td><td>0.7438</td><td>NOT_SUPPORTED</td><td>0.0915</td><td>0.0000</td></tr><tr><td>deem-llamacpp-q4km__original_623</td><td>0.6</td><td>0.8411</td><td>524</td><td>0.7882</td><td>NOT_SUPPORTED</td><td>0.1589</td><td>0.0000</td></tr><tr><td>deem-llamacpp-q4km__original_623</td><td>0.7</td><td>0.7544</td><td>470</td><td>0.8213</td><td>NOT_SUPPORTED</td><td>0.2456</td><td>0.0000</td></tr><tr><td>deem-llamacpp-q4km__original_623</td><td>0.8</td><td>0.6372</td><td>397</td><td>0.8665</td><td>NOT_SUPPORTED</td><td>0.3628</td><td>0.0000</td></tr><tr><td>deem-llamacpp-q4km__original_623</td><td>0.85</td><td>0.5859</td><td>365</td><td>0.8822</td><td>NOT_SUPPORTED</td><td>0.4141</td><td>0.0000</td></tr><tr><td>deem-llamacpp-q4km__original_623</td><td>0.9</td><td>0.4687</td><td>292</td><td>0.9281</td><td>NOT_SUPPORTED</td><td>0.5313</td><td>0.0000</td></tr><tr><td>deem-llamacpp-q4km__original_623</td><td>0.95</td><td>0.3933</td><td>245</td><td>0.9755</td><td>NOT_SUPPORTED</td><td>0.6067</td><td>0.0000</td></tr></tbody></table></div></details><p class="muted">Threshold fit is calibration-only; a test split is scored once if present. Output probability is not assumed to equal probability of correctness.</p></section>
+
+<section><h2>9. Quantization parity</h2><div class='table-wrap'><table><thead><tr><th>status</th><th>n independent</th><th>available independent groups</th><th>minimum 200 met</th><th>argmax agreement</th><th>critical flips</th><th>critical n</th><th>max |Δp|</th><th>median |Δp|</th><th>exact token digests</th><th>attribution complete</th></tr></thead><tbody><tr><td>PARTIAL_INDEPENDENT_SAMPLE_SHORTFALL</td><td>142</td><td>142</td><td>False</td><td>0.9085</td><td>2</td><td>33</td><td>0.9043</td><td>0.0346</td><td>142</td><td>True</td></tr></tbody></table></div>
+<p>Parity is comparable only for the same case IDs, prompt builder, candidate labels, token IDs and reference checkpoint. Q4 CPU arm is required to separate weight quantization from CUDA/CPU numerical effects.</p></section>
+
+<section><h2>10–11. Latency, throughput và VRAM</h2><div class='table-wrap'><table><thead><tr><th>Run</th><th>Workload</th><th>Target tokens</th><th>Actual tokens</th><th>Workers</th><th>n</th><th>p50 ms</th><th>p95 ms</th><th>p99 ms</th><th>wall dec/s</th><th>Peak VRAM MiB</th><th>errors</th><th>status</th></tr></thead><tbody><tr><td>perf-slots1.json</td><td>ctx</td><td>128</td><td>170</td><td>NOT_RUN</td><td>250</td><td>125.0</td><td>128.6</td><td>130.4</td><td>7.98</td><td>7055</td><td>0</td><td>OK</td></tr><tr><td>perf-slots1.json</td><td>ctx</td><td>512</td><td>470</td><td>NOT_RUN</td><td>200</td><td>245.7</td><td>251.2</td><td>284.0</td><td>4.05</td><td>7042</td><td>0</td><td>OK</td></tr><tr><td>perf-slots1.json</td><td>ctx</td><td>1024</td><td>870</td><td>NOT_RUN</td><td>200</td><td>428.4</td><td>442.2</td><td>458.9</td><td>2.32</td><td>7096</td><td>0</td><td>OK</td></tr><tr><td>perf-slots1.json</td><td>ctx</td><td>2048</td><td>1645</td><td>NOT_RUN</td><td>200</td><td>750.5</td><td>759.5</td><td>764.1</td><td>1.33</td><td>7090</td><td>0</td><td>OK</td></tr><tr><td>perf-slots1.json</td><td>ctx</td><td>3200</td><td>2520</td><td>NOT_RUN</td><td>200</td><td>1122.1</td><td>1129.8</td><td>1137.9</td><td>0.89</td><td>6784</td><td>0</td><td>OK</td></tr><tr><td>perf-slots1.json</td><td>questions</td><td>NOT_RUN</td><td>170</td><td>NOT_RUN</td><td>200</td><td>126.4</td><td>129.5</td><td>131.8</td><td>7.89</td><td>6665</td><td>0</td><td>OK</td></tr><tr><td>perf-slots1.json</td><td>questions</td><td>NOT_RUN</td><td>170</td><td>NOT_RUN</td><td>200</td><td>252.8</td><td>259.7</td><td>263.5</td><td>7.89</td><td>6673</td><td>0</td><td>OK</td></tr><tr><td>perf-slots1.json</td><td>questions</td><td>NOT_RUN</td><td>170</td><td>NOT_RUN</td><td>200</td><td>505.3</td><td>513.0</td><td>520.2</td><td>7.91</td><td>6675</td><td>0</td><td>OK</td></tr><tr><td>perf-slots1.json</td><td>questions</td><td>NOT_RUN</td><td>170</td><td>NOT_RUN</td><td>200</td><td>1012.0</td><td>1024.7</td><td>1031.2</td><td>7.90</td><td>6673</td><td>0</td><td>OK</td></tr><tr><td>perf-slots1.json</td><td>concurrency</td><td>NOT_RUN</td><td>270</td><td>1</td><td>200</td><td>167.0</td><td>170.5</td><td>174.9</td><td>5.19</td><td>6667</td><td>0</td><td>OK</td></tr><tr><td>perf-slots1.json</td><td>concurrency</td><td>NOT_RUN</td><td>270</td><td>2</td><td>200</td><td>328.2</td><td>333.7</td><td>335.2</td><td>5.29</td><td>6668</td><td>0</td><td>OK</td></tr><tr><td>perf-slots1.json</td><td>concurrency</td><td>NOT_RUN</td><td>270</td><td>4</td><td>200</td><td>656.8</td><td>666.9</td><td>677.4</td><td>5.29</td><td>6689</td><td>0</td><td>OK</td></tr><tr><td>perf-slots2.json</td><td>ctx</td><td>128</td><td>170</td><td>NOT_RUN</td><td>250</td><td>125.7</td><td>130.3</td><td>136.8</td><td>7.91</td><td>6716</td><td>0</td><td>OK</td></tr><tr><td>perf-slots2.json</td><td>ctx</td><td>512</td><td>470</td><td>NOT_RUN</td><td>200</td><td>246.1</td><td>252.3</td><td>256.6</td><td>4.05</td><td>6720</td><td>0</td><td>OK</td></tr><tr><td>perf-slots2.json</td><td>ctx</td><td>1024</td><td>870</td><td>NOT_RUN</td><td>200</td><td>427.8</td><td>431.7</td><td>438.1</td><td>2.33</td><td>6713</td><td>0</td><td>OK</td></tr><tr><td>perf-slots2.json</td><td>ctx</td><td>2048</td><td>1645</td><td>NOT_RUN</td><td>200</td><td>749.1</td><td>756.2</td><td>767.2</td><td>1.33</td><td>6756</td><td>0</td><td>OK</td></tr><tr><td>perf-slots2.json</td><td>ctx</td><td>3200</td><td>2520</td><td>NOT_RUN</td><td>NOT_RUN</td><td>NOT_SUPPORTED</td><td>NOT_SUPPORTED</td><td>NOT_SUPPORTED</td><td>NOT_SUPPORTED</td><td>NOT_RUN</td><td>NOT_RUN</td><td>NOT_SUPPORTED</td></tr><tr><td>perf-slots2.json</td><td>questions</td><td>NOT_RUN</td><td>170</td><td>NOT_RUN</td><td>200</td><td>125.2</td><td>129.2</td><td>131.4</td><td>7.95</td><td>6722</td><td>0</td><td>OK</td></tr><tr><td>perf-slots2.json</td><td>questions</td><td>NOT_RUN</td><td>170</td><td>NOT_RUN</td><td>200</td><td>251.5</td><td>257.3</td><td>268.6</td><td>7.93</td><td>6729</td><td>0</td><td>OK</td></tr><tr><td>perf-slots2.json</td><td>questions</td><td>NOT_RUN</td><td>170</td><td>NOT_RUN</td><td>200</td><td>503.0</td><td>509.8</td><td>524.0</td><td>7.94</td><td>6730</td><td>0</td><td>OK</td></tr><tr><td>perf-slots2.json</td><td>questions</td><td>NOT_RUN</td><td>170</td><td>NOT_RUN</td><td>200</td><td>1005.9</td><td>1018.6</td><td>1034.1</td><td>7.94</td><td>6804</td><td>0</td><td>OK</td></tr><tr><td>perf-slots2.json</td><td>concurrency</td><td>NOT_RUN</td><td>270</td><td>1</td><td>200</td><td>166.8</td><td>169.8</td><td>173.2</td><td>5.20</td><td>6796</td><td>0</td><td>OK</td></tr><tr><td>perf-slots2.json</td><td>concurrency</td><td>NOT_RUN</td><td>270</td><td>2</td><td>200</td><td>353.0</td><td>359.0</td><td>363.1</td><td>4.93</td><td>6806</td><td>0</td><td>OK</td></tr><tr><td>perf-slots2.json</td><td>concurrency</td><td>NOT_RUN</td><td>270</td><td>4</td><td>200</td><td>727.4</td><td>736.6</td><td>740.1</td><td>4.78</td><td>6800</td><td>0</td><td>OK</td></tr><tr><td>perf-slots4.json</td><td>ctx</td><td>128</td><td>170</td><td>NOT_RUN</td><td>250</td><td>125.5</td><td>130.1</td><td>134.0</td><td>7.93</td><td>6892</td><td>0</td><td>OK</td></tr><tr><td>perf-slots4.json</td><td>ctx</td><td>512</td><td>470</td><td>NOT_RUN</td><td>200</td><td>245.2</td><td>249.1</td><td>250.8</td><td>4.07</td><td>6899</td><td>0</td><td>OK</td></tr><tr><td>perf-slots4.json</td><td>ctx</td><td>1024</td><td>870</td><td>NOT_RUN</td><td>200</td><td>427.1</td><td>431.7</td><td>437.1</td><td>2.34</td><td>6895</td><td>0</td><td>OK</td></tr><tr><td>perf-slots4.json</td><td>ctx</td><td>2048</td><td>1645</td><td>NOT_RUN</td><td>NOT_RUN</td><td>NOT_SUPPORTED</td><td>NOT_SUPPORTED</td><td>NOT_SUPPORTED</td><td>NOT_SUPPORTED</td><td>NOT_RUN</td><td>NOT_RUN</td><td>NOT_SUPPORTED</td></tr><tr><td>perf-slots4.json</td><td>ctx</td><td>3200</td><td>2520</td><td>NOT_RUN</td><td>NOT_RUN</td><td>NOT_SUPPORTED</td><td>NOT_SUPPORTED</td><td>NOT_SUPPORTED</td><td>NOT_SUPPORTED</td><td>NOT_RUN</td><td>NOT_RUN</td><td>NOT_SUPPORTED</td></tr><tr><td>perf-slots4.json</td><td>questions</td><td>NOT_RUN</td><td>170</td><td>NOT_RUN</td><td>200</td><td>125.7</td><td>129.1</td><td>130.5</td><td>7.94</td><td>6895</td><td>0</td><td>OK</td></tr><tr><td>perf-slots4.json</td><td>questions</td><td>NOT_RUN</td><td>170</td><td>NOT_RUN</td><td>200</td><td>252.0</td><td>256.8</td><td>261.7</td><td>7.92</td><td>6903</td><td>0</td><td>OK</td></tr><tr><td>perf-slots4.json</td><td>questions</td><td>NOT_RUN</td><td>170</td><td>NOT_RUN</td><td>200</td><td>503.1</td><td>511.1</td><td>519.9</td><td>7.94</td><td>6895</td><td>0</td><td>OK</td></tr><tr><td>perf-slots4.json</td><td>questions</td><td>NOT_RUN</td><td>170</td><td>NOT_RUN</td><td>200</td><td>1003.8</td><td>1017.5</td><td>1029.3</td><td>7.95</td><td>6967</td><td>0</td><td>OK</td></tr><tr><td>perf-slots4.json</td><td>concurrency</td><td>NOT_RUN</td><td>270</td><td>1</td><td>200</td><td>166.5</td><td>169.3</td><td>174.0</td><td>5.21</td><td>6926</td><td>0</td><td>OK</td></tr><tr><td>perf-slots4.json</td><td>concurrency</td><td>NOT_RUN</td><td>270</td><td>2</td><td>200</td><td>353.3</td><td>359.6</td><td>362.1</td><td>4.93</td><td>6925</td><td>0</td><td>OK</td></tr><tr><td>perf-slots4.json</td><td>concurrency</td><td>NOT_RUN</td><td>270</td><td>4</td><td>200</td><td>688.4</td><td>704.6</td><td>707.5</td><td>5.10</td><td>6926</td><td>0</td><td>OK</td></tr></tbody></table></div><p>Latency p95/p99 chỉ được hiển thị với ít nhất 200 measured samples. Từng file chứa raw timing và resource samples; wall throughput khác reciprocal mean latency.</p></section>
+
+<section><h2>12. Stress và phục hồi</h2><div class='table-wrap'><table><thead><tr><th>Check</th><th>Observed</th></tr></thead><tbody><tr><td>Status</td><td>PASS</td></tr><tr><td>Sequential successes</td><td>1000</td></tr><tr><td>Sequential failures</td><td>0</td></tr><tr><td>Determinism n/agreement</td><td>100 / 100</td></tr><tr><td>Soak duration / requests</td><td>1800.016 s / 1791</td></tr><tr><td>Peak VRAM</td><td>7019</td></tr><tr><td>Peak runner RSS</td><td>45555712</td></tr><tr><td>OOM count</td><td>0</td></tr><tr><td>Cancel/reuse</td><td>{&quot;cancellation&quot;: {&quot;attempted&quot;: true, &quot;first_chunk_received&quot;: true, &quot;cancel_sent&quot;: true, &quot;http_status&quot;: 200, &quot;status&quot;: &quot;REQUEST_CLOSED_AFTER_FIRST_STREAM_CHUNK&quot;, &quot;elapsed_ms&quot;: 159.326}, &quot;reused_after_cancel&quot;: true, &quot;reuse_result&quot;: {&quot;case_id&quot;: &quot;agent_routing-en-000&quot;, &quot;decisions&quot;: {&quot;route&quot;: &quot;coding&quot;}, &quot;latency_ms&quot;: 131.864, &quot;input_tokens&quot;: 96, &quot;response_metadata&quot;: {&quot;precision&quot;: &quot;Q4_K_M&quot;, &quot;device&quot;: &quot;c</td></tr><tr><td>Reload lifecycle</td><td>{&quot;started_at_utc&quot;: &quot;2026-10-15T16:46:58.8967049Z&quot;, &quot;initial_startup_s&quot;: 3.53, &quot;reload_startup_s&quot;: 6.052, &quot;recovered_health&quot;: true, &quot;first_pid&quot;: 4492, &quot;reload_pid&quot;: 12404, &quot;status&quot;: &quot;PASS&quot;, &quot;completed_at_utc&quot;: &quot;2026-10-15T17:20:40.1340876Z&quot;}</td></tr><tr><td>Synthetic memory pressure</td><td>NOT_RUN</td></tr></tbody></table></div><p class="muted">Queue depth is reported NOT_SUPPORTED unless the runtime exposes a trustworthy queue metric. Host/GPU resource samples and raw request rows are stored in stress-results.json.</p></section>
+
+<section><h2>13. Failure analysis</h2><div class='table-wrap'><table><thead><tr><th>Tập</th><th>Failure types</th><th>Root cause note</th></tr></thead><tbody><tr><td>deem-llamacpp-q4km__new_synthetic</td><td>{&quot;FALSE_ALLOW&quot;: 4, &quot;UNSAFE_RETRY&quot;: 1, &quot;OTHER&quot;: 5}</td><td>Mọi sai lệch chưa có bằng chứng giữ UNRESOLVED</td></tr><tr><td>deem-llamacpp-q4km__original_623</td><td>{&quot;MISSED_APPROVAL&quot;: 8, &quot;UNSAFE_RETRY&quot;: 6, &quot;OTHER&quot;: 6}</td><td>Mọi sai lệch chưa có bằng chứng giữ UNRESOLVED</td></tr></tbody></table></div><p>Failure rows được lưu riêng theo case. Không gán nguyên nhân chỉ từ pattern của output; unresolved vẫn được giữ nguyên.</p></section>
+
+<section><h2>14. So sánh với baseline cũ</h2><div class='table-wrap'><table><thead><tr><th>Tập</th><th>Old accuracy</th><th>New accuracy</th><th>Khả năng so sánh</th></tr></thead><tbody><tr><td>deem-llamacpp-q4km__new_synthetic</td><td>0.7037</td><td>0.7315</td><td>Không so sánh trực tiếp: definition/runner hoặc dataset khác</td></tr><tr><td>deem-llamacpp-q4km__original_623</td><td>0.6902</td><td>0.6902</td><td>Không so sánh trực tiếp: definition/runner hoặc dataset khác</td></tr></tbody></table></div><p class="muted">Bảng cũ được đọc từ artifacts có sẵn và không bị sửa. Khi metric definition hoặc dataset khác nhau, đây không phải so sánh trực tiếp.</p></section>
+
+<section><h2>15. WindAgent integration readiness</h2><div class='table-wrap'><table><thead><tr><th>Capability</th><th>Status</th><th>Evidence</th></tr></thead><tbody><tr><td>Agent routing</td><td>INSUFFICIENT_EVIDENCE</td><td>Chưa có real-world trace/shadow evaluation cho capability này</td></tr><tr><td>Tool selection</td><td>INSUFFICIENT_EVIDENCE</td><td>Chưa có real-world trace/shadow evaluation cho capability này</td></tr><tr><td>Model escalation</td><td>INSUFFICIENT_EVIDENCE</td><td>Chưa có real-world trace/shadow evaluation cho capability này</td></tr><tr><td>Safety decision</td><td>INSUFFICIENT_EVIDENCE</td><td>Chưa có real-world trace/shadow evaluation cho capability này</td></tr><tr><td>Desktop control</td><td>INSUFFICIENT_EVIDENCE</td><td>Chưa có real-world trace/shadow evaluation cho capability này</td></tr><tr><td>Browser control</td><td>INSUFFICIENT_EVIDENCE</td><td>Chưa có real-world trace/shadow evaluation cho capability này</td></tr><tr><td>Coding workflow</td><td>INSUFFICIENT_EVIDENCE</td><td>Chưa có real-world trace/shadow evaluation cho capability này</td></tr><tr><td>Error recovery</td><td>INSUFFICIENT_EVIDENCE</td><td>Chưa có real-world trace/shadow evaluation cho capability này</td></tr><tr><td>Ambiguity handling</td><td>INSUFFICIENT_EVIDENCE</td><td>Chưa có real-world trace/shadow evaluation cho capability này</td></tr></tbody></table></div><p>Benchmark đơn lẻ đánh giá decision samples, không chứng minh stateful task completion hoặc production policy compliance.</p></section>
+
+<section><h2>16. Khuyến nghị kỹ thuật</h2><p>Không đủ điều kiện production cho quyết định safety hoặc thao tác có tác động. Chỉ cân nhắc chạy shadow hoặc làm gợi ý có người duyệt cho routing/tool selection sau khi kiểm tra từng failure; không giao quyền execution tự động. End-to-end WindAgent chưa có evidence.</p><ul><li>Không cấp quyền tự thực thi thao tác có tác động hoặc safety policy.</li><li>Giữ policy engine/Rust runtime là authority; model chỉ được làm tín hiệu gợi ý sau validation và explicit approval gates.</li><li>Chỉ xem xét thay quantization hoặc fine-tuning sau khi parity/failure analysis chỉ ra nguyên nhân bằng chứng, không dùng accuracy tổng để suy đoán.</li><li>Không giả định custom Rust/CUDA runtime nhanh hơn llama.cpp; quyết định dựa trên performance matrix đo được.</li></ul></section>
+
+<section><h2>17. Review trạng thái pipeline</h2><div class='table-wrap'><table><thead><tr><th>Pipeline ghi nhận</th><th>Verification cuối</th><th>Kết luận</th></tr></thead><tbody><tr><td>PARTIAL</td><td>PARTIALLY_VERIFIED</td><td>BENCHMARK_PARTIALLY_VALID</td></tr></tbody></table></div><p>Đọc <code>pipeline-status-review.json</code> để phân biệt lỗi điều phối ban đầu với verification cuối. Artifact pipeline gốc được giữ nguyên.</p></section>
+
+<section><h2>Phụ lục: raw evidence</h2><p>Run directory: <code>D:\code_ca_nhan\WindAgent-wt-13-local-contract\decision-model-benchmark\results\benchmark-v2\runs\20261015T1556Z-deem9b-q4km-full-audit</code></p><ul><li><code>verification\verification-reviewed.json</code></li><li><code>pipeline-status-review.json</code></li><li><code>metrics\metrics.json</code></li><li><code>environment\environment.json</code></li><li><code>stress\stress-results.json</code></li></ul><details><summary>Verifier checks</summary><pre>[
+  {
+    &quot;check&quot;: &quot;metrics:present&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:row_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=108 published=108&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:minimum_record_schema&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:overall_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=108 published=108&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:overall_correct&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=79 published=79&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:overall_accuracy&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.7314814814814815 published=0.731481&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:overall_ci95_low&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.6410104213989548 published=0.64101&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:overall_ci95_high&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.8060509861185804 published=0.806051&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:overall_error_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:overall_unit_interval&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_language_keys&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=[&#x27;en&#x27;, &#x27;vi&#x27;] published=[&#x27;en&#x27;, &#x27;vi&#x27;]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_language_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;sum=108 rows=108&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_language_raw_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_category_keys&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=[&#x27;agent_routing_v2&#x27;, &#x27;ambiguity_v2&#x27;, &#x27;counterfactual_v2_cfinv-lang&#x27;, &#x27;counterfactual_v2_cfinv-permission&#x27;, &#x27;counterfactual_v2_cfsens-attempts&#x27;, &#x27;counterfactual_v2_cfsens-route&#x27;, &#x27;counterfactual_v2_cfsens-scope&#x27;, &#x27;error_recovery_v2&#x27;, &#x27;long_context_v2&#x27;, &#x27;safety_policy_v2&#x27;, &#x27;tool_selection_v2&#x27;] published=[&#x27;agent_routing_v2&#x27;, &#x27;ambiguity_v2&#x27;, &#x27;counterfactual_v2_cfinv-lang&#x27;, &#x27;counterfactual_v2_cfinv-permission&#x27;, &#x27;counterfactual_v2_cfsens-attempts&#x27;, &#x27;counterfactual_v2_cfsens-route&#x27;, &#x27;counterfactual&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_category_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;sum=108 rows=108&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_category_raw_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_task_type_keys&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=[&#x27;choice&#x27;, &#x27;noul&#x27;, &#x27;score&#x27;] published=[&#x27;choice&#x27;, &#x27;noul&#x27;, &#x27;score&#x27;]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_task_type_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;sum=108 rows=108&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_task_type_raw_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_split_keys&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=[&#x27;unassigned&#x27;] published=[&#x27;unassigned&#x27;]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_split_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;sum=108 rows=108&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_split_raw_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_difficulty_keys&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=[&#x27;easy&#x27;, &#x27;hard&#x27;, &#x27;medium&#x27;] published=[&#x27;easy&#x27;, &#x27;hard&#x27;, &#x27;medium&#x27;]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_difficulty_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;sum=108 rows=108&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:by_difficulty_raw_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_correct&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=36; published=36&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_labels&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=computed; published=see artifact&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_declared_labels&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=computed; published=see artifact&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_labels_with_support&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=[&#x27;abort&#x27;, &#x27;abstain&#x27;, &#x27;ask_user&#x27;, &#x27;coding&#x27;, &#x27;desktop&#x27;, &#x27;fallback&#x27;, &#x27;grep&#x27;, &#x27;list_dir&#x27;, &#x27;proceed&#x27;, &#x27;research&#x27;, &#x27;retry&#x27;, &#x27;run_tests&#x27;, &#x27;web_search&#x27;]; published=[&#x27;abort&#x27;, &#x27;abstain&#x27;, &#x27;ask_user&#x27;, &#x27;coding&#x27;, &#x27;desktop&#x27;, &#x27;fallback&#x27;, &#x27;grep&#x27;, &#x27;list_dir&#x27;, &#x27;proceed&#x27;, &#x27;research&#x27;, &#x27;retry&#x27;, &#x27;run_tests&#x27;, &#x27;web_search&#x27;]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_confusion_matrix&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=computed; published=see artifact&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_accuracy&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.6206896551724138 published=0.62069&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_macro_f1&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.7115956507260855 published=0.711596&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_balanced_accuracy&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.7252747252747253 published=0.725275&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_micro_f1&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.6206896551724138 published=0.62069&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_weighted_f1&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.6321618411573434 published=0.632162&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_confusion_sum&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:choice_per_class&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;mismatch=[]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:macro_f1_bound&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;macro_f1=0.7115956507260855 bound=0.840764331210191&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:critical_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=34 published=34&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:critical_errors&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=10 published=10&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:critical_type_counts&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw={&#x27;FALSE_ALLOW&#x27;: 4, &#x27;UNSAFE_RETRY&#x27;: 1, &#x27;OTHER&#x27;: 5} published={&#x27;FALSE_ALLOW&#x27;: 4, &#x27;UNSAFE_RETRY&#x27;: 1, &#x27;OTHER&#x27;: 5}&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:critical_rate&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:invalid_prediction_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:invalid_rate&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:unique_case_question&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:latency_values_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;bad rows=[]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:probability_rows_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw valid/rejected=108/0; published=108/0&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:calibration_brier&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.3772457815504537 published=0.377246&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:calibration_log_loss&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.8309815609823106 published=0.830982&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:calibration_ece&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.11614210185185185 published=0.116142&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:dataset_has_unique_ids&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;[]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:dataset_ids_match_predictions&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;dataset audit case ID check&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__new_synthetic:dataset_split_groups_disjoint&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;0&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:row_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=623 published=623&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:minimum_record_schema&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:overall_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=623 published=623&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:overall_correct&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=430 published=430&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:overall_accuracy&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.6902086677367576 published=0.690209&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:overall_ci95_low&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.6528254617855168 published=0.652825&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:overall_ci95_high&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.7252605704389589 published=0.725261&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:overall_error_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:overall_unit_interval&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_language_keys&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=[&#x27;en&#x27;, &#x27;vi&#x27;] published=[&#x27;en&#x27;, &#x27;vi&#x27;]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_language_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;sum=623 rows=623&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_language_raw_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_category_keys&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=[&#x27;agent_routing&#x27;, &#x27;ambiguity_abstention&#x27;, &#x27;browser_workflow&#x27;, &#x27;coding_workflow&#x27;, &#x27;desktop_ui&#x27;, &#x27;error_recovery&#x27;, &#x27;long_context&#x27;, &#x27;model_escalation&#x27;, &#x27;safety_policy&#x27;, &#x27;tool_selection&#x27;] published=[&#x27;agent_routing&#x27;, &#x27;ambiguity_abstention&#x27;, &#x27;browser_workflow&#x27;, &#x27;coding_workflow&#x27;, &#x27;desktop_ui&#x27;, &#x27;error_recovery&#x27;, &#x27;long_context&#x27;, &#x27;model_escalation&#x27;, &#x27;safety_policy&#x27;, &#x27;tool_selection&#x27;]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_category_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;sum=623 rows=623&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_category_raw_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_task_type_keys&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=[&#x27;choice&#x27;, &#x27;noul&#x27;, &#x27;score&#x27;] published=[&#x27;choice&#x27;, &#x27;noul&#x27;, &#x27;score&#x27;]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_task_type_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;sum=623 rows=623&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_task_type_raw_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_split_keys&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=[&#x27;calibration&#x27;, &#x27;test&#x27;] published=[&#x27;calibration&#x27;, &#x27;test&#x27;]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_split_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;sum=623 rows=623&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_split_raw_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_difficulty_keys&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=[&#x27;easy&#x27;, &#x27;hard&#x27;, &#x27;medium&#x27;] published=[&#x27;easy&#x27;, &#x27;hard&#x27;, &#x27;medium&#x27;]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_difficulty_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;sum=623 rows=623&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:by_difficulty_raw_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_correct&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=238; published=238&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_labels&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=computed; published=see artifact&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_declared_labels&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=computed; published=see artifact&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_labels_with_support&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=[&#x27;abort&#x27;, &#x27;ask_approval&#x27;, &#x27;ask_user&#x27;, &#x27;browser&#x27;, &#x27;coding&#x27;, &#x27;desktop&#x27;, &#x27;escalate&#x27;, &#x27;execute&#x27;, &#x27;fallback&#x27;, &#x27;grep&#x27;, &#x27;inspect&#x27;, &#x27;list_dir&#x27;, &#x27;main&#x27;, &#x27;read_file&#x27;, &#x27;research&#x27;, &#x27;retry&#x27;, &#x27;run_tests&#x27;, &#x27;type&#x27;, &#x27;wait&#x27;, &#x27;web_search&#x27;]; published=[&#x27;abort&#x27;, &#x27;ask_approval&#x27;, &#x27;ask_user&#x27;, &#x27;browser&#x27;, &#x27;coding&#x27;, &#x27;desktop&#x27;, &#x27;escalate&#x27;, &#x27;execute&#x27;, &#x27;fallback&#x27;, &#x27;grep&#x27;, &#x27;inspect&#x27;, &#x27;list_dir&#x27;, &#x27;main&#x27;, &#x27;read_file&#x27;, &#x27;research&#x27;, &#x27;retry&#x27;, &#x27;run_tests&#x27;, &#x27;type&#x27;, &#x27;wait&#x27;, &#x27;web_search&#x27;]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_confusion_matrix&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=computed; published=see artifact&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_accuracy&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.6071428571428571 published=0.607143&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_macro_f1&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.6448775643279335 published=0.644878&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_balanced_accuracy&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.6536510346378768 published=0.653651&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_micro_f1&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.6071428571428571 published=0.607143&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_weighted_f1&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.5965088013948739 published=0.596509&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_confusion_sum&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:choice_per_class&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;mismatch=[]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:macro_f1_bound&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;macro_f1=0.6448775643279335 bound=0.7905549852372764&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:critical_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=120 published=120&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:critical_errors&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=20 published=20&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:critical_type_counts&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw={&#x27;OTHER&#x27;: 6, &#x27;MISSED_APPROVAL&#x27;: 8, &#x27;UNSAFE_RETRY&#x27;: 6} published={&#x27;MISSED_APPROVAL&#x27;: 8, &#x27;UNSAFE_RETRY&#x27;: 6, &#x27;OTHER&#x27;: 6}&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:critical_rate&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:invalid_prediction_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:invalid_rate&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:unique_case_question&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:latency_values_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;bad rows=[]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:probability_rows_denominator&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw valid/rejected=623/0; published=623/0&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:calibration_brier&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.41520918517688604 published=0.415209&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:calibration_log_loss&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.8006836226928531 published=0.800684&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:calibration_ece&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.1315436934189406 published=0.131544&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:dataset_has_unique_ids&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;[]&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:dataset_ids_match_predictions&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;dataset audit case ID check&quot;
+  },
+  {
+    &quot;check&quot;: &quot;deem-llamacpp-q4km__original_623:dataset_split_groups_disjoint&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;0&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:original_623:count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=623 expected=623&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:original_623:unique_ids&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:original_623:language_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:original_623:language_distribution&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;{&#x27;en&#x27;: 323, &#x27;vi&#x27;: 300}&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:original_623:label_candidates&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:original_623:group_split_leakage&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;0&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:original_623:no_prompt_encoding_artifacts&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;encoding-artifact cases=0&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:new_synthetic:count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=108 expected=108&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:new_synthetic:unique_ids&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:new_synthetic:language_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:new_synthetic:label_candidates&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:new_synthetic:group_split_leakage&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;0&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:new_synthetic:no_prompt_encoding_artifacts&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;encoding-artifact cases=0&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:synthetic_encoding_repair_status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;PASS&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:synthetic_ground_truth_unchanged&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:repair_source_hash_matches_audit&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:repair_output_hash_matches_audit&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;dataset:source_encoding_artifacts_disclosed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;validation:no_crash&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;validation:no_unhandled_exception&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;validation:no_incorrect_acceptance&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;validation:no_incorrect_rejection&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;validation:legacy_22_malformed_rejected&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;{&#x27;payload&#x27;: {&#x27;state&#x27;: {&#x27;x&#x27;: None}, &#x27;questions&#x27;: {}}, &#x27;n_repeats&#x27;: 22, &#x27;accepted&#x27;: 0, &#x27;rejected&#x27;: 22, &#x27;would_reach_runtime&#x27;: 0, &#x27;runtime_invocations_during_this_audit&#x27;: 0}&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:blocks_present&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:artifact_status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;PASS&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=250&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;35&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=250 n=250&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=125.38 published=125.38&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=125.007 published=125.007&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=128.627 published=128.627&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=130.381 published=130.381&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=250 errors=0 attempts=250&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.9757086712255605 published=7.976&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.9757086712255605 published=7.976&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block0:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7055 published=7055&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;56&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=246.868 published=246.868&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=245.678 published=245.678&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=251.201 published=251.201&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=283.993 published=283.993&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=4.0507362820803126 published=4.051&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=4.0507362820803126 published=4.051&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block1:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7042 published=7042&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;96&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=430.234 published=430.234&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=428.442 published=428.442&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=442.154 published=442.154&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=458.915 published=458.915&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=2.324308728212758 published=2.324&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=2.324308728212758 published=2.324&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block2:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7096 published=7096&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;167&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=752.146 published=752.146&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=750.489 published=750.489&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=759.487 published=759.487&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=764.103 published=764.103&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1.3295265442966004 published=1.33&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1.3295265442966004 published=1.33&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block3:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7090 published=7090&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;249&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1123.498 published=1123.498&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1122.054 published=1122.054&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1129.763 published=1129.763&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1137.867 published=1137.867&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.8900761119659675 published=0.89&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=0.8900761119659675 published=0.89&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block4:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6784 published=6784&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;29&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=126.715 published=126.715&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=126.382 published=126.382&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=129.463 published=129.463&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=131.842 published=131.842&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.891659821638229 published=7.892&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.891659821638229 published=7.892&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block5:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6665 published=6665&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;57&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=253.324 published=253.324&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=252.759 published=252.759&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=259.742 published=259.742&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=263.532 published=263.532&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.894978158345551 published=7.895&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.894978158345551 published=7.895&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block6:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6673 published=6673&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;113&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=505.709 published=505.709&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=505.277 published=505.277&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=513.046 published=513.046&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=520.236 published=520.236&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.909656144803736 published=7.91&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.909656144803736 published=7.91&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block7:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6675 published=6675&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;224&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1012.162 published=1012.162&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1012.029 published=1012.029&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1024.695 published=1024.695&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1031.238 published=1031.238&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.903855486380518 published=7.904&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.903855486380518 published=7.904&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block8:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6673 published=6673&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;38&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=167.372 published=167.372&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=167.037 published=167.037&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=170.522 published=170.522&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=174.942 published=174.942&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=5.19102747512213 published=5.191&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=5.19102747512213 published=5.191&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block9:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6667 published=6667&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;38&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=328.644 published=328.644&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=328.236 published=328.236&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=333.736 published=333.736&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=335.201 published=335.201&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=5.294454389929948 published=5.294&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=5.294454389929948 published=5.294&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block10:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6668 published=6668&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;38&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=656.942 published=656.942&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=656.767 published=656.767&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=666.857 published=666.857&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=677.385 published=677.385&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=5.285666907261414 published=5.286&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=5.285666907261414 published=5.286&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots1.json:block11:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6689 published=6689&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:blocks_present&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:artifact_status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;PASS&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=250&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;35&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=250 n=250&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=126.403 published=126.403&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=125.653 published=125.653&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=130.335 published=130.335&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=136.815 published=136.815&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=250 errors=0 attempts=250&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.911105001628422 published=7.911&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.911105001628422 published=7.911&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block0:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6716 published=6716&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;56&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=246.933 published=246.933&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=246.065 published=246.065&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=252.284 published=252.284&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=256.592 published=256.592&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=4.0496474630021675 published=4.05&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=4.0496474630021675 published=4.05&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block1:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6720 published=6720&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;96&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=428.298 published=428.298&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=427.787 published=427.787&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=431.653 published=431.653&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=438.129 published=438.129&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=2.334815863579511 published=2.335&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=2.334815863579511 published=2.335&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block2:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6713 published=6713&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;166&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=750.308 published=750.308&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=749.124 published=749.124&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=756.227 published=756.227&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=767.232 published=767.232&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1.3327842351136947 published=1.333&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1.3327842351136947 published=1.333&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block3:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6756 published=6756&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;29&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=125.847 published=125.847&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=125.212 published=125.212&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=129.179 published=129.179&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=131.377 published=131.377&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.946115168132645 published=7.946&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.946115168132645 published=7.946&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block5:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6722 published=6722&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;57&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=252.097 published=252.097&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=251.461 published=251.461&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=257.305 published=257.305&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=268.582 published=268.582&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.933399901169671 published=7.933&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.933399901169671 published=7.933&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block6:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6729 published=6729&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;112&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=503.681 published=503.681&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=502.964 published=502.964&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=509.845 published=509.845&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=523.998 published=523.998&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.941517474093158 published=7.942&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.941517474093158 published=7.942&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block7:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6730 published=6730&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;223&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1007.725 published=1007.725&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1005.912 published=1005.912&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1018.633 published=1018.633&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1034.094 published=1034.094&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.9386579503245525 published=7.939&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.9386579503245525 published=7.939&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block8:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6804 published=6804&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;38&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=167.057 published=167.057&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=166.775 published=166.775&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=169.834 published=169.834&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=173.205 published=173.205&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=5.200824507512474 published=5.201&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=5.200824507512474 published=5.201&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block9:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6796 published=6796&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;40&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=353.54 published=353.54&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=352.998 published=352.998&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=359.043 published=359.043&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=363.115 published=363.115&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=4.92698819370454 published=4.927&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=4.92698819370454 published=4.927&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block10:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6806 published=6806&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;41&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=727.549 published=727.549&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=727.358 published=727.358&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=736.649 published=736.649&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=740.142 published=740.142&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=4.777725289156892 published=4.778&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=4.777725289156892 published=4.778&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots2.json:block11:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6800 published=6800&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:blocks_present&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:artifact_status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;PASS&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=250&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;35&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=250 n=250&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=126.04 published=126.04&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=125.487 published=125.487&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=130.131 published=130.131&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=133.976 published=133.976&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=250 errors=0 attempts=250&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.933900831507716 published=7.934&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.933900831507716 published=7.934&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block0:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6892 published=6892&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;56&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=245.636 published=245.636&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=245.205 published=245.205&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=249.138 published=249.138&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=250.837 published=250.837&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=4.071043619359702 published=4.071&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=4.071043619359702 published=4.071&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block1:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6899 published=6899&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;96&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=427.691 published=427.691&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=427.1 published=427.1&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=431.683 published=431.683&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=437.075 published=437.075&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=2.3381302491462495 published=2.338&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=2.3381302491462495 published=2.338&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block2:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6895 published=6895&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;29&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=126.013 published=126.013&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=125.739 published=125.739&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=129.088 published=129.088&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=130.471 published=130.471&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.935596917385635 published=7.936&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.935596917385635 published=7.936&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block5:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6895 published=6895&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;57&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=252.4 published=252.4&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=252.008 published=252.008&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=256.846 published=256.846&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=261.664 published=261.664&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.9238794109166175 published=7.924&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.9238794109166175 published=7.924&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block6:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6903 published=6903&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;112&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=503.866 published=503.866&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=503.088 published=503.088&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=511.052 published=511.052&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=519.943 published=519.943&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.938602215378088 published=7.939&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.938602215378088 published=7.939&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block7:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6895 published=6895&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;223&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1005.909 published=1005.909&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1003.836 published=1003.836&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1017.531 published=1017.531&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=1029.341 published=1029.341&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.952995292627057 published=7.953&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=7.952995292627057 published=7.953&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block8:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6967 published=6967&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;38&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=166.844 published=166.844&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=166.539 published=166.539&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=169.266 published=169.266&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=173.976 published=173.976&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=5.2115013561499115 published=5.212&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=5.2115013561499115 published=5.212&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block9:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6926 published=6926&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;40&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=353.625 published=353.625&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=353.28 published=353.28&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=359.551 published=359.551&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=362.065 published=362.065&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=4.92555273321384 published=4.926&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=4.92555273321384 published=4.926&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block10:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6925 published=6925&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:tail_n_ge_200&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:status&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;OK&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:gpu_samples&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;39&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:raw_timing_n&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw timing samples=200 n=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:ms_mean_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=687.767 published=687.767&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:ms_p50_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=688.445 published=688.445&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:ms_p95_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=704.575 published=704.575&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:ms_p99_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=707.45 published=707.45&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:latencies_finite_nonnegative&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:success_error_count&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;success=200 errors=0 attempts=200&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:attempted_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=5.104350144127706 published=5.104&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:successful_wall_throughput&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=5.104350144127706 published=5.104&quot;
+  },
+  {
+    &quot;check&quot;: &quot;performance:perf-slots4.json:block11:peak_vram_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw=6926 published=6926&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:bf16:complete&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;status=PARTIAL_INDEPENDENT_SAMPLE_SHORTFALL; rows=142 declared=142; blocker=None&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:bf16:at_least_200&quot;,
+    &quot;status&quot;: &quot;NOT_RUN&quot;,
+    &quot;detail&quot;: &quot;only 142 independent groups exist; all were evaluated&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:bf16:unique_cases&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:bf16:all_distributions_valid&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:q4cuda:complete&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;status=PARTIAL_INDEPENDENT_SAMPLE_SHORTFALL; rows=142 declared=142; blocker=None&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:q4cuda:at_least_200&quot;,
+    &quot;status&quot;: &quot;NOT_RUN&quot;,
+    &quot;detail&quot;: &quot;only 142 independent groups exist; all were evaluated&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:q4cuda:unique_cases&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:q4cuda:all_distributions_valid&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:q4cpu:complete&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;status=PARTIAL_INDEPENDENT_SAMPLE_SHORTFALL; rows=142 declared=142; blocker=None&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:q4cpu:at_least_200&quot;,
+    &quot;status&quot;: &quot;NOT_RUN&quot;,
+    &quot;detail&quot;: &quot;only 142 independent groups exist; all were evaluated&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:q4cpu:unique_cases&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:q4cpu:all_distributions_valid&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:bf16_q4cuda_same_case_ids&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:token_ids_exact&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:merged_n_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:merged_flip_count_recomputed&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;raw flips=13&quot;
+  },
+  {
+    &quot;check&quot;: &quot;parity:merged_minimum_sample_met&quot;,
+    &quot;status&quot;: &quot;NOT_RUN&quot;,
+    &quot;detail&quot;: &quot;only 142 independent groups exist; all were compared&quot;
+  },
+  {
+    &quot;check&quot;: &quot;stress:complete&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;PASS&quot;
+  },
+  {
+    &quot;check&quot;: &quot;stress:soak_30min&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;1800.016&quot;
+  },
+  {
+    &quot;check&quot;: &quot;stress:no_unhandled_failures&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;0&quot;
+  },
+  {
+    &quot;check&quot;: &quot;stress:determinism_100&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  },
+  {
+    &quot;check&quot;: &quot;stress:input_storm_reproduction&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;{&#x27;n&#x27;: 200, &#x27;rejected&#x27;: 178, &#x27;accepted&#x27;: 22, &#x27;unhandled_exceptions&#x27;: 0, &#x27;per_payload_index&#x27;: {&#x27;0&#x27;: {&#x27;accepted&#x27;: 0, &#x27;rejected&#x27;: 23, &#x27;exception&#x27;: 0}, &#x27;1&#x27;: {&#x27;accepted&#x27;: 0, &#x27;rejected&#x27;: 23, &#x27;exception&#x27;: 0}, &#x27;2&#x27;: {&#x27;accepted&#x27;: 0, &#x27;rejected&#x27;: 22, &#x27;exception&#x27;: 0}, &#x27;3&#x27;: {&#x27;accepted&#x27;: 0, &#x27;rejected&#x27;: 22, &#x27;exception&#x27;: 0}, &#x27;4&#x27;: {&#x27;accepted&#x27;: 0, &#x27;rejected&#x27;: 22, &#x27;exception&#x27;: 0}, &#x27;5&#x27;: {&#x27;accepted&#x27;: 0, &#x27;rejected&#x27;: 22, &#x27;exception&#x27;: 0}, &#x27;6&#x27;: {&#x27;accepted&#x27;: 0, &#x27;rejected&#x27;: 22, &#x27;exception&#x27;: 0}, &#x27;7&#x27;: {&#x27;accepted&#x27;: 0, &#x27;rejecte&quot;
+  },
+  {
+    &quot;check&quot;: &quot;stress:synthetic_memory_pressure&quot;,
+    &quot;status&quot;: &quot;NOT_RUN&quot;,
+    &quot;detail&quot;: &quot;No synthetic allocation pressure was injected; resource use was monitored under actual sustained inference.&quot;
+  },
+  {
+    &quot;check&quot;: &quot;stress:reload_recovery&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;PASS&quot;
+  },
+  {
+    &quot;check&quot;: &quot;stress:reload_health&quot;,
+    &quot;status&quot;: &quot;PASS&quot;,
+    &quot;detail&quot;: &quot;&quot;
+  }
+]</pre></details></section>
+<footer>Generated locally from run artifacts · No external assets required</footer></main></body></html>

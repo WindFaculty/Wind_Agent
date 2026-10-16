@@ -1,0 +1,47 @@
+{
+  "config": "deem-llamacpp-q4km",
+  "model_id": "deem-9b-v1-q4_k_m",
+  "runtime": "deem-llamacpp-q4km",
+  "dataset": "original_623",
+  "dataset_path": "benchmarks\\datasets\\cases.jsonl",
+  "dataset_sha256": "7a9ea787d5cd1c236e81b873cef86afbbb46d9bb58fbd900f39f57c9119427df",
+  "n_cases": 623,
+  "n_rows": 623,
+  "warmup_discarded": 30,
+  "wall_clock_s": 95.09,
+  "mean_latency_ms_per_row": 152.524,
+  "runtime_errors": 0,
+  "schema": {
+    "n_rows": 623,
+    "n_unique_keys": 623,
+    "duplicates": 0,
+    "by_language": {
+      "en": 323,
+      "vi": 300
+    },
+    "by_task_type": {
+      "choice": 392,
+      "noul": 215,
+      "score": 16
+    },
+    "problems": [],
+    "ok": true
+  },
+  "server_props": {
+    "model_path": "D:\\code_ca_nhan\\WindAgent-wt-13-local-contract\\decision-model-benchmark\\models\\deem-9b-v1-Q4_K_M.gguf",
+    "n_ctx": 4096,
+    "total_slots": 1,
+    "model_type": null,
+    "chat_template_present": true,
+    "build": "b11570-ccdbe2905"
+  },
+  "adapter_settings": {},
+  "started_at": "2026-10-14T00:11:35",
+  "inference_policy": {
+    "temperature": 0,
+    "n_predict": 1,
+    "n_probs": 999,
+    "cache_prompt": false,
+    "readout": "softmax over the valid answer-slot letters"
+  }
+}

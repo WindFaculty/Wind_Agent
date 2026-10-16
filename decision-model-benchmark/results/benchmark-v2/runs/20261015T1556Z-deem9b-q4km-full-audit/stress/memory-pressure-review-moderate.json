@@ -1,0 +1,382 @@
+{
+  "schema": "memory-pressure-review-v1",
+  "started_at_utc": "2026-10-15T18:23:44.083764+00:00",
+  "run_id": "20261015T1556Z-deem9b-q4km-full-audit",
+  "model_path": "D:\\code_ca_nhan\\WindAgent-wt-13-local-contract\\decision-model-benchmark\\models\\deem-9b-v1-Q4_K_M.gguf",
+  "base_url": "http://127.0.0.1:8324",
+  "allocation_requested_mib": 6144,
+  "minimum_free_reserve_mib": 4096,
+  "pressure_requests_requested": 100,
+  "recovery_requests_requested": 10,
+  "hold_seconds_requested": 30,
+  "server_args": [
+    "D:\\code_ca_nhan\\WindAgent-wt-13-local-contract\\decision-model-benchmark\\vendor\\llama-cuda\\llama-server.exe",
+    "-m",
+    "D:\\code_ca_nhan\\WindAgent-wt-13-local-contract\\decision-model-benchmark\\models\\deem-9b-v1-Q4_K_M.gguf",
+    "-ngl",
+    "99",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "8324",
+    "-c",
+    "4096",
+    "-np",
+    "1",
+    "-fa",
+    "on",
+    "--cache-type-k",
+    "q8_0",
+    "--cache-type-v",
+    "q8_0",
+    "--threads",
+    "12",
+    "--threads-batch",
+    "12"
+  ],
+  "snapshots": [
+    {
+      "phase": "server_ready",
+      "sampled_at_utc": "2026-10-15T18:23:47.617139+00:00",
+      "ram": {
+        "total_bytes": 33943162880,
+        "available_bytes": 18212048896,
+        "used_bytes": 15731113984,
+        "percent": 46.3
+      },
+      "swap": {
+        "total_bytes": 33554432000,
+        "used_bytes": 1720770560,
+        "percent": 5.1
+      },
+      "gpu": {
+        "vram_used_mib": 6435,
+        "vram_total_mib": 8151,
+        "utilization_pct": 0,
+        "power_w": 16.5,
+        "temperature_c": 48,
+        "sm_clock_mhz": 1597,
+        "throttle_reasons": "0x0000000000000000"
+      },
+      "gpu_status": null
+    },
+    {
+      "phase": "pressure_allocated",
+      "sampled_at_utc": "2026-10-15T18:23:49.574716+00:00",
+      "ram": {
+        "total_bytes": 33943162880,
+        "available_bytes": 11397636096,
+        "used_bytes": 22545526784,
+        "percent": 66.4
+      },
+      "swap": {
+        "total_bytes": 33554432000,
+        "used_bytes": 1720770560,
+        "percent": 5.1
+      },
+      "pressure_worker_rss_bytes": 6476750848,
+      "gpu": {
+        "vram_used_mib": 6447,
+        "vram_total_mib": 8151,
+        "utilization_pct": 0,
+        "power_w": 12.67,
+        "temperature_c": 48,
+        "sm_clock_mhz": 1597,
+        "throttle_reasons": "0x0000000000000000"
+      },
+      "gpu_status": null
+    },
+    {
+      "phase": "pressure_request_20",
+      "sampled_at_utc": "2026-10-15T18:23:51.780560+00:00",
+      "ram": {
+        "total_bytes": 33943162880,
+        "available_bytes": 9577189376,
+        "used_bytes": 24365973504,
+        "percent": 71.8
+      },
+      "swap": {
+        "total_bytes": 33554432000,
+        "used_bytes": 1720770560,
+        "percent": 5.1
+      },
+      "pressure_worker_rss_bytes": 6476750848,
+      "gpu": {
+        "vram_used_mib": 6438,
+        "vram_total_mib": 8151,
+        "utilization_pct": 59,
+        "power_w": 63.47,
+        "temperature_c": 55,
+        "sm_clock_mhz": 2235,
+        "throttle_reasons": "0x0000000000000000"
+      },
+      "gpu_status": null
+    },
+    {
+      "phase": "pressure_request_40",
+      "sampled_at_utc": "2026-10-15T18:23:54.189279+00:00",
+      "ram": {
+        "total_bytes": 33943162880,
+        "available_bytes": 7413202944,
+        "used_bytes": 26529959936,
+        "percent": 78.2
+      },
+      "swap": {
+        "total_bytes": 33554432000,
+        "used_bytes": 1720770560,
+        "percent": 5.1
+      },
+      "pressure_worker_rss_bytes": 6476750848,
+      "gpu": {
+        "vram_used_mib": 6444,
+        "vram_total_mib": 8151,
+        "utilization_pct": 71,
+        "power_w": 66.36,
+        "temperature_c": 61,
+        "sm_clock_mhz": 2287,
+        "throttle_reasons": "0x0000000000000000"
+      },
+      "gpu_status": null
+    },
+    {
+      "phase": "pressure_request_60",
+      "sampled_at_utc": "2026-10-15T18:23:56.631685+00:00",
+      "ram": {
+        "total_bytes": 33943162880,
+        "available_bytes": 5262008320,
+        "used_bytes": 28681154560,
+        "percent": 84.5
+      },
+      "swap": {
+        "total_bytes": 33554432000,
+        "used_bytes": 1720770560,
+        "percent": 5.1
+      },
+      "pressure_worker_rss_bytes": 6476750848,
+      "gpu": {
+        "vram_used_mib": 6445,
+        "vram_total_mib": 8151,
+        "utilization_pct": 61,
+        "power_w": 62.59,
+        "temperature_c": 56,
+        "sm_clock_mhz": 2347,
+        "throttle_reasons": "0x0000000000000000"
+      },
+      "gpu_status": null
+    },
+    {
+      "phase": "after_pressure_release",
+      "sampled_at_utc": "2026-10-15T18:23:57.945017+00:00",
+      "ram": {
+        "total_bytes": 33943162880,
+        "available_bytes": 10747785216,
+        "used_bytes": 23195377664,
+        "percent": 68.3
+      },
+      "swap": {
+        "total_bytes": 33554432000,
+        "used_bytes": 1720770560,
+        "percent": 5.1
+      },
+      "gpu": {
+        "vram_used_mib": 6445,
+        "vram_total_mib": 8151,
+        "utilization_pct": 56,
+        "power_w": 64.75,
+        "temperature_c": 59,
+        "sm_clock_mhz": 2347,
+        "throttle_reasons": "0x0000000000000000"
+      },
+      "gpu_status": null
+    },
+    {
+      "phase": "recovery_complete",
+      "sampled_at_utc": "2026-10-15T18:23:59.188361+00:00",
+      "ram": {
+        "total_bytes": 33943162880,
+        "available_bytes": 10771525632,
+        "used_bytes": 23171637248,
+        "percent": 68.3
+      },
+      "swap": {
+        "total_bytes": 33554432000,
+        "used_bytes": 1720770560,
+        "percent": 5.1
+      },
+      "gpu": {
+        "vram_used_mib": 6444,
+        "vram_total_mib": 8151,
+        "utilization_pct": 68,
+        "power_w": 57.77,
+        "temperature_c": 62,
+        "sm_clock_mhz": 2220,
+        "throttle_reasons": "0x0000000000000000"
+      },
+      "gpu_status": null
+    }
+  ],
+  "errors": [],
+  "oom_count": 0,
+  "status": "FAIL",
+  "server_props": {
+    "model_path": "D:\\code_ca_nhan\\WindAgent-wt-13-local-contract\\decision-model-benchmark\\models\\deem-9b-v1-Q4_K_M.gguf",
+    "model_ftype": "Q4_K - Medium",
+    "total_slots": 1,
+    "default_generation_settings": {
+      "params": {
+        "seed": 4294967295,
+        "temperature": 0.800000011920929,
+        "dynatemp_range": 0.0,
+        "dynatemp_exponent": 1.0,
+        "top_k": 40,
+        "top_p": 0.949999988079071,
+        "min_p": 0.05000000074505806,
+        "top_n_sigma": -1.0,
+        "xtc_probability": 0.0,
+        "xtc_threshold": 0.10000000149011612,
+        "typical_p": 1.0,
+        "repeat_last_n": 64,
+        "repeat_penalty": 1.0,
+        "presence_penalty": 0.0,
+        "frequency_penalty": 0.0,
+        "dry_multiplier": 0.0,
+        "dry_base": 1.75,
+        "dry_allowed_length": 2,
+        "dry_penalty_last_n": 64,
+        "mirostat": 0,
+        "mirostat_tau": 5.0,
+        "mirostat_eta": 0.10000000149011612,
+        "adaptive_target": -1.0,
+        "adaptive_decay": 0.8999999761581421,
+        "max_tokens": -1,
+        "n_predict": -1,
+        "n_keep": 0,
+        "n_discard": 0,
+        "ignore_eos": false,
+        "stream": false,
+        "n_probs": 0,
+        "min_keep": 0,
+        "chat_format": "Content-only",
+        "reasoning_format": "none",
+        "reasoning_in_content": false,
+        "generation_prompt": "",
+        "samplers": [
+          "penalties",
+          "dry",
+          "top_n_sigma",
+          "top_k",
+          "typ_p",
+          "top_p",
+          "min_p",
+          "xtc",
+          "temperature"
+        ],
+        "speculative.types": "none",
+        "timings_per_token": false,
+        "post_sampling_probs": false,
+        "backend_sampling": false,
+        "lora": []
+      },
+      "n_ctx": 4096
+    }
+  },
+  "warmup_requests": 3,
+  "warmup_errors": [],
+  "available_before_allocation_bytes": 17861419008,
+  "required_available_bytes": 10737418240,
+  "allocation": {
+    "status": "READY",
+    "allocated_bytes": 6442450944,
+    "worker_rss_bytes": 6476603392
+  },
+  "safety_abort": true,
+  "safety_abort_reason": "available RAM crossed the configured free-memory reserve",
+  "pressure_requests_attempted": 69,
+  "pressure_requests_succeeded": 69,
+  "pressure_request_errors": [],
+  "pressure_latency_ms": [
+    116.467,
+    116.708,
+    116.881,
+    114.063,
+    110.786,
+    95.581,
+    95.241,
+    104.388,
+    94.528,
+    109.614,
+    113.937,
+    109.079,
+    108.561,
+    108.897,
+    111.066,
+    108.26,
+    113.245,
+    98.872,
+    98.646,
+    112.475,
+    112.629,
+    115.045,
+    115.375,
+    119.397,
+    119.988,
+    116.565,
+    115.949,
+    126.768,
+    124.079,
+    122.966,
+    122.315,
+    119.996,
+    121.962,
+    124.359,
+    116.161,
+    111.825,
+    116.329,
+    111.997,
+    114.534,
+    112.331,
+    110.107,
+    113.612,
+    165.21,
+    177.015,
+    178.103,
+    103.481,
+    97.812,
+    98.435,
+    97.532,
+    98.81,
+    102.283,
+    103.712,
+    118.688,
+    118.09,
+    118.207,
+    119.868,
+    121.045,
+    119.651,
+    118.793,
+    118.75,
+    124.126,
+    124.508,
+    124.459,
+    127.043,
+    141.284,
+    106.541,
+    108.743,
+    109.952,
+    114.6
+  ],
+  "pressure_latency_summary_ms": {
+    "p50": 114.6,
+    "p95": 153.247
+  },
+  "pressure_hold_actual_s": 0.0,
+  "pressure_worker_exit_code": 0,
+  "pressure_worker_released": true,
+  "recovery_requests_succeeded": 10,
+  "recovery_errors": [],
+  "available_after_release_bytes": 10762633216,
+  "memory_availability_recovered": false,
+  "memory_recovery_tolerance_bytes": 2147483648,
+  "peak_vram_mib": 6447,
+  "completed_at_utc": "2026-10-15T18:23:59.228412+00:00"
+}

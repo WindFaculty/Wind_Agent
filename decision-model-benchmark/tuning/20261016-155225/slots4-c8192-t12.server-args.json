@@ -1,0 +1,1 @@
+["-m","D:\\code_ca_nhan\\WindAgent-wt-13-local-contract\\decision-model-benchmark\\models\\deem-9b-v1-Q4_K_M.gguf","-ngl","99","--host","127.0.0.1","--port","8322","-np","4","-c","8192","--threads","12","--threads-batch","12","-fa","on","--cache-type-k","q8_0","--cache-type-v","q8_0"]

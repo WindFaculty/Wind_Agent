@@ -1,0 +1,115 @@
+{
+  "phase": 11,
+  "status": "COMPLETED",
+  "error": null,
+  "elapsed_s": 188.8,
+  "timeout_s": 900,
+  "n_cases_in_pool": 623,
+  "tests": [
+    {
+      "test": "1000_sequential_decisions",
+      "n": 1000,
+      "failures": 0,
+      "p50": 93.582,
+      "p99": 111.18,
+      "max": 1109.38,
+      "elapsed_s": 93.0
+    },
+    {
+      "test": "workload_long",
+      "n": 120,
+      "failures": 0,
+      "p50": 94.838
+    },
+    {
+      "test": "workload_json",
+      "n": 120,
+      "failures": 0,
+      "p50": 94.233
+    },
+    {
+      "test": "workload_many_q",
+      "n": 120,
+      "failures": 0,
+      "p50": 92.4
+    },
+    {
+      "test": "bounded_concurrency_2",
+      "workers": 2,
+      "n": 80,
+      "failures": 0,
+      "wall_s": 7.52,
+      "p50": 188.16,
+      "p99": 203.862,
+      "throughput_decisions_per_s": 10.64
+    },
+    {
+      "test": "bounded_concurrency_4",
+      "workers": 4,
+      "n": 160,
+      "failures": 0,
+      "wall_s": 11.06,
+      "p50": 269.206,
+      "p99": 339.334,
+      "throughput_decisions_per_s": 14.47
+    },
+    {
+      "test": "model_unload_reload",
+      "cold_start_ms": 903.3,
+      "first_call_ms": 91.13
+    },
+    {
+      "test": "model_unload_reload",
+      "cold_start_ms": 814.3,
+      "first_call_ms": 94.45
+    },
+    {
+      "test": "model_unload_reload",
+      "cold_start_ms": 810.4,
+      "first_call_ms": 98.24
+    },
+    {
+      "test": "invalid_input_storm",
+      "n": 200,
+      "handled": 178,
+      "leaked_through": 22,
+      "error_types": {
+        "ValueError": 178
+      },
+      "crashed": false
+    },
+    {
+      "test": "cancellation_then_reuse",
+      "abandoned_thread_alive": false,
+      "service_ok_after": true,
+      "next_call_ms": 128.61
+    },
+    {
+      "test": "gpu_memory_pressure",
+      "models_loaded": 3,
+      "vram_mib": 7626,
+      "service_ok": true
+    },
+    {
+      "test": "runtime_recovery_after_error",
+      "recovered": true
+    },
+    {
+      "test": "repeated_init_shutdown",
+      "cycles": 6,
+      "rss_before_mb": 3518.4,
+      "rss_after_mb": 3514.5,
+      "leak_mb": -3.9
+    },
+    {
+      "test": "repeated_call_determinism",
+      "cases": 50,
+      "identical": true
+    },
+    {
+      "test": "memory_after_full_suite",
+      "rss_mb": 3514.5,
+      "vram_mib": 7626
+    }
+  ]
+}

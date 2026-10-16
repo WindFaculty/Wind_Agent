@@ -1,0 +1,85 @@
+{
+  "gpu_at_start": {
+    "sm_mhz": "1605",
+    "power_w": "12.76",
+    "temp_c": "50",
+    "util_pct": "0",
+    "vram_mib": "530",
+    "throttle": "0x0000000000000000"
+  },
+  "experiments": [
+    {
+      "label": "A_short_state_cold_gpu",
+      "n": 60,
+      "p50": 112.68,
+      "mean": 111.4,
+      "p10": 109.09,
+      "p90": 114.82,
+      "gpu": {
+        "sm_mhz": "2790",
+        "power_w": "33.13",
+        "temp_c": "54",
+        "util_pct": "12",
+        "vram_mib": "3135",
+        "throttle": "0x0000000000000000"
+      }
+    },
+    {
+      "label": "B_short_state_after_400_calls",
+      "n": 60,
+      "p50": 112.46,
+      "mean": 112.78,
+      "p10": 109.87,
+      "p90": 116.51,
+      "gpu": {
+        "sm_mhz": "2767",
+        "power_w": "33.15",
+        "temp_c": "59",
+        "util_pct": "11",
+        "vram_mib": "3135",
+        "throttle": "0x0000000000000000"
+      }
+    },
+    {
+      "label": "C_long_state_1200tok",
+      "n": 60,
+      "p50": 113.97,
+      "mean": 113.12,
+      "p10": 110.27,
+      "p90": 118.55,
+      "gpu": {
+        "sm_mhz": "2730",
+        "power_w": "42.06",
+        "temp_c": "61",
+        "util_pct": "25",
+        "vram_mib": "3161",
+        "throttle": "0x0000000000000000"
+      }
+    },
+    {
+      "label": "D_raw_agent_predict",
+      "n": 60,
+      "p50": 112.37,
+      "mean": 111.8,
+      "p10": 109.02,
+      "p90": 115.88,
+      "gpu": {
+        "sm_mhz": "2760",
+        "power_w": "33.29",
+        "temp_c": "59",
+        "util_pct": "12",
+        "vram_mib": "3157",
+        "throttle": "0x0000000000000000"
+      }
+    }
+  ],
+  "request_parse_ms": 0.00305,
+  "gpu_at_end": {
+    "sm_mhz": "2760",
+    "power_w": "33.29",
+    "temp_c": "59",
+    "util_pct": "12",
+    "vram_mib": "3157",
+    "throttle": "0x0000000000000000"
+  }
+}

@@ -1,0 +1,914 @@
+{
+  "timestamp": "2026-10-13T01:25:06",
+  "warmup": 30,
+  "measured": 40,
+  "gpu_before": {
+    "vram_used_mib": 531,
+    "vram_total_mib": 8151,
+    "gpu_util_pct": 4,
+    "temp_c": 51,
+    "power_w": 14.94,
+    "sm_clock_mhz": 2017
+  },
+  "runs": [
+    {
+      "config": "laya-english",
+      "cold_start_ms": 5398.0,
+      "vram_after_load": {
+        "vram_used_mib": 2329,
+        "vram_total_mib": 8151,
+        "gpu_util_pct": 0,
+        "temp_c": 51,
+        "power_w": 13.84,
+        "sm_clock_mhz": 1605
+      },
+      "capabilities": {
+        "context_supported": 512
+      },
+      "workloads": [
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 115.802,
+          "ms_per_decision_p50": 117.177,
+          "ms_per_decision_p90": 119.672,
+          "ms_per_decision_p95": 120.146,
+          "ms_per_decision_p99": 124.125,
+          "ms_per_decision_stdev": 5.121,
+          "ci95_mean_ms": [
+            114.215,
+            117.389
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 117.177,
+          "decisions_per_second": 8.635,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 117.196,
+          "ms_per_decision_p50": 117.278,
+          "ms_per_decision_p90": 121.878,
+          "ms_per_decision_p95": 122.673,
+          "ms_per_decision_p99": 134.1,
+          "ms_per_decision_stdev": 7.542,
+          "ci95_mean_ms": [
+            114.859,
+            119.533
+          ],
+          "questions_per_request": 2,
+          "ms_per_request_p50": 117.278,
+          "decisions_per_second": 17.065,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 116.787,
+          "ms_per_decision_p50": 117.812,
+          "ms_per_decision_p90": 121.394,
+          "ms_per_decision_p95": 123.259,
+          "ms_per_decision_p99": 126.771,
+          "ms_per_decision_stdev": 7.353,
+          "ci95_mean_ms": [
+            114.508,
+            119.066
+          ],
+          "questions_per_request": 4,
+          "ms_per_request_p50": 117.812,
+          "decisions_per_second": 34.25,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 119.181,
+          "ms_per_decision_p50": 120.153,
+          "ms_per_decision_p90": 124.523,
+          "ms_per_decision_p95": 125.024,
+          "ms_per_decision_p99": 127.372,
+          "ms_per_decision_stdev": 8.648,
+          "ci95_mean_ms": [
+            116.501,
+            121.861
+          ],
+          "questions_per_request": 8,
+          "ms_per_request_p50": 120.153,
+          "decisions_per_second": 67.125,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 115.648,
+          "ms_per_decision_p50": 116.268,
+          "ms_per_decision_p90": 119.652,
+          "ms_per_decision_p95": 120.07,
+          "ms_per_decision_p99": 122.935,
+          "ms_per_decision_stdev": 6.251,
+          "ci95_mean_ms": [
+            113.71,
+            117.585
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 116.268,
+          "decisions_per_second": 8.647,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 512
+        },
+        {
+          "context_tokens": 1024,
+          "status": "NOT_SUPPORTED",
+          "reason": "checkpoint context is 512"
+        },
+        {
+          "context_tokens": 2048,
+          "status": "NOT_SUPPORTED",
+          "reason": "checkpoint context is 512"
+        },
+        {
+          "context_tokens": 3200,
+          "status": "NOT_SUPPORTED",
+          "reason": "checkpoint context is 512"
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 235.204,
+          "ms_per_decision_p50": 236.471,
+          "ms_per_decision_p90": 250.955,
+          "ms_per_decision_p95": 255.33,
+          "ms_per_decision_p99": 257.581,
+          "ms_per_decision_stdev": 15.477,
+          "ci95_mean_ms": [
+            230.407,
+            240.0
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 236.471,
+          "decisions_per_second": 4.252,
+          "wall_clock_s": 4.736,
+          "throughput_decisions_per_s_wall": 8.446,
+          "concurrency": 2,
+          "context_tokens": 256,
+          "note": "one adapter instance per worker (CUDA contexts are not shared)"
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 1362.997,
+          "ms_per_decision_p50": 1328.9,
+          "ms_per_decision_p90": 1649.651,
+          "ms_per_decision_p95": 1656.174,
+          "ms_per_decision_p99": 1799.115,
+          "ms_per_decision_stdev": 204.646,
+          "ci95_mean_ms": [
+            1299.576,
+            1426.417
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 1328.9,
+          "decisions_per_second": 0.734,
+          "wall_clock_s": 13.747,
+          "throughput_decisions_per_s_wall": 2.91,
+          "concurrency": 4,
+          "context_tokens": 256,
+          "note": "one adapter instance per worker (CUDA contexts are not shared)"
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 5702.266,
+          "ms_per_decision_p50": 5894.824,
+          "ms_per_decision_p90": 6547.542,
+          "ms_per_decision_p95": 7836.655,
+          "ms_per_decision_p99": 8707.887,
+          "ms_per_decision_stdev": 1059.336,
+          "ci95_mean_ms": [
+            5373.974,
+            6030.557
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 5894.824,
+          "decisions_per_second": 0.175,
+          "wall_clock_s": 30.188,
+          "throughput_decisions_per_s_wall": 1.325,
+          "concurrency": 8,
+          "context_tokens": 256,
+          "note": "one adapter instance per worker (CUDA contexts are not shared)"
+        }
+      ],
+      "gpu_after": {
+        "vram_used_mib": 2412,
+        "vram_total_mib": 8151,
+        "gpu_util_pct": 1,
+        "temp_c": 55,
+        "power_w": 14.1,
+        "sm_clock_mhz": 1627
+      },
+      "rss_mb": 2642.1
+    },
+    {
+      "config": "laya-multilingual",
+      "cold_start_ms": 7973.1,
+      "vram_after_load": {
+        "vram_used_mib": 2275,
+        "vram_total_mib": 8151,
+        "gpu_util_pct": 1,
+        "temp_c": 53,
+        "power_w": 13.96,
+        "sm_clock_mhz": 1605
+      },
+      "capabilities": {
+        "context_supported": 1024
+      },
+      "workloads": [
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 114.465,
+          "ms_per_decision_p50": 115.082,
+          "ms_per_decision_p90": 119.721,
+          "ms_per_decision_p95": 120.386,
+          "ms_per_decision_p99": 129.98,
+          "ms_per_decision_stdev": 6.944,
+          "ci95_mean_ms": [
+            112.313,
+            116.617
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 115.082,
+          "decisions_per_second": 8.736,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 115.172,
+          "ms_per_decision_p50": 116.242,
+          "ms_per_decision_p90": 120.691,
+          "ms_per_decision_p95": 121.796,
+          "ms_per_decision_p99": 128.751,
+          "ms_per_decision_stdev": 7.605,
+          "ci95_mean_ms": [
+            112.815,
+            117.529
+          ],
+          "questions_per_request": 2,
+          "ms_per_request_p50": 116.242,
+          "decisions_per_second": 17.365,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 116.377,
+          "ms_per_decision_p50": 117.909,
+          "ms_per_decision_p90": 121.82,
+          "ms_per_decision_p95": 122.479,
+          "ms_per_decision_p99": 125.968,
+          "ms_per_decision_stdev": 7.544,
+          "ci95_mean_ms": [
+            114.039,
+            118.715
+          ],
+          "questions_per_request": 4,
+          "ms_per_request_p50": 117.909,
+          "decisions_per_second": 34.371,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 119.726,
+          "ms_per_decision_p50": 120.109,
+          "ms_per_decision_p90": 123.971,
+          "ms_per_decision_p95": 124.391,
+          "ms_per_decision_p99": 128.108,
+          "ms_per_decision_stdev": 5.613,
+          "ci95_mean_ms": [
+            117.986,
+            121.465
+          ],
+          "questions_per_request": 8,
+          "ms_per_request_p50": 120.109,
+          "decisions_per_second": 66.819,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 114.633,
+          "ms_per_decision_p50": 116.33,
+          "ms_per_decision_p90": 119.303,
+          "ms_per_decision_p95": 120.326,
+          "ms_per_decision_p99": 121.704,
+          "ms_per_decision_stdev": 9.125,
+          "ci95_mean_ms": [
+            111.805,
+            117.461
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 116.33,
+          "decisions_per_second": 8.723,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 512
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 114.306,
+          "ms_per_decision_p50": 115.137,
+          "ms_per_decision_p90": 119.296,
+          "ms_per_decision_p95": 119.48,
+          "ms_per_decision_p99": 128.078,
+          "ms_per_decision_stdev": 7.61,
+          "ci95_mean_ms": [
+            111.947,
+            116.664
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 115.137,
+          "decisions_per_second": 8.748,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 1024
+        },
+        {
+          "context_tokens": 2048,
+          "status": "NOT_SUPPORTED",
+          "reason": "checkpoint context is 1024"
+        },
+        {
+          "context_tokens": 3200,
+          "status": "NOT_SUPPORTED",
+          "reason": "checkpoint context is 1024"
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 185.936,
+          "ms_per_decision_p50": 187.842,
+          "ms_per_decision_p90": 202.789,
+          "ms_per_decision_p95": 204.315,
+          "ms_per_decision_p99": 212.808,
+          "ms_per_decision_stdev": 15.146,
+          "ci95_mean_ms": [
+            181.243,
+            190.63
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 187.842,
+          "decisions_per_second": 5.378,
+          "wall_clock_s": 3.758,
+          "throughput_decisions_per_s_wall": 10.643,
+          "concurrency": 2,
+          "context_tokens": 256,
+          "note": "one adapter instance per worker (CUDA contexts are not shared)"
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 714.108,
+          "ms_per_decision_p50": 710.227,
+          "ms_per_decision_p90": 736.393,
+          "ms_per_decision_p95": 742.905,
+          "ms_per_decision_p99": 748.72,
+          "ms_per_decision_stdev": 17.819,
+          "ci95_mean_ms": [
+            708.585,
+            719.63
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 710.227,
+          "decisions_per_second": 1.4,
+          "wall_clock_s": 7.148,
+          "throughput_decisions_per_s_wall": 5.596,
+          "concurrency": 4,
+          "context_tokens": 256,
+          "note": "one adapter instance per worker (CUDA contexts are not shared)"
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 1670.598,
+          "ms_per_decision_p50": 1682.666,
+          "ms_per_decision_p90": 2017.807,
+          "ms_per_decision_p95": 2432.25,
+          "ms_per_decision_p99": 2845.346,
+          "ms_per_decision_stdev": 430.118,
+          "ci95_mean_ms": [
+            1537.303,
+            1803.893
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 1682.666,
+          "decisions_per_second": 0.599,
+          "wall_clock_s": 8.817,
+          "throughput_decisions_per_s_wall": 4.537,
+          "concurrency": 8,
+          "context_tokens": 256,
+          "note": "one adapter instance per worker (CUDA contexts are not shared)"
+        }
+      ],
+      "gpu_after": {
+        "vram_used_mib": 2448,
+        "vram_total_mib": 8151,
+        "gpu_util_pct": 1,
+        "temp_c": 56,
+        "power_w": 13.97,
+        "sm_clock_mhz": 1612
+      },
+      "rss_mb": 3049.8
+    },
+    {
+      "config": "laya-typed-decisions",
+      "cold_start_ms": 5668.7,
+      "vram_after_load": {
+        "vram_used_mib": 2271,
+        "vram_total_mib": 8151,
+        "gpu_util_pct": 1,
+        "temp_c": 54,
+        "power_w": 14.1,
+        "sm_clock_mhz": 1620
+      },
+      "capabilities": {
+        "context_supported": 1024
+      },
+      "workloads": [
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 113.172,
+          "ms_per_decision_p50": 114.476,
+          "ms_per_decision_p90": 116.914,
+          "ms_per_decision_p95": 117.074,
+          "ms_per_decision_p99": 119.815,
+          "ms_per_decision_stdev": 6.392,
+          "ci95_mean_ms": [
+            111.191,
+            115.153
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 114.476,
+          "decisions_per_second": 8.836,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 113.584,
+          "ms_per_decision_p50": 114.644,
+          "ms_per_decision_p90": 117.463,
+          "ms_per_decision_p95": 118.77,
+          "ms_per_decision_p99": 121.14,
+          "ms_per_decision_stdev": 6.382,
+          "ci95_mean_ms": [
+            111.606,
+            115.562
+          ],
+          "questions_per_request": 2,
+          "ms_per_request_p50": 114.644,
+          "decisions_per_second": 17.608,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 116.139,
+          "ms_per_decision_p50": 116.221,
+          "ms_per_decision_p90": 120.266,
+          "ms_per_decision_p95": 120.632,
+          "ms_per_decision_p99": 123.945,
+          "ms_per_decision_stdev": 3.034,
+          "ci95_mean_ms": [
+            115.199,
+            117.079
+          ],
+          "questions_per_request": 4,
+          "ms_per_request_p50": 116.221,
+          "decisions_per_second": 34.441,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 117.184,
+          "ms_per_decision_p50": 118.108,
+          "ms_per_decision_p90": 121.113,
+          "ms_per_decision_p95": 121.537,
+          "ms_per_decision_p99": 122.654,
+          "ms_per_decision_stdev": 7.618,
+          "ci95_mean_ms": [
+            114.823,
+            119.544
+          ],
+          "questions_per_request": 8,
+          "ms_per_request_p50": 118.108,
+          "decisions_per_second": 68.269,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 113.501,
+          "ms_per_decision_p50": 114.654,
+          "ms_per_decision_p90": 118.12,
+          "ms_per_decision_p95": 118.288,
+          "ms_per_decision_p99": 122.079,
+          "ms_per_decision_stdev": 6.442,
+          "ci95_mean_ms": [
+            111.504,
+            115.497
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 114.654,
+          "decisions_per_second": 8.811,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 512
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 114.244,
+          "ms_per_decision_p50": 115.003,
+          "ms_per_decision_p90": 119.597,
+          "ms_per_decision_p95": 120.167,
+          "ms_per_decision_p99": 121.923,
+          "ms_per_decision_stdev": 5.883,
+          "ci95_mean_ms": [
+            112.421,
+            116.068
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 115.003,
+          "decisions_per_second": 8.753,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 1024
+        },
+        {
+          "context_tokens": 2048,
+          "status": "NOT_SUPPORTED",
+          "reason": "checkpoint context is 1024"
+        },
+        {
+          "context_tokens": 3200,
+          "status": "NOT_SUPPORTED",
+          "reason": "checkpoint context is 1024"
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 230.96,
+          "ms_per_decision_p50": 229.509,
+          "ms_per_decision_p90": 246.191,
+          "ms_per_decision_p95": 249.563,
+          "ms_per_decision_p99": 258.096,
+          "ms_per_decision_stdev": 12.105,
+          "ci95_mean_ms": [
+            227.208,
+            234.711
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 229.509,
+          "decisions_per_second": 4.33,
+          "wall_clock_s": 4.633,
+          "throughput_decisions_per_s_wall": 8.633,
+          "concurrency": 2,
+          "context_tokens": 256,
+          "note": "one adapter instance per worker (CUDA contexts are not shared)"
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 1676.791,
+          "ms_per_decision_p50": 1602.737,
+          "ms_per_decision_p90": 2052.252,
+          "ms_per_decision_p95": 2101.366,
+          "ms_per_decision_p99": 2228.471,
+          "ms_per_decision_stdev": 253.901,
+          "ci95_mean_ms": [
+            1598.106,
+            1755.476
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 1602.737,
+          "decisions_per_second": 0.596,
+          "wall_clock_s": 16.929,
+          "throughput_decisions_per_s_wall": 2.363,
+          "concurrency": 4,
+          "context_tokens": 256,
+          "note": "one adapter instance per worker (CUDA contexts are not shared)"
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 5180.897,
+          "ms_per_decision_p50": 5215.177,
+          "ms_per_decision_p90": 5922.494,
+          "ms_per_decision_p95": 7083.7,
+          "ms_per_decision_p99": 8305.917,
+          "ms_per_decision_stdev": 1046.569,
+          "ci95_mean_ms": [
+            4856.562,
+            5505.232
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 5215.177,
+          "decisions_per_second": 0.193,
+          "wall_clock_s": 27.639,
+          "throughput_decisions_per_s_wall": 1.447,
+          "concurrency": 8,
+          "context_tokens": 256,
+          "note": "one adapter instance per worker (CUDA contexts are not shared)"
+        }
+      ],
+      "gpu_after": {
+        "vram_used_mib": 2405,
+        "vram_total_mib": 8151,
+        "gpu_util_pct": 0,
+        "temp_c": 55,
+        "power_w": 13.92,
+        "sm_clock_mhz": 1590
+      },
+      "rss_mb": 2654.0
+    },
+    {
+      "config": "deem-llamacpp-q4km",
+      "cold_start_ms": 164.2,
+      "vram_after_load": {
+        "vram_used_mib": 5803,
+        "vram_total_mib": 8151,
+        "gpu_util_pct": 1,
+        "temp_c": 52,
+        "power_w": 13.99,
+        "sm_clock_mhz": 1620
+      },
+      "capabilities": {
+        "context_supported": 4096
+      },
+      "workloads": [
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 151.981,
+          "ms_per_decision_p50": 151.975,
+          "ms_per_decision_p90": 155.718,
+          "ms_per_decision_p95": 158.392,
+          "ms_per_decision_p99": 171.488,
+          "ms_per_decision_stdev": 4.57,
+          "ci95_mean_ms": [
+            150.565,
+            153.398
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 151.975,
+          "decisions_per_second": 6.58,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 304.682,
+          "ms_per_decision_p50": 303.585,
+          "ms_per_decision_p90": 311.861,
+          "ms_per_decision_p95": 314.507,
+          "ms_per_decision_p99": 325.799,
+          "ms_per_decision_stdev": 6.27,
+          "ci95_mean_ms": [
+            302.739,
+            306.625
+          ],
+          "questions_per_request": 2,
+          "ms_per_request_p50": 303.585,
+          "decisions_per_second": 6.564,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 608.427,
+          "ms_per_decision_p50": 606.822,
+          "ms_per_decision_p90": 616.27,
+          "ms_per_decision_p95": 625.26,
+          "ms_per_decision_p99": 636.583,
+          "ms_per_decision_stdev": 8.726,
+          "ci95_mean_ms": [
+            605.723,
+            611.131
+          ],
+          "questions_per_request": 4,
+          "ms_per_request_p50": 606.822,
+          "decisions_per_second": 6.574,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 1221.734,
+          "ms_per_decision_p50": 1220.822,
+          "ms_per_decision_p90": 1239.547,
+          "ms_per_decision_p95": 1250.792,
+          "ms_per_decision_p99": 1263.529,
+          "ms_per_decision_stdev": 14.677,
+          "ci95_mean_ms": [
+            1217.185,
+            1226.282
+          ],
+          "questions_per_request": 8,
+          "ms_per_request_p50": 1220.822,
+          "decisions_per_second": 6.548,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 128
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 277.104,
+          "ms_per_decision_p50": 276.148,
+          "ms_per_decision_p90": 279.848,
+          "ms_per_decision_p95": 284.296,
+          "ms_per_decision_p99": 306.298,
+          "ms_per_decision_stdev": 7.179,
+          "ci95_mean_ms": [
+            274.879,
+            279.328
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 276.148,
+          "decisions_per_second": 3.609,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 512
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 476.197,
+          "ms_per_decision_p50": 476.854,
+          "ms_per_decision_p90": 481.13,
+          "ms_per_decision_p95": 482.328,
+          "ms_per_decision_p99": 484.927,
+          "ms_per_decision_stdev": 4.236,
+          "ci95_mean_ms": [
+            474.885,
+            477.51
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 476.854,
+          "decisions_per_second": 2.1,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 1024
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 802.545,
+          "ms_per_decision_p50": 803.134,
+          "ms_per_decision_p90": 808.293,
+          "ms_per_decision_p95": 811.552,
+          "ms_per_decision_p99": 819.619,
+          "ms_per_decision_stdev": 5.862,
+          "ci95_mean_ms": [
+            800.728,
+            804.362
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 803.134,
+          "decisions_per_second": 1.246,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 2048
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 1176.688,
+          "ms_per_decision_p50": 1176.779,
+          "ms_per_decision_p90": 1179.911,
+          "ms_per_decision_p95": 1184.266,
+          "ms_per_decision_p99": 1207.629,
+          "ms_per_decision_stdev": 6.379,
+          "ci95_mean_ms": [
+            1174.711,
+            1178.665
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 1176.779,
+          "decisions_per_second": 0.85,
+          "wall_clock_s": null,
+          "throughput_decisions_per_s_wall": null,
+          "concurrency": 1,
+          "context_tokens": 3200
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 443.152,
+          "ms_per_decision_p50": 447.412,
+          "ms_per_decision_p90": 455.04,
+          "ms_per_decision_p95": 459.575,
+          "ms_per_decision_p99": 472.808,
+          "ms_per_decision_stdev": 17.443,
+          "ci95_mean_ms": [
+            437.747,
+            448.558
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 447.412,
+          "decisions_per_second": 2.257,
+          "wall_clock_s": 8.867,
+          "throughput_decisions_per_s_wall": 4.511,
+          "concurrency": 2,
+          "context_tokens": 256,
+          "note": "one adapter instance per worker (CUDA contexts are not shared)"
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 757.928,
+          "ms_per_decision_p50": 755.594,
+          "ms_per_decision_p90": 768.09,
+          "ms_per_decision_p95": 769.146,
+          "ms_per_decision_p99": 912.717,
+          "ms_per_decision_stdev": 35.344,
+          "ci95_mean_ms": [
+            746.974,
+            768.881
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 755.594,
+          "decisions_per_second": 1.319,
+          "wall_clock_s": 7.591,
+          "throughput_decisions_per_s_wall": 5.269,
+          "concurrency": 4,
+          "context_tokens": 256,
+          "note": "one adapter instance per worker (CUDA contexts are not shared)"
+        },
+        {
+          "n_samples": 40,
+          "ms_per_decision_mean": 1425.118,
+          "ms_per_decision_p50": 1504.196,
+          "ms_per_decision_p90": 1530.18,
+          "ms_per_decision_p95": 1535.727,
+          "ms_per_decision_p99": 1545.895,
+          "ms_per_decision_stdev": 244.753,
+          "ci95_mean_ms": [
+            1349.269,
+            1500.968
+          ],
+          "questions_per_request": 1,
+          "ms_per_request_p50": 1504.196,
+          "decisions_per_second": 0.702,
+          "wall_clock_s": 7.516,
+          "throughput_decisions_per_s_wall": 5.322,
+          "concurrency": 8,
+          "context_tokens": 256,
+          "note": "one adapter instance per worker (CUDA contexts are not shared)"
+        }
+      ],
+      "gpu_after": {
+        "vram_used_mib": 5815,
+        "vram_total_mib": 8151,
+        "gpu_util_pct": 1,
+        "temp_c": 61,
+        "power_w": 14.33,
+        "sm_clock_mhz": 1605
+      },
+      "rss_mb": 490.6
+    }
+  ],
+  "gpu_after_all": {
+    "vram_used_mib": 5801,
+    "vram_total_mib": 8151,
+    "gpu_util_pct": 1,
+    "temp_c": 59,
+    "power_w": 14.35,
+    "sm_clock_mhz": 1627
+  }
+}

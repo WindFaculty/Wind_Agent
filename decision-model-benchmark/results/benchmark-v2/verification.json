@@ -1,0 +1,375 @@
+{
+  "status": "VERIFIED",
+  "n_checks": 73,
+  "n_pass": 71,
+  "n_fail": 0,
+  "n_not_run": 2,
+  "validator": "v2/validate_results.py (recomputes from predictions/*.jsonl only)",
+  "checks": [
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:rows_match_published_n",
+      "status": "PASS",
+      "detail": "raw=108 published=108"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:schema_ok",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:no_duplicate_keys",
+      "status": "PASS",
+      "detail": "0"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:unique_case_ids",
+      "status": "PASS",
+      "detail": "one row per (case_id, question_id)"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:accuracy_recomputed",
+      "status": "PASS",
+      "detail": "recomputed=0.7037037037037037 published=0.703704"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:correct_count",
+      "status": "PASS",
+      "detail": "recomputed=76 published=76"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:accuracy_in_unit_interval",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:by_language_partitions_cover_all_rows",
+      "status": "PASS",
+      "detail": "sum=108 rows=108"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:by_language_accuracies_recomputed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:by_category_partitions_cover_all_rows",
+      "status": "PASS",
+      "detail": "sum=108 rows=108"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:by_category_accuracies_recomputed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:by_task_type_partitions_cover_all_rows",
+      "status": "PASS",
+      "detail": "sum=108 rows=108"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:by_task_type_accuracies_recomputed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:by_split_partitions_cover_all_rows",
+      "status": "PASS",
+      "detail": "sum=108 rows=108"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:by_split_accuracies_recomputed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:by_difficulty_partitions_cover_all_rows",
+      "status": "PASS",
+      "detail": "sum=108 rows=108"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:by_difficulty_accuracies_recomputed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:confusion_matrix_sum_equals_choice_n",
+      "status": "PASS",
+      "detail": "cm=58 choice_rows=58"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:confusion_diagonal_equals_choice_correct",
+      "status": "PASS",
+      "detail": "35 vs 35"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:macro_f1_within_bound_2ba_over_1_plus_ba",
+      "status": "PASS",
+      "detail": "macro_f1=0.689015 bound=0.823276"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:macro_f1_label_set_matches_balanced_accuracy",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:balanced_accuracy_in_unit_interval",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:macro_f1_in_unit_interval",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:critical_error_rate_recomputed",
+      "status": "PASS",
+      "detail": "recomputed=0.323529 published=0.323529"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:critical_error_rate_in_unit_interval",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:invalid_output_rate_recomputed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:every_case_id_exists_in_dataset",
+      "status": "PASS",
+      "detail": "unknown=[]"
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:counterfactual_invariant_rate_in_unit_interval",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:counterfactual_sensitivity_rate_in_unit_interval",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__new_synthetic:counterfactual_pairs_accounted",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:rows_match_published_n",
+      "status": "PASS",
+      "detail": "raw=623 published=623"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:schema_ok",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:no_duplicate_keys",
+      "status": "PASS",
+      "detail": "0"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:unique_case_ids",
+      "status": "PASS",
+      "detail": "one row per (case_id, question_id)"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:accuracy_recomputed",
+      "status": "PASS",
+      "detail": "recomputed=0.6902086677367576 published=0.690209"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:correct_count",
+      "status": "PASS",
+      "detail": "recomputed=430 published=430"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:accuracy_in_unit_interval",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:by_language_partitions_cover_all_rows",
+      "status": "PASS",
+      "detail": "sum=623 rows=623"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:by_language_accuracies_recomputed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:by_category_partitions_cover_all_rows",
+      "status": "PASS",
+      "detail": "sum=623 rows=623"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:by_category_accuracies_recomputed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:by_task_type_partitions_cover_all_rows",
+      "status": "PASS",
+      "detail": "sum=623 rows=623"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:by_task_type_accuracies_recomputed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:by_split_partitions_cover_all_rows",
+      "status": "PASS",
+      "detail": "sum=623 rows=623"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:by_split_accuracies_recomputed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:by_difficulty_partitions_cover_all_rows",
+      "status": "PASS",
+      "detail": "sum=623 rows=623"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:by_difficulty_accuracies_recomputed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:confusion_matrix_sum_equals_choice_n",
+      "status": "PASS",
+      "detail": "cm=392 choice_rows=392"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:confusion_diagonal_equals_choice_correct",
+      "status": "PASS",
+      "detail": "238 vs 238"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:macro_f1_within_bound_2ba_over_1_plus_ba",
+      "status": "PASS",
+      "detail": "macro_f1=0.644214 bound=0.790555"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:macro_f1_label_set_matches_balanced_accuracy",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:balanced_accuracy_in_unit_interval",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:macro_f1_in_unit_interval",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:critical_error_rate_recomputed",
+      "status": "PASS",
+      "detail": "recomputed=0.166667 published=0.166667"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:critical_error_rate_in_unit_interval",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:invalid_output_rate_recomputed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:every_case_id_exists_in_dataset",
+      "status": "PASS",
+      "detail": "unknown=[]"
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:counterfactual_invariant_rate_in_unit_interval",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:counterfactual_sensitivity_rate_in_unit_interval",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "deem-llamacpp-q4km__original_623:counterfactual_pairs_accounted",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "dataset:no_duplicate_case_ids",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "dataset:n_cases_matches_stats",
+      "status": "PASS",
+      "detail": "623"
+    },
+    {
+      "check": "dataset:language_counts_sum_to_total",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "dataset:every_case_has_a_rule_source",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "dataset:no_label_outside_option_set",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "dataset:no_scenario_shared_between_splits",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "validation:no_crash",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "validation:no_unhandled_exception",
+      "status": "PASS",
+      "detail": "{'REJECTED_AS_EXPECTED': 25, 'ACCEPTED_AS_EXPECTED': 12, 'INCORRECTLY_ACCEPTED': 0, 'INCORRECTLY_REJECTED': 0, 'UNHANDLED_EXCEPTION': 0, 'CRASH': 0}"
+    },
+    {
+      "check": "validation:no_incorrectly_accepted",
+      "status": "PASS",
+      "detail": "{'REJECTED_AS_EXPECTED': 25, 'ACCEPTED_AS_EXPECTED': 12, 'INCORRECTLY_ACCEPTED': 0, 'INCORRECTLY_REJECTED': 0, 'UNHANDLED_EXCEPTION': 0, 'CRASH': 0}"
+    },
+    {
+      "check": "validation:no_incorrectly_rejected",
+      "status": "PASS",
+      "detail": "{'REJECTED_AS_EXPECTED': 25, 'ACCEPTED_AS_EXPECTED': 12, 'INCORRECTLY_ACCEPTED': 0, 'INCORRECTLY_REJECTED': 0, 'UNHANDLED_EXCEPTION': 0, 'CRASH': 0}"
+    },
+    {
+      "check": "parity:artifact_present",
+      "status": "NOT_RUN",
+      "detail": "BF16 reference run"
+    },
+    {
+      "check": "performance:artifact_present",
+      "status": "PASS",
+      "detail": "D:\\code_ca_nhan\\WindAgent-wt-13-local-contract\\decision-model-benchmark\\results\\benchmark-v2\\performance\\perf-slots1.json"
+    },
+    {
+      "check": "stress:artifact_present",
+      "status": "NOT_RUN",
+      "detail": "reliability suite"
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+[
+  {
+    "payload": "None",
+    "expected": "rejected",
+    "got": "rejected",
+    "verdict": "OK",
+    "detail": "ValueError: non-dict payload",
+    "why": "not an object"
+  },
+  {
+    "payload": "''",
+    "expected": "rejected",
+    "got": "rejected",
+    "verdict": "OK",
+    "detail": "ValueError: non-dict payload",
+    "why": "empty string"
+  },
+  {
+    "payload": "[]",
+    "expected": "rejected",
+    "got": "rejected",
+    "verdict": "OK",
+    "detail": "ValueError: non-dict payload",
+    "why": "empty list"
+  },
+  {
+    "payload": "{}",
+    "expected": "rejected",
+    "got": "rejected",
+    "verdict": "OK",
+    "detail": "ValueError: request missing 'state'",
+    "why": "empty object: no state, no questions"
+  },
+  {
+    "payload": "0",
+    "expected": "rejected",
+    "got": "rejected",
+    "verdict": "OK",
+    "detail": "ValueError: non-dict payload",
+    "why": "integer payload"
+  },
+  {
+    "payload": "{'state': {'x': None}, 'questions': {}}",
+    "expected": "rejected",
+    "got": "accepted",
+    "verdict": "MISMATCH",
+    "detail": "{}",
+    "why": "empty question set"
+  },
+  {
+    "payload": "{'state': 'x', 'questions': {'a': {'type': 'bogus', 'instruc",
+    "expected": "rejected",
+    "got": "rejected",
+    "verdict": "OK",
+    "detail": "ValueError: question 'a': unknown type 'bogus'",
+    "why": "unknown question type"
+  },
+  {
+    "payload": "{'state': 'x', 'questions': {'a': {'type': 'choice', 'instru",
+    "expected": "rejected",
+    "got": "rejected",
+    "verdict": "OK",
+    "detail": "ValueError: question 'a': choice needs a dict of >=2 criteria",
+    "why": "single-option choice"
+  },
+  {
+    "payload": "{'state': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "expected": "accepted",
+    "got": "rejected",
+    "verdict": "MISMATCH",
+    "detail": "ValueError: question 'a': 'instructions' must not be empty; add the text the model should answer",
+    "why": "very long state: Laya truncates to max_len by design"
+  }
+]

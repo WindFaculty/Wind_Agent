@@ -1,0 +1,144 @@
+{
+  "check": "tokenization_parity",
+  "reference": "transformers AutoTokenizer (LibertAIDAI/deem-9b-v1)",
+  "candidate": "llama.cpp b11570 llama-tokenize --no-bos",
+  "add_special_tokens": false,
+  "cases": [
+    {
+      "case": 0,
+      "prompt_sha_prefix": "<state>\n\"The build is red on a Friday evening.\"\n</state>\n\nQu",
+      "hf_len": 72,
+      "llama_len": 72,
+      "identical": true,
+      "hf_first10": [
+        27,
+        2374,
+        29,
+        198,
+        9726,
+        1870,
+        369,
+        2438,
+        383,
+        264
+      ],
+      "llama_first10": [
+        27,
+        2374,
+        29,
+        198,
+        9726,
+        1870,
+        369,
+        2438,
+        383,
+        264
+      ],
+      "hf_last5": [
+        15666,
+        220,
+        17,
+        25,
+        318
+      ],
+      "llama_last5": [
+        15666,
+        220,
+        17,
+        25,
+        318
+      ]
+    },
+    {
+      "case": 1,
+      "prompt_sha_prefix": "<state>\n\"Xin chào, bản build đỏ vào chiều thứ Sáu.\"\n</state>",
+      "hf_len": 76,
+      "llama_len": 76,
+      "identical": true,
+      "hf_first10": [
+        27,
+        2374,
+        29,
+        198,
+        1,
+        55,
+        258,
+        176277,
+        11,
+        170021
+      ],
+      "llama_first10": [
+        27,
+        2374,
+        29,
+        198,
+        1,
+        55,
+        258,
+        176277,
+        11,
+        170021
+      ],
+      "hf_last5": [
+        15666,
+        220,
+        17,
+        25,
+        318
+      ],
+      "llama_last5": [
+        15666,
+        220,
+        17,
+        25,
+        318
+      ]
+    },
+    {
+      "case": 2,
+      "prompt_sha_prefix": "<state>\n{\"branch\":\"main\",\"files_changed\":12,\"task\":\"deploy\"}",
+      "hf_len": 78,
+      "llama_len": 78,
+      "identical": true,
+      "hf_first10": [
+        27,
+        2374,
+        29,
+        198,
+        4754,
+        17404,
+        3147,
+        3689,
+        2129,
+        6972
+      ],
+      "llama_first10": [
+        27,
+        2374,
+        29,
+        198,
+        4754,
+        17404,
+        3147,
+        3689,
+        2129,
+        6972
+      ],
+      "hf_last5": [
+        15666,
+        220,
+        17,
+        25,
+        318
+      ],
+      "llama_last5": [
+        15666,
+        220,
+        17,
+        25,
+        318
+      ]
+    }
+  ],
+  "all_identical": true
+}

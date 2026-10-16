@@ -1,0 +1,73 @@
+{
+  "phase": 4,
+  "check": "deem_parity_verdict",
+  "runtime": "deem-llamacpp-q4km",
+  "reference": "deem-torch-bf16 (LibertAIDAI/deem-9b-v1)",
+  "n_decisions_compared": 14,
+  "n_argmax_agreements": 12,
+  "n_flips": 2,
+  "argmax_parity_rate": 0.8571,
+  "probability_parity": {
+    "max_abs_diff_overall": 0.72293,
+    "max_abs_diff_excluding_flips": 0.228532,
+    "median_abs_diff": 0.025768
+  },
+  "tokenization_parity": "PASS (3/3 prompts byte-identical, see tokenization-parity.json)",
+  "distribution_sanity_all_ok": true,
+  "gpu_deterministic_all": true,
+  "gpu_vs_cpu_agreement_rate": 0.9286,
+  "flip_causes": {
+    "knife_edge_tie_in_reference": 0,
+    "q4_k_m_quantization_shift": 2,
+    "unexplained_backend_divergence": 0
+  },
+  "h2_readout_harness_bug": "REJECTED - on every material flip the llama.cpp CUDA and CPU backends agree with each other, so the letter-slot readout path is backend-independent; the only CUDA/CPU split is on a case whose bf16 distribution is an exact 0.5/0.5 tie and therefore carries no decision signal.",
+  "gate_status": "PARITY_PARTIAL",
+  "gate_note": "Usable in the leaderboard WITH the flip rate published. NOT parity-clean: 4-bit weights change Vietnamese noul decisions materially (max |dp| 0.72), so Q4_K_M must not be the default for safety-critical Vietnamese routing.",
+  "verdicts": [
+    {
+      "case": "noul-vi",
+      "question": "a",
+      "type": "noul",
+      "bf16_top2_gap": 0.703906,
+      "bf16_probs": {
+        "false": 0.148047,
+        "true": 0.851953
+      },
+      "q4km_probs": {
+        "false": 0.870977,
+        "true": 0.129023
+      },
+      "max_abs_diff": 0.72293,
+      "llamacpp_cuda_vs_cpu_agree": true,
+      "cuda_vs_cpu_max_diff": 0.035352,
+      "cause": "q4_k_m_quantization_shift"
+    },
+    {
+      "case": "six-way-choice",
+      "question": "a",
+      "type": "choice",
+      "bf16_top2_gap": 0.060302,
+      "bf16_probs": {
+        "retry": 0.513193,
+        "back": 0.452891,
+        "inspect": 0.00064,
+        "screenshot": 8.1e-05,
+        "escalate": 0.032807,
+        "abort": 0.000388
+      },
+      "q4km_probs": {
+        "retry": 0.301671,
+        "back": 0.612004,
+        "inspect": 0.002467,
+        "screenshot": 0.000149,
+        "escalate": 0.081601,
+        "abort": 0.002107
+      },
+      "max_abs_diff": 0.211522,
+      "llamacpp_cuda_vs_cpu_agree": true,
+      "cuda_vs_cpu_max_diff": 0.086716,
+      "cause": "q4_k_m_quantization_shift"
+    }
+  ]
+}

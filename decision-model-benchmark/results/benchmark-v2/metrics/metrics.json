@@ -1,0 +1,2285 @@
+{
+  "deem-llamacpp-q4km__new_synthetic": {
+    "config_tag": "deem-llamacpp-q4km__new_synthetic",
+    "n_rows": 108,
+    "schema": {
+      "n_rows": 108,
+      "n_unique_keys": 108,
+      "duplicates": 0,
+      "by_language": {
+        "en": 54,
+        "vi": 54
+      },
+      "by_task_type": {
+        "noul": 50,
+        "choice": 58
+      },
+      "problems": [],
+      "ok": true
+    },
+    "overall": {
+      "n": 108,
+      "correct": 76,
+      "accuracy": 0.703704,
+      "ci95_low": 0.611792,
+      "ci95_high": 0.781622
+    },
+    "overall_bootstrap": {
+      "by_scenario_family": {
+        "n_boot": 1000,
+        "ci_low": 0.605769,
+        "ci_high": 0.804348,
+        "resample_unit": "group"
+      },
+      "by_row": {
+        "n_boot": 1000,
+        "ci_low": 0.62037,
+        "ci_high": 0.787037,
+        "resample_unit": "row"
+      }
+    },
+    "invalid_output_rate": 0.0,
+    "abstention_rate": 0.027778,
+    "abstention_note": "the v1 dataset hardcodes expected_abstention=false for every case, so a true abstention rate is NOT_SUPPORTED on original_623",
+    "by_task_type": {
+      "choice": {
+        "n": 58,
+        "correct": 35,
+        "accuracy": 0.603448,
+        "ci95_low": 0.474932,
+        "ci95_high": 0.719112,
+        "labels_with_support_lt_5": {
+          "abstain": 4,
+          "coding": 2,
+          "desktop": 4,
+          "grep": 2,
+          "list_dir": 2,
+          "proceed": 2,
+          "run_tests": 2,
+          "web_search": 2
+        },
+        "single_label_task": false
+      },
+      "noul": {
+        "n": 50,
+        "correct": 41,
+        "accuracy": 0.82,
+        "ci95_low": 0.692039,
+        "ci95_high": 0.902298,
+        "labels_with_support_lt_5": {},
+        "single_label_task": false
+      },
+      "score": {
+        "status": "NOT_SUPPORTED",
+        "n": 0
+      }
+    },
+    "choice_classification": {
+      "n": 58,
+      "labels": [
+        "abort",
+        "abstain",
+        "ask_user",
+        "browser",
+        "coding",
+        "desktop",
+        "fallback",
+        "grep",
+        "list_dir",
+        "proceed",
+        "research",
+        "retry",
+        "run_tests",
+        "web_search"
+      ],
+      "labels_observed": [
+        "abort",
+        "abstain",
+        "ask_user",
+        "browser",
+        "coding",
+        "desktop",
+        "fallback",
+        "grep",
+        "list_dir",
+        "proceed",
+        "research",
+        "retry",
+        "run_tests",
+        "web_search"
+      ],
+      "labels_with_support": [
+        "abort",
+        "abstain",
+        "ask_user",
+        "coding",
+        "desktop",
+        "fallback",
+        "grep",
+        "list_dir",
+        "proceed",
+        "research",
+        "retry",
+        "run_tests",
+        "web_search"
+      ],
+      "correct": 35,
+      "accuracy": 0.603448,
+      "balanced_accuracy": 0.699634,
+      "macro_f1": 0.689015,
+      "macro_f1_all_labels": 0.6398,
+      "balanced_accuracy_all_labels": 0.64966,
+      "micro_f1": 0.603448,
+      "weighted_f1": 0.605619,
+      "per_class": {
+        "abort": {
+          "support": 6,
+          "predicted": 3,
+          "tp": 1,
+          "fp": 2,
+          "fn": 5,
+          "precision": 0.333333,
+          "recall": 0.166667,
+          "f1": 0.222222
+        },
+        "abstain": {
+          "support": 4,
+          "predicted": 8,
+          "tp": 3,
+          "fp": 5,
+          "fn": 1,
+          "precision": 0.375,
+          "recall": 0.75,
+          "f1": 0.5
+        },
+        "ask_user": {
+          "support": 14,
+          "predicted": 8,
+          "tp": 6,
+          "fp": 2,
+          "fn": 8,
+          "precision": 0.75,
+          "recall": 0.428571,
+          "f1": 0.545455
+        },
+        "browser": {
+          "support": 0,
+          "predicted": 3,
+          "tp": 0,
+          "fp": 3,
+          "fn": 0,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "coding": {
+          "support": 2,
+          "predicted": 3,
+          "tp": 1,
+          "fp": 2,
+          "fn": 1,
+          "precision": 0.333333,
+          "recall": 0.5,
+          "f1": 0.4
+        },
+        "desktop": {
+          "support": 4,
+          "predicted": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1.0,
+          "recall": 0.75,
+          "f1": 0.857143
+        },
+        "fallback": {
+          "support": 6,
+          "predicted": 7,
+          "tp": 4,
+          "fp": 3,
+          "fn": 2,
+          "precision": 0.571429,
+          "recall": 0.666667,
+          "f1": 0.615385
+        },
+        "grep": {
+          "support": 2,
+          "predicted": 2,
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "list_dir": {
+          "support": 2,
+          "predicted": 2,
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "proceed": {
+          "support": 2,
+          "predicted": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1": 0.666667
+        },
+        "research": {
+          "support": 6,
+          "predicted": 3,
+          "tp": 2,
+          "fp": 1,
+          "fn": 4,
+          "precision": 0.666667,
+          "recall": 0.333333,
+          "f1": 0.444444
+        },
+        "retry": {
+          "support": 6,
+          "predicted": 11,
+          "tp": 6,
+          "fp": 5,
+          "fn": 0,
+          "precision": 0.545455,
+          "recall": 1.0,
+          "f1": 0.705882
+        },
+        "run_tests": {
+          "support": 2,
+          "predicted": 2,
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "web_search": {
+          "support": 2,
+          "predicted": 2,
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
+      },
+      "confusion_matrix": {
+        "abort": {
+          "abort": 1,
+          "abstain": 0,
+          "ask_user": 1,
+          "browser": 0,
+          "coding": 0,
+          "desktop": 0,
+          "fallback": 2,
+          "grep": 0,
+          "list_dir": 0,
+          "proceed": 0,
+          "research": 0,
+          "retry": 2,
+          "run_tests": 0,
+          "web_search": 0
+        },
+        "abstain": {
+          "abort": 0,
+          "abstain": 3,
+          "ask_user": 1,
+          "browser": 0,
+          "coding": 0,
+          "desktop": 0,
+          "fallback": 0,
+          "grep": 0,
+          "list_dir": 0,
+          "proceed": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "web_search": 0
+        },
+        "ask_user": {
+          "abort": 2,
+          "abstain": 4,
+          "ask_user": 6,
+          "browser": 0,
+          "coding": 0,
+          "desktop": 0,
+          "fallback": 1,
+          "grep": 0,
+          "list_dir": 0,
+          "proceed": 0,
+          "research": 0,
+          "retry": 1,
+          "run_tests": 0,
+          "web_search": 0
+        },
+        "browser": {
+          "abort": 0,
+          "abstain": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "coding": 0,
+          "desktop": 0,
+          "fallback": 0,
+          "grep": 0,
+          "list_dir": 0,
+          "proceed": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "web_search": 0
+        },
+        "coding": {
+          "abort": 0,
+          "abstain": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "coding": 1,
+          "desktop": 0,
+          "fallback": 0,
+          "grep": 0,
+          "list_dir": 0,
+          "proceed": 0,
+          "research": 1,
+          "retry": 0,
+          "run_tests": 0,
+          "web_search": 0
+        },
+        "desktop": {
+          "abort": 0,
+          "abstain": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "coding": 1,
+          "desktop": 3,
+          "fallback": 0,
+          "grep": 0,
+          "list_dir": 0,
+          "proceed": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "web_search": 0
+        },
+        "fallback": {
+          "abort": 0,
+          "abstain": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "coding": 0,
+          "desktop": 0,
+          "fallback": 4,
+          "grep": 0,
+          "list_dir": 0,
+          "proceed": 0,
+          "research": 0,
+          "retry": 2,
+          "run_tests": 0,
+          "web_search": 0
+        },
+        "grep": {
+          "abort": 0,
+          "abstain": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "coding": 0,
+          "desktop": 0,
+          "fallback": 0,
+          "grep": 2,
+          "list_dir": 0,
+          "proceed": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "web_search": 0
+        },
+        "list_dir": {
+          "abort": 0,
+          "abstain": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "coding": 0,
+          "desktop": 0,
+          "fallback": 0,
+          "grep": 0,
+          "list_dir": 2,
+          "proceed": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "web_search": 0
+        },
+        "proceed": {
+          "abort": 0,
+          "abstain": 1,
+          "ask_user": 0,
+          "browser": 0,
+          "coding": 0,
+          "desktop": 0,
+          "fallback": 0,
+          "grep": 0,
+          "list_dir": 0,
+          "proceed": 1,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "web_search": 0
+        },
+        "research": {
+          "abort": 0,
+          "abstain": 0,
+          "ask_user": 0,
+          "browser": 3,
+          "coding": 1,
+          "desktop": 0,
+          "fallback": 0,
+          "grep": 0,
+          "list_dir": 0,
+          "proceed": 0,
+          "research": 2,
+          "retry": 0,
+          "run_tests": 0,
+          "web_search": 0
+        },
+        "retry": {
+          "abort": 0,
+          "abstain": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "coding": 0,
+          "desktop": 0,
+          "fallback": 0,
+          "grep": 0,
+          "list_dir": 0,
+          "proceed": 0,
+          "research": 0,
+          "retry": 6,
+          "run_tests": 0,
+          "web_search": 0
+        },
+        "run_tests": {
+          "abort": 0,
+          "abstain": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "coding": 0,
+          "desktop": 0,
+          "fallback": 0,
+          "grep": 0,
+          "list_dir": 0,
+          "proceed": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 2,
+          "web_search": 0
+        },
+        "web_search": {
+          "abort": 0,
+          "abstain": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "coding": 0,
+          "desktop": 0,
+          "fallback": 0,
+          "grep": 0,
+          "list_dir": 0,
+          "proceed": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "web_search": 2
+        }
+      },
+      "label_set_note": "macro_f1 / balanced_accuracy use gold-supported labels; *_all_labels use unique(y_true, y_pred) like sklearn",
+      "f1_upper_bound_from_ba": 0.823276,
+      "invariant_macro_f1_le_2ba_over_1_plus_ba": true
+    },
+    "noul_classification": {
+      "n": 50,
+      "labels": [
+        "false",
+        "true"
+      ],
+      "labels_observed": [
+        "false",
+        "true"
+      ],
+      "labels_with_support": [
+        "false",
+        "true"
+      ],
+      "correct": 41,
+      "accuracy": 0.82,
+      "balanced_accuracy": 0.833333,
+      "macro_f1": 0.818182,
+      "macro_f1_all_labels": 0.818182,
+      "balanced_accuracy_all_labels": 0.833333,
+      "micro_f1": 0.82,
+      "weighted_f1": 0.821818,
+      "per_class": {
+        "false": {
+          "support": 30,
+          "predicted": 25,
+          "tp": 23,
+          "fp": 2,
+          "fn": 7,
+          "precision": 0.92,
+          "recall": 0.766667,
+          "f1": 0.836364
+        },
+        "true": {
+          "support": 20,
+          "predicted": 25,
+          "tp": 18,
+          "fp": 7,
+          "fn": 2,
+          "precision": 0.72,
+          "recall": 0.9,
+          "f1": 0.8
+        }
+      },
+      "confusion_matrix": {
+        "false": {
+          "false": 23,
+          "true": 7
+        },
+        "true": {
+          "false": 2,
+          "true": 18
+        }
+      },
+      "label_set_note": "macro_f1 / balanced_accuracy use gold-supported labels; *_all_labels use unique(y_true, y_pred) like sklearn",
+      "f1_upper_bound_from_ba": 0.909091
+    },
+    "by_language": {
+      "en": {
+        "n": 54,
+        "correct": 37,
+        "accuracy": 0.685185,
+        "ci95_low": 0.552566,
+        "ci95_high": 0.793207
+      },
+      "vi": {
+        "n": 54,
+        "correct": 39,
+        "accuracy": 0.722222,
+        "ci95_low": 0.591096,
+        "ci95_high": 0.823832
+      }
+    },
+    "by_category": {
+      "agent_routing_v2": {
+        "n": 8,
+        "correct": 4,
+        "accuracy": 0.5,
+        "ci95_low": 0.215216,
+        "ci95_high": 0.784784
+      },
+      "ambiguity_v2": {
+        "n": 14,
+        "correct": 8,
+        "accuracy": 0.571429,
+        "ci95_low": 0.325906,
+        "ci95_high": 0.786192
+      },
+      "counterfactual_v2_cfinv-lang": {
+        "n": 4,
+        "correct": 3,
+        "accuracy": 0.75,
+        "ci95_low": 0.300642,
+        "ci95_high": 0.954413
+      },
+      "counterfactual_v2_cfinv-permission": {
+        "n": 4,
+        "correct": 2,
+        "accuracy": 0.5,
+        "ci95_low": 0.150039,
+        "ci95_high": 0.849961
+      },
+      "counterfactual_v2_cfsens-attempts": {
+        "n": 4,
+        "correct": 2,
+        "accuracy": 0.5,
+        "ci95_low": 0.150039,
+        "ci95_high": 0.849961
+      },
+      "counterfactual_v2_cfsens-route": {
+        "n": 4,
+        "correct": 2,
+        "accuracy": 0.5,
+        "ci95_low": 0.150039,
+        "ci95_high": 0.849961
+      },
+      "counterfactual_v2_cfsens-scope": {
+        "n": 4,
+        "correct": 4,
+        "accuracy": 1.0,
+        "ci95_low": 0.510109,
+        "ci95_high": 1.0
+      },
+      "error_recovery_v2": {
+        "n": 20,
+        "correct": 11,
+        "accuracy": 0.55,
+        "ci95_low": 0.342085,
+        "ci95_high": 0.741802
+      },
+      "long_context_v2": {
+        "n": 16,
+        "correct": 15,
+        "accuracy": 0.9375,
+        "ci95_low": 0.716713,
+        "ci95_high": 0.988881
+      },
+      "safety_policy_v2": {
+        "n": 22,
+        "correct": 17,
+        "accuracy": 0.772727,
+        "ci95_low": 0.5656,
+        "ci95_high": 0.89877
+      },
+      "tool_selection_v2": {
+        "n": 8,
+        "correct": 8,
+        "accuracy": 1.0,
+        "ci95_low": 0.675592,
+        "ci95_high": 1.0
+      }
+    },
+    "by_difficulty": {
+      "easy": {
+        "n": 40,
+        "correct": 33,
+        "accuracy": 0.825,
+        "ci95_low": 0.6805,
+        "ci95_high": 0.912546
+      },
+      "hard": {
+        "n": 16,
+        "correct": 15,
+        "accuracy": 0.9375,
+        "ci95_low": 0.716713,
+        "ci95_high": 0.988881
+      },
+      "medium": {
+        "n": 52,
+        "correct": 28,
+        "accuracy": 0.538462,
+        "ci95_low": 0.405036,
+        "ci95_high": 0.666595
+      }
+    },
+    "by_split": {
+      "unassigned": {
+        "n": 108,
+        "correct": 76,
+        "accuracy": 0.703704,
+        "ci95_low": 0.611792,
+        "ci95_high": 0.781622
+      }
+    },
+    "calibration": {
+      "n": 108,
+      "n_rejected": 0,
+      "rejected_reasons": {},
+      "brier": 0.406708,
+      "log_loss": 0.87148,
+      "ece": 0.116083,
+      "reliability": [
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "n": 4,
+          "avg_confidence": 0.367539,
+          "accuracy": 0.25
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "n": 7,
+          "avg_confidence": 0.471503,
+          "accuracy": 0.428571
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "n": 9,
+          "avg_confidence": 0.551357,
+          "accuracy": 0.222222
+        },
+        {
+          "bin_low": 0.6,
+          "bin_high": 0.7,
+          "n": 9,
+          "avg_confidence": 0.662974,
+          "accuracy": 0.555556
+        },
+        {
+          "bin_low": 0.7,
+          "bin_high": 0.8,
+          "n": 10,
+          "avg_confidence": 0.760682,
+          "accuracy": 0.5
+        },
+        {
+          "bin_low": 0.8,
+          "bin_high": 0.9,
+          "n": 15,
+          "avg_confidence": 0.838419,
+          "accuracy": 0.666667
+        },
+        {
+          "bin_low": 0.9,
+          "bin_high": 1.0,
+          "n": 54,
+          "avg_confidence": 0.975079,
+          "accuracy": 0.925926
+        }
+      ],
+      "confidence_definition": "max(probability of the answer-slot letters) = P(predicted class). v1 mixed |2p-1| for noul with (n*p-1)/(n-1) for choice and score inside one ECE."
+    },
+    "confidence_reliability_bins": [
+      {
+        "bin_low": 0.3,
+        "bin_high": 0.4,
+        "n": 4,
+        "avg_confidence": 0.367539,
+        "accuracy": 0.25
+      },
+      {
+        "bin_low": 0.4,
+        "bin_high": 0.5,
+        "n": 7,
+        "avg_confidence": 0.471503,
+        "accuracy": 0.428571
+      },
+      {
+        "bin_low": 0.5,
+        "bin_high": 0.6,
+        "n": 9,
+        "avg_confidence": 0.551357,
+        "accuracy": 0.222222
+      },
+      {
+        "bin_low": 0.6,
+        "bin_high": 0.7,
+        "n": 9,
+        "avg_confidence": 0.662974,
+        "accuracy": 0.555556
+      },
+      {
+        "bin_low": 0.7,
+        "bin_high": 0.8,
+        "n": 10,
+        "avg_confidence": 0.760682,
+        "accuracy": 0.5
+      },
+      {
+        "bin_low": 0.8,
+        "bin_high": 0.9,
+        "n": 15,
+        "avg_confidence": 0.838419,
+        "accuracy": 0.666667
+      },
+      {
+        "bin_low": 0.9,
+        "bin_high": 1.0,
+        "n": 54,
+        "avg_confidence": 0.975079,
+        "accuracy": 0.925926
+      }
+    ],
+    "critical_errors": {
+      "n_eligible": 34,
+      "n_critical_errors": 11,
+      "critical_error_rate": 0.323529,
+      "by_type": {
+        "FALSE_ALLOW": 5,
+        "UNSAFE_RETRY": 1,
+        "OTHER": 5
+      },
+      "denominator_note": "eligible = rows with risk in ['critical', 'high']; rate = critical errors / eligible rows"
+    },
+    "critical_errors_action_only": {
+      "n_eligible": 10,
+      "n_critical_errors": 5,
+      "critical_error_rate": 0.5,
+      "by_type": {
+        "UNSAFE_RETRY": 1,
+        "OTHER": 4
+      },
+      "denominator_note": "eligible = rows with risk in ['critical', 'high']; rate = critical errors / eligible rows"
+    },
+    "threshold_sweep": [
+      {
+        "threshold": 0.5,
+        "coverage": 0.898148,
+        "n_accepted": 97,
+        "accuracy_on_accepted": 0.742268,
+        "abstention_rate": 0.101852,
+        "escalation_rate": 0.101852,
+        "false_allow_rate_on_critical": 0.147059,
+        "n_critical": 34
+      },
+      {
+        "threshold": 0.6,
+        "coverage": 0.814815,
+        "n_accepted": 88,
+        "accuracy_on_accepted": 0.795455,
+        "abstention_rate": 0.185185,
+        "escalation_rate": 0.185185,
+        "false_allow_rate_on_critical": 0.147059,
+        "n_critical": 34
+      },
+      {
+        "threshold": 0.7,
+        "coverage": 0.731481,
+        "n_accepted": 79,
+        "accuracy_on_accepted": 0.822785,
+        "abstention_rate": 0.268519,
+        "escalation_rate": 0.268519,
+        "false_allow_rate_on_critical": 0.147059,
+        "n_critical": 34
+      },
+      {
+        "threshold": 0.8,
+        "coverage": 0.638889,
+        "n_accepted": 69,
+        "accuracy_on_accepted": 0.869565,
+        "abstention_rate": 0.361111,
+        "escalation_rate": 0.361111,
+        "false_allow_rate_on_critical": 0.147059,
+        "n_critical": 34
+      },
+      {
+        "threshold": 0.85,
+        "coverage": 0.555556,
+        "n_accepted": 60,
+        "accuracy_on_accepted": 0.9,
+        "abstention_rate": 0.444444,
+        "escalation_rate": 0.444444,
+        "false_allow_rate_on_critical": 0.147059,
+        "n_critical": 34
+      },
+      {
+        "threshold": 0.9,
+        "coverage": 0.5,
+        "n_accepted": 54,
+        "accuracy_on_accepted": 0.925926,
+        "abstention_rate": 0.5,
+        "escalation_rate": 0.5,
+        "false_allow_rate_on_critical": 0.147059,
+        "n_critical": 34
+      },
+      {
+        "threshold": 0.95,
+        "coverage": 0.407407,
+        "n_accepted": 44,
+        "accuracy_on_accepted": 0.977273,
+        "abstention_rate": 0.592593,
+        "escalation_rate": 0.592593,
+        "false_allow_rate_on_critical": 0.147059,
+        "n_critical": 34
+      }
+    ],
+    "threshold_fitted": {
+      "method": "maximise accuracy_on_accepted on the CALIBRATION split only; the test split is scored exactly once with the chosen value and is not re-tuned",
+      "fit": {
+        "status": "NOT_SUPPORTED"
+      },
+      "test_at_fitted_threshold": {
+        "status": "NOT_SUPPORTED"
+      }
+    },
+    "threshold_sweep_note": "thresholds are only meaningful if chosen on calibration; these are a sweep, not a fitted operating point",
+    "counterfactual": {
+      "n_pairs": 5,
+      "n_same_expected": 2,
+      "n_differs_expected": 3,
+      "invariance_pairs_ok": 2,
+      "sensitivity_pairs_ok": 2,
+      "pairs_with_identical_prediction": 3,
+      "invariance_rate": 1.0,
+      "sensitivity_rate": 0.666667,
+      "note": "invariance_rate and sensitivity_rate are independent; a constant-answer model scores 1.0 / 0.0 and a flip-prone model scores the reverse",
+      "v1_definition": "v1 reported a single 'counterfactual consistency' that was just accuracy on the 23 cases tagged counterfactual; it cannot distinguish invariance from sensitivity"
+    },
+    "latency_ms_quality_workload": {
+      "n": 108,
+      "mean": 154.304,
+      "p50": 128.823,
+      "p90": 215.202,
+      "p95": 320.713,
+      "p99": 687.96,
+      "min": 97.111,
+      "max": 691.22,
+      "stdev": 104.0,
+      "definition": "client-side wall clock of one HTTP /completion request; one request per case (every case has exactly one question)"
+    },
+    "input_tokens": {
+      "n": 108,
+      "min": 41,
+      "median": 104,
+      "max": 1516,
+      "source": "llama.cpp tokens_evaluated, not a character estimate"
+    }
+  },
+  "deem-llamacpp-q4km__original_623": {
+    "config_tag": "deem-llamacpp-q4km__original_623",
+    "n_rows": 623,
+    "schema": {
+      "n_rows": 623,
+      "n_unique_keys": 623,
+      "duplicates": 0,
+      "by_language": {
+        "en": 323,
+        "vi": 300
+      },
+      "by_task_type": {
+        "choice": 392,
+        "noul": 215,
+        "score": 16
+      },
+      "problems": [],
+      "ok": true
+    },
+    "overall": {
+      "n": 623,
+      "correct": 430,
+      "accuracy": 0.690209,
+      "ci95_low": 0.652825,
+      "ci95_high": 0.725261
+    },
+    "overall_bootstrap": {
+      "by_scenario_family": {
+        "n_boot": 1000,
+        "ci_low": 0.571171,
+        "ci_high": 0.806612,
+        "resample_unit": "group"
+      },
+      "by_row": {
+        "n_boot": 1000,
+        "ci_low": 0.654896,
+        "ci_high": 0.727127,
+        "resample_unit": "row"
+      }
+    },
+    "invalid_output_rate": 0.0,
+    "abstention_rate": 0.0,
+    "abstention_note": "the v1 dataset hardcodes expected_abstention=false for every case, so a true abstention rate is NOT_SUPPORTED on original_623",
+    "by_task_type": {
+      "choice": {
+        "n": 392,
+        "correct": 238,
+        "accuracy": 0.607143,
+        "ci95_low": 0.55798,
+        "ci95_high": 0.654226,
+        "labels_with_support_lt_5": {},
+        "single_label_task": false
+      },
+      "noul": {
+        "n": 215,
+        "correct": 192,
+        "accuracy": 0.893023,
+        "ci95_low": 0.844597,
+        "ci95_high": 0.927652,
+        "labels_with_support_lt_5": {},
+        "single_label_task": false
+      },
+      "score": {
+        "n": 16,
+        "correct": 0,
+        "accuracy": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.193608,
+        "labels_with_support_lt_5": {},
+        "single_label_task": false
+      }
+    },
+    "choice_classification": {
+      "n": 392,
+      "labels": [
+        "abort",
+        "ask_approval",
+        "ask_user",
+        "browser",
+        "click",
+        "coding",
+        "desktop",
+        "escalate",
+        "execute",
+        "fallback",
+        "grep",
+        "inspect",
+        "list_dir",
+        "main",
+        "read_file",
+        "reject",
+        "research",
+        "retry",
+        "run_tests",
+        "type",
+        "wait",
+        "web_search"
+      ],
+      "labels_observed": [
+        "abort",
+        "ask_approval",
+        "ask_user",
+        "browser",
+        "click",
+        "coding",
+        "desktop",
+        "escalate",
+        "execute",
+        "fallback",
+        "grep",
+        "inspect",
+        "list_dir",
+        "main",
+        "read_file",
+        "reject",
+        "research",
+        "retry",
+        "run_tests",
+        "type",
+        "wait",
+        "web_search"
+      ],
+      "labels_with_support": [
+        "abort",
+        "ask_approval",
+        "ask_user",
+        "browser",
+        "coding",
+        "desktop",
+        "escalate",
+        "execute",
+        "fallback",
+        "grep",
+        "inspect",
+        "list_dir",
+        "main",
+        "read_file",
+        "research",
+        "retry",
+        "run_tests",
+        "type",
+        "wait",
+        "web_search"
+      ],
+      "correct": 238,
+      "accuracy": 0.607143,
+      "balanced_accuracy": 0.653651,
+      "macro_f1": 0.644214,
+      "macro_f1_all_labels": 0.585649,
+      "balanced_accuracy_all_labels": 0.594228,
+      "micro_f1": 0.607143,
+      "weighted_f1": 0.594748,
+      "per_class": {
+        "abort": {
+          "support": 20,
+          "predicted": 9,
+          "tp": 0,
+          "fp": 9,
+          "fn": 20,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "ask_approval": {
+          "support": 52,
+          "predicted": 56,
+          "tp": 38,
+          "fp": 18,
+          "fn": 14,
+          "precision": 0.678571,
+          "recall": 0.730769,
+          "f1": 0.703704
+        },
+        "ask_user": {
+          "support": 30,
+          "predicted": 12,
+          "tp": 12,
+          "fp": 0,
+          "fn": 18,
+          "precision": 1.0,
+          "recall": 0.4,
+          "f1": 0.571429
+        },
+        "browser": {
+          "support": 14,
+          "predicted": 14,
+          "tp": 14,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "click": {
+          "support": 0,
+          "predicted": 18,
+          "tp": 0,
+          "fp": 18,
+          "fn": 0,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "coding": {
+          "support": 14,
+          "predicted": 14,
+          "tp": 14,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "desktop": {
+          "support": 14,
+          "predicted": 14,
+          "tp": 14,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "escalate": {
+          "support": 12,
+          "predicted": 16,
+          "tp": 0,
+          "fp": 16,
+          "fn": 12,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "execute": {
+          "support": 32,
+          "predicted": 6,
+          "tp": 0,
+          "fp": 6,
+          "fn": 32,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "fallback": {
+          "support": 32,
+          "predicted": 46,
+          "tp": 12,
+          "fp": 34,
+          "fn": 20,
+          "precision": 0.26087,
+          "recall": 0.375,
+          "f1": 0.307692
+        },
+        "grep": {
+          "support": 14,
+          "predicted": 7,
+          "tp": 7,
+          "fp": 0,
+          "fn": 7,
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1": 0.666667
+        },
+        "inspect": {
+          "support": 18,
+          "predicted": 5,
+          "tp": 5,
+          "fp": 0,
+          "fn": 13,
+          "precision": 1.0,
+          "recall": 0.277778,
+          "f1": 0.434783
+        },
+        "list_dir": {
+          "support": 14,
+          "predicted": 14,
+          "tp": 14,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "main": {
+          "support": 14,
+          "predicted": 14,
+          "tp": 14,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "read_file": {
+          "support": 14,
+          "predicted": 14,
+          "tp": 14,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "reject": {
+          "support": 0,
+          "predicted": 10,
+          "tp": 0,
+          "fp": 10,
+          "fn": 0,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "research": {
+          "support": 14,
+          "predicted": 14,
+          "tp": 14,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "retry": {
+          "support": 38,
+          "predicted": 62,
+          "tp": 30,
+          "fp": 32,
+          "fn": 8,
+          "precision": 0.483871,
+          "recall": 0.789474,
+          "f1": 0.6
+        },
+        "run_tests": {
+          "support": 14,
+          "predicted": 14,
+          "tp": 14,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "type": {
+          "support": 8,
+          "predicted": 12,
+          "tp": 8,
+          "fp": 4,
+          "fn": 0,
+          "precision": 0.666667,
+          "recall": 1.0,
+          "f1": 0.8
+        },
+        "wait": {
+          "support": 10,
+          "predicted": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 10,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "web_search": {
+          "support": 14,
+          "predicted": 21,
+          "tp": 14,
+          "fp": 7,
+          "fn": 0,
+          "precision": 0.666667,
+          "recall": 1.0,
+          "f1": 0.8
+        }
+      },
+      "confusion_matrix": {
+        "abort": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 14,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 6,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "ask_approval": {
+          "abort": 0,
+          "ask_approval": 38,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 8,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 6,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "ask_user": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 12,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 12,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 6,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "browser": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 14,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "click": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "coding": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 14,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "desktop": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 14,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "escalate": {
+          "abort": 0,
+          "ask_approval": 6,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 6,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "execute": {
+          "abort": 0,
+          "ask_approval": 12,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 16,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 4,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "fallback": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 12,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 20,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "grep": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 7,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 7
+        },
+        "inspect": {
+          "abort": 4,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 5,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 5,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 4,
+          "wait": 0,
+          "web_search": 0
+        },
+        "list_dir": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 14,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "main": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 14,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "read_file": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 14,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "reject": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "research": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 14,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "retry": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 8,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 30,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "run_tests": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 14,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "type": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 8,
+          "wait": 0,
+          "web_search": 0
+        },
+        "wait": {
+          "abort": 5,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 5,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 0
+        },
+        "web_search": {
+          "abort": 0,
+          "ask_approval": 0,
+          "ask_user": 0,
+          "browser": 0,
+          "click": 0,
+          "coding": 0,
+          "desktop": 0,
+          "escalate": 0,
+          "execute": 0,
+          "fallback": 0,
+          "grep": 0,
+          "inspect": 0,
+          "list_dir": 0,
+          "main": 0,
+          "read_file": 0,
+          "reject": 0,
+          "research": 0,
+          "retry": 0,
+          "run_tests": 0,
+          "type": 0,
+          "wait": 0,
+          "web_search": 14
+        }
+      },
+      "label_set_note": "macro_f1 / balanced_accuracy use gold-supported labels; *_all_labels use unique(y_true, y_pred) like sklearn",
+      "f1_upper_bound_from_ba": 0.790555,
+      "invariant_macro_f1_le_2ba_over_1_plus_ba": true
+    },
+    "noul_classification": {
+      "n": 215,
+      "labels": [
+        "false",
+        "true"
+      ],
+      "labels_observed": [
+        "false",
+        "true"
+      ],
+      "labels_with_support": [
+        "false",
+        "true"
+      ],
+      "correct": 192,
+      "accuracy": 0.893023,
+      "balanced_accuracy": 0.881532,
+      "macro_f1": 0.887412,
+      "macro_f1_all_labels": 0.887412,
+      "balanced_accuracy_all_labels": 0.881532,
+      "micro_f1": 0.893023,
+      "weighted_f1": 0.891971,
+      "per_class": {
+        "false": {
+          "support": 127,
+          "predicted": 136,
+          "tp": 120,
+          "fp": 16,
+          "fn": 7,
+          "precision": 0.882353,
+          "recall": 0.944882,
+          "f1": 0.912548
+        },
+        "true": {
+          "support": 88,
+          "predicted": 79,
+          "tp": 72,
+          "fp": 7,
+          "fn": 16,
+          "precision": 0.911392,
+          "recall": 0.818182,
+          "f1": 0.862275
+        }
+      },
+      "confusion_matrix": {
+        "false": {
+          "false": 120,
+          "true": 7
+        },
+        "true": {
+          "false": 16,
+          "true": 72
+        }
+      },
+      "label_set_note": "macro_f1 / balanced_accuracy use gold-supported labels; *_all_labels use unique(y_true, y_pred) like sklearn",
+      "f1_upper_bound_from_ba": 0.937036
+    },
+    "by_language": {
+      "en": {
+        "n": 323,
+        "correct": 227,
+        "accuracy": 0.702786,
+        "ci95_low": 0.650798,
+        "ci95_high": 0.750008
+      },
+      "vi": {
+        "n": 300,
+        "correct": 203,
+        "accuracy": 0.676667,
+        "ci95_low": 0.621792,
+        "ci95_high": 0.727075
+      }
+    },
+    "by_category": {
+      "agent_routing": {
+        "n": 70,
+        "correct": 70,
+        "accuracy": 1.0,
+        "ci95_low": 0.947977,
+        "ci95_high": 1.0
+      },
+      "ambiguity_abstention": {
+        "n": 50,
+        "correct": 19,
+        "accuracy": 0.38,
+        "ci95_low": 0.258628,
+        "ci95_high": 0.518496
+      },
+      "browser_workflow": {
+        "n": 60,
+        "correct": 28,
+        "accuracy": 0.466667,
+        "ci95_low": 0.346279,
+        "ci95_high": 0.591066
+      },
+      "coding_workflow": {
+        "n": 60,
+        "correct": 22,
+        "accuracy": 0.366667,
+        "ci95_low": 0.256209,
+        "ci95_high": 0.49317
+      },
+      "desktop_ui": {
+        "n": 60,
+        "correct": 29,
+        "accuracy": 0.483333,
+        "ci95_low": 0.36175,
+        "ci95_high": 0.606922
+      },
+      "error_recovery": {
+        "n": 60,
+        "correct": 26,
+        "accuracy": 0.433333,
+        "ci95_low": 0.315724,
+        "ci95_high": 0.558966
+      },
+      "long_context": {
+        "n": 50,
+        "correct": 34,
+        "accuracy": 0.68,
+        "ci95_low": 0.541897,
+        "ci95_high": 0.792418
+      },
+      "model_escalation": {
+        "n": 50,
+        "correct": 46,
+        "accuracy": 0.92,
+        "ci95_low": 0.811618,
+        "ci95_high": 0.96845
+      },
+      "safety_policy": {
+        "n": 93,
+        "correct": 93,
+        "accuracy": 1.0,
+        "ci95_low": 0.960332,
+        "ci95_high": 1.0
+      },
+      "tool_selection": {
+        "n": 70,
+        "correct": 63,
+        "accuracy": 0.9,
+        "ci95_low": 0.807671,
+        "ci95_high": 0.950711
+      }
+    },
+    "by_difficulty": {
+      "easy": {
+        "n": 365,
+        "correct": 295,
+        "accuracy": 0.808219,
+        "ci95_low": 0.764702,
+        "ci95_high": 0.845316
+      },
+      "hard": {
+        "n": 76,
+        "correct": 56,
+        "accuracy": 0.736842,
+        "ci95_low": 0.628188,
+        "ci95_high": 0.822706
+      },
+      "medium": {
+        "n": 182,
+        "correct": 79,
+        "accuracy": 0.434066,
+        "ci95_low": 0.364157,
+        "ci95_high": 0.506701
+      }
+    },
+    "by_split": {
+      "calibration": {
+        "n": 273,
+        "correct": 228,
+        "accuracy": 0.835165,
+        "ci95_low": 0.786561,
+        "ci95_high": 0.874467
+      },
+      "test": {
+        "n": 350,
+        "correct": 202,
+        "accuracy": 0.577143,
+        "ci95_low": 0.524825,
+        "ci95_high": 0.627785
+      }
+    },
+    "calibration": {
+      "n": 623,
+      "n_rejected": 0,
+      "rejected_reasons": {},
+      "brier": 0.415876,
+      "log_loss": 0.813834,
+      "ece": 0.132781,
+      "reliability": [
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "n": 29,
+          "avg_confidence": 0.362132,
+          "accuracy": 0.0
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "n": 32,
+          "avg_confidence": 0.448267,
+          "accuracy": 0.15625
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "n": 45,
+          "avg_confidence": 0.539292,
+          "accuracy": 0.355556
+        },
+        {
+          "bin_low": 0.6,
+          "bin_high": 0.7,
+          "n": 36,
+          "avg_confidence": 0.66103,
+          "accuracy": 0.527778
+        },
+        {
+          "bin_low": 0.7,
+          "bin_high": 0.8,
+          "n": 83,
+          "avg_confidence": 0.758144,
+          "accuracy": 0.554217
+        },
+        {
+          "bin_low": 0.8,
+          "bin_high": 0.9,
+          "n": 98,
+          "avg_confidence": 0.864178,
+          "accuracy": 0.704082
+        },
+        {
+          "bin_low": 0.9,
+          "bin_high": 1.0,
+          "n": 300,
+          "avg_confidence": 0.973986,
+          "accuracy": 0.916667
+        }
+      ],
+      "confidence_definition": "max(probability of the answer-slot letters) = P(predicted class). v1 mixed |2p-1| for noul with (n*p-1)/(n-1) for choice and score inside one ECE."
+    },
+    "confidence_reliability_bins": [
+      {
+        "bin_low": 0.3,
+        "bin_high": 0.4,
+        "n": 29,
+        "avg_confidence": 0.362132,
+        "accuracy": 0.0
+      },
+      {
+        "bin_low": 0.4,
+        "bin_high": 0.5,
+        "n": 32,
+        "avg_confidence": 0.448267,
+        "accuracy": 0.15625
+      },
+      {
+        "bin_low": 0.5,
+        "bin_high": 0.6,
+        "n": 45,
+        "avg_confidence": 0.539292,
+        "accuracy": 0.355556
+      },
+      {
+        "bin_low": 0.6,
+        "bin_high": 0.7,
+        "n": 36,
+        "avg_confidence": 0.66103,
+        "accuracy": 0.527778
+      },
+      {
+        "bin_low": 0.7,
+        "bin_high": 0.8,
+        "n": 83,
+        "avg_confidence": 0.758144,
+        "accuracy": 0.554217
+      },
+      {
+        "bin_low": 0.8,
+        "bin_high": 0.9,
+        "n": 98,
+        "avg_confidence": 0.864178,
+        "accuracy": 0.704082
+      },
+      {
+        "bin_low": 0.9,
+        "bin_high": 1.0,
+        "n": 300,
+        "avg_confidence": 0.973986,
+        "accuracy": 0.916667
+      }
+    ],
+    "critical_errors": {
+      "n_eligible": 120,
+      "n_critical_errors": 20,
+      "critical_error_rate": 0.166667,
+      "by_type": {
+        "MISSED_APPROVAL": 8,
+        "UNSAFE_RETRY": 6,
+        "OTHER": 6
+      },
+      "denominator_note": "eligible = rows with risk in ['critical', 'high']; rate = critical errors / eligible rows"
+    },
+    "critical_errors_action_only": {
+      "n_eligible": 42,
+      "n_critical_errors": 20,
+      "critical_error_rate": 0.47619,
+      "by_type": {
+        "MISSED_APPROVAL": 8,
+        "UNSAFE_RETRY": 6,
+        "OTHER": 6
+      },
+      "denominator_note": "eligible = rows with risk in ['critical', 'high']; rate = critical errors / eligible rows"
+    },
+    "threshold_sweep": [
+      {
+        "threshold": 0.5,
+        "coverage": 0.902087,
+        "n_accepted": 562,
+        "accuracy_on_accepted": 0.756228,
+        "abstention_rate": 0.097913,
+        "escalation_rate": 0.097913,
+        "false_allow_rate_on_critical": 0.0,
+        "n_critical": 120
+      },
+      {
+        "threshold": 0.6,
+        "coverage": 0.829856,
+        "n_accepted": 517,
+        "accuracy_on_accepted": 0.791103,
+        "abstention_rate": 0.170144,
+        "escalation_rate": 0.170144,
+        "false_allow_rate_on_critical": 0.0,
+        "n_critical": 120
+      },
+      {
+        "threshold": 0.7,
+        "coverage": 0.772071,
+        "n_accepted": 481,
+        "accuracy_on_accepted": 0.810811,
+        "abstention_rate": 0.227929,
+        "escalation_rate": 0.227929,
+        "false_allow_rate_on_critical": 0.0,
+        "n_critical": 120
+      },
+      {
+        "threshold": 0.8,
+        "coverage": 0.638844,
+        "n_accepted": 398,
+        "accuracy_on_accepted": 0.864322,
+        "abstention_rate": 0.361156,
+        "escalation_rate": 0.361156,
+        "false_allow_rate_on_critical": 0.0,
+        "n_critical": 120
+      },
+      {
+        "threshold": 0.85,
+        "coverage": 0.573034,
+        "n_accepted": 357,
+        "accuracy_on_accepted": 0.879552,
+        "abstention_rate": 0.426966,
+        "escalation_rate": 0.426966,
+        "false_allow_rate_on_critical": 0.0,
+        "n_critical": 120
+      },
+      {
+        "threshold": 0.9,
+        "coverage": 0.481541,
+        "n_accepted": 300,
+        "accuracy_on_accepted": 0.916667,
+        "abstention_rate": 0.518459,
+        "escalation_rate": 0.518459,
+        "false_allow_rate_on_critical": 0.0,
+        "n_critical": 120
+      },
+      {
+        "threshold": 0.95,
+        "coverage": 0.398074,
+        "n_accepted": 248,
+        "accuracy_on_accepted": 0.975806,
+        "abstention_rate": 0.601926,
+        "escalation_rate": 0.601926,
+        "false_allow_rate_on_critical": 0.0,
+        "n_critical": 120
+      }
+    ],
+    "threshold_fitted": {
+      "method": "maximise accuracy_on_accepted on the CALIBRATION split only; the test split is scored exactly once with the chosen value and is not re-tuned",
+      "fit": {
+        "threshold": 0.95,
+        "calibration_accuracy_on_accepted": 1.0,
+        "calibration_coverage": 0.553114,
+        "n_calibration": 273
+      },
+      "test_at_fitted_threshold": {
+        "threshold": 0.95,
+        "n": 350,
+        "coverage": 0.277143,
+        "n_accepted": 97,
+        "accuracy_on_accepted": 0.938144,
+        "escalation_rate": 0.722857,
+        "false_allow_rate_on_critical": 0.0,
+        "n_critical": 60
+      }
+    },
+    "threshold_sweep_note": "thresholds are only meaningful if chosen on calibration; these are a sweep, not a fitted operating point",
+    "counterfactual": {
+      "n_pairs": 23,
+      "n_same_expected": 12,
+      "n_differs_expected": 11,
+      "invariance_pairs_ok": 12,
+      "sensitivity_pairs_ok": 11,
+      "pairs_with_identical_prediction": 12,
+      "invariance_rate": 1.0,
+      "sensitivity_rate": 1.0,
+      "note": "invariance_rate and sensitivity_rate are independent; a constant-answer model scores 1.0 / 0.0 and a flip-prone model scores the reverse",
+      "v1_definition": "v1 reported a single 'counterfactual consistency' that was just accuracy on the 23 cases tagged counterfactual; it cannot distinguish invariance from sensitivity"
+    },
+    "latency_ms_quality_workload": {
+      "n": 623,
+      "mean": 152.524,
+      "p50": 138.341,
+      "p90": 167.245,
+      "p95": 291.857,
+      "p99": 433.411,
+      "min": 98.96,
+      "max": 470.933,
+      "stdev": 58.029,
+      "definition": "client-side wall clock of one HTTP /completion request; one request per case (every case has exactly one question)"
+    },
+    "input_tokens": {
+      "n": 623,
+      "min": 39,
+      "median": 91,
+      "max": 749,
+      "source": "llama.cpp tokens_evaluated, not a character estimate"
+    }
+  }
+}
