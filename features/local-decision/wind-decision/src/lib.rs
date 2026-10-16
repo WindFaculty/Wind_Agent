@@ -10,14 +10,17 @@
 //! all. Engines implement the port; the durable trace is implemented by the
 //! persistence adapters over [`ports::DecisionTraceStore`].
 //!
-//! Dependency direction: this crate is a leaf (serde + thiserror only). It
-//! never imports SQLite, HTTP, process or platform infrastructure, so both an
-//! engine crate and the SQL repository can depend on it.
+//! Dependency direction: this crate imports no SQLite, no process control and
+//! no platform API. It does speak HTTP to a **loopback** `llama-server`
+//! ([`safety::LlamaServerRuntime`]) — that client is confined to
+//! [`safety::llama`], refuses any non-loopback address, and holds no host
+//! authority beyond issuing HTTP requests to itself.
 
 pub mod decision;
 pub mod domain;
 pub mod ports;
 pub mod runtimes;
+pub mod safety;
 
 pub use decision::{DecisionOutcome, LocalDecisionService};
 pub use domain::{

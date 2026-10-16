@@ -342,7 +342,11 @@
       "manifest": "features/local-decision/CAPABILITY.toml",
       "owned_state_machines": [
         "decision_outcome_lifecycle",
-        "decision_runtime_lifecycle"
+        "decision_runtime_lifecycle",
+        "safety_tier1_gate",
+        "safety_tier2_approval_gate",
+        "safety_tier2_error_recovery",
+        "safety_tier3_shadow_trace"
       ],
       "owned_tables": [
         "decision_logs",

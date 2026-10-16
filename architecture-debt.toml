@@ -41,11 +41,23 @@ version = 1
 # P13: no entries.
 # ---------------------------------------------------------------------------
 
+[[dependency_debt]]
+package = "wind-decision"
+dependency = "reqwest"
+reason = "wind-decision sits in the foundation graph and reaches a llama-server over loopback HTTP (desktop/13). Recorded as debt rather than absorbed silently: the client is one module, refuses non-loopback URLs, and the blocked 'blocking' feature keeps tokio out. wind-adapters is the target owner for HTTP; move the transport there if it ever grows past the inference endpoint."
+remove_by_phase = "P15"
+
 # ---------------------------------------------------------------------------
 # Forbidden import debt (source scan, production code only).
 # Target: kernel/core never import SQLite/reqwest/OS APIs; those live in
 # platform/adapters. P13: no entries.
 # ---------------------------------------------------------------------------
+
+[[forbidden_import_debt]]
+crate = "wind-decision"
+pattern = "reqwest::"
+reason = "The local decision model is served by llama-server over HTTP, and desktop/13 implements that client here rather than in wind-adapters. Kept inside one module (src/safety/llama.rs) under three constraints: loopback-only URLs (a non-loopback base_url is refused at construction), no public signature mentions a reqwest type, and the blocked 'blocking' feature is used so no tokio runtime is pulled into this crate. Move to wind-adapters if the runtime ever needs more than the loopback inference endpoint."
+remove_by_phase = "P15"
 
 # ---------------------------------------------------------------------------
 # File-size debt (production .rs files under */src). Counting method: number of

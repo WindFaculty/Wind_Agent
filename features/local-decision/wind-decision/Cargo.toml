@@ -13,4 +13,13 @@ path = "src/lib.rs"
 
 [dependencies]
 serde.workspace = true
+serde_json.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
 thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[[bin]]
+name = "wind-decision-readiness"
+path = "src/bin/wind-decision-readiness.rs"
