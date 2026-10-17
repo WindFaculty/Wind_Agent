@@ -360,9 +360,8 @@ impl SecretReference {
 }
 
 /// Recording profile chosen during onboarding. The plan's default is 1080p60.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "snake_case")]
-#[derive(Default)]
 pub enum RecordingProfileChoice {
     #[default]
     P1080p60,

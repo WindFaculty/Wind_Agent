@@ -7,7 +7,7 @@ fn window_row(
     model: &str,
 ) -> telemetry::RouterWindowRow {
     let now = Timestamp::now_utc().unix_millis();
-    let at = Timestamp::from_unix_seconds((now / 1000) as i64 - hour_offset * 3600)
+    let at = Timestamp::from_unix_seconds(now / 1000 - hour_offset * 3600)
         .unwrap()
         .to_rfc3339_utc();
     telemetry::RouterWindowRow {

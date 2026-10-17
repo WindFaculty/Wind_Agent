@@ -765,6 +765,21 @@ impl Scheduler {
         Ok(*self.states.get(task).unwrap_or(&TaskState::Failed))
     }
 
+    /// Terminal failure decided by a join, not a retryable attempt. Deliberately
+    /// not `verify(task, false)`, which routes through the retry budget and would
+    /// re-queue a parent whose required child died.
+    pub fn fail_verification(&mut self, task: &TaskId) -> Result<TaskState, SchedulerError> {
+        if self.states.get(task).copied() != Some(TaskState::Verifying) {
+            return match self.states.get(task) {
+                None => Err(SchedulerError::UnknownTask(task.clone())),
+                _ => Err(SchedulerError::NotVerifying(task.clone())),
+            };
+        }
+        self.transition_to(task, TaskState::Failed)?;
+        self.refresh_ready();
+        Ok(TaskState::Failed)
+    }
+
     /// Propagate cancellation to a task and every consumer, keeping receipts.
     pub fn cancel_tree(
         &mut self,

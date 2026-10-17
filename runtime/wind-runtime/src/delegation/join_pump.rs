@@ -187,7 +187,13 @@ fn reconcile(core: &Arc<DelegationCore>, parent: &TaskId, now_ms: u64, out: &mut
             None => Ok(JoinStep::Waiting),
         });
         match step {
-            Ok(_) => {}
+            Ok(step) => {
+                // The step `submit_recorded` decided is the same vocabulary
+                // `drive` honours, and dropping it is how a `Failed` produced by
+                // a result's arrival would never become durable or visible: the
+                // next pass would step the join again and read nothing new.
+                translate(core, parent, Ok(step), now_ms, out);
+            }
             Err(JoinError::NotAChild(_)) | Err(JoinError::Finished) => {}
             Err(error) => out.notes.push(format!(
                 "{parent}: {child}'s result was not admitted: {error}"
@@ -426,9 +432,10 @@ fn recorded_result(core: &Arc<DelegationCore>, child: &TaskId) -> Option<WorkerR
         .get(child)
         .cloned()?;
     let assignment = core.with_scheduler(|scheduler| scheduler.assignment_of(child).cloned())?;
+    let lookup = assignment_id.clone();
     let row = core
         .storage
-        .read(move |conn| WorkerResultRepository.get(conn, &assignment_id, assignment.generation))
+        .read(move |conn| WorkerResultRepository.get(conn, &lookup, assignment.generation))
         .ok()
         .flatten()?;
     if row.fenced {

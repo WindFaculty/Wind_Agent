@@ -1476,7 +1476,7 @@ fn acceptance_a_stale_epoch_result_is_refused_through_the_durable_inbox() {
         "a result from an earlier incarnation is refused on its epoch: {applied}"
     );
     assert!(
-        applied.contains(&"tsk_child_a".to_string()),
+        applied.contains("tsk_child_a"),
         "the refusal names the task: {applied}"
     );
     // And the row is consumed, so the refusal does not repeat forever.

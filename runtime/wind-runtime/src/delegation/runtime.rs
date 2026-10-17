@@ -278,20 +278,39 @@ impl DelegationRuntime {
         // One durable read for the whole batch: the lifetime backstop counts
         // children in the `task_specs` rows, not in memory.
         let tree = self.core.read_task_tree()?;
-        let mut dispatched_ids: Vec<TaskId> = Vec::new();
-        for assignment in tick.dispatched {
-            dispatched_ids.push(assignment.task_id.clone());
-            self.start_one(&assignment, &tree, now_ms, &mut report)?;
-        }
+        let dispatched_ids: Vec<TaskId> = tick
+            .dispatched
+            .iter()
+            .map(|assignment| assignment.task_id.clone())
+            .collect();
 
-        // The join phase, on the same tick, after the machine has applied this
-        // tick's inbox rows and started this tick's workers. Nothing in here may
-        // block on a model: the verifier is a TASK, dispatched below like any
-        // other, and the pump returns before its answer exists.
+        // Persist this tick's dispatches BEFORE the join phase, and start their
+        // workers only after it. Two ordering facts decide the split:
+        //
+        // * `ParentJoin::new` attaches to a RUNNING parent, and the parent's own
+        //   turn reports `Succeeded -> VERIFYING` the moment it returns. A worker
+        //   started first can leave RUNNING before the join is ever seeded (an
+        //   instant scripted body does exactly that), which is the race this
+        //   removes.
+        // * `is_fan_out` reads the grants the ticket was issued with, and those
+        //   are installed while the dispatch is persisted - so the join can only
+        //   see a fan-out parent after its dispatch row exists.
+        //
+        // Nothing is spawned until every ticket for this tick exists and the
+        // join has been advanced once. The join block never blocks on a model:
+        // the verifier is a TASK, started below like any other, and the pump
+        // returns before its answer exists.
+        let mut pending: Vec<(SubAgentTicket, Arc<dyn SubAgentTurn>)> = Vec::new();
+        for assignment in tick.dispatched {
+            self.start_one(&assignment, &tree, now_ms, &mut report, &mut pending)?;
+        }
         let advanced = join_pump::advance(&self.core, now_ms, &dispatched_ids)?;
         report.joins.extend(advanced.notes);
         for assignment in advanced.extra {
-            self.start_one(&assignment, &tree, now_ms, &mut report)?;
+            self.start_one(&assignment, &tree, now_ms, &mut report, &mut pending)?;
+        }
+        for (ticket, turn) in pending {
+            self.start_worker(ticket, turn);
         }
 
         report.queued = self
@@ -300,8 +319,10 @@ impl DelegationRuntime {
         Ok(report)
     }
 
-    /// Turn one dispatched assignment into a lease, a worker thread and a
-    /// report entry, or refuse it and say why.
+    /// Turn one dispatched assignment into a lease, a persisted dispatch and a
+    /// report entry, or refuse it and say why. The worker itself is queued on
+    /// `pending`: the caller decides when this tick's workers may start, so the
+    /// join phase can seed against a parent that is still `RUNNING`.
     ///
     /// Split out of [`DelegationRuntime::pump`] because the join phase leases
     /// work of its own, and a second copy of "reserve, persist, start" would be a
@@ -312,6 +333,7 @@ impl DelegationRuntime {
         tree: &BTreeMap<TaskId, Option<TaskId>>,
         now_ms: u64,
         report: &mut PumpReport,
+        pending: &mut Vec<(SubAgentTicket, Arc<dyn SubAgentTurn>)>,
     ) -> Result<(), DelegationError> {
         let task_id = assignment.task_id.clone();
         let (ticket, durable) = match self.build_ticket(assignment, tree, now_ms) {
@@ -342,10 +364,10 @@ impl DelegationRuntime {
                 return Err(DelegationError::Storage(error));
             }
         }
-        self.start_worker(
+        pending.push((
             ticket.clone(),
             self.turn_for(&task_id, ticket.role, ticket.parent.as_ref()),
-        );
+        ));
         report.dispatched.push(ticket);
         Ok(())
     }
