@@ -1,6 +1,7 @@
 import { registerAllMocks } from "../app/bootstrap/mocks";
 import { registerDecisionTestMocks } from "../features/local-decision/mocks/test-only";
 import { registerAgentTestMocks } from "../features/agent/mocks/test-only";
+import { registerAssetsTestMocks } from "../features/assets/mocks/test-only";
 import { clearMockTimers, getMockScene, setMockScene, type MockSceneMode } from "../shared/ipc/mock";
 import { isMockMode, setMockMode } from "../shared/ipc/transport";
 
@@ -9,15 +10,14 @@ import { isMockMode, setMockMode } from "../shared/ipc/transport";
  * `setupMockBackend()` so fixtures and scenario switches are deterministic
  * (zero latency, live mode).
  *
- * The agent and Local Decision commands are wired to real backends, so their
- * handlers are test-only. The harness registers them here so every UI test
- * still renders the canon fixtures; the production bootstrap
- * (`app/bootstrap/mocks.ts`) does not.
+ * Agent, Local Decision, and asset commands use real Rust backends in
+ * production, so their fixtures are registered only by this test harness.
  */
 export function setupMockBackend(scene: MockSceneMode = "live"): void {
   registerAllMocks();
   registerAgentTestMocks();
   registerDecisionTestMocks();
+  registerAssetsTestMocks();
   setMockMode(true);
   setMockScene({ mode: scene, latencyMs: 0 });
 }

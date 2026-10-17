@@ -70,14 +70,16 @@ fn upgrading_a_version_15_database_preserves_its_attempt_with_null_provenance() 
             rusqlite::params![MODEL, NOW_MS as i64],
         )
         .unwrap();
+    // 0016 adds caller provenance; the later migrations are additive and
+    // unrelated to this row, so a 0015 database takes all of them on upgrade.
     let applied = migrate(&mut connection, None).unwrap();
-    // 0016 (caller provenance) plus 0018 (Desktop V1 local decision trace);
-    // 0017 is absent in this branch, so integration renumbers.
+    // 0016 adds caller provenance; 0017 (turn lease), 0018 (local decision),
+    // and 0019 (assets) are unrelated additive migrations.
     assert_eq!(
         applied.iter().map(|m| m.version).collect::<Vec<_>>(),
-        vec![16, 18]
+        vec![16, 17, 18, 19]
     );
-    assert_eq!(current_version(&connection).unwrap(), 18);
+    assert_eq!(current_version(&connection).unwrap(), 19);
     let stored: (i64, Option<String>) = connection
         .query_row(
             "SELECT latency_ms, caller_provenance_json FROM model_request_attempts

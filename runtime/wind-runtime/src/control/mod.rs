@@ -17,6 +17,7 @@
 //! ```
 
 pub mod agent;
+pub mod assets;
 pub mod client;
 pub mod contract;
 pub mod delegation;

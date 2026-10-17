@@ -26,7 +26,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use wind_kernel::{ErrorCode, RuntimeError, SessionId};
+use wind_adapters::assets::AssetLibrary;
+use wind_kernel::{ErrorCode, RuntimeError, SessionId, SystemClock};
 use wind_protocol::control::{
     ControlEvent, ControlMethod, ControlRequest, ControlResponse, EventTail, SnapshotWatermark,
 };
@@ -60,6 +61,10 @@ pub struct RuntimeControl {
     pub(crate) missions: MissionService,
     cancels: Arc<ExecutionCancels>,
     router_progress: RouterProgressStore,
+    /// Global Asset Library: metadata rows in this runtime's storage, bytes
+    /// under `<runtime_root>/assets`. Built here because the control plane is
+    /// the host's only durable entry point (desktop/02-assets).
+    assets: AssetLibrary,
 }
 
 impl RuntimeControl {
@@ -91,6 +96,11 @@ impl RuntimeControl {
         };
         let cancels = Arc::new(ExecutionCancels::default());
         let missions = MissionService::new(Arc::clone(&runtime), Arc::clone(&cancels));
+        let assets = AssetLibrary::new(
+            Arc::clone(&runtime.core.storage),
+            runtime.core.storage.paths().runtime_root().join("assets"),
+            Arc::new(SystemClock),
+        );
         let control = Self {
             runtime,
             workspace_root,
@@ -102,6 +112,7 @@ impl RuntimeControl {
             missions,
             cancels: Arc::clone(&cancels),
             router_progress,
+            assets,
         };
         // WA04: the delegation driver loop, on the same evidence and for the
         // same reason as the control-execution drain below — a sub-agent worker
@@ -273,6 +284,18 @@ impl RuntimeControl {
             ControlMethod::AgentLogsList => self.agent_logs_list(request),
             ControlMethod::AgentUsageGet => self.agent_usage_get(request),
             ControlMethod::AgentEventsPoll => self.agent_events_poll(request),
+            // Global Asset Library (desktop/02-assets). Handlers live in
+            // `control::assets.rs`; the dispatch arm stays here, where the
+            // allowlist is.
+            ControlMethod::AssetsList
+            | ControlMethod::AssetsGet
+            | ControlMethod::AssetsImport
+            | ControlMethod::AssetsUpdate
+            | ControlMethod::AssetsDelete
+            | ControlMethod::AssetsUsageGet
+            | ControlMethod::AssetsVersionsList => {
+                crate::control::assets::dispatch(&self.assets, request)
+            }
         }
     }
 

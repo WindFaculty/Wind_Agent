@@ -1,4 +1,4 @@
-//! `RuntimeControl` unit tests (split from `handler.rs` for the file-size gate).
+//! `RuntimeControl` unit tests, split from `handler.rs` for the file-size gate.
 
 use super::*;
 use crate::composition::test_support::scripted_runtime;
@@ -84,8 +84,8 @@ fn idempotency_persist_failure_is_exposed_and_degrades_health() {
 fn failed_startup_recovery_reports_degraded_health() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = scripted_runtime(dir.path());
-    // Every durable write now fails (the writer thread is shut down), so
-    // the queued-work recovery pass cannot run.
+    // Every durable write now fails (the writer thread is shut down), so the
+    // queued-work recovery pass cannot run.
     runtime.core.storage.shutdown();
     let control = RuntimeControl::new(Arc::clone(&runtime), dir.path().to_path_buf(), 1);
     let response = control.handle(&health_request());

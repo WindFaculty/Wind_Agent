@@ -71,7 +71,14 @@
         "agent_tools_list",
         "agent_logs_list",
         "agent_usage_get",
-        "agent_events_poll"
+        "agent_events_poll",
+        "assets_list",
+        "assets_get",
+        "assets_import",
+        "assets_update",
+        "assets_delete",
+        "assets_usage_get",
+        "assets_versions_list"
       ],
       "type": "string"
     },
@@ -101,7 +108,10 @@
         "agent_session_create",
         "agent_session_delete",
         "agent_message_send",
-        "agent_turn_cancel"
+        "agent_turn_cancel",
+        "assets_import",
+        "assets_update",
+        "assets_delete"
       ]
     },
     "request": {

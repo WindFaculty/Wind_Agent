@@ -91,6 +91,12 @@ baseline_loc = 983
 reason = "Cost ledger, reservations and the reclaim policy. Close to the 1000 ceiling; recorded so the next change splits the reclaim policy out instead of crossing it."
 remove_by_phase = "P15"
 
+[[file_size_debt]]
+path = "infrastructure/platform/wind-platform/src/database/migration.rs"
+baseline_loc = 1002
+reason = "Migration registry: one canonical include_str! entry per released migration plus the checksum/ordering machinery. Registering 0017 (global asset library, desktop/02-assets) took it from 997 to 1002, over the hard ceiling; the registry is additive by design, so this entry is a ceiling and the next migration must split the array into a submodule instead of raising it."
+remove_by_phase = "P15"
+
 # ---------------------------------------------------------------------------
 # Module boundary debt (forbidden module names + within-crate layering).
 # Target naming (report §5.18/§27): no service.rs / manager.rs / helper.rs /
@@ -201,8 +207,8 @@ remove_by_phase = "P15"
 
 [[wiring_debt]]
 crate_name = "wind-desktop-app"
-loc = 4805
-reason = "ENTRY POINT, not debt. Binary crate; reachable as a process, not as a dependency."
+loc = 5420
+reason = "ENTRY POINT, not debt. Binary crate; reachable as a process, not as a dependency. LOC refreshed after agent and asset commands were integrated."
 remove_by_phase = "P15"
 
 [[wiring_debt]]

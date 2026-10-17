@@ -71,7 +71,7 @@ export function ImportAssetModal({ open, onClose, onImported }: ImportProps) {
           placeholder={String.raw`D:\code_ca_nhan\some-project\assets\...`}
           value={sourcePath}
           onChange={(event) => setSourcePath(event.target.value)}
-          hint="The file is registered in place; the library stores metadata, not binaries."
+          hint="The file is copied into the workspace asset storage; the library keeps its metadata, hash and version."
         />
         <Select
           id="import-type"

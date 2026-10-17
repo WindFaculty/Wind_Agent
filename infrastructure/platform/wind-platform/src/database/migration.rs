@@ -52,8 +52,12 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!(15, "0015_model_request_attempts"),
     migration!(16, "0016_model_attempt_caller_provenance"),
     migration!(17, "0017_turn_lease"),
-    // desktop/13 local decision trace; `03/04` also allocate 0018 -> renumber at integration.
+    // The desktop/13 local decision trace owns 0018; remaining film migrations
+    // are renumbered to 0020+ during integration.
     migration!(18, "0018_local_decision_trace"),
+    // desktop/02-assets originally used 0017; 0019 follows the turn lease and
+    // local decision trace in the integrated migration sequence.
+    migration!(19, "0019_assets"),
 ];
 
 pub fn latest_version() -> u32 {

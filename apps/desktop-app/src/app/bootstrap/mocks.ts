@@ -1,5 +1,4 @@
 import type { AppStatus } from "../../bindings";
-import { registerAssetsMocks } from "../../features/assets/mocks";
 import { registerFilmMocks } from "../../features/film/mocks";
 import { registerProjectsMocks } from "../../features/projects/mocks";
 import { registerRouterMocks } from "../../features/router/mocks";
@@ -9,16 +8,11 @@ import { registerMockHandler } from "../../shared/ipc/mock";
 /**
  * The one place mock handlers are wired.
  *
- * Feature ownership rule: a backend branch deletes its feature's registrar
- * call (and handlers) once the Rust command is real; the command then falls
- * through to Tauri IPC. Nothing else in shared code changes.
+ * Feature ownership rule: once a Rust command is real, its mock registrar is
+ * test-only and the production command falls through to Tauri IPC.
  */
 export function registerAllMocks(): void {
   registerCoreMocks();
-  // `agent_*` is wired to the real host (`desktop/01-agent-runtime`); its
-  // fixtures now live in `features/agent/mocks/test-only.ts`, imported only by
-  // the test harness.
-  registerAssetsMocks();
   registerFilmMocks();
   registerProjectsMocks();
   registerRouterMocks();

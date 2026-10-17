@@ -108,10 +108,24 @@ pub enum ControlMethod {
     AgentUsageGet,
     /// Durable events after a cursor, projected onto the desktop event contract.
     AgentEventsPoll,
+    /// Global Asset Library (desktop/02-assets): search/list the library.
+    AssetsList,
+    /// One asset with its versions and pins.
+    AssetsGet,
+    /// Import a file into the library (copies it into asset storage).
+    AssetsImport,
+    /// Metadata-only update: name and/or tags. Never mutates bytes.
+    AssetsUpdate,
+    /// Remove a library entry. The file policy lives in the service.
+    AssetsDelete,
+    /// Who references the asset; empty until the film/project branches land.
+    AssetsUsageGet,
+    /// The immutable version history, newest first.
+    AssetsVersionsList,
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 45] = [
+    pub const ALL: [ControlMethod; 52] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -157,6 +171,13 @@ impl ControlMethod {
         ControlMethod::AgentLogsList,
         ControlMethod::AgentUsageGet,
         ControlMethod::AgentEventsPoll,
+        ControlMethod::AssetsList,
+        ControlMethod::AssetsGet,
+        ControlMethod::AssetsImport,
+        ControlMethod::AssetsUpdate,
+        ControlMethod::AssetsDelete,
+        ControlMethod::AssetsUsageGet,
+        ControlMethod::AssetsVersionsList,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -206,6 +227,13 @@ impl ControlMethod {
             ControlMethod::AgentLogsList => "agent_logs_list",
             ControlMethod::AgentUsageGet => "agent_usage_get",
             ControlMethod::AgentEventsPoll => "agent_events_poll",
+            ControlMethod::AssetsList => "assets_list",
+            ControlMethod::AssetsGet => "assets_get",
+            ControlMethod::AssetsImport => "assets_import",
+            ControlMethod::AssetsUpdate => "assets_update",
+            ControlMethod::AssetsDelete => "assets_delete",
+            ControlMethod::AssetsUsageGet => "assets_usage_get",
+            ControlMethod::AssetsVersionsList => "assets_versions_list",
         }
     }
 
@@ -257,6 +285,13 @@ impl ControlMethod {
                 | ControlMethod::AgentMessageSend
                 | ControlMethod::AgentTurnCancel
                 | ControlMethod::AgentSessionDelete
+                // The library mutates durable state: an import copies bytes and
+                // writes rows; an update changes metadata; a delete removes the
+                // entry. All three replay under an idempotency key. The four
+                // reads are never gated.
+                | ControlMethod::AssetsImport
+                | ControlMethod::AssetsUpdate
+                | ControlMethod::AssetsDelete
         )
     }
 
@@ -271,7 +306,14 @@ impl ControlMethod {
             | ControlMethod::EmergencyStop
             | ControlMethod::IntegrationStatus
             | ControlMethod::AgentSessionsList
-            | ControlMethod::AgentSessionCreate => &[],
+            | ControlMethod::AgentSessionCreate
+            | ControlMethod::AssetsList => &[],
+            ControlMethod::AssetsGet
+            | ControlMethod::AssetsUpdate
+            | ControlMethod::AssetsDelete
+            | ControlMethod::AssetsUsageGet
+            | ControlMethod::AssetsVersionsList => &["asset_id"],
+            ControlMethod::AssetsImport => &["source_path"],
             ControlMethod::CredentialPut => &["provider", "secret"],
             // `approved` is a JSON boolean, not a string: `validate` only
             // enforces presence here, and the handler's typed read is what
@@ -357,6 +399,11 @@ impl ControlMethod {
             ControlMethod::AgentSubagentGet => &["subagent_id"],
             ControlMethod::AgentLogsList => &["after_seq", "limit"],
             ControlMethod::AgentEventsPoll => &["after_seq"],
+            // Library filters. `type` is the wire spelling of the asset type,
+            // matching the TS `AssetsQuery`; `tags` is an array of strings.
+            ControlMethod::AssetsList => &["search", "type", "tags", "sort"],
+            ControlMethod::AssetsImport => &["type", "tags"],
+            ControlMethod::AssetsUpdate => &["name", "tags"],
             _ => &[],
         }
     }
