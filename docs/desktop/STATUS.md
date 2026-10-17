@@ -4,8 +4,8 @@ Cập nhật: đã tích hợp `desktop/01-agent-runtime`, `desktop/02-assets`,
 `desktop/07-settings`, `desktop/05-router-dashboard`, `desktop/06-router-provider`,
 `desktop/03-film-core`, `desktop/04-projects`, `desktop/08-film-director` và
 `desktop/09-film-subagents` và `desktop/10-film-recording` vào
-`desktop/00-foundation` theo yêu cầu của người dùng. Tiếp tục Wave A từ branch 11; chạy gate
-sau mỗi merge.
+`desktop/00-foundation` theo yêu cầu của người dùng. Branch 11 đã tích hợp; tiếp tục Wave A
+từ branch 12 và chạy gate sau mỗi merge.
 
 ## 1. Điểm neo
 
@@ -45,7 +45,7 @@ app thật chạy + screenshot). Chi tiết: `BASELINE.md`, `ARCHITECTURE.md`.
 | 08 | `desktop/08-film-director` | `fa08ea7` | Director service: plan, assign, advance/retry/revision cho story/script; tích hợp tại `2189546` | `WindAgent-wt-08-director` |
 | 09 | `desktop/09-film-subagents` | `cd2d55e` | FilmRoleRegistry 11 vai + custom; worker theo yêu cầu; tích hợp tại `7998a15` | `WindAgent-wt-09-subagents` |
 | 10 | `desktop/10-film-recording` | `0d5af3b` | Capture thành production path (7 lệnh mới + attach artifact); tích hợp tại `799c005` | `WindAgent-wt-10-recording` |
-| 11 | `desktop/11-film-unreal` | `f17b66d` | Unreal plugin + render dispatch thật (0019 → renumber 0020) | `WindAgent-wt-11-unreal` |
+| 11 | `desktop/11-film-unreal` | `f17b66d` | Unreal plugin + render dispatch thật (0019 → 0022); tích hợp tại `a380dbd` | `WindAgent-wt-11-unreal` |
 | 12 | `desktop/12-film-davinci` | `913eafd` | DaVinci edit production path: resolve crate vào workspace, lane scripting→bridge→OTIO, `film_edit_get` thật + `film_edit_submit` (0019 → renumber khi hợp nhất) | `WindAgent-wt-12-davinci` |
 | 13 | `desktop/13-local-model-runtime-contract` | `375413f` | Port `LocalModelRuntime` + trace bền + 8 lệnh `decision_*` — **đã merge vào `main`, branch đã xoá** | — |
 
@@ -64,7 +64,7 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
   benchmark). Nghĩa là `14`/`15` không còn là "chưa làm" — chúng đang chạy trên `main`, và
   `main` **không** phải ancestor của `desktop/00-foundation` (ngược lại cũng đúng):
   hai nhánh lệch nhau 4 commit mỗi bên, chênh lệch code chỉ là phần local-model.
-- Tích hợp Wave A: 01/02/07/05/06/03/04/08/09/10 đã merge; tiếp tục 11 → 12.
+- Tích hợp Wave A: 01/02/07/05/06/03/04/08/09/10/11 đã merge; tiếp tục 12.
   Các điểm cần hợp nhất gồm `architecture-debt.toml`, schema,
   catalog, mocks, ShootingPage (10+11), và đăng ký `renderJob.outputLocation` của 12 vào Projects catalog.
 
@@ -206,6 +206,34 @@ trong message). Đã đánh dấu `ponytail:` trong `grants.rs`.
 
 Lưu ý khi tích hợp: commit này đã rebase lên `main` (`9d74422`), nên nó sẵn sàng merge
 vào bất kỳ nhánh nào lấy `main` làm gốc.
+
+### 4n. Gate checkpoint sau merge 11
+
+- `desktop/11-film-unreal` (`f17b66d`) đã merge vào `desktop/00-foundation` tại `a380dbd`.
+  Runtime có nhánh render typed trong `runtime/wind-runtime/src/control/handler/production.rs:29`;
+  protocol có 87 method và khai `film_shooting_render` là mutation trong
+  `core/protocol/wind-protocol/src/control.rs:202,466`.
+- Migration riêng của branch đổi từ `0019_film_render.sql` thành `0022_film_render.sql` vì
+  0017–0021 đã phát hành; registry giữ nguyên API re-export ở
+  `infrastructure/platform/wind-platform/src/database/migration.rs:23` và liệt kê thứ tự
+  0017–0022 tại `infrastructure/platform/wind-platform/src/database/migrations.rs:100-127`.
+  File-size ceiling của runner giữ nguyên 1002 LOC (`architecture-debt.toml:96`). Để gate
+  kiến trúc xanh, artifact attach chuyển sang `infrastructure/adapters/wind-adapters/src/film/artifacts.rs:28`,
+  production routing sang `runtime/wind-runtime/src/control/handler/production.rs`; `infrastructure/adapters/wind-adapters/src/film/studio.rs`
+  còn 982 LOC, `runtime/wind-runtime/src/control/handler.rs` còn 987 LOC.
+- Pass: `cargo fmt --all -- --check`; compile check desktop-app/runtime/host/Unreal; Unreal
+  plugin 41/41; film persistence 19/19; adapter migration-upgrade 22/22; platform migrations
+  7/7; protocol 32/32; runtime film control 7/7 (plugin binary build + synthetic render e2e),
+  selected runtime suites 140/140 trước extraction và 24/24 production suites sau extraction;
+  desktop `ui_contract` 5/5; architecture 19/19; Vitest 118/118; typecheck; catalog 21;
+  schema check 7/7.
+- Full `cargo test -p wind-desktop-app --locked -- --test-threads=1`: 57 pass, 1 fail tại
+  `apps/desktop-app/src/core/router_v1/tests.rs:325`; môi trường trả `CredWriteW` 1312. Giữ
+  assertion và không tính suite này là pass. Test persistence ban đầu cũng lộ thứ tự takes
+  bất định khi timestamp bằng nhau; repository giờ sắp theo shot và take number
+  (`infrastructure/adapters/wind-adapters/src/film/render_repository.rs:169`), sau đó
+  film_core pass 19/19.
+- Không đổi P21; ba mismatch semantic route còn mở như mục 4c. Kế tiếp: merge branch 12.
 
 ## 5. Quy tắc vận hành
 
