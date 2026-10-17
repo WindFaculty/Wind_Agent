@@ -1,7 +1,8 @@
 # Desktop V1 — Resume Ledger
 
-Cập nhật: sau khi tích hợp `desktop/01-agent-runtime` và `desktop/02-assets` vào
-`desktop/00-foundation` theo yêu cầu của người dùng. Tiếp tục Wave A từ branch 07; chạy gate sau mỗi merge.
+Cập nhật: sau khi tích hợp `desktop/01-agent-runtime`, `desktop/02-assets` và
+`desktop/07-settings` vào `desktop/00-foundation` theo yêu cầu của người dùng.
+Tiếp tục Wave A từ branch 05; chạy gate sau mỗi merge.
 
 ## 1. Điểm neo
 
@@ -37,7 +38,7 @@ app thật chạy + screenshot). Chi tiết: `BASELINE.md`, `ARCHITECTURE.md`.
 | 04 | `desktop/04-projects` | `ed84c9c` | Final output catalog (0018 → sẽ renumber 0019 khi hợp nhất) | `WindAgent-wt-04-projects` |
 | 05 | `desktop/05-router-dashboard` | `53e3aa3` | Telemetry thật từ workspace DB (dashboard/health/requests) | `WindAgent-wt-05-router-dash` |
 | 06 | `desktop/06-router-provider` | `1d01aba` | Multi-provider admin trên RouterConfig thật; credential chỉ lưu ref | `WindAgent-wt-06-router-prov` |
-| 07 | `desktop/07-settings` | `f93acbd` | Settings catalog thật với metadata scope/source/restart/hot-reload | `WindAgent-wt-07-settings` |
+| 07 | `desktop/07-settings` | `f93acbd` | Settings catalog thật; đã tích hợp tại `f236ba2` | `WindAgent-wt-07-settings` |
 | 08 | `desktop/08-film-director` | `fa08ea7` | Director service: plan, assign, advance/retry/revision cho story/script | `WindAgent-wt-08-director` |
 | 09 | `desktop/09-film-subagents` | `cd2d55e` | FilmRoleRegistry 11 vai + custom; worker theo yêu cầu | `WindAgent-wt-09-subagents` |
 | 10 | `desktop/10-film-recording` | `0d5af3b` | Capture thành production path (7 lệnh mới + attach artifact) | `WindAgent-wt-10-recording` |
@@ -60,7 +61,7 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
   benchmark). Nghĩa là `14`/`15` không còn là "chưa làm" — chúng đang chạy trên `main`, và
   `main` **không** phải ancestor của `desktop/00-foundation` (ngược lại cũng đúng):
   hai nhánh lệch nhau 4 commit mỗi bên, chênh lệch code chỉ là phần local-model.
-- Tích hợp Wave A: 01/02 đã merge; tiếp tục 07 → 05 → 06 → 03 → 04. Sau Film Core,
+- Tích hợp Wave A: 01/02/07 đã merge; tiếp tục 05 → 06 → 03 → 04. Sau Film Core,
   tích hợp 08 → 09 → 10 → 11 → 12. Các điểm cần hợp nhất gồm `architecture-debt.toml`, schema,
   catalog, mocks, ShootingPage (10+11), và đăng ký `renderJob.outputLocation` của 12 vào Projects catalog.
 
@@ -127,6 +128,11 @@ Cả hai đều **đã kiểm bằng cách stash thay đổi của mình rồi c
 - Pass: `cargo fmt --all --check`; catalog 21 capability; `cargo check -p wind-desktop-app -p wind-runtime -p wind-host` (14 crates); protocol 31/31; adapter assets/migration/provenance 29/29; runtime `assets_control` 3/3; frontend typecheck và Vitest 113/113; architecture 19/19 sau khi cập nhật desktop LOC lên 5,420.
 - Migration dãy 0017 turn lease → 0018 local decision → 0019 assets được kiểm qua migration runner và các test adapter.
 - `wind-platform` vẫn 91 pass, 1 AppContainer profile error `0x80070002`, cùng lỗi đã có trước merge; ba mismatch route P21 ở mục 4c vẫn đang mở.
+
+### 4f. Gate checkpoint sau merge 07
+
+- Pass: `cargo fmt --all --check`; catalog 21 capability; compile 14 crates; protocol 32/32; runtime `settings_set` 1/1; platform `space` 4/4; desktop app lib 43/43; frontend typecheck và Vitest 113/113; architecture 19/19 sau khi cập nhật desktop LOC lên 6,798.
+- Full `wind-platform` vẫn có lỗi AppContainer đã ghi ở 4e; P21 còn ba mismatch route tại 4c.
 
 ## 4b. B-01 — approval decision (đã làm trên `desktop/00-foundation`)
 
