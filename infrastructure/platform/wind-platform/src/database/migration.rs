@@ -17,50 +17,10 @@ pub struct Migration {
     pub sql: &'static str,
 }
 
-/// One migration entry: its version and its file name, minus the `.sql`.
-///
-/// The macro exists because the table is data. Spelling each entry as a struct
-/// literal meant every `include_str!` path was written out in full, rustfmt
-/// wrapped the long names to three lines, and the data table alone ran to ~85
-/// lines — enough to push this file over the 1000-line gate for no information
-/// gain. `concat!` keeps the directory in one place, and deriving the file name
-/// from the name column makes it impossible for the two to disagree.
-macro_rules! migration {
-    ($version:expr, $name:literal) => {
-        Migration {
-            version: $version,
-            name: $name,
-            sql: include_str!(concat!("../../../../../migrations/sqlite/", $name, ".sql")),
-        }
-    };
-}
-pub const MIGRATIONS: &[Migration] = &[
-    migration!(1, "0001_initial"),
-    migration!(2, "0002_task_agent_artifact_snapshot"),
-    migration!(3, "0003_model_gateway"),
-    migration!(4, "0004_tool_runtime"),
-    migration!(5, "0005_working_set"),
-    migration!(6, "0006_delegation"),
-    migration!(7, "0007_control_execution"),
-    migration!(8, "0008_control_execution_lifecycle"),
-    migration!(9, "0009_integration_dispatch"),
-    migration!(10, "0010_control_execution_waiting_approval"),
-    migration!(11, "0011_delegation_writer"),
-    migration!(12, "0012_delegation_inbox_epoch"),
-    migration!(13, "0013_delegation_attempt_reason"),
-    migration!(14, "0014_turn_cancel_requested"),
-    migration!(15, "0015_model_request_attempts"),
-    migration!(16, "0016_model_attempt_caller_provenance"),
-    migration!(17, "0017_turn_lease"),
-    // The desktop/13 local decision trace owns 0018.
-    migration!(18, "0018_local_decision_trace"),
-    // desktop/02-assets follows the turn lease and local decision trace.
-    migration!(19, "0019_assets"),
-    // Film Studio takes 0020 after the already-released 0018 and 0019 migrations.
-    migration!(20, "0020_film_core"),
-    // Final outputs catalog follows Film Studio (desktop/04-projects).
-    migration!(21, "0021_projects_outputs"),
-];
+// The registry moved to `database/migrations.rs` when 0022 would have pushed
+// this file past its recorded 1000-LOC ceiling; the re-export keeps the
+// `migration::MIGRATIONS` path that callers and tests already use.
+pub use super::migrations::MIGRATIONS;
 
 pub fn latest_version() -> u32 {
     MIGRATIONS.iter().map(|m| m.version).max().unwrap_or(0)

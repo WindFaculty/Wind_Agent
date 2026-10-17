@@ -38,6 +38,7 @@ pub mod render;
 pub mod resource;
 pub mod sequence;
 pub mod timeline;
+pub mod tool;
 pub mod version;
 
 pub use adapter::UnrealAdapter;
@@ -62,7 +63,7 @@ pub use ingest::{
 pub use manifest::{ShotManifestEntry, UnrealSceneManifest, UNREAL_SCENE_MANIFEST_SCHEMA_VERSION};
 pub use render::{
     resume_shot_render, FixtureFrameRenderer, FrameRange, FrameRenderer, RenderSettings,
-    ShotRenderPlan, ShotRenderReport,
+    ShotRenderArgs, ShotRenderPlan, ShotRenderReport,
 };
 pub use resource::{semantic_diff, AssetCheckpoint, AssetDiff, CheckpointLedger};
 pub use sequence::{
@@ -72,5 +73,9 @@ pub use sequence::{
 pub use timeline::{
     render_timeline, DecodeReport, FrameSequenceClipRenderer, MasterEncoder, ShotClipInfo,
     ShotClipRenderer, ShotTimeline, ShotTimelineEntry, TimelineRenderReport,
+};
+pub use tool::{
+    handshake, tool_definitions, validate_definitions, RENDER_RESOURCE_KIND,
+    UNREAL_READ_PERMISSION, UNREAL_RENDER_TOOL_NAME, UNREAL_TOOL_VERSION, UNREAL_WRITE_PERMISSION,
 };
 pub use version::{BridgeDecision, BridgeKind, BridgeSpike, EngineVersion, UNREAL_OPERATIONS};

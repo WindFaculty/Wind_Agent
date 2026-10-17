@@ -1,16 +1,16 @@
 //! `FilmStudio`: the persistent Film Studio domain core (`wind_agent_v1.md`
-//! mục 12/29).
+//! má»¥c 12/29).
 //!
 //! The pipeline is a list of stages, not an enum. Every one of the seven
 //! Director operations (add, remove, reorder, assign, retry, request a
 //! revision, advance) is a row write inside one storage transaction, and
-//! `update_pipeline` reads the list back from the database before returning —
+//! `update_pipeline` reads the list back from the database before returning â€”
 //! the response is persisted state, not the in-memory intent.
 //!
 //! Reads derive instead of duplicating: `currentStage`, `progressPct`, scene
 //! shot counts and the review view are computed from the tables, never stored
-//! a second time. Nothing here fabricates a render: `shooting` and `edit` say
-//! "unavailable" and name the branch that owns the engine.
+//! a second time. `shooting` reflects the injected engine probe and durable
+//! render records; `edit` remains unavailable until the DaVinci integration.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,18 +21,23 @@ use wind_platform::database::Storage;
 
 use super::error::FilmError;
 use super::pipeline::{apply_operation, PipelineOperation};
+use super::render::{
+    spec_from_shot, RenderEngineProbe, RenderEngineStatus, RenderOutcome, ShotRenderSpec,
+    UnwiredRenderEngine,
+};
+use super::render_repository::{RenderJobRow, RenderTakeRow};
 use super::repository::{
     ArtifactRow, CharacterRow, DocumentRow, FilmRepository, FilmRow, SceneRow, ShotRow, StageRow,
 };
 use super::views::{
     json, parse_json, project_summary, CharacterView, EditView, FilmProjectSummaryView,
-    FilmProjectView, PipelineStageView, ReviewItemView, ReviewView, ReviewerView, SceneView,
-    ScriptDocView, ShootingView, ShotView, StageAgentView, StageArtifactView, StageDetailView,
-    StoryDocView, StoryboardPanelView,
+    FilmProjectView, PipelineStageView, RenderQueueItemView, ReviewItemView, ReviewView,
+    ReviewerView, SceneView, ScriptDocView, ShootingView, ShotView, StageAgentView,
+    StageArtifactView, StageDetailView, StoryDocView, StoryboardPanelView, TakeView,
 };
 
 /// The default 14-stage pipeline seeded with every new film (`wind_agent_v1.md`
-/// mục 12). Labels match the frontend canon in `features/film/mocks/core.ts`;
+/// má»¥c 12). Labels match the frontend canon in `features/film/mocks/core.ts`;
 /// the keys are the `StageKey` union in `shared/types/film.ts`.
 pub const DEFAULT_STAGES: [(&str, &str); 14] = [
     ("idea", "Idea"),
@@ -54,10 +59,6 @@ pub const DEFAULT_STAGES: [(&str, &str); 14] = [
 pub const STORY_DOC: &str = "story";
 pub const SCRIPT_DOC: &str = "script";
 
-const UNREAL_MESSAGE: &str =
-    "Unreal render engine is not wired yet: desktop/11-film-unreal owns the \
-                              shooting backend. Shot and camera data below are persisted project \
-                              rows; no render has been produced.";
 const DAVINCI_MESSAGE: &str = "DaVinci Resolve editing is not wired yet: desktop/12-film-davinci \
                                owns the edit backend. There is no timeline or render job until \
                                that branch lands.";
@@ -93,33 +94,38 @@ pub struct AttachArtifactRequest {
     pub size_bytes: Option<i64>,
 }
 
-/// The artifact kinds migration 0018 admits. Kept in step with the CHECK by
-/// construction (a test asserts the set matches a real insert).
-pub const ARTIFACT_KINDS: [&str; 9] = [
-    "story",
-    "script",
-    "storyboard",
-    "asset",
-    "render",
-    "audio",
-    "timeline",
-    "doc",
-    "other",
-];
-
 pub struct FilmStudio {
     pub(crate) storage: Arc<Storage>,
     pub(crate) clock: Arc<dyn Clock>,
     counter: AtomicU64,
+    /// Engine availability for the Shooting surface. The composition root
+    /// injects the real Unreal discovery; a bare `FilmStudio::new` keeps the
+    /// honest "not wired" answer.
+    render_engine: Arc<dyn RenderEngineProbe>,
 }
 
 impl FilmStudio {
     pub fn new(storage: Arc<Storage>, clock: Arc<dyn Clock>) -> Self {
+        Self::with_render_engine(storage, clock, Arc::new(UnwiredRenderEngine))
+    }
+
+    pub fn with_render_engine(
+        storage: Arc<Storage>,
+        clock: Arc<dyn Clock>,
+        render_engine: Arc<dyn RenderEngineProbe>,
+    ) -> Self {
         Self {
             storage,
             clock,
             counter: AtomicU64::new(0),
+            render_engine,
         }
+    }
+
+    /// The engine answer the Shooting view reports; never cached here, the
+    /// probe owns its own discovery cache.
+    pub fn render_engine(&self) -> RenderEngineStatus {
+        self.render_engine.probe()
     }
 
     /* ------------------------------------------------------------ project -- */
@@ -502,100 +508,203 @@ impl FilmStudio {
         Ok(rows.iter().map(StageArtifactView::from).collect())
     }
 
-    /// Attach recorded segment(s) to one stage, transactionally, and return
-    /// the stage's artifacts read back from the database.
-    ///
-    /// This is the persistence half of `film_artifact_attach`: the recording
-    /// branch produced real files and metadata, and a take becomes a durable
-    /// film artifact here. Every row is validated against the 0018 schema
-    /// before a transaction opens, so a bad request attaches nothing.
-    pub fn attach_artifacts(
-        &self,
-        film_id: &str,
-        stage_id: &str,
-        requests: Vec<AttachArtifactRequest>,
-    ) -> Result<Vec<StageArtifactView>, FilmError> {
-        self.require_film(film_id)?;
-        if requests.is_empty() {
-            return Err(FilmError::Invalid(
-                "at least one artifact is required".to_string(),
-            ));
-        }
-        let id = film_id.to_string();
-        let stages = self
-            .storage
-            .read(move |conn| FilmRepository.list_stages(conn, &id))?;
-        if !stages.iter().any(|row| row.stage_id == stage_id) {
-            return Err(FilmError::StageNotFound {
-                film_id: film_id.to_string(),
-                stage_id: stage_id.to_string(),
-            });
-        }
-        let now = self.clock.now();
-        let mut rows = Vec::with_capacity(requests.len());
-        for request in requests {
-            let kind = request.kind.trim().to_string();
-            if !ARTIFACT_KINDS.contains(&kind.as_str()) {
-                return Err(FilmError::Invalid(format!(
-                    "artifact kind {kind:?} is not one of {}",
-                    ARTIFACT_KINDS.join(", ")
-                )));
-            }
-            let label = request.label.trim();
-            if label.is_empty() {
-                return Err(FilmError::Invalid(
-                    "artifact label must not be blank".to_string(),
-                ));
-            }
-            let location = request.location.trim();
-            if location.is_empty() {
-                return Err(FilmError::Invalid(
-                    "artifact location must not be blank".to_string(),
-                ));
-            }
-            let version = request.version.unwrap_or(1);
-            if version == 0 {
-                return Err(FilmError::Invalid(
-                    "artifact version must be >= 1".to_string(),
-                ));
-            }
-            if request.size_bytes.is_some_and(|size| size < 0) {
-                return Err(FilmError::Invalid(
-                    "artifact sizeBytes must be >= 0".to_string(),
-                ));
-            }
-            rows.push(ArtifactRow {
-                artifact_id: self.next_id("art"),
-                film_id: film_id.to_string(),
-                stage_id: stage_id.to_string(),
-                kind,
-                label: label.to_string(),
-                location: location.to_string(),
-                version,
-                size_bytes: request.size_bytes,
-                created_at: now,
-            });
-        }
-        self.storage.commit(move |tx| {
-            for row in &rows {
-                FilmRepository.insert_artifact(tx, row)?;
-            }
-            Ok(())
-        })?;
-        self.artifacts(film_id, Some(stage_id))
-    }
-
     /* ------------------------------- production surfaces (honest partial) -- */
 
+    /// The real Shooting surface: engine status from the injected probe, the
+    /// durable render queue and the take log from SQLite. A job whose shot row
+    /// is gone still lists (label falls back to the shot id); a take always has
+    /// a shot row because the render path requires one.
     pub fn shooting(&self, film_id: &str) -> Result<ShootingView, FilmError> {
         self.require_film(film_id)?;
+        let id = film_id.to_string();
+        let (jobs, takes, shots) = self.storage.read(move |conn| {
+            Ok((
+                FilmRepository.list_render_jobs(conn, &id)?,
+                FilmRepository.list_render_takes(conn, &id)?,
+                FilmRepository.list_shots(conn, &id, None)?,
+            ))
+        })?;
+        let labels: BTreeMap<&str, &str> = shots
+            .iter()
+            .map(|shot| (shot.shot_id.as_str(), shot.label.as_str()))
+            .collect();
+        let engine = self.render_engine();
         Ok(ShootingView {
             render_engine: "unreal".to_string(),
-            engine_status: "unavailable".to_string(),
-            engine_message: Some(UNREAL_MESSAGE.to_string()),
-            render_queue: Vec::new(),
-            takes: Vec::new(),
+            engine_status: engine.status,
+            engine_message: engine.message,
+            render_queue: jobs
+                .iter()
+                .map(|job| RenderQueueItemView {
+                    shot_id: job.shot_id.clone(),
+                    label: labels
+                        .get(job.shot_id.as_str())
+                        .map(|label| (*label).to_string())
+                        .unwrap_or_else(|| job.shot_id.clone()),
+                    progress_pct: job.progress_pct,
+                    state: job.state.clone(),
+                    started_at: job.created_at.unix_millis(),
+                })
+                .collect(),
+            takes: takes
+                .iter()
+                .map(|take| TakeView {
+                    shot_id: take.shot_id.clone(),
+                    take: take.take_number,
+                    at: take.created_at.unix_millis(),
+                    ok: take.ok,
+                    note: take.note.clone(),
+                })
+                .collect(),
         })
+    }
+
+    /// Validate the film/shot pair and derive the render plan (reads only).
+    /// The revision is the take number this render will become.
+    pub fn render_spec(&self, film_id: &str, shot_id: &str) -> Result<ShotRenderSpec, FilmError> {
+        self.require_film(film_id)?;
+        let id = film_id.to_string();
+        let shot = self.storage.read(move |conn| {
+            FilmRepository
+                .list_shots(conn, &id, None)
+                .map(|shots| shots.into_iter().find(|shot| shot.shot_id == shot_id))
+        })?;
+        let shot = shot.ok_or_else(|| {
+            FilmError::NotFound(format!("shot {shot_id} was not found in film {film_id}"))
+        })?;
+        let film = film_id.to_string();
+        let shot_key = shot_id.to_string();
+        let revision = self
+            .storage
+            .read(move |conn| FilmRepository.next_take_number(conn, &film, &shot_key))?;
+        spec_from_shot(film_id, &shot, revision)
+    }
+
+    /// Persist the enqueue record before dispatch. The job is the durable
+    /// evidence that a render was requested even when the plugin then fails.
+    pub fn enqueue_render(
+        &self,
+        spec: &ShotRenderSpec,
+        operation_id: Option<&str>,
+    ) -> Result<String, FilmError> {
+        let now = self.clock.now();
+        let job_id = self.next_id("rjob");
+        let row = RenderJobRow {
+            job_id: job_id.clone(),
+            film_id: spec.film_id.clone(),
+            shot_id: spec.shot_id.clone(),
+            state: "queued".to_string(),
+            progress_pct: 0,
+            operation_id: operation_id.map(str::to_string),
+            error: None,
+            created_at: now,
+            updated_at: now,
+        };
+        self.storage
+            .commit(move |tx| FilmRepository.insert_render_job(tx, &row))?;
+        Ok(job_id)
+    }
+
+    /// A successful render: terminal job, take row, `stage_artifacts` row (kind
+    /// `render`, location = the real frame directory) when the pipeline still
+    /// has a `shooting` stage, and shot bookkeeping â€” one transaction.
+    ///
+    /// `revision` is the take number the dispatch rendered; it is the unique
+    /// key `(film, shot, take)`, so a concurrent double-complete fails closed
+    /// instead of writing two takes with one set of frames.
+    pub fn complete_render(
+        &self,
+        job_id: &str,
+        revision: u32,
+        outcome: RenderOutcome,
+    ) -> Result<ShootingView, FilmError> {
+        let job = self.render_job(job_id)?;
+        let film_id = job.film_id.clone();
+        let shot_id = job.shot_id.clone();
+        let stages = {
+            let id = film_id.clone();
+            self.storage
+                .read(move |conn| FilmRepository.list_stages(conn, &id))?
+        };
+        let stage_id = stages
+            .into_iter()
+            .find(|stage| stage.key == "shooting")
+            .map(|stage| stage.stage_id);
+        let now = self.clock.now();
+        let take_id = self.next_id("rtake");
+        let artifact_id = self.next_id("art");
+        let location = outcome.location.clone();
+        // The take note always says how many frames landed; a caller that has a
+        // richer note keeps it.
+        let note = outcome
+            .note
+            .clone()
+            .or_else(|| Some(format!("rendered {} frames", outcome.frames)));
+        let size_bytes = outcome.size_bytes;
+        let job_key = job_id.to_string();
+        let film_key = film_id.clone();
+        self.storage.commit(move |tx| {
+            if let Some(stage_id) = &stage_id {
+                FilmRepository.insert_artifact(
+                    tx,
+                    &ArtifactRow {
+                        artifact_id: artifact_id.clone(),
+                        film_id: film_key.clone(),
+                        stage_id: stage_id.clone(),
+                        kind: "render".to_string(),
+                        label: format!("Shot {shot_id} take {revision}"),
+                        location: location.clone(),
+                        version: revision,
+                        size_bytes,
+                        created_at: now,
+                    },
+                )?;
+            }
+            FilmRepository.insert_render_take(
+                tx,
+                &RenderTakeRow {
+                    take_id: take_id.clone(),
+                    film_id: film_key.clone(),
+                    shot_id: shot_id.clone(),
+                    take_number: revision,
+                    ok: true,
+                    note,
+                    artifact_id: stage_id.as_ref().map(|_| artifact_id.clone()),
+                    created_at: now,
+                },
+            )?;
+            FilmRepository.update_shot_render(
+                tx,
+                &shot_id,
+                revision,
+                "rendered",
+                Some(&location),
+                now,
+            )?;
+            FilmRepository.finish_render_job(tx, &job_key, "done", 100, None, now)?;
+            Ok(())
+        })?;
+        self.shooting(&film_id)
+    }
+
+    /// A failed dispatch: terminal job with the bounded error, no take and no
+    /// artifact â€” a failure is visible in the queue, never as a captured take.
+    pub fn fail_render(&self, job_id: &str, error: &str) -> Result<(), FilmError> {
+        let now = self.clock.now();
+        let bounded: String = error.chars().take(512).collect();
+        let id = job_id.to_string();
+        self.storage.commit(move |tx| {
+            FilmRepository.finish_render_job(tx, &id, "failed", 0, Some(&bounded), now)
+        })?;
+        Ok(())
+    }
+
+    fn render_job(&self, job_id: &str) -> Result<RenderJobRow, FilmError> {
+        let id = job_id.to_string();
+        let row = self
+            .storage
+            .read(move |conn| FilmRepository.get_render_job(conn, &id))?;
+        row.ok_or_else(|| FilmError::NotFound(format!("render job {job_id} was not found")))
     }
 
     pub fn edit(&self, film_id: &str) -> Result<EditView, FilmError> {
@@ -697,7 +806,7 @@ impl FilmStudio {
 
     /* ------------------------------------------------------------ helpers -- */
 
-    fn require_film(&self, film_id: &str) -> Result<FilmRow, FilmError> {
+    pub(super) fn require_film(&self, film_id: &str) -> Result<FilmRow, FilmError> {
         let id = film_id.to_string();
         let row = self
             .storage
@@ -707,7 +816,7 @@ impl FilmStudio {
 
     /// Project stage rows plus the artifact rows of the film into the view.
     /// `inputs` are the outputs of the stages named in `dependencies`, an exact
-    /// link the pipeline declared — never a positional guess.
+    /// link the pipeline declared â€” never a positional guess.
     fn project_stage_views(
         &self,
         stages: &[StageRow],

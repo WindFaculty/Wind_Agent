@@ -1,7 +1,12 @@
 ﻿import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { ShootingView } from "../../../shared/types/film";
 import type { RecordingSegmentRecord } from "../../../shared/types/recording";
-import { useDesktopCommand, useDesktopQuery } from "../../../shared/ipc/client";
+import {
+  desktopQueryKey,
+  useDesktopCommand,
+  useDesktopQuery,
+} from "../../../shared/ipc/client";
 import { PageContainer } from "../../../layouts/WorkspaceLayout";
 import {
   AsyncBoundary,
@@ -27,7 +32,7 @@ import {
 } from "../components/production/ProductionBits";
 import { useFilmSelection } from "../state";
 
-const QUEUE_REASON = "wired by desktop/10-film-recording / desktop/11-film-unreal";
+const BULK_REASON = "bulk render is not implemented: render a shot from its queue row";
 
 type RenderRow = ShootingView["renderQueue"][number];
 type TakeRow = ShootingView["takes"][number];
@@ -43,6 +48,83 @@ export function ShootingPage() {
   const stopRecording = useDesktopCommand("recording_stop");
   const exportRecording = useDesktopCommand("recording_export");
   const attachArtifacts = useDesktopCommand("film_artifact_attach");
+  const queryClient = useQueryClient();
+  const renderShot = useDesktopCommand("film_shooting_render");
+  const [renderingShot, setRenderingShot] = useState<string | null>(null);
+
+  const enqueue = async (shotId: string) => {
+    setRenderingShot(shotId);
+    try {
+      const updated = await renderShot.mutateAsync({ query: { filmId, shotId } });
+      queryClient.setQueryData(
+        desktopQueryKey("film_shooting_get", { query: { filmId } }),
+        updated,
+      );
+    } catch {
+      // The typed refusal is rendered below; the mutation keeps the error.
+    } finally {
+      setRenderingShot(null);
+    }
+  };
+
+  const queueColumns = (view: ShootingView): Column<RenderRow>[] => [
+    {
+      key: "shot",
+      header: "Shot",
+      render: (row) => (
+        <div className="min-w-0">
+          <div className="truncate text-[12px] text-text">{row.label}</div>
+          <div className="font-mono text-[10.5px] text-subtle">{row.shotId}</div>
+        </div>
+      ),
+    },
+    {
+      key: "state",
+      header: "State",
+      width: "110px",
+      render: (row) => <QueueStateBadge state={row.state} />,
+    },
+    {
+      key: "progress",
+      header: "Progress",
+      width: "200px",
+      render: (row) => (
+        <ProgressBar value={row.progressPct} tone={queueTone(row.state)} label={`${row.progressPct}%`} />
+      ),
+    },
+    {
+      key: "started",
+      header: "Started",
+      width: "100px",
+      render: (row) => <span className="text-[11px] text-muted">{ageFromMs(row.startedAt)}</span>,
+    },
+    {
+      key: "action",
+      header: "",
+      width: "104px",
+      render: (row) => {
+        const canRender =
+          view.engineStatus === "available" && (row.state === "queued" || row.state === "failed");
+        if (!canRender) {
+          const reason =
+            view.engineStatus !== "available"
+              ? view.engineMessage ?? "The Unreal engine is not available on this machine."
+              : `shot is already ${row.state}`;
+          return <DisabledAction label="Render" icon="play" reason={reason} />;
+        }
+        return (
+          <Button
+            size="sm"
+            icon="play"
+            loading={renderingShot === row.shotId}
+            onClick={() => void enqueue(row.shotId)}
+          >
+            Render
+          </Button>
+        );
+      },
+    },
+  ];
 
   const [shotId, setShotId] = useState("");
   const [recordingId, setRecordingId] = useState<string | null>(null);
@@ -146,12 +228,8 @@ export function ShootingPage() {
     <PageContainer wide>
       <PageHeader
         title="Shooting"
-        description="Capture takes with the screen recorder; Unreal render queue is desktop/11."
-        actions={
-          <>
-            <DisabledAction label="Render all" icon="play" reason={QUEUE_REASON} />
-          </>
-        }
+        description="Record capture takes and render shots through the Unreal plugin."
+        actions={<DisabledAction label="Render all" icon="play" reason={BULK_REASON} />}
       />
 
       <AsyncBoundary
@@ -175,6 +253,15 @@ export function ShootingPage() {
                 </span>
               </div>
             )}
+
+            {renderShot.error ? (
+              <div
+                role="alert"
+                className="rounded-lg border border-bad/40 bg-bad-soft px-4 py-3 text-xs text-text"
+              >
+                Render refused: {renderShot.error.message}
+              </div>
+            ) : null}
 
             <Card
               title="Record take"
@@ -267,7 +354,7 @@ export function ShootingPage() {
               bodyClassName="p-0"
             >
               <DataTable
-                columns={queueColumns}
+                columns={queueColumns(view)}
                 rows={view.renderQueue}
                 rowKey={(row) => row.shotId}
                 empty={
@@ -292,7 +379,7 @@ export function ShootingPage() {
                     <EmptyState
                       icon="clapper"
                       title="No takes"
-                      description="recorded takes attach as shooting-stage artifacts"
+                      description="Completed renders and recorded capture takes appear here."
                     />
                   </div>
                 }
@@ -304,39 +391,6 @@ export function ShootingPage() {
     </PageContainer>
   );
 }
-
-const queueColumns: Column<RenderRow>[] = [
-  {
-    key: "shot",
-    header: "Shot",
-    render: (row) => (
-      <div className="min-w-0">
-        <div className="truncate text-[12px] text-text">{row.label}</div>
-        <div className="font-mono text-[10.5px] text-subtle">{row.shotId}</div>
-      </div>
-    ),
-  },
-  {
-    key: "state",
-    header: "State",
-    width: "110px",
-    render: (row) => <QueueStateBadge state={row.state} />,
-  },
-  {
-    key: "progress",
-    header: "Progress",
-    width: "200px",
-    render: (row) => (
-      <ProgressBar value={row.progressPct} tone={queueTone(row.state)} label={`${row.progressPct}%`} />
-    ),
-  },
-  {
-    key: "started",
-    header: "Started",
-    width: "100px",
-    render: (row) => <span className="text-[11px] text-muted">{ageFromMs(row.startedAt)}</span>,
-  },
-];
 
 const takeColumns: Column<TakeRow>[] = [
   { key: "shot", header: "Shot", render: (row) => <span className="font-mono text-[11px]">{row.shotId}</span> },

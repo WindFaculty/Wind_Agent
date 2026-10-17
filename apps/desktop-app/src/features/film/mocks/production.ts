@@ -16,6 +16,7 @@
  * that honestly instead of pretending to render.
  */
 import { AppError } from "../../../shared/types/common";
+import type { RenderShotQuery } from "../../../shared/types/film-shooting";
 import type {
   ArtifactsQuery,
   EditView,
@@ -45,10 +46,27 @@ const UNREAL_MESSAGE = "Film workflow can continue until Shooting.";
 const DAVINCI_MESSAGE =
   "DaVinci Resolve unavailable — editing falls back once desktop/12-film-davinci lands";
 
+/**
+ * Test-only engine switch: the fixtures default to `unavailable` (the honest
+ * CI state), and a test that exercises the enabled render action flips this.
+ */
+let engineAvailable = false;
+
 let state: ProductionState = buildFixtures();
+
+export function setFilmShootingAvailable(available: boolean): void {
+  engineAvailable = available;
+  for (const filmId of FILM_IDS) {
+    const view = state.shooting[filmId];
+    if (!view) continue;
+    view.engineStatus = available ? "available" : "unavailable";
+    view.engineMessage = available ? "unreal 5.8.2 (test fixture)" : UNREAL_MESSAGE;
+  }
+}
 
 export function registerFilmProductionMocks(): void {
   state = buildFixtures();
+  engineAvailable = false;
 
   registerMockHandler("film_scenes_list", async (raw) => {
     const { filmId } = (raw as { query: FilmIdQuery }).query;
@@ -67,6 +85,43 @@ export function registerFilmProductionMocks(): void {
     const { filmId } = (raw as { query: FilmIdQuery }).query;
     requireFilm(filmId);
     return clone(state.shooting[filmId] ?? emptyShooting());
+  });
+
+  registerMockHandler("film_shooting_render", async (raw) => {
+    const { filmId, shotId } = (raw as { query: RenderShotQuery }).query;
+    requireFilm(filmId);
+    const view = state.shooting[filmId] ?? emptyShooting();
+    if (view.engineStatus !== "available") {
+      throw new AppError({
+        code: "UNAVAILABLE",
+        message: view.engineMessage ?? UNREAL_MESSAGE,
+        retryable: false,
+      });
+    }
+    const now = Date.now();
+    const takeNumber = view.takes.filter((take) => take.shotId === shotId).length + 1;
+    const queued = view.renderQueue.some((row) => row.shotId === shotId);
+    view.renderQueue = queued
+      ? view.renderQueue.map((row) =>
+          row.shotId === shotId
+            ? { ...row, state: "done" as const, progressPct: 100, startedAt: now }
+            : row,
+        )
+      : [
+          { shotId, label: shotId, progressPct: 100, state: "done" as const, startedAt: now },
+          ...view.renderQueue,
+        ];
+    view.takes = [
+      ...view.takes,
+      {
+        shotId,
+        take: takeNumber,
+        at: now,
+        ok: true,
+        note: "rendered 48 frames through Movie Render Queue",
+      },
+    ];
+    return clone(view);
   });
 
   registerMockHandler("film_edit_get", async (raw) => {
@@ -307,8 +362,8 @@ function buildShots(): Shot[] {
 function buildShooting(now: number): ShootingView {
   return {
     renderEngine: "unreal",
-    engineStatus: "unavailable",
-    engineMessage: UNREAL_MESSAGE,
+    engineStatus: engineAvailable ? "available" : "unavailable",
+    engineMessage: engineAvailable ? "unreal 5.8.2 (test fixture)" : UNREAL_MESSAGE,
     renderQueue: [
       { shotId: "shot-otr-e1-004", label: "Walkway in ice fog", progressPct: 0, state: "queued", startedAt: now - 12 * 60_000 },
       { shotId: "shot-otr-e1-005", label: "Okafor cuts the tether", progressPct: 0, state: "queued", startedAt: now - 12 * 60_000 },

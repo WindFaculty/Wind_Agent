@@ -30,6 +30,11 @@ wind-tooling.workspace = true
 wind-workspace.workspace = true
 wind-integration-sdk.workspace = true
 wind-integration-host.workspace = true
+# desktop/11-film-unreal: the Shooting surface's engine probe is the real
+# Unreal discovery, so this feature crate is now reachable from a shipped
+# binary instead of being a dev-only adapter. The dependency policy for
+# `wind-runtime` already names it (`apps/cli/src/deps.rs:323`).
+wind-integration-unreal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -66,7 +71,6 @@ wind-integration-vscode.workspace = true
 wind-integration-mcp.workspace = true
 wind-code-intelligence.workspace = true
 wind-integration-unity.workspace = true
-wind-integration-unreal.workspace = true
 wind-integration-research.workspace = true
 wind-integration-meshy.workspace = true
 wind-integration-blender.workspace = true

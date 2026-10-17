@@ -51,6 +51,7 @@ export const RENDERER_COMMANDS = [
   "film_scenes_list",
   "film_shots_list",
   "film_shooting_get",
+  "film_shooting_render",
   "film_edit_get",
   "film_review_get",
   "film_artifacts_list",

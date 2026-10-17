@@ -45,3 +45,25 @@ enabled = true
 # `target\debug`; the step pins the path this file names, because that is the
 # path the runtime reads.
 
+[[plugin]]
+id = "unreal"
+# Must equal the plugin's advertised capability. `IntegrationRuntime::dispatch`
+# refuses a tool of an UNAVAILABLE capability by this prefix before the gate is
+# even consulted, so the namespace has to match the plugin's tools
+# (`unreal.render_shot`).
+capability = "unreal"
+# `cargo build -p wind-integration-unreal --bins` writes the plugin here.
+executable = "target/debug/wind-unreal-plugin.exe"
+protocol_version = 1
+identity = "ins_unreal"
+enabled = true
+# Movie Render Queue of a real shot can take longer than the 10-minute default;
+# the tool's own timeout is 30 minutes (`src/tool.rs`), so the process deadline
+# must not kill a render the gate still considers live.
+call_timeout_ms = 1800000
+# No `sha256` key for the same reason as the capture entry above: the digest
+# changes on every rebuild and `scripts\write-digest-sidecars.ps1` writes
+# `target/debug/wind-unreal-plugin.exe.sha256` from this file's `executable`
+# lines. Without that sidecar the capability reads UNAVAILABLE and every
+# `unreal.render_shot` call is refused before dispatch.
+

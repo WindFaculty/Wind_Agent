@@ -28,6 +28,10 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     // contracts (real plugin processes behind the single execution gate).
     "wind-integration-host",
     "wind-integration-sdk",
+    // desktop/11-film-unreal: the Shooting surface's engine probe is the real
+    // Unreal discovery, and the render dispatch target is the plugin process
+    // this crate ships. Composition, not infrastructure: no OS API is touched.
+    "wind-integration-unreal",
     // Composition-only utilities.
     "serde",
     "serde_json",

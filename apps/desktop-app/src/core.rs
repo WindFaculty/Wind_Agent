@@ -398,7 +398,7 @@ mod views;
 pub use assets::{AssetIdQuery, AssetsImportQuery, AssetsListQuery, AssetsUpdateQuery};
 pub use film::{
     ArtifactsQuery, AttachArtifactQuery, CreateFilmRequest, FilmArtifactAttachQuery, FilmIdQuery,
-    PipelineUpdateQuery, ScriptSaveQuery, ShotsQuery, StageQuery, StorySaveQuery,
+    PipelineUpdateQuery, RenderShotQuery, ScriptSaveQuery, ShotsQuery, StageQuery, StorySaveQuery,
 };
 pub use projects::{OutputIdQuery, ProjectsExportQuery};
 pub use recording::{RecordingExportQuery, RecordingIdQuery, RecordingStartQuery};

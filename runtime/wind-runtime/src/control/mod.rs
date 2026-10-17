@@ -32,6 +32,7 @@ pub mod pipe_transport;
 pub mod projection;
 pub mod projects;
 pub mod recording;
+pub mod render_engine;
 pub mod router;
 pub mod server;
 pub mod transport;

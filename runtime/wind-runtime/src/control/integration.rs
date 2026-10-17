@@ -121,11 +121,11 @@ pub(crate) fn dispatch(
 
 /// Run one tool through the production gate and render the durable receipt.
 ///
-/// Shared by the `integration_dispatch` handler and the typed recording
-/// commands (`control/recording.rs`): those are a typed façade over this same
-/// machinery, never a second side channel. The execution path — capability
-/// check, generation fence, durable operation, receipts — is byte-for-byte the
-/// one `integration_dispatch` uses.
+/// Shared by the `integration_dispatch` handler and the typed recording and
+/// film commands (`control/recording.rs`, `control/film.rs`): those are typed
+/// façades over this same machinery, never a second side channel. The execution
+/// path — capability check, generation fence, durable operation, receipts — is
+/// byte-for-byte the one `integration_dispatch` uses.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn dispatch_tool(
     runtime: &WindRuntime,

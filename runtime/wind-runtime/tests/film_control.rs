@@ -1,27 +1,53 @@
 //! Film Studio control-plane integration: `film_*` methods over the real wire
 //! path (request encode → server decode → `RuntimeControl` → `FilmStudio` →
 //! response encode → client decode), with real SQLite storage.
-//! desktop/03-film-core.
+//!
+//! desktop/03-film-core owns the core surface; desktop/11-film-unreal adds the
+//! Shooting render path. The engine probe is always a fixture here: a test must
+//! not depend on whether the machine has Unreal installed, and the real plugin
+//! e2e is skipped when its binary has not been built.
 
 #![allow(clippy::result_large_err)]
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
 use tempfile::TempDir;
+use wind_adapters::film::{RenderEngineProbe, RenderEngineStatus};
 use wind_fixtures::{DeterministicIds, FakeClock};
 use wind_kernel::{Clock, IdSource, PrincipalId};
 use wind_runtime::control::{
     Backoff, ControlClient, ControlServer, LoopbackTransport, RuntimeControl,
 };
 use wind_runtime::{
-    AgentSettings, CostRoutingSettings, GatewaySettings, LoggingMode, ProviderConfig,
-    ProviderInstanceSettings, RuntimeOptions, WindRuntime,
+    AgentSettings, CostRoutingSettings, GatewaySettings, IntegrationsConfig, LoggingMode,
+    PluginConfig, ProviderConfig, ProviderInstanceSettings, RuntimeOptions, WindRuntime,
 };
 
 type TestClient = ControlClient<LoopbackTransport<RuntimeControl>>;
+
+/// A probe the test controls, so no assertion depends on the host machine.
+struct FixedEngine(RenderEngineStatus);
+
+impl RenderEngineProbe for FixedEngine {
+    fn probe(&self) -> RenderEngineStatus {
+        self.0.clone()
+    }
+}
+
+fn unwired_engine() -> RenderEngineStatus {
+    RenderEngineStatus::unavailable(
+        "Unreal render engine is not wired in this composition: desktop/11-film-unreal \
+         owns the shooting backend (test fixture).",
+    )
+}
+
+fn fixture_engine() -> RenderEngineStatus {
+    RenderEngineStatus::available("unreal 5.8.2 (fixture)", "C:/pilot/Film.uproject")
+}
 
 struct Harness {
     workspace: TempDir,
@@ -82,6 +108,16 @@ impl Harness {
     }
 
     fn client(&self) -> TestClient {
+        self.client_with(unwired_engine(), None).0
+    }
+
+    /// `integrations = Some(...)` pins the capability set; `engine` is the
+    /// Shooting surface's probe answer.
+    fn client_with(
+        &self,
+        engine: RenderEngineStatus,
+        integrations: Option<IntegrationsConfig>,
+    ) -> (TestClient, Arc<WindRuntime>) {
         let mut options = RuntimeOptions::new(self.workspace.path());
         options.env = Some(BTreeMap::new());
         options.principal_id = Some(PrincipalId::new("prn_film").unwrap());
@@ -89,16 +125,23 @@ impl Harness {
         options.id_source = Some(Arc::new(DeterministicIds::new()) as Arc<dyn IdSource>);
         options.logging_mode = LoggingMode::External;
         options.provider_config = Some(scripted_config());
+        options.integrations = integrations;
         let runtime = Arc::new(WindRuntime::open(options).expect("runtime opens"));
-        let control = RuntimeControl::new(runtime, self.workspace.path().to_path_buf(), 12);
-        ControlClient::new(LoopbackTransport::new(Arc::new(ControlServer::new(
+        let control = RuntimeControl::new(
+            Arc::clone(&runtime),
+            self.workspace.path().to_path_buf(),
+            12,
+        )
+        .with_render_engine(Arc::new(FixedEngine(engine)));
+        let client = ControlClient::new(LoopbackTransport::new(Arc::new(ControlServer::new(
             control,
         ))))
         .with_backoff(Backoff {
             base: Duration::ZERO,
             max: Duration::ZERO,
             max_attempts: 2,
-        })
+        });
+        (client, runtime)
     }
 
     fn create(&self, client: &mut TestClient) -> String {
@@ -112,6 +155,48 @@ impl Harness {
             )
             .unwrap();
         film["id"].as_str().expect("film id").to_string()
+    }
+
+    /// Seed one scene + shot directly in the runtime's SQLite (the V1 surface
+    /// has no shot-create command yet). WAL lets a second connection write
+    /// while the runtime owns the writer; foreign keys stay on.
+    fn seed_shot(&self, film_id: &str, shot_id: &str, duration_sec: f64, fps: u32) {
+        let paths =
+            wind_platform::database::StoragePaths::from_workspace(self.workspace.path(), ".wind")
+                .unwrap();
+        let connection = rusqlite::Connection::open(paths.database_path()).unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", "ON")
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO scenes(scene_id, film_id, position, slug, title, description,
+                                    location, time_of_day, status, asset_ids_json, thumbnail_url,
+                                    created_at, updated_at)
+                 VALUES (?1, ?2, 1, 'set', 'Set', '', 'INT. STAGE', 'NIGHT', 'ready', '[]', NULL,
+                         '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                rusqlite::params![format!("scene-{shot_id}"), film_id],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO shots(shot_id, film_id, scene_id, position, label, description,
+                                   camera_move, lens_mm, frame_rate, resolution, angle, duration_sec,
+                                   take_count, selected_take, status, render_url, preview_url,
+                                   character_ids_json, environment_asset_id, lighting_preset,
+                                   created_at, updated_at)
+                 VALUES (?1, ?2, ?3, 1, 'Fixture shot', '', 'dolly', 35, ?4, '4096x2160',
+                         'eye level', ?5, 0, NULL, 'planned', NULL, NULL, '[]', NULL, NULL,
+                         '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                rusqlite::params![
+                    shot_id,
+                    film_id,
+                    format!("scene-{shot_id}"),
+                    fps as i64,
+                    duration_sec,
+                ],
+            )
+            .unwrap();
     }
 }
 
@@ -357,4 +442,164 @@ fn malformed_film_requests_fail_closed() {
         .film_project_create("   ", None, None, None, "FILM-BAD-4")
         .unwrap_err();
     assert!(format!("{blank_title}").contains("title"), "{blank_title}");
+}
+
+/* ------------------------------------------------- shooting render (11) -- */
+
+/// The built plugin and its digest, or `None` when the binary is absent (CI
+/// builds the workspace, not every plugin bin). The test skips rather than
+/// fails: the plugin's own synthetic-arm tests cover the mechanics.
+///
+/// `sidecar` is the `<exe>.sha256` file `scripts\write-digest-sidecars.ps1`
+/// writes; when it exists the launch spec must read the pin from it (the
+/// production path), otherwise the test pins the digest explicitly.
+fn built_plugin() -> Option<(PathBuf, Option<String>)> {
+    let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|path| path.parent())?;
+    let executable = workspace_root
+        .join("target")
+        .join("debug")
+        .join("wind-unreal-plugin.exe");
+    if !executable.is_file() {
+        return None;
+    }
+    if executable.with_extension("exe.sha256").is_file() {
+        return Some((executable, None));
+    }
+    let digest = wind_integration_unreal::sha256_file(&executable).ok()?;
+    Some((executable, Some(digest)))
+}
+
+#[test]
+fn film_shooting_render_refuses_without_an_engine_before_anything_durable() {
+    let harness = Harness::new();
+    let mut client = harness.client();
+    let id = harness.create(&mut client);
+
+    let refused = client
+        .film_shooting_render(&id, "shot-001", "RENDER-NO-1")
+        .unwrap_err();
+    let message = format!("{refused}");
+    assert!(message.contains("desktop/11-film-unreal"), "{message}");
+
+    // Nothing durable was written by a render that could never run.
+    let shooting = client.film_shooting_get(&id).unwrap();
+    assert_eq!(shooting["engineStatus"], "unavailable");
+    assert!(shooting["renderQueue"].as_array().unwrap().is_empty());
+    assert!(shooting["takes"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn film_shooting_render_validates_the_shot_before_dispatch() {
+    let harness = Harness::new();
+    // Engine available, but no unreal plugin configured: the shot check must
+    // fail before the integration runtime is ever asked to dispatch.
+    let (mut client, _runtime) = harness.client_with(fixture_engine(), None);
+    let id = harness.create(&mut client);
+
+    let missing = client
+        .film_shooting_render(&id, "shot-nope", "RENDER-X-1")
+        .unwrap_err();
+    assert!(format!("{missing}").contains("not found"), "{missing}");
+}
+
+/// An engine on the machine is not enough: with no launchable `unreal` plugin
+/// the Shooting view must not advertise a renderer the host cannot dispatch to.
+#[test]
+fn shooting_get_reports_unavailable_when_the_plugin_is_not_configured() {
+    let harness = Harness::new();
+    let (mut client, _runtime) = harness.client_with(fixture_engine(), None);
+    let id = harness.create(&mut client);
+
+    let view = client.film_shooting_get(&id).unwrap();
+    assert_eq!(view["engineStatus"], "unavailable");
+    let message = view["engineMessage"].as_str().unwrap_or_default();
+    assert!(message.contains("plugin"), "{message}");
+}
+
+/// The full path with the real plugin binary in its synthetic arm: engine
+/// probe → enqueue → dispatch → frames on disk → take + artifact read back.
+/// Skipped when `cargo build -p wind-integration-unreal --bins` has not run.
+#[test]
+fn film_shooting_render_dispatches_to_the_plugin_and_records_a_take() {
+    let Some((executable, sha256)) = built_plugin() else {
+        eprintln!(
+            "SKIP film_shooting_render_dispatches_to_the_plugin_and_records_a_take: \
+             build `cargo build -p wind-integration-unreal --bins` first"
+        );
+        return;
+    };
+    let config = IntegrationsConfig {
+        version: 1,
+        plugin: vec![PluginConfig {
+            id: "unreal".to_string(),
+            capability: "unreal".to_string(),
+            executable: Some(executable.display().to_string()),
+            arguments: vec!["--synthetic".to_string()],
+            sha256,
+            protocol_version: Some(1),
+            identity: Some("ins_unreal".to_string()),
+            ..PluginConfig::default()
+        }],
+    };
+    let harness = Harness::new();
+    let (mut client, _runtime) = harness.client_with(fixture_engine(), Some(config));
+    let id = harness.create(&mut client);
+    harness.seed_shot(&id, "shot-001", 2.0, 24);
+
+    // The pinned plugin launched and advertises its one production tool.
+    let capability = client.integration_status(Some("unreal")).unwrap();
+    let capability = &capability["capabilities"][0];
+    let state = capability["state"].as_str().unwrap_or_default();
+    assert!(
+        state == "READY" || state == "HEALTHY",
+        "the pinned plugin must launch; state={state}, detail={}",
+        capability["detail"]
+    );
+    assert!(capability["tools"]
+        .as_array()
+        .is_some_and(|tools| tools.iter().any(|tool| tool == "unreal.render_shot")));
+
+    let view = client
+        .film_shooting_render(&id, "shot-001", "RENDER-E2E-1")
+        .unwrap();
+    assert_eq!(view["engineStatus"], "available");
+    assert_eq!(view["renderQueue"][0]["state"], "done");
+    assert_eq!(view["renderQueue"][0]["progressPct"], 100);
+    assert_eq!(view["renderQueue"][0]["label"], "Fixture shot");
+    assert_eq!(view["takes"][0]["take"], 1);
+    assert!(view["takes"][0]["ok"].as_bool().unwrap());
+    let note = view["takes"][0]["note"].as_str().unwrap_or_default();
+    assert!(note.contains("Movie Render Queue"), "{note}");
+
+    // The artifact location is a real workspace path and the frames exist.
+    let artifacts = client.film_artifacts_list(&id, None).unwrap();
+    assert_eq!(artifacts.as_array().unwrap().len(), 1);
+    assert_eq!(artifacts[0]["kind"], "render");
+    let location = artifacts[0]["location"].as_str().unwrap();
+    assert!(location.contains("renders"), "real render path: {location}");
+    let frames = std::fs::read_dir(location)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "png"))
+        .count();
+    assert_eq!(frames, 48, "the plugin wrote the whole 1..=48 range");
+
+    // Idempotent replay: same key, same outcome, no second take.
+    let replay = client
+        .film_shooting_render(&id, "shot-001", "RENDER-E2E-1")
+        .unwrap();
+    assert_eq!(replay["takes"].as_array().unwrap().len(), 1);
+
+    // Durable: a fresh read sees the completed queue row and the take.
+    let shooting = client.film_shooting_get(&id).unwrap();
+    assert_eq!(shooting["renderQueue"][0]["state"], "done");
+    assert_eq!(shooting["takes"].as_array().unwrap().len(), 1);
+
+    // The shot itself carries the render bookkeeping.
+    let shots = client.film_shots_list(&id, None).unwrap();
+    assert_eq!(shots[0]["takeCount"], 1);
+    assert_eq!(shots[0]["status"], "rendered");
+    assert_eq!(shots[0]["renderUrl"].as_str(), Some(location));
 }

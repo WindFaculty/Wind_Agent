@@ -201,10 +201,13 @@ impl ShotRenderPlan {
         Ok(self.frame_range.missing(&existing))
     }
 
-    /// The headless MRQ command for this shot (asset references are pinned).
-    pub fn headless_command(&self, install: &UnrealInstall, project: &Path) -> Vec<String> {
+    /// The MRQ argument vector after the executable/project prefix. Exposed so
+    /// the plugin's `HeadlessRunner::run` (which builds the command itself) uses
+    /// exactly the vector `headless_command` would, instead of a second copy
+    /// that can drift.
+    pub fn headless_extra(&self) -> Vec<String> {
         let level_sequence = format!("/Game/Cinematics/Sequences/{}", self.shot_id);
-        let extra = vec![
+        vec![
             format!("-LevelSequence={level_sequence}"),
             format!("-ShotID={}", self.shot_id),
             format!("-SequenceRevision={}", self.revision),
@@ -215,8 +218,58 @@ impl ShotRenderPlan {
             format!("-FPS={}", self.settings.fps),
             format!("-OutputFormat={}", self.settings.output_format),
             format!("-OutputDir={}", self.output_dir.display()),
-        ];
-        install.headless_command(project, crate::discovery::MRQ_COMMANDLET, &extra)
+        ]
+    }
+
+    /// The headless MRQ command for this shot (asset references are pinned).
+    pub fn headless_command(&self, install: &UnrealInstall, project: &Path) -> Vec<String> {
+        install.headless_command(
+            project,
+            crate::discovery::MRQ_COMMANDLET,
+            &self.headless_extra(),
+        )
+    }
+}
+
+/// The wire arguments of `unreal.render_shot` (the plugin's tool schema).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShotRenderArgs {
+    /// Film identity, carried for receipts/payloads; the render itself keys on
+    /// the shot.
+    #[serde(default)]
+    pub film_id: Option<String>,
+    pub shot_id: String,
+    pub project_path: String,
+    pub output_dir: String,
+    pub frame_start: u32,
+    pub frame_end: u32,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub format: String,
+    pub revision: u32,
+}
+
+impl ShotRenderArgs {
+    /// Validate and turn the arguments into the render plan. A range that ends
+    /// before it starts, or zero-valued settings, is an `INVALID` call.
+    pub fn to_plan(&self) -> Result<ShotRenderPlan, UnrealError> {
+        let frame_range = FrameRange::new(self.frame_start, self.frame_end)?;
+        let settings = RenderSettings {
+            width: self.width,
+            height: self.height,
+            fps: self.fps,
+            output_format: self.format.clone(),
+            encoder: "h264".to_string(),
+        };
+        ShotRenderPlan::new(
+            self.shot_id.clone(),
+            self.revision,
+            frame_range,
+            settings,
+            PathBuf::from(&self.output_dir),
+        )
     }
 }
 

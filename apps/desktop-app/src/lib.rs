@@ -18,8 +18,9 @@ pub use core::{
     MissionAcceptance, OnboardingSnapshot, OperationView, OutputIdQuery, PendingGrant,
     PipelineUpdateQuery, ProjectsExportQuery, ProviderDetailDto, ProviderFilterQuery,
     ProviderHealthEntryDto, ProviderIdQuery, ProviderModelDto, ProviderSaveQuery, ProviderSettings,
-    ProviderSummaryDto, RecordingExportQuery, RecordingIdQuery, RecordingStartQuery, ResyncCause,
-    RouterConfig, RouterModelView, RouterProbeView, RouterProviderView, RouterSessionView,
-    RouterSnapshot, RouterStatus, RouterUsageView, RunPoll, ScriptSaveQuery, SettingsSnapshot,
-    ShotsQuery, StageQuery, StorySaveQuery, APP_VERSION, DEFAULT_LIVE_MODEL, SUPPORTED_PROTOCOLS,
+    ProviderSummaryDto, RecordingExportQuery, RecordingIdQuery, RecordingStartQuery,
+    RenderShotQuery, ResyncCause, RouterConfig, RouterModelView, RouterProbeView,
+    RouterProviderView, RouterSessionView, RouterSnapshot, RouterStatus, RouterUsageView, RunPoll,
+    ScriptSaveQuery, SettingsSnapshot, ShotsQuery, StageQuery, StorySaveQuery, APP_VERSION,
+    DEFAULT_LIVE_MODEL, SUPPORTED_PROTOCOLS,
 };

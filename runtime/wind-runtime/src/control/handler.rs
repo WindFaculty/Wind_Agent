@@ -36,6 +36,8 @@ use wind_protocol::control::{
 };
 use wind_protocol::CommandReceipt;
 
+mod production;
+
 /// A replayed response plus the digest of the payload that produced it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct IdempotencyRecord {
@@ -113,9 +115,12 @@ impl RuntimeControl {
             runtime.core.storage.paths().runtime_root().join("assets"),
             Arc::new(SystemClock),
         );
-        let films = Arc::new(FilmStudio::new(
+        let films = Arc::new(FilmStudio::with_render_engine(
             Arc::clone(&runtime.core.storage),
             Arc::new(SystemClock),
+            Arc::new(crate::control::render_engine::UnrealEngineProbe::new(
+                workspace_root.clone(),
+            )),
         ));
         let director = FilmDirector::new(
             Arc::clone(&runtime),
@@ -339,8 +344,8 @@ impl RuntimeControl {
             | ControlMethod::AssetsVersionsList => {
                 crate::control::assets::dispatch(&self.assets, request)
             }
-            // Film Studio (desktop/03-film-core). Its handlers live here so
-            // this dispatch stays next to the method allowlist.
+            // Production feature routes are grouped outside this file to keep
+            // the control handler below its file-size ceiling.
             ControlMethod::FilmProjectsList
             | ControlMethod::FilmProjectCreate
             | ControlMethod::FilmProjectGet
@@ -356,30 +361,21 @@ impl RuntimeControl {
             | ControlMethod::FilmScenesList
             | ControlMethod::FilmShotsList
             | ControlMethod::FilmShootingGet
+            | ControlMethod::FilmShootingRender
             | ControlMethod::FilmEditGet
             | ControlMethod::FilmReviewGet
-            | ControlMethod::FilmArtifactsList => {
-                crate::control::film::dispatch(&self.films, &self.director, request)
-            }
-            // Final-output catalog (desktop/04-projects). Path operations are
-            // scoped to the workspace selected by the host.
-            ControlMethod::ProjectsOutputsList
+            | ControlMethod::FilmArtifactsList
+            | ControlMethod::FilmArtifactAttach
+            | ControlMethod::ProjectsOutputsList
             | ControlMethod::ProjectsOutputGet
             | ControlMethod::ProjectsOpenFolder
-            | ControlMethod::ProjectsExport => {
-                crate::control::projects::dispatch(&self.outputs, request)
-            }
-            ControlMethod::FilmArtifactAttach => crate::control::film::attach(&self.films, request),
-            // Recording control (desktop/10-film-recording): typed façade over
-            // the integration runtime's capture plugin.
-            ControlMethod::RecordingStart
+            | ControlMethod::ProjectsExport
+            | ControlMethod::RecordingStart
             | ControlMethod::RecordingPause
             | ControlMethod::RecordingResume
             | ControlMethod::RecordingStop
             | ControlMethod::RecordingStatus
-            | ControlMethod::RecordingExport => {
-                crate::control::recording::dispatch(&self.runtime, self.generation, request)
-            }
+            | ControlMethod::RecordingExport => self.dispatch_production(request),
         }
     }
 

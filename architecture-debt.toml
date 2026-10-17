@@ -94,7 +94,7 @@ remove_by_phase = "P15"
 [[file_size_debt]]
 path = "infrastructure/platform/wind-platform/src/database/migration.rs"
 baseline_loc = 1002
-reason = "Migration registry: one canonical include_str! entry per released migration plus checksum and ordering machinery. The 1002 LOC value remains a ceiling; migrations 0020 (Film Studio) and 0021 (Projects) are below it, and the registry must be split before it reaches the hard file-size limit."
+reason = "Migration runner and checksum machinery. The 1002 LOC value remains a ceiling; the released registry moved to database/migrations.rs when render migration 0022 was added, and this file re-exports it. Keep the baseline unchanged as a ceiling until the runner leaves the warn band."
 remove_by_phase = "P15"
 
 # ---------------------------------------------------------------------------
@@ -159,8 +159,8 @@ remove_by_phase = "P15"
 
 [[wiring_debt]]
 crate_name = "wind-integration-unreal"
-loc = 4428
-reason = "REAL DEBT. Unreal adapter; no member depends on it for production, so nothing can reach it at runtime. Wire it into the composition root or delete it."
+loc = 5351
+reason = "ENTRY POINT, not debt. desktop/11-film-unreal ships `wind-unreal-plugin` (a binary root) and `wind-runtime` depends on the crate for the Shooting engine probe, so it is reachable both as a process and as a library. The entry is kept because the gate records binary roots structurally; loc refreshed when the plugin binary, tool contract and render args landed."
 remove_by_phase = "P15"
 
 [[wiring_debt]]

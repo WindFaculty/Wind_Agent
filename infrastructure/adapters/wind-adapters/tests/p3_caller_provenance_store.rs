@@ -74,13 +74,13 @@ fn upgrading_a_version_15_database_preserves_its_attempt_with_null_provenance() 
     // unrelated to this row, so a 0015 database takes all of them on upgrade.
     let applied = migrate(&mut connection, None).unwrap();
     // 0016 adds caller provenance; 0017 (turn lease), 0018 (local decision),
-    // 0019 (assets), 0020 (Film Studio), and 0021 (final outputs) are unrelated
-    // additive migrations.
+    // 0019 (assets), 0020 (Film Studio), 0021 (final outputs), and 0022 (render)
+    // are unrelated additive migrations.
     assert_eq!(
         applied.iter().map(|m| m.version).collect::<Vec<_>>(),
-        vec![16, 17, 18, 19, 20, 21]
+        vec![16, 17, 18, 19, 20, 21, 22]
     );
-    assert_eq!(current_version(&connection).unwrap(), 21);
+    assert_eq!(current_version(&connection).unwrap(), 22);
     let stored: (i64, Option<String>) = connection
         .query_row(
             "SELECT latency_ms, caller_provenance_json FROM model_request_attempts

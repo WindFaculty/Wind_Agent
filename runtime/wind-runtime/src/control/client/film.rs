@@ -148,6 +148,23 @@ impl<T: ControlTransport> ControlClient<T> {
         self.request(ControlMethod::FilmShootingGet, film_payload(film_id), None)
     }
 
+    /// Enqueue and dispatch one shot render. Mutating, so the key is required
+    /// and a replay returns the recorded outcome.
+    pub fn film_shooting_render(
+        &mut self,
+        film_id: &str,
+        shot_id: &str,
+        idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = film_payload(film_id);
+        payload.insert("shot_id".to_string(), Value::String(shot_id.to_string()));
+        self.request(
+            ControlMethod::FilmShootingRender,
+            payload,
+            Some(idempotency_key),
+        )
+    }
+
     pub fn film_edit_get(&mut self, film_id: &str) -> Result<Value, ControlClientError> {
         self.request(ControlMethod::FilmEditGet, film_payload(film_id), None)
     }
