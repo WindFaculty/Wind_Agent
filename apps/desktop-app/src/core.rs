@@ -381,6 +381,7 @@ pub mod agent;
 pub mod assets;
 pub mod decision;
 pub mod diagnostics;
+pub mod film;
 pub mod host;
 pub mod mission;
 pub mod onboarding;
@@ -393,6 +394,10 @@ mod settings_diagnostics;
 mod views;
 
 pub use assets::{AssetIdQuery, AssetsImportQuery, AssetsListQuery, AssetsUpdateQuery};
+pub use film::{
+    ArtifactsQuery, CreateFilmRequest, FilmIdQuery, PipelineUpdateQuery, ScriptSaveQuery,
+    ShotsQuery, StageQuery, StorySaveQuery,
+};
 pub use router::{
     ProviderSettings, RouterConfig, RouterModelView, RouterProbeView, RouterProviderView,
     RouterSessionView, RouterSnapshot, RouterUsageView, SUPPORTED_PROTOCOLS,

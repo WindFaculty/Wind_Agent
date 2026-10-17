@@ -24,6 +24,7 @@ pub mod contract;
 pub mod delegation;
 pub mod deliverable;
 pub mod execution;
+pub mod film;
 pub mod grants;
 pub mod handler;
 pub mod integration;

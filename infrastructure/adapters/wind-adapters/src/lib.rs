@@ -9,6 +9,7 @@
 pub mod agent;
 pub mod assets;
 pub mod filesystem;
+pub mod film;
 pub mod intelligence;
 pub mod meshy;
 pub mod messaging;

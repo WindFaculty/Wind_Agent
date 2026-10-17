@@ -12,12 +12,13 @@
 pub mod core;
 
 pub use core::{
-    AppCore, AppError, AssetIdQuery, AssetsImportQuery, AssetsListQuery, AssetsUpdateQuery,
-    CredentialIdQuery, CredentialSaveQuery, CredentialStatus, DiagnosticBundle, GrantsView,
-    HostStatus, MissionAcceptance, OnboardingSnapshot, OperationView, PendingGrant,
-    ProviderDetailDto, ProviderFilterQuery, ProviderHealthEntryDto, ProviderIdQuery,
-    ProviderModelDto, ProviderSaveQuery, ProviderSettings, ProviderSummaryDto, ResyncCause,
-    RouterConfig, RouterModelView, RouterProbeView, RouterProviderView, RouterSessionView,
-    RouterSnapshot, RouterStatus, RouterUsageView, RunPoll, SettingsSnapshot, APP_VERSION,
+    AppCore, AppError, ArtifactsQuery, AssetIdQuery, AssetsImportQuery, AssetsListQuery,
+    AssetsUpdateQuery, CreateFilmRequest, CredentialIdQuery, CredentialSaveQuery, CredentialStatus,
+    DiagnosticBundle, FilmIdQuery, GrantsView, HostStatus, MissionAcceptance, OnboardingSnapshot,
+    OperationView, PendingGrant, PipelineUpdateQuery, ProviderDetailDto, ProviderFilterQuery,
+    ProviderHealthEntryDto, ProviderIdQuery, ProviderModelDto, ProviderSaveQuery, ProviderSettings,
+    ProviderSummaryDto, ResyncCause, RouterConfig, RouterModelView, RouterProbeView,
+    RouterProviderView, RouterSessionView, RouterSnapshot, RouterStatus, RouterUsageView, RunPoll,
+    ScriptSaveQuery, SettingsSnapshot, ShotsQuery, StageQuery, StorySaveQuery, APP_VERSION,
     DEFAULT_LIVE_MODEL, SUPPORTED_PROTOCOLS,
 };

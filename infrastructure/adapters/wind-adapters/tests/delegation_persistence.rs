@@ -1638,13 +1638,13 @@ fn the_attempt_reason_upgrades_an_existing_database_and_round_trips() {
     let applied = migration::migrate(&mut connection, None).unwrap();
     // 0014 (turn cancel request), 0015 (router attempt facts), 0016 (caller
     // provenance), 0017 (the agent turn lease), 0018 (the local decision trace),
-    // and 0019 (the asset library) are additive and unrelated to this row.
+    // 0019 (the asset library), and 0020 (Film Studio) are additive and unrelated.
     assert_eq!(
         applied.iter().map(|m| m.version).collect::<Vec<_>>(),
-        vec![13, 14, 15, 16, 17, 18, 19],
-        "an existing 0012 database must take 0013 to 0019"
+        vec![13, 14, 15, 16, 17, 18, 19, 20],
+        "an existing 0012 database must take 0013 to 0020"
     );
-    assert_eq!(migration::current_version(&connection).unwrap(), 19);
+    assert_eq!(migration::current_version(&connection).unwrap(), 20);
 
     // The row survived, and its reason reads NULL. NULL means "no reason was
     // recorded" -- the state pair is the whole account, exactly as in 0011. It

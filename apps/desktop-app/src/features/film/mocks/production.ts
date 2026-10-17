@@ -1,6 +1,10 @@
 /**
- * Film production fixtures and handlers.
+ * Film production fixtures and handlers — test-only.
  * Owner: film production (assets tab, scenes, shots, shooting, edit, review).
+ *
+ * Imported only by `test-only.ts` (which `src/test/mocks.ts` calls); the
+ * production bootstrap stopped registering film mocks when the 18 `film_*`
+ * commands became real (desktop/03-film-core).
  *
  * Fixtures are canon-consistent with `core.ts`: `film-otr-001` carries the
  * three script scenes and nine storyboard shots; `film-otr-002` is untouched

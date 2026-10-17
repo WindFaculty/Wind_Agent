@@ -1,6 +1,10 @@
 /**
- * Film core fixtures and handlers.
+ * Film core fixtures and handlers — test-only.
  * Owner: film core (pipeline/story/script/storyboard/characters).
+ *
+ * Imported only by `test-only.ts` (which `src/test/mocks.ts` calls); the
+ * production bootstrap stopped registering film mocks when the 18 `film_*`
+ * commands became real (desktop/03-film-core).
  *
  * Production tabs (assets tab, scenes, shots, shooting, edit, review) are
  * owned by the production branch and registered from `production.ts`; this

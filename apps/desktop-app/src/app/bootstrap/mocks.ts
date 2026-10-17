@@ -1,5 +1,4 @@
 import type { AppStatus } from "../../bindings";
-import { registerFilmMocks } from "../../features/film/mocks";
 import { registerProjectsMocks } from "../../features/projects/mocks";
 import { registerMockHandler } from "../../shared/ipc/mock";
 
@@ -11,7 +10,6 @@ import { registerMockHandler } from "../../shared/ipc/mock";
  */
 export function registerAllMocks(): void {
   registerCoreMocks();
-  registerFilmMocks();
   registerProjectsMocks();
 }
 
@@ -24,9 +22,9 @@ const CORE_STATUS: AppStatus = {
   badge: "MOCK",
   version: "0.1.0",
   build_digest: "mock-build",
-  pipe: String.raw`\\.\pipe\wind-mock`,
-  data_dir: String.raw`C:\Users\operator\AppData\Local\WindAgent\stable`,
-  workspace_root: String.raw`D:\code_ca_nhan\some-project`,
+  pipe: "\\\\.\\pipe\\wind-mock",
+  data_dir: "C:\\Users\\operator\\AppData\\Local\\WindAgent\\stable",
+  workspace_root: "D:\\code_ca_nhan\\some-project",
   budget_usd: 20,
   model: "nex-agi/nex-n2.5-mini:free",
   recording_profile: "1080p60",

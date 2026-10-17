@@ -2,6 +2,7 @@ import { registerAllMocks } from "../app/bootstrap/mocks";
 import { registerDecisionTestMocks } from "../features/local-decision/mocks/test-only";
 import { registerAgentTestMocks } from "../features/agent/mocks/test-only";
 import { registerAssetsTestMocks } from "../features/assets/mocks/test-only";
+import { registerFilmTestMocks } from "../features/film/mocks/test-only";
 import {
   registerRouterDashboardTestMocks,
   registerRouterProviderTestMocks,
@@ -12,17 +13,19 @@ import { isMockMode, setMockMode } from "../shared/ipc/transport";
 
 /**
  * Test entry for the mock backend. Every feature test starts with
- * `setupMockBackend()` so fixtures and scenario switches are deterministic
+ * setupMockBackend() so fixtures and scenario switches are deterministic
  * (zero latency, live mode).
  *
- * Agent, Local Decision, assets, and router commands use real Rust backends in
- * production, so their fixtures are registered only by this test harness.
+ * Agent, Local Decision, assets, Film Studio, and router commands use real Rust
+ * backends in production, so their fixtures are registered only by this test
+ * harness.
  */
 export function setupMockBackend(scene: MockSceneMode = "live"): void {
   registerAllMocks();
   registerAgentTestMocks();
   registerDecisionTestMocks();
   registerAssetsTestMocks();
+  registerFilmTestMocks();
   resetRouterMockState();
   registerRouterProviderTestMocks();
   registerRouterDashboardTestMocks();

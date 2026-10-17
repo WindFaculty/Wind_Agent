@@ -27,6 +27,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use wind_adapters::assets::AssetLibrary;
+use wind_adapters::film::FilmStudio;
 use wind_kernel::{ErrorCode, RuntimeError, SessionId, SystemClock};
 use wind_protocol::control::{
     ControlEvent, ControlMethod, ControlRequest, ControlResponse, EventTail, SnapshotWatermark,
@@ -65,6 +66,9 @@ pub struct RuntimeControl {
     /// under `<runtime_root>/assets`. Built here because the control plane is
     /// the host's only durable entry point (desktop/02-assets).
     assets: AssetLibrary,
+    /// Film Studio projects and content rows in this runtime's storage
+    /// (desktop/03-film-core).
+    films: FilmStudio,
 }
 
 impl RuntimeControl {
@@ -101,6 +105,7 @@ impl RuntimeControl {
             runtime.core.storage.paths().runtime_root().join("assets"),
             Arc::new(SystemClock),
         );
+        let films = FilmStudio::new(Arc::clone(&runtime.core.storage), Arc::new(SystemClock));
         let control = Self {
             runtime,
             workspace_root,
@@ -113,6 +118,7 @@ impl RuntimeControl {
             cancels: Arc::clone(&cancels),
             router_progress,
             assets,
+            films,
         };
         // WA04: the delegation driver loop, on the same evidence and for the
         // same reason as the control-execution drain below — a sub-agent worker
@@ -308,6 +314,28 @@ impl RuntimeControl {
             | ControlMethod::AssetsUsageGet
             | ControlMethod::AssetsVersionsList => {
                 crate::control::assets::dispatch(&self.assets, request)
+            }
+            // Film Studio (desktop/03-film-core). Its handlers live here so
+            // this dispatch stays next to the method allowlist.
+            ControlMethod::FilmProjectsList
+            | ControlMethod::FilmProjectCreate
+            | ControlMethod::FilmProjectGet
+            | ControlMethod::FilmPipelineGet
+            | ControlMethod::FilmPipelineUpdate
+            | ControlMethod::FilmStageGet
+            | ControlMethod::FilmStoryGet
+            | ControlMethod::FilmStorySave
+            | ControlMethod::FilmScriptGet
+            | ControlMethod::FilmScriptSave
+            | ControlMethod::FilmStoryboardList
+            | ControlMethod::FilmCharactersList
+            | ControlMethod::FilmScenesList
+            | ControlMethod::FilmShotsList
+            | ControlMethod::FilmShootingGet
+            | ControlMethod::FilmEditGet
+            | ControlMethod::FilmReviewGet
+            | ControlMethod::FilmArtifactsList => {
+                crate::control::film::dispatch(&self.films, request)
             }
         }
     }
