@@ -6,12 +6,15 @@
 //! mutation is persisted. The default 14-stage pipeline is seed data, not an
 //! enum: a custom stage needs no migration.
 //!
-//! `FilmStudio` is the transaction boundary and projection layer. It records
-//! durable render jobs and takes; runtime dispatch owns engine execution.
-//! `edit` remains an honest "unavailable" view until desktop/12-film-davinci.
+//! `FilmStudio` owns durable film state, render records and Edit-stage jobs.
+//! Runtime dispatch owns external engine execution; Resolve lanes are injected
+//! through `EditBackend` and Unreal through `RenderEngineProbe`.
 
 pub mod artifacts;
 pub mod director;
+pub mod edit;
+pub mod edit_service;
+pub mod edit_store;
 pub mod error;
 pub mod pipeline;
 pub mod render;
@@ -22,6 +25,11 @@ pub mod studio;
 pub mod views;
 
 pub use artifacts::ARTIFACT_KINDS;
+pub use edit::{
+    build_edit_submission, default_output_root, EditBackend, EditClip, EditLane, EditOutcome,
+    EditProbe, EditSubmission, ResolveBackend,
+};
+pub use edit_store::{EditColorRow, EditJobRow, EditRepository, SubtitleRow, TransitionRow};
 pub use error::FilmError;
 pub use pipeline::{NewStageRequest, PipelineOperation};
 pub use render::{

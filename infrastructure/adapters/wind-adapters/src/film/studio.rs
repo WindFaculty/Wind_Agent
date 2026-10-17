@@ -9,8 +9,8 @@
 //!
 //! Reads derive instead of duplicating: `currentStage`, `progressPct`, scene
 //! shot counts and the review view are computed from the tables, never stored
-//! a second time. `shooting` reflects the injected engine probe and durable
-//! render records; `edit` remains unavailable until the DaVinci integration.
+//! a second time. `shooting` reflects the injected Unreal probe and durable
+//! render records; `edit` serves durable jobs and the Resolve lane probe.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,6 +19,7 @@ use std::sync::Arc;
 use wind_kernel::{Clock, Timestamp};
 use wind_platform::database::Storage;
 
+use super::edit::{EditBackend, ResolveBackend};
 use super::error::FilmError;
 use super::pipeline::{apply_operation, PipelineOperation};
 use super::render::{
@@ -30,10 +31,10 @@ use super::repository::{
     ArtifactRow, CharacterRow, DocumentRow, FilmRepository, FilmRow, SceneRow, ShotRow, StageRow,
 };
 use super::views::{
-    json, parse_json, project_summary, CharacterView, EditView, FilmProjectSummaryView,
-    FilmProjectView, PipelineStageView, RenderQueueItemView, ReviewItemView, ReviewView,
-    ReviewerView, SceneView, ScriptDocView, ShootingView, ShotView, StageAgentView,
-    StageArtifactView, StageDetailView, StoryDocView, StoryboardPanelView, TakeView,
+    json, parse_json, project_summary, CharacterView, FilmProjectSummaryView, FilmProjectView,
+    PipelineStageView, RenderQueueItemView, ReviewItemView, ReviewView, ReviewerView, SceneView,
+    ScriptDocView, ShootingView, ShotView, StageAgentView, StageArtifactView, StageDetailView,
+    StoryDocView, StoryboardPanelView, TakeView,
 };
 
 /// The default 14-stage pipeline seeded with every new film (`wind_agent_v1.md`
@@ -59,9 +60,6 @@ pub const DEFAULT_STAGES: [(&str, &str); 14] = [
 pub const STORY_DOC: &str = "story";
 pub const SCRIPT_DOC: &str = "script";
 
-const DAVINCI_MESSAGE: &str = "DaVinci Resolve editing is not wired yet: desktop/12-film-davinci \
-                               owns the edit backend. There is no timeline or render job until \
-                               that branch lands.";
 /// The Director operation has no agent identity on the wire (`PipelineOperation`
 /// only carries the note), so every revision is attributed to the product's
 /// orchestrator until desktop/08-film-director persists a real actor.
@@ -101,7 +99,9 @@ pub struct FilmStudio {
     /// Engine availability for the Shooting surface. The composition root
     /// injects the real Unreal discovery; a bare `FilmStudio::new` keeps the
     /// honest "not wired" answer.
-    render_engine: Arc<dyn RenderEngineProbe>,
+    pub(super) render_engine: Arc<dyn RenderEngineProbe>,
+    /// Resolve lane runner for the Edit surface.
+    pub(super) editor: Arc<dyn EditBackend>,
 }
 
 impl FilmStudio {
@@ -119,6 +119,7 @@ impl FilmStudio {
             clock,
             counter: AtomicU64::new(0),
             render_engine,
+            editor: Arc::new(ResolveBackend::default()),
         }
     }
 
@@ -705,20 +706,6 @@ impl FilmStudio {
             .storage
             .read(move |conn| FilmRepository.get_render_job(conn, &id))?;
         row.ok_or_else(|| FilmError::NotFound(format!("render job {job_id} was not found")))
-    }
-
-    pub fn edit(&self, film_id: &str) -> Result<EditView, FilmError> {
-        self.require_film(film_id)?;
-        Ok(EditView {
-            tool: "davinci".to_string(),
-            tool_status: "unavailable".to_string(),
-            tool_message: Some(DAVINCI_MESSAGE.to_string()),
-            timeline: Vec::new(),
-            transitions: Vec::new(),
-            color_status: "not_started".to_string(),
-            subtitles: Vec::new(),
-            render_job: None,
-        })
     }
 
     pub fn review(&self, film_id: &str) -> Result<ReviewView, FilmError> {

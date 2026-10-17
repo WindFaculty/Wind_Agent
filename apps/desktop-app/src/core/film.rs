@@ -219,6 +219,13 @@ impl AppCore {
         self.film_call(|client| client.film_edit_get(&query.film_id))
     }
 
+    /// Submit the film's cut through the selected Resolve lane. Persists a job,
+    /// so it carries an idempotency key like every other film mutation.
+    pub fn film_edit_submit(&mut self, query: FilmIdQuery) -> Result<serde_json::Value, AppError> {
+        let key = self.next_key("film-edit");
+        self.film_call(|client| client.film_edit_submit(&query.film_id, &key))
+    }
+
     pub fn film_review_get(&mut self, query: FilmIdQuery) -> Result<serde_json::Value, AppError> {
         self.film_call(|client| client.film_review_get(&query.film_id))
     }

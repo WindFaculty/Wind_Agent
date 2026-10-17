@@ -167,8 +167,10 @@ pub enum ControlMethod {
     FilmShootingGet,
     /// Enqueue and dispatch one shot render (desktop/11-film-unreal).
     FilmShootingRender,
-    /// Edit surface. Honest `unavailable` until desktop/12-film-davinci.
+    /// Edit surface: durable jobs and the measured DaVinci lane probe.
     FilmEditGet,
+    /// Submit the film cut through the selected Resolve lane.
+    FilmEditSubmit,
     /// Review state derived from persisted stage review columns.
     FilmReviewGet,
     /// Declared stage artifacts of one film, optionally one stage.
@@ -199,7 +201,7 @@ pub enum ControlMethod {
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 87] = [
+    pub const ALL: [ControlMethod; 88] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -274,6 +276,7 @@ impl ControlMethod {
         ControlMethod::FilmShootingGet,
         ControlMethod::FilmShootingRender,
         ControlMethod::FilmEditGet,
+        ControlMethod::FilmEditSubmit,
         ControlMethod::FilmReviewGet,
         ControlMethod::FilmArtifactsList,
         ControlMethod::ProjectsOutputsList,
@@ -365,6 +368,7 @@ impl ControlMethod {
             ControlMethod::FilmShootingGet => "film_shooting_get",
             ControlMethod::FilmShootingRender => "film_shooting_render",
             ControlMethod::FilmEditGet => "film_edit_get",
+            ControlMethod::FilmEditSubmit => "film_edit_submit",
             ControlMethod::FilmReviewGet => "film_review_get",
             ControlMethod::FilmArtifactsList => "film_artifacts_list",
             ControlMethod::ProjectsOutputsList => "projects_outputs_list",
@@ -461,9 +465,10 @@ impl ControlMethod {
                 // Attaching artifacts writes `stage_artifacts` rows.
                 | ControlMethod::FilmArtifactAttach
                 // A render enqueues a durable job and writes a take + artifact;
-                // a replay under the same key must return the recorded outcome
-                // instead of rendering a second take.
+                // an edit submit persists a job and may produce an output. A
+                // replay under the same key must return the original outcome.
                 | ControlMethod::FilmShootingRender
+                | ControlMethod::FilmEditSubmit
         )
     }
 
@@ -543,6 +548,7 @@ impl ControlMethod {
             ControlMethod::FilmStorySave | ControlMethod::FilmScriptSave => &["film_id", "doc"],
             ControlMethod::FilmStageGet => &["film_id", "stage_id"],
             ControlMethod::FilmShootingRender => &["film_id", "shot_id"],
+            ControlMethod::FilmEditSubmit => &["film_id"],
             ControlMethod::FilmProjectGet
             | ControlMethod::FilmPipelineGet
             | ControlMethod::FilmStoryGet

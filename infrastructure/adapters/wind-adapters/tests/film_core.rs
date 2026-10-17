@@ -10,10 +10,10 @@ use std::sync::Arc;
 
 use serde_json::json;
 use wind_adapters::film::{
-    AttachArtifactRequest, CharacterRow, CreateFilmRequest, FilmAgentRole, FilmError,
-    FilmRepository, FilmRoleRegistry, FilmStudio, PanelRow, PipelineOperation, RenderEngineProbe,
-    RenderEngineStatus, RenderOutcome, RoleCapability, SceneRow, ShotRow, StageProduction,
-    StageWork, DEFAULT_STAGES,
+    AttachArtifactRequest, CharacterRow, CreateFilmRequest, EditBackend, EditLane, EditOutcome,
+    EditProbe, EditSubmission, FilmAgentRole, FilmError, FilmRepository, FilmRoleRegistry,
+    FilmStudio, PanelRow, PipelineOperation, RenderEngineProbe, RenderEngineStatus, RenderOutcome,
+    RoleCapability, SceneRow, ShotRow, StageProduction, StageWork, DEFAULT_STAGES,
 };
 use wind_fixtures::FakeClock;
 use wind_kernel::Timestamp;
@@ -37,7 +37,27 @@ fn open_studio(storage: &Arc<Storage>) -> FilmStudio {
     let clock = Arc::new(FakeClock::new(
         Timestamp::parse("2026-01-01T00:00:00Z").unwrap(),
     ));
-    FilmStudio::new(Arc::clone(storage), clock)
+    FilmStudio::new(Arc::clone(storage), clock).with_edit_backend(Arc::new(NoEditBackend))
+}
+
+struct NoEditBackend;
+
+impl EditBackend for NoEditBackend {
+    fn probe(&self) -> EditProbe {
+        EditProbe {
+            status: "unavailable",
+            message: Some(
+                "DaVinci Resolve is unavailable: desktop/12-film-davinci test fixture".to_string(),
+            ),
+            lane: None,
+        }
+    }
+
+    fn run(&self, _lane: EditLane, _submission: &EditSubmission) -> Result<EditOutcome, FilmError> {
+        Err(FilmError::Unavailable(
+            "no edit lane in test fixture".to_string(),
+        ))
+    }
 }
 
 /// A probe whose answer the test chooses, so the render path never depends on
@@ -59,6 +79,7 @@ fn open_studio_with_engine(storage: &Arc<Storage>, engine: RenderEngineStatus) -
         Timestamp::parse("2026-01-01T00:00:00Z").unwrap(),
     ));
     FilmStudio::with_render_engine(Arc::clone(storage), clock, Arc::new(FixedEngine(engine)))
+        .with_edit_backend(Arc::new(NoEditBackend))
 }
 
 /// One scene + shot under a film, enough for the render path.

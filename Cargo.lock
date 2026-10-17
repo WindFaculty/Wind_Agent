@@ -5067,6 +5067,7 @@ dependencies = [
  "wind-fixtures",
  "wind-integration-host",
  "wind-integration-meshy",
+ "wind-integration-resolve",
  "wind-integration-sdk",
  "wind-kernel",
  "wind-model",
@@ -5322,6 +5323,19 @@ dependencies = [
  "wind-integration-sdk",
  "wind-kernel",
  "wind-security",
+]
+
+[[package]]
+name = "wind-integration-resolve"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.20",
+ "wind-integration-sdk",
+ "wind-kernel",
 ]
 
 [[package]]

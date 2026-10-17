@@ -53,6 +53,7 @@ export const RENDERER_COMMANDS = [
   "film_shooting_get",
   "film_shooting_render",
   "film_edit_get",
+  "film_edit_submit",
   "film_review_get",
   "film_artifacts_list",
   "film_artifact_attach",

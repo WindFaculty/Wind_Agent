@@ -363,6 +363,7 @@ impl RuntimeControl {
             | ControlMethod::FilmShootingGet
             | ControlMethod::FilmShootingRender
             | ControlMethod::FilmEditGet
+            | ControlMethod::FilmEditSubmit
             | ControlMethod::FilmReviewGet
             | ControlMethod::FilmArtifactsList
             | ControlMethod::FilmArtifactAttach

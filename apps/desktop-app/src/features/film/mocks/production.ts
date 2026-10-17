@@ -11,9 +11,9 @@
  * (empty scenes/shots) and only references three assets, matching its
  * `sceneCount: 0`, `shotCount: 0`, `assetRefCount: 3` summary.
  *
- * Unreal and DaVinci are deliberately `unavailable` — Foundation has no plugin
- * entry for either (`docs/desktop/BASELINE.md` section 6), so the views state
- * that honestly instead of pretending to render.
+ * Unreal starts unavailable. The Edit fixture simulates an available Resolve
+ * scripting lane so the submit flow is reachable; tests can switch it to the
+ * unavailable state without relying on the host machine.
  */
 import { AppError } from "../../../shared/types/common";
 import type { RenderShotQuery } from "../../../shared/types/film-shooting";
@@ -43,8 +43,12 @@ interface ProductionState {
 const FILM_IDS = ["film-otr-001", "film-otr-002"];
 
 const UNREAL_MESSAGE = "Film workflow can continue until Shooting.";
-const DAVINCI_MESSAGE =
-  "DaVinci Resolve unavailable — editing falls back once desktop/12-film-davinci lands";
+const DAVINCI_UNAVAILABLE =
+  "No DaVinci Resolve edit lane on this machine (simulated): Resolve is not installed";
+const DAVINCI_AVAILABLE =
+  "Resolve 21.0.4: external scripting answered; the scripting lane is preferred (simulated)";
+/** Output the simulated Resolve lane produces; the real path is a file on disk. */
+export const MOCK_EDIT_OUTPUT = "renders/otr-e1/cut-v1.edl";
 
 /**
  * Test-only engine switch: the fixtures default to `unavailable` (the honest
@@ -128,6 +132,21 @@ export function registerFilmProductionMocks(): void {
     const { filmId } = (raw as { query: FilmIdQuery }).query;
     requireFilm(filmId);
     return clone(state.edits[filmId] ?? emptyEdit());
+  });
+
+  registerMockHandler("film_edit_submit", async (raw) => {
+    const { filmId } = (raw as { query: FilmIdQuery }).query;
+    requireFilm(filmId);
+    const edit = state.edits[filmId] ?? emptyEdit();
+    if (edit.toolStatus !== "available") {
+      throw new AppError({
+        code: "UNAVAILABLE",
+        message: edit.toolMessage ?? DAVINCI_UNAVAILABLE,
+        retryable: false,
+      });
+    }
+    edit.renderJob = { state: "done", progressPct: 100, outputLocation: MOCK_EDIT_OUTPUT };
+    return clone(edit);
   });
 
   registerMockHandler("film_review_get", async (raw) => {
@@ -388,8 +407,8 @@ function emptyShooting(): ShootingView {
 function buildEdit(): EditView {
   return {
     tool: "davinci",
-    toolStatus: "unavailable",
-    toolMessage: DAVINCI_MESSAGE,
+    toolStatus: "available",
+    toolMessage: DAVINCI_AVAILABLE,
     timeline: [
       {
         id: "track-video",
@@ -451,13 +470,37 @@ function emptyEdit(): EditView {
   return {
     tool: "davinci",
     toolStatus: "unavailable",
-    toolMessage: DAVINCI_MESSAGE,
+    toolMessage: DAVINCI_UNAVAILABLE,
     timeline: [],
     transitions: [],
     colorStatus: "not_started",
     subtitles: [],
     renderJob: null,
   };
+}
+
+/**
+ * Test-only switch between the available and unavailable Edit states, so the
+ * page's two panels are both reachable without a second fixture set. Turning
+ * the tool off also clears the data a real unavailable backend could not have
+ * produced; turning it on restores the fixture cut.
+ */
+export function setMockEditToolStatus(filmId: string, status: EditView["toolStatus"]): void {
+  const current = state.edits[filmId] ?? emptyEdit();
+  current.toolStatus = status;
+  current.toolMessage = status === "available" ? DAVINCI_AVAILABLE : DAVINCI_UNAVAILABLE;
+  if (status !== "available") {
+    current.timeline = [];
+    current.transitions = [];
+    current.subtitles = [];
+    current.renderJob = null;
+  } else if (current.timeline.length === 0) {
+    const fixture = buildEdit();
+    current.timeline = fixture.timeline;
+    current.transitions = fixture.transitions;
+    current.subtitles = fixture.subtitles;
+  }
+  state.edits[filmId] = current;
 }
 
 function buildReview(now: number): ReviewView {

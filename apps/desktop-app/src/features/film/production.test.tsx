@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeTestQueryClient } from "../../test/render";
 import { setMockScene, setupMockBackend, teardownMockBackend } from "../../test/mocks";
-import { setFilmShootingAvailable } from "./mocks/production";
+import { setFilmShootingAvailable, setMockEditToolStatus } from "./mocks/production";
 import { filmRoutes } from "./routes";
 
 function renderFilm(route: string) {
@@ -113,20 +113,38 @@ describe("shooting", () => {
 });
 
 describe("edit", () => {
-  it("states the DaVinci fallback and renders timeline clips", async () => {
+  it("enables submit and renders the fixture cut when the tool is available", async () => {
     renderFilm("/film/edit");
 
-    expect(
-      await screen.findByText(
-        "DaVinci Resolve unavailable — editing falls back once desktop/12-film-davinci lands",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Export cut" })).toBeDisabled();
-
+    expect(await screen.findByRole("button", { name: "Send to DaVinci" })).toBeEnabled();
+    expect(screen.queryByText("DAVINCI UNAVAILABLE")).not.toBeInTheDocument();
+    expect(screen.getByText(/scripting lane is preferred/)).toBeInTheDocument();
     expect(screen.getByText("5 tracks · 12 clips")).toBeInTheDocument();
     expect(screen.getByText("Shot 001")).toBeInTheDocument();
     expect(screen.getByText("Shot 008")).toBeInTheDocument();
     expect(screen.getByText("Cross dissolve")).toBeInTheDocument();
+    expect(screen.getByText(/No edit job submitted/)).toBeInTheDocument();
+  });
+
+  it("states DAVINCI UNAVAILABLE and disables submit when no lane exists", async () => {
+    setMockEditToolStatus("film-otr-001", "unavailable");
+    renderFilm("/film/edit");
+
+    expect(await screen.findByText("DAVINCI UNAVAILABLE")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send to DaVinci" })).toBeDisabled();
+    const panel = screen.getByRole("alert");
+    expect(within(panel).getByText(/No DaVinci Resolve edit lane/)).toBeInTheDocument();
+    expect(screen.getByText("No timeline")).toBeInTheDocument();
+  });
+
+  it("shows the output location after a completed submission", async () => {
+    const user = userEvent.setup();
+    renderFilm("/film/edit");
+
+    await user.click(await screen.findByRole("button", { name: "Send to DaVinci" }));
+
+    expect(await screen.findByText("renders/otr-e1/cut-v1.edl")).toBeInTheDocument();
+    expect(screen.getByText("done · 100%")).toBeInTheDocument();
   });
 });
 

@@ -1639,13 +1639,13 @@ fn the_attempt_reason_upgrades_an_existing_database_and_round_trips() {
     // 0014 (turn cancel request), 0015 (router attempt facts), 0016 (caller
     // provenance), 0017 (the agent turn lease), 0018 (the local decision trace),
     // 0019 (the asset library), 0020 (Film Studio), 0021 (final outputs), and
-    // 0022 (render persistence) are additive and unrelated.
+    // 0022 (render persistence) and 0023 (edit jobs) are additive and unrelated.
     assert_eq!(
         applied.iter().map(|m| m.version).collect::<Vec<_>>(),
-        vec![13, 14, 15, 16, 17, 18, 19, 20, 21, 22],
-        "an existing 0012 database must take 0013 to 0022"
+        vec![13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+        "an existing 0012 database must take 0013 to 0023"
     );
-    assert_eq!(migration::current_version(&connection).unwrap(), 22);
+    assert_eq!(migration::current_version(&connection).unwrap(), 23);
 
     // The row survived, and its reason reads NULL. NULL means "no reason was
     // recorded" -- the state pair is the whole account, exactly as in 0011. It

@@ -4,10 +4,10 @@
 //! ceiling for `migration.rs`; its registry has been extracted and the public
 //! `migration::MIGRATIONS` path remains available through a re-export.
 //!
-//! Versions are ordered and released: 0017 is the global asset library, 0018
-//! the local decision trace, 0019 the assets catalog, 0020 Film Studio,
-//! 0021 project outputs, and 0022 Unreal render persistence. Released SQL is
-//! immutable; the runner verifies the checksum of every applied migration.
+//! Versions are ordered and released: 0017 is the turn lease, 0018 the local
+//! decision trace, 0019 the assets catalog, 0020 Film Studio, 0021 project
+//! outputs, 0022 Unreal render persistence, and 0023 Resolve edit jobs.
+//! Released SQL is immutable; the runner verifies the checksum of every applied migration.
 
 use super::migration::Migration;
 
@@ -125,5 +125,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 22,
         name: "0022_film_render",
         sql: include_str!("../../../../../migrations/sqlite/0022_film_render.sql"),
+    },
+    Migration {
+        version: 23,
+        name: "0023_film_edit",
+        sql: include_str!("../../../../../migrations/sqlite/0023_film_edit.sql"),
     },
 ];

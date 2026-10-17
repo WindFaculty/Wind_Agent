@@ -16,7 +16,10 @@ use std::time::Duration;
 
 use serde_json::json;
 use tempfile::TempDir;
-use wind_adapters::film::{RenderEngineProbe, RenderEngineStatus};
+use wind_adapters::film::{
+    EditBackend, EditLane, EditOutcome, EditProbe, EditSubmission, FilmError, RenderEngineProbe,
+    RenderEngineStatus,
+};
 use wind_fixtures::{DeterministicIds, FakeClock};
 use wind_kernel::{Clock, IdSource, PrincipalId};
 use wind_runtime::control::{
@@ -35,6 +38,41 @@ struct FixedEngine(RenderEngineStatus);
 impl RenderEngineProbe for FixedEngine {
     fn probe(&self) -> RenderEngineStatus {
         self.0.clone()
+    }
+}
+
+struct NoResolveEdit;
+
+impl EditBackend for NoResolveEdit {
+    fn probe(&self) -> EditProbe {
+        EditProbe {
+            status: "unavailable",
+            message: Some("fixture: no DaVinci Resolve installation found".to_string()),
+            lane: None,
+        }
+    }
+
+    fn run(&self, _lane: EditLane, _submission: &EditSubmission) -> Result<EditOutcome, FilmError> {
+        Err(FilmError::Unavailable("fixture: no lane".to_string()))
+    }
+}
+
+struct HandoffEdit;
+
+impl EditBackend for HandoffEdit {
+    fn probe(&self) -> EditProbe {
+        EditProbe {
+            status: "available",
+            message: Some("fixture: handoff lane is live".to_string()),
+            lane: Some(EditLane::Handoff),
+        }
+    }
+
+    fn run(&self, lane: EditLane, submission: &EditSubmission) -> Result<EditOutcome, FilmError> {
+        Ok(EditOutcome {
+            output_location: Some(format!("fixture://{}/{}", lane.as_str(), submission.job_id)),
+            message: None,
+        })
     }
 }
 
@@ -118,6 +156,15 @@ impl Harness {
         engine: RenderEngineStatus,
         integrations: Option<IntegrationsConfig>,
     ) -> (TestClient, Arc<WindRuntime>) {
+        self.client_with_edit_backend(engine, integrations, Arc::new(NoResolveEdit))
+    }
+
+    fn client_with_edit_backend(
+        &self,
+        engine: RenderEngineStatus,
+        integrations: Option<IntegrationsConfig>,
+        edit_backend: Arc<dyn EditBackend>,
+    ) -> (TestClient, Arc<WindRuntime>) {
         let mut options = RuntimeOptions::new(self.workspace.path());
         options.env = Some(BTreeMap::new());
         options.principal_id = Some(PrincipalId::new("prn_film").unwrap());
@@ -132,7 +179,8 @@ impl Harness {
             self.workspace.path().to_path_buf(),
             12,
         )
-        .with_render_engine(Arc::new(FixedEngine(engine)));
+        .with_render_engine(Arc::new(FixedEngine(engine)))
+        .with_film_edit_backend(edit_backend);
         let client = ControlClient::new(LoopbackTransport::new(Arc::new(ControlServer::new(
             control,
         ))))
@@ -330,7 +378,7 @@ fn create_list_get_and_pipeline_round_trip_over_the_control_plane() {
     assert!(edit["toolMessage"]
         .as_str()
         .unwrap_or_default()
-        .contains("desktop/12-film-davinci"));
+        .contains("no DaVinci Resolve installation"));
 
     let review = client.film_review_get(&id).unwrap();
     assert_eq!(review["status"], "changes_requested");
@@ -442,6 +490,37 @@ fn malformed_film_requests_fail_closed() {
         .film_project_create("   ", None, None, None, "FILM-BAD-4")
         .unwrap_err();
     assert!(format!("{blank_title}").contains("title"), "{blank_title}");
+}
+
+#[test]
+fn film_edit_submit_refuses_without_a_lane_and_preserves_not_found() {
+    let harness = Harness::new();
+    let (mut client, _runtime) =
+        harness.client_with_edit_backend(unwired_engine(), None, Arc::new(NoResolveEdit));
+    let id = harness.create(&mut client);
+
+    let failure = client.film_edit_submit(&id, "FILM-EDIT-1").unwrap_err();
+    assert!(
+        format!("{failure}").contains("no DaVinci Resolve installation"),
+        "{failure}"
+    );
+    assert!(client.film_edit_get(&id).unwrap()["renderJob"].is_null());
+
+    let missing = client
+        .film_edit_submit("film-nope", "FILM-EDIT-2")
+        .unwrap_err();
+    assert!(format!("{missing}").contains("not found"), "{missing}");
+}
+
+#[test]
+fn film_edit_submit_requires_a_cut_with_rendered_takes() {
+    let harness = Harness::new();
+    let (mut client, _runtime) =
+        harness.client_with_edit_backend(unwired_engine(), None, Arc::new(HandoffEdit));
+    let id = harness.create(&mut client);
+
+    let failure = client.film_edit_submit(&id, "FILM-EDIT-1").unwrap_err();
+    assert!(format!("{failure}").contains("rendered takes"), "{failure}");
 }
 
 /* ------------------------------------------------- shooting render (11) -- */

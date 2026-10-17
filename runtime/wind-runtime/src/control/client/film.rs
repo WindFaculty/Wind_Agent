@@ -169,6 +169,20 @@ impl<T: ControlTransport> ControlClient<T> {
         self.request(ControlMethod::FilmEditGet, film_payload(film_id), None)
     }
 
+    /// Submit the film's cut through the selected Resolve lane. Mutating: the
+    /// job is persisted, so the request carries an idempotency key.
+    pub fn film_edit_submit(
+        &mut self,
+        film_id: &str,
+        idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        self.request(
+            ControlMethod::FilmEditSubmit,
+            film_payload(film_id),
+            Some(idempotency_key),
+        )
+    }
+
     pub fn film_review_get(&mut self, film_id: &str) -> Result<Value, ControlClientError> {
         self.request(ControlMethod::FilmReviewGet, film_payload(film_id), None)
     }

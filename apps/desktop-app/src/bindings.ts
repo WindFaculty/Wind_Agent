@@ -879,6 +879,7 @@ export interface CommandArgs {
   film_shooting_get: { query: FilmIdQuery };
   film_shooting_render: { query: RenderShotQuery };
   film_edit_get: { query: FilmIdQuery };
+  film_edit_submit: { query: FilmIdQuery };
   film_review_get: { query: FilmIdQuery };
   film_artifacts_list: { query: ArtifactsQuery };
   film_artifact_attach: { query: FilmArtifactAttachQuery };
@@ -1009,6 +1010,7 @@ export interface CommandMap {
   film_shooting_get: ShootingView;
   film_shooting_render: ShootingView;
   film_edit_get: EditView;
+  film_edit_submit: EditView;
   film_review_get: ReviewView;
   film_artifacts_list: StageArtifact[];
   film_artifact_attach: StageArtifact[];
