@@ -10,17 +10,19 @@ không bị ảnh hưởng.)
 
 | Mục | Giá trị |
 |---|---|
-| Foundation branch | `desktop/00-foundation` (main repo, `5066fbe`) |
-| DESKTOP_BASE_SHA | `460431984dd7b58e31d9ad1197b58bb0e451be8e` |
+| Foundation branch | `desktop/00-foundation` (main repo, `019f054`) — **đã rebase lên `main`** |
+| DESKTOP_BASE_SHA | `460431984dd7b58e31d9ad1197b58bb0e451be8e` (12 branch 01–12 vẫn bám SHA này) |
 | Baseline trước khi thay UI | `faf47564e6f16fb9b5689ec0779476a355f09ebe` (main gốc) |
 | `main` | `82c3bcc` — đã chứa foundation + branch 13 + 3 commit local-model |
 | Docs | `docs/desktop/{BASELINE,OWNERSHIP,ARCHITECTURE,STATUS}.md` |
 | Evidence | `evidence/desktop-v1/{baseline,foundation}/` |
 
 **`main` không còn là `faf4756`.** Nó đã đi tiếp: `375413f` (branch 13) + `cbddb0a` +
-`f2498f2` + `82c3bcc`. `main` và `desktop/00-foundation` **không phải ancestor của nhau**:
-mỗi bên lệch 4 commit, chênh lệch code chỉ là phần local-model của `main`. Mọi việc trên
-`desktop/00-foundation` phải rebase qua `main` trước khi ai đó merge nó.
+`f2498f2` + `82c3bcc`. Trước khi rebase, `main` và `desktop/00-foundation` **không phải
+ancestor của nhau** (mỗi bên lệch 4 commit). Nay `desktop/00-foundation` đã nằm trên
+`main`: `82c3bcc` → 4 commit ledger → B-01 `9d74422` → `019f054`. Một xung đột duy nhất
+(`architecture-debt.toml`); branch 01–12 không bị đụng vì chúng không dựa vào
+`desktop/00-foundation`.
 
 ## 2. Đã hoàn thành
 
@@ -93,8 +95,8 @@ Còn nợ, ghi lại thay vì làm vội: `decide_approval` nuốt `ApprovalErro
 `AppError::Internal`, nên approval hết hạn / không tồn tại trả code `Internal` (lý do có
 trong message). Đã đánh dấu `ponytail:` trong `grants.rs`.
 
-Lưu ý khi tích hợp: commit này nằm trên `desktop/00-foundation`, **phải rebase lên `main`**
-trước khi hợp nhất, vì `main` đã có thêm phần local-model mà nhánh này không có.
+Lưu ý khi tích hợp: commit này đã rebase lên `main` (`9d74422`), nên nó sẵn sàng merge
+vào bất kỳ nhánh nào lấy `main` làm gốc.
 
 ## 5. Quy tắc vận hành
 
