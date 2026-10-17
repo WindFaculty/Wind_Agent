@@ -2,7 +2,7 @@
 
 Cập nhật: sau khi tích hợp `desktop/01-agent-runtime`, `desktop/02-assets`,
 `desktop/07-settings`, `desktop/05-router-dashboard` và `desktop/06-router-provider`
-vào `desktop/00-foundation` theo yêu cầu của người dùng. Tiếp tục Wave A từ branch 03;
+và `desktop/03-film-core` vào `desktop/00-foundation` theo yêu cầu của người dùng. Tiếp tục Wave A từ branch 04;
 chạy gate sau mỗi merge.
 
 ## 1. Điểm neo
@@ -35,8 +35,8 @@ app thật chạy + screenshot). Chi tiết: `BASELINE.md`, `ARCHITECTURE.md`.
 |---|---|---|---|---|
 | 01 | `desktop/01-agent-runtime` | `35444f5` | 14 lệnh `agent_*` thật qua control plane; đã tích hợp tại `99053ca`, follow-up `8f1dd33` + `59f47d7` | `WindAgent-wt-01-agent` |
 | 02 | `desktop/02-assets` | `9c2bac7` | Asset library: đã tích hợp tại `d85d0cf`; migration đổi từ 0017 sang 0019 | `WindAgent-wt-02-assets` |
-| 03 | `desktop/03-film-core` | `6a0a85b` | Film project + pipeline persistence (migration 0018), 18 lệnh | `WindAgent-wt-03-film` |
-| 04 | `desktop/04-projects` | `ed84c9c` | Final output catalog (0018 → sẽ renumber 0019 khi hợp nhất) | `WindAgent-wt-04-projects` |
+| 03 | `desktop/03-film-core` | `6a0a85b` | Film project + pipeline persistence (migration 0020), 18 lệnh; tích hợp tại `07df06e` | `WindAgent-wt-03-film` |
+| 04 | `desktop/04-projects` | `ed84c9c` | Final output catalog (migration gốc 0018 → 0021 khi hợp nhất) | `WindAgent-wt-04-projects` |
 | 05 | `desktop/05-router-dashboard` | `53e3aa3` | Router telemetry thật; đã tích hợp tại `72e3097` | `WindAgent-wt-05-router-dash` |
 | 06 | `desktop/06-router-provider` | `1d01aba` | Multi-provider admin trên RouterConfig thật; credential chỉ lưu ref; tích hợp tại `7a697ef` | `WindAgent-wt-06-router-prov` |
 | 07 | `desktop/07-settings` | `f93acbd` | Settings catalog thật; đã tích hợp tại `f236ba2` | `WindAgent-wt-07-settings` |
@@ -62,7 +62,7 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
   benchmark). Nghĩa là `14`/`15` không còn là "chưa làm" — chúng đang chạy trên `main`, và
   `main` **không** phải ancestor của `desktop/00-foundation` (ngược lại cũng đúng):
   hai nhánh lệch nhau 4 commit mỗi bên, chênh lệch code chỉ là phần local-model.
-- Tích hợp Wave A: 01/02/07/05/06 đã merge; tiếp tục 03 → 04. Sau Film Core,
+- Tích hợp Wave A: 01/02/07/05/06/03 đã merge; tiếp tục 04. Sau Film Core,
   tích hợp 08 → 09 → 10 → 11 → 12. Các điểm cần hợp nhất gồm `architecture-debt.toml`, schema,
   catalog, mocks, ShootingPage (10+11), và đăng ký `renderJob.outputLocation` của 12 vào Projects catalog.
 
@@ -77,11 +77,11 @@ có thêm `0017_turn_lease.sql` mà lúc đó chưa tồn tại. Đo bằng
 |---|---|---|
 | 01 | `0017_turn_lease.sql` | |
 | 02 | `0019_assets.sql` | đổi số vì 0017 là turn lease và 0018 là local decision |
-| 03 | `0018_film_core.sql` | **08/09/10/11/12 thừa hưởng file này** (base của chúng là 03) |
-| 04 | `0018_projects_outputs.sql` | |
+| 03 | `0018_film_core.sql` → `0020_film_core.sql` | **08/09/10/11/12 thừa hưởng file này** (base của chúng là 03) |
+| 04 | `0018_projects_outputs.sql` → `0021_projects_outputs.sql` | sau Film Core |
 | 05/06/07 | — | không thêm migration |
-| 11 | `0019_film_render.sql` | phần delta của riêng 11 |
-| 12 | `0019_film_edit.sql` | phần delta của riêng 12 |
+| 11 | `0019_film_render.sql` → `0022_film_render.sql` | phần delta của riêng 11 |
+| 12 | `0019_film_edit.sql` → `0023_film_edit.sql` | phần delta của riêng 12 |
 | 13 | `0018_local_decision_trace.sql` | đã ở `main` |
 
 Số cuối cùng, theo đúng thứ tự merge (0018 đã bị `main` chiếm, nên dãy mới bắt đầu từ 0019):
@@ -146,6 +146,12 @@ Cả hai đều **đã kiểm bằng cách stash thay đổi của mình rồi c
 - `cargo test -p wind-desktop-app --lib --locked -- --test-threads=1`: 55 pass, 1 fail tại `apps/desktop-app/src/core/router_v1/tests.rs:313`; bài kiểm chứng non-disclosure gọi `CredWriteW` và môi trường trả mã 1312. Audit trước đã phân loại cùng lỗi này là `ENVIRONMENT_FAILURE` (`audit/2026-10-03/build_report.py:97-100`, `failures_classified.json:63-70`). Không đổi test hoặc bỏ qua assertion.
 - Production mock bootstrap bỏ registrar router; provider và dashboard fixtures chỉ được đăng ký trong test harness. `architecture-debt.toml` dùng đúng LOC đo bởi architecture gate.
 - `wind-platform` vẫn có AppContainer error; `delegation_join_production` vẫn treo như mục 4g; P21 còn ba mismatch route tại 4c. Kế tiếp: merge 03, rồi 04, 08 → 09 → 10 → 11 → 12.
+
+### 4i. Gate checkpoint sau merge 03
+
+- Pass: `cargo check -p wind-desktop-app -p wind-runtime -p wind-host -p wind-platform -p wind-adapters --locked` (14 crates); `cargo fmt --all --check`; schema generate/check (7 artifacts); protocol 32/32; adapter `film_core` 10/10, migration-upgrade tests 22/22; platform migrations 7/7; runtime `film_control` 3/3; desktop `ui_contract` 5/5; frontend typecheck và Vitest 113/113; catalog 21 capability; architecture 19/19 với desktop LOC 8,805.
+- `cargo test -p wind-desktop-app --locked -- --test-threads=1` dừng ở lib: 55 pass, 1 fail trong credential non-disclosure tại `apps/desktop-app/src/core/router_v1/tests.rs:325`, do `CredWriteW` trả mã 1312. Audit 2026-10-03 đã phân loại cùng mã này là lỗi môi trường (`audit/2026-10-03/build_report.py:97-100`). Cargo fail-fast nên integration target chưa chạy; `ui_contract` được chạy riêng và đạt 5/5.
+- Film migration được đặt ở `0020_film_core.sql` sau 0017 turn lease, 0018 local decision và 0019 assets; protocol allowlist có 75 method, schema được regenerate từ contract. P21 còn ba mismatch route tại 4c. Kế tiếp: merge 04, rồi 08 → 09 → 10 → 11 → 12.
 
 ## 4b. B-01 — approval decision (đã làm trên `desktop/00-foundation`)
 
