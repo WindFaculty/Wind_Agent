@@ -2,10 +2,10 @@
  * Router provider-side mock handlers (branch `desktop/06-router-provider`).
  *
  * The real backend for these 10 commands landed in branch 06, so this module is
- * no longer registered from `app/bootstrap/mocks.ts`: at runtime the commands
- * fall through to Tauri IPC. Tests register it through `mocks/test-only.ts` so
- * the React pages keep rendering canon fixtures. Branch 05's dashboard handlers
- * live in `mocks/dashboard.ts` and stay registered.
+ * not registered from `app/bootstrap/mocks.ts`: at runtime the commands fall
+ * through to Tauri IPC. Tests register it through `mocks/test-only.ts` so the
+ * React pages keep rendering canon fixtures. Branch 05's telemetry handlers
+ * live in `mocks/dashboard.ts` and are test-only for the same reason.
  */
 import { scenarioList } from "../../../shared/ipc/mock";
 import { AppError } from "../../../shared/types/common";

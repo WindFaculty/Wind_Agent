@@ -176,6 +176,27 @@ impl ModelFacade {
             .revision()
     }
 
+    /// Shared provider-health records, keyed by the non-secret scope key
+    /// (`provider|credential:<ref>` or `provider|instance:<id>`). This is the
+    /// store the in-process gateway writes outside router mode; router-backed
+    /// workspaces read the router's `provider_health.db` instead
+    /// (`control/router.rs`).
+    pub fn provider_health_records(&self) -> Vec<(String, wind_model::routing::HealthRecord)> {
+        let store = self.core.model.gateway().health().store();
+        store
+            .keys()
+            .into_iter()
+            .filter_map(|key| store.load(&key).map(|record| (key, record)))
+            .collect()
+    }
+
+    /// Last-write timestamp of one health scope, when the backing store keeps
+    /// one. `None` must not be replaced with a clock reading by a caller that
+    /// presents it as an observation time.
+    pub fn provider_health_updated_at(&self, key: &str) -> Option<u64> {
+        self.core.model.gateway().health().store().updated_at(key)
+    }
+
     /// Durable model usage totals, optionally scoped to one session.
     pub fn usage_totals(&self, session_id: Option<&SessionId>) -> Result<UsageTotals, AppError> {
         let session = session_id.cloned();

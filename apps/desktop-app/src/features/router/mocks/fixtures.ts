@@ -1,10 +1,8 @@
 /**
- * Router mock fixtures: the in-memory provider/model/credential/request state
- * shared by the branch-05 dashboard handlers (`mocks/dashboard.ts`) and the
- * branch-06 provider handlers (`mocks/providers.ts`).
+ * Router mock fixtures shared by `desktop/05-router-dashboard` and
+ * `desktop/06-router-provider`: the in-memory state both handler sets mutate.
  *
- * Fixtures are canon (`docs/desktop/OWNERSHIP.md` section 3). List endpoints
- * pass through `scenarioList(...)`; the traffic ticker is idempotent.
+ * Owner: desktop/05 + desktop/06 (split file; each branch edits its own side).
  */
 import { registerMockHandler } from "../../../shared/ipc/mock";
 import { AppError } from "../../../shared/types/common";
@@ -17,14 +15,16 @@ import type {
   ProviderModel,
   ProviderQuota,
   ProviderSummary,
-  RouterMetrics,
+  RequestAttempt,
   RouterRequestDetail,
-  RouterRequestSummary,
 } from "../../../shared/types/router";
 
-export const MINUTE_MS = 60_000;
-export const HOUR_MS = 3_600_000;
-export const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
+
+// ---------------------------------------------------------------------------
+// Fixtures (canon providers from docs/desktop/OWNERSHIP.md section 3)
+// ---------------------------------------------------------------------------
 
 interface ModelSeed {
   id: string;
@@ -78,7 +78,7 @@ function providerSeeds(): ProviderSeed[] {
         requestsLimit: 25_000,
         tokensUsed: 9_412_000,
         tokensLimit: 20_000_000,
-        resetsAt: now + 6 * HOUR_MS,
+        resetsAt: now + 6 * 3_600_000,
       },
       healthMessage: null,
       healthLatencyMs: 142,
@@ -89,7 +89,7 @@ function providerSeeds(): ProviderSeed[] {
       ],
       credentials: [
         { id: "cred-or-main", alias: "cred-or-main", state: "healthy", fingerprint: "fp_9c41d2e8", ageMs: 32 * DAY_MS, usedAgoMs: 5 * MINUTE_MS },
-        { id: "cred-or-backup", alias: "cred-or-backup", state: "rate_limited", fingerprint: "fp_1a77b0c4", ageMs: 9 * DAY_MS, usedAgoMs: 2 * HOUR_MS },
+        { id: "cred-or-backup", alias: "cred-or-backup", state: "rate_limited", fingerprint: "fp_1a77b0c4", ageMs: 9 * DAY_MS, usedAgoMs: 2 * 3_600_000 },
       ],
     },
     {
@@ -135,7 +135,7 @@ function providerSeeds(): ProviderSeed[] {
       health: "degraded",
       requests24h: 812,
       cost24hUsd: 9.75,
-      lastUsedAgoMs: 1 * HOUR_MS,
+      lastUsedAgoMs: 1 * 3_600_000,
       quota: null,
       healthMessage: "No healthy credential — requests fail over to OpenRouter.",
       healthLatencyMs: 1240,
@@ -176,10 +176,7 @@ export interface RouterMockState {
   requests: RouterRequestDetail[];
   selectedProviderId: string | null;
   endpoints: Map<string, string>;
-  metrics: RouterMetrics;
   tick: number;
-  totalCount: number;
-  errorCount: number;
 }
 
 export const PROVIDER_CYCLE = ["openrouter", "openai", "openrouter", "google", "openrouter", "kiraai", "openai", "openrouter", "google", "anthropic"] as const;
@@ -187,7 +184,7 @@ export const SESSION_POOL = ["sess-a1b2c3", "sess-d4e5f6", "sess-g7h8i9", null] 
 export const AGENT_POOL = ["sub-writer", "sub-storyboard", "sub-asset", "sub-unreal", null] as const;
 export const ERROR_CODES = ["RATE_LIMITED", "TIMEOUT", "UPSTREAM_5XX", "BAD_REQUEST"] as const;
 
-function buildState(): RouterMockState {
+export function buildState(): RouterMockState {
   const now = Date.now();
   const providers: ProviderSummary[] = [];
   const models: ProviderModel[] = [];
@@ -219,7 +216,7 @@ function buildState(): RouterMockState {
       message: seed.healthMessage,
     });
 
-    const shareTotal = seed.models.reduce((sum, model) => sum + model.share, 0) || 1;
+    const shareTotal = seed.models.reduce((total, model) => total + model.share, 0) || 1;
     seed.models.forEach((model, modelIndex) => {
       const share = model.share / shareTotal;
       const requests = seed.requests24h > 0 ? Math.round(seed.requests24h * share) : null;
@@ -260,54 +257,17 @@ function buildState(): RouterMockState {
     });
   });
 
-  const requests = buildRequests(now, models);
-  const errorCount = requests.filter((request) => request.result === "error").length;
-
   return {
     providers,
     models,
     credentials,
     quotas,
     health,
-    requests,
+    requests: buildRequests(now, models),
     selectedProviderId: "openrouter",
     endpoints,
-    metrics: {
-      requests: requests.length,
-      activeRequests: 2,
-      inputTokens: sum(requests, (request) => request.inputTokens),
-      outputTokens: sum(requests, (request) => request.outputTokens),
-      cacheTokens: null,
-      totalTokens: sum(requests, (request) => request.inputTokens) + sum(requests, (request) => request.outputTokens),
-      costUsd: Number(sum(requests, (request) => request.costUsd).toFixed(4)),
-      errorRate: Number(((errorCount / requests.length) * 100).toFixed(1)),
-      rateLimited: requests.filter((request) => request.errorCode === "RATE_LIMITED").length,
-      latencyP50Ms: 1042,
-      latencyP95Ms: 3810,
-      latencyP99Ms: 6900,
-      ttftMs: 612,
-      tokensPerSec: null,
-    },
     tick: 0,
-    totalCount: requests.length,
-    errorCount,
   };
-}
-
-function sum(requests: RouterRequestDetail[], pick: (request: RouterRequestDetail) => number | null): number {
-  return requests.reduce((total, request) => total + (pick(request) ?? 0), 0);
-}
-
-export function modelsForSeed(models: ProviderModel[], providerId: string): ProviderModel[] {
-  return models.filter((model) => model.providerId === providerId);
-}
-
-export function credentialAliasFor(providerId: string, index: number): string | null {
-  if (providerId === "openrouter") return index % 4 === 0 ? "cred-or-backup" : "cred-or-main";
-  if (providerId === "openai") return "cred-oa-main";
-  if (providerId === "google") return "cred-g-main";
-  if (providerId === "kiraai") return "cred-kira-main";
-  return null;
 }
 
 function buildRequests(now: number, models: ProviderModel[]): RouterRequestDetail[] {
@@ -330,7 +290,7 @@ function buildRequests(now: number, models: ProviderModel[]): RouterRequestDetai
     const costUsd = Number((inputTokens * 3e-6 + outputTokens * 1.5e-5).toFixed(5));
     const at = special ? now - 2 * MINUTE_MS : now - (index + 1) * (DAY_MS / 42);
 
-    const attempt = (seq: number, attemptProviderId: string, attemptModel: string, ok: boolean, durationMs: number, errorCode: string | null) => ({
+    const attempt = (seq: number, attemptProviderId: string, attemptModel: string, ok: boolean, durationMs: number, errorCode: string | null): RequestAttempt => ({
       seq,
       providerId: attemptProviderId,
       model: attemptModel,
@@ -341,7 +301,7 @@ function buildRequests(now: number, models: ProviderModel[]): RouterRequestDetai
       errorCode,
     });
 
-    const attempts = special
+    const attempts: RequestAttempt[] = special
       ? [
           attempt(1, "anthropic", "claude-sonnet-4.5", false, 118, "NO_CREDENTIAL"),
           attempt(2, "openai", "gpt-5.1", false, 940, "RATE_LIMITED"),
@@ -349,7 +309,7 @@ function buildRequests(now: number, models: ProviderModel[]): RouterRequestDetai
         ]
       : [attempt(1, providerId, model?.id ?? "unknown", result === "success", 900 + ((index * 211) % 7000), result === "error" ? ERROR_CODES[index % ERROR_CODES.length] ?? "UPSTREAM_5XX" : null)];
 
-    const summary: RouterRequestSummary = {
+    requests.push({
       id: `req-${String(index + 1).padStart(4, "0")}`,
       at,
       sessionId,
@@ -367,20 +327,57 @@ function buildRequests(now: number, models: ProviderModel[]): RouterRequestDetai
       fallback,
       result,
       errorCode: result === "error" ? ERROR_CODES[index % ERROR_CODES.length] ?? "UPSTREAM_5XX" : null,
-    };
-
-    requests.push({
-      ...summary,
-      requestPreview: `POST /v1/chat/completions\nmodel: ${summary.model}\ncredential: ${summary.credentialAlias ?? "(none)"}\nmessages:\n  system: You are a WindAgent subagent.\n  user: Continue "${sessionId ?? "unbound"}": summarize the last tool result and propose the next step.`,
+      requestPreview: `POST /v1/chat/completions\nmodel: ${special ? "anthropic/claude-sonnet-4.5" : model?.id ?? "unknown"}\ncredential: ${special ? "cred-or-backup" : credentialAliasFor(providerId, index) ?? "(none)"}\nmessages:\n  system: You are a WindAgent subagent.\n  user: Continue "${sessionId ?? "unbound"}": summarize the last tool result and propose the next step.`,
       responsePreview:
         result === "success"
-          ? `{"id":"${summary.id}","model":"${summary.model}","choices":[{"index":0,"message":{"role":"assistant","content":"The last tool result shows the pipeline advanced. Next step: render shot 042 take 3."}}],"usage":{"prompt_tokens":${inputTokens},"completion_tokens":${outputTokens}}}`
+          ? `{"id":"req-${String(index + 1).padStart(4, "0")}","model":"${special ? "anthropic/claude-sonnet-4.5" : model?.id ?? "unknown"}","choices":[{"index":0,"message":{"role":"assistant","content":"The last tool result shows the pipeline advanced. Next step: render shot 042 take 3."}}],"usage":{"prompt_tokens":${inputTokens},"completion_tokens":${outputTokens}}}`
           : null,
       attempts,
     });
   }
 
   return requests;
+}
+
+export function modelsForSeed(models: ProviderModel[], providerId: string): ProviderModel[] {
+  return models.filter((model) => model.providerId === providerId);
+}
+
+export function credentialAliasFor(providerId: string, index: number): string | null {
+  if (providerId === "openrouter") return index % 4 === 0 ? "cred-or-backup" : "cred-or-main";
+  if (providerId === "openai") return "cred-oa-main";
+  if (providerId === "google") return "cred-g-main";
+  if (providerId === "kiraai") return "cred-kira-main";
+  return null;
+}
+
+export function toSummary(request: RouterRequestDetail) {
+  const { requestPreview: _requestPreview, responsePreview: _responsePreview, attempts: _attempts, ...summary } = request;
+  return summary;
+}
+
+export function worstHealth(healths: ProviderHealth[]): ProviderHealth {
+  if (healths.length === 0) return "unknown";
+  if (healths.includes("offline")) return "offline";
+  if (healths.includes("degraded")) return "degraded";
+  if (healths.every((health) => health === "healthy")) return "healthy";
+  return "unknown";
+}
+
+export function fingerprint(secret: string): string {
+  let hash = 0;
+  for (let index = 0; index < secret.length; index += 1) {
+    hash = (hash * 31 + secret.charCodeAt(index)) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0").slice(0, 8);
+}
+
+export function notFound(what: string): AppError {
+  return new AppError({ code: "NOT_FOUND", message: `${what} does not exist`, retryable: false });
+}
+
+export function register<Q, R>(command: string, handler: (query: Q) => R | Promise<R>): void {
+  registerMockHandler(command, async (raw) => handler((raw ?? {}) as Q));
 }
 
 // ---------------------------------------------------------------------------
@@ -391,16 +388,4 @@ export let state: RouterMockState = buildState();
 
 export function resetRouterMockState(): void {
   state = buildState();
-}
-
-// ---------------------------------------------------------------------------
-// Shared handler plumbing
-// ---------------------------------------------------------------------------
-
-export function register<Q, R>(command: string, handler: (query: Q) => R | Promise<R>): void {
-  registerMockHandler(command, async (raw) => handler((raw ?? {}) as Q));
-}
-
-export function notFound(what: string): AppError {
-  return new AppError({ code: "NOT_FOUND", message: `${what} does not exist`, retryable: false });
 }

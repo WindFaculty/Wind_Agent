@@ -5,7 +5,10 @@
 use std::sync::Arc;
 use wind_adapters::providers::SqliteProviderHealthStore;
 use wind_model::domain::ProviderErrorKind;
-use wind_model::routing::{HealthEvent, HealthPolicy, ProviderHealthTracker, RouteAvailability};
+use wind_model::routing::{
+    HealthEvent, HealthPolicy, InMemoryProviderHealthStore, ProviderHealthStore,
+    ProviderHealthTracker, RouteAvailability,
+};
 
 fn policy() -> HealthPolicy {
     HealthPolicy {
@@ -53,6 +56,24 @@ fn two_opens_of_the_same_file_share_a_429_cooldown() {
         RouteAvailability::CircuitOpen,
         "the probe slot is shared across processes too"
     );
+}
+
+/// Telemetry dates a health record with the store's last write; a store that
+/// has no timestamp must answer `None` instead of a fake clock reading.
+#[test]
+fn updated_at_is_persisted_and_absent_for_the_in_memory_store() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("provider_health.db");
+    let store = SqliteProviderHealthStore::open(&path).unwrap();
+    let key = "openrouter|credential:ACCOUNT";
+    assert_eq!(store.updated_at(key), None, "no row, no timestamp");
+    store.store(key, &wind_model::routing::HealthRecord::healthy());
+    let stamped = store.updated_at(key).expect("sqlite store dates its rows");
+    assert!(stamped > 0);
+
+    let memory = InMemoryProviderHealthStore::new();
+    memory.store(key, &wind_model::routing::HealthRecord::healthy());
+    assert_eq!(memory.updated_at(key), None);
 }
 
 #[test]

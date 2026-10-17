@@ -1,18 +1,16 @@
 /**
- * Router dashboard mock backend (branch `desktop/05-router-dashboard`):
- * `router_dashboard_get`, `router_requests_list`, `router_request_get`,
- * `router_health_get` plus the traffic ticker.
+ * Router telemetry mocks, `desktop/05-router-dashboard` half. Test-only: the
+ * four commands are real Rust commands, so these handlers are registered from
+ * `src/test/mocks.ts` (through `mocks/test-only.ts`), never from production
+ * bootstrap. They keep `router.test.tsx` and `app.test.tsx` fed with canon
+ * fixtures; production falls through to Tauri IPC.
  *
- * Registered from `app/bootstrap/mocks.ts` until branch 05 wires its real
- * backend. Branch 06's provider-side handlers live in `mocks/providers.ts` and
- * are test-only — see `mocks/test-only.ts`.
+ * Owner: desktop/05-router-dashboard
  */
 import { emitMockEvent, ensureMockTicker, getMockScene, scheduleMockEvent, scenarioList } from "../../../shared/ipc/mock";
 import type {
   DashboardQuery,
   ModelTraffic,
-  ProviderHealth,
-  ProviderHealthEntry,
   ProviderTraffic,
   RequestByIdQuery,
   RequestQuery,
@@ -24,32 +22,21 @@ import type {
   RouterSeries,
 } from "../../../shared/types/router";
 import {
+  ERROR_CODES,
+  PROVIDER_CYCLE,
+  SESSION_POOL,
   AGENT_POOL,
   credentialAliasFor,
-  DAY_MS,
-  ERROR_CODES,
-  HOUR_MS,
   modelsForSeed,
   notFound,
-  PROVIDER_CYCLE,
   register,
-  resetRouterMockState,
-  SESSION_POOL,
   state,
+  toSummary,
+  worstHealth,
 } from "./fixtures";
 
-function toSummary(request: RouterRequestDetail): RouterRequestSummary {
-  const { requestPreview: _requestPreview, responsePreview: _responsePreview, attempts: _attempts, ...summary } = request;
-  return summary;
-}
-
-function worstHealth(healths: ProviderHealth[]): ProviderHealth {
-  if (healths.length === 0) return "unknown";
-  if (healths.includes("offline")) return "offline";
-  if (healths.includes("degraded")) return "degraded";
-  if (healths.every((health) => health === "healthy")) return "healthy";
-  return "unknown";
-}
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 
 function buildSeries(now: number): RouterSeries[] {
   const points = (base: number, amplitude: number, phase: number, scale = 1) =>
@@ -109,6 +96,28 @@ const EMPTY_METRICS: RouterMetrics = {
   tokensPerSec: null,
 };
 
+function dashboardMetrics(): RouterMetrics {
+  const requests = state.requests;
+  const errorCount = requests.filter((request) => request.result === "error").length;
+  const sum = (pick: (request: RouterRequestDetail) => number | null) => requests.reduce((total, request) => total + (pick(request) ?? 0), 0);
+  return {
+    requests: requests.length,
+    activeRequests: 2,
+    inputTokens: sum((request) => request.inputTokens),
+    outputTokens: sum((request) => request.outputTokens),
+    cacheTokens: null,
+    totalTokens: sum((request) => request.inputTokens) + sum((request) => request.outputTokens),
+    costUsd: Number(sum((request) => request.costUsd).toFixed(4)),
+    errorRate: Number(((errorCount / requests.length) * 100).toFixed(1)),
+    rateLimited: requests.filter((request) => request.errorCode === "RATE_LIMITED").length,
+    latencyP50Ms: 1042,
+    latencyP95Ms: 3810,
+    latencyP99Ms: 6900,
+    ttftMs: 612,
+    tokensPerSec: null,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Live ticker: request started → completed/failed, usage updated
 // ---------------------------------------------------------------------------
@@ -163,41 +172,23 @@ function startTicker(): void {
     });
     if (state.requests.length > 250) state.requests.length = 250;
 
-    state.totalCount += 1;
-    if (result === "error") state.errorCount += 1;
-    const metrics = state.metrics;
-    metrics.requests = (metrics.requests ?? 0) + 1;
-    metrics.activeRequests = 1 + (tick % 3);
-    metrics.inputTokens = (metrics.inputTokens ?? 0) + inputTokens;
-    metrics.outputTokens = (metrics.outputTokens ?? 0) + outputTokens;
-    metrics.totalTokens = (metrics.inputTokens ?? 0) + (metrics.outputTokens ?? 0);
-    metrics.costUsd = Number(((metrics.costUsd ?? 0) + (request.costUsd ?? 0)).toFixed(4));
-    metrics.errorRate = Number(((state.errorCount / state.totalCount) * 100).toFixed(1));
-    if (request.errorCode === "RATE_LIMITED") metrics.rateLimited = (metrics.rateLimited ?? 0) + 1;
-
     emitMockEvent("router.request.started", { request });
     scheduleMockEvent(900, result === "success" ? "router.request.completed" : "router.request.failed", { request });
-    emitMockEvent("router.usage.updated", { metrics: { ...metrics } });
+    emitMockEvent("router.usage.updated", { metrics: dashboardMetrics() });
   });
 }
 
-function sceneIsEmpty(): boolean {
-  return getMockScene().mode === "empty";
-}
-
 // ---------------------------------------------------------------------------
-// Registration (branch 05; removed when the branch wires the real backend)
+// Registration (test-only)
 // ---------------------------------------------------------------------------
 
 export function registerRouterDashboardMocks(): void {
-  resetRouterMockState();
-
   register<{ query?: DashboardQuery }, RouterDashboard>("router_dashboard_get", () => {
     const now = Date.now();
-    if (sceneIsEmpty()) {
+    if (getMockScene().mode === "empty") {
       return { metrics: { ...EMPTY_METRICS }, series: [], providerTraffic: [], modelTraffic: [], generatedAt: now };
     }
-    return { metrics: { ...state.metrics }, series: buildSeries(now), ...buildTraffic(), generatedAt: now };
+    return { metrics: dashboardMetrics(), series: buildSeries(now), ...buildTraffic(), generatedAt: now };
   });
 
   register<{ query?: RequestQuery }, RouterRequestSummary[]>("router_requests_list", ({ query }) => {
@@ -222,7 +213,7 @@ export function registerRouterDashboardMocks(): void {
   });
 
   register<undefined, RouterHealth>("router_health_get", () => {
-    const providers: ProviderHealthEntry[] = scenarioList(state.health.map((entry) => ({ ...entry })));
+    const providers = scenarioList(state.health.map((entry) => ({ ...entry })));
     return { status: worstHealth(providers.map((entry) => entry.health)), providers, updatedAt: Date.now() };
   });
 

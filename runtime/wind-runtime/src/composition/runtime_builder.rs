@@ -25,7 +25,7 @@ use crate::composition::session_commands::SessionCommandHandler;
 use crate::composition::tooling::{load_policy_config, Tooling};
 use crate::facade::{AgentFacade, ArtifactFacade, ModelFacade, SessionFacade, ToolFacade};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use wind_adapters::agent::planner::IntelligencePlanner;
@@ -72,6 +72,10 @@ pub struct RuntimeOptions {
     /// ADR-017 Phase 6: secret-free progress observer attached to the router
     /// client (CLI renderer, diagnostics).
     pub router_progress: Option<Arc<dyn wind_router::RouterProgressSink>>,
+    /// Path of the standalone router's SQLite DB (`WIND_ROUTER_DB`). Router
+    /// telemetry reads its `provider_health.db` / `router_attempts` read-only;
+    /// the router process itself owns writes.
+    pub router_db: Option<PathBuf>,
     /// P03: integration plugin deployment override (tests); production reads
     /// `config/integrations.toml`, falling back to the packaged plugin.
     pub integrations: Option<crate::composition::IntegrationsConfig>,
@@ -96,6 +100,7 @@ impl RuntimeOptions {
             router_url: None,
             router_token: None,
             router_progress: None,
+            router_db: None,
             integrations: None,
         }
     }
@@ -116,6 +121,8 @@ pub struct WindRuntime {
     app: App,
     recovery: RecoverySummary,
     interrupted_requests: u64,
+    /// Router sidecar DB path for read-only telemetry, when known.
+    router_db: Option<PathBuf>,
     /// P02: sticky degraded state written by recovery/worker failures.
     pub(crate) health: Arc<RuntimeHealth>,
 }
@@ -188,6 +195,13 @@ impl WindRuntime {
             .env
             .clone()
             .unwrap_or_else(|| std::env::vars().collect());
+        // Router telemetry reads the sidecar's DB read-only (provider health,
+        // physical attempts). The desktop shell exports `WIND_ROUTER_DB` to
+        // both the router and this host process (`apps/desktop-app/src/core/host.rs`).
+        let router_db = options
+            .router_db
+            .clone()
+            .or_else(|| env_map.get("WIND_ROUTER_DB").map(PathBuf::from));
         let providers = match options.provider_config.clone() {
             Some(providers) => providers,
             None => load_providers(&ProviderLoadOptions {
@@ -478,6 +492,7 @@ impl WindRuntime {
             app,
             recovery,
             interrupted_requests: interrupt_report.interrupted_requests,
+            router_db,
             health,
         })
     }
@@ -546,6 +561,13 @@ impl WindRuntime {
 
     pub fn interrupted_requests(&self) -> u64 {
         self.interrupted_requests
+    }
+
+    /// Path of the standalone router's DB when this process was told where it
+    /// is (`WIND_ROUTER_DB`, or an explicit `RuntimeOptions::router_db`).
+    /// Router telemetry reads it read-only; it is never opened for writing.
+    pub(crate) fn router_db(&self) -> Option<&Path> {
+        self.router_db.as_deref()
     }
 
     /// Stop the delegation driver loop without consuming the runtime.

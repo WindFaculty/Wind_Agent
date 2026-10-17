@@ -1,14 +1,18 @@
-//! Router commands: the pre-V1 provider/credential surface (real) plus the V1
-//! read/write surface (owned by `desktop/05-router-dashboard` and
-//! `desktop/06-router-provider`).
+//! Router commands: the pre-V1 provider/credential surface plus the V1
+//! surface, all real now.
 //!
-//! The V1 provider-side commands are real since `desktop/06-router-provider`;
-//! they administer the workspace `config/router.json` (see
-//! `core/router_v1/mod.rs`). The V1 telemetry commands (`router_dashboard_get`,
-//! `router_requests_list`, `router_request_get`, `router_health_get`) remain
-//! stubs owned by `desktop/05-router-dashboard`.
+//! Provider-side commands (`router_providers_list`, `router_provider_*`,
+//! `router_models_list`, `router_credential_*`) are real since
+//! `desktop/06-router-provider`; they administer the workspace
+//! `config/router.json` (see `core/router_v1/mod.rs`).
+//!
+//! Telemetry commands (`router_dashboard_get`, `router_requests_list`,
+//! `router_request_get`, `router_health_get`) are real since
+//! `desktop/05-router-dashboard`; they read through the host control plane
+//! (see `core/router_telemetry.rs`).
 
 use tauri::State;
+use wind_desktop_app::core::router_telemetry::{DashboardQuery, RequestByIdQuery, RequestsQuery};
 use wind_desktop_app::{
     AppError, CredentialIdQuery, CredentialSaveQuery, ProviderFilterQuery, ProviderIdQuery,
     ProviderSaveQuery, ProviderSettings,
@@ -209,25 +213,38 @@ pub fn router_credential_delete(
     })
 }
 
-// -- V1 telemetry surface (stubs; owned by desktop/05-router-dashboard) -------
+// -- V1 telemetry surface (real since desktop/05-router-dashboard) ------------
 
-macro_rules! stub {
-    ($name:ident) => {
-        #[tauri::command]
-        pub fn $name() -> Result<serde_json::Value, String> {
-            Err(super::not_implemented(stringify!($name)))
-        }
-    };
-    ($name:ident, query) => {
-        #[tauri::command]
-        pub fn $name(query: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
-            let _ = query;
-            Err(super::not_implemented(stringify!($name)))
-        }
-    };
+/// Router dashboard: metrics, hourly series and traffic shares over a window.
+#[tauri::command]
+pub fn router_dashboard_get(
+    state: State<AppState>,
+    query: Option<DashboardQuery>,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| core.router_dashboard_get(query.unwrap_or_default()))
 }
 
-stub!(router_dashboard_get, query);
-stub!(router_requests_list, query);
-stub!(router_request_get, query);
-stub!(router_health_get);
+/// Provider health entries plus the overall status.
+#[tauri::command]
+pub fn router_health_get(state: State<AppState>) -> Result<serde_json::Value, String> {
+    state.with(|core| core.router_health_get())
+}
+
+/// Durable logical requests with optional provider/model/result/session filters.
+#[tauri::command]
+pub fn router_requests_list(
+    state: State<AppState>,
+    query: Option<RequestsQuery>,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| core.router_requests_list(query.unwrap_or_default()))
+}
+
+/// One durable request with its attempt chain and previews.
+#[tauri::command]
+pub fn router_request_get(
+    state: State<AppState>,
+    query: Option<RequestByIdQuery>,
+) -> Result<serde_json::Value, String> {
+    let query = query.ok_or_else(|| "requestId is required".to_string())?;
+    state.with(|core| core.router_request_get(query))
+}

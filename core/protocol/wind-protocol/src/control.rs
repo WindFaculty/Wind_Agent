@@ -60,6 +60,15 @@ pub enum ControlMethod {
     /// the desktop Router tab, which previously could only render usage as
     /// "not exposed" because the facade was unreachable across the pipe.
     UsageGet,
+    /// Router telemetry dashboard: metrics, hourly series and traffic shares
+    /// over a window (`desktop/05-router-dashboard`).
+    RouterDashboardGet,
+    /// Provider health from the shared provider-health store.
+    RouterHealthGet,
+    /// Durable logical model requests with filters, newest first.
+    RouterRequestsList,
+    /// One durable request with its attempt chain and previews.
+    RouterRequestGet,
     CredentialPut,
     CredentialStatus,
     CredentialDelete,
@@ -79,7 +88,7 @@ pub enum ControlMethod {
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 30] = [
+    pub const ALL: [ControlMethod; 34] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -99,6 +108,10 @@ impl ControlMethod {
         ControlMethod::SettingsGet,
         ControlMethod::GrantsGet,
         ControlMethod::UsageGet,
+        ControlMethod::RouterDashboardGet,
+        ControlMethod::RouterHealthGet,
+        ControlMethod::RouterRequestsList,
+        ControlMethod::RouterRequestGet,
         ControlMethod::CredentialPut,
         ControlMethod::CredentialStatus,
         ControlMethod::CredentialDelete,
@@ -133,6 +146,10 @@ impl ControlMethod {
             ControlMethod::SettingsGet => "settings_get",
             ControlMethod::GrantsGet => "grants_get",
             ControlMethod::UsageGet => "usage_get",
+            ControlMethod::RouterDashboardGet => "router_dashboard_get",
+            ControlMethod::RouterHealthGet => "router_health_get",
+            ControlMethod::RouterRequestsList => "router_requests_list",
+            ControlMethod::RouterRequestGet => "router_request_get",
             ControlMethod::CredentialPut => "credential_put",
             ControlMethod::CredentialStatus => "credential_status",
             ControlMethod::CredentialDelete => "credential_delete",
@@ -194,8 +211,12 @@ impl ControlMethod {
             | ControlMethod::SettingsGet
             | ControlMethod::GrantsGet
             | ControlMethod::UsageGet
+            | ControlMethod::RouterDashboardGet
+            | ControlMethod::RouterHealthGet
+            | ControlMethod::RouterRequestsList
             | ControlMethod::EmergencyStop
             | ControlMethod::IntegrationStatus => &[],
+            ControlMethod::RouterRequestGet => &["request_id"],
             ControlMethod::CredentialPut => &["provider", "secret"],
             ControlMethod::CredentialStatus | ControlMethod::CredentialDelete => &["provider"],
             ControlMethod::MissionSubmit => &["goal"],
@@ -236,6 +257,14 @@ impl ControlMethod {
             // `contract.rs:62`), so this reuses the validation at :343 rather
             // than inventing a second spelling for the same id.
             ControlMethod::UsageGet => &["task_id"],
+            ControlMethod::RouterDashboardGet => &["window_hours"],
+            ControlMethod::RouterRequestsList => &[
+                "provider_id",
+                "model",
+                "result",
+                "session_id",
+                "limit",
+            ],
             ControlMethod::EmergencyStop => &["reason"],
             ControlMethod::IntegrationStatus => &["integration_id"],
             ControlMethod::IntegrationDispatch => &[

@@ -331,6 +331,7 @@ pub mod host;
 pub mod mission;
 pub mod onboarding;
 pub mod router;
+pub mod router_telemetry;
 pub mod router_v1;
 pub mod runs;
 mod settings_diagnostics;

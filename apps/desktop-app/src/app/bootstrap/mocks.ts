@@ -4,7 +4,6 @@ import { registerAssetsMocks } from "../../features/assets/mocks";
 import { registerFilmMocks } from "../../features/film/mocks";
 import { registerDecisionMocks } from "../../features/local-decision/mocks";
 import { registerProjectsMocks } from "../../features/projects/mocks";
-import { registerRouterDashboardMocks } from "../../features/router/mocks";
 import { registerSettingsMocks } from "../../features/settings/mocks";
 import { registerMockHandler } from "../../shared/ipc/mock";
 
@@ -21,7 +20,6 @@ export function registerAllMocks(): void {
   registerAssetsMocks();
   registerFilmMocks();
   registerProjectsMocks();
-  registerRouterDashboardMocks();
   registerDecisionMocks();
   registerSettingsMocks();
 }
