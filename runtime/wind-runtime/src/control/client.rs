@@ -406,6 +406,16 @@ impl<T: ControlTransport> ControlClient<T> {
         self.request(ControlMethod::SettingsGet, Map::new(), None)
     }
 
+    /// Ask the running host what it will do with one runtime-scoped setting.
+    /// The response carries `applied` / `requires_restart`; a caller must
+    /// render that verdict instead of assuming the value took effect.
+    pub fn settings_set(&mut self, key: &str, value: &str) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("key".into(), Value::String(key.to_string()));
+        payload.insert("value".into(), Value::String(value.to_string()));
+        self.request(ControlMethod::SettingsSet, payload, None)
+    }
+
     pub fn grants(&mut self) -> Result<Value, ControlClientError> {
         self.request(ControlMethod::GrantsGet, Map::new(), None)
     }

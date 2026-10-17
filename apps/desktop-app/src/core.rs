@@ -122,6 +122,10 @@ impl Default for DesktopSettings {
 pub struct AppCore {
     channel: ChannelKind,
     pipe_name: String,
+    /// Base directory the channel layout was derived from (`%LOCALAPPDATA%\
+    /// WindAgent` in production). Kept so storage roots (`artifacts/`,
+    /// `recordings/`) can be reported without re-deriving the layout.
+    base_dir: PathBuf,
     app_data_dir: PathBuf,
     settings_path: PathBuf,
     settings: DesktopSettings,
@@ -197,6 +201,7 @@ impl AppCore {
         Ok(Self {
             channel,
             pipe_name,
+            base_dir: base,
             app_data_dir,
             settings_path,
             settings,
@@ -245,7 +250,11 @@ impl AppCore {
     fn save_settings(&mut self) -> Result<(), AppError> {
         let encoded = serde_json::to_string_pretty(&self.settings)
             .map_err(|error| AppError::State(error.to_string()))?;
-        fs::write(&self.settings_path, encoded)?;
+        // Temp file + rename: a crash mid-write leaves the previous file intact
+        // instead of a truncated one that `load_settings` would quarantine.
+        let temporary = self.settings_path.with_extension("json.tmp");
+        fs::write(&temporary, encoded)?;
+        fs::rename(&temporary, &self.settings_path)?;
         Ok(())
     }
 
@@ -377,6 +386,7 @@ pub mod mission;
 pub mod onboarding;
 pub mod router;
 pub mod runs;
+mod settings_catalog;
 mod settings_diagnostics;
 mod views;
 
@@ -384,6 +394,11 @@ pub use assets::{AssetIdQuery, AssetsImportQuery, AssetsListQuery, AssetsUpdateQ
 pub use router::{
     ProviderSettings, RouterConfig, RouterModelView, RouterProbeView, RouterProviderView,
     RouterSessionView, RouterSnapshot, RouterUsageView, SUPPORTED_PROTOCOLS,
+};
+pub use settings_catalog::{
+    AboutInfo, AboutLink, SettingDescriptor, SettingOption, SettingScope, SettingSource,
+    SettingValueType, SettingsCatalog, SettingsSection, SettingsSectionId, StorageReport,
+    StorageRoot, UpdateStatus,
 };
 pub use settings_diagnostics::redact;
 use settings_diagnostics::{

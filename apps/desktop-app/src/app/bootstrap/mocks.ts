@@ -2,7 +2,6 @@ import type { AppStatus } from "../../bindings";
 import { registerFilmMocks } from "../../features/film/mocks";
 import { registerProjectsMocks } from "../../features/projects/mocks";
 import { registerRouterMocks } from "../../features/router/mocks";
-import { registerSettingsMocks } from "../../features/settings/mocks";
 import { registerMockHandler } from "../../shared/ipc/mock";
 
 /**
@@ -16,7 +15,6 @@ export function registerAllMocks(): void {
   registerFilmMocks();
   registerProjectsMocks();
   registerRouterMocks();
-  registerSettingsMocks();
 }
 
 function registerCoreMocks(): void {

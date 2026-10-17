@@ -31,6 +31,13 @@ impl SpaceProbe for OsSpaceProbe {
     }
 }
 
+/// Free and total bytes of the volume holding `path`, or `None` when the
+/// volume cannot be measured. Used by the desktop Storage report, which needs
+/// both numbers to render a used/total bar; a guessed total is never returned.
+pub fn volume_bytes(path: &Path) -> Option<(u64, u64)> {
+    imp::volume_bytes(path)
+}
+
 /// The typed outcome of an admission check.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SpaceError {
@@ -78,6 +85,14 @@ mod imp {
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 
     pub fn available_bytes(path: &Path) -> Option<u64> {
+        volume_bytes_impl(path).map(|(available, _)| available)
+    }
+
+    pub fn volume_bytes(path: &Path) -> Option<(u64, u64)> {
+        volume_bytes_impl(path)
+    }
+
+    fn volume_bytes_impl(path: &Path) -> Option<(u64, u64)> {
         let wide: Vec<u16> = path
             .as_os_str()
             .encode_wide()
@@ -92,7 +107,7 @@ mod imp {
         if ok == 0 {
             None
         } else {
-            Some(available)
+            Some((available, total))
         }
     }
 }
@@ -102,6 +117,10 @@ mod imp {
     use std::path::Path;
 
     pub fn available_bytes(_path: &Path) -> Option<u64> {
+        None
+    }
+
+    pub fn volume_bytes(_path: &Path) -> Option<(u64, u64)> {
         None
     }
 }
@@ -146,5 +165,12 @@ mod tests {
             .available_bytes(&std::env::temp_dir())
             .expect("temp volume is measurable on Windows");
         assert!(available > 0, "a writable temp volume has free space");
+        let (available, total) =
+            volume_bytes(&std::env::temp_dir()).expect("temp volume is measurable on Windows");
+        assert!(total > 0, "a real volume reports its total size");
+        assert!(
+            available <= total,
+            "free space cannot exceed the volume total"
+        );
     }
 }

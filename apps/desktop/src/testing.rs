@@ -79,6 +79,7 @@ impl ControlPlaneClient for FakePlane {
             host_generation: self.generation.max(1),
             protocol_version: 1,
             schema_version: 1,
+            version: "test".to_string(),
             task_count: 1,
             emergency_stopped: self.stopped,
             degraded: false,

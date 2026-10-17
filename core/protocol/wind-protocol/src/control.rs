@@ -55,6 +55,10 @@ pub enum ControlMethod {
     TaskSnapshot,
     TaskSubscribe,
     SettingsGet,
+    /// Write one runtime-scoped setting. The host validates the key and answers
+    /// with `applied` / `requires_restart`, so a caller can never present a
+    /// dropped value as saved (wind_agent_v1.md section 36).
+    SettingsSet,
     GrantsGet,
     /// Record an approval decision. `grants_get` could list a pending approval
     /// but nothing on the wire could resolve it, so every effectful tool call
@@ -125,7 +129,7 @@ pub enum ControlMethod {
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 52] = [
+    pub const ALL: [ControlMethod; 53] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -143,6 +147,7 @@ impl ControlMethod {
         ControlMethod::TaskSnapshot,
         ControlMethod::TaskSubscribe,
         ControlMethod::SettingsGet,
+        ControlMethod::SettingsSet,
         ControlMethod::GrantsGet,
         ControlMethod::GrantsDecide,
         ControlMethod::UsageGet,
@@ -199,6 +204,7 @@ impl ControlMethod {
             ControlMethod::TaskSnapshot => "task_snapshot",
             ControlMethod::TaskSubscribe => "task_subscribe",
             ControlMethod::SettingsGet => "settings_get",
+            ControlMethod::SettingsSet => "settings_set",
             ControlMethod::GrantsGet => "grants_get",
             ControlMethod::GrantsDecide => "grants_decide",
             ControlMethod::UsageGet => "usage_get",
@@ -246,6 +252,8 @@ impl ControlMethod {
 
     /// Whether the method may mutate durable state. Mutating methods require an
     /// `idempotency_key`, and the runtime refuses to replay them otherwise.
+    /// `SettingsSet` is deliberately absent: the host validates and reports a
+    /// runtime setting but writes nothing durable, so a key would gate a read.
     pub const fn is_mutating(self) -> bool {
         matches!(
             self,
@@ -320,6 +328,7 @@ impl ControlMethod {
             // refuses `"true"`. Both fail closed.
             ControlMethod::GrantsDecide => &["approval_id", "approved"],
             ControlMethod::CredentialStatus | ControlMethod::CredentialDelete => &["provider"],
+            ControlMethod::SettingsSet => &["key", "value"],
             ControlMethod::MissionSubmit => &["goal"],
             ControlMethod::TaskCreate => &["mode"],
             ControlMethod::TaskExecute => &["task_id", "goal"],
@@ -803,6 +812,26 @@ mod tests {
         req.payload
             .insert("text".into(), serde_json::json!("hello"));
         assert!(req.validate().is_ok());
+    }
+
+    #[test]
+    fn settings_set_requires_key_and_value_and_needs_no_idempotency_key() {
+        let mut req = request(ControlMethod::SettingsSet, None);
+        assert!(req.validate().is_err(), "key and value are required");
+        req.payload
+            .insert("key".into(), serde_json::json!("runtime.model"));
+        assert!(req.validate().is_err(), "value is required");
+        req.payload.insert(
+            "value".into(),
+            serde_json::json!("openrouter/openai/gpt-4o-mini"),
+        );
+        assert!(
+            req.validate().is_ok(),
+            "settings_set reports what the host can apply and writes nothing durable"
+        );
+        // Unknown fields stay refused like every other method.
+        req.payload.insert("extra".into(), serde_json::json!(1));
+        assert!(req.validate().is_err());
     }
 
     #[test]
