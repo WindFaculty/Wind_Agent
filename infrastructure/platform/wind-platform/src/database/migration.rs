@@ -17,92 +17,42 @@ pub struct Migration {
     pub sql: &'static str,
 }
 
+/// One migration entry: its version and its file name, minus the `.sql`.
+///
+/// The macro exists because the table is data. Spelling each entry as a struct
+/// literal meant every `include_str!` path was written out in full, rustfmt
+/// wrapped the long names to three lines, and the data table alone ran to ~85
+/// lines -- enough to push this file over the 1000-line gate for no information
+/// gain. `concat!` keeps the directory in one place, and deriving the file name
+/// from the name column makes it impossible for the two to disagree.
+macro_rules! migration {
+    ($version:expr, $name:literal) => {
+        Migration {
+            version: $version,
+            name: $name,
+            sql: include_str!(concat!("../../../../../migrations/sqlite/", $name, ".sql")),
+        }
+    };
+}
 pub const MIGRATIONS: &[Migration] = &[
-    Migration {
-        version: 1,
-        name: "0001_initial",
-        sql: include_str!("../../../../../migrations/sqlite/0001_initial.sql"),
-    },
-    Migration {
-        version: 2,
-        name: "0002_task_agent_artifact_snapshot",
-        sql: include_str!("../../../../../migrations/sqlite/0002_task_agent_artifact_snapshot.sql"),
-    },
-    Migration {
-        version: 3,
-        name: "0003_model_gateway",
-        sql: include_str!("../../../../../migrations/sqlite/0003_model_gateway.sql"),
-    },
-    Migration {
-        version: 4,
-        name: "0004_tool_runtime",
-        sql: include_str!("../../../../../migrations/sqlite/0004_tool_runtime.sql"),
-    },
-    Migration {
-        version: 5,
-        name: "0005_working_set",
-        sql: include_str!("../../../../../migrations/sqlite/0005_working_set.sql"),
-    },
-    Migration {
-        version: 6,
-        name: "0006_delegation",
-        sql: include_str!("../../../../../migrations/sqlite/0006_delegation.sql"),
-    },
-    Migration {
-        version: 7,
-        name: "0007_control_execution",
-        sql: include_str!("../../../../../migrations/sqlite/0007_control_execution.sql"),
-    },
-    Migration {
-        version: 8,
-        name: "0008_control_execution_lifecycle",
-        sql: include_str!("../../../../../migrations/sqlite/0008_control_execution_lifecycle.sql"),
-    },
-    Migration {
-        version: 9,
-        name: "0009_integration_dispatch",
-        sql: include_str!("../../../../../migrations/sqlite/0009_integration_dispatch.sql"),
-    },
-    Migration {
-        version: 10,
-        name: "0010_control_execution_waiting_approval",
-        sql: include_str!(
-            "../../../../../migrations/sqlite/0010_control_execution_waiting_approval.sql"
-        ),
-    },
-    Migration {
-        version: 11,
-        name: "0011_delegation_writer",
-        sql: include_str!("../../../../../migrations/sqlite/0011_delegation_writer.sql"),
-    },
-    Migration {
-        version: 12,
-        name: "0012_delegation_inbox_epoch",
-        sql: include_str!("../../../../../migrations/sqlite/0012_delegation_inbox_epoch.sql"),
-    },
-    Migration {
-        version: 13,
-        name: "0013_delegation_attempt_reason",
-        sql: include_str!("../../../../../migrations/sqlite/0013_delegation_attempt_reason.sql"),
-    },
-    Migration {
-        version: 14,
-        name: "0014_turn_cancel_requested",
-        sql: include_str!("../../../../../migrations/sqlite/0014_turn_cancel_requested.sql"),
-    },
-    Migration {
-        version: 15,
-        name: "0015_model_request_attempts",
-        sql: include_str!("../../../../../migrations/sqlite/0015_model_request_attempts.sql"),
-    },
-    Migration {
-        version: 16,
-        name: "0016_model_attempt_caller_provenance",
-        sql: include_str!("../../../../../migrations/sqlite/0016_model_attempt_caller_provenance.sql"),
-    },
+    migration!(1, "0001_initial"),
+    migration!(2, "0002_task_agent_artifact_snapshot"),
+    migration!(3, "0003_model_gateway"),
+    migration!(4, "0004_tool_runtime"),
+    migration!(5, "0005_working_set"),
+    migration!(6, "0006_delegation"),
+    migration!(7, "0007_control_execution"),
+    migration!(8, "0008_control_execution_lifecycle"),
+    migration!(9, "0009_integration_dispatch"),
+    migration!(10, "0010_control_execution_waiting_approval"),
+    migration!(11, "0011_delegation_writer"),
+    migration!(12, "0012_delegation_inbox_epoch"),
+    migration!(13, "0013_delegation_attempt_reason"),
+    migration!(14, "0014_turn_cancel_requested"),
+    migration!(15, "0015_model_request_attempts"),
+    migration!(16, "0016_model_attempt_caller_provenance"),
     // desktop/13 local decision trace; `03/04` also allocate 0018 -> renumber at integration.
-    Migration { version: 18, name: "0018_local_decision_trace",
-        sql: include_str!("../../../../../migrations/sqlite/0018_local_decision_trace.sql") },
+    migration!(18, "0018_local_decision_trace"),
 ];
 
 pub fn latest_version() -> u32 {
