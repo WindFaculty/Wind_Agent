@@ -2,8 +2,9 @@
 
 Cập nhật: đã tích hợp `desktop/01-agent-runtime`, `desktop/02-assets`,
 `desktop/07-settings`, `desktop/05-router-dashboard`, `desktop/06-router-provider`,
-`desktop/03-film-core` và `desktop/04-projects` vào `desktop/00-foundation` theo yêu cầu
-của người dùng. Tiếp tục Wave A từ branch 08; chạy gate sau mỗi merge.
+`desktop/03-film-core`, `desktop/04-projects` và `desktop/08-film-director` vào
+`desktop/00-foundation` theo yêu cầu của người dùng. Tiếp tục Wave A từ branch 09; chạy gate
+sau mỗi merge.
 
 ## 1. Điểm neo
 
@@ -40,7 +41,7 @@ app thật chạy + screenshot). Chi tiết: `BASELINE.md`, `ARCHITECTURE.md`.
 | 05 | `desktop/05-router-dashboard` | `53e3aa3` | Router telemetry thật; đã tích hợp tại `72e3097` | `WindAgent-wt-05-router-dash` |
 | 06 | `desktop/06-router-provider` | `1d01aba` | Multi-provider admin trên RouterConfig thật; credential chỉ lưu ref; tích hợp tại `7a697ef` | `WindAgent-wt-06-router-prov` |
 | 07 | `desktop/07-settings` | `f93acbd` | Settings catalog thật; đã tích hợp tại `f236ba2` | `WindAgent-wt-07-settings` |
-| 08 | `desktop/08-film-director` | `fa08ea7` | Director service: plan, assign, advance/retry/revision cho story/script | `WindAgent-wt-08-director` |
+| 08 | `desktop/08-film-director` | `fa08ea7` | Director service: plan, assign, advance/retry/revision cho story/script; tích hợp tại `2189546` | `WindAgent-wt-08-director` |
 | 09 | `desktop/09-film-subagents` | `cd2d55e` | FilmRoleRegistry 11 vai + custom; worker theo yêu cầu | `WindAgent-wt-09-subagents` |
 | 10 | `desktop/10-film-recording` | `0d5af3b` | Capture thành production path (7 lệnh mới + attach artifact) | `WindAgent-wt-10-recording` |
 | 11 | `desktop/11-film-unreal` | `f17b66d` | Unreal plugin + render dispatch thật (0019 → renumber 0020) | `WindAgent-wt-11-unreal` |
@@ -62,8 +63,8 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
   benchmark). Nghĩa là `14`/`15` không còn là "chưa làm" — chúng đang chạy trên `main`, và
   `main` **không** phải ancestor của `desktop/00-foundation` (ngược lại cũng đúng):
   hai nhánh lệch nhau 4 commit mỗi bên, chênh lệch code chỉ là phần local-model.
-- Tích hợp Wave A: 01/02/07/05/06/03/04 đã merge; tiếp tục 08. Sau Film Core,
-  tích hợp 08 → 09 → 10 → 11 → 12. Các điểm cần hợp nhất gồm `architecture-debt.toml`, schema,
+- Tích hợp Wave A: 01/02/07/05/06/03/04/08 đã merge; tiếp tục 09 → 10 → 11 → 12.
+  Các điểm cần hợp nhất gồm `architecture-debt.toml`, schema,
   catalog, mocks, ShootingPage (10+11), và đăng ký `renderJob.outputLocation` của 12 vào Projects catalog.
 
 ### 4a. Bảng renumber migration — đo lại, không chép kế hoạch cũ
@@ -157,7 +158,13 @@ Cả hai đều **đã kiểm bằng cách stash thay đổi của mình rồi c
 
 - Pass: `cargo fmt --all --check`; catalog 21 capability; schema check 7/7; architecture 19/19 với desktop LOC 8,885; compile 14 crates (không warning sau khi bỏ helper `not_implemented` chết); adapter `projects_catalog` 8/8, delegation/provenance 22/22; platform migrations 7/7; runtime `projects_control` 2/2; protocol 32/32; desktop `ui_contract` 5/5; frontend typecheck và Vitest 114/114.
 - Projects catalog đăng ký qua `OutputCatalog`; migration đã đổi sang `0021_projects_outputs.sql`; allowlist có 79 method và schema được regenerate. Production bootstrap không đăng ký Projects mocks; chúng chỉ còn trong test harness.
-- Full `wind-desktop-app` test chưa đạt: lần chạy có skip credential test treo im lặng hơn 5 phút và đã ngắt, không tính là pass. Lần chạy đầy đủ trước đó dừng ở 55 pass/1 fail tại credential non-disclosure do `CredWriteW` trả mã 1312; cùng lỗi đã được phân loại là môi trường ở `audit/2026-10-03/build_report.py:97-100`. P21 vẫn còn ba mismatch route tại 4c; `delegation_join_production` và AppContainer issue vẫn mở như 4g–4i. Kế tiếp: 08 → 09 → 10 → 11 → 12.
+- Full `wind-desktop-app` test chưa đạt: lần chạy có skip credential test treo im lặng hơn 5 phút và đã ngắt, không tính là pass. Lần chạy đầy đủ trước đó dừng ở 55 pass/1 fail tại credential non-disclosure do `CredWriteW` trả mã 1312; cùng lỗi đã được phân loại là môi trường ở `audit/2026-10-03/build_report.py:97-100`. P21 vẫn còn ba mismatch route tại 4c; `delegation_join_production` và AppContainer issue vẫn mở như 4g–4i. Kế tiếp: 09 → 10 → 11 → 12.
+
+### 4k. Gate checkpoint sau merge 08
+
+- Pass: `cargo fmt --all --check`; catalog 21 capability; `cargo check -p wind-runtime --locked` (22 crates); architecture 19/19; adapter `film_core` 11/11; runtime `film_director` 5/5 và `film_control` 3/3; desktop `ui_contract` 5/5; schema check 7/7; frontend typecheck và Vitest 114/114.
+- Director được nối qua `RuntimeControl` với `Arc<FilmStudio>`; Projects và Assets dispatch vẫn còn nguyên. Lúc đầu architecture phát hiện `handler.rs` ở 1006 LOC; chuyển health projection sang `control/handler/health.rs` giữ file dispatch dưới ngưỡng mà không thêm debt exception.
+- Branch 08 không thêm migration hay control method. P21 còn ba mismatch route tại 4c; `delegation_join_production` và AppContainer issue vẫn mở như 4g–4i. Kế tiếp: 09 → 10 → 11 → 12.
 
 ## 4b. B-01 — approval decision (đã làm trên `desktop/00-foundation`)
 
