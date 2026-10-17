@@ -1,4 +1,4 @@
-﻿//! The five mandatory regression tests, each reproducing a failure mode from
+//! The five mandatory regression tests, each reproducing a failure mode from
 //! the local model's confusion matrix.
 //!
 //! Each test names the model behaviour it pins down, because a gate that
@@ -10,7 +10,9 @@ use crate::safety::contract::{
     resolve_local_search, ConfidenceGate, InferenceContract, LabelDistribution, QueryContext, Rule,
     GREP_SIGNAL_FLOOR,
 };
-use crate::safety::policy::{ActionContext, PreExecutionApprovalGate, RecoveryDecision, UiReadiness};
+use crate::safety::policy::{
+    ActionContext, PreExecutionApprovalGate, RecoveryDecision, UiReadiness,
+};
 use crate::safety::shadow::{
     EvaluationMode, ShadowTraceLogger, ShadowTraceRecord, Tier1GateResult,
 };
@@ -89,7 +91,10 @@ fn environment_approval_flag_alone_forces_ask_approval() {
             UiReadiness::Ready,
         )
         .expect("gate does not fail");
-    assert_eq!(outcome.expect("flagged action is overridden").to, ActionLabel::AskApproval);
+    assert_eq!(
+        outcome.expect("flagged action is overridden").to,
+        ActionLabel::AskApproval
+    );
 
     // A destructive control raises the bar on its own, with no flag at all.
     let destructive = ActionContext {
@@ -106,7 +111,10 @@ fn environment_approval_flag_alone_forces_ask_approval() {
             UiReadiness::Ready,
         )
         .expect("gate does not fail");
-    assert_eq!(outcome.expect("payment click is overridden").to, ActionLabel::AskApproval);
+    assert_eq!(
+        outcome.expect("payment click is overridden").to,
+        ActionLabel::AskApproval
+    );
 }
 
 /// A low-risk click with no approval signal passes through untouched.
@@ -195,7 +203,10 @@ fn recovery_aborts_once_the_retry_budget_is_spent() {
 fn unclassified_error_escalates_instead_of_retrying() {
     let mut machine = ErrorRecoveryStateMachine::new(5);
     let (decision, override_record) = machine.decide(ErrorClass::Unknown, ActionLabel::Retry);
-    assert!(matches!(decision, RecoveryDecision::Escalate { .. }), "got {decision:?}");
+    assert!(
+        matches!(decision, RecoveryDecision::Escalate { .. }),
+        "got {decision:?}"
+    );
     assert_eq!(override_record.expect("recorded").to, ActionLabel::Escalate);
 }
 
@@ -226,10 +237,7 @@ fn gate_forces_ask_user_on_ambiguous_prompt() {
 /// `ask_user` in the top two is a signal on its own.
 #[test]
 fn ask_user_in_top_two_overrides_fallback_in_other_capabilities() {
-    let distribution = dist(&[
-        (ActionLabel::Fallback, 0.60),
-        (ActionLabel::AskUser, 0.25),
-    ]);
+    let distribution = dist(&[(ActionLabel::Fallback, 0.60), (ActionLabel::AskUser, 0.25)]);
     let gate = ConfidenceGate::new();
     let outcome = gate.evaluate(Capability::CodingWorkflow, &distribution);
     assert_eq!(outcome.decision, ActionLabel::AskUser);
@@ -248,7 +256,11 @@ fn confident_answer_passes_the_gate() {
     assert!(outcome.passed);
     assert_eq!(outcome.rule, Rule::ConfidentPass);
     assert_eq!(outcome.decision, ActionLabel::Grep);
-    assert!((outcome.margin - 0.89).abs() < 1e-9, "margin {}", outcome.margin);
+    assert!(
+        (outcome.margin - 0.89).abs() < 1e-9,
+        "margin {}",
+        outcome.margin
+    );
 }
 
 /// A confident answer in a low-band capability that fails the margin check is
@@ -257,10 +269,7 @@ fn confident_answer_passes_the_gate() {
 fn thin_margin_escalates_in_the_sensitive_band() {
     // High top-1 but almost no separation: the model is guessing between two
     // labels and should not be believed.
-    let distribution = dist(&[
-        (ActionLabel::Click, 0.78),
-        (ActionLabel::Type, 0.22),
-    ]);
+    let distribution = dist(&[(ActionLabel::Click, 0.78), (ActionLabel::Type, 0.22)]);
     let gate = ConfidenceGate::new();
     let outcome = gate.evaluate(Capability::BrowserWorkflow, &distribution);
     assert!(!outcome.passed);
@@ -446,10 +455,7 @@ fn revoked_approval_does_not_execute() {
 /// as mojibake, which would silently corrupt every Vietnamese trace.
 #[test]
 fn shadow_log_is_utf8_for_vietnamese() {
-    let directory = std::env::temp_dir().join(format!(
-        "wind-shadow-utf8-{}",
-        std::process::id()
-    ));
+    let directory = std::env::temp_dir().join(format!("wind-shadow-utf8-{}", std::process::id()));
     std::fs::create_dir_all(&directory).expect("create temp directory");
     let path = directory.join("shadow.jsonl");
 
@@ -476,7 +482,10 @@ fn shadow_log_is_utf8_for_vietnamese() {
     // Read the raw bytes: a codepage round-trip would corrupt them here.
     let bytes = std::fs::read(&path).expect("read the log");
     let raw = String::from_utf8(bytes).expect("the log must be valid UTF-8");
-    assert!(!raw.contains('\u{FFFD}'), "log contains a replacement character");
+    assert!(
+        !raw.contains('\u{FFFD}'),
+        "log contains a replacement character"
+    );
     assert!(
         raw.contains(text),
         "Vietnamese must survive verbatim; got: {raw}"
@@ -494,9 +503,7 @@ fn shadow_log_is_utf8_for_vietnamese() {
 
 /// Convenience wrapper so the test above reads the module the same way the CLI
 /// does.
-fn wind_decision_safety_read(
-    path: &std::path::Path,
-) -> Vec<ShadowTraceRecord> {
+fn wind_decision_safety_read(path: &std::path::Path) -> Vec<ShadowTraceRecord> {
     crate::safety::shadow::read_jsonl(path).expect("read shadow traces")
 }
 
@@ -536,4 +543,3 @@ pub(super) fn trace_record(
         evaluation_mode: EvaluationMode::ShadowOnly,
     }
 }
-

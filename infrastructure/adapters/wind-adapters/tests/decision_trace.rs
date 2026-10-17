@@ -18,12 +18,23 @@ fn repository() -> (tempfile::TempDir, DecisionTraceRepository) {
     let dir = tempfile::tempdir().unwrap();
     let paths = StoragePaths::from_workspace(dir.path(), ".wind").unwrap();
     let storage = Arc::new(
-        Storage::open(paths, StorageOptions::default(), OwnerInfo::new("decision-test")).unwrap(),
+        Storage::open(
+            paths,
+            StorageOptions::default(),
+            OwnerInfo::new("decision-test"),
+        )
+        .unwrap(),
     );
     (dir, DecisionTraceRepository::new(storage))
 }
 
-fn record(id: &str, at: i64, kind: DecisionKind, fallback: bool, result: DecisionResult) -> DecisionRecord {
+fn record(
+    id: &str,
+    at: i64,
+    kind: DecisionKind,
+    fallback: bool,
+    result: DecisionResult,
+) -> DecisionRecord {
     DecisionRecord {
         id: id.to_string(),
         at,
@@ -41,14 +52,34 @@ fn record(id: &str, at: i64, kind: DecisionKind, fallback: bool, result: Decisio
 #[test]
 fn decisions_round_trip_with_filters_and_limits() {
     let (_dir, repo) = repository();
-    repo.append_decision(&record("dec-1", 100, DecisionKind::ToolSelection, false, DecisionResult::Accepted))
-        .unwrap();
-    repo.append_decision(&record("dec-2", 200, DecisionKind::Classification, false, DecisionResult::Rejected))
-        .unwrap();
-    repo.append_decision(&record("dec-3", 300, DecisionKind::Classification, true, DecisionResult::Unknown))
-        .unwrap();
+    repo.append_decision(&record(
+        "dec-1",
+        100,
+        DecisionKind::ToolSelection,
+        false,
+        DecisionResult::Accepted,
+    ))
+    .unwrap();
+    repo.append_decision(&record(
+        "dec-2",
+        200,
+        DecisionKind::Classification,
+        false,
+        DecisionResult::Rejected,
+    ))
+    .unwrap();
+    repo.append_decision(&record(
+        "dec-3",
+        300,
+        DecisionKind::Classification,
+        true,
+        DecisionResult::Unknown,
+    ))
+    .unwrap();
 
-    let all = repo.list_decisions(&DecisionRecordsQuery::default()).unwrap();
+    let all = repo
+        .list_decisions(&DecisionRecordsQuery::default())
+        .unwrap();
     assert_eq!(all.len(), 3);
     assert_eq!(
         all.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
@@ -72,11 +103,16 @@ fn decisions_round_trip_with_filters_and_limits() {
         })
         .unwrap();
     assert_eq!(classified.len(), 2);
-    assert!(classified.iter().all(|row| row.kind == DecisionKind::Classification));
+    assert!(classified
+        .iter()
+        .all(|row| row.kind == DecisionKind::Classification));
 
     let fallback = &all[0];
     assert!(fallback.fallback);
-    assert_eq!(fallback.fallback_reason.as_deref(), Some("runtime not loaded"));
+    assert_eq!(
+        fallback.fallback_reason.as_deref(),
+        Some("runtime not loaded")
+    );
     assert!(fallback.confidence.is_none());
     assert_eq!(fallback.result, DecisionResult::Unknown);
 }
@@ -100,7 +136,9 @@ fn logs_get_monotonic_sequence_and_tail_semantics() {
         })
         .unwrap();
     assert_eq!(
-        tail.iter().map(|entry| entry.message.as_str()).collect::<Vec<_>>(),
+        tail.iter()
+            .map(|entry| entry.message.as_str())
+            .collect::<Vec<_>>(),
         vec!["line 3", "line 4"],
         "limit returns the newest lines in ascending order"
     );
@@ -119,7 +157,11 @@ fn logs_get_monotonic_sequence_and_tail_semantics() {
 fn metrics_aggregate_committed_rows_and_stay_null_when_empty() {
     let (_dir, repo) = repository();
     let empty = repo.metrics().unwrap();
-    assert_eq!(empty.requests, Some(0), "an empty trace is a true zero count");
+    assert_eq!(
+        empty.requests,
+        Some(0),
+        "an empty trace is a true zero count"
+    );
     assert_eq!(empty.decision_latency_p50_ms, None);
     assert_eq!(empty.decision_latency_p95_ms, None);
     assert_eq!(empty.success_rate, None, "0/0 is unknown, not 0");
@@ -128,12 +170,30 @@ fn metrics_aggregate_committed_rows_and_stay_null_when_empty() {
     assert_eq!(empty.vram_used_mb, None);
 
     // Latencies 10/20/30: nearest-rank p50 = 20, p95 = 30.
-    repo.append_decision(&record("dec-1", 10, DecisionKind::UiDecision, false, DecisionResult::Accepted))
-        .unwrap();
-    repo.append_decision(&record("dec-2", 20, DecisionKind::Classification, false, DecisionResult::Accepted))
-        .unwrap();
-    repo.append_decision(&record("dec-3", 30, DecisionKind::ToolSelection, true, DecisionResult::Unknown))
-        .unwrap();
+    repo.append_decision(&record(
+        "dec-1",
+        10,
+        DecisionKind::UiDecision,
+        false,
+        DecisionResult::Accepted,
+    ))
+    .unwrap();
+    repo.append_decision(&record(
+        "dec-2",
+        20,
+        DecisionKind::Classification,
+        false,
+        DecisionResult::Accepted,
+    ))
+    .unwrap();
+    repo.append_decision(&record(
+        "dec-3",
+        30,
+        DecisionKind::ToolSelection,
+        true,
+        DecisionResult::Unknown,
+    ))
+    .unwrap();
     repo.append_telemetry(
         30,
         &TelemetrySample {
@@ -157,10 +217,13 @@ fn metrics_aggregate_committed_rows_and_stay_null_when_empty() {
     assert_eq!(metrics.fallback_rate, Some(1.0 / 3.0));
 
     // The newest telemetry sample wins; an older sample must not leak through.
-    repo.append_telemetry(31, &TelemetrySample {
-        decode_tps: Some(50.0),
-        ..TelemetrySample::default()
-    })
+    repo.append_telemetry(
+        31,
+        &TelemetrySample {
+            decode_tps: Some(50.0),
+            ..TelemetrySample::default()
+        },
+    )
     .unwrap();
     assert_eq!(repo.metrics().unwrap().decode_tps, Some(50.0));
 }

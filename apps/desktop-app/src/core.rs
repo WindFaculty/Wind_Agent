@@ -368,8 +368,8 @@ impl AppCore {
     }
 }
 
-pub mod diagnostics;
 pub mod decision;
+pub mod diagnostics;
 pub mod host;
 pub mod mission;
 pub mod onboarding;

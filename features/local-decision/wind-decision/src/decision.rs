@@ -98,13 +98,13 @@ impl LocalDecisionService {
             self.info = LocalRuntimeInfo::not_configured(NO_RUNTIME_SELECTED);
             return Ok(());
         };
-        let runtime = self
-            .runtimes
-            .get(name)
-            .cloned()
-            .ok_or_else(|| DecisionError::UnknownRuntime {
-                name: name.to_string(),
-            })?;
+        let runtime =
+            self.runtimes
+                .get(name)
+                .cloned()
+                .ok_or_else(|| DecisionError::UnknownRuntime {
+                    name: name.to_string(),
+                })?;
         let probe = runtime.probe();
         self.selected = Some(name.to_string());
         self.error = None;
@@ -221,10 +221,7 @@ impl LocalDecisionService {
                 if info.runtime.is_none() {
                     info.runtime = Some(probe.label);
                 }
-                let loaded = info
-                    .loaded_model
-                    .clone()
-                    .unwrap_or_else(|| model.clone());
+                let loaded = info.loaded_model.clone().unwrap_or_else(|| model.clone());
                 self.info = info;
                 self.state = self.info.status;
                 self.error = None;
@@ -269,10 +266,7 @@ impl LocalDecisionService {
     /// Answer one decision request. When the runtime is not `ready` — or when
     /// the engine fails — a fallback record (`fallback = true` plus a reason)
     /// is persisted and returned; there is no silent success path.
-    pub fn decide(
-        &mut self,
-        request: &DecisionRequest,
-    ) -> Result<DecisionOutcome, DecisionError> {
+    pub fn decide(&mut self, request: &DecisionRequest) -> Result<DecisionOutcome, DecisionError> {
         let at = now_ms();
         let id = self.next_id();
         if self.state != LocalRuntimeState::Ready {

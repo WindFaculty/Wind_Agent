@@ -92,7 +92,11 @@ pub struct GatedTurn {
 }
 
 impl GatedTurn {
-    pub(crate) fn new(core: Arc<DelegationCore>, parent: TaskId, inner: Arc<dyn SubAgentTurn>) -> Self {
+    pub(crate) fn new(
+        core: Arc<DelegationCore>,
+        parent: TaskId,
+        inner: Arc<dyn SubAgentTurn>,
+    ) -> Self {
         Self {
             core,
             parent,

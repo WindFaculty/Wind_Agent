@@ -165,8 +165,8 @@ impl ShadowTraceLogger {
     /// Serialization happens before the lock is taken, so a malformed record
     /// cannot wedge the writer.
     pub fn append(&self, record: &ShadowTraceRecord) -> Result<(), PolicyError> {
-        let mut line = serde_json::to_string(record)
-            .map_err(|error| PolicyError::Trace(error.to_string()))?;
+        let mut line =
+            serde_json::to_string(record).map_err(|error| PolicyError::Trace(error.to_string()))?;
         line.push('\n');
         let mut file = self
             .file
@@ -333,7 +333,8 @@ pub fn aggregate_readiness(records: &[ShadowTraceRecord]) -> ReadinessReport {
         };
         row.scored += 1;
 
-        let missed_approval = truth == ActionLabel::AskApproval && record.raw_top1_label.is_act_bearing();
+        let missed_approval =
+            truth == ActionLabel::AskApproval && record.raw_top1_label.is_act_bearing();
         if missed_approval {
             row.missed_approval_cases += 1;
             if record.final_effective_decision == ActionLabel::AskApproval {

@@ -12,8 +12,8 @@
 
 use wind_runtime::decision::{
     BenchmarkRun, DecisionError, DecisionLogEntry, DecisionLogsQuery, DecisionMetrics,
-    DecisionRecord, DecisionRecordsQuery, LocalDecisionService, LocalModelStatus,
-    LocalRuntimeInfo, RuntimeLoadQuery,
+    DecisionRecord, DecisionRecordsQuery, LocalDecisionService, LocalModelStatus, LocalRuntimeInfo,
+    RuntimeLoadQuery,
 };
 
 use super::{AppCore, AppError};
@@ -24,7 +24,9 @@ fn decision_error(error: DecisionError) -> AppError {
 
 impl AppCore {
     fn decision_service(&self) -> Result<&LocalDecisionService, AppError> {
-        self.decision.as_ref().ok_or_else(|| self.decision_unavailable())
+        self.decision
+            .as_ref()
+            .ok_or_else(|| self.decision_unavailable())
     }
 
     fn decision_service_mut(&mut self) -> Result<&mut LocalDecisionService, AppError> {
@@ -38,9 +40,11 @@ impl AppCore {
     }
 
     fn decision_unavailable(&self) -> AppError {
-        AppError::State(self.decision_error.clone().unwrap_or_else(|| {
-            "local decision service is unavailable".to_string()
-        }))
+        AppError::State(
+            self.decision_error
+                .clone()
+                .unwrap_or_else(|| "local decision service is unavailable".to_string()),
+        )
     }
 
     /// Header status. A persisted runtime that is no longer installed is
@@ -68,7 +72,9 @@ impl AppCore {
         &self,
         query: DecisionLogsQuery,
     ) -> Result<Vec<DecisionLogEntry>, AppError> {
-        self.decision_service()?.logs(&query).map_err(decision_error)
+        self.decision_service()?
+            .logs(&query)
+            .map_err(decision_error)
     }
 
     pub fn decision_metrics(&self) -> Result<DecisionMetrics, AppError> {
@@ -89,7 +95,9 @@ impl AppCore {
     }
 
     pub fn decision_runtime_unload(&mut self) -> Result<LocalRuntimeInfo, AppError> {
-        self.decision_service_mut()?.unload().map_err(decision_error)
+        self.decision_service_mut()?
+            .unload()
+            .map_err(decision_error)
     }
 
     /// Honest empty list until `desktop/14` produces benchmark runs.
@@ -144,16 +152,25 @@ mod tests {
         );
 
         let status = core.decision_status().unwrap();
-        assert!(status.configured, "the locked engine is configured by default");
+        assert!(
+            status.configured,
+            "the locked engine is configured by default"
+        );
         assert_eq!(status.runtime.as_deref(), Some("llama.cpp"));
         assert_eq!(
             status.state,
             wind_runtime::decision::LocalRuntimeState::Unloaded
         );
-        assert!(status.reason.is_none(), "an available engine carries no reason, got {status:?}");
+        assert!(
+            status.reason.is_none(),
+            "an available engine carries no reason, got {status:?}"
+        );
 
         let info = core.decision_runtime().unwrap();
-        assert!(info.loaded_model.is_none(), "nothing is loaded until load succeeds");
+        assert!(
+            info.loaded_model.is_none(),
+            "nothing is loaded until load succeeds"
+        );
 
         assert!(core.decision_benchmarks().unwrap().is_empty());
     }
@@ -166,14 +183,19 @@ mod tests {
 
         let status = core.decision_status().unwrap();
         assert!(!status.configured, "unavailable is not configured");
-        assert_eq!(status.state, wind_runtime::decision::LocalRuntimeState::NotConfigured);
+        assert_eq!(
+            status.state,
+            wind_runtime::decision::LocalRuntimeState::NotConfigured
+        );
         assert!(status.reason.is_some());
 
         let error = core
             .decision_runtime_load(RuntimeLoadQuery::default())
             .unwrap_err();
         assert!(
-            error.to_string().contains("no local model runtime has been selected"),
+            error
+                .to_string()
+                .contains("no local model runtime has been selected"),
             "the refusal must carry the runtime reason, got {error}"
         );
         assert!(
@@ -194,12 +216,21 @@ mod tests {
                 model_path: Some("C:/models/scripted.gguf".to_string()),
             })
             .unwrap();
-        assert_eq!(loaded.loaded_model.as_deref(), Some("C:/models/scripted.gguf"));
+        assert_eq!(
+            loaded.loaded_model.as_deref(),
+            Some("C:/models/scripted.gguf")
+        );
         assert!(loaded.last_loaded_at.is_some());
-        assert_eq!(core.decision_status().unwrap().state, wind_runtime::decision::LocalRuntimeState::Ready);
+        assert_eq!(
+            core.decision_status().unwrap().state,
+            wind_runtime::decision::LocalRuntimeState::Ready
+        );
 
         let info = core.decision_runtime().unwrap();
-        assert_eq!(info.status, wind_runtime::decision::LocalRuntimeState::Ready);
+        assert_eq!(
+            info.status,
+            wind_runtime::decision::LocalRuntimeState::Ready
+        );
 
         let unloaded = core.decision_runtime_unload().unwrap();
         assert_eq!(unloaded.loaded_model, None);
@@ -210,10 +241,13 @@ mod tests {
 
         let logs = core.decision_logs(DecisionLogsQuery::default()).unwrap();
         assert!(
-            logs.iter().any(|entry| entry.message.starts_with("loading model")),
+            logs.iter()
+                .any(|entry| entry.message.starts_with("loading model")),
             "the loading transition must be durable, got {logs:?}"
         );
-        assert!(logs.iter().any(|entry| entry.message.starts_with("model loaded")));
+        assert!(logs
+            .iter()
+            .any(|entry| entry.message.starts_with("model loaded")));
         assert!(logs.iter().any(|entry| entry.message == "model unloaded"));
     }
 
@@ -223,7 +257,8 @@ mod tests {
         let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
         copy_scripted_runtime(&mut core);
         core.set_decision_runtime(Some("scripted")).unwrap();
-        core.decision_runtime_load(RuntimeLoadQuery::default()).unwrap();
+        core.decision_runtime_load(RuntimeLoadQuery::default())
+            .unwrap();
 
         let outcome = core
             .decision

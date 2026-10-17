@@ -24,7 +24,7 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 
-use corpus::{answer_field, constant_policy_ceiling, distinct_expected, corpus, extract, Case};
+use corpus::{answer_field, constant_policy_ceiling, corpus, distinct_expected, extract, Case};
 use wind_decision::ports::{DecisionTraceStore, TraceError};
 use wind_decision::{
     DecisionKind, DecisionLogsQuery, DecisionRecordsQuery, DecisionRequest, DecisionResult,
@@ -117,34 +117,36 @@ impl DecisionTraceStore for MemoryTraceStore {
     }
 
     /// Mirrors `wind_adapters::persistence::decision::metrics` (lines 144-202) so
-/// the service numbers are the ones the SQL repository would report, not a
-/// flattering double: `success_rate` counts `accepted` rows, percentiles come
-/// from the recorded `latency_ms`, telemetry is the latest sample.
-fn metrics(&self) -> Result<wind_decision::DecisionMetrics, TraceError> {
-    let decisions = self.decisions.lock().unwrap();
-    let requests = decisions.len() as u64;
-    if requests == 0 {
-        return Ok(wind_decision::DecisionMetrics::default());
-    }
-    let accepted = decisions
-        .iter()
-        .filter(|record| record.result == DecisionResult::Accepted)
-        .count() as f64;
-    let fallbacks = decisions.iter().filter(|record| record.fallback).count() as f64;
-    let mut latencies: Vec<i64> = decisions.iter().map(|record| record.latency_ms).collect();
-    latencies.sort_unstable();
-    let latest = self.telemetry.lock().unwrap().last().cloned();
-    Ok(wind_decision::DecisionMetrics {
-        requests: Some(requests),
-        decision_latency_p50_ms: nearest_rank(&latencies, 0.50),
-        decision_latency_p95_ms: nearest_rank(&latencies, 0.95),
-        decode_tps: latest.as_ref().and_then(|(_, sample)| sample.decode_tps),
-        prefill_tps: latest.as_ref().and_then(|(_, sample)| sample.prefill_tps),
-        context_used_pct: latest.as_ref().and_then(|(_, sample)| sample.context_used_pct),
-        vram_used_mb: latest.and_then(|(_, sample)| sample.vram_used_mb),
-        success_rate: Some(accepted / requests as f64),
-        fallback_rate: Some(fallbacks / requests as f64),
-    })
+    /// the service numbers are the ones the SQL repository would report, not a
+    /// flattering double: `success_rate` counts `accepted` rows, percentiles come
+    /// from the recorded `latency_ms`, telemetry is the latest sample.
+    fn metrics(&self) -> Result<wind_decision::DecisionMetrics, TraceError> {
+        let decisions = self.decisions.lock().unwrap();
+        let requests = decisions.len() as u64;
+        if requests == 0 {
+            return Ok(wind_decision::DecisionMetrics::default());
+        }
+        let accepted = decisions
+            .iter()
+            .filter(|record| record.result == DecisionResult::Accepted)
+            .count() as f64;
+        let fallbacks = decisions.iter().filter(|record| record.fallback).count() as f64;
+        let mut latencies: Vec<i64> = decisions.iter().map(|record| record.latency_ms).collect();
+        latencies.sort_unstable();
+        let latest = self.telemetry.lock().unwrap().last().cloned();
+        Ok(wind_decision::DecisionMetrics {
+            requests: Some(requests),
+            decision_latency_p50_ms: nearest_rank(&latencies, 0.50),
+            decision_latency_p95_ms: nearest_rank(&latencies, 0.95),
+            decode_tps: latest.as_ref().and_then(|(_, sample)| sample.decode_tps),
+            prefill_tps: latest.as_ref().and_then(|(_, sample)| sample.prefill_tps),
+            context_used_pct: latest
+                .as_ref()
+                .and_then(|(_, sample)| sample.context_used_pct),
+            vram_used_mb: latest.and_then(|(_, sample)| sample.vram_used_mb),
+            success_rate: Some(accepted / requests as f64),
+            fallback_rate: Some(fallbacks / requests as f64),
+        })
     }
 }
 
@@ -219,9 +221,9 @@ fn sweep(runtime: &dyn LocalModelRuntime, cases: &[Case]) -> Vec<Outcome> {
                     let correct = answer
                         .as_deref()
                         .is_some_and(|found| found == case.expected);
-                    let correct_normalized = answer.as_deref().is_some_and(|found| {
-                        corpus::normalized(&case.expected, found)
-                    });
+                    let correct_normalized = answer
+                        .as_deref()
+                        .is_some_and(|found| corpus::normalized(&case.expected, found));
                     Outcome {
                         answered: true,
                         answer,
@@ -241,7 +243,10 @@ fn engine_report(runtime: &dyn LocalModelRuntime, cases: &[Case]) -> Value {
     let outcomes = sweep(runtime, cases);
     let answered: Vec<&Outcome> = outcomes.iter().filter(|outcome| outcome.answered).collect();
     let correct = outcomes.iter().filter(|outcome| outcome.correct).count();
-    let correct_normalized = outcomes.iter().filter(|outcome| outcome.correct_normalized).count();
+    let correct_normalized = outcomes
+        .iter()
+        .filter(|outcome| outcome.correct_normalized)
+        .count();
 
     let mut per_kind = Vec::new();
     for kind in KINDS {
@@ -522,7 +527,9 @@ fn service_report(cases: &[Case], scripted: bool) -> Value {
     let records = service
         .records(&DecisionRecordsQuery::default())
         .unwrap_or_default();
-    let logs = service.logs(&DecisionLogsQuery::default()).unwrap_or_default();
+    let logs = service
+        .logs(&DecisionLogsQuery::default())
+        .unwrap_or_default();
     let kinds_answered: BTreeMap<String, usize> = KINDS
         .iter()
         .map(|kind| {
@@ -642,8 +649,7 @@ fn the_corpus_is_balanced() {
 fn bench_runtimes() {
     let target = std::env::var("WIND_BENCH_TARGET").unwrap_or_else(|_| "all".to_string());
     let out_dir = std::path::PathBuf::from(
-        std::env::var("WIND_BENCH_OUT")
-            .unwrap_or_else(|_| env!("CARGO_TARGET_TMPDIR").to_string()),
+        std::env::var("WIND_BENCH_OUT").unwrap_or_else(|_| env!("CARGO_TARGET_TMPDIR").to_string()),
     );
     std::fs::create_dir_all(&out_dir).expect("create the bench output directory");
 
@@ -667,14 +673,18 @@ fn bench_runtimes() {
         println!("\n=== {name} ===");
         println!(
             "  answered {}/{}  correct {} ({:.2}%)  normalized {:.2}%",
-            engine["answered"], engine["cases"], engine["correct"],
+            engine["answered"],
+            engine["cases"],
+            engine["correct"],
             engine["accuracyPct"].as_f64().unwrap_or(0.0),
             engine["accuracyNormalizedPct"].as_f64().unwrap_or(0.0),
         );
         println!(
             "  p50 {} ns  p95 {} ns  determinism {}%  distinct outputs {}",
-            engine["latencyNs"]["p50"], engine["latencyNs"]["p95"],
-            engine["determinismPct"], engine["distinctOutputsOverall"],
+            engine["latencyNs"]["p50"],
+            engine["latencyNs"]["p95"],
+            engine["determinismPct"],
+            engine["distinctOutputsOverall"],
         );
         println!(
             "  fallback {}%  reports {} benchmark run(s)",
@@ -688,7 +698,10 @@ fn bench_runtimes() {
         "no runtime was benchmarked; check WIND_BENCH_TARGET"
     );
     let path = out_dir.join("index.json");
-    std::fs::write(&path, serde_json::to_string_pretty(&json!(written)).unwrap())
-        .expect("write the bench index");
+    std::fs::write(
+        &path,
+        serde_json::to_string_pretty(&json!(written)).unwrap(),
+    )
+    .expect("write the bench index");
     println!("\nindex -> {}", path.display());
 }

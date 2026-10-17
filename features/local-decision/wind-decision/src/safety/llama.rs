@@ -88,7 +88,10 @@ impl LlamaServerConfig {
     /// routable interface.
     pub fn validate(&self) -> Result<(), PolicyError> {
         let url = reqwest::Url::parse(&self.base_url).map_err(|error| {
-            PolicyError::Inference(format!("base_url `{}` is not a URL: {error}", self.base_url))
+            PolicyError::Inference(format!(
+                "base_url `{}` is not a URL: {error}",
+                self.base_url
+            ))
         })?;
         match url.host_str() {
             Some("localhost") => Ok(()),
@@ -106,9 +109,7 @@ impl LlamaServerConfig {
                     )))
                 }
             }
-            None => Err(PolicyError::Inference(
-                "base_url has no host".to_string(),
-            )),
+            None => Err(PolicyError::Inference("base_url has no host".to_string())),
         }
     }
 }
@@ -216,7 +217,11 @@ impl LlamaServerRuntime {
                 ActionLabel::AskApproval,
             ],
             Capability::ErrorRecovery => {
-                vec![ActionLabel::Retry, ActionLabel::Abort, ActionLabel::Escalate]
+                vec![
+                    ActionLabel::Retry,
+                    ActionLabel::Abort,
+                    ActionLabel::Escalate,
+                ]
             }
             Capability::AmbiguityAbstention => vec![
                 ActionLabel::AskUser,
@@ -387,7 +392,10 @@ impl LlamaServerRuntime {
     ) -> Result<LabelDistribution, PolicyError> {
         let candidates = Self::candidates(capability);
         let body = self.build_body(prompt);
-        let url = format!("{}/completion", self.lock_config().base_url.trim_end_matches('/'));
+        let url = format!(
+            "{}/completion",
+            self.lock_config().base_url.trim_end_matches('/')
+        );
 
         let response = self
             .client
@@ -495,7 +503,10 @@ impl LlamaServerRuntime {
     /// answer `/health` is not loaded, and pretending otherwise would let a
     /// dead server look ready until the first decision falls back.
     fn health(&self) -> Result<(), PolicyError> {
-        let url = format!("{}/health", self.lock_config().base_url.trim_end_matches('/'));
+        let url = format!(
+            "{}/health",
+            self.lock_config().base_url.trim_end_matches('/')
+        );
         let response = self
             .client
             .get(&url)

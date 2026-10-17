@@ -52,7 +52,7 @@ impl AppCore {
             Ok(payload) => grants_view(&payload),
             Err(error) => grants_unavailable(&format!("grants failed: {error}")),
         }
-}
+    }
 
     /// Approve or deny one pending approval. This is the resolve path the
     /// approval queue was missing: without it an effectful tool call leaves the

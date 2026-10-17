@@ -185,7 +185,9 @@ impl LabelDistribution {
     /// `p_top1 - p_top2`. How far ahead the winner is, which is what separates
     /// "the model knows" from "the model guessed".
     pub fn margin(&self) -> f64 {
-        self.top1().map(|(_, top)| top - self.p_top2()).unwrap_or(0.0)
+        self.top1()
+            .map(|(_, top)| top - self.p_top2())
+            .unwrap_or(0.0)
     }
 
     pub fn is_in_top_two(&self, label: ActionLabel) -> bool {
@@ -344,7 +346,8 @@ impl ConfidenceGate {
         capability: Capability,
         thresholds: GateThresholds,
     ) -> Result<Self, PolicyError> {
-        self.thresholds.insert(capability, thresholds.validate(capability)?);
+        self.thresholds
+            .insert(capability, thresholds.validate(capability)?);
         Ok(self)
     }
 
@@ -358,10 +361,12 @@ impl ConfidenceGate {
     ///    the confidence check can pass it;
     /// 2. otherwise a distribution that clears both thresholds passes;
     /// 3. otherwise the step escalates to a human.
-    pub fn evaluate(&self, capability: Capability, distribution: &LabelDistribution) -> GateOutcome {
-        let (raw_top1, p_top1) = distribution
-            .top1()
-            .unwrap_or((ActionLabel::Escalate, 0.0));
+    pub fn evaluate(
+        &self,
+        capability: Capability,
+        distribution: &LabelDistribution,
+    ) -> GateOutcome {
+        let (raw_top1, p_top1) = distribution.top1().unwrap_or((ActionLabel::Escalate, 0.0));
         let p_top2 = distribution.p_top2();
         let margin = distribution.margin();
 
@@ -377,7 +382,8 @@ impl ConfidenceGate {
 
         let asks_user = distribution.prob(ActionLabel::AskUser);
         if capability == Capability::AmbiguityAbstention
-            || (asks_user >= self.ask_user_signal_floor && distribution.is_in_top_two(ActionLabel::AskUser))
+            || (asks_user >= self.ask_user_signal_floor
+                && distribution.is_in_top_two(ActionLabel::AskUser))
         {
             return outcome(ActionLabel::AskUser, false, Rule::AskUserInTopTwo);
         }

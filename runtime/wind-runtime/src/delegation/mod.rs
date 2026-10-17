@@ -146,4 +146,3 @@ pub(crate) use core::DelegationCore;
 /// Thread name of the composition root's delegation driver loop. Named so a
 /// thread dump says which loop is spinning without a symbol lookup.
 pub const DRIVER_THREAD_NAME: &str = "wind-delegation-driver";
-

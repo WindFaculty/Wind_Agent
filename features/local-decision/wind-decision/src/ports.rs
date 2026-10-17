@@ -102,7 +102,10 @@ impl TraceError {
 /// SQLite. Nothing in this crate knows how rows are stored.
 pub trait DecisionTraceStore: Send + Sync {
     fn append_decision(&self, record: &DecisionRecord) -> Result<(), TraceError>;
-    fn list_decisions(&self, query: &DecisionRecordsQuery) -> Result<Vec<DecisionRecord>, TraceError>;
+    fn list_decisions(
+        &self,
+        query: &DecisionRecordsQuery,
+    ) -> Result<Vec<DecisionRecord>, TraceError>;
     fn append_log(&self, at: i64, level: LogLevel, message: &str) -> Result<(), TraceError>;
     fn list_logs(&self, query: &DecisionLogsQuery) -> Result<Vec<DecisionLogEntry>, TraceError>;
     fn append_telemetry(&self, at: i64, sample: &TelemetrySample) -> Result<(), TraceError>;

@@ -89,7 +89,9 @@ impl DecisionTraceStore for MemoryTraceStore {
             decision_latency_p95_ms: None,
             decode_tps: latest.as_ref().and_then(|(_, sample)| sample.decode_tps),
             prefill_tps: latest.as_ref().and_then(|(_, sample)| sample.prefill_tps),
-            context_used_pct: latest.as_ref().and_then(|(_, sample)| sample.context_used_pct),
+            context_used_pct: latest
+                .as_ref()
+                .and_then(|(_, sample)| sample.context_used_pct),
             vram_used_mb: latest.and_then(|(_, sample)| sample.vram_used_mb),
             success_rate: Some((requests as f64 - rejected) / requests as f64),
             fallback_rate: Some(fallback / requests as f64),
@@ -122,7 +124,10 @@ fn no_selection_is_an_honest_not_configured_state() {
     assert!(!status.configured);
     assert_eq!(status.state, LocalRuntimeState::NotConfigured);
     assert!(status.runtime.is_none());
-    assert!(status.reason.is_some(), "not-configured must carry a reason");
+    assert!(
+        status.reason.is_some(),
+        "not-configured must carry a reason"
+    );
 
     let info = service.runtime_info();
     assert_eq!(info.status, LocalRuntimeState::NotConfigured);
@@ -141,7 +146,10 @@ fn unavailable_runtime_refuses_load_with_the_typed_error_and_records_it() {
     service.select(Some("unavailable")).unwrap();
 
     let status = service.status();
-    assert!(!status.configured, "an unavailable engine is not configured");
+    assert!(
+        !status.configured,
+        "an unavailable engine is not configured"
+    );
     assert!(!status.runtime_available);
     assert_eq!(status.state, LocalRuntimeState::NotConfigured);
     assert!(status.reason.is_some());
@@ -158,7 +166,8 @@ fn unavailable_runtime_refuses_load_with_the_typed_error_and_records_it() {
     );
     let logs = service.logs(&DecisionLogsQuery::default()).unwrap();
     assert!(
-        logs.iter().any(|entry| entry.message.starts_with("load refused")),
+        logs.iter()
+            .any(|entry| entry.message.starts_with("load refused")),
         "the refusal is durable evidence, got {logs:?}"
     );
 }

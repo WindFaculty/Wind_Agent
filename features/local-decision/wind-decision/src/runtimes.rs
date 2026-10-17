@@ -105,7 +105,9 @@ impl ScriptedRuntime {
     fn output_for(kind: DecisionKind) -> &'static str {
         match kind {
             DecisionKind::ToolSelection => r#"{"tool":"file_read","reason":"scripted double"}"#,
-            DecisionKind::BrowserAction => r#"{"action":"click","selector":"[data-testid=scripted]"}"#,
+            DecisionKind::BrowserAction => {
+                r#"{"action":"click","selector":"[data-testid=scripted]"}"#
+            }
             DecisionKind::DesktopAction => r#"{"action":"focus_window","title":"scripted"}"#,
             DecisionKind::UiDecision => r#"{"decision":"show","variant":"scripted"}"#,
             DecisionKind::Classification => r#"{"label":"scripted"}"#,

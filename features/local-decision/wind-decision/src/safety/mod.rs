@@ -55,7 +55,9 @@ pub use shadow::{
 /// model has no usable recall on, so they are still first-class here and are
 /// produced by the deterministic tier-2 compensations rather than by asking
 /// the model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionLabel {
     Execute,
@@ -168,7 +170,9 @@ impl fmt::Display for ActionLabel {
 /// model is scored against. They are not WindAgent `CAPABILITY.toml` ids: this
 /// repository's twenty capability ids (`agent`, `runtime`, `security`,
 /// `router`, `local-decision`, ...) come from the manifests and are unrelated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Capability {
     AgentRouting,
@@ -232,7 +236,9 @@ impl Capability {
 /// Contextual blast radius of an action, independent of what the model said.
 ///
 /// Ordered so `>= RiskLevel::High` is meaningful.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum RiskLevel {
     Low,

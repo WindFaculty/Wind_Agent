@@ -181,7 +181,10 @@ impl DelegationRuntime {
         // taken and released here and nowhere else. The count is normally zero:
         // a join attaches to a `RUNNING` parent and nothing has been dispatched
         // yet, which is exactly why the pump seeds it again after its tick.
-        core.seed_joins(&core.specs.lock().unwrap_or_else(|p| p.into_inner()).clone(), core.now_ms());
+        core.seed_joins(
+            &core.specs.lock().unwrap_or_else(|p| p.into_inner()).clone(),
+            core.now_ms(),
+        );
         Ok(Arc::new(Self { core }))
     }
 
@@ -223,9 +226,7 @@ impl DelegationRuntime {
     pub fn recover(&self) -> Result<DelegationRecoveryReport, DelegationError> {
         let live = self.core.cancels.live_tasks();
         if !live.is_empty() {
-            return Err(DelegationError::WorkersLive {
-                tasks: live,
-            });
+            return Err(DelegationError::WorkersLive { tasks: live });
         }
         let dispatch_at_ms = self.now_ms();
         let now = Timestamp::now_utc();
@@ -251,7 +252,10 @@ impl DelegationRuntime {
     /// `RUNNING` parent, and only `dispatch` makes one.
     pub fn pump(&self, now_ms: u64) -> Result<PumpReport, DelegationError> {
         let mut report = PumpReport::default();
-        let tick = self.core.tick(now_ms).map_err(|error| DelegationError::Storage(error.to_string()))?;
+        let tick = self
+            .core
+            .tick(now_ms)
+            .map_err(|error| DelegationError::Storage(error.to_string()))?;
 
         // A holder that stopped renewing is told to stop, durably and in memory.
         // The lease is NOT released here: the self-fence deliberately leaves the
@@ -360,7 +364,12 @@ impl DelegationRuntime {
     ///   carries its row to `VERIFYING`, and the lease heartbeat that keeps that
     ///   row alive while its children run;
     /// * everyone else gets the configured body, unchanged.
-    fn turn_for(&self, task: &TaskId, role: WorkerRole, parent: Option<&TaskId>) -> Arc<dyn SubAgentTurn> {
+    fn turn_for(
+        &self,
+        task: &TaskId,
+        role: WorkerRole,
+        parent: Option<&TaskId>,
+    ) -> Arc<dyn SubAgentTurn> {
         let configured = Arc::clone(&self.core.turn.lock().unwrap_or_else(|p| p.into_inner()));
         if self.core.plan_of(task).is_some_and(|plan| plan.verifier) {
             if let Some(parent) = parent {
@@ -393,9 +402,7 @@ impl DelegationRuntime {
         let attempt_number = generation;
         let now = Timestamp::now_utc();
         let lease_expires_at = now
-            .plus_millis(
-                i64::try_from(self.core.config.scheduler.lease_ttl_ms).unwrap_or(i64::MAX),
-            )
+            .plus_millis(i64::try_from(self.core.config.scheduler.lease_ttl_ms).unwrap_or(i64::MAX))
             .unwrap_or(now);
         let request = wind_adapters::persistence::DispatchRequest {
             assignment,
@@ -428,7 +435,10 @@ impl DelegationRuntime {
                     Ok(())
                 } else {
                     Err(DispatchRefusal::Fenced(
-                        fence.loss().map(|l| l.as_str().to_string()).unwrap_or_default(),
+                        fence
+                            .loss()
+                            .map(|l| l.as_str().to_string())
+                            .unwrap_or_default(),
                     ))
                 }
             })
@@ -474,7 +484,9 @@ impl DelegationRuntime {
             .spawn(move || run_sub_agent(worker_core, turn, ticket, heartbeat));
         if let Err(error) = spawned {
             core.worker_finished();
-            core.degrade(format!("a worker thread for {task_id} could not start: {error}"));
+            core.degrade(format!(
+                "a worker thread for {task_id} could not start: {error}"
+            ));
         }
     }
 
@@ -524,9 +536,9 @@ impl DelegationRuntime {
         assignment.pins = plan.pins.clone();
         assignment.grants = grants.clone();
         assignment.reservation = plan.reservation;
-        assignment.deadline_ms = plan
-            .deadline_ms
-            .or(Some(now_ms.saturating_add(self.core.config.scheduler.lease_ttl_ms)));
+        assignment.deadline_ms = plan.deadline_ms.or(Some(
+            now_ms.saturating_add(self.core.config.scheduler.lease_ttl_ms),
+        ));
         // Re-stamp the assignment identity with the incarnation. `LeaseTable`
         // restarts `next_generation` at 0 in every fresh table, so a restarted
         // scheduler re-mints `asn_1` - and `task_assignments.assignment_id` is a
@@ -568,7 +580,10 @@ impl DelegationRuntime {
                     .map(|lease| lease.holder.clone())
             })
             .unwrap_or_else(|| WorkerId::new("w0"));
-        let durable = self.core.read_task_state(&task_id)?.unwrap_or(TaskState::Pending);
+        let durable = self
+            .core
+            .read_task_state(&task_id)?
+            .unwrap_or(TaskState::Pending);
         let ticket = SubAgentTicket {
             assignment,
             worker_id,
@@ -739,13 +754,11 @@ impl DelegationRuntime {
     /// Expire due leases and force-free the slots that were never confirmed
     /// stopped. Runs on every pump, exactly like `Scheduler::dispatch` runs it.
     pub fn reap(&self, now_ms: u64) -> Result<usize, DelegationError> {
-        Ok(self
-            .core
-            .with_scheduler(|scheduler| {
-                let before = scheduler.receipts().len();
-                let _ = scheduler.reap_due(now_ms);
-                scheduler.receipts().len() - before
-            }))
+        Ok(self.core.with_scheduler(|scheduler| {
+            let before = scheduler.receipts().len();
+            let _ = scheduler.reap_due(now_ms);
+            scheduler.receipts().len() - before
+        }))
     }
 
     /// Where a parent's join is, if this runtime holds one.
@@ -754,7 +767,8 @@ impl DelegationRuntime {
     /// borrowing the machine: `None` means either "no children" or "not seeded
     /// yet", and only the join itself can tell those apart.
     pub fn join_phase(&self, parent: &TaskId) -> Option<wind_agent::join::JoinPhase> {
-        self.core.join_of(parent, |join| join.map(|join| join.phase()))
+        self.core
+            .join_of(parent, |join| join.map(|join| join.phase()))
     }
 
     /// Drive one parent's join for exactly one operation, with the machine in

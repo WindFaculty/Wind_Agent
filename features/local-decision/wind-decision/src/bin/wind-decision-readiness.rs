@@ -90,7 +90,11 @@ fn print_table(report: &ReadinessReport) {
         "{} traces, {} scored, readiness {}",
         report.total_traces,
         report.total_scored,
-        if report.is_ready() { "HELD" } else { "NOT HELD" }
+        if report.is_ready() {
+            "HELD"
+        } else {
+            "NOT HELD"
+        }
     );
     println!(
         "{:<22} {:>7} {:>7} {:>10} {:>10} {:>22}",

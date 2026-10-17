@@ -23,14 +23,14 @@ use std::sync::Arc;
 use wind_adapters::persistence::DecisionTraceRepository;
 use wind_platform::database::{OwnerInfo, Storage, StorageOptions, StoragePaths};
 
+pub use wind_decision::safety::{LlamaServerConfig, LlamaServerRuntime};
 pub use wind_decision::{
     BenchmarkRun, DecisionError, DecisionKind, DecisionLogEntry, DecisionLogsQuery,
     DecisionMetrics, DecisionOutcome, DecisionRecord, DecisionRecordsQuery, DecisionRequest,
     DecisionResponse, DecisionResult, DecisionTraceStore, LocalDecisionService, LocalModelRuntime,
-    LocalModelStatus, LocalRuntimeInfo, LocalRuntimeState, LogLevel, RuntimeLoadQuery, RuntimeProbe,
-    ScriptedRuntime, TelemetrySample, UnavailableRuntime,
+    LocalModelStatus, LocalRuntimeInfo, LocalRuntimeState, LogLevel, RuntimeLoadQuery,
+    RuntimeProbe, ScriptedRuntime, TelemetrySample, UnavailableRuntime,
 };
-pub use wind_decision::safety::{LlamaServerConfig, LlamaServerRuntime};
 
 /// Runtime name the app selects when nothing else is persisted.
 pub const DEFAULT_DECISION_RUNTIME: &str = "llama.cpp";

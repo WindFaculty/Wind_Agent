@@ -29,11 +29,17 @@ fn trace_error(error: StorageError) -> TraceError {
     TraceError::new(error.to_string())
 }
 
-fn parse_enum<T>(value: String, parse: impl Fn(&str) -> Option<T>, field: &str) -> Result<T, StorageError> {
+fn parse_enum<T>(
+    value: String,
+    parse: impl Fn(&str) -> Option<T>,
+    field: &str,
+) -> Result<T, StorageError> {
     parse(&value).ok_or_else(|| corrupt(field, value))
 }
 
-fn map_decision_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<DecisionRecord, StorageError>> {
+fn map_decision_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<Result<DecisionRecord, StorageError>> {
     let id: String = row.get(0)?;
     let at: i64 = row.get(1)?;
     let kind: String = row.get(2)?;
@@ -60,7 +66,9 @@ fn map_decision_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Decision
     })())
 }
 
-fn map_log_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<DecisionLogEntry, StorageError>> {
+fn map_log_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<Result<DecisionLogEntry, StorageError>> {
     let seq: i64 = row.get(0)?;
     let at: i64 = row.get(1)?;
     let level: String = row.get(2)?;
@@ -144,7 +152,9 @@ fn nearest_rank(sorted: &[i64], percentile: f64) -> Option<f64> {
 fn metrics(conn: &ReadConn<'_>) -> Result<DecisionMetrics, StorageError> {
     let raw = conn.raw();
     let requests: i64 = raw
-        .query_row("SELECT COUNT(*) FROM decision_records", [], |row| row.get(0))
+        .query_row("SELECT COUNT(*) FROM decision_records", [], |row| {
+            row.get(0)
+        })
         .map_err(StorageError::from)?;
     let accepted: i64 = raw
         .query_row(
@@ -190,8 +200,12 @@ fn metrics(conn: &ReadConn<'_>) -> Result<DecisionMetrics, StorageError> {
 
     Ok(DecisionMetrics {
         requests: Some(requests as u64),
-        decision_latency_p50_ms: (requests > 0).then(|| nearest_rank(&latencies, 0.50)).flatten(),
-        decision_latency_p95_ms: (requests > 0).then(|| nearest_rank(&latencies, 0.95)).flatten(),
+        decision_latency_p50_ms: (requests > 0)
+            .then(|| nearest_rank(&latencies, 0.50))
+            .flatten(),
+        decision_latency_p95_ms: (requests > 0)
+            .then(|| nearest_rank(&latencies, 0.95))
+            .flatten(),
         decode_tps: telemetry.as_ref().and_then(|(decode, ..)| *decode),
         prefill_tps: telemetry.as_ref().and_then(|(_, prefill, ..)| *prefill),
         context_used_pct: telemetry.as_ref().and_then(|(_, _, context, _)| *context),
@@ -269,7 +283,10 @@ impl DecisionTraceStore for DecisionTraceRepository {
             .map_err(trace_error)
     }
 
-    fn list_decisions(&self, query: &DecisionRecordsQuery) -> Result<Vec<DecisionRecord>, TraceError> {
+    fn list_decisions(
+        &self,
+        query: &DecisionRecordsQuery,
+    ) -> Result<Vec<DecisionRecord>, TraceError> {
         let query = query.clone();
         self.storage
             .read(move |conn| list_decisions(conn, &query))

@@ -420,11 +420,7 @@ impl<T: ControlTransport> ControlClient<T> {
         if let Some(reason) = reason {
             payload.insert("reason".into(), Value::String(reason.to_string()));
         }
-        self.request(
-            ControlMethod::GrantsDecide,
-            payload,
-            Some(idempotency_key),
-        )
+        self.request(ControlMethod::GrantsDecide, payload, Some(idempotency_key))
     }
 
     /// Durable model usage totals plus gateway counters. `task_id` scopes the

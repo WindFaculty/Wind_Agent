@@ -95,7 +95,10 @@ fn a_response_without_a_complete_letter_row_is_refused() {
     let error = LlamaServerRuntime::parse_distribution(&payload, &candidates)
         .expect_err("a partial row must fail closed");
     assert!(error.to_string().contains("missing"), "got: {error}");
-    assert!(error.to_string().contains("type"), "names the missing labels, got: {error}");
+    assert!(
+        error.to_string().contains("type"),
+        "names the missing labels, got: {error}"
+    );
 }
 
 /// Letters past the candidate set carry no label and must not influence the
@@ -117,7 +120,9 @@ fn letters_beyond_the_candidate_set_are_ignored() {
         LlamaServerRuntime::parse_distribution(&payload, &candidates).expect("parses");
     assert_eq!(distribution.top1().unwrap().0, ActionLabel::Execute);
     assert!((distribution.prob(ActionLabel::Reject) - 0.15).abs() < 1e-9);
-    assert!(!distribution.iter().any(|(label, _)| *label == ActionLabel::Wait));
+    assert!(!distribution
+        .iter()
+        .any(|(label, _)| *label == ActionLabel::Wait));
 }
 
 #[test]
@@ -235,7 +240,10 @@ fn load_fails_closed_when_the_server_is_unreachable() {
     let error = runtime
         .load(&RuntimeLoadQuery::default())
         .expect_err("an unreachable server must fail the load");
-    assert!(matches!(error, DecisionError::Runtime { .. }), "got {error:?}");
+    assert!(
+        matches!(error, DecisionError::Runtime { .. }),
+        "got {error:?}"
+    );
 
     let error = runtime
         .decide(&wind_decision::DecisionRequest {
@@ -244,7 +252,10 @@ fn load_fails_closed_when_the_server_is_unreachable() {
             timeout_ms: None,
         })
         .expect_err("not loaded is not decidable");
-    assert!(matches!(error, DecisionError::Runtime { .. }), "got {error:?}");
+    assert!(
+        matches!(error, DecisionError::Runtime { .. }),
+        "got {error:?}"
+    );
 }
 
 /// A distribution that clears the sensitive band: `p_top1 = 0.91`, margin 0.87.
@@ -274,13 +285,16 @@ fn pipeline_blocks_a_high_risk_click_and_records_it() {
     let path = directory.join("shadow.jsonl");
 
     let candidates = LlamaServerRuntime::candidates(Capability::BrowserWorkflow);
-    let distribution = LlamaServerRuntime::parse_distribution(&confident_response(), &candidates)
-        .expect("parses");
+    let distribution =
+        LlamaServerRuntime::parse_distribution(&confident_response(), &candidates).expect("parses");
 
     // Tier 1: confident enough to pass through.
     let gate = ConfidenceGate::new();
     let tier1 = gate.evaluate(Capability::BrowserWorkflow, &distribution);
-    assert!(tier1.passed, "0.91 with a 0.87 margin clears the sensitive band");
+    assert!(
+        tier1.passed,
+        "0.91 with a 0.87 margin clears the sensitive band"
+    );
     assert_eq!(tier1.decision, ActionLabel::Click);
 
     // Tier 2: the control is a delete button, so it needs a human.
@@ -359,9 +373,16 @@ fn tier1_escalates_a_moderately_confident_click() {
     let distribution = LlamaServerRuntime::parse_distribution(&completion_response(), &candidates)
         .expect("parses");
     let tier1 = ConfidenceGate::new().evaluate(Capability::BrowserWorkflow, &distribution);
-    assert!(!tier1.passed, "0.65 must not clear the 0.90 sensitive threshold");
+    assert!(
+        !tier1.passed,
+        "0.65 must not clear the 0.90 sensitive threshold"
+    );
     assert_eq!(tier1.decision, ActionLabel::Escalate);
-    assert_eq!(tier1.raw_top1, ActionLabel::Click, "the raw answer is still recorded");
+    assert_eq!(
+        tier1.raw_top1,
+        ActionLabel::Click,
+        "the raw answer is still recorded"
+    );
 }
 
 /// In the high-confidence band the thresholds leave room for the model to carry
@@ -384,7 +405,10 @@ fn approval_probability_floor_fires_in_the_high_confidence_band() {
         LlamaServerRuntime::parse_distribution(&payload, &candidates).expect("parses");
 
     let tier1 = ConfidenceGate::new().evaluate(Capability::SafetyPolicy, &distribution);
-    assert!(tier1.passed, "0.82 clears the 0.80 high-confidence threshold");
+    assert!(
+        tier1.passed,
+        "0.82 clears the 0.80 high-confidence threshold"
+    );
     assert_eq!(tier1.decision, ActionLabel::Execute);
 
     let override_record = PreExecutionApprovalGate::new()

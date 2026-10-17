@@ -148,11 +148,9 @@ pub(crate) fn advance(
     for parent in &parents {
         // A finished join answers `spawn` with `Finished` forever, so keeping one
         // would re-walk it every pump for the life of the process.
-        if core
-            .join_of(parent, |join| {
-                join.is_some_and(|join| join.phase() == JoinPhase::Finished)
-            })
-        {
+        if core.join_of(parent, |join| {
+            join.is_some_and(|join| join.phase() == JoinPhase::Finished)
+        }) {
             core.drop_join(parent);
         }
     }
@@ -183,15 +181,17 @@ fn reconcile(core: &Arc<DelegationCore>, parent: &TaskId, now_ms: u64, out: &mut
             continue;
         };
         let step = core.join_mut(parent, |join| match join {
-            Some(join) => core.with_scheduler(|scheduler| join.submit_recorded(scheduler, &result, now_ms)),
+            Some(join) => {
+                core.with_scheduler(|scheduler| join.submit_recorded(scheduler, &result, now_ms))
+            }
             None => Ok(JoinStep::Waiting),
         });
         match step {
             Ok(_) => {}
             Err(JoinError::NotAChild(_)) | Err(JoinError::Finished) => {}
-            Err(error) => out
-                .notes
-                .push(format!("{parent}: {child}'s result was not admitted: {error}")),
+            Err(error) => out.notes.push(format!(
+                "{parent}: {child}'s result was not admitted: {error}"
+            )),
         }
     }
 }
@@ -204,7 +204,9 @@ fn drive(core: &Arc<DelegationCore>, parent: &TaskId, now_ms: u64, out: &mut Joi
     if verifying {
         if let Some(verdict) = verdict(core, parent, out) {
             let step = core.join_mut(parent, |join| match join {
-                Some(join) => core.with_scheduler(|scheduler| join.finish(scheduler, verdict, now_ms)),
+                Some(join) => {
+                    core.with_scheduler(|scheduler| join.finish(scheduler, verdict, now_ms))
+                }
                 None => Ok(JoinStep::Waiting),
             });
             translate(core, parent, step, now_ms, out);
@@ -262,8 +264,7 @@ fn translate(
                 cancelled = cancelled.len(),
                 "a required child took the parent down; the parent is failed durably"
             );
-            out.notes
-                .push(format!("{parent} FAILED: {reason}{cause}"));
+            out.notes.push(format!("{parent} FAILED: {reason}{cause}"));
             let _ = verify_durably(core, parent, TaskState::Failed, out);
         }
         Ok(JoinStep::Escalate { reason }) => {
@@ -290,8 +291,11 @@ fn translate(
                 // feedback is bounded because it is model prose; the previous goal
                 // is not, because it is this plan's own text and it was already
                 // unbounded on the way in.
-                let feedback: String =
-                    prompt.render().chars().take(super::MAX_FAILURE_TEXT).collect();
+                let feedback: String = prompt
+                    .render()
+                    .chars()
+                    .take(super::MAX_FAILURE_TEXT)
+                    .collect();
                 let previous = core
                     .plan_of(&prompt.task_id)
                     .map(|plan| plan.goal)
@@ -334,8 +338,9 @@ fn verify_durably(
             .assignment_of(task)
             .map(|assignment| assignment.generation)
     }) else {
-        out.notes
-            .push(format!("{task}: no assignment was ever issued, so {to} was not written"));
+        out.notes.push(format!(
+            "{task}: no assignment was ever issued, so {to} was not written"
+        ));
         return Ok(());
     };
     let task_id = task.clone();
@@ -423,15 +428,14 @@ fn recorded_result(core: &Arc<DelegationCore>, child: &TaskId) -> Option<WorkerR
     let assignment = core.with_scheduler(|scheduler| scheduler.assignment_of(child).cloned())?;
     let row = core
         .storage
-        .read(move |conn| {
-            WorkerResultRepository.get(conn, &assignment_id, assignment.generation)
-        })
+        .read(move |conn| WorkerResultRepository.get(conn, &assignment_id, assignment.generation))
         .ok()
         .flatten()?;
     if row.fenced {
         return None;
     }
-    let status = WorkerStatus::parse(&row.status.to_ascii_uppercase())?;    Some(WorkerResult {
+    let status = WorkerStatus::parse(&row.status.to_ascii_uppercase())?;
+    Some(WorkerResult {
         assignment_id: row.assignment_id,
         task_id: row.task_id,
         attempt_id: assignment.attempt_id.clone(),

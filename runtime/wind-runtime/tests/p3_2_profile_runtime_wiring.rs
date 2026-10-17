@@ -233,7 +233,9 @@ fn a_real_coding_turn_is_recorded_by_the_model_profile() {
         "every recorded attempt names the model that served it"
     );
     assert!(
-        turn_events.iter().all(|event| event.provider_id == "scripted"),
+        turn_events
+            .iter()
+            .all(|event| event.provider_id == "scripted"),
         "the offline scripted provider served every attempt"
     );
     assert!(

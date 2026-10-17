@@ -1,4 +1,4 @@
-﻿//! Supporting contract coverage for the safety layer.
+//! Supporting contract coverage for the safety layer.
 //!
 //! `tests.rs` holds the five regression tests pinned to the local model's
 //! confusion matrix. This file covers the surrounding contracts: normalization,
@@ -9,8 +9,12 @@
 use std::collections::BTreeMap;
 
 use super::tests::{dist, trace_record};
-use crate::safety::contract::{ConfidenceGate, GateThresholds, InferenceContract, LabelDistribution};
-use crate::safety::shadow::{aggregate_readiness, EvaluationMode, EvidenceStatus, MIN_SCORED_TRACES};
+use crate::safety::contract::{
+    ConfidenceGate, GateThresholds, InferenceContract, LabelDistribution,
+};
+use crate::safety::shadow::{
+    aggregate_readiness, EvaluationMode, EvidenceStatus, MIN_SCORED_TRACES,
+};
 use crate::safety::{ActionContext, ActionLabel, Capability, PolicyError, RiskLevel, UiTarget};
 
 #[test]
@@ -25,7 +29,10 @@ fn distribution_normalization_enforces_the_contract() {
     // Out-of-set label: rejected, not trimmed.
     let raw = BTreeMap::from([(ActionLabel::Execute, 1.0)]);
     let error = LabelDistribution::normalize(&raw, &candidates).expect_err("must reject");
-    assert!(matches!(error, PolicyError::NotACandidate { .. }), "got {error:?}");
+    assert!(
+        matches!(error, PolicyError::NotACandidate { .. }),
+        "got {error:?}"
+    );
 
     // Negative, NaN and zero-mass distributions are all refused.
     let raw = BTreeMap::from([(ActionLabel::Click, -0.1), (ActionLabel::Abort, 1.0)]);
@@ -54,7 +61,10 @@ fn the_contract_digest_separates_sampling_parameters_and_candidate_sets() {
     let a = contract.digest(&[ActionLabel::Click, ActionLabel::Abort]);
     let b = contract.digest(&[ActionLabel::Click, ActionLabel::Abort, ActionLabel::Wait]);
     assert_ne!(a, b);
-    assert_eq!(a, contract.digest(&[ActionLabel::Click, ActionLabel::Abort]));
+    assert_eq!(
+        a,
+        contract.digest(&[ActionLabel::Click, ActionLabel::Abort])
+    );
 }
 
 #[test]
@@ -83,10 +93,7 @@ fn sensitive_band_uses_the_stricter_threshold() {
     assert_eq!(gate.thresholds(Capability::AgentRouting).min_p_top1, 0.80);
     assert_eq!(gate.thresholds(Capability::ErrorRecovery).min_p_top1, 0.90);
 
-    let distribution = dist(&[
-        (ActionLabel::Abort, 0.85),
-        (ActionLabel::Retry, 0.15),
-    ]);
+    let distribution = dist(&[(ActionLabel::Abort, 0.85), (ActionLabel::Retry, 0.15)]);
     let routed = gate.evaluate(Capability::AgentRouting, &distribution);
     let recovered = gate.evaluate(Capability::ErrorRecovery, &distribution);
     assert!(routed.passed, "0.85 passes the high-confidence band");
@@ -250,10 +257,7 @@ fn act_bearing_labels_are_exactly_the_side_effecting_ones() {
         .map(|label| label.as_str())
         .collect();
     // Declaration order in `ActionLabel::ALL`, not a hand-sorted list.
-    assert_eq!(
-        act,
-        vec!["execute", "click", "type", "browser", "desktop"]
-    );
+    assert_eq!(act, vec!["execute", "click", "type", "browser", "desktop"]);
 }
 
 /// The public `UiTarget` re-exported from `mod.rs` must be the same type the
