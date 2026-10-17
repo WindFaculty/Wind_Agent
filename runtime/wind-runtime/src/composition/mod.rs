@@ -17,6 +17,7 @@ pub(crate) mod adapters;
 pub(crate) mod chat_commands;
 pub(crate) mod core_modules;
 pub(crate) mod delegation_service;
+pub(crate) mod film_director;
 pub(crate) mod health;
 pub(crate) mod integrations;
 pub(crate) mod providers;

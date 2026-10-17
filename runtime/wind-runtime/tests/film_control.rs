@@ -16,12 +16,62 @@ use wind_kernel::{Clock, IdSource, PrincipalId};
 use wind_runtime::control::{
     Backoff, ControlClient, ControlServer, LoopbackTransport, RuntimeControl,
 };
-use wind_runtime::{LoggingMode, RuntimeOptions, WindRuntime};
+use wind_runtime::{
+    AgentSettings, CostRoutingSettings, GatewaySettings, LoggingMode, ProviderConfig,
+    ProviderInstanceSettings, RuntimeOptions, WindRuntime,
+};
 
 type TestClient = ControlClient<LoopbackTransport<RuntimeControl>>;
 
 struct Harness {
     workspace: TempDir,
+}
+
+/// The deterministic provider the Director runs stage turns against
+/// (desktop/08-film-director); without it a `retry` could not re-run a stage.
+fn scripted_config() -> ProviderConfig {
+    let model = "scripted/main";
+    ProviderConfig {
+        config_version: 1,
+        default_instance: Some("scripted-main".to_string()),
+        instances: vec![ProviderInstanceSettings {
+            id: "scripted-main".to_string(),
+            provider: "scripted".to_string(),
+            protocol: "scripted".to_string(),
+            endpoint: None,
+            credential_ref: None,
+            model: model.to_string(),
+            scenario: Some("text-basic".to_string()),
+            fallback_models: Vec::new(),
+            connect_timeout_ms: None,
+            first_token_timeout_ms: None,
+            idle_timeout_ms: None,
+            overall_timeout_ms: None,
+            max_output_tokens: None,
+        }],
+        gateway: GatewaySettings {
+            max_concurrent_requests: 2,
+            max_request_duration_ms: 5_000,
+            retry_max_attempts: 1,
+            retry_base_backoff_ms: 1,
+            retry_max_backoff_ms: 2,
+            fallback_enabled: false,
+            buffer_events: 16,
+            acquire_timeout_ms: 500,
+            ..GatewaySettings::default()
+        },
+        agent: AgentSettings {
+            model: Some(model.to_string()),
+            reserved_output_tokens: 256,
+            safety_reserve_tokens: 64,
+            context_strategy: "reject".to_string(),
+            model_route: "router".to_string(),
+            product_instruction: None,
+            workspace_instruction: None,
+        },
+        cost: CostRoutingSettings::default(),
+        loaded_files: Vec::new(),
+    }
 }
 
 impl Harness {
@@ -38,6 +88,7 @@ impl Harness {
         options.clock = Some(Arc::new(FakeClock::at_epoch()) as Arc<dyn Clock>);
         options.id_source = Some(Arc::new(DeterministicIds::new()) as Arc<dyn IdSource>);
         options.logging_mode = LoggingMode::External;
+        options.provider_config = Some(scripted_config());
         let runtime = Arc::new(WindRuntime::open(options).expect("runtime opens"));
         let control = RuntimeControl::new(runtime, self.workspace.path().to_path_buf(), 12);
         ControlClient::new(LoopbackTransport::new(Arc::new(ControlServer::new(
@@ -107,7 +158,10 @@ fn create_list_get_and_pipeline_round_trip_over_the_control_plane() {
         )
         .unwrap();
     assert_eq!(assigned[1]["agentId"], "sub-writer");
-    assert_eq!(assigned[1]["agentName"], "sub-writer");
+    assert_eq!(
+        assigned[1]["agentName"], "Writer",
+        "the Director registry resolves the canon name"
+    );
 
     let retried = client
         .film_pipeline_update(

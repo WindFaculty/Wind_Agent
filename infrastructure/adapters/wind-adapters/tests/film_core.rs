@@ -212,7 +212,11 @@ fn assign_retry_and_request_revision_round_trip() {
         .unwrap();
     let stage = pipeline.iter().find(|stage| stage.id == story).unwrap();
     assert_eq!(stage.agent_id.as_deref(), Some("sub-writer"));
-    assert_eq!(stage.agent_name.as_deref(), Some("sub-writer"));
+    assert_eq!(
+        stage.agent_name.as_deref(),
+        Some("Writer"),
+        "the Director registry names the canon crew"
+    );
 
     let pipeline = studio
         .update_pipeline(&id, op(json!({"kind": "retry", "stageId": story})))
@@ -400,6 +404,128 @@ fn story_and_script_documents_round_trip_per_film() {
     // A reopened service sees the saved documents (persisted, not cached).
     let reopened = open_studio(&storage);
     assert_eq!(reopened.story(&a).unwrap(), read);
+    drop(storage);
+    drop(dir);
+}
+
+#[test]
+fn director_plan_failure_reopen_and_draft_persistence() {
+    let (dir, storage) = open();
+    let studio = open_studio(&storage);
+    let film = create(&studio, "Orbital Tide");
+    let id = film.summary.id.clone();
+    let story = stage_id(&studio.pipeline(&id).unwrap(), "story");
+
+    // The operator assigns the orchestrator to story before the plan runs; the
+    // plan must never overwrite an existing assignment.
+    studio
+        .update_pipeline(
+            &id,
+            op(json!({"kind": "assign", "stageId": story, "agentId": "sess-a1b2c3"})),
+        )
+        .unwrap();
+    let assigned = studio.assign_default_agents(&id).unwrap();
+    assert_eq!(
+        assigned, 6,
+        "idea/script/storyboard/assets/scene_setup/acting"
+    );
+    let pipeline = studio.pipeline(&id).unwrap();
+    let by_key = |key: &str| {
+        pipeline
+            .iter()
+            .find(|stage| stage.key == key)
+            .unwrap_or_else(|| panic!("stage {key} exists"))
+            .clone()
+    };
+    assert_eq!(by_key("story").agent_id.as_deref(), Some("sess-a1b2c3"));
+    assert_eq!(by_key("story").agent_name.as_deref(), Some("Film Director"));
+    assert_eq!(
+        by_key("storyboard").agent_id.as_deref(),
+        Some("sub-storyboard")
+    );
+    assert_eq!(
+        by_key("storyboard").agent_name.as_deref(),
+        Some("Storyboarder")
+    );
+    assert_eq!(by_key("assets").agent_id.as_deref(), Some("sub-asset"));
+    assert_eq!(
+        by_key("scene_setup").agent_id.as_deref(),
+        Some("sub-unreal")
+    );
+    assert_eq!(
+        by_key("character_acting").agent_id.as_deref(),
+        Some("sub-unreal")
+    );
+    assert!(by_key("lighting").agent_id.is_none(), "no default crew");
+    assert!(by_key("shooting").agent_id.is_none(), "no default crew");
+
+    // A stage detail names the canonical product role, not the stage key.
+    let detail = studio.stage(&id, &story).unwrap();
+    assert_eq!(detail.agent.as_ref().unwrap().role, "Orchestrator");
+    let storyboard = stage_id(&pipeline, "storyboard");
+    let detail = studio.stage(&id, &storyboard).unwrap();
+    assert_eq!(detail.agent.as_ref().unwrap().role, "Storyboard · Panels");
+
+    // A failed run is booked on the stage; reopening sends it back to RUNNING.
+    studio.mark_stage_failed(&id, &story).unwrap();
+    let stage = studio
+        .pipeline(&id)
+        .unwrap()
+        .into_iter()
+        .find(|stage| stage.id == story)
+        .unwrap();
+    assert_eq!(stage.state, "FAILED");
+    assert_eq!(stage.retry_count, 1);
+    studio.reopen_stage(&id, &story).unwrap();
+    let stage = studio
+        .pipeline(&id)
+        .unwrap()
+        .into_iter()
+        .find(|stage| stage.id == story)
+        .unwrap();
+    assert_eq!(stage.state, "RUNNING");
+
+    // Drafts merge into the document and version deterministically per stage.
+    let first = studio
+        .append_story_draft(&id, "story", "The drone drifts.")
+        .unwrap();
+    assert_eq!(first.beats.len(), 1);
+    assert_eq!(first.beats[0].id, "beat-story-1");
+    assert_eq!(first.beats[0].text, "The drone drifts.");
+    assert_eq!(first.beats[0].state, "draft");
+    let second = studio
+        .append_story_draft(&id, "story", "The gate opens.")
+        .unwrap();
+    assert_eq!(second.beats.len(), 2);
+    assert_eq!(second.beats[1].id, "beat-story-2");
+    assert_eq!(
+        second.beats[0].text, "The drone drifts.",
+        "the draft is appended"
+    );
+
+    let script = studio
+        .append_script_draft(&id, "script", "INT. COCKPIT — NIGHT")
+        .unwrap();
+    assert_eq!(script.scenes.len(), 1);
+    assert_eq!(script.scenes[0].id, "scene-script-1");
+    assert_eq!(script.scenes[0].description, "INT. COCKPIT — NIGHT");
+    assert!(script.scenes[0].lines.is_empty(), "no fabricated dialogue");
+
+    // Everything persisted: a fresh service reads the same rows.
+    let reopened = open_studio(&storage);
+    assert_eq!(reopened.story(&id).unwrap(), second);
+    assert_eq!(reopened.script(&id).unwrap(), script);
+    assert_eq!(
+        reopened
+            .pipeline(&id)
+            .unwrap()
+            .into_iter()
+            .find(|stage| stage.id == storyboard)
+            .unwrap()
+            .agent_name
+            .as_deref(),
+        Some("Storyboarder")
+    );
     drop(storage);
     drop(dir);
 }

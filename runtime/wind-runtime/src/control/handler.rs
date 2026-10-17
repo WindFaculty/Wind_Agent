@@ -13,6 +13,7 @@
 
 use crate::application::mission::{MissionService, MissionSubmitError};
 use crate::bootstrap::error::AppError;
+use crate::composition::film_director::FilmDirector;
 use crate::control::contract::{
     error, failure, malformed, success, ControlService, HealthView, SnapshotView, TaskSummaryView,
     TaskView, DEFAULT_TAIL_BATCH, DEFAULT_TAIL_RETENTION, MAX_TAIL_BATCH,
@@ -69,10 +70,13 @@ pub struct RuntimeControl {
     assets: AssetLibrary,
     /// Film Studio projects and content rows in this runtime's storage
     /// (desktop/03-film-core).
-    films: FilmStudio,
+    films: Arc<FilmStudio>,
     /// Final-output metadata and workspace-scoped file operations
     /// (desktop/04-projects).
     outputs: OutputCatalog,
+    /// Film Director: runs stage work through the agent runtime over the
+    /// persisted pipeline (desktop/08-film-director).
+    director: FilmDirector,
 }
 
 impl RuntimeControl {
@@ -109,7 +113,15 @@ impl RuntimeControl {
             runtime.core.storage.paths().runtime_root().join("assets"),
             Arc::new(SystemClock),
         );
-        let films = FilmStudio::new(Arc::clone(&runtime.core.storage), Arc::new(SystemClock));
+        let films = Arc::new(FilmStudio::new(
+            Arc::clone(&runtime.core.storage),
+            Arc::new(SystemClock),
+        ));
+        let director = FilmDirector::new(
+            Arc::clone(&runtime),
+            Arc::clone(&films),
+            workspace_root.clone(),
+        );
         let outputs = OutputCatalog::new(
             Arc::clone(&runtime.core.storage),
             workspace_root.clone(),
@@ -130,6 +142,7 @@ impl RuntimeControl {
             assets,
             films,
             outputs,
+            director,
         };
         // WA04: the delegation driver loop, on the same evidence and for the
         // same reason as the control-execution drain below — a sub-agent worker
@@ -346,7 +359,7 @@ impl RuntimeControl {
             | ControlMethod::FilmEditGet
             | ControlMethod::FilmReviewGet
             | ControlMethod::FilmArtifactsList => {
-                crate::control::film::dispatch(&self.films, request)
+                crate::control::film::dispatch(&self.films, &self.director, request)
             }
             // Final-output catalog (desktop/04-projects). Path operations are
             // scoped to the workspace selected by the host.
@@ -357,33 +370,6 @@ impl RuntimeControl {
                 crate::control::projects::dispatch(&self.outputs, request)
             }
         }
-    }
-
-    fn health(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
-        let tasks = self
-            .runtime
-            .sessions
-            .list(true)
-            .map_err(|app| map_app(request, app))?;
-        let degraded_reason = self.runtime.degraded_reason();
-        let view = HealthView {
-            status: if degraded_reason.is_some() {
-                "DEGRADED".to_string()
-            } else {
-                "READY".to_string()
-            },
-            pid: std::process::id(),
-            host_generation: self.generation,
-            protocol_version: wind_protocol::control::CURRENT_CONTROL_PROTOCOL_VERSION,
-            schema_version: wind_protocol::SCHEMA_VERSION,
-            version: env!("CARGO_PKG_VERSION").to_string(),
-            task_count: tasks.len() as u64,
-            emergency_stopped: self.emergency_stopped(),
-            degraded: degraded_reason.is_some(),
-            degraded_reason,
-            recovery: self.runtime.recovery().to_json(),
-        };
-        to_value(request, &view)
     }
 
     /// `task_create` is lifecycle only: it records a durable task in `CREATED`
@@ -983,6 +969,7 @@ impl ControlService for RuntimeControl {
 
 // `pub(crate)` so `control::usage` can reuse `map_app`/`to_value` instead of
 // growing this file past the 1000-LOC gate in `tests/architecture/file_size.rs`.
+mod health;
 pub(crate) mod request_support;
 mod settings;
 use request_support::*;

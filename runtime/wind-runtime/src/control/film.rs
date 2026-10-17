@@ -8,6 +8,7 @@ use serde_json::Value;
 use wind_kernel::{ErrorCode, RuntimeError};
 use wind_protocol::control::{ControlMethod, ControlRequest};
 
+use crate::composition::film_director::FilmDirector;
 use crate::control::contract::{error, malformed};
 use crate::control::handler::request_support::to_value;
 use wind_adapters::film::{
@@ -18,14 +19,15 @@ use wind_adapters::film::{
 /// namespace.
 pub(crate) fn dispatch(
     studio: &FilmStudio,
+    director: &FilmDirector,
     request: &ControlRequest,
 ) -> Result<Value, RuntimeError> {
     match request.method {
         ControlMethod::FilmProjectsList => projects_list(studio, request),
-        ControlMethod::FilmProjectCreate => project_create(studio, request),
+        ControlMethod::FilmProjectCreate => project_create(studio, director, request),
         ControlMethod::FilmProjectGet => project_get(studio, request),
         ControlMethod::FilmPipelineGet => pipeline_get(studio, request),
-        ControlMethod::FilmPipelineUpdate => pipeline_update(studio, request),
+        ControlMethod::FilmPipelineUpdate => pipeline_update(director, request),
         ControlMethod::FilmStageGet => stage_get(studio, request),
         ControlMethod::FilmStoryGet => story_get(studio, request),
         ControlMethod::FilmStorySave => story_save(studio, request),
@@ -53,7 +55,11 @@ fn projects_list(studio: &FilmStudio, request: &ControlRequest) -> Result<Value,
     to_value(request, &items)
 }
 
-fn project_create(studio: &FilmStudio, request: &ControlRequest) -> Result<Value, RuntimeError> {
+fn project_create(
+    studio: &FilmStudio,
+    director: &FilmDirector,
+    request: &ControlRequest,
+) -> Result<Value, RuntimeError> {
     let duration = match request.payload.get("duration_target_sec") {
         None | Some(Value::Null) => None,
         Some(value) => {
@@ -81,6 +87,15 @@ fn project_create(studio: &FilmStudio, request: &ControlRequest) -> Result<Value
             description: optional_string(request, "description")?,
         })
         .map_err(|failure| map_film(request, failure))?;
+    // The Director builds the production plan before the project is returned:
+    // the seeded pipeline is ready for assignment, with the canon crew
+    // persisted on the stages that have one.
+    director
+        .plan_project(&film.summary.id)
+        .map_err(|failure| map_film(request, failure))?;
+    let film = studio
+        .project(&film.summary.id)
+        .map_err(|failure| map_film(request, failure))?;
     to_value(request, &film)
 }
 
@@ -100,7 +115,10 @@ fn pipeline_get(studio: &FilmStudio, request: &ControlRequest) -> Result<Value, 
     to_value(request, &stages)
 }
 
-fn pipeline_update(studio: &FilmStudio, request: &ControlRequest) -> Result<Value, RuntimeError> {
+fn pipeline_update(
+    director: &FilmDirector,
+    request: &ControlRequest,
+) -> Result<Value, RuntimeError> {
     let film_id = required_string(request, "film_id")?;
     let raw = request.payload.get("operation").ok_or_else(|| {
         error(
@@ -116,8 +134,9 @@ fn pipeline_update(studio: &FilmStudio, request: &ControlRequest) -> Result<Valu
             format!("operation is not a valid pipeline operation: {failure}"),
         )
     })?;
-    let stages = studio
-        .update_pipeline(&film_id, operation)
+    let key = request.idempotency_key.as_ref().map(|key| key.as_str());
+    let stages = director
+        .apply(&film_id, operation, key)
         .map_err(|failure| map_film(request, failure))?;
     to_value(request, &stages)
 }
