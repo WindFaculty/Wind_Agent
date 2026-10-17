@@ -1,9 +1,9 @@
 # Desktop V1 — Resume Ledger
 
-Cập nhật: sau khi tích hợp `desktop/01-agent-runtime`, `desktop/02-assets`,
-`desktop/07-settings`, `desktop/05-router-dashboard` và `desktop/06-router-provider`
-và `desktop/03-film-core` vào `desktop/00-foundation` theo yêu cầu của người dùng. Tiếp tục Wave A từ branch 04;
-chạy gate sau mỗi merge.
+Cập nhật: đã tích hợp `desktop/01-agent-runtime`, `desktop/02-assets`,
+`desktop/07-settings`, `desktop/05-router-dashboard`, `desktop/06-router-provider`,
+`desktop/03-film-core` và `desktop/04-projects` vào `desktop/00-foundation` theo yêu cầu
+của người dùng. Tiếp tục Wave A từ branch 08; chạy gate sau mỗi merge.
 
 ## 1. Điểm neo
 
@@ -36,7 +36,7 @@ app thật chạy + screenshot). Chi tiết: `BASELINE.md`, `ARCHITECTURE.md`.
 | 01 | `desktop/01-agent-runtime` | `35444f5` | 14 lệnh `agent_*` thật qua control plane; đã tích hợp tại `99053ca`, follow-up `8f1dd33` + `59f47d7` | `WindAgent-wt-01-agent` |
 | 02 | `desktop/02-assets` | `9c2bac7` | Asset library: đã tích hợp tại `d85d0cf`; migration đổi từ 0017 sang 0019 | `WindAgent-wt-02-assets` |
 | 03 | `desktop/03-film-core` | `6a0a85b` | Film project + pipeline persistence (migration 0020), 18 lệnh; tích hợp tại `07df06e` | `WindAgent-wt-03-film` |
-| 04 | `desktop/04-projects` | `ed84c9c` | Final output catalog (migration gốc 0018 → 0021 khi hợp nhất) | `WindAgent-wt-04-projects` |
+| 04 | `desktop/04-projects` | `ed84c9c` | Final output catalog (migration gốc 0018 → 0021 khi hợp nhất); tích hợp tại `06f9371` | `WindAgent-wt-04-projects` |
 | 05 | `desktop/05-router-dashboard` | `53e3aa3` | Router telemetry thật; đã tích hợp tại `72e3097` | `WindAgent-wt-05-router-dash` |
 | 06 | `desktop/06-router-provider` | `1d01aba` | Multi-provider admin trên RouterConfig thật; credential chỉ lưu ref; tích hợp tại `7a697ef` | `WindAgent-wt-06-router-prov` |
 | 07 | `desktop/07-settings` | `f93acbd` | Settings catalog thật; đã tích hợp tại `f236ba2` | `WindAgent-wt-07-settings` |
@@ -62,7 +62,7 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
   benchmark). Nghĩa là `14`/`15` không còn là "chưa làm" — chúng đang chạy trên `main`, và
   `main` **không** phải ancestor của `desktop/00-foundation` (ngược lại cũng đúng):
   hai nhánh lệch nhau 4 commit mỗi bên, chênh lệch code chỉ là phần local-model.
-- Tích hợp Wave A: 01/02/07/05/06/03 đã merge; tiếp tục 04. Sau Film Core,
+- Tích hợp Wave A: 01/02/07/05/06/03/04 đã merge; tiếp tục 08. Sau Film Core,
   tích hợp 08 → 09 → 10 → 11 → 12. Các điểm cần hợp nhất gồm `architecture-debt.toml`, schema,
   catalog, mocks, ShootingPage (10+11), và đăng ký `renderJob.outputLocation` của 12 vào Projects catalog.
 
@@ -153,6 +153,12 @@ Cả hai đều **đã kiểm bằng cách stash thay đổi của mình rồi c
 - `cargo test -p wind-desktop-app --locked -- --test-threads=1` dừng ở lib: 55 pass, 1 fail trong credential non-disclosure tại `apps/desktop-app/src/core/router_v1/tests.rs:325`, do `CredWriteW` trả mã 1312. Audit 2026-10-03 đã phân loại cùng mã này là lỗi môi trường (`audit/2026-10-03/build_report.py:97-100`). Cargo fail-fast nên integration target chưa chạy; `ui_contract` được chạy riêng và đạt 5/5.
 - Film migration được đặt ở `0020_film_core.sql` sau 0017 turn lease, 0018 local decision và 0019 assets; protocol allowlist có 75 method, schema được regenerate từ contract. P21 còn ba mismatch route tại 4c. Kế tiếp: merge 04, rồi 08 → 09 → 10 → 11 → 12.
 
+### 4j. Gate checkpoint sau merge 04
+
+- Pass: `cargo fmt --all --check`; catalog 21 capability; schema check 7/7; architecture 19/19 với desktop LOC 8,885; compile 14 crates (không warning sau khi bỏ helper `not_implemented` chết); adapter `projects_catalog` 8/8, delegation/provenance 22/22; platform migrations 7/7; runtime `projects_control` 2/2; protocol 32/32; desktop `ui_contract` 5/5; frontend typecheck và Vitest 114/114.
+- Projects catalog đăng ký qua `OutputCatalog`; migration đã đổi sang `0021_projects_outputs.sql`; allowlist có 79 method và schema được regenerate. Production bootstrap không đăng ký Projects mocks; chúng chỉ còn trong test harness.
+- Full `wind-desktop-app` test chưa đạt: lần chạy có skip credential test treo im lặng hơn 5 phút và đã ngắt, không tính là pass. Lần chạy đầy đủ trước đó dừng ở 55 pass/1 fail tại credential non-disclosure do `CredWriteW` trả mã 1312; cùng lỗi đã được phân loại là môi trường ở `audit/2026-10-03/build_report.py:97-100`. P21 vẫn còn ba mismatch route tại 4c; `delegation_join_production` và AppContainer issue vẫn mở như 4g–4i. Kế tiếp: 08 → 09 → 10 → 11 → 12.
+
 ## 4b. B-01 — approval decision (đã làm trên `desktop/00-foundation`)
 
 Blocker #1 của audit `docs/audit/2026-10-06` (`00 · Kết luận`): control API có `GrantsGet`
@@ -189,5 +195,6 @@ vào bất kỳ nhánh nào lấy `main` làm gốc.
    `cargo test -p wind-architecture-tests --locked --no-fail-fast -- --test-threads=1`,
    `npx vitest run` + `npm run typecheck`.
 4. File bẩn có sẵn ở main repo (không phải của đợt này): `.agent/agent.md`, `Cargo.lock`,
-   `evidence/g00/contracts/run.json`, `.agents/`, `architecture-audit/`, `docs/audit/2026-10-06/`,
-   `wind_agent_v1.md` — không stage.
+   `evidence/g00/contracts/run.json`, `run.ps1`, `.agents/`, `architecture-audit/`,
+   `docs/audit/2026-10-06/`, `docs/audit/desktop-v1-progress-2026-10-08.html`,
+   `evaluation/bench/deem_v2/`, `wind_agent_v1.md` — không stage.
