@@ -102,6 +102,17 @@ describe("Agent workspace", () => {
     expect(within(metrics).queryByText("0")).toBeNull();
   });
 
+  it("approves a pending approval and drops it from the queue", async () => {
+    const user = setupUser();
+    renderAgent("/agent/sess-a1b2c3");
+
+    expect(await screen.findByText("apr_mock_1")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => expect(screen.queryByText("apr_mock_1")).toBeNull());
+    expect(screen.queryByText(/1 approval pending/)).toBeNull();
+  });
+
   it("switches the bottom panel content by tab", async () => {
     const user = setupUser();
     renderAgent("/agent/sess-a1b2c3");

@@ -239,6 +239,7 @@ impl RuntimeControl {
             ControlMethod::TaskSubscribe => self.task_subscribe(request),
             ControlMethod::SettingsGet => self.settings_get(request),
             ControlMethod::GrantsGet => self.grants_get(request),
+            ControlMethod::GrantsDecide => crate::control::grants::decide(&self.runtime, request),
             ControlMethod::UsageGet => crate::control::usage::totals(&self.runtime, request),
             ControlMethod::CredentialPut => self.credential_put(request),
             ControlMethod::CredentialStatus => self.credential_status(request),

@@ -56,6 +56,10 @@ pub enum ControlMethod {
     TaskSubscribe,
     SettingsGet,
     GrantsGet,
+    /// Record an approval decision. `grants_get` could list a pending approval
+    /// but nothing on the wire could resolve it, so every effectful tool call
+    /// waited out its TTL with no way for the user to continue the turn.
+    GrantsDecide,
     /// Durable model usage totals, optionally scoped to one session. Added for
     /// the desktop Router tab, which previously could only render usage as
     /// "not exposed" because the facade was unreachable across the pipe.
@@ -79,7 +83,7 @@ pub enum ControlMethod {
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 30] = [
+    pub const ALL: [ControlMethod; 31] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -98,6 +102,7 @@ impl ControlMethod {
         ControlMethod::TaskSubscribe,
         ControlMethod::SettingsGet,
         ControlMethod::GrantsGet,
+        ControlMethod::GrantsDecide,
         ControlMethod::UsageGet,
         ControlMethod::CredentialPut,
         ControlMethod::CredentialStatus,
@@ -132,6 +137,7 @@ impl ControlMethod {
             ControlMethod::TaskSubscribe => "task_subscribe",
             ControlMethod::SettingsGet => "settings_get",
             ControlMethod::GrantsGet => "grants_get",
+            ControlMethod::GrantsDecide => "grants_decide",
             ControlMethod::UsageGet => "usage_get",
             ControlMethod::CredentialPut => "credential_put",
             ControlMethod::CredentialStatus => "credential_status",
@@ -169,6 +175,12 @@ impl ControlMethod {
                 | ControlMethod::TaskResume
                 | ControlMethod::TaskComplete
                 | ControlMethod::TaskCancel
+                // A decision is a durable state transition with a CAS on the
+                // approval request, so it is gated exactly like one: a replay
+                // of the same key returns the recorded decision, and the same
+                // key with a different verdict is a conflict rather than a
+                // second, contradictory decision.
+                | ControlMethod::GrantsDecide
                 | ControlMethod::CredentialPut
                 | ControlMethod::CredentialDelete
                 | ControlMethod::EmergencyStop
@@ -197,6 +209,10 @@ impl ControlMethod {
             | ControlMethod::EmergencyStop
             | ControlMethod::IntegrationStatus => &[],
             ControlMethod::CredentialPut => &["provider", "secret"],
+            // `approved` is a JSON boolean, not a string: `validate` only
+            // enforces presence here, and the handler's typed read is what
+            // refuses `"true"`. Both fail closed.
+            ControlMethod::GrantsDecide => &["approval_id", "approved"],
             ControlMethod::CredentialStatus | ControlMethod::CredentialDelete => &["provider"],
             ControlMethod::MissionSubmit => &["goal"],
             ControlMethod::TaskCreate => &["mode"],
@@ -232,6 +248,7 @@ impl ControlMethod {
             ControlMethod::TaskList => &["include_archived"],
             ControlMethod::TaskSubscribe => &["max_events", "retention"],
             ControlMethod::GrantsGet => &["task_id"],
+            ControlMethod::GrantsDecide => &["reason"],
             // `task_id` on the wire is the canonical `SessionId` (see
             // `contract.rs:62`), so this reuses the validation at :343 rather
             // than inventing a second spelling for the same id.

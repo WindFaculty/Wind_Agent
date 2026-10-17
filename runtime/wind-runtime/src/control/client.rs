@@ -404,6 +404,29 @@ impl<T: ControlTransport> ControlClient<T> {
         self.request(ControlMethod::GrantsGet, Map::new(), None)
     }
 
+    /// Approve or deny one pending approval. Without this the control plane can
+    /// list an approval and never resolve it, so an effectful tool call waits
+    /// out its TTL. `reason` is stored with the durable decision.
+    pub fn grants_decide(
+        &mut self,
+        approval_id: &str,
+        approved: bool,
+        reason: Option<&str>,
+        idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("approval_id".into(), Value::String(approval_id.to_string()));
+        payload.insert("approved".into(), Value::Bool(approved));
+        if let Some(reason) = reason {
+            payload.insert("reason".into(), Value::String(reason.to_string()));
+        }
+        self.request(
+            ControlMethod::GrantsDecide,
+            payload,
+            Some(idempotency_key),
+        )
+    }
+
     /// Durable model usage totals plus gateway counters. `task_id` scopes the
     /// durable part to one session; the gateway counters are process-local and
     /// always host-wide, because `GatewayMetrics` carries no labels.

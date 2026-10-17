@@ -44,6 +44,7 @@ fn main() {
             diagnostic_export,
             integration_status,
             grants,
+            decide_grant,
             // onboarding / host
             onboarding,
             set_workspace,

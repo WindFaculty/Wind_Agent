@@ -52,6 +52,32 @@ impl AppCore {
             Ok(payload) => grants_view(&payload),
             Err(error) => grants_unavailable(&format!("grants failed: {error}")),
         }
+}
+
+    /// Approve or deny one pending approval. This is the resolve path the
+    /// approval queue was missing: without it an effectful tool call leaves the
+    /// turn in `WAITING_APPROVAL` until the approval expires. The host owns the
+    /// decision -- expiry, one-shot consumption and principal checks all live
+    /// behind it -- so this only carries the verdict and the reason.
+    pub fn decide_grant(
+        &mut self,
+        approval_id: &str,
+        approved: bool,
+        reason: Option<&str>,
+    ) -> Result<(), AppError> {
+        if approval_id.trim().is_empty() {
+            return Err(AppError::State(
+                "an approval id must not be blank".to_string(),
+            ));
+        }
+        self.ensure_host()?;
+        let key = self.next_key("decide-grant");
+        let client = self
+            .client
+            .as_mut()
+            .ok_or_else(|| AppError::State("host client is not connected".to_string()))?;
+        client.grants_decide(approval_id.trim(), approved, reason, &key)?;
+        Ok(())
     }
 
     pub fn credential_status(&mut self) -> CredentialStatus {

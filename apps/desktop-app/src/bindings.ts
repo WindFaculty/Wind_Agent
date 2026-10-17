@@ -270,6 +270,17 @@ export interface GrantsView {
   pending: PendingGrant[];
 }
 
+/**
+ * The one `query` argument of `decide_grant` (`commands/app.rs`). camelCase
+ * because Tauri renames top-level arguments only.
+ */
+export interface DecideGrantQuery {
+  approvalId: string;
+  approved: boolean;
+  /** Stored with the durable decision. */
+  reason?: string;
+}
+
 // ---------------------------------------------------------------------------
 // Control-plane views (wind_runtime::control)
 // ---------------------------------------------------------------------------
@@ -799,6 +810,7 @@ export interface CommandArgs {
   emergency_stop: undefined;
   integration_status: undefined;
   grants: undefined;
+  decide_grant: { query: DecideGrantQuery };
   settings_snapshot: undefined;
   diagnostic_export: undefined;
   router_snapshot: undefined;
@@ -930,6 +942,7 @@ export interface CommandMap {
   emergency_stop: ControlOutcome;
   integration_status: IntegrationsView;
   grants: GrantsView;
+  decide_grant: { decided: boolean };
   settings_snapshot: SettingsSnapshot;
   diagnostic_export: DiagnosticBundle;
   router_snapshot: RouterSnapshot;

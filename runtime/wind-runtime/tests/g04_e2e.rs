@@ -15,7 +15,7 @@ use wind_adapters::persistence::{
     ApprovalRequestRepository, ToolOperationRepository, TurnRepository,
 };
 use wind_agent::TurnState;
-use wind_kernel::{PrincipalId, RequestId};
+use wind_kernel::{ErrorCode, PrincipalId, RequestId};
 use wind_model::domain::{ModelStreamEvent, ProviderError};
 use wind_platform::database::{ConnectionSettings, ReadPool, StoragePaths};
 use wind_protocol::control::{ControlMethod, ControlRequest, CURRENT_CONTROL_PROTOCOL_VERSION};
@@ -442,6 +442,62 @@ fn control_worker_waits_for_approval_without_committing_failure() {
     };
     assert_eq!(view["state"], "WAITING_APPROVAL");
     assert!(view["failure"].is_null(), "{view}");
+
+    // The queue is reachable, and the decision is reachable too: without
+    // `grants_decide` the turn could only wait out its TTL.
+    let queue = control
+        .handle(&ControlRequest {
+            request_id: RequestId::new("req-control-queue").unwrap(),
+            protocol_version: CURRENT_CONTROL_PROTOCOL_VERSION,
+            deadline_ms: None,
+            idempotency_key: None,
+            method: ControlMethod::GrantsGet,
+            payload: serde_json::Map::new(),
+        })
+        .result
+        .expect("grants read succeeds");
+    let approval_id = queue["pending_approvals"][0]["approval_id"]
+        .as_str()
+        .expect("one pending approval")
+        .to_string();
+
+    let mut decide_payload = serde_json::Map::new();
+    decide_payload.insert("approval_id".to_string(), serde_json::json!(approval_id));
+    decide_payload.insert("approved".to_string(), serde_json::json!(true));
+    let decide = control.handle(&ControlRequest {
+        request_id: RequestId::new("req-control-decide").unwrap(),
+        protocol_version: CURRENT_CONTROL_PROTOCOL_VERSION,
+        deadline_ms: None,
+        idempotency_key: Some(IdempotencyKey::new("control-decide").unwrap()),
+        method: ControlMethod::GrantsDecide,
+        payload: decide_payload,
+    });
+    assert!(decide.ok, "{decide:?}");
+    assert_eq!(decide.result.unwrap()["approved"], serde_json::json!(true));
+    assert!(
+        runtime.tools.pending_approvals().unwrap().is_empty(),
+        "the decided approval must leave the queue"
+    );
+
+    // The same key replays instead of deciding twice; the same key with another
+    // verdict is a conflict, not a second decision.
+    let replay = control.handle(&ControlRequest {
+        request_id: RequestId::new("req-control-decide-2").unwrap(),
+        protocol_version: CURRENT_CONTROL_PROTOCOL_VERSION,
+        deadline_ms: None,
+        idempotency_key: Some(IdempotencyKey::new("control-decide").unwrap()),
+        method: ControlMethod::GrantsDecide,
+        payload: serde_json::Map::from_iter([
+            ("approval_id".to_string(), serde_json::json!(approval_id)),
+            ("approved".to_string(), serde_json::json!(false)),
+        ]),
+    });
+    assert_eq!(
+        replay.error.map(|error| error.code),
+        Some(ErrorCode::IdempotencyPayloadMismatch),
+        "a reused key with a different payload must not decide again"
+    );
+    assert!(runtime.tools.pending_approvals().unwrap().is_empty());
 }
 
 /// E2E-03: model proposes a path escape -> DENY, no external modification.

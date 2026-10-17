@@ -12,6 +12,8 @@ import type { CommandName } from "./bindings";
  */
 export const RENDERER_COMMANDS = [
   "app_status",
+  "grants",
+  "decide_grant",
   "agent_sessions_list",
   "agent_session_create",
   "agent_session_get",
@@ -122,7 +124,6 @@ export const UNUSED_COMMANDS = [
   "apply_control",
   "emergency_stop",
   "integration_status",
-  "grants",
   "settings_snapshot",
   "diagnostic_export",
   "router_snapshot",

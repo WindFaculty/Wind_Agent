@@ -5,6 +5,7 @@ import { AsyncBoundary, EmptyState, Skeleton, Split } from "../../../shared/ui";
 import type { AgentSessionDetail, SubAgentNode } from "../../../shared/types/agent";
 import { useAgentMessages, useAgentSession } from "../api";
 import { AgentTreePanel } from "../components/AgentTreePanel";
+import { ApprovalQueue } from "../components/ApprovalQueue";
 import { Composer } from "../components/Composer";
 import { MessageList } from "../components/MessageList";
 import { ObservabilityPanel } from "../components/ObservabilityPanel";
@@ -91,6 +92,7 @@ export function AgentWorkspacePage() {
         </Split>
       </Split>
 
+      <ApprovalQueue />
       <ObservabilityPanel sessionId={sessionId} live={live} />
       <SubAgentDrawer sessionId={sessionId} subagent={selectedSubagent} onClose={() => setSelectedSubagent(null)} />
     </WorkspaceLayout>

@@ -6,6 +6,7 @@
 //! ```text
 //! contract   typed service boundary + task/health DTOs
 //! handler    RuntimeControl: request -> runtime facade calls
+//! grants     grants_decide: approval decisions (the resolve path grants_get lacks)
 //! usage      usage_get: durable token/cost totals + gateway counters
 //! delegation delegation_submit/get/cancel: sub-agent fan-out over the pipe
 //! server     transport-agnostic frame decode/dispatch/encode
@@ -20,6 +21,7 @@ pub mod contract;
 pub mod delegation;
 pub mod deliverable;
 pub mod execution;
+pub mod grants;
 pub mod handler;
 pub mod integration;
 pub mod pipe_transport;

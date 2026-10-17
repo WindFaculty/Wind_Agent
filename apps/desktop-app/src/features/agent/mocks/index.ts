@@ -1,4 +1,5 @@
 ﻿import { emitMockEvent, registerMockHandler, scenarioList, scheduleMockEvent } from "../../../shared/ipc/mock";
+import type { DecideGrantQuery, PendingGrant } from "../../../bindings";
 import type {
   AgentMessage,
   AgentMessagePage,
@@ -28,6 +29,9 @@ function flush(): void {
   for (const session of agentFixtures().sessions) finalizePendingTurns(session.id);
 }
 
+/** The queue `grants` reports and `decide_grant` drains, one-shot like the host. */
+let pendingApprovals: PendingGrant[] = [];
+
 /** The client passes the whole `{ query }` args object through to handlers. */
 function unwrap<T>(raw: unknown): T {
   return (raw as { query: T }).query;
@@ -41,6 +45,25 @@ function unwrap<T>(raw: unknown): T {
  */
 export function registerAgentMocks(): void {
   resetAgentFixtures();
+  pendingApprovals = [
+    { approval_id: "apr_mock_1", operation_id: "op_mock_1", state: "pending" },
+  ];
+
+  registerMockHandler("grants", async () => ({
+    available: true,
+    note: "approval queue reported by the host",
+    tool_policy: "read-only=ALLOW mutation=ASK external=ASK",
+    pending: pendingApprovals,
+  }));
+
+  registerMockHandler("decide_grant", async (query) => {
+    const { approvalId, approved } = unwrap<DecideGrantQuery>(query);
+    const grant = pendingApprovals.find((row) => row.approval_id === approvalId);
+    if (!grant) throw new AppError({ code: "NOT_FOUND", message: "no such pending approval", retryable: false });
+    // Mirror the host: a decision is terminal and one-shot.
+    pendingApprovals = pendingApprovals.filter((row) => row.approval_id !== approvalId);
+    return { decided: approved };
+  });
 
   registerMockHandler("agent_sessions_list", async () => {
     flush();
