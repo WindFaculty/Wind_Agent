@@ -1,11 +1,6 @@
 # Desktop V1 — Resume Ledger
 
-Cập nhật: đã tích hợp `desktop/01-agent-runtime`, `desktop/02-assets`,
-`desktop/07-settings`, `desktop/05-router-dashboard`, `desktop/06-router-provider`,
-`desktop/03-film-core`, `desktop/04-projects`, `desktop/08-film-director` và
-`desktop/09-film-subagents` và `desktop/10-film-recording` vào
-`desktop/00-foundation` theo yêu cầu của người dùng. Branch 11 đã tích hợp; tiếp tục Wave A
-từ branch 12 và chạy gate sau mỗi merge.
+Cập nhật: Wave A, các branch desktop/01–12, đã tích hợp vào `desktop/00-foundation`; branch 12 merge commit `f33b577`. Gates sau mỗi merge được ghi ở các mục 4d–4o.
 
 ## 1. Điểm neo
 
@@ -46,7 +41,7 @@ app thật chạy + screenshot). Chi tiết: `BASELINE.md`, `ARCHITECTURE.md`.
 | 09 | `desktop/09-film-subagents` | `cd2d55e` | FilmRoleRegistry 11 vai + custom; worker theo yêu cầu; tích hợp tại `7998a15` | `WindAgent-wt-09-subagents` |
 | 10 | `desktop/10-film-recording` | `0d5af3b` | Capture thành production path (7 lệnh mới + attach artifact); tích hợp tại `799c005` | `WindAgent-wt-10-recording` |
 | 11 | `desktop/11-film-unreal` | `f17b66d` | Unreal plugin + render dispatch thật (0019 → 0022); tích hợp tại `a380dbd` | `WindAgent-wt-11-unreal` |
-| 12 | `desktop/12-film-davinci` | `913eafd` | DaVinci edit production path: resolve crate vào workspace, lane scripting→bridge→OTIO, `film_edit_get` thật + `film_edit_submit` (0019 → renumber khi hợp nhất) | `WindAgent-wt-12-davinci` |
+| 12 | `desktop/12-film-davinci` | `913eafd` | DaVinci Resolve Edit: scripting → in-app bridge → EDL handoff; `film_edit_get` + `film_edit_submit`; migration `0023`; merge `f33b577` | `WindAgent-wt-12-davinci` |
 | 13 | `desktop/13-local-model-runtime-contract` | `375413f` | Port `LocalModelRuntime` + trace bền + 8 lệnh `decision_*` — **đã merge vào `main`, branch đã xoá** | — |
 
 Branch 13 không còn là ref, nhưng **không phải mất mát**: `375413f` là ancestor của
@@ -64,9 +59,8 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
   benchmark). Nghĩa là `14`/`15` không còn là "chưa làm" — chúng đang chạy trên `main`, và
   `main` **không** phải ancestor của `desktop/00-foundation` (ngược lại cũng đúng):
   hai nhánh lệch nhau 4 commit mỗi bên, chênh lệch code chỉ là phần local-model.
-- Tích hợp Wave A: 01/02/07/05/06/03/04/08/09/10/11 đã merge; tiếp tục 12.
-  Các điểm cần hợp nhất gồm `architecture-debt.toml`, schema,
-  catalog, mocks, ShootingPage (10+11), và đăng ký `renderJob.outputLocation` của 12 vào Projects catalog.
+- Tích hợp Wave A 01–12 đã merge vào `desktop/00-foundation` tại `f33b577`; gate 12 ở mục 4o.
+  Resolve lưu EDL hoặc timeline URI trong Edit job; V1 chưa tạo video final nên không ghi các giá trị này vào Projects outputs.
 
 ### 4a. Bảng renumber migration — đo lại, không chép kế hoạch cũ
 
@@ -233,7 +227,15 @@ vào bất kỳ nhánh nào lấy `main` làm gốc.
   bất định khi timestamp bằng nhau; repository giờ sắp theo shot và take number
   (`infrastructure/adapters/wind-adapters/src/film/render_repository.rs:169`), sau đó
   film_core pass 19/19.
-- Không đổi P21; ba mismatch semantic route còn mở như mục 4c. Kế tiếp: merge branch 12.
+- Không đổi P21; ba mismatch semantic route còn mở như mục 4c. Xem gate branch 12 tại mục 4o.
+
+### 4o. Gate checkpoint sau merge 12
+
+- `desktop/12-film-davinci` (`913eafd`) được tích hợp tại `f33b577`. Migration riêng `0019_film_edit.sql` được đánh số phát hành `0023_film_edit.sql`; protocol có 88 method. `FilmStudio` giữ đồng thời backend Unreal và Resolve.
+- `film_edit_jobs.output_location` là đường dẫn EDL ở handoff hoặc URI timeline Resolve ở lane scripting/in-app (`features/film/resolve/wind-integration-resolve`); V1 chưa render cut. Không đăng ký trường này vào Projects outputs: catalog chỉ nhận container video `mp4`, `mov`, `mkv` (`infrastructure/adapters/wind-adapters/src/projects/catalog.rs:40,249`), còn output Resolve chưa phải video (`infrastructure/adapters/wind-adapters/src/film/edit.rs:254,280,316`).
+- Pass: `cargo fmt --all -- --check`; `cargo check -p wind-desktop-app -p wind-runtime -p wind-host -p wind-integration-resolve --locked` (16 crates); catalog 21 capability; schema 7/7; protocol 32/32; Resolve 49/49; adapter `film_core` + `film_edit` + hai migration suites 51/51; platform migrations 7/7; runtime `film_control` 9/9; architecture 19/19; desktop `ui_contract` 5/5; frontend typecheck và Vitest 120/120.
+- Full `cargo test -p wind-desktop-app --locked -- --test-threads=1`: 57 pass, 1 fail tại `apps/desktop-app/src/core/router_v1/tests.rs:325`; `CredWriteW` trả code 1312. Assertion giữ nguyên; đây là cùng lỗi credential-store đã ghi ở 4n, không tính full suite là pass.
+- Contract capability giữ theo `CAPABILITY.toml.id`: `router`; `services/router` là `root` cho đường dẫn (`services/router/CAPABILITY.toml:3` và `:4`). P21 không bị sửa trong merge này; ba mismatch route theo nghĩa chức năng còn được ghi ở 4c.
 
 ## 5. Quy tắc vận hành
 
