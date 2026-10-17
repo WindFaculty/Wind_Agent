@@ -1,7 +1,7 @@
 # Desktop V1 — Resume Ledger
 
-Cập nhật: sau khi tích hợp `desktop/01-agent-runtime` vào `desktop/00-foundation` theo yêu cầu
-của người dùng. Các branch còn lại sẽ merge theo thứ tự Wave A đã chuẩn bị; chạy gate sau mỗi merge.
+Cập nhật: sau khi tích hợp `desktop/01-agent-runtime` và `desktop/02-assets` vào
+`desktop/00-foundation` theo yêu cầu của người dùng. Tiếp tục Wave A từ branch 07; chạy gate sau mỗi merge.
 
 ## 1. Điểm neo
 
@@ -31,8 +31,8 @@ app thật chạy + screenshot). Chi tiết: `BASELINE.md`, `ARCHITECTURE.md`.
 
 | # | Branch | SHA | Nội dung chính | Worktree |
 |---|---|---|---|---|
-| 01 | `desktop/01-agent-runtime` | `35444f5` | 14 lệnh `agent_*` thật qua control plane; đã tích hợp tại `99053ca` + `8f1dd33` | `WindAgent-wt-01-agent` |
-| 02 | `desktop/02-assets` | `9c2bac7` | Asset library: migration 0017, registry, 7 lệnh thật | `WindAgent-wt-02-assets` |
+| 01 | `desktop/01-agent-runtime` | `35444f5` | 14 lệnh `agent_*` thật qua control plane; đã tích hợp tại `99053ca`, follow-up `8f1dd33` + `59f47d7` | `WindAgent-wt-01-agent` |
+| 02 | `desktop/02-assets` | `9c2bac7` | Asset library: đã tích hợp tại `d85d0cf`; migration đổi từ 0017 sang 0019 | `WindAgent-wt-02-assets` |
 | 03 | `desktop/03-film-core` | `6a0a85b` | Film project + pipeline persistence (migration 0018), 18 lệnh | `WindAgent-wt-03-film` |
 | 04 | `desktop/04-projects` | `ed84c9c` | Final output catalog (0018 → sẽ renumber 0019 khi hợp nhất) | `WindAgent-wt-04-projects` |
 | 05 | `desktop/05-router-dashboard` | `53e3aa3` | Telemetry thật từ workspace DB (dashboard/health/requests) | `WindAgent-wt-05-router-dash` |
@@ -60,7 +60,7 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
   benchmark). Nghĩa là `14`/`15` không còn là "chưa làm" — chúng đang chạy trên `main`, và
   `main` **không** phải ancestor của `desktop/00-foundation` (ngược lại cũng đúng):
   hai nhánh lệch nhau 4 commit mỗi bên, chênh lệch code chỉ là phần local-model.
-- Tích hợp Wave A: 01 đã merge; tiếp tục 02 → 07 → 05 → 06 → 03 → 04. Sau Film Core,
+- Tích hợp Wave A: 01/02 đã merge; tiếp tục 07 → 05 → 06 → 03 → 04. Sau Film Core,
   tích hợp 08 → 09 → 10 → 11 → 12. Các điểm cần hợp nhất gồm `architecture-debt.toml`, schema,
   catalog, mocks, ShootingPage (10+11), và đăng ký `renderJob.outputLocation` của 12 vào Projects catalog.
 
@@ -74,7 +74,7 @@ có thêm `0017_turn_lease.sql` mà lúc đó chưa tồn tại. Đo bằng
 | Branch | File mới tự thêm | Ghi chú |
 |---|---|---|
 | 01 | `0017_turn_lease.sql` | |
-| 02 | `0017_assets.sql` | |
+| 02 | `0019_assets.sql` | đổi số vì 0017 là turn lease và 0018 là local decision |
 | 03 | `0018_film_core.sql` | **08/09/10/11/12 thừa hưởng file này** (base của chúng là 03) |
 | 04 | `0018_projects_outputs.sql` | |
 | 05/06/07 | — | không thêm migration |
@@ -121,6 +121,12 @@ Cả hai đều **đã kiểm bằng cách stash thay đổi của mình rồi c
   (đã ngắt, cùng lỗi fan-out đã ghi ở trên); `wind-runtime` full test bị sandbox `POLICY_DENIED` ở
   `context_economics_probe`; `wind-platform` 91 pass, 1 AppContainer profile error `0x80070002`;
   `wind-desktop-app` test không có output sau hơn 5 phút nên đã ngắt, không tính là pass.
+
+### 4e. Gate checkpoint sau merge 02
+
+- Pass: `cargo fmt --all --check`; catalog 21 capability; `cargo check -p wind-desktop-app -p wind-runtime -p wind-host` (14 crates); protocol 31/31; adapter assets/migration/provenance 29/29; runtime `assets_control` 3/3; frontend typecheck và Vitest 113/113; architecture 19/19 sau khi cập nhật desktop LOC lên 5,420.
+- Migration dãy 0017 turn lease → 0018 local decision → 0019 assets được kiểm qua migration runner và các test adapter.
+- `wind-platform` vẫn 91 pass, 1 AppContainer profile error `0x80070002`, cùng lỗi đã có trước merge; ba mismatch route P21 ở mục 4c vẫn đang mở.
 
 ## 4b. B-01 — approval decision (đã làm trên `desktop/00-foundation`)
 
