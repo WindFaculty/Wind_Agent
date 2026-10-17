@@ -276,6 +276,7 @@ fn start_running(fixture: &Fixture) {
                 &turn,
                 Some(TurnPhase::WaitingModel),
                 now(),
+                "test-runner",
             )
         })
         .expect("start running");

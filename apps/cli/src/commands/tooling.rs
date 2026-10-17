@@ -521,6 +521,21 @@ pub(crate) fn drive_outcome(
                     _ => exit::CONFLICT,
                 };
             }
+            // P01: another runner holds this turn's lease. The work did not
+            // fail and nothing cancelled it — the turn is being run elsewhere,
+            // so this is the same conflict tone as `Aborted`, with the owner
+            // named instead of a terminal state.
+            CodingOutcome::Held { owner } => {
+                if args.json {
+                    print_report(&report, true);
+                } else {
+                    eprintln!(
+                        "[held] turn={} owned by another runner: {owner}",
+                        report.turn_id.as_str(),
+                    );
+                }
+                return exit::CONFLICT;
+            }
         }
     }
 }

@@ -6,11 +6,11 @@ use crate::agent::events::from_event_pointer;
 use crate::messaging::EventStore;
 use crate::persistence::{
     ModelRequestRepository, ModelRequestRow, ModelToolCallRepository, ModelToolCallRow,
-    ModelUsageRepository, ModelUsageRow, TurnMessageRepository, TurnMessageRow,
+    ModelUsageRepository, ModelUsageRow, StartOutcome, TurnMessageRepository, TurnMessageRow,
     TurnRepository as StorageTurns, VerificationRunRepository, VerificationRunRow,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use wind_agent::ports::turn_repository::{
     ClearHoldRequest, ClearHoldResult, CommitResult, CompleteResponseRequest,
     DispatchModelStepRequest, DispatchModelStepResult, FailOutcome, FailResponseRequest,
@@ -209,6 +209,10 @@ impl TurnRepository for StorageTurnRepository {
     ) -> Result<StartModelStepResult, RuntimeError> {
         let started = Arc::new(AtomicBool::new(false));
         let started_flag = Arc::clone(&started);
+        // `Some(None)` is a terminal refusal, `Some(Some(owner))` a refused
+        // lease; the outer Option distinguishes "no refusal" from both.
+        let refused: Arc<Mutex<Option<Option<String>>>> = Arc::new(Mutex::new(None));
+        let refused_flag = Arc::clone(&refused);
         let events = self.events.clone();
         let request_row = ModelRequestRow {
             request_id: request.request.request_id.clone(),
@@ -239,15 +243,29 @@ impl TurnRepository for StorageTurnRepository {
             .commit(move |tx| {
                 // Guarded start: a concurrent cancellation (or any terminal
                 // transition) must win instead of being resurrected to RUNNING
-                // (G04 invariants I08/I09).
-                let started = StorageTurns.start_running_if_nonterminal(
+                // (G04 invariants I08/I09), and a turn already owned by another
+                // runner must be refused rather than started twice (P01).
+                let outcome = StorageTurns.start_running_if_nonterminal(
                     tx,
                     &request.turn_id,
                     Some(TurnPhase::WaitingModel),
                     request.request.requested_at,
+                    &request.lease_owner,
                 )?;
-                if !started {
-                    return Ok(Vec::new());
+                match outcome {
+                    StartOutcome::Started => {}
+                    StartOutcome::Terminal => {
+                        *refused_flag
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(None);
+                        return Ok(Vec::new());
+                    }
+                    StartOutcome::Leased { owner } => {
+                        *refused_flag
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Some(owner));
+                        return Ok(Vec::new());
+                    }
                 }
                 started_flag.store(true, Ordering::SeqCst);
                 ModelRequestRepository.insert(tx, &request_row)?;
@@ -268,6 +286,15 @@ impl TurnRepository for StorageTurnRepository {
         }
         Ok(StartModelStepResult {
             started: did_start,
+            leased_by: if did_start {
+                None
+            } else {
+                refused
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone()
+                    .flatten()
+            },
             events: pointers,
         })
     }

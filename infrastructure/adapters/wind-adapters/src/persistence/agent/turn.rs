@@ -10,6 +10,20 @@ use wind_session::domain::rows::TurnRow;
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TurnRepository;
 
+/// Why `start_running_if_nonterminal` did or did not hand the turn over. The
+/// caller must tell the two refusals apart: a terminal turn is finished and
+/// nothing may write to it, while a leased turn is alive and owned by a
+/// different runner that must be named (P01, migration 0017).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartOutcome {
+    /// This runner now owns the turn and may run it.
+    Started,
+    /// The turn is terminal; a terminal state must never be resurrected.
+    Terminal,
+    /// Another runner holds the lease.
+    Leased { owner: String },
+}
+
 impl TurnRepository {
     pub fn insert(&self, tx: &WriteTx<'_>, row: &TurnRow) -> Result<()> {
         tx.raw()
@@ -147,35 +161,78 @@ impl TurnRepository {
     }
 
     /// Start (or continue) a turn as RUNNING with the given phase, but only
-    /// while it is non-terminal. Returns `false` when a terminal state already
-    /// won (a concurrent cancellation must never be resurrected).
+    /// while it is non-terminal **and** this runner may own it. The lease is
+    /// the admission gate: an unowned turn is claimable, a turn already owned
+    /// by `owner` is this run continuing, and a turn owned by another runner is
+    /// refused (see migration 0017 for why there is no expiry column).
+    ///
+    /// Returns `false` when a terminal state already won (a concurrent
+    /// cancellation must never be resurrected) and the reason a refusal
+    /// happened, so the caller can tell a dead turn from a busy one.
     pub fn start_running_if_nonterminal(
         &self,
         tx: &WriteTx<'_>,
         id: &TurnId,
         phase: Option<TurnPhase>,
         updated_at: Timestamp,
-    ) -> Result<bool> {
+        owner: &str,
+    ) -> Result<StartOutcome> {
         let changed = tx
             .raw()
             .execute(
                 "UPDATE turns
-                 SET state = 'RUNNING', execution_phase = ?2, revision = revision + 1,
-                     updated_at = ?3
-                 WHERE turn_id = ?1 AND state IN ('CREATED','RUNNING')",
+                 SET state = 'RUNNING', execution_phase = ?2, lease_owner = ?4,
+                     revision = revision + 1, updated_at = ?3
+                 WHERE turn_id = ?1 AND state IN ('CREATED','RUNNING')
+                       AND (lease_owner IS NULL OR lease_owner = ?4)",
                 rusqlite::params![
                     id.as_str(),
                     phase.map(|phase| phase.as_str()),
-                    updated_at.to_rfc3339_utc()
+                    updated_at.to_rfc3339_utc(),
+                    owner
                 ],
             )
             .map_err(StorageError::from)?;
-        Ok(changed > 0)
+        if changed > 0 {
+            return Ok(StartOutcome::Started);
+        }
+        // The UPDATE refused, and the row itself says why: a terminal state
+        // outranks a lease, and only a live foreign owner is `Leased`.
+        let current: Option<(String, Option<String>)> = tx
+            .raw()
+            .query_row(
+                "SELECT state, lease_owner FROM turns WHERE turn_id = ?1",
+                rusqlite::params![id.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(StorageError::from)?;
+        let Some((state, holder)) = current else {
+            return Ok(StartOutcome::Terminal);
+        };
+        if !state_parse(state.clone(), TurnState::parse, "turn.state")?.is_nonterminal() {
+            return Ok(StartOutcome::Terminal);
+        }
+        match holder {
+            Some(owner) => Ok(StartOutcome::Leased { owner }),
+            // A non-terminal, unowned row always matches the UPDATE's WHERE
+            // clause, so reaching here means the row changed between the two
+            // statements — impossible inside one transaction. Fail loudly
+            // rather than report a refusal with no cause.
+            None => Err(StorageError::Invariant(format!(
+                "turn {id} is non-terminal and unowned, yet the lease claim refused"
+            ))),
+        }
     }
 
     /// Clear the recovery hold on a non-terminal turn. Returns `false` when
     /// the turn is already terminal or not held, so a terminal state is never
     /// resurrected and a second resume is a no-op.
+    ///
+    /// Clearing the hold also clears the lease: an explicit resume is the
+    /// human asserting the previous runner is dead (the caller refuses while a
+    /// model request is still non-terminal), so the next claim may not be
+    /// blocked by the dead runner's owner string (P01).
     pub fn clear_phase_if_held(
         &self,
         tx: &WriteTx<'_>,
@@ -186,7 +243,8 @@ impl TurnRepository {
             .raw()
             .execute(
                 "UPDATE turns
-                 SET execution_phase = NULL, revision = revision + 1, updated_at = ?2
+                 SET execution_phase = NULL, lease_owner = NULL,
+                     revision = revision + 1, updated_at = ?2
                  WHERE turn_id = ?1 AND state IN ('CREATED','RUNNING')
                        AND execution_phase = 'RECOVERY_HOLD'",
                 rusqlite::params![id.as_str(), updated_at.to_rfc3339_utc()],
@@ -231,6 +289,10 @@ impl TurnRepository {
     /// Move a non-terminal turn to a terminal state exactly once. Returns
     /// `false` when the turn was already terminal (duplicate terminal states
     /// must be impossible).
+    ///
+    /// A terminal turn carries no lease: the owner that finishes is the last
+    /// one, and clearing the column here is what makes the next claim on the
+    /// row impossible rather than merely refused (P01).
     pub fn finish_state(
         &self,
         tx: &WriteTx<'_>,
@@ -247,7 +309,8 @@ impl TurnRepository {
             .raw()
             .execute(
                 "UPDATE turns
-                 SET state = ?2, execution_phase = NULL, revision = revision + 1, updated_at = ?3
+                 SET state = ?2, execution_phase = NULL, lease_owner = NULL,
+                     revision = revision + 1, updated_at = ?3
                  WHERE turn_id = ?1 AND state IN ('CREATED','RUNNING')",
                 rusqlite::params![id.as_str(), state.as_str(), updated_at.to_rfc3339_utc()],
             )

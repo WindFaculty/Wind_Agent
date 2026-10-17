@@ -472,6 +472,18 @@ fn summarize_outcome(outcome: &CodingOutcome) -> (&'static str, Option<Value>, O
         CodingOutcome::Failed { reason } => ("FAILED", None, Some(reason.clone())),
         CodingOutcome::WaitingApproval { .. } => ("WAITING_APPROVAL", None, None),
         CodingOutcome::Cancelled => ("CANCELLED", None, None),
+        // P01: another runner holds the turn's lease. This execution did not
+        // run the turn, so FAILED is the honest row for it; the reason names
+        // the owner, because "the other process is doing it" is the whole
+        // content of the event. The execution vocabulary is a SQL CHECK list
+        // (migrations 0007/0010) and grows no variant for this.
+        CodingOutcome::Held { owner } => (
+            "FAILED",
+            None,
+            Some(format!(
+                "turn is owned by another runner ({owner}); this execution did not run it"
+            )),
+        ),
         // P2.4: a status a consumer can tell apart from FAILED without reading
         // the reason string. The reason still travels, because "the turn
         // reached CANCELLED" is the whole content of it.

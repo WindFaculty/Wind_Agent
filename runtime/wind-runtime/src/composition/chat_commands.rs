@@ -161,6 +161,12 @@ impl ChatCommandHandler {
             AgentError::TurnNotRunnable { .. } => {
                 RuntimeError::new(ErrorCode::InvalidTransition, message, correlation)
             }
+            // P01: a turn already owned by another runner is a state conflict,
+            // not a failure of this request: the caller may retry once that
+            // runner finishes or its turn is resumed.
+            AgentError::TurnLeased { .. } => {
+                RuntimeError::new(ErrorCode::InvalidTransition, message, correlation)
+            }
         }
     }
 }
