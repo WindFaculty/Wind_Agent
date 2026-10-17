@@ -3,8 +3,8 @@
 Cập nhật: đã tích hợp `desktop/01-agent-runtime`, `desktop/02-assets`,
 `desktop/07-settings`, `desktop/05-router-dashboard`, `desktop/06-router-provider`,
 `desktop/03-film-core`, `desktop/04-projects`, `desktop/08-film-director` và
-`desktop/09-film-subagents` vào
-`desktop/00-foundation` theo yêu cầu của người dùng. Tiếp tục Wave A từ branch 10; chạy gate
+`desktop/09-film-subagents` và `desktop/10-film-recording` vào
+`desktop/00-foundation` theo yêu cầu của người dùng. Tiếp tục Wave A từ branch 11; chạy gate
 sau mỗi merge.
 
 ## 1. Điểm neo
@@ -44,7 +44,7 @@ app thật chạy + screenshot). Chi tiết: `BASELINE.md`, `ARCHITECTURE.md`.
 | 07 | `desktop/07-settings` | `f93acbd` | Settings catalog thật; đã tích hợp tại `f236ba2` | `WindAgent-wt-07-settings` |
 | 08 | `desktop/08-film-director` | `fa08ea7` | Director service: plan, assign, advance/retry/revision cho story/script; tích hợp tại `2189546` | `WindAgent-wt-08-director` |
 | 09 | `desktop/09-film-subagents` | `cd2d55e` | FilmRoleRegistry 11 vai + custom; worker theo yêu cầu; tích hợp tại `7998a15` | `WindAgent-wt-09-subagents` |
-| 10 | `desktop/10-film-recording` | `0d5af3b` | Capture thành production path (7 lệnh mới + attach artifact) | `WindAgent-wt-10-recording` |
+| 10 | `desktop/10-film-recording` | `0d5af3b` | Capture thành production path (7 lệnh mới + attach artifact); tích hợp tại `799c005` | `WindAgent-wt-10-recording` |
 | 11 | `desktop/11-film-unreal` | `f17b66d` | Unreal plugin + render dispatch thật (0019 → renumber 0020) | `WindAgent-wt-11-unreal` |
 | 12 | `desktop/12-film-davinci` | `913eafd` | DaVinci edit production path: resolve crate vào workspace, lane scripting→bridge→OTIO, `film_edit_get` thật + `film_edit_submit` (0019 → renumber khi hợp nhất) | `WindAgent-wt-12-davinci` |
 | 13 | `desktop/13-local-model-runtime-contract` | `375413f` | Port `LocalModelRuntime` + trace bền + 8 lệnh `decision_*` — **đã merge vào `main`, branch đã xoá** | — |
@@ -64,7 +64,7 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
   benchmark). Nghĩa là `14`/`15` không còn là "chưa làm" — chúng đang chạy trên `main`, và
   `main` **không** phải ancestor của `desktop/00-foundation` (ngược lại cũng đúng):
   hai nhánh lệch nhau 4 commit mỗi bên, chênh lệch code chỉ là phần local-model.
-- Tích hợp Wave A: 01/02/07/05/06/03/04/08/09 đã merge; tiếp tục 10 → 11 → 12.
+- Tích hợp Wave A: 01/02/07/05/06/03/04/08/09/10 đã merge; tiếp tục 11 → 12.
   Các điểm cần hợp nhất gồm `architecture-debt.toml`, schema,
   catalog, mocks, ShootingPage (10+11), và đăng ký `renderJob.outputLocation` của 12 vào Projects catalog.
 
@@ -172,6 +172,13 @@ Cả hai đều **đã kiểm bằng cách stash thay đổi của mình rồi c
 - Pass: `cargo fmt --all --check`; catalog 21 capability; `cargo check -p wind-runtime -p wind-desktop-app -p wind-host --locked`; architecture 19/19; adapter `film_core` 14/14; runtime `film_director` 7/7 và `film_control` 3/3; desktop `ui_contract` 5/5; schema check 7/7; frontend typecheck và Vitest 114/114.
 - Film role registry giữ 11 role canon và custom role, worker session dùng khóa theo `(film, role)`; stage không có producer vẫn được báo unavailable mà không tạo agent turn. Không đổi migration hay control protocol.
 - Full `cargo test -p wind-desktop-app --locked -- --test-threads=1`: 55 pass, 1 fail ở `apps/desktop-app/src/core/router_v1/tests.rs:325`; Windows `CredWriteW` trả mã 1312. Audit phân loại cùng lỗi là `ENVIRONMENT_FAILURE` tại `audit/2026-10-03/build_report.py:97-100`; giữ assertion, không tính gate này là pass. P21 còn ba mismatch route tại 4c; `delegation_join_production` và AppContainer issue vẫn mở. Kế tiếp: 10 → 11 → 12.
+
+### 4m. Gate checkpoint sau merge 10
+
+- Pass: `cargo fmt --all --check`; catalog 21 capability; `cargo check -p wind-desktop-app -p wind-runtime -p wind-host -p wind-capture --locked` (12 crates); protocol 32/32; adapter `film_core` 16/16; runtime `recording_control` 4/4, `film_director` 7/7, `film_control` 3/3; desktop `ui_contract` 5/5; architecture 19/19; schema check 7/7; frontend typecheck và Vitest 117/117.
+- Synthetic recording path pass: `wind-capture --bin wind-capture-plugin` 11/11 framed-RPC tests; adapter tests 19/19. Full `cargo test -p wind-capture --locked -- --test-threads=1` có 178 pass, 10 fail vì `FFmpegUnavailable("ffmpeg: program not found")`; audit phân loại thiếu executable này là `EXTERNAL_DEPENDENCY_FAILURE` tại `audit/2026-10-03/build_report.py:97-98`. WGC/WASAPI thật cần desktop session nên chưa được chạy.
+- Full desktop-app gate có 57 pass, 1 fail ở credential non-disclosure (`apps/desktop-app/src/core/router_v1/tests.rs:325`): `CredWriteW` trả mã 1312, cùng lỗi môi trường tại `audit/2026-10-03/build_report.py:97-100`. Giữ assertion, không tính gate này là pass.
+- Recording thêm 7 ControlMethod, allowlist tổng 86 method; Projects và Recording cùng được giữ trong contract/schema đã generate. Không có migration mới; artifact attach dùng bảng `stage_artifacts` sẵn có. P21 còn ba mismatch route tại 4c; `delegation_join_production` và AppContainer issue vẫn mở. Kế tiếp: 11 → 12.
 
 ## 4b. B-01 — approval decision (đã làm trên `desktop/00-foundation`)
 
