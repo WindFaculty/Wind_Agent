@@ -1,5 +1,4 @@
 import type { AppStatus } from "../../bindings";
-import { registerProjectsMocks } from "../../features/projects/mocks";
 import { registerMockHandler } from "../../shared/ipc/mock";
 
 /**
@@ -10,7 +9,6 @@ import { registerMockHandler } from "../../shared/ipc/mock";
  */
 export function registerAllMocks(): void {
   registerCoreMocks();
-  registerProjectsMocks();
 }
 
 function registerCoreMocks(): void {

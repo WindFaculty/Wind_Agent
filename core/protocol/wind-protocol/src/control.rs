@@ -171,10 +171,18 @@ pub enum ControlMethod {
     FilmReviewGet,
     /// Declared stage artifacts of one film, optionally one stage.
     FilmArtifactsList,
+    /// Final-output catalog (desktop/04-projects): list every final output.
+    ProjectsOutputsList,
+    /// One final output and its metadata.
+    ProjectsOutputGet,
+    /// Open the output's containing directory.
+    ProjectsOpenFolder,
+    /// Copy, reveal, or request a transcode for one output.
+    ProjectsExport,
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 75] = [
+    pub const ALL: [ControlMethod; 79] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -250,6 +258,10 @@ impl ControlMethod {
         ControlMethod::FilmEditGet,
         ControlMethod::FilmReviewGet,
         ControlMethod::FilmArtifactsList,
+        ControlMethod::ProjectsOutputsList,
+        ControlMethod::ProjectsOutputGet,
+        ControlMethod::ProjectsOpenFolder,
+        ControlMethod::ProjectsExport,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -329,6 +341,10 @@ impl ControlMethod {
             ControlMethod::FilmEditGet => "film_edit_get",
             ControlMethod::FilmReviewGet => "film_review_get",
             ControlMethod::FilmArtifactsList => "film_artifacts_list",
+            ControlMethod::ProjectsOutputsList => "projects_outputs_list",
+            ControlMethod::ProjectsOutputGet => "projects_output_get",
+            ControlMethod::ProjectsOpenFolder => "projects_open_folder",
+            ControlMethod::ProjectsExport => "projects_export",
         }
     }
 
@@ -395,6 +411,9 @@ impl ControlMethod {
                 | ControlMethod::FilmPipelineUpdate
                 | ControlMethod::FilmStorySave
                 | ControlMethod::FilmScriptSave
+                // Copy writes an output file beside the source. A retry must
+                // replay the original receipt rather than make another copy.
+                | ControlMethod::ProjectsExport
         )
     }
 
@@ -414,6 +433,7 @@ impl ControlMethod {
             | ControlMethod::AgentSessionsList
             | ControlMethod::AgentSessionCreate
             | ControlMethod::AssetsList
+            | ControlMethod::ProjectsOutputsList
             | ControlMethod::FilmProjectsList => &[],
             ControlMethod::AssetsGet
             | ControlMethod::AssetsUpdate
@@ -484,6 +504,10 @@ impl ControlMethod {
             | ControlMethod::FilmEditGet
             | ControlMethod::FilmReviewGet
             | ControlMethod::FilmArtifactsList => &["film_id"],
+            ControlMethod::ProjectsOutputGet | ControlMethod::ProjectsOpenFolder => {
+                &["output_id"]
+            }
+            ControlMethod::ProjectsExport => &["output_id", "target"],
         }
     }
 

@@ -58,6 +58,8 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!(19, "0019_assets"),
     // Film Studio takes 0020 after the already-released 0018 and 0019 migrations.
     migration!(20, "0020_film_core"),
+    // Final outputs catalog follows Film Studio (desktop/04-projects).
+    migration!(21, "0021_projects_outputs"),
 ];
 
 pub fn latest_version() -> u32 {

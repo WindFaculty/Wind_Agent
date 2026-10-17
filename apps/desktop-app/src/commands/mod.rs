@@ -63,14 +63,3 @@ impl AppState {
         f(&mut guard).map_err(|error| error.to_string())
     }
 }
-
-/// The one honest placeholder: a V1 command whose backend branch has not
-/// landed yet. The renderer never sees this in mock mode; in real mode it is a
-/// truthful "this is not wired yet" instead of empty data that could be
-/// mistaken for a working feature.
-pub(crate) fn not_implemented(command: &str) -> String {
-    format!(
-        "`{command}` is not implemented yet. It is owned by a Desktop V1 backend branch; \
-         see docs/desktop/OWNERSHIP.md for the module map."
-    )
-}

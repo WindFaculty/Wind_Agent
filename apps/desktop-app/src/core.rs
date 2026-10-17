@@ -385,6 +385,7 @@ pub mod film;
 pub mod host;
 pub mod mission;
 pub mod onboarding;
+pub mod projects;
 pub mod router;
 pub mod router_telemetry;
 pub mod router_v1;
@@ -398,6 +399,7 @@ pub use film::{
     ArtifactsQuery, CreateFilmRequest, FilmIdQuery, PipelineUpdateQuery, ScriptSaveQuery,
     ShotsQuery, StageQuery, StorySaveQuery,
 };
+pub use projects::{OutputIdQuery, ProjectsExportQuery};
 pub use router::{
     ProviderSettings, RouterConfig, RouterModelView, RouterProbeView, RouterProviderView,
     RouterSessionView, RouterSnapshot, RouterUsageView, SUPPORTED_PROTOCOLS,

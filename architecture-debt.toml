@@ -94,7 +94,7 @@ remove_by_phase = "P15"
 [[file_size_debt]]
 path = "infrastructure/platform/wind-platform/src/database/migration.rs"
 baseline_loc = 1002
-reason = "Migration registry: one canonical include_str! entry per released migration plus checksum and ordering machinery. The 1002 LOC value remains a ceiling; migration 0020 (Film Studio) is added below it, and the registry must be split before it reaches the hard file-size limit."
+reason = "Migration registry: one canonical include_str! entry per released migration plus checksum and ordering machinery. The 1002 LOC value remains a ceiling; migrations 0020 (Film Studio) and 0021 (Projects) are below it, and the registry must be split before it reaches the hard file-size limit."
 remove_by_phase = "P15"
 
 # ---------------------------------------------------------------------------
@@ -207,8 +207,8 @@ remove_by_phase = "P15"
 
 [[wiring_debt]]
 crate_name = "wind-desktop-app"
-loc = 8805
-reason = "ENTRY POINT, not debt. Binary crate; reachable as a process, not as a dependency. LOC refreshed after Film Studio commands were integrated."
+loc = 8885
+reason = "ENTRY POINT, not debt. Binary crate; reachable as a process, not as a dependency. LOC refreshed after Projects commands were integrated."
 remove_by_phase = "P15"
 
 [[wiring_debt]]

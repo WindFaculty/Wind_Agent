@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use wind_adapters::assets::AssetLibrary;
 use wind_adapters::film::FilmStudio;
+use wind_adapters::projects::{OutputCatalog, SystemFolderOpener};
 use wind_kernel::{ErrorCode, RuntimeError, SessionId, SystemClock};
 use wind_protocol::control::{
     ControlEvent, ControlMethod, ControlRequest, ControlResponse, EventTail, SnapshotWatermark,
@@ -69,6 +70,9 @@ pub struct RuntimeControl {
     /// Film Studio projects and content rows in this runtime's storage
     /// (desktop/03-film-core).
     films: FilmStudio,
+    /// Final-output metadata and workspace-scoped file operations
+    /// (desktop/04-projects).
+    outputs: OutputCatalog,
 }
 
 impl RuntimeControl {
@@ -106,6 +110,12 @@ impl RuntimeControl {
             Arc::new(SystemClock),
         );
         let films = FilmStudio::new(Arc::clone(&runtime.core.storage), Arc::new(SystemClock));
+        let outputs = OutputCatalog::new(
+            Arc::clone(&runtime.core.storage),
+            workspace_root.clone(),
+            Arc::new(SystemClock),
+            Arc::new(SystemFolderOpener),
+        );
         let control = Self {
             runtime,
             workspace_root,
@@ -119,6 +129,7 @@ impl RuntimeControl {
             router_progress,
             assets,
             films,
+            outputs,
         };
         // WA04: the delegation driver loop, on the same evidence and for the
         // same reason as the control-execution drain below — a sub-agent worker
@@ -336,6 +347,14 @@ impl RuntimeControl {
             | ControlMethod::FilmReviewGet
             | ControlMethod::FilmArtifactsList => {
                 crate::control::film::dispatch(&self.films, request)
+            }
+            // Final-output catalog (desktop/04-projects). Path operations are
+            // scoped to the workspace selected by the host.
+            ControlMethod::ProjectsOutputsList
+            | ControlMethod::ProjectsOutputGet
+            | ControlMethod::ProjectsOpenFolder
+            | ControlMethod::ProjectsExport => {
+                crate::control::projects::dispatch(&self.outputs, request)
             }
         }
     }

@@ -101,7 +101,11 @@
         "film_shooting_get",
         "film_edit_get",
         "film_review_get",
-        "film_artifacts_list"
+        "film_artifacts_list",
+        "projects_outputs_list",
+        "projects_output_get",
+        "projects_open_folder",
+        "projects_export"
       ],
       "type": "string"
     },
@@ -138,7 +142,8 @@
         "film_project_create",
         "film_pipeline_update",
         "film_story_save",
-        "film_script_save"
+        "film_script_save",
+        "projects_export"
       ]
     },
     "request": {
