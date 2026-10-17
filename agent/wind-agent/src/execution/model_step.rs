@@ -39,6 +39,8 @@ pub(crate) struct ModelStepPlan {
     pub(crate) strategy: String,
     pub(crate) estimated_input_tokens: u64,
     pub(crate) coding_step: bool,
+    /// Runner that owns this step's turn lease (P01).
+    pub(crate) lease_owner: String,
 }
 
 /// Result of the out-of-transaction model call.
@@ -57,6 +59,7 @@ pub(crate) struct ModelStream {
 }
 
 impl AgentRuntime {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn plan_model_step(
         &self,
         context: &TurnStepContext,
@@ -65,6 +68,7 @@ impl AgentRuntime {
         correlation_id: &CorrelationId,
         coding_step: bool,
         timeouts: Option<RequestTimeouts>,
+        lease_owner: &str,
     ) -> Result<ModelStepPlan, AgentError> {
         let request_id = self.next_request_id();
         let mut capabilities = vec![ModelCapability::Text, ModelCapability::Streaming];
@@ -123,6 +127,7 @@ impl AgentRuntime {
             strategy,
             estimated_input_tokens: context.built.estimated_input_tokens,
             coding_step,
+            lease_owner: lease_owner.to_string(),
         })
     }
 
@@ -134,6 +139,7 @@ impl AgentRuntime {
         let request = StartModelStepRequest {
             turn_id: plan.turn_id.clone(),
             session_id: plan.session_id.clone(),
+            lease_owner: plan.lease_owner.clone(),
             request: NewModelRequest {
                 request_id: plan.request_id.clone(),
                 session_id: plan.session_id.clone(),
@@ -160,6 +166,15 @@ impl AgentRuntime {
         };
         let result = self.repository.start_model_step(request)?;
         if !result.started {
+            // A live foreign lease is a different event from a terminal turn:
+            // the caller must stop this run without finalizing the turn (P01),
+            // and it needs the owner's name to say who has it.
+            if let Some(owner) = result.leased_by {
+                return Err(AgentError::TurnLeased {
+                    turn_id: plan.turn_id.to_string(),
+                    owner,
+                });
+            }
             return Err(AgentError::TurnNotRunnable {
                 turn_id: plan.turn_id.to_string(),
                 state: "TERMINAL".to_string(),

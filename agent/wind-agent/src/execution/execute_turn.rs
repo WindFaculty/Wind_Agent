@@ -115,12 +115,26 @@ impl AgentRuntime {
         cancel: &CancelToken,
     ) -> Result<TurnRunReport, AgentError> {
         let schemas = self.config.tool_schemas.clone();
-        self.run_turn_step(turn_id, correlation_id, consumer, cancel, &schemas, false)
+        // A direct chat turn is one model step: it mints its own lease owner
+        // (P01). The coding loop mints one per run and reuses it for every
+        // step, so a second runner is refused at the first step instead of
+        // after it has spent a model call.
+        let lease_owner = self.new_runner_id();
+        self.run_turn_step(
+            turn_id,
+            correlation_id,
+            consumer,
+            cancel,
+            &schemas,
+            false,
+            &lease_owner,
+        )
     }
 
     /// One model request inside a turn. In `coding_step` mode a response that
     /// contains tool calls leaves the turn non-terminal (WAITING_TOOL) so the
     /// coding loop can execute them and call the model again.
+    #[allow(clippy::too_many_arguments)]
     pub fn run_turn_step(
         &self,
         turn_id: &TurnId,
@@ -129,6 +143,7 @@ impl AgentRuntime {
         cancel: &CancelToken,
         tool_schemas: &[ToolSchema],
         coding_step: bool,
+        lease_owner: &str,
     ) -> Result<TurnRunReport, AgentError> {
         self.run_turn_step_with_context(
             turn_id,
@@ -139,6 +154,7 @@ impl AgentRuntime {
             coding_step,
             &ContextStepState::default(),
             None,
+            lease_owner,
         )
     }
 
@@ -148,6 +164,10 @@ impl AgentRuntime {
     /// `timeouts` is the Phase C per-request deadline override the coding loop
     /// derives from the turn's remaining budget. `None` keeps the timeouts the
     /// agent was configured with.
+    ///
+    /// `lease_owner` is the identity of the run asking to start this step
+    /// (P01). The durable turn lease is claimed here, in TX1, so a second
+    /// runner of the same turn is refused before any model call.
     #[allow(clippy::too_many_arguments)]
     pub fn run_turn_step_with_context(
         &self,
@@ -159,6 +179,7 @@ impl AgentRuntime {
         coding_step: bool,
         step: &ContextStepState,
         timeouts: Option<RequestTimeouts>,
+        lease_owner: &str,
     ) -> Result<TurnRunReport, AgentError> {
         let started = Instant::now();
         let context = self.prepare_turn_step(turn_id, coding_step, correlation_id, step)?;
@@ -185,6 +206,7 @@ impl AgentRuntime {
             correlation_id,
             coding_step,
             timeouts,
+            lease_owner,
         )?;
 
         // TX1: request persisted (REQUESTED) + turn RUNNING/WAITING_MODEL.

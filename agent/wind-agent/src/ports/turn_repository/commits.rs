@@ -22,11 +22,18 @@ pub struct StartModelStepRequest {
     pub session_id: SessionId,
     pub request: NewModelRequest,
     pub event: EventSpec,
+    /// Identity of the run asking to start this step (P01). The durable turn
+    /// lease is held by this value, so the second runner of the same turn is
+    /// refused instead of starting a duplicate model call.
+    pub lease_owner: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct StartModelStepResult {
     pub started: bool,
+    /// Set when `started == false` because another runner holds the turn's
+    /// lease. `None` means the turn was already terminal.
+    pub leased_by: Option<String>,
     pub events: Vec<EventPointer>,
 }
 

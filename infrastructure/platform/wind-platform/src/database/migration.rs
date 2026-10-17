@@ -22,7 +22,7 @@ pub struct Migration {
 /// The macro exists because the table is data. Spelling each entry as a struct
 /// literal meant every `include_str!` path was written out in full, rustfmt
 /// wrapped the long names to three lines, and the data table alone ran to ~85
-/// lines -- enough to push this file over the 1000-line gate for no information
+/// lines — enough to push this file over the 1000-line gate for no information
 /// gain. `concat!` keeps the directory in one place, and deriving the file name
 /// from the name column makes it impossible for the two to disagree.
 macro_rules! migration {
@@ -51,6 +51,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!(14, "0014_turn_cancel_requested"),
     migration!(15, "0015_model_request_attempts"),
     migration!(16, "0016_model_attempt_caller_provenance"),
+    migration!(17, "0017_turn_lease"),
     // desktop/13 local decision trace; `03/04` also allocate 0018 -> renumber at integration.
     migration!(18, "0018_local_decision_trace"),
 ];

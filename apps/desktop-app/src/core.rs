@@ -368,6 +368,7 @@ impl AppCore {
     }
 }
 
+pub mod agent;
 pub mod decision;
 pub mod diagnostics;
 pub mod host;

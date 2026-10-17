@@ -15,6 +15,11 @@ pub enum AgentError {
     Domain(#[from] DomainError),
     #[error("turn {turn_id} is not in a runnable state: {state}")]
     TurnNotRunnable { turn_id: String, state: String },
+    /// Another runner holds the turn's lease (P01). This run must stop without
+    /// writing anything: the turn is alive and owned elsewhere, so finalizing
+    /// it here would end somebody else's work.
+    #[error("turn {turn_id} is owned by another runner: {owner}")]
+    TurnLeased { turn_id: String, owner: String },
 }
 
 impl From<RuntimeError> for AgentError {
@@ -33,6 +38,9 @@ impl AgentError {
             AgentError::Domain(error) => error.to_string(),
             AgentError::TurnNotRunnable { state, .. } => {
                 format!("turn is not in a runnable state: {state}")
+            }
+            AgentError::TurnLeased { owner, .. } => {
+                format!("turn is owned by another runner: {owner}")
             }
         }
     }

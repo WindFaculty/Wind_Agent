@@ -8,6 +8,11 @@
 //! * reconnects with exponential backoff and distinguishes "host unavailable"
 //!   (transport exhausted) from "task failed" (a typed error response).
 
+use crate::control::agent::{
+    AgentMessagePageView, AgentSessionDetailView, AgentSessionSummaryView, AgentUsageView,
+    CancelledView, DeletedView, DesktopEventView, LogEntryView, SentTurnView, SubAgentDetailView,
+    SubAgentNodeView, ToolInvocationView,
+};
 use crate::control::contract::{HealthView, SnapshotView, TaskSummaryView, TaskView};
 use crate::control::transport::{ControlTransport, TransportError};
 use crate::CodingExecutionReconcileView;
@@ -432,6 +437,215 @@ impl<T: ControlTransport> ControlClient<T> {
             payload.insert("task_id".into(), Value::String(task_id.to_string()));
         }
         self.request(ControlMethod::UsageGet, payload, None)
+    }
+
+    // -- desktop V1 agent surface (`desktop/01-agent-runtime`) --------------
+
+    pub fn agent_sessions_list(
+        &mut self,
+    ) -> Result<Vec<AgentSessionSummaryView>, ControlClientError> {
+        let value = self.request(ControlMethod::AgentSessionsList, Map::new(), None)?;
+        self.parse(value)
+    }
+
+    /// Create a session. `title`/`model` are presentation fields: the runtime
+    /// accepts and ignores them (no durable column), the desktop core persists
+    /// them app-side.
+    pub fn agent_session_create(
+        &mut self,
+        workspace_root: Option<&str>,
+        title: Option<&str>,
+        model: Option<&str>,
+        idempotency_key: &str,
+    ) -> Result<AgentSessionDetailView, ControlClientError> {
+        let mut payload = Map::new();
+        if let Some(root) = workspace_root {
+            payload.insert("workspace_root".into(), Value::String(root.to_string()));
+        }
+        if let Some(title) = title {
+            payload.insert("title".into(), Value::String(title.to_string()));
+        }
+        if let Some(model) = model {
+            payload.insert("model".into(), Value::String(model.to_string()));
+        }
+        let value = self.request(
+            ControlMethod::AgentSessionCreate,
+            payload,
+            Some(idempotency_key),
+        )?;
+        self.parse(value)
+    }
+
+    pub fn agent_session_get(
+        &mut self,
+        session_id: &str,
+    ) -> Result<AgentSessionDetailView, ControlClientError> {
+        let value = self.request(
+            ControlMethod::AgentSessionGet,
+            task_payload(session_id),
+            None,
+        )?;
+        self.parse(value)
+    }
+
+    /// Archive (soft delete) one session.
+    pub fn agent_session_delete(
+        &mut self,
+        session_id: &str,
+        idempotency_key: &str,
+    ) -> Result<DeletedView, ControlClientError> {
+        let value = self.request(
+            ControlMethod::AgentSessionDelete,
+            task_payload(session_id),
+            Some(idempotency_key),
+        )?;
+        self.parse(value)
+    }
+
+    pub fn agent_messages_list(
+        &mut self,
+        session_id: &str,
+        before: Option<&str>,
+        limit: Option<u64>,
+    ) -> Result<AgentMessagePageView, ControlClientError> {
+        let mut payload = task_payload(session_id);
+        if let Some(before) = before {
+            payload.insert("before".into(), Value::String(before.to_string()));
+        }
+        if let Some(limit) = limit {
+            payload.insert("limit".into(), Value::from(limit));
+        }
+        let value = self.request(ControlMethod::AgentMessagesList, payload, None)?;
+        self.parse(value)
+    }
+
+    /// Submit a user message as a durable turn and start the execution worker.
+    pub fn agent_message_send(
+        &mut self,
+        session_id: &str,
+        text: &str,
+        idempotency_key: &str,
+    ) -> Result<SentTurnView, ControlClientError> {
+        let mut payload = task_payload(session_id);
+        payload.insert("text".into(), Value::String(text.to_string()));
+        let value = self.request(
+            ControlMethod::AgentMessageSend,
+            payload,
+            Some(idempotency_key),
+        )?;
+        self.parse(value)
+    }
+
+    pub fn agent_turn_cancel(
+        &mut self,
+        session_id: &str,
+        turn_id: Option<&str>,
+        reason: Option<&str>,
+        idempotency_key: &str,
+    ) -> Result<CancelledView, ControlClientError> {
+        let mut payload = task_payload(session_id);
+        if let Some(turn_id) = turn_id {
+            payload.insert("turn_id".into(), Value::String(turn_id.to_string()));
+        }
+        if let Some(reason) = reason {
+            payload.insert("reason".into(), Value::String(reason.to_string()));
+        }
+        let value = self.request(
+            ControlMethod::AgentTurnCancel,
+            payload,
+            Some(idempotency_key),
+        )?;
+        self.parse(value)
+    }
+
+    pub fn agent_subagents_list(
+        &mut self,
+        session_id: &str,
+    ) -> Result<Vec<SubAgentNodeView>, ControlClientError> {
+        let value = self.request(
+            ControlMethod::AgentSubagentsList,
+            task_payload(session_id),
+            None,
+        )?;
+        self.parse(value)
+    }
+
+    pub fn agent_subagent_get(
+        &mut self,
+        session_id: &str,
+        subagent_id: &str,
+    ) -> Result<SubAgentDetailView, ControlClientError> {
+        let mut payload = task_payload(session_id);
+        payload.insert(
+            "subagent_id".into(),
+            Value::String(subagent_id.to_string()),
+        );
+        let value = self.request(ControlMethod::AgentSubagentGet, payload, None)?;
+        self.parse(value)
+    }
+
+    /// Todos are not a durable concept in this runtime; the host answers
+    /// `CapabilityUnsupported`. Kept typed so a caller cannot mistake the
+    /// refusal for an empty list.
+    pub fn agent_todos_list(
+        &mut self,
+        session_id: &str,
+    ) -> Result<Value, ControlClientError> {
+        self.request(ControlMethod::AgentTodosList, task_payload(session_id), None)
+    }
+
+    pub fn agent_tools_list(
+        &mut self,
+        session_id: &str,
+    ) -> Result<Vec<ToolInvocationView>, ControlClientError> {
+        let value = self.request(
+            ControlMethod::AgentToolsList,
+            task_payload(session_id),
+            None,
+        )?;
+        self.parse(value)
+    }
+
+    pub fn agent_logs_list(
+        &mut self,
+        session_id: &str,
+        after_seq: Option<u64>,
+        limit: Option<u64>,
+    ) -> Result<Vec<LogEntryView>, ControlClientError> {
+        let mut payload = task_payload(session_id);
+        if let Some(after) = after_seq {
+            payload.insert("after_seq".into(), Value::from(after));
+        }
+        if let Some(limit) = limit {
+            payload.insert("limit".into(), Value::from(limit));
+        }
+        let value = self.request(ControlMethod::AgentLogsList, payload, None)?;
+        self.parse(value)
+    }
+
+    pub fn agent_usage_get(
+        &mut self,
+        session_id: &str,
+    ) -> Result<AgentUsageView, ControlClientError> {
+        let value = self.request(
+            ControlMethod::AgentUsageGet,
+            task_payload(session_id),
+            None,
+        )?;
+        self.parse(value)
+    }
+
+    pub fn agent_events_poll(
+        &mut self,
+        session_id: &str,
+        after_seq: Option<u64>,
+    ) -> Result<Vec<DesktopEventView>, ControlClientError> {
+        let mut payload = task_payload(session_id);
+        if let Some(after) = after_seq {
+            payload.insert("after_seq".into(), Value::from(after));
+        }
+        let value = self.request(ControlMethod::AgentEventsPoll, payload, None)?;
+        self.parse(value)
     }
 
     /// Store a provider credential in the OS credential manager. The value is

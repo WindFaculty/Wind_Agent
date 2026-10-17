@@ -407,3 +407,44 @@ fn a_fenced_terminal_write_keeps_the_cancel_token() {
         "a landed terminal write releases the abort handle"
     );
 }
+
+/// Expiry and cancellation are terminal paths that never reach
+/// `finish_success`/`finish_failure`, so before this test every request that
+/// ended by queue/quota/logical-deadline expiry or by a cancel while parked
+/// left its token in the map for the life of the process.
+#[test]
+fn a_terminal_request_drops_its_cancel_token() {
+    let registry = RequestRegistry::new();
+
+    registry
+        .submit(&create_request("mreq_expiry_leak"))
+        .expect("submit");
+    let _runner_handle = registry.cancel_token("mreq_expiry_leak");
+    assert_eq!(registry.tracked_token_count(), 1);
+
+    registry
+        .expire_with(
+            "mreq_expiry_leak",
+            registry.generation(),
+            ProviderError::new(ProviderErrorKind::Timeout, "queue timed out"),
+        )
+        .expect("expire");
+    assert_eq!(
+        registry.tracked_token_count(),
+        0,
+        "a landed expiry must drop the abort handle"
+    );
+
+    registry
+        .submit(&create_request("mreq_cancel_leak"))
+        .expect("submit");
+    let _runner_handle = registry.cancel_token("mreq_cancel_leak");
+    assert_eq!(registry.tracked_token_count(), 1);
+
+    registry.request_cancel("mreq_cancel_leak").expect("cancel");
+    assert_eq!(
+        registry.tracked_token_count(),
+        0,
+        "a cancelled request must drop the abort handle"
+    );
+}

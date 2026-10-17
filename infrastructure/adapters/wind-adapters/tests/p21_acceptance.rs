@@ -101,21 +101,21 @@ const TASKS: &[AcceptanceTask] = &[
         category: Category::LocalBug,
         situation: &["provider-side-bug"],
         prompt: "Reasoning stream vẫn hoạt động nhưng gateway timeout.",
-        primary: "services/router",
+        primary: "router",
     },
     AcceptanceTask {
         id: "local-wrong-history",
         category: Category::LocalBug,
         situation: &["context-history-bug"],
         prompt: "Sai context/history đưa vào model.",
-        primary: "agent/context",
+        primary: "agent",
     },
     AcceptanceTask {
         id: "local-tool-result-summary",
         category: Category::LocalBug,
         situation: &["tool-runtime-bug"],
         prompt: "Fix malformed tool call normalization in the adapter registry.",
-        primary: "infrastructure/adapters",
+        primary: "adapters",
     },
     // ---- Multi-file bug --------------------------------------------------
     AcceptanceTask {
@@ -123,28 +123,28 @@ const TASKS: &[AcceptanceTask] = &[
         category: Category::MultiFileBug,
         situation: &["provider-side-bug"],
         prompt: "Provider parser bug (response sai schema).",
-        primary: "infrastructure/adapters",
+        primary: "adapters",
     },
     AcceptanceTask {
         id: "multi-session-recovery",
         category: Category::MultiFileBug,
         situation: &["restart-during-task"],
         prompt: "Session recovery bug sau restart.",
-        primary: "agent/session",
+        primary: "agent",
     },
     AcceptanceTask {
         id: "multi-working-set-hash",
         category: Category::MultiFileBug,
         situation: &["context-history-bug", "stale-index"],
         prompt: "Fix working set hash revalidation after a file changes on disk.",
-        primary: "agent/context",
+        primary: "agent",
     },
     AcceptanceTask {
         id: "multi-provider-fallback",
         category: Category::MultiFileBug,
         situation: &["provider-side-bug"],
         prompt: "Fix provider fallback attempt bookkeeping across retries in the gateway.",
-        primary: "services/router",
+        primary: "router",
     },
     // ---- New feature -----------------------------------------------------
     AcceptanceTask {
@@ -152,28 +152,28 @@ const TASKS: &[AcceptanceTask] = &[
         category: Category::NewFeature,
         situation: &[],
         prompt: "Add Python class and method symbol extraction to the language pack.",
-        primary: "features/coding",
+        primary: "intelligence",
     },
     AcceptanceTask {
         id: "feature-context-delta",
         category: Category::NewFeature,
         situation: &["stale-index"],
         prompt: "Add an incremental context delta cache over the deterministic context rebuild.",
-        primary: "agent/context",
+        primary: "agent",
     },
     AcceptanceTask {
         id: "feature-repository-tree",
         category: Category::NewFeature,
         situation: &["cross-capability-flow"],
         prompt: "Add a repository tree query tool backed by the code index.",
-        primary: "infrastructure/adapters",
+        primary: "adapters",
     },
     AcceptanceTask {
         id: "feature-artifact-spill-budget",
         category: Category::NewFeature,
         situation: &["large-tool-result"],
         prompt: "Add a spill budget for large tool results in the adapter artifact store.",
-        primary: "infrastructure/adapters",
+        primary: "adapters",
     },
     // ---- Refactor --------------------------------------------------------
     AcceptanceTask {
@@ -195,14 +195,14 @@ const TASKS: &[AcceptanceTask] = &[
         category: Category::Refactor,
         situation: &[],
         prompt: "Split the persistence repository into per-aggregate stores.",
-        primary: "infrastructure/adapters",
+        primary: "adapters",
     },
     AcceptanceTask {
         id: "refactor-pack-ranking",
         category: Category::Refactor,
         situation: &[],
         prompt: "Extract the context pack candidate ranking into its own module.",
-        primary: "agent/context",
+        primary: "agent",
     },
     // ---- Architecture / cross-capability ---------------------------------
     AcceptanceTask {
@@ -217,7 +217,7 @@ const TASKS: &[AcceptanceTask] = &[
         category: Category::Architecture,
         situation: &["cross-capability-flow", "security-protected-path"],
         prompt: "Tool gọi đúng nhưng protected file bị sửa.",
-        primary: "runtime/security",
+        primary: "security",
     },
     AcceptanceTask {
         id: "arch-cancelled-completed",
@@ -231,7 +231,7 @@ const TASKS: &[AcceptanceTask] = &[
         category: Category::Architecture,
         situation: &["wrong-architecture-doc", "cross-capability-flow"],
         prompt: "Reconcile the architecture document with the source graph for code intelligence.",
-        primary: "features/coding",
+        primary: "intelligence",
     },
     // ---- Regression / debug ----------------------------------------------
     AcceptanceTask {
@@ -239,7 +239,7 @@ const TASKS: &[AcceptanceTask] = &[
         category: Category::Regression,
         situation: &["stale-index", "dirty-file"],
         prompt: "Fix stale code index facts after an external edit of a dirty file.",
-        primary: "features/coding",
+        primary: "intelligence",
     },
     AcceptanceTask {
         id: "reg-failed-targeted-test",
@@ -260,7 +260,7 @@ const TASKS: &[AcceptanceTask] = &[
         category: Category::Regression,
         situation: &["large-tool-result", "tool-runtime-bug"],
         prompt: "Fix artifact spill of a large tool result in the tool pipeline.",
-        primary: "infrastructure/adapters",
+        primary: "adapters",
     },
 ];
 

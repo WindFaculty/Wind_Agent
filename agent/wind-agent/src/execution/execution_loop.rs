@@ -94,6 +94,14 @@ pub enum CodingOutcome {
         reason: String,
     },
     Cancelled,
+    /// P01: another runner holds this turn's durable lease. The turn is alive
+    /// and owned elsewhere, so this run stopped without writing anything —
+    /// distinct from `Aborted`, which means the turn already reached a terminal
+    /// state. Reporting `Failed` here would blame this run for a race it lost
+    /// at admission, and finalizing the turn would end somebody else's work.
+    Held {
+        owner: String,
+    },
     /// P2.4: the turn reached a terminal state — by somebody else, while a
     /// request was still in flight — so this run had nothing left to finish.
     ///

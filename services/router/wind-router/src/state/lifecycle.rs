@@ -350,9 +350,16 @@ impl RequestRegistry {
             // — the runner then finds the request still parked, gets `false` from
             // `activate_ready` and abandons it: no dispatch, no event, no terminal
             // state. The owning generation expires (or settles) it instead.
-            if let Some(token) = self.lock_tokens().get(request_id) {
+            let mut tokens = self.lock_tokens();
+            if let Some(token) = tokens.get(request_id) {
                 token.cancel();
             }
+            // A landed expiry is terminal, so the abort handle has done its job:
+            // keeping it would leak one entry per request that ends by queue,
+            // quota or logical-deadline expiry instead of finishing. A fenced
+            // expiry returns without reaching this line and keeps it, so
+            // `POST /cancel` can still abort the newer owner's attempt.
+            tokens.remove(request_id);
         }
         self.notify.notify_waiters();
         Ok(())
@@ -373,6 +380,14 @@ impl RequestRegistry {
             if !before.state.is_terminal() && after.state == RequestState::Cancelled {
                 self.metrics.request_cancelled();
             }
+        }
+        // A cancelled row is terminal, so the entry must not stay in the map:
+        // cancellation is the other terminal path that never goes through
+        // `finish_success`/`finish_failure`. The token was already cancelled
+        // above, and an in-flight attempt observes the abort through its own
+        // clone, so dropping the map entry cannot strand it.
+        if stored.as_ref().is_some_and(|row| row.state.is_terminal()) {
+            self.lock_tokens().remove(request_id);
         }
         self.notify.notify_waiters();
         match stored {

@@ -3,13 +3,15 @@
 //!
 //! * a terminal turn can never be resurrected to RUNNING;
 //! * once cancellation wins, a stale completion can never move the turn or its
-//!   model request back to COMPLETED.
+//!   model request back to COMPLETED;
+//! * P01: a turn another runner already owns cannot be started by a second
+//!   runner, and the explicit resume is the one path that frees the lease.
 
 use std::sync::Arc;
 
 use tempfile::TempDir;
 use wind_adapters::persistence::{
-    ModelRequestRepository, ModelRequestRow, PrincipalRepository, SessionRepository,
+    ModelRequestRepository, ModelRequestRow, PrincipalRepository, SessionRepository, StartOutcome,
     TurnRepository, WorkspaceRepository,
 };
 use wind_agent::{TurnPhase, TurnState};
@@ -114,10 +116,15 @@ fn terminal_turn_cannot_be_resurrected() {
                 &turn,
                 Some(TurnPhase::WaitingModel),
                 Timestamp::now_utc(),
+                "test-runner",
             )
         })
         .unwrap();
-    assert!(started, "a created turn can start running");
+    assert_eq!(
+        started,
+        StartOutcome::Started,
+        "a created turn can start running"
+    );
 
     let turn = turn_id.clone();
     let cancelled = storage
@@ -135,11 +142,13 @@ fn terminal_turn_cannot_be_resurrected() {
                 &turn,
                 Some(TurnPhase::WaitingModel),
                 Timestamp::now_utc(),
+                "test-runner",
             )
         })
         .unwrap();
-    assert!(
-        !resurrected,
+    assert_eq!(
+        resurrected,
+        StartOutcome::Terminal,
         "a terminal (cancelled) turn must never return to RUNNING"
     );
 
@@ -181,6 +190,7 @@ fn cancelled_request_cannot_complete() {
                     &turn,
                     Some(TurnPhase::WaitingModel),
                     now,
+                    "test-runner",
                 )?;
                 ModelRequestRepository.insert(
                     tx,
@@ -305,6 +315,7 @@ fn a_cancel_request_does_not_move_the_turn_state() {
                     &turn,
                     Some(TurnPhase::WaitingModel),
                     now,
+                    "test-runner",
                 )?;
                 Ok(())
             })
@@ -372,6 +383,7 @@ fn a_cancel_request_on_a_terminal_turn_is_refused() {
                     &turn,
                     Some(TurnPhase::WaitingModel),
                     now,
+                    "test-runner",
                 )?;
                 TurnRepository.finish_state(tx, &turn, TurnState::Completed, now)
             })
@@ -394,5 +406,181 @@ fn a_cancel_request_on_a_terminal_turn_is_refused() {
     assert!(
         row.cancel_requested_at.is_none(),
         "a refused request leaves no trace on the turn"
+    );
+}
+
+/// P01: the turn lease is the admission gate. `start_running_if_nonterminal`
+/// accepted `state IN ('CREATED','RUNNING')`, so a second runner asking to
+/// start an already-RUNNING turn was told `true` and proceeded to build a
+/// prompt, dispatch a model call and run tools beside the first runner. The
+/// only fences were post-hoc (terminal CAS, `UNIQUE(turn_id, ordinal)`) — they
+/// stop the second terminal write, not the duplicated spend before it.
+#[test]
+fn a_second_runner_cannot_start_an_owned_turn() {
+    let (_root, storage) = storage();
+    let session = seed_session(&storage);
+    let turn_id = TurnId::new("trn_lease").unwrap();
+    seed_turn(&storage, &session, &turn_id);
+    let now = Timestamp::from_unix_seconds(1_800_000_002).unwrap();
+
+    // Runner A claims the turn.
+    let turn = turn_id.clone();
+    let first = storage
+        .commit(move |tx| {
+            TurnRepository.start_running_if_nonterminal(
+                tx,
+                &turn,
+                Some(TurnPhase::WaitingModel),
+                now,
+                "runner-a",
+            )
+        })
+        .unwrap();
+    assert_eq!(first, StartOutcome::Started);
+
+    // Runner B is refused at admission and learns who owns the turn.
+    let turn = turn_id.clone();
+    let second = storage
+        .commit(move |tx| {
+            TurnRepository.start_running_if_nonterminal(
+                tx,
+                &turn,
+                Some(TurnPhase::WaitingModel),
+                now,
+                "runner-b",
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        second,
+        StartOutcome::Leased {
+            owner: "runner-a".to_string()
+        },
+        "a second runner must not start a turn another runner owns"
+    );
+
+    // A's own next step is a renewal, not a second claim: the owner continues.
+    let turn = turn_id.clone();
+    let renewed = storage
+        .commit(move |tx| {
+            TurnRepository.start_running_if_nonterminal(
+                tx,
+                &turn,
+                Some(TurnPhase::WaitingTool),
+                now,
+                "runner-a",
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        renewed,
+        StartOutcome::Started,
+        "the owning runner must be able to continue its own turn"
+    );
+
+    // The terminal write releases the lease, but a finished turn stays
+    // finished: B is refused for the other reason now, not mistaken for the
+    // owner.
+    let turn = turn_id.clone();
+    storage
+        .commit(move |tx| TurnRepository.finish_state(tx, &turn, TurnState::Completed, now))
+        .unwrap();
+    let turn = turn_id.clone();
+    let after = storage
+        .commit(move |tx| {
+            TurnRepository.start_running_if_nonterminal(
+                tx,
+                &turn,
+                Some(TurnPhase::WaitingModel),
+                now,
+                "runner-b",
+            )
+        })
+        .unwrap();
+    assert_eq!(after, StartOutcome::Terminal);
+}
+
+/// P01: the recovery hold keeps the lease (a process that boots while another
+/// is mid-turn must not steal it), and the explicit resume is what frees it —
+/// the human asserting the previous runner is dead. Without this the crash
+/// path would either strand the turn behind a dead owner or hand it to the
+/// next boot, which is the bug the lease exists to prevent.
+#[test]
+fn an_explicit_resume_frees_the_lease() {
+    let (_root, storage) = storage();
+    let session = seed_session(&storage);
+    let turn_id = TurnId::new("trn_lease_resume").unwrap();
+    seed_turn(&storage, &session, &turn_id);
+    let now = Timestamp::from_unix_seconds(1_800_000_002).unwrap();
+
+    let turn = turn_id.clone();
+    storage
+        .commit(move |tx| {
+            TurnRepository.start_running_if_nonterminal(
+                tx,
+                &turn,
+                Some(TurnPhase::WaitingModel),
+                now,
+                "dead-runner",
+            )
+        })
+        .unwrap();
+
+    // Recovery marks the turn held and keeps the lease.
+    let turn = turn_id.clone();
+    storage
+        .commit(move |tx| {
+            TurnRepository.update_state_phase(
+                tx,
+                &turn,
+                TurnState::Running,
+                Some(TurnPhase::RecoveryHold),
+                now,
+            )
+        })
+        .unwrap();
+    let turn = turn_id.clone();
+    let blocked = storage
+        .commit(move |tx| {
+            TurnRepository.start_running_if_nonterminal(
+                tx,
+                &turn,
+                Some(TurnPhase::WaitingModel),
+                now,
+                "next-boot",
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        blocked,
+        StartOutcome::Leased {
+            owner: "dead-runner".to_string()
+        },
+        "a boot must not steal a turn a live owner may still hold"
+    );
+
+    // The explicit resume clears the hold and the lease together.
+    let turn = turn_id.clone();
+    let cleared = storage
+        .commit(move |tx| TurnRepository.clear_phase_if_held(tx, &turn, now))
+        .unwrap();
+    assert!(cleared, "a held turn can be resumed");
+
+    let turn = turn_id.clone();
+    let claimed = storage
+        .commit(move |tx| {
+            TurnRepository.start_running_if_nonterminal(
+                tx,
+                &turn,
+                Some(TurnPhase::WaitingModel),
+                now,
+                "next-boot",
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        claimed,
+        StartOutcome::Started,
+        "the resume frees the lease for the next runner"
     );
 }

@@ -129,6 +129,14 @@ impl RequestRegistry {
         tokens.entry(request_id.to_string()).or_default().clone()
     }
 
+    /// Live abort handles. Every terminal transition must drop the request's
+    /// token — expiry and cancellation included, not only the two `finish_*`
+    /// paths — so the leak test pins this at zero after each of them.
+    #[cfg(test)]
+    pub(super) fn tracked_token_count(&self) -> usize {
+        self.lock_tokens().len()
+    }
+
     pub(super) fn status_of(
         &self,
         stored: &StoredRequest,

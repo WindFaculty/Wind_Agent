@@ -34,6 +34,8 @@ Không replay tool, không gọi model, không chạy shell, không retry extern
 
 Pause là durable: runtime không tự chuyển PAUSED → RUNNING. Session ACTIVE có turn non-terminal được đánh dấu `execution_phase=RECOVERY_HOLD` và ghi event `recovery.started` một lần (idempotent qua phase).
 
+`RECOVERY_HOLD` **giữ nguyên lease** của runner cũ (`turns.lease_owner`, migration 0017): một process khởi động trong lúc process khác đang chạy turn thì không được cướp turn. Chỉ đường resume tường minh (`clear_phase_if_held`, qua `resume_held_if_safe` — đã từ chối nếu còn model request non-terminal) mới xoá hold **và** lease trong cùng một câu lệnh, vì đó là lúc con người khẳng định runner trước đã chết. Claim (`start_running_if_nonterminal`) từ chối runner khác và trả về tên owner, không cần cột expiry.
+
 ## 3. Artifact commit order (ADR-005)
 
 ```text

@@ -57,7 +57,21 @@
         "integration_reconcile",
         "delegation_submit",
         "delegation_get",
-        "delegation_cancel"
+        "delegation_cancel",
+        "agent_sessions_list",
+        "agent_session_create",
+        "agent_session_get",
+        "agent_session_delete",
+        "agent_messages_list",
+        "agent_message_send",
+        "agent_turn_cancel",
+        "agent_subagents_list",
+        "agent_subagent_get",
+        "agent_todos_list",
+        "agent_tools_list",
+        "agent_logs_list",
+        "agent_usage_get",
+        "agent_events_poll"
       ],
       "type": "string"
     },
@@ -83,7 +97,11 @@
         "emergency_stop",
         "integration_dispatch",
         "integration_reconcile",
-        "delegation_submit"
+        "delegation_submit",
+        "agent_session_create",
+        "agent_session_delete",
+        "agent_message_send",
+        "agent_turn_cancel"
       ]
     },
     "request": {

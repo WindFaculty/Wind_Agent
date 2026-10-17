@@ -1,6 +1,7 @@
 //! P20.2 batch reads: `read_files` reads many files or symbols in one model
-//! round. Reads are parallelized (they are read-only), while the result order
-//! always follows the request order, so the model sees a deterministic list.
+//! round. The reads execute sequentially in request order (the saving is model
+//! rounds, not concurrency), so the result order always follows the request
+//! order and the model sees a deterministic list.
 //!
 //! P20.3: every entry carries its own provenance: path, line/byte range,
 //! content hash, symbol identity, truncation and artifact reference.

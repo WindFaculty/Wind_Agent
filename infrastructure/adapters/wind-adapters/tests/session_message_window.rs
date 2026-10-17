@@ -162,6 +162,31 @@ fn window(storage: &Storage, session: &SessionId, limit: u64) -> Vec<u64> {
     rows.iter().map(|r| r.ordinal).collect()
 }
 
+fn window_before(storage: &Storage, session: &SessionId, before: &str, limit: u64) -> Vec<u64> {
+    let wanted = session.clone();
+    let cursor = before.to_string();
+    let rows = storage
+        .read(move |conn| TurnMessageRepository.list_by_session_before(conn, &wanted, &cursor, limit))
+        .unwrap();
+    rows.iter().map(|r| r.ordinal).collect()
+}
+
+/// The cursor page is the window strictly below the anchor, newest-first
+/// internally and delivered oldest-first, same contract as `list_by_session`.
+/// A missing anchor yields no page: there is nothing to be older than.
+#[test]
+fn a_cursor_window_returns_the_page_below_the_cursor() {
+    let dir = TempDir::new().unwrap();
+    let (storage, session) = seeded(dir.path(), 10);
+    assert_eq!(
+        window_before(&storage, &session, "msg_6", 3),
+        vec![3, 4, 5],
+        "the newest three strictly older than the cursor"
+    );
+    assert_eq!(window_before(&storage, &session, "msg_1", 3), vec![0]);
+    assert!(window_before(&storage, &session, "msg_missing", 3).is_empty());
+}
+
 /// The gate: a session longer than the window still shows the newest work.
 #[test]
 fn a_session_longer_than_the_window_returns_its_newest_messages() {

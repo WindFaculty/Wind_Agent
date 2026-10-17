@@ -16,6 +16,7 @@
 //! pipe_transport  named-pipe transport wiring (production)
 //! ```
 
+pub mod agent;
 pub mod client;
 pub mod contract;
 pub mod delegation;
@@ -30,6 +31,12 @@ pub mod server;
 pub mod transport;
 pub mod usage;
 
+pub use agent::{
+    AgentMessagePageView, AgentMessageView, AgentSessionDetailView, AgentSessionSummaryView,
+    AgentUsageView, CancelledView, ChatAttachmentView, DeletedView, DesktopEventView, LogEntryView,
+    MessagePartView, ModelUsageBreakdownView, PageInfoView, SentTurnView, SubAgentDetailView,
+    SubAgentNodeView, TodoItemView, TokenTotalsView, ToolInvocationView, ToolUsageBreakdownView,
+};
 pub use client::{Backoff, ControlClient, ControlClientError};
 pub use contract::{
     AgentSummaryView, ControlService, HealthView, SnapshotView, TaskSummaryView, TaskTreeRowView,

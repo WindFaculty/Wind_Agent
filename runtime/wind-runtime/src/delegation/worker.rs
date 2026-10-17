@@ -291,6 +291,16 @@ impl SubAgentTurn for AgentLoopTurn {
                              runtime can grant; its cost is unconfirmed"
                         ),
                     },
+                    // P01: a sub-agent turn is fresh and private to its parent,
+                    // so a foreign lease means the durable state contradicts
+                    // that. It is not this worker's failure to retry and not a
+                    // cancellation; report it as a failure with the owner named.
+                    CodingOutcome::Held { owner } => SubAgentOutcome::Failed {
+                        reason: safe_text(&format!(
+                            "sub-agent turn {turn} is owned by another runner ({owner})"
+                        )),
+                        usage,
+                    },
                 }
             }
             Err(error) => {

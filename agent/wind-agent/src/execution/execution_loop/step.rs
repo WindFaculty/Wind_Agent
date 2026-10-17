@@ -21,6 +21,11 @@ impl CodingLoop {
         verification: Option<&VerificationRequest>,
     ) -> Result<CodingReport, AgentError> {
         let started = Instant::now();
+        // P01: one lease owner per run. Every model step of this run claims
+        // (or renews) the same durable turn lease, so a second runner of the
+        // same turn is refused at its first step instead of running the turn
+        // beside this one.
+        let lease_owner = self.runtime.new_runner_id();
         let schemas = self.dispatch.tool_schemas();
         // P21.2: the anti-hallucination gate plans against the task the turn
         // was opened with. An unreadable task text disables the gate rather
@@ -163,7 +168,7 @@ impl CodingLoop {
 
             // Phase C: the deadline of this request comes from the turn's own
             // remaining budget, not from a configured constant.
-            let step = self.runtime.run_turn_step_with_context(
+            let step = match self.runtime.run_turn_step_with_context(
                 turn_id,
                 correlation_id,
                 consumer,
@@ -177,7 +182,29 @@ impl CodingLoop {
                     &self.runtime.config().timeouts,
                     last_failure_elapsed_ms,
                 ),
-            )?;
+                &lease_owner,
+            ) {
+                Ok(step) => step,
+                // P01: another runner owns this turn. Stop without finalize,
+                // without charging dead time and without a nudge: none of those
+                // are about this run, and the turn belongs to the other runner.
+                Err(AgentError::TurnLeased { owner, .. }) => {
+                    tracing::warn!(
+                        component = "wind-agent",
+                        event = "turn.lease_refused",
+                        turn_id = turn_id.as_str(),
+                        owner = %owner,
+                        "another runner holds this turn; this run stops without touching it"
+                    );
+                    return Ok(self.report(
+                        turn_id,
+                        CodingOutcome::Held { owner },
+                        &state,
+                        started,
+                    ));
+                }
+                Err(error) => return Err(error),
+            };
             state.model_calls += 1;
             state.context_tokens = state
                 .context_tokens

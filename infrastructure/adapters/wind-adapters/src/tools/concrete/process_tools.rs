@@ -1,6 +1,7 @@
 //! Process tools: `exec`, `stdin`, `process_status` (G04-07).
 
 use crate::tools::concrete::object_schema;
+use crate::tools::concrete::truncate_inline;
 use crate::tools::concrete::DIRECTORY_HINT;
 use crate::tools::error::ToolError;
 use crate::tools::paths::relativize;
@@ -196,7 +197,7 @@ impl Tool for Exec {
                 ctx.spill_output("process-stdout", outcome.stdout.text.clone().into_bytes())?
             {
                 output.insert("stdout_artifact".to_string(), json!(artifact_id.as_str()));
-                stdout_inline.truncate(INLINE_CAP as usize);
+                truncate_inline(&mut stdout_inline, INLINE_CAP as usize);
             }
         }
         if outcome.stderr.total_bytes > INLINE_CAP {
@@ -204,7 +205,7 @@ impl Tool for Exec {
                 ctx.spill_output("process-stderr", outcome.stderr.text.clone().into_bytes())?
             {
                 output.insert("stderr_artifact".to_string(), json!(artifact_id.as_str()));
-                stderr_inline.truncate(INLINE_CAP as usize);
+                truncate_inline(&mut stderr_inline, INLINE_CAP as usize);
             }
         }
         output.insert("stdout".to_string(), json!(stdout_inline));

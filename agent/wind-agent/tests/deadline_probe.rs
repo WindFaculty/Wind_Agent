@@ -346,6 +346,7 @@ impl TurnRepository for MemoryRepository {
         );
         Ok(StartModelStepResult {
             started: transition.changed,
+            leased_by: None,
             events: vec![event],
         })
     }

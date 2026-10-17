@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit Agent Runtime — WindAgent</title>
+<meta name="description" content="Audit runtime agent WindAgent: vòng lặp thực thi, state/memory, tooling/sandbox, resilience, observability, coupling. Commit 35444f5.">
+<style>
+:root{
+  color-scheme: light dark;
+  --ground:#F4F6F5; --surface:#FFFFFF; --surface-2:#EDF1EF;
+  --ink:#161C1B; --ink-2:#384341; --muted:#5E6B68; --faint:#8A9693;
+  --rule:#D8E0DD; --rule-soft:#E8EDEB;
+  --accent:#0D6B60; --accent-soft:#DCEDE9;
+  --crit:#A8201A; --crit-soft:#FAE3E1;
+  --high:#8F4A08; --high-soft:#F8E9D8;
+  --med:#6E6410; --med-soft:#F5F0D6;
+  --good:#1F6B44; --good-soft:#DDEDE3;
+  --mono:"Cascadia Mono",ui-monospace,Consolas,"Courier New",monospace;
+  --sans:ui-sans-serif,system-ui,"Segoe UI",Roboto,Arial,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --ground:#0E1312; --surface:#161D1C; --surface-2:#1D2624;
+    --ink:#E6ECEA; --ink-2:#C2CCCA; --muted:#93A09D; --faint:#6E7B78;
+    --rule:#29332F; --rule-soft:#212B28;
+    --accent:#4ECFBE; --accent-soft:#16302C;
+    --crit:#FF7A6D; --crit-soft:#331714;
+    --high:#F0A65C; --high-soft:#33220F;
+    --med:#D6C768; --med-soft:#2C2910;
+    --good:#6FCF97; --good-soft:#14291D;
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.65 var(--sans);padding:0 20px 80px}
+.wrap{max-width:1080px;margin:0 auto}
+header.masthead{padding:44px 0 10px;border-bottom:1px solid var(--rule)}
+.eyebrow{font:600 12px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin:0 0 10px}
+h1{font-size:clamp(28px,4.2vw,42px);line-height:1.15;letter-spacing:-.01em;margin:0 0 12px;text-wrap:balance}
+h2{font-size:clamp(21px,2.6vw,28px);margin:0 0 6px;line-height:1.2}
+h3{font-size:18px;margin:28px 0 10px}
+p{margin:0 0 14px;max-width:72ch}
+a{color:var(--accent)}
+.lede{font-size:17.5px;color:var(--ink-2);max-width:78ch}
+.meta{font:13px/1.6 var(--mono);color:var(--muted);margin:14px 0 22px}
+.meta b{color:var(--ink-2)}
+.note{background:var(--surface-2);border:1px solid var(--rule);border-radius:10px;padding:12px 16px;font-size:14.5px;color:var(--ink-2);max-width:100%;margin:0 0 26px}
+.toc{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:14px 20px;margin:26px 0 34px}
+.toc h2{font-size:14px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-family:var(--mono);margin:0 0 8px}
+.toc ol{margin:0;padding-left:22px;columns:2;column-gap:34px}
+.toc li{margin:2px 0}
+@media(max-width:700px){.toc ol{columns:1}}
+section{margin:44px 0;scroll-margin-top:20px}
+.sec-num{font:600 12px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:0 0 6px}
+.sec-sub{color:var(--muted);font-size:15px;margin:0 0 18px;max-width:80ch}
+code{font-family:var(--mono);font-size:.88em;background:var(--surface-2);border:1px solid var(--rule-soft);border-radius:5px;padding:1px 5px;white-space:nowrap}
+pre{font-family:var(--mono);font-size:12.5px;line-height:1.55;background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:16px 18px;overflow:auto}
+pre.mermaid{background:var(--surface);text-align:center}
+table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--rule);border-radius:12px;overflow:hidden;font-size:14.5px;display:table}
+th,td{padding:10px 12px;text-align:left;vertical-align:top;border-top:1px solid var(--rule-soft)}
+thead th{background:var(--surface-2);border-top:none;font:600 12.5px/1.4 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+tbody tr:hover{background:var(--surface-2)}
+.tw{overflow-x:auto;margin:0 0 18px}
+.tw table{min-width:640px}
+td.id{font:600 13px/1.5 var(--mono);white-space:nowrap}
+td.cite{font-family:var(--mono);font-size:12.5px;color:var(--ink-2);max-width:330px;word-break:break-word}
+.sev{display:inline-block;font:700 11.5px/1 var(--mono);letter-spacing:.06em;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.sev.crit{color:var(--crit);background:var(--crit-soft)}
+.sev.high{color:var(--high);background:var(--high-soft)}
+.sev.med{color:var(--med);background:var(--med-soft)}
+.sev.good{color:var(--good);background:var(--good-soft)}
+tr[data-sev="crit"] td:first-child{box-shadow:inset 3px 0 0 var(--crit)}
+tr[data-sev="high"] td:first-child{box-shadow:inset 3px 0 0 var(--high)}
+tr[data-sev="med"] td:first-child{box-shadow:inset 3px 0 0 var(--med)}
+ol.strengths{counter-reset:s;list-style:none;margin:0;padding:0}
+ol.strengths li{counter-increment:s;position:relative;padding:10px 0 10px 44px;border-top:1px solid var(--rule-soft)}
+ol.strengths li::before{content:counter(s);position:absolute;left:0;top:10px;width:28px;height:28px;border-radius:8px;background:var(--good-soft);color:var(--good);font:700 13px/28px var(--mono);text-align:center}
+.road{display:grid;gap:18px}
+@media(min-width:900px){.road{grid-template-columns:1fr 1fr}}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:16px 20px}
+.card h3{margin:0 0 4px;font-size:16px}
+.card .when{font:600 12px/1.4 var(--mono);color:var(--accent);letter-spacing:.08em;text-transform:uppercase}
+.card ol,.card ul{margin:10px 0 0;padding-left:20px}
+.card li{margin:6px 0}
+footer{border-top:1px solid var(--rule);margin-top:56px;padding:18px 0;font-size:13.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="masthead">
+  <p class="eyebrow">Audit Agent Runtime · 2026-10-16</p>
+  <h1>WindAgent — Audit toàn diện Agent Runtime</h1>
+  <p class="lede">Đánh giá vòng lặp thực thi, quản lý state/memory, tooling &amp; sandbox, độ tin cậy, observability và coupling; kèm ma trận phát hiện theo mức độ và lộ trình cải tiến.</p>
+  <p class="meta">
+    <b>Commit khảo sát:</b> 35444f5 · <b>Worktree:</b> WindAgent-wt-01-agent<br>
+    <b>Quy mô:</b> 37 crate · ~528 file <code>.rs</code> trong <code>core/runtime/agent/services</code> · <code>agent/wind-agent/src</code> = 20.498 dòng<br>
+    <b>Ngày:</b> 2026-10-16
+  </p>
+  <p class="note"><b>Độ tin cậy bằng chứng:</b> mọi phát hiện dưới đây đều được trực tiếp mở file và đọc dòng được dẫn (không dựa vào tóm tắt sub-agent cho các kết luận Critical/High). Những mục cần đọc thêm để kết luận nằm ở mục <a href="#can-doc-them">Cần đọc thêm</a>.</p>
+</header>
+
+<nav class="toc" aria-label="Mục lục">
+  <h2>Mục lục</h2>
+  <ol>
+    <li><a href="#s1">Tổng quan kiến trúc</a></li>
+    <li><a href="#s2">Điểm mạnh hiện có</a></li>
+    <li><a href="#s3">Findings Matrix</a></li>
+    <li><a href="#s4">Kế hoạch cải tiến</a></li>
+    <li><a href="#can-doc-them">Cần đọc thêm</a></li>
+    <li><a href="#phuong-phap">Phương pháp &amp; giới hạn</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<section id="s1">
+  <p class="sec-num">Mục 1</p>
+  <h2>Tổng quan kiến trúc (Architecture Snapshot)</h2>
+  <p class="sec-sub">Mô hình hoạt động thực tế và luồng thực thi dựng từ code hiện tại.</p>
+
+  <p>Runtime là một <b>ReAct loop hữu hạn có cổng xác minh tất định (verification-gated ReAct)</b>, chạy <b>đồng bộ, một model call tại một thời điểm mỗi turn</b>, trên nền <b>durable state machine + optimistic CAS</b> trong SQLite. Vòng lặp do <code>CodingLoop</code> sở hữu (<code>agent/wind-agent/src/execution/execution_loop.rs:152-339</code>): mỗi bước kiểm tra cancel → ngân sách hai tầng (soft/ceiling) → deadline còn lại của turn → dựng context (Context Pack + history window) → gọi model qua port <code>ModelPort</code> (transport thật nằm ở <code>wind-router</code>/<code>wind-adapters</code>) → phân loại output → chạy <b>tuần tự</b> từng tool trong batch qua policy engine/approval/sandbox → ghi kết quả vào transcript → lặp. Turn <b>chỉ được <code>COMPLETED</code> khi verification tất định pass</b>; turn có side-effect mà không có plan bị <code>FAILED</code> fail-closed (<code>execution_loop/complete.rs:113-124,228-240</code>). Mọi chuyển trạng thái đều qua CAS trong DB, có crash-recovery phân loại <code>INTERRUPTED</code>/<code>RECOVERY_HOLD</code> và <b>không bao giờ replay tool</b> (<code>agent/wind-agent/src/recovery/reconciliation.rs</code>, <code>composition/recovery.rs:85-123</code>).</p>
+
+  <h3>Luồng thực thi thực tế</h3>
+  <pre class="mermaid">
+flowchart TD
+    A["CLI / Desktop control plane<br/>agent_message_send — durable accept<br/>(control/agent.rs:242-252)"] --> B["spawn_execution_worker — 1 OS thread<br/>(control/execution.rs:158-165)"]
+    B --> C["CodingLoop::run (execution_loop.rs:303)"]
+
+    C --> D["LOOP (step.rs:109)"]
+    D --> D1{"cancel? (step.rs:110)"} -->|yes| Z["CANCELLED + finalize"]
+    D --> D2{"wall clock / 2-tier budget<br/>(step.rs:121-152)"} -->|stop| Z2["probe deadline 1 lần → FAILED / COMPLETED"]
+    D --> E["Context Pack + history window 500 msg<br/>(execution_context.rs:165, context_builder.rs)"]
+    E --> F["run_turn_step_with_context (execute_turn.rs:152)"]
+
+    F --> G["TX1: model_requests REQUESTED + turn RUNNING"]
+    G --> H["TX2: mark_dispatched (trước transport)"]
+    H --> I["ModelPort::stream (SYNC; SSE từ router)"]
+    I --> J["TX3: commit response / failure_commit (CAS turn)"]
+
+    J --> K{"output?"}
+    K -->|empty / reasoning-only / truncated| K1["nudge có biên (MAX_UNUSABLE_ROUNDS)"]
+    K1 --> D
+    K -->|final text| N["try_complete (complete.rs:54)"]
+    K -->|tool_calls| L["LoopDetector + DuplicatePolicy<br/>+ mutation gate (P21.2)"]
+
+    L --> M["execute_tool_batch — TUẦN TỰ (tool_step.rs:119-134)"]
+    M --> M1["policy engine → ASK?"]
+    M1 -->|ASK| P["approval_requests PENDING<br/>turn phase WAITING_APPROVAL → return"]
+    M1 -->|allow| M2["broker: path/command allowlist → AppContainer"]
+    M2 --> M3["Tool::execute (sync, process tools có Job Object + deadline)"]
+    M3 --> Q["append tool_result message<br/>(tool_step.rs:289)"]
+    Q --> R["persist working_set (step.rs:326)"]
+    R --> D
+
+    N --> T{"verification"}
+    T -->|Pass| U["turn COMPLETED"]
+    T -->|Fail| V["repair round (max_repair_rounds=2)"] --> D
+    T -->|Inconclusive| W["repair / FAILED 'không chạy được'"]
+    T -->|effects w/o plan| X["FAILED fail-closed"]
+  </pre>
+
+  <p><b>Bằng chứng then chốt:</b> loop chỉ có một điểm vào <code>CodingLoop::run</code> (<code>execution_loop.rs:303</code>); tuần tự tool có chủ đích và được đo latency <code>N × 40.5 ms</code> (<code>execution/tool_step.rs:82-118</code>, <code>tool_step/latency_probe.rs</code>); approval là barrier dừng batch (<code>tool_step.rs:291-298</code>).</p>
+</section>
+
+<section id="s2">
+  <p class="sec-num">Mục 2</p>
+  <h2>Điểm mạnh hiện có (What's Working Well)</h2>
+  <p class="sec-sub">Các thiết kế tốt cần giữ lại — kèm bằng chứng.</p>
+  <ol class="strengths">
+    <li><b>Completion fail-closed, không tin text của model.</b> <code>COMPLETED</code> chỉ sau verification pass (<code>complete.rs:113-124</code>); turn có effect mà không có plan = <code>FAILED</code> (<code>:228-240</code>); verdict <code>Inconclusive</code> tách khỏi <code>Fail</code> (<code>:279-287</code>).</li>
+    <li><b>Ngân sách hai tầng + kế toán dead-time + deadline decay.</b> Progress mua thêm room nhưng không vượt trần 4× (<code>domain/budget.rs:176-202</code>); request chết trước khi commit không giết turn nhưng bị charge thời gian thật (<code>request_recovery.rs:358-411</code>) và deadline lần sau <b>halve</b> từ lần thất bại trước (<code>:59-95</code>).</li>
+    <li><b>Loop detection theo identity của step, không theo count.</b> <code>A→A→A</code> và <code>A→B→A→B</code>, có nudge có biên, có test multi-byte cho diagnostic path (<code>termination/loop_detector.rs:88-143,174-180</code>).</li>
+    <li><b>Duplicate suppression tự vô hiệu sau effect</b> (<code>tool_step.rs:232</code>, <code>duplicate_calls.rs:1-7</code>) — chống cache stale đúng cách.</li>
+    <li><b>Validate tool 1 điểm, invalid args không dispatch, lỗi là data cho model.</b> <code>status != "validated"</code> bị chặn trước execution (<code>tool_step.rs:153-170</code>); tool error → <code>tool_result</code> message, không fail batch (<code>:300-326</code>).</li>
+    <li><b>Bảo mật tool rất chắc (đường Windows):</b> không shell, registry argv pinned (<code>broker/process.rs:204-211</code>), Job Object <code>KILL_ON_JOB_CLOSE</code> + kill cả cây (<code>launcher.rs:383,535,149-157</code>), pipe reader drain song song — chống deadlock 64 KiB (<code>launcher.rs:552-555</code>), AppContainer fail-closed khi không isolate được (<code>pipeline/mod.rs:314-318,399-406</code>).</li>
+    <li><b>Approval durable, hash-bound, one-shot CAS trong cùng TX với DISPATCHING</b> (<code>pipeline/execution.rs:203-215</code>; migration <code>0004_tool_runtime.sql:78-105</code>) — chống replay/tamper đúng cách.</li>
+    <li><b>Crash recovery phân loại, không replay effect</b>; tool ledger reconcile → <code>OUTCOME_UNKNOWN</code> (an toàn).</li>
+    <li><b>Working set durable + revalidate hash khi restart</b> (<code>0005_working_set.sql</code>, <code>working_set/mod.rs:375-410</code>); save fail = turn fail, không im lặng.</li>
+    <li><b>Cô lập provider bằng port thật.</b> <code>agent/</code>/<code>core/</code> không biết provider; gate <code>forbidden_imports.rs:39-46</code> cấm <code>reqwest::</code>/<code>tokio::</code> ngoài <code>wind-adapters</code>/<code>wind-router</code>; <code>ModelPort</code> có 3 impl production + double test.</li>
+    <li><b>Testability tốt:</b> <code>wind-fixtures</code> (FakeClock, ScriptedModelGateway, FakeToolExecutor) và test loop chạy không cần DB/network (<code>agent/wind-agent/tests/request_liveness.rs:4-7</code>).</li>
+    <li><b>Log structured + redaction có test</b> (<code>observability/logging.rs:88-96</code>, <code>tests/log_contract.rs:59-77</code>).</li>
+  </ol>
+</section>
+
+<section id="s3">
+  <p class="sec-num">Mục 3</p>
+  <h2>Findings Matrix</h2>
+  <p class="sec-sub">Phân loại theo mức độ, kèm vị trí file:line. C1–C3 là lỗi cần sửa ngay; H1–H7 ảnh hưởng độ ổn định/mở rộng; M1–M9 là nợ kỹ thuật.</p>
+
+  <h3><span class="sev crit">🔴 Critical</span> — cần sửa ngay</h3>
+  <div class="tw">
+  <table>
+    <thead><tr><th>#</th><th>Vấn đề</th><th>Bằng chứng</th><th>Tác động</th></tr></thead>
+    <tbody>
+      <tr data-sev="crit">
+        <td class="id">C1</td>
+        <td><b>Panic cắt UTF-8 trong hot path tool.</b> <code>String::truncate(INLINE_CAP = 64*1024)</code> trên chuỗi tạo bằng <code>from_utf8_lossy</code> — nếu byte 65536 rơi giữa ký tự multi-byte thì <b>panic</b>, giết cả tiến trình host (chung process với agent loop, mất durable transcript). Hàm <code>truncate_at_char_boundary</code> đã tồn tại sẵn trong repo nhưng không được dùng ở đây.</td>
+        <td class="cite">infrastructure/adapters/wind-adapters/src/tools/concrete/process_tools.rs:16,194-209<br>concrete/verify.rs:119,127<br>chuỗi nguồn: infrastructure/platform/wind-platform/src/os/windows/launcher.rs:248</td>
+        <td>Agent host crash khi <code>exec</code>/<code>verify</code> xuất &gt; 64 KiB và spill artifact thành công. Cùng class bug đã từng xảy ra và được fix bằng helper char-boundary ở <code>loop_detector.rs:174-180,245-276</code>.</td>
+      </tr>
+      <tr data-sev="crit">
+        <td class="id">C2</td>
+        <td><b>Memory leak: <code>RequestRegistry.tokens</code> không bao giờ được dọn trên đường expiry/cancel.</b> Map chỉ remove trong <code>finish_success</code>/<code>finish_failure</code>; <code>expire_with</code> và <code>request_cancel</code> chỉ <code>get()</code>; <code>prune</code> chỉ xoá store.</td>
+        <td class="cite">services/router/wind-router/src/state/registry.rs:24,128-129<br>remove: state/lifecycle.rs:272,326<br>không remove: :353-355 (expire), :368-370 (cancel); prune :385-395</td>
+        <td>Mọi request kết thúc bằng queue-timeout/quota-timeout/logical-deadline hoặc cancel-while-queued để lại 1 entry vĩnh viễn. Router là service sống dài → tăng vô hạn (chậm nhưng tất định), chỉ hết khi restart.</td>
+      </tr>
+      <tr data-sev="crit">
+        <td class="id">C3</td>
+        <td><b>Race: không có lease/claim cho turn.</b> CAS <code>start_running_if_nonterminal</code> chấp nhận cả state <code>RUNNING</code> → <b>hai runner (CLI foreground + control worker, hoặc 2 process) cùng chạy một turn</b>. Fencing chỉ là post-hoc (CAS terminal + UNIQUE ordinal).</td>
+        <td class="cite">infrastructure/adapters/wind-adapters/src/persistence/agent/turn.rs:159-165<br>hậu quả xử lý muộn: agent/wind-agent/src/execution/response_commit.rs:242-259</td>
+        <td>Double model call (double chi phí), transcript/ordinal race; side-effect được fence một phần bởi UNIQUE tool_call/operation nhưng request đã tiêu tiền trước khi bị chặn.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3><span class="sev high">🟠 High</span> — ảnh hưởng độ ổn định / mở rộng</h3>
+  <div class="tw">
+  <table>
+    <thead><tr><th>#</th><th>Vấn đề</th><th>Bằng chứng</th><th>Tác động</th></tr></thead>
+    <tbody>
+      <tr data-sev="high">
+        <td class="id">H1</td>
+        <td><b>Session dài sẽ chết turn thay vì degrade.</b> Default <code>ContextStrategy::Reject</code>; history window là <b>500 message cố định</b>; không có summarization (biến thể <code>Summary</code> không có producer); token ước lượng chỉ <code>ceil(bytes/4)</code> và usage thật từ provider <b>không feedback</b> vào lần trim sau.</td>
+        <td class="cite">agent/wind-agent/src/domain/agent.rs:31-36,63<br>runtime/wind-runtime/src/composition/providers.rs:575-578<br>execution/execution_context.rs:165<br>context_builder.rs:195-200<br>history/unit.rs:113-116<br>budget/token_budget.rs:3-8</td>
+        <td>Sau đủ lịch sử, mọi turn mới fail <code>BudgetExceeded</code>/<code>UnknownContextLimit</code> — người dùng không có tín hiệu hành động được; production phải tạo session mới.</td>
+      </tr>
+      <tr data-sev="high">
+        <td class="id">H2</td>
+        <td><b>Fallback path có thể tách đôi cặp tool_call/tool_result.</b> Paired path an toàn tuyệt đối (<code>ToolExchange::pair</code>), nhưng khi history window có "lỗ giữa" (unpaired), builder rơi vào <code>legacy_history</code> truncate <b>từng message</b> — chính comment trong crate thừa nhận đây là "one path that can orphan a tool result". Đường tới lỗ giữa là thật: assistant tool-call commit ở TX3 nhưng result append từng cái một.</td>
+        <td class="cite">agent/context/wind-context/src/context_builder.rs:143-146,181-192,268-274<br>history/unit.rs:10-12,47-58<br>agent/wind-agent/src/execution/tool_step.rs:289</td>
+        <td>Provider có thể trả 400 (tool result mồ côi) hoặc model hiểu sai context. Hiếm nhưng reachable khi crash giữa batch.</td>
+      </tr>
+      <tr data-sev="high">
+        <td class="id">H3</td>
+        <td><b><code>RouterClient</code> không có bất kỳ timeout nào</b> (<code>reqwest::Client::builder().build()</code>). Agent không có watchdog trong lúc chờ stream (wall-clock chỉ kiểm <b>giữa các bước</b>); server-side mới là nơi enforce deadline.</td>
+        <td class="cite">services/router/wind-router/src/client.rs:106-108<br>termination/timeout.rs:6-7<br>execution_loop/step.rs:121</td>
+        <td>Router treo nửa-mở TCP → turn đứng vô hạn, chỉ thoát bằng cancel của user.</td>
+      </tr>
+      <tr data-sev="high">
+        <td class="id">H4</td>
+        <td><b>Logical deadline vô hạn cho request từ agent.</b> <code>RequestBudget { time_budget_ms: None, task_deadline_ms: None }</code> → <code>far_future()</code> (9999).</td>
+        <td class="cite">services/router/wind-router/src/protocol.rs:279-284<br>state/scope.rs:46-52,66-68</td>
+        <td>Thời gian chờ queue/quota cooldown không bị chặn bởi deadline của turn (chỉ attempt timeout sau khi dispatch).</td>
+      </tr>
+      <tr data-sev="high">
+        <td class="id">H5</td>
+        <td><b>Observability: 1 correlation id cho cả process, không có span per-turn; correlation không tới tool/verification.</b> Span duy nhất tạo ở bootstrap và chỉ sống trong bootstrap; mọi turn reuse cùng id; <code>ToolDispatch</code>/<code>VerificationRequest</code> không có trường correlation. Doc trong <code>lib.rs</code> tuyên bố "spans … traceable end to end" — <b>không đúng với code</b>.</td>
+        <td class="cite">runtime/wind-runtime/src/bootstrap/app.rs:101-106<br>facade/executions.rs:66<br>agent/wind-agent/src/ports/tool_port.rs:35-41<br>agent/wind-agent/src/domain/verification.rs:71-79<br>claim sai: runtime/wind-runtime/src/lib.rs:193-194</td>
+        <td>Không trace được 1 turn → model/tool/verify khi desktop chạy nhiều session song song; điều tra sự cố phải ghép tay bằng <code>turn_id</code>.</td>
+      </tr>
+      <tr data-sev="high">
+        <td class="id">H6</td>
+        <td><b>Control plane thiếu <code>approval.decide</code></b> dù protocol đã khai báo method + payload rules. Desktop/remote không thể approve → HITL chỉ qua CLI local.</td>
+        <td class="cite">core/protocol/wind-protocol/src/command.rs:36-37,104-107<br>vs method table: runtime/wind-runtime/src/control/handler.rs:226-274 (không có arm nào)</td>
+        <td>Feature desktop (commit gần nhất) không hoàn chỉnh cho luồng approval.</td>
+      </tr>
+      <tr data-sev="high">
+        <td class="id">H7</td>
+        <td><b>Nhiều policy công cụ khai báo nhưng không enforce trên dispatch path:</b> <code>ToolTimeoutPolicy::clamp</code> không có caller; cap output thật là hằng số code (64 KiB/10 MiB), không phải <code>ToolOutputPolicy</code>; <code>required_capabilities</code>/<code>allowed_capabilities</code> không có consumer.</td>
+        <td class="cite">runtime/execution/wind-tooling/src/domain/tool.rs:99-103<br>concrete/process_tools.rs:16-17<br>platform/src/process/spec.rs:7-9<br>tools/registry.rs:135</td>
+        <td>Tool in-process không có per-call deadline (chỉ bị chặn bởi wall clock của cả turn); config gây hiểu nhầm là có bảo vệ. Khi thêm MCP/plugin tool, lỗ này lộ rõ.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3><span class="sev med">🟡 Medium / Low</span> — nợ kỹ thuật &amp; clean code</h3>
+  <div class="tw">
+  <table>
+    <thead><tr><th>#</th><th>Vấn đề</th><th>Bằng chứng</th></tr></thead>
+    <tbody>
+      <tr data-sev="med"><td class="id">M1</td><td><code>AppContainerPolicy.network_allowed</code> là knob chết — attribute list luôn 0 capability; AppContainer ⇒ luôn không network (fail-closed, nhưng config nói dối).</td><td class="cite">os/windows/sandbox.rs:4,440-445<br>sandbox/preflight.rs:312<br>process/sandbox.rs:25</td></tr>
+      <tr data-sev="med"><td class="id">M2</td><td>Containment cây process chỉ có trên Windows; non-Windows <code>ProcessJob</code> là no-op.</td><td class="cite">platform/src/os/mod.rs:8-25</td></tr>
+      <tr data-sev="med"><td class="id">M3</td><td><code>expect()</code> trên dispatch path (preflight) + audit hashing — panic thay vì fail-closed.</td><td class="cite">wind-security/src/sandbox/preflight.rs:132,151,236<br>broker/audit.rs:292</td></tr>
+      <tr data-sev="med"><td class="id">M4</td><td><code>WorkingSet</code> engine vectors append-only, không eviction (bounded chỉ nhờ caller tracker 12 file).</td><td class="cite">wind-context/src/working_set/mod.rs:245,258,296,308,318,337</td></tr>
+      <tr data-sev="med"><td class="id">M5</td><td>Magic number <b>500</b> message window, không cấu hình, không đo theo token.</td><td class="cite">execution/execution_context.rs:165</td></tr>
+      <tr data-sev="med"><td class="id">M6</td><td>Doc sai: <code>read_files</code> ghi "Reads are parallelized" nhưng code là <code>map</code> tuần tự.</td><td class="cite">concrete/batch.rs:2-3 vs :110-120</td></tr>
+      <tr data-sev="med"><td class="id">M7</td><td>Không có token-bucket/RPS limiter ở router; chỉ concurrency semaphore + cooldown phản ứng + quota window khai báo. 429 → switch provider, cooldown base 30 s/cap 300 s.</td><td class="cite">routing/health.rs:93-113<br>routing/backoff.rs:35-51<br>router/runner.rs:309,545</td></tr>
+      <tr data-sev="med"><td class="id">M8</td><td>Metrics: counter gateway là process-wide (không nhãn session); cost/token persist per-request + session totals, <b>không có aggregate per-turn persist</b> (tính khi đọc).</td><td class="cite">control/client.rs:412-414<br>persistence/model/usage.rs:48-63,99-130</td></tr>
+      <tr data-sev="med"><td class="id">M9</td><td>Delegation spawn 1 OS thread / ticket — cần đối chiếu với worker slot registry để chắc có bound.</td><td class="cite">runtime/wind-runtime/src/delegation/runtime.rs:470-476</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s4">
+  <p class="sec-num">Mục 4</p>
+  <h2>Kế hoạch Cải tiến &amp; Refactor</h2>
+  <p class="sec-sub">Chia theo chi phí/độ rủi ro: quick wins trước, rồi ổn định state/tool, rồi tái cấu trúc dài hạn.</p>
+
+  <div class="road">
+    <div class="card">
+      <p class="when">Quick wins · 1–2 giờ</p>
+      <h3>Làm được ngay</h3>
+      <ol>
+        <li><b>Fix C1 ngay:</b> thay 4 call site <code>truncate(INLINE_CAP)</code> bằng helper cắt theo char boundary (tái dùng logic <code>loop_detector.rs:174-180</code>), hoặc <code>text.get(..cap).unwrap_or(text)</code>. Thêm 1 test: output 65 KiB có ký tự multi-byte tại biên.</li>
+        <li><b>Fix C2:</b> trong <code>expire_with</code>, remove token <b>khi <code>expired == true</code></b> (giữ khi fenced — đúng invariant ghi ở <code>lifecycle.rs:347-352</code>); trong <code>request_cancel</code>, remove khi row đã terminal. Test: 1.000 request expire → map size về 0.</li>
+        <li><b>Fix H3:</b> <code>reqwest::Client::builder().connect_timeout(15s).read_timeout(...)</code> cho <code>RouterClient</code> — 3 dòng.</li>
+        <li><b>Fix H5 (một phần):</b> sinh correlation id <b>per-turn</b> tại <code>create_turn</code> và truyền xuống <code>ModelRequest</code> (đã có field); thêm <code>turn_id</code>/<code>session_id</code> vào mọi log tool/verify. Sửa tuyên bố doc <code>lib.rs:193-194</code> cho khớp thực tế.</li>
+        <li><b>Fix M6:</b> sửa comment <code>batch.rs:2-3</code> (hoặc làm cho đúng nếu muốn).</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <p class="when">Short-term · 1–2 tuần</p>
+      <h3>Ổn định state &amp; tool</h3>
+      <ol>
+        <li><b>Turn lease (C3):</b> thêm cột <code>lease_owner</code>/<code>lease_expires_at</code> + CAS claim khi <code>start_running</code> (theo pattern <code>claim_generation</code> đã có ở <code>persistence/control.rs:138-151</code>). Refuse runner thứ hai; heartbeat/fence cho turn chạy dài.</li>
+        <li><b>Context window thực dụng (H1):</b> cho <code>Reject</code> tín hiệu hành động được (tự chuyển drop-oldest + emit event <code>context.history_dropped</code>); thay window 500-message bằng window theo token suy từ catalog; nối <code>usage.input_tokens</code> thật (đã persist ở <code>model_usage</code>) vào quyết định trim; đảm bảo atomic pair trong fallback (H2) — drop cả cặp thay vì truncate từng message.</li>
+        <li><b>Deadline xuyên biên (H3+H4):</b> truyền <code>turn_wall_remaining</code> vào <code>RequestBudget.time_budget_ms</code>; enforce deadline client-side ở <code>RouterModelPort</code> (watchdog poll 50 ms như <code>cancellation/in_flight.rs</code>).</li>
+        <li><b>Enforce policy tool (H7):</b> wrap <code>Tool::execute</code> bằng deadline từ descriptor; đọc <code>max_inline_bytes</code>/<code>max_total_bytes</code> từ <code>ToolOutputPolicy</code>; check <code>required_capabilities</code> trước dispatch; ghi rõ ngoại lệ (in-process, no timeout) trong <code>tools.toml</code>.</li>
+        <li><b>Approval qua control plane (H6):</b> thêm arm <code>ApprovalDecide</code> vào <code>handler.rs</code> + resume wiring (đã có sẵn <code>facade/agents.rs:663-713</code> và <code>pipeline.resume_after_approval</code>) — cần cho desktop.</li>
+        <li><b>Metrics per turn:</b> ghi một dòng aggregate (latency các pha, token in/out/cached, cost, repair rounds) vào <code>model_usage</code> hoặc bảng turn-stats; expose qua <code>agent_usage_get</code>.</li>
+      </ol>
+    </div>
+
+    <div class="card" style="grid-column:1/-1">
+      <p class="when">Long-term · kiến trúc</p>
+      <h3>Định hướng tái cấu trúc</h3>
+      <ol>
+        <li><b>Durable Execution:</b> turn = workflow có checkpoint per-step (hiện đã có <code>turn_messages</code>, <code>model_requests</code>, <code>working_sets</code> — thiếu chỗ nối "resume từ bước cuối không cần người"). Mục tiêu: crash giữa turn → resume tự động không replay effect, replay tất định từ log. Đây là nền cho multi-agent fan-out và HITL dài hạn.</li>
+        <li><b>Song song hóa tool batch an toàn:</b> 4 invariant cản trở đã được ghi rõ (<code>tool_step.rs:82-118</code>) — implement "grouped consecutive read-only calls" sau effect barrier, giữ effectful calls làm barrier. Measurement apparatus đã có sẵn (<code>latency_probe.rs</code>).</li>
+        <li><b>MCP/plugin parity:</b> hiện plugin tools bị cố ý loại khỏi builtin roster; cần enforce capability grants + deadline/cap cho tool ngoài tiến trình trước khi mở đường plugin.</li>
+        <li><b>Context thật:</b> tokenizer thật (hoặc provider tokenizer endpoint) + usage-feedback loop; summarization có LLM nhưng <b>deterministic-checkable</b> (giữ invariant "compaction chỉ xoá cả unit").</li>
+        <li><b>Scale-out router:</b> rate limiter chủ động (token bucket per key) + health-scoring routing (EMA đã có dữ liệu nhưng chưa được đọc — <code>routing/model_profile.rs</code> chỉ ghi) + response-cost accounting per session ở gateway.</li>
+        <li><b>Nếu ship non-Windows:</b> cần sandbox tương đương (job/cgroup) + port portable launcher đọc output song song — hiện containment là Windows-only.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section id="can-doc-them">
+  <p class="sec-num">Phụ lục</p>
+  <h2>Cần đọc thêm trước khi kết luận</h2>
+  <p class="sec-sub">Các file/module chưa được mở toàn bộ trong lần audit này.</p>
+  <div class="tw">
+  <table>
+    <thead><tr><th>File / module</th><th>Câu hỏi cần trả lời</th></tr></thead>
+    <tbody>
+      <tr><td class="cite">services/router/wind-router/src/router/runner.rs (toàn bộ)</td><td>Thứ tự retry/key-switch/cooldown chính xác; có race giữa <code>runner</code> và <code>expire_with</code> không?</td></tr>
+      <tr><td class="cite">services/router/wind-router/src/pool.rs, pool/select.rs</td><td>Quota window + probe lease có starvation khi 1 key bị quarantine lâu không?</td></tr>
+      <tr><td class="cite">infrastructure/platform/wind-platform/src/os/portable/launcher.rs</td><td>Xác nhận deadlock pipe + không cap output trên non-Windows (mới chỉ xác nhận <code>ProcessJob</code> no-op).</td></tr>
+      <tr><td class="cite">apps/desktop-app/src/commands/agent.rs + core/agent.rs</td><td>Desktop có phơi approval UI không (liên quan H6)?</td></tr>
+      <tr><td class="cite">runtime/wind-runtime/src/control/agent.rs:566-930</td><td>View/render layer có leak hay N+1 query khi list sessions không?</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="phuong-phap">
+  <p class="sec-num">Phụ lục</p>
+  <h2>Phương pháp &amp; giới hạn</h2>
+  <p><b>Phương pháp:</b> đọc trực tiếp <code>file:line</code> trên worktree tại commit <code>35444f5</code>; bốn nhánh khảo sát song song (tool/sandbox, gateway resilience, state/persistence, observability/coupling); mọi kết luận Critical/High đều được người viết mở lại file để xác nhận trước khi ghi vào báo cáo.</p>
+  <p><b>Giới hạn:</b> (1) không chạy test/benchmark — kết luận dựa trên đọc code, không dựa trên đo runtime; (2) chưa đọc toàn bộ 27 file của <code>wind-router</code> và frontend desktop; (3) các module trong <a href="#can-doc-them">Cần đọc thêm</a> chưa được mở toàn bộ; (4) số LOC là dòng vật lý, không phải dòng code hiệu dụng.</p>
+</section>
+
+</main>
+
+<footer>
+  <p>Audit Agent Runtime · WindAgent worktree <code>WindAgent-wt-01-agent</code> · commit <code>35444f5</code> · 2026-10-16. Báo cáo một lần chạy, không tự cập nhật.</p>
+</footer>
+
+</div>
+
+<script type="module">
+// Mermaid render khi có mạng; offline thì <pre> hiển thị nguyên văn sơ đồ (vẫn đọc được).
+const src = document.querySelector("pre.mermaid");
+if (src) {
+  const load = (u) => new Promise((res, rej) => { const s = document.createElement("script"); s.type = "module"; s.src = u; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  load("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs")
+    .then(() => window.mermaid?.initialize({ startOnLoad: true, securityLevel: "strict" }))
+    .catch(() => { /* offline: giữ nguyên pre */ });
+}
+</script>
+</body>
+</html>

@@ -46,6 +46,30 @@ pub struct AgentRuntime {
     pub(crate) cancellations: Mutex<BTreeMap<String, ActiveTurn>>,
 }
 
+/// Per-process runner sequence for [`AgentRuntime::new_runner_id`].
+///
+/// The pid alone is not enough: two runs of the same turn inside one process
+/// (a control worker and a delegation worker, or two threads of one host) share
+/// it, and a refused claim must be able to name a *different* owner.
+static RUNNER_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+impl AgentRuntime {
+    /// Identity of one run of a turn, for the durable turn lease (P01).
+    ///
+    /// Opaque to storage: only equality matters. Two runs — in one process or
+    /// in two — must never mint the same value, so the id carries the pid and a
+    /// process-local sequence. A pid reused after a restart is harmless: the
+    /// stale lease it collides with belongs to a dead runner, and taking the
+    /// turn over is exactly what the new process is for.
+    pub fn new_runner_id(&self) -> String {
+        format!(
+            "runner-{}-{}",
+            std::process::id(),
+            RUNNER_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        )
+    }
+}
+
 impl AgentRuntime {
     #[allow(clippy::too_many_arguments)]
     pub fn new(

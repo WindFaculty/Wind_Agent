@@ -38,12 +38,16 @@ function unwrap<T>(raw: unknown): T {
 }
 
 /**
- * Mock handlers for this feature; registered from app/bootstrap/mocks.ts.
- * Owner: desktop/01-agent-runtime
+ * TEST-ONLY mock backend for the agent feature. Owner: desktop/01-agent-runtime.
  *
- * Registering resets the fixture store, so tests start from canon every time.
+ * The agent commands are wired to the real host, so no production path may
+ * register these handlers: `app/bootstrap/mocks.ts` must not import this file.
+ * Only the vitest harness (`src/test/mocks.ts`) and `agent.test.tsx` do, which
+ * keeps the canon fixtures available to UI tests without putting them back on
+ * the runtime path. Registering resets the fixture store, so tests start from
+ * canon every time.
  */
-export function registerAgentMocks(): void {
+export function registerAgentTestMocks(): void {
   resetAgentFixtures();
   pendingApprovals = [
     { approval_id: "apr_mock_1", operation_id: "op_mock_1", state: "pending" },
@@ -472,3 +476,4 @@ function scheduleTurnEvents(turn: PendingTurn): void {
   scheduleMockEvent(3_900, "agent.usage.updated", { sessionId, usage: turn.usage });
   scheduleMockEvent(4_000, "agent.log.appended", { sessionId, entry: turn.log });
 }
+

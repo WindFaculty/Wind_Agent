@@ -63,7 +63,7 @@ runtime, working set, delegation, control execution, integration dispatch); bả
 | `principals` | principal + kind | PK |
 | `workspaces` | canonical root duy nhất | UNIQUE(canonical_root), FK principal |
 | `sessions` | state, revision, mode, lineage, archived_at | CHECK state, FK principal/workspace/self(fork) |
-| `turns` | ordinal, state, execution_phase | UNIQUE(session_id, ordinal); partial UNIQUE một non-terminal turn/session |
+| `turns` | ordinal, state, execution_phase, lease_owner | UNIQUE(session_id, ordinal); partial UNIQUE một non-terminal turn/session |
 | `events` | envelope + sequence theo session | UNIQUE(session_id, sequence), FK session, append-only |
 | `command_idempotency` | scope, key, payload_hash, receipt | PK(scope, idempotency_key) |
 | `tasks`, `task_attempts` | durable state model G03+ | FK, UNIQUE(task_id, attempt_number) |

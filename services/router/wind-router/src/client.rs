@@ -103,7 +103,14 @@ impl RouterClient {
         if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
             return Err(RouterClientError::InvalidUrl(base_url));
         }
+        // The router keeps a live stream alive with an SSE keep-alive every
+        // 15 s, so a read that stays silent for six intervals is a dead
+        // connection, not a quiet one. Without these bounds a half-open TCP
+        // connection stalls the caller forever: the per-request deadline is
+        // enforced by the router, and a dead router enforces nothing.
         let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(90))
             .build()
             .map_err(|error| RouterClientError::Transport(error.to_string()))?;
         Ok(Self {
