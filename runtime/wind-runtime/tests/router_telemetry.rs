@@ -51,11 +51,7 @@ impl Harness {
     }
 
     fn client(&self) -> TestClient {
-        let control = RuntimeControl::new(
-            self.runtime(),
-            self.workspace.path().to_path_buf(),
-            7,
-        );
+        let control = RuntimeControl::new(self.runtime(), self.workspace.path().to_path_buf(), 7);
         let server = Arc::new(ControlServer::new(control));
         ControlClient::new(LoopbackTransport::new(server)).with_backoff(Backoff {
             base: Duration::ZERO,
@@ -65,7 +61,11 @@ impl Harness {
     }
 
     fn workspace_db(&self) -> std::path::PathBuf {
-        self.workspace.path().join(".wind").join("state").join("wind.db")
+        self.workspace
+            .path()
+            .join(".wind")
+            .join("state")
+            .join("wind.db")
     }
 
     fn open(&self) -> rusqlite::Connection {
@@ -157,10 +157,9 @@ impl Harness {
     }
 
     fn seed_provider_health(&self, state: &str) {
-        let connection = rusqlite::Connection::open(
-            self.router_db.parent().unwrap().join("provider_health.db"),
-        )
-        .expect("provider health db");
+        let connection =
+            rusqlite::Connection::open(self.router_db.parent().unwrap().join("provider_health.db"))
+                .expect("provider health db");
         connection
             .execute_batch(
                 "CREATE TABLE provider_health (
@@ -255,7 +254,10 @@ fn dashboard_reports_durable_metrics_and_series() {
     assert_eq!(dashboard["metrics"]["errorRate"], serde_json::json!(50.0));
     // Both seeded requests ran for 2s; latency is a real measurement. TTFT was
     // never recorded: it must be null, not 0.
-    assert_eq!(dashboard["metrics"]["latencyP50Ms"], serde_json::json!(2000.0));
+    assert_eq!(
+        dashboard["metrics"]["latencyP50Ms"],
+        serde_json::json!(2000.0)
+    );
     assert_eq!(dashboard["metrics"]["ttftMs"], serde_json::json!(null));
 
     let series = dashboard["series"].as_array().unwrap();
@@ -265,7 +267,10 @@ fn dashboard_reports_durable_metrics_and_series() {
         .unwrap();
     let points = requests["points"].as_array().unwrap();
     assert_eq!(points.len(), 24);
-    let total: f64 = points.iter().map(|point| point["v"].as_f64().unwrap()).sum();
+    let total: f64 = points
+        .iter()
+        .map(|point| point["v"].as_f64().unwrap())
+        .sum();
     assert_eq!(total, 2.0);
     let errors = series.iter().find(|entry| entry["id"] == "errors").unwrap();
     assert_eq!(
@@ -281,7 +286,10 @@ fn dashboard_reports_durable_metrics_and_series() {
     assert_eq!(dashboard["providerTraffic"][0]["providerId"], "openrouter");
     assert_eq!(dashboard["providerTraffic"][0]["requests"], 2);
     assert_eq!(dashboard["providerTraffic"][0]["share"], 100.0);
-    assert_eq!(dashboard["modelTraffic"][0]["model"], "anthropic/claude-sonnet-4.5");
+    assert_eq!(
+        dashboard["modelTraffic"][0]["model"],
+        "anthropic/claude-sonnet-4.5"
+    );
 }
 
 #[test]
@@ -290,7 +298,10 @@ fn dashboard_without_any_rows_reads_unknown_not_zero() {
     let mut client = harness.client();
     let dashboard = client.router_dashboard_get(None).expect("dashboard");
     assert_eq!(dashboard["metrics"]["requests"], serde_json::json!(null));
-    assert_eq!(dashboard["metrics"]["activeRequests"], serde_json::json!(null));
+    assert_eq!(
+        dashboard["metrics"]["activeRequests"],
+        serde_json::json!(null)
+    );
     assert_eq!(dashboard["metrics"]["totalTokens"], serde_json::json!(null));
     assert_eq!(dashboard["series"], serde_json::json!([]));
     assert_eq!(dashboard["providerTraffic"], serde_json::json!([]));
@@ -409,7 +420,10 @@ fn request_detail_carries_the_attempt_chain() {
     let missing = client
         .router_request_get("req-does-not-exist")
         .expect_err("missing request");
-    assert!(format!("{missing}").contains("durable terminal"), "{missing}");
+    assert!(
+        format!("{missing}").contains("durable terminal"),
+        "{missing}"
+    );
 }
 
 #[test]
@@ -442,7 +456,10 @@ fn sidecar_attempts_fill_in_when_the_workspace_sink_is_empty() {
         )
         .unwrap();
     let started = at_hours_ago(1);
-    let finished = Timestamp::now_utc().plus_seconds(-3_500).unwrap().to_rfc3339_utc();
+    let finished = Timestamp::now_utc()
+        .plus_seconds(-3_500)
+        .unwrap()
+        .to_rfc3339_utc();
     connection
         .execute(
             "INSERT INTO router_requests(request_id, payload_json) VALUES (?1, ?2)",
@@ -453,9 +470,21 @@ fn sidecar_attempts_fill_in_when_the_workspace_sink_is_empty() {
         )
         .unwrap();
     for (attempt, provider, model, outcome, error_kind) in [
-        (1, "anthropic", "claude-sonnet-4.5", "Failed", Some("RateLimit")),
+        (
+            1,
+            "anthropic",
+            "claude-sonnet-4.5",
+            "Failed",
+            Some("RateLimit"),
+        ),
         (2, "openai", "gpt-5.1", "Failed", Some("RateLimit")),
-        (3, "openrouter", "anthropic/claude-sonnet-4.5", "Completed", None),
+        (
+            3,
+            "openrouter",
+            "anthropic/claude-sonnet-4.5",
+            "Completed",
+            None,
+        ),
     ] {
         connection
             .execute(
@@ -488,7 +517,10 @@ fn sidecar_attempts_fill_in_when_the_workspace_sink_is_empty() {
     // A fallback chain switched provider, which is the only signal the router
     // rows carry.
     assert_eq!(detail["fallback"], true);
-    assert!(detail["requestPreview"].as_str().unwrap().contains("hello there"));
+    assert!(detail["requestPreview"]
+        .as_str()
+        .unwrap()
+        .contains("hello there"));
 
     let list = client
         .router_requests_list(None, None, None, None, None)
@@ -549,5 +581,3 @@ fn empty_workspace_request_list_is_empty_not_an_error() {
         .expect("list");
     assert_eq!(rows, serde_json::json!([]));
 }
-
-

@@ -46,7 +46,10 @@ impl AppCore {
             .ok_or_else(|| AppError::State("host client is not connected".to_string()))
     }
 
-    pub fn router_dashboard_get(&mut self, query: DashboardQuery) -> Result<serde_json::Value, AppError> {
+    pub fn router_dashboard_get(
+        &mut self,
+        query: DashboardQuery,
+    ) -> Result<serde_json::Value, AppError> {
         let client = self.telemetry_client()?;
         Ok(client.router_dashboard_get(query.window_hours)?)
     }
@@ -56,7 +59,10 @@ impl AppCore {
         Ok(client.router_health_get()?)
     }
 
-    pub fn router_requests_list(&mut self, query: RequestsQuery) -> Result<serde_json::Value, AppError> {
+    pub fn router_requests_list(
+        &mut self,
+        query: RequestsQuery,
+    ) -> Result<serde_json::Value, AppError> {
         let client = self.telemetry_client()?;
         Ok(client.router_requests_list(
             query.provider_id.as_deref(),
@@ -67,7 +73,10 @@ impl AppCore {
         )?)
     }
 
-    pub fn router_request_get(&mut self, query: RequestByIdQuery) -> Result<serde_json::Value, AppError> {
+    pub fn router_request_get(
+        &mut self,
+        query: RequestByIdQuery,
+    ) -> Result<serde_json::Value, AppError> {
         let client = self.telemetry_client()?;
         Ok(client.router_request_get(&query.request_id)?)
     }

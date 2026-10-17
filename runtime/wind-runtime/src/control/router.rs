@@ -27,6 +27,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use wind_adapters::persistence::router_telemetry as telemetry;
 use wind_kernel::{ErrorCode, RuntimeError, Timestamp};
+use wind_model::catalog::StaticModelCatalog;
 use wind_protocol::control::ControlRequest;
 
 use crate::bootstrap::error::AppError;
@@ -86,14 +87,14 @@ pub(crate) fn dashboard(
         .map_err(|error| map_app(request, AppError::Storage(error)))?;
 
     let catalog = runtime.models.catalog();
-    let view = assemble_dashboard(total_rows, active, rows, window_hours, now_ms, |provider_id| {
-        catalog
-            .providers()
-            .iter()
-            .find(|record| record.provider_id == provider_id)
-            .map(|record| record.display_name.clone())
-            .unwrap_or_else(|| provider_id.to_string())
-    });
+    let view = assemble_dashboard(
+        total_rows,
+        active,
+        rows,
+        window_hours,
+        now_ms,
+        |provider_id| provider_label(catalog, provider_id),
+    );
     to_value(request, &view)
 }
 
@@ -221,16 +222,12 @@ pub(crate) fn request(
         }
     }
 
-    let response_preview = row
-        .response_json
-        .as_deref()
-        .map(cap_preview)
-        .or_else(|| {
-            sidecar_preview
-                .as_ref()
-                .and_then(|preview| preview.final_response_json.as_deref())
-                .map(cap_preview)
-        });
+    let response_preview = row.response_json.as_deref().map(cap_preview).or_else(|| {
+        sidecar_preview
+            .as_ref()
+            .and_then(|preview| preview.final_response_json.as_deref())
+            .map(cap_preview)
+    });
     let request_preview = sidecar_preview
         .as_ref()
         .and_then(|preview| preview.payload_json.as_deref())
@@ -258,14 +255,7 @@ pub(crate) fn health(
 ) -> Result<Value, RuntimeError> {
     let now_ms = Timestamp::now_utc().unix_millis();
     let catalog = runtime.models.catalog();
-    let label_of = |provider_id: &str| {
-        catalog
-            .providers()
-            .iter()
-            .find(|record| record.provider_id == provider_id)
-            .map(|record| record.display_name.clone())
-            .unwrap_or_else(|| provider_id.to_string())
-    };
+    let label_of = |provider_id: &str| provider_label(catalog, provider_id);
 
     // Router mode: the sidecar's shared store is the authority. Fall back to
     // the host gateway's store when that file has no records (a router that
@@ -330,6 +320,17 @@ pub(crate) fn health(
 // ---------------------------------------------------------------------------
 // Dashboard assembly (pure; unit-tested with row literals)
 // ---------------------------------------------------------------------------
+
+/// Display label for a provider id, falling back to the id itself. Shared by
+/// the dashboard traffic shares and the health entries.
+fn provider_label(catalog: &StaticModelCatalog, provider_id: &str) -> String {
+    catalog
+        .providers()
+        .iter()
+        .find(|record| record.provider_id == provider_id)
+        .map(|record| record.display_name.clone())
+        .unwrap_or_else(|| provider_id.to_string())
+}
 
 fn assemble_dashboard(
     total_rows: u64,
@@ -454,38 +455,35 @@ fn assemble_dashboard(
 
     let mut series = Vec::new();
     if started {
+        let request_points: Vec<f64> = requests.iter().map(|v| *v as f64).collect();
         series.push(bucket_series(
             "requests",
             "Requests",
             "requests",
             window_start,
             bucket_ms,
-            &requests.iter().map(|value| *value as f64).collect::<Vec<_>>(),
+            &request_points,
         ));
         if total_tokens.is_some() {
+            let token_points: Vec<f64> = tokens.iter().map(|v| v.unwrap_or(0) as f64).collect();
             series.push(bucket_series(
                 "tokens",
                 "Tokens",
                 "tokens",
                 window_start,
                 bucket_ms,
-                &tokens
-                    .iter()
-                    .map(|value| value.unwrap_or(0) as f64)
-                    .collect::<Vec<_>>(),
+                &token_points,
             ));
         }
         if cost_usd.is_some() {
+            let cost_points: Vec<f64> = cost.iter().map(|v| v.unwrap_or(0.0)).collect();
             series.push(bucket_series(
                 "cost",
                 "Cost",
                 "usd",
                 window_start,
                 bucket_ms,
-                &cost
-                    .iter()
-                    .map(|value| value.unwrap_or(0.0))
-                    .collect::<Vec<_>>(),
+                &cost_points,
             ));
         }
         series.push(bucket_series(
@@ -726,9 +724,8 @@ fn request_preview_from_payload(raw: &str) -> Option<String> {
         .get("session_id")
         .and_then(Value::as_str)
         .unwrap_or("(unbound)");
-    let mut out = format!(
-        "POST /v1/chat/completions\nmodel: {model}\nsession: {session}\nmessages:\n"
-    );
+    let mut out =
+        format!("POST /v1/chat/completions\nmodel: {model}\nsession: {session}\nmessages:\n");
     if let Some(messages) = payload.get("messages").and_then(Value::as_array) {
         for message in messages.iter().take(6) {
             let role = message.get("role").and_then(Value::as_str).unwrap_or("?");
@@ -997,4 +994,5 @@ fn not_found(request: &ControlRequest, request_id: &str) -> RuntimeError {
         format!("request {request_id} is not a durable terminal request"),
     )
 }
-#[cfg(test)] mod tests;
+#[cfg(test)]
+mod tests;

@@ -108,14 +108,13 @@ pub struct RouterRequestPreview {
     pub final_response_json: Option<String>,
 }
 
-const TERMINAL_STATES_SQL: &str =
-    "'COMPLETED','FAILED','CANCELLED','INTERRUPTED'";
+const TERMINAL_STATES_SQL: &str = "'COMPLETED','FAILED','CANCELLED','INTERRUPTED'";
 
 /// Total durable logical requests, for "no telemetry exists yet" detection.
 pub fn count_model_requests(conn: &ReadConn<'_>) -> Result<u64, StorageError> {
-    let count: i64 =
-        conn.raw()
-            .query_row("SELECT COUNT(*) FROM model_requests", [], |row| row.get(0))?;
+    let count: i64 = conn
+        .raw()
+        .query_row("SELECT COUNT(*) FROM model_requests", [], |row| row.get(0))?;
     Ok(count.max(0) as u64)
 }
 
@@ -305,10 +304,8 @@ pub fn sidecar_attempt_stats(
              FROM router_attempts WHERE request_id IN ({placeholders}) GROUP BY request_id"
         );
         let mut statement = connection.prepare(&sql)?;
-        let params: Vec<&dyn rusqlite::ToSql> = chunk
-            .iter()
-            .map(|id| id as &dyn rusqlite::ToSql)
-            .collect();
+        let params: Vec<&dyn rusqlite::ToSql> =
+            chunk.iter().map(|id| id as &dyn rusqlite::ToSql).collect();
         let rows = statement.query_map(params.as_slice(), |row| {
             let id: String = row.get(0)?;
             let count: i64 = row.get(1)?;

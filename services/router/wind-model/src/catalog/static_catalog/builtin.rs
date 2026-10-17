@@ -400,8 +400,7 @@ pub(super) fn models() -> Vec<ModelRecord> {
             cost_class: ModelCostClass::Free,
             cost_evidence: Some(ModelCostEvidence::new(
                 "openrouter-models-endpoint-2026-10-05",
-                Timestamp::parse("2026-10-05T00:00:00Z")
-                    .expect("valid catalog observation date"),
+                Timestamp::parse("2026-10-05T00:00:00Z").expect("valid catalog observation date"),
             )),
         },
         ModelRecord {

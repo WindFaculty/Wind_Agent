@@ -397,8 +397,13 @@ impl DelegationCore {
                 }
                 cursor = next;
             }
-            let released =
-                writer.release(tx, &assignment_id, LeaseState::Active, LeaseState::Released, now)?;
+            let released = writer.release(
+                tx,
+                &assignment_id,
+                LeaseState::Active,
+                LeaseState::Released,
+                now,
+            )?;
             if !released {
                 tracing::warn!(
                     component = "wind-delegation",

@@ -258,13 +258,9 @@ impl ControlMethod {
             // than inventing a second spelling for the same id.
             ControlMethod::UsageGet => &["task_id"],
             ControlMethod::RouterDashboardGet => &["window_hours"],
-            ControlMethod::RouterRequestsList => &[
-                "provider_id",
-                "model",
-                "result",
-                "session_id",
-                "limit",
-            ],
+            ControlMethod::RouterRequestsList => {
+                &["provider_id", "model", "result", "session_id", "limit"]
+            }
             ControlMethod::EmergencyStop => &["reason"],
             ControlMethod::IntegrationStatus => &["integration_id"],
             ControlMethod::IntegrationDispatch => &[

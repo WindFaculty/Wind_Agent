@@ -307,7 +307,9 @@ mod source_qa_tests {
     #[test]
     fn a_write_without_path_is_a_schema_refusal() {
         let registry = builtin_registry().unwrap();
-        assert!(matches!(registry.validate("write_file", &serde_json::json!({"content": "x"})),
-                         Err(ToolError::SchemaInvalid { tool_id, .. }) if tool_id == "write_file"));
+        assert!(
+            matches!(registry.validate("write_file", &serde_json::json!({"content": "x"})),
+                         Err(ToolError::SchemaInvalid { tool_id, .. }) if tool_id == "write_file")
+        );
     }
 }

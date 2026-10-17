@@ -193,8 +193,10 @@ mod tests {
     fn an_unprotected_channel_root_allows_its_owner() {
         let beta = ChannelLayout::for_channel(ChannelKind::Beta, "D:/wind");
         let registry = ProtectedPathRegistry::new();
-        assert_eq!(beta.attempt_write(&registry, TrustZone::Beta, &beta.data_root),
-                   WriteOutcome::Allowed);
+        assert_eq!(
+            beta.attempt_write(&registry, TrustZone::Beta, &beta.data_root),
+            WriteOutcome::Allowed
+        );
     }
 
     #[test]

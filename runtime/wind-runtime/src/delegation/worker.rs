@@ -42,9 +42,7 @@ use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::Arc;
 
-use wind_adapters::persistence::{
-    Fence, FenceLoss, TaskEventInboxRepository, WorkerResultRequest,
-};
+use wind_adapters::persistence::{Fence, FenceLoss, TaskEventInboxRepository, WorkerResultRequest};
 use wind_agent::{
     Assignment, BudgetAmount, CodingOutcome, EvidenceRef, TaskState, TurnState, WorkerOutput,
     WorkerResult, WorkerStatus,
@@ -96,7 +94,9 @@ pub enum SubAgentOutcome {
     Cancelled,
     /// The turn did not report a trustworthy measurement. The reservation is
     /// held, never released.
-    UsageUnknown { reason: String },
+    UsageUnknown {
+        reason: String,
+    },
 }
 
 impl SubAgentOutcome {
@@ -399,7 +399,9 @@ pub(crate) fn run_sub_agent(
     // a fact about the thread and not about the row. It is idempotent, so the
     // first caller in the repository being a worker that may already have been
     // idled by `complete_from` is fine.
-    if let Err(error) = core.with_scheduler(|scheduler| scheduler.confirm_worker_stopped(&ticket.worker_id)) {
+    if let Err(error) =
+        core.with_scheduler(|scheduler| scheduler.confirm_worker_stopped(&ticket.worker_id))
+    {
         tracing::warn!(
             component = "wind-delegation",
             event = "delegation.worker.confirm_stopped_failed",

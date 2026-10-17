@@ -201,5 +201,27 @@ Không file nào khác ngoài owned + allowed.
   chú `ponytail:` trong `router_telemetry.rs`.
 - Preview request chỉ có khi router DB tồn tại (payload do router lưu); workspace DB không lưu
   request payload. Preview cap 2000 ký tự.
-- `runtime/wind-runtime/src/control/router.rs` đúng 1000 LOC (ngưỡng gate là `> 1000`); file
-  handler.rs đã tách test để tránh debt entry.
+- `runtime/wind-runtime/src/control/router.rs` giữ dưới ngưỡng gate sau rustfmt (998 LOC,
+  ngưỡng `> 1000`); nhãn provider tách thành helper `provider_label` dùng chung cho dashboard
+  và health. File handler.rs đã tách test để tránh debt entry.
+
+## Merge prep (2026-10-17)
+
+- `cargo fmt --all` phát hiện drift có sẵn trên `origin/main` (8 file `delegation/*`) và drift
+  của nhánh này (13 file, gồm 23 file tổng sau khi format); đã format toàn bộ — gate
+  `cargo fmt --all -- --check` xanh. Fmt làm `control/router.rs` từ 1000 lên 1006 LOC nên file
+  được nén lại (hoist closure, bind series slice, helper `provider_label`) → 998 LOC, gate
+  `file_size` xanh.
+- Live check thật: spawn `wind-host.exe`, workspace tạm, seed `wind.db` bằng Python, gọi 4 lệnh
+  qua named pipe length-prefixed — dashboard/list/detail/health khớp số liệu seed; DB rỗng trả
+  `null`/series rỗng; `WIND_ROUTER_DB` trỏ file chưa tồn tại vẫn đọc workspace DB bình thường.
+- Gates xanh tại thời điểm chuẩn bị merge: fmt, build --workspace, architecture tests (kể cả
+  file_size), desktop-app (40+1 ignored), adapters health store (3), wind-model lib (107),
+  runtime lib (78) + router_telemetry (9), catalog, schema check, schema counts, capability
+  coverage, renderer lint/typecheck/vitest (112).
+- Pre-existing đỏ trên `origin/main`, không thuộc nhánh này (file trùng main 100%):
+  `clippy --workspace --all-targets --all-features` fail ở `wind-agent/src/join/parent.rs:595`
+  (op_ref), `wind-agent/src/join/verifier_tests.rs:50` (useless_vec), và 8 lint trong
+  `wind-adapters/src/persistence/{agent/delegation/inbox.rs, agent/delegation/writer.rs,
+  agent/turn.rs, integration.rs}` (chỉ lộ sau khi wind-agent hết lỗi).
+  `delegation_join_production` (7 test) đỏ trên base — xem mục Tests.

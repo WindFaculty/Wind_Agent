@@ -1,4 +1,4 @@
-﻿//! The parent-side join, in production shape (milestone M6).
+//! The parent-side join, in production shape (milestone M6).
 //!
 //! Every case runs the real composition root: one `Storage` with its ownership
 //! lock, the real `DelegationWriter`, the real `SqliteBudgetLedger`, the real
@@ -43,6 +43,7 @@ use wind_agent::{
 };
 use wind_fixtures::{DeterministicIds, FakeClock};
 use wind_kernel::{ArtifactId, SessionId, TaskId};
+use wind_platform::database::{OwnerInfo, OwnershipLock};
 use wind_runtime::delegation::{
     ChildPlan, DelegationConfig, DelegationError, DelegationPlan, DelegationRuntime, RolePolicy,
     SubAgentOutcome, SubAgentRequest, SubAgentTurn, SPAWN_SUBAGENT,
@@ -51,7 +52,6 @@ use wind_runtime::{
     AgentSettings, Clock, CostRoutingSettings, GatewaySettings, IdSource, LoggingMode,
     ProviderConfig, ProviderInstanceSettings, RuntimeOptions, WindRuntime,
 };
-use wind_platform::database::{OwnerInfo, OwnershipLock};
 
 // ---------------------------------------------------------------------------
 // The plan
@@ -99,14 +99,28 @@ fn edge(from: &str, to: &str, output: &str) -> TaskEdge {
 /// last is what lets the children run first when the pool is small.
 fn fanout(session: SessionId) -> DelegationPlan {
     let tasks = vec![
-        ChildPlan::new(task(PARENT), WorkerRole::Integrator, "integrate the fan-out")
-            .budgeted(BudgetAmount::new(20, 20, 20_000), BudgetAmount::ZERO),
+        ChildPlan::new(
+            task(PARENT),
+            WorkerRole::Integrator,
+            "integrate the fan-out",
+        )
+        .budgeted(BudgetAmount::new(20, 20, 20_000), BudgetAmount::ZERO),
         ChildPlan::new(task(CHILD_A), WorkerRole::Implementer, "write the change")
             .child_of(task(PARENT))
-            .budgeted(BudgetAmount::new(4, 4, 4_000), BudgetAmount::new(2, 2, 2_000)),
-        ChildPlan::new(task(CHILD_B), WorkerRole::Implementer, "write the other change")
-            .child_of(task(PARENT))
-            .budgeted(BudgetAmount::new(4, 4, 4_000), BudgetAmount::new(2, 2, 2_000)),
+            .budgeted(
+                BudgetAmount::new(4, 4, 4_000),
+                BudgetAmount::new(2, 2, 2_000),
+            ),
+        ChildPlan::new(
+            task(CHILD_B),
+            WorkerRole::Implementer,
+            "write the other change",
+        )
+        .child_of(task(PARENT))
+        .budgeted(
+            BudgetAmount::new(4, 4, 4_000),
+            BudgetAmount::new(2, 2, 2_000),
+        ),
         // `.verifying()` is the one thing that says which child carries the
         // verdict, and it also makes the child optional so a slow human cannot
         // take the parent down. `WorkerRole::Verifier` is a capability label and
@@ -114,7 +128,10 @@ fn fanout(session: SessionId) -> DelegationPlan {
         ChildPlan::new(task(VERIFIER), WorkerRole::Verifier, "judge the work")
             .child_of(task(PARENT))
             .verifying()
-            .budgeted(BudgetAmount::new(2, 2, 2_000), BudgetAmount::new(1, 1, 1_000)),
+            .budgeted(
+                BudgetAmount::new(2, 2, 2_000),
+                BudgetAmount::new(1, 1, 1_000),
+            ),
     ];
     DelegationPlan::new(session, tasks).with_edges(vec![
         edge(PARENT, CHILD_A, "out_a"),
@@ -247,9 +264,7 @@ impl Scripted {
         })
     }
 
-    fn body(
-        outcome: impl Fn(&TaskId) -> SubAgentOutcome + Send + Sync + 'static,
-    ) -> Body {
+    fn body(outcome: impl Fn(&TaskId) -> SubAgentOutcome + Send + Sync + 'static) -> Body {
         Arc::new(outcome)
     }
 
@@ -414,7 +429,9 @@ fn drive_until(
 }
 
 fn durable_state(delegation: &DelegationRuntime, id: &str) -> Option<TaskState> {
-    delegation.durable_task_state(&task(id)).expect("read the durable row")
+    delegation
+        .durable_task_state(&task(id))
+        .expect("read the durable row")
 }
 
 // ---------------------------------------------------------------------------
@@ -433,11 +450,9 @@ fn the_durable_parent_completes_after_the_runtime_is_dropped() {
             config(&workspace, 3),
         )
         .expect("open the delegation runtime");
-        delegation.set_turn(
-            Scripted::new(accepting(
-                "answer=PASSED; reason=both children reported what they owed",
-            )) as Arc<dyn SubAgentTurn>,
-        );
+        delegation.set_turn(Scripted::new(accepting(
+            "answer=PASSED; reason=both children reported what they owed",
+        )) as Arc<dyn SubAgentTurn>);
 
         // The join is seeded by the pump, not at `open`, and only for a task that
         // may fan out. The reason nothing is seeded yet is the precondition in
@@ -457,7 +472,9 @@ fn the_durable_parent_completes_after_the_runtime_is_dropped() {
         );
         assert!(settled, "the parent reached COMPLETED durably");
         assert!(
-            notes.iter().any(|note| note.contains("REQUEUED") || note.contains("FAILED")),
+            notes
+                .iter()
+                .any(|note| note.contains("REQUEUED") || note.contains("FAILED")),
             "the round had no rejection, so a requeue note would be a lie: {notes:?}"
         );
         assert!(
@@ -468,8 +485,14 @@ fn the_durable_parent_completes_after_the_runtime_is_dropped() {
         // second `spawn` cannot keep answering `Finished` forever.
         assert_eq!(delegation.join_phase(&task(PARENT)), None);
         // Both halves of the milestone, in memory and on disk, agreeing.
-        assert_eq!(delegation.task_state(&task(PARENT)), Some(TaskState::Completed));
-        assert_eq!(durable_state(&delegation, PARENT), Some(TaskState::Completed));
+        assert_eq!(
+            delegation.task_state(&task(PARENT)),
+            Some(TaskState::Completed)
+        );
+        assert_eq!(
+            durable_state(&delegation, PARENT),
+            Some(TaskState::Completed)
+        );
         // The verifier really ran as a task, under its own role, and it is not a
         // second state machine over the parent's row.
         assert_eq!(
@@ -533,7 +556,10 @@ fn a_dead_required_child_fails_the_parent_durably() {
     // the second failure with the default `max_attempts = 2` is `FailParent` â€” the
     // only class that names a root cause, and therefore the only one that fails a
     // parent.
-    bodies.insert(CHILD_B.to_string(), Scripted::body(|_| failed("never wrote the change")));
+    bodies.insert(
+        CHILD_B.to_string(),
+        Scripted::body(|_| failed("never wrote the change")),
+    );
     let script = Scripted::new(bodies);
     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
 
@@ -550,7 +576,10 @@ fn a_dead_required_child_fails_the_parent_durably() {
 
     // In memory too, and by the same route: the join asked the scheduler and the
     // scheduler decided.
-    assert_eq!(delegation.task_state(&task(PARENT)), Some(TaskState::Failed));
+    assert_eq!(
+        delegation.task_state(&task(PARENT)),
+        Some(TaskState::Failed)
+    );
     // The sibling was stopped, not left holding a lease.
     assert!(
         delegation.task_state(&task(CHILD_A)) == Some(TaskState::Cancelled),
@@ -572,9 +601,12 @@ fn a_superseded_verdict_does_not_complete_a_re_dispatched_parent() {
     let harness = harness();
     let workspace = harness.dir.path().to_path_buf();
     let script = Scripted::new(accepting("answer=PASSED; reason=stale verdict"));
-    let delegation =
-        DelegationRuntime::open(Arc::clone(&harness.runtime), fanout(harness.session.clone()), config(&workspace, 3))
-            .expect("open the delegation runtime");
+    let delegation = DelegationRuntime::open(
+        Arc::clone(&harness.runtime),
+        fanout(harness.session.clone()),
+        config(&workspace, 3),
+    )
+    .expect("open the delegation runtime");
     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
 
     // Pump until the verifier's verdict is durably recorded but the pump has not
@@ -586,7 +618,10 @@ fn a_superseded_verdict_does_not_complete_a_re_dispatched_parent() {
         let rows = delegation
             .worker_results(&task(VERIFIER))
             .expect("read the verifier's rows");
-        if rows.iter().any(|row| row.evidence.contains("answer=PASSED")) {
+        if rows
+            .iter()
+            .any(|row| row.evidence.contains("answer=PASSED"))
+        {
             verdict_landed = true;
             break;
         }
@@ -662,9 +697,12 @@ fn the_driver_thread_returns_before_the_verdict_exists() {
     let harness = harness();
     let workspace = harness.dir.path().to_path_buf();
     let script = Scripted::new(accepting("answer=PASSED; reason=late"));
-    let delegation =
-        DelegationRuntime::open(Arc::clone(&harness.runtime), fanout(harness.session.clone()), config(&workspace, 3))
-            .expect("open the delegation runtime");
+    let delegation = DelegationRuntime::open(
+        Arc::clone(&harness.runtime),
+        fanout(harness.session.clone()),
+        config(&workspace, 3),
+    )
+    .expect("open the delegation runtime");
     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
 
     // Pump until the verifier is inside its turn â€” parked, with no verdict.
@@ -733,12 +771,13 @@ fn a_rejection_re_queues_with_feedback_in_the_next_prompt() {
     const REASON: &str = "tsk_child_a never wrote the migration";
     let harness = harness();
     let workspace = harness.dir.path().to_path_buf();
-    let script = Scripted::new(accepting(&format!(
-        "answer=FAILED; reason={REASON}"
-    )));
-    let delegation =
-        DelegationRuntime::open(Arc::clone(&harness.runtime), fanout(harness.session.clone()), config(&workspace, 3))
-            .expect("open the delegation runtime");
+    let script = Scripted::new(accepting(&format!("answer=FAILED; reason={REASON}")));
+    let delegation = DelegationRuntime::open(
+        Arc::clone(&harness.runtime),
+        fanout(harness.session.clone()),
+        config(&workspace, 3),
+    )
+    .expect("open the delegation runtime");
     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
 
     // Pump until one of the children is dispatched a SECOND time, and read the
@@ -762,9 +801,8 @@ fn a_rejection_re_queues_with_feedback_in_the_next_prompt() {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    let ticket = retried.expect(
-        "a rejected child is re-queued with the verifier's words in its NEXT prompt",
-    );
+    let ticket = retried
+        .expect("a rejected child is re-queued with the verifier's words in its NEXT prompt");
     assert_eq!(
         delegation.join_phase(&task(PARENT)),
         Some(JoinPhase::WaitingChildren),
@@ -829,9 +867,8 @@ fn a_parent_that_may_not_spawn_runs_as_a_plain_turn() {
     );
 
     let script = Scripted::new(accepting("answer=PASSED; reason=never read"));
-    let delegation =
-        DelegationRuntime::open(Arc::clone(&harness.runtime), plan, settings)
-            .expect("open the delegation runtime");
+    let delegation = DelegationRuntime::open(Arc::clone(&harness.runtime), plan, settings)
+        .expect("open the delegation runtime");
     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
 
     // Pump long enough that a join would have been seeded, stepped and reported.
@@ -890,9 +927,12 @@ fn a_verifier_cannot_fork_and_the_recursion_stops_there() {
         "a verifier that forks an implementer writes the code it exists to check"
     );
     let script = Scripted::new(accepting("answer=PASSED; reason=role check"));
-    let delegation =
-        DelegationRuntime::open(Arc::clone(&harness.runtime), fanout(harness.session.clone()), settings)
-            .expect("open the delegation runtime");
+    let delegation = DelegationRuntime::open(
+        Arc::clone(&harness.runtime),
+        fanout(harness.session.clone()),
+        settings,
+    )
+    .expect("open the delegation runtime");
     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
 
     // Pump until the verifier is a real task with a real issued assignment, so the
@@ -918,9 +958,16 @@ fn a_verifier_cannot_fork_and_the_recursion_stops_there() {
     let refused = delegation
         .submit_child(
             &task(VERIFIER),
-            ChildPlan::new(task("tsk_grandchild"), WorkerRole::Implementer, "do the work")
-                .child_of(task(VERIFIER))
-                .budgeted(BudgetAmount::new(2, 2, 2_000), BudgetAmount::new(1, 1, 1_000)),
+            ChildPlan::new(
+                task("tsk_grandchild"),
+                WorkerRole::Implementer,
+                "do the work",
+            )
+            .child_of(task(VERIFIER))
+            .budgeted(
+                BudgetAmount::new(2, 2, 2_000),
+                BudgetAmount::new(1, 1, 1_000),
+            ),
         )
         .expect_err("a verifier must never fork an implementer");
     assert!(

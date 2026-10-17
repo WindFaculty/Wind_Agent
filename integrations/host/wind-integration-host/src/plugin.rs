@@ -447,7 +447,10 @@ mod tests {
     fn stopping_a_running_plugin_records_stopped() {
         let mut registry = PluginRegistry::new();
         registry.register(spec()).unwrap();
-        assert_eq!(registry.ensure_running("browser").unwrap(), PluginState::Running);
+        assert_eq!(
+            registry.ensure_running("browser").unwrap(),
+            PluginState::Running
+        );
         registry.stop("browser").unwrap();
         assert_eq!(registry.state_of("browser"), Some(PluginState::Stopped));
     }

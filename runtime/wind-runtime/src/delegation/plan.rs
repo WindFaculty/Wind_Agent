@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use wind_agent::join::{ChildSlot, JoinSpec};
 use wind_agent::{
     Assignment, BudgetAmount, DagLimits, JoinTimeouts, OutputContract, RecoveryAction,
     RecoveryPolicy, ReservationId, SchedulerConfig, TaskEdge, TaskSpec, VersionPin, WorkerId,
     WorkerRole,
 };
-use wind_agent::join::{ChildSlot, JoinSpec};
 use wind_kernel::{SessionId, TaskId};
 
 /// Bounded retries for the worker's terminal record. A delivery that cannot be
@@ -147,10 +147,7 @@ impl DelegationConfig {
     /// The capability set a root task starts from, and therefore what its whole
     /// subtree can ever be granted.
     pub fn root_grants(&self, task: &TaskId) -> Vec<String> {
-        self.root_grants
-            .get(task)
-            .cloned()
-            .unwrap_or_default()
+        self.root_grants.get(task).cloned().unwrap_or_default()
     }
 }
 
@@ -389,20 +386,17 @@ impl DelegationPlan {
                 .filter(|edge| edge.from == parent && edge.to == child.task_id)
                 .map(|edge| edge.output.clone())
                 .collect();
-            rosters
-                .entry(parent)
-                .or_default()
-                .push(ChildSlot {
-                    task_id: child.task_id.clone(),
-                    required: !child.optional,
-                    contracts,
-                    absent: false,
-                    on_failure: if child.optional {
-                        RecoveryAction::SkipOptional
-                    } else {
-                        RecoveryAction::FailParent
-                    },
-                });
+            rosters.entry(parent).or_default().push(ChildSlot {
+                task_id: child.task_id.clone(),
+                required: !child.optional,
+                contracts,
+                absent: false,
+                on_failure: if child.optional {
+                    RecoveryAction::SkipOptional
+                } else {
+                    RecoveryAction::FailParent
+                },
+            });
         }
         rosters
             .into_iter()
