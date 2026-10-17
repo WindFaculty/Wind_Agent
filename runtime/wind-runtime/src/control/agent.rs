@@ -74,7 +74,10 @@ impl RuntimeControl {
     }
 
     /// `agent_session_get`: one durable session, or a typed `NotFound`.
-    pub(crate) fn agent_session_get(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+    pub(crate) fn agent_session_get(
+        &self,
+        request: &ControlRequest,
+    ) -> Result<Value, RuntimeError> {
         let session = task_id(request)?;
         let detail = self.agent_session_detail(request, &session)?;
         to_value(request, &detail)
@@ -134,12 +137,7 @@ impl RuntimeControl {
         if let Some(rejection) = receipt.error {
             return Err(rejection);
         }
-        to_value(
-            request,
-            &DeletedView {
-                deleted: true,
-            },
-        )
+        to_value(request, &DeletedView { deleted: true })
     }
 
     /// `agent_messages_list`: durable turn messages, oldest-first.
@@ -390,10 +388,7 @@ impl RuntimeControl {
     }
 
     /// `agent_tools_list`: durable tool operations of one session.
-    pub(crate) fn agent_tools_list(
-        &self,
-        request: &ControlRequest,
-    ) -> Result<Value, RuntimeError> {
+    pub(crate) fn agent_tools_list(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
         let session = task_id(request)?;
         let tools = self.tool_views(&session)?;
         to_value(request, &tools)
@@ -423,10 +418,7 @@ impl RuntimeControl {
     /// which is what the runtime actually knows. `started_at` is the session
     /// creation time; `last_turn_at` is the newest turn update, `null` when the
     /// session never had a turn.
-    pub(crate) fn agent_usage_get(
-        &self,
-        request: &ControlRequest,
-    ) -> Result<Value, RuntimeError> {
+    pub(crate) fn agent_usage_get(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
         let session = task_id(request)?;
         let view = self
             .runtime
@@ -461,9 +453,9 @@ impl RuntimeControl {
                 for row in &operations {
                     let entry = by_tool.entry(row.tool_id.clone()).or_insert((0, Some(0)));
                     entry.0 += 1;
-                    let duration = row
-                        .finished_at
-                        .map(|end| (end.unix_millis() - row.created_at.unix_millis()).max(0) as u64);
+                    let duration = row.finished_at.map(|end| {
+                        (end.unix_millis() - row.created_at.unix_millis()).max(0) as u64
+                    });
                     entry.1 = match (entry.1, duration) {
                         (Some(base), Some(value)) => Some(base + value),
                         (None, _) => None,
@@ -525,14 +517,15 @@ impl RuntimeControl {
         for event in &events {
             let at = event.occurred_at.unix_millis();
             if event.kind == "turn.created" {
-                let turn_id = serde_json::from_str::<Value>(&event.payload)
-                    .ok()
-                    .and_then(|payload| {
-                        payload
-                            .get("turn_id")
-                            .and_then(Value::as_str)
-                            .map(str::to_string)
-                    });
+                let turn_id =
+                    serde_json::from_str::<Value>(&event.payload)
+                        .ok()
+                        .and_then(|payload| {
+                            payload
+                                .get("turn_id")
+                                .and_then(Value::as_str)
+                                .map(str::to_string)
+                        });
                 if let Some(turn_id) = turn_id {
                     views.push(DesktopEventView {
                         name: "agent.turn.started".to_string(),
@@ -618,9 +611,7 @@ impl RuntimeControl {
                 .iter()
                 .filter(|task| !task.state.is_terminal())
                 .count() as u64,
-            last_message_preview: last_message
-                .as_ref()
-                .and_then(message_preview),
+            last_message_preview: last_message.as_ref().and_then(message_preview),
         };
         Ok(AgentSessionDetailView {
             summary,
@@ -770,22 +761,17 @@ impl RuntimeControl {
             .map_err(map_app_storage)
     }
 
-    fn tool_views(
-        &self,
-        session: &SessionId,
-    ) -> Result<Vec<ToolInvocationView>, RuntimeError> {
+    fn tool_views(&self, session: &SessionId) -> Result<Vec<ToolInvocationView>, RuntimeError> {
         let session_owned = session.clone();
         self.runtime
             .core
             .storage
             .read(move |conn| {
-                Ok(
-                    ToolOperationRepository
-                        .list_by_session(conn, &session_owned)?
-                        .into_iter()
-                        .map(|row| tool_view(&session_owned, &row))
-                        .collect::<Vec<_>>(),
-                )
+                Ok(ToolOperationRepository
+                    .list_by_session(conn, &session_owned)?
+                    .into_iter()
+                    .map(|row| tool_view(&session_owned, &row))
+                    .collect::<Vec<_>>())
             })
             .map_err(map_app_storage)
     }
@@ -805,9 +791,7 @@ impl RuntimeControl {
                 let parents = DelegationSnapshot
                     .parents_for_session(conn, &session_owned)?
                     .into_iter()
-                    .map(|(task, parent)| {
-                        (task.as_str().to_string(), parent.as_str().to_string())
-                    })
+                    .map(|(task, parent)| (task.as_str().to_string(), parent.as_str().to_string()))
                     .collect::<BTreeMap<String, String>>();
                 let rows = TaskRepository.list_by_session(conn, &session_owned)?;
                 Ok((tasks, parents, rows))

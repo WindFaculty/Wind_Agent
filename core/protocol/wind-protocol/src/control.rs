@@ -747,12 +747,14 @@ mod tests {
         let mut req = request(ControlMethod::AgentMessageSend, None);
         req.payload
             .insert("task_id".into(), serde_json::json!("ses_abc"));
-        req.payload.insert("text".into(), serde_json::json!("hello"));
+        req.payload
+            .insert("text".into(), serde_json::json!("hello"));
         assert!(req.validate().is_err(), "mutating without a key is refused");
         req.idempotency_key = Some(IdempotencyKey::new("idem_agent_send").unwrap());
         req.payload.remove("text");
         assert!(req.validate().is_err(), "a turn without text is refused");
-        req.payload.insert("text".into(), serde_json::json!("hello"));
+        req.payload
+            .insert("text".into(), serde_json::json!("hello"));
         assert!(req.validate().is_ok());
     }
 

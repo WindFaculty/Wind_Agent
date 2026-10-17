@@ -1,10 +1,7 @@
 # Desktop V1 — Resume Ledger
 
-Cập nhật: sau khi gỡ `integration/desktop-v1`. **Quy tắc làm việc: các feature branch phát triển
-song song trong worktree riêng, KHÔNG merge cho tới khi có yêu cầu rõ ràng.**
-(Plan gốc mục 42–43 có nói integration branch + merge theo wave; người dùng yêu cầu giữ song song,
-nên phần merge đã được gỡ: worktree + branch `integration/desktop-v1` đã xoá, các feature branch
-không bị ảnh hưởng.)
+Cập nhật: sau khi tích hợp `desktop/01-agent-runtime` vào `desktop/00-foundation` theo yêu cầu
+của người dùng. Các branch còn lại sẽ merge theo thứ tự Wave A đã chuẩn bị; chạy gate sau mỗi merge.
 
 ## 1. Điểm neo
 
@@ -34,7 +31,7 @@ app thật chạy + screenshot). Chi tiết: `BASELINE.md`, `ARCHITECTURE.md`.
 
 | # | Branch | SHA | Nội dung chính | Worktree |
 |---|---|---|---|---|
-| 01 | `desktop/01-agent-runtime` | `35444f5` | 14 lệnh `agent_*` thật qua control plane; mock gỡ khỏi production | `WindAgent-wt-01-agent` |
+| 01 | `desktop/01-agent-runtime` | `35444f5` | 14 lệnh `agent_*` thật qua control plane; đã tích hợp tại `99053ca` + `8f1dd33` | `WindAgent-wt-01-agent` |
 | 02 | `desktop/02-assets` | `9c2bac7` | Asset library: migration 0017, registry, 7 lệnh thật | `WindAgent-wt-02-assets` |
 | 03 | `desktop/03-film-core` | `6a0a85b` | Film project + pipeline persistence (migration 0018), 18 lệnh | `WindAgent-wt-03-film` |
 | 04 | `desktop/04-projects` | `ed84c9c` | Final output catalog (0018 → sẽ renumber 0019 khi hợp nhất) | `WindAgent-wt-04-projects` |
@@ -63,11 +60,9 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
   benchmark). Nghĩa là `14`/`15` không còn là "chưa làm" — chúng đang chạy trên `main`, và
   `main` **không** phải ancestor của `desktop/00-foundation` (ngược lại cũng đúng):
   hai nhánh lệch nhau 4 commit mỗi bên, chênh lệch code chỉ là phần local-model.
-- Integration/merge branch 01–12: **vẫn hoãn tới khi người dùng yêu cầu** (đã kiểm bằng
-  `git merge-base --is-ancestor`: không branch nào trong 01–12 nằm trong `main`). Khi đó
-  cần hợp nhất `architecture-debt.toml`, schema, catalog, `app/bootstrap/mocks.ts` (chỉ còn core),
-  `features/router/mocks/*`, ShootingPage (10+11), các điểm cross-branch ghi trong TASK.md
-  của 12 (đăng ký `renderJob.outputLocation` vào Projects catalog).
+- Tích hợp Wave A: 01 đã merge; tiếp tục 02 → 07 → 05 → 06 → 03 → 04. Sau Film Core,
+  tích hợp 08 → 09 → 10 → 11 → 12. Các điểm cần hợp nhất gồm `architecture-debt.toml`, schema,
+  catalog, mocks, ShootingPage (10+11), và đăng ký `renderJob.outputLocation` của 12 vào Projects catalog.
 
 ### 4a. Bảng renumber migration — đo lại, không chép kế hoạch cũ
 
@@ -100,20 +95,32 @@ Số cuối cùng, theo đúng thứ tự merge (0018 đã bị `main` chiếm, 
 
 Sáu file, không phải bốn như kế hoạch cũ.
 
-### 4c. Hai suite đỏ có sẵn trên nền tích hợp
+### 4c. Chốt contract tên capability và suite còn đỏ
 
 Cả hai đều **đã kiểm bằng cách stash thay đổi của mình rồi chạy lại**, không phải suy đoán:
 
 - `delegation_join_production` (wind-runtime): 7 test đỏ, "the fan-out never finished".
   `ke_hoach.md` P01 của phiên 2026-10-16 ghi cùng kết luận bằng một lần stash độc lập — hai
   nguồn, cùng một kết quả.
-- `p21_acceptance` (wind-adapters): 1 test đỏ, 17/24 case sai kiểu
-  `routed to router, expected services/router`. Commit cuối đụng
-  `wind-adapters/src/intelligence/architecture.rs` là `8b7d14da refactor(repo): restructure
-  capabilities tree` — fixture acceptance còn giữ tên capability theo zone cũ
-  (`services/router`, `infrastructure/adapters`) trong khi planner trả tên trần (`router`,
-  `adapters`). Chưa sửa: phải chốt bên nào đúng (id capability trần hay tên có zone) trước,
-  sửa sai bên là ghi đè ý định thiết kế bằng một lần đoán.
+- Capability name chuẩn là `CAPABILITY.toml.id`, không phải `root`: ví dụ `services/router/CAPABILITY.toml:3-4`
+  khai `id = "router"`, `root = "services/router"`; `architecture.rs:21-51` đối chiếu catalog theo
+  crate member rồi trả `id`, và `architecture.rs:493-499` kiểm contract này. Vì vậy đã đổi expected
+  của P21 và P18 từ tên zone sang ID.
+- P18 `planner_routing` xanh sau đổi expected: 1 suite pass (186.03s). P21 `p21_acceptance` còn
+  3 mismatch về ý nghĩa route, không còn 17 mismatch tên: `feature-python-symbols` → `agent`
+  (expected `intelligence`), `arch-intelligence-doc` → `agent` (expected `intelligence`),
+  `reg-dirty-index` → `features` (expected `intelligence`). Chưa đổi ba expected này; cần xác định
+  owner theo chức năng trước khi sửa planner hoặc fixture.
+
+### 4d. Gate checkpoint sau merge 01
+
+- Pass: `cargo check -p wind-desktop-app -p wind-runtime -p wind-host`; `cargo fmt --all --check`;
+  catalog check; architecture 19/19; frontend typecheck và Vitest 113/113; protocol 31/31;
+  adapter `agent_cas` 6/6, `session_message_window` 5/5, `stale_commit` 2/2; `planner_routing` 1/1.
+- Còn đỏ / chưa kết luận: P21 còn 3 route mismatch như mục 4c; `delegation_join_production` treo
+  (đã ngắt, cùng lỗi fan-out đã ghi ở trên); `wind-runtime` full test bị sandbox `POLICY_DENIED` ở
+  `context_economics_probe`; `wind-platform` 91 pass, 1 AppContainer profile error `0x80070002`;
+  `wind-desktop-app` test không có output sau hơn 5 phút nên đã ngắt, không tính là pass.
 
 ## 4b. B-01 — approval decision (đã làm trên `desktop/00-foundation`)
 

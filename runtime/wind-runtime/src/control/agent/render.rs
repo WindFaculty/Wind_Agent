@@ -27,7 +27,10 @@ pub(crate) fn token_totals(usage: &wind_adapters::persistence::UsageTotals) -> T
     }
 }
 
-pub(crate) fn add_usage(totals: &mut TokenTotalsView, row: &wind_adapters::persistence::ModelUsageRow) {
+pub(crate) fn add_usage(
+    totals: &mut TokenTotalsView,
+    row: &wind_adapters::persistence::ModelUsageRow,
+) {
     totals.input = sum(totals.input, row.input_tokens);
     totals.output = sum(totals.output, row.output_tokens);
     totals.cache_read = sum(totals.cache_read, row.cache_read_tokens);
@@ -75,8 +78,9 @@ pub(crate) fn runtime_state_from_task(state: &str) -> String {
         "COMPLETED" => "COMPLETED".to_string(),
         "FAILED" => "FAILED".to_string(),
         "CANCELLED" => "CANCELLED".to_string(),
-        "PENDING" | "QUEUED" | "CLAIMED" | "RUNNING" | "READY" | "VERIFYING"
-        | "RETRY_PENDING" => "RUNNING".to_string(),
+        "PENDING" | "QUEUED" | "CLAIMED" | "RUNNING" | "READY" | "VERIFYING" | "RETRY_PENDING" => {
+            "RUNNING".to_string()
+        }
         _ => "INITIAL".to_string(),
     }
 }
@@ -155,9 +159,7 @@ pub(crate) fn render_message(
 pub(crate) fn render_part(block: &ContentBlock, index: &ToolIndex) -> Option<MessagePartView> {
     match block {
         ContentBlock::Text { text } => Some(MessagePartView::Text { text: text.clone() }),
-        ContentBlock::Reasoning { text } => {
-            Some(MessagePartView::Thinking { text: text.clone() })
-        }
+        ContentBlock::Reasoning { text } => Some(MessagePartView::Thinking { text: text.clone() }),
         ContentBlock::ToolCall {
             provider_call_id,
             tool_name,
@@ -236,7 +238,11 @@ pub(crate) fn tool_view(
     row: &wind_adapters::persistence::ToolOperationRow,
 ) -> ToolInvocationView {
     let summary = match row.error_message_safe.as_deref() {
-        Some(error) => format!("{} · {}", truncate_chars(&row.arguments_json, PREVIEW_CHARS), error),
+        Some(error) => format!(
+            "{} · {}",
+            truncate_chars(&row.arguments_json, PREVIEW_CHARS),
+            error
+        ),
         None => truncate_chars(&row.arguments_json, PREVIEW_CHARS),
     };
     ToolInvocationView {
@@ -257,7 +263,10 @@ pub(crate) fn tool_view(
     }
 }
 
-pub(crate) fn log_entry(session: &SessionId, event: &wind_adapters::persistence::EventRow) -> LogEntryView {
+pub(crate) fn log_entry(
+    session: &SessionId,
+    event: &wind_adapters::persistence::EventRow,
+) -> LogEntryView {
     LogEntryView {
         seq: event.sequence,
         session_id: session.as_str().to_string(),
@@ -340,4 +349,3 @@ pub(crate) fn flatten_nodes(nodes: &[SubAgentNodeView]) -> Vec<SubAgentNodeView>
     }
     out
 }
-

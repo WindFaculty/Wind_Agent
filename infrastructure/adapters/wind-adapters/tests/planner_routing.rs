@@ -32,27 +32,27 @@ const CASES: &[Case] = &[
     Case {
         id: "reasoning-stream-timeout",
         prompt: "Reasoning stream vẫn hoạt động nhưng gateway timeout.",
-        primary: "services/router",
+        primary: "router",
     },
     Case {
         id: "provider-parser-bug",
         prompt: "Provider parser bug (response sai schema).",
-        primary: "infrastructure/adapters",
+        primary: "adapters",
     },
     Case {
         id: "session-recovery-bug",
         prompt: "Session recovery bug sau restart.",
-        primary: "agent/session",
+        primary: "agent",
     },
     Case {
         id: "protected-file-violation",
         prompt: "Tool gọi đúng nhưng protected file bị sửa.",
-        primary: "runtime/security",
+        primary: "security",
     },
     Case {
         id: "wrong-context-history",
         prompt: "Sai context/history đưa vào model.",
-        primary: "agent/context",
+        primary: "agent",
     },
     Case {
         id: "cancelled-request-completed",
@@ -144,12 +144,12 @@ fn p14_cases_route_to_the_primary_capability() {
     // P18.4: the derived model carries real architecture, not just routing.
     let agent = first.capability("agent").expect("agent");
     assert!(
-        agent.depends_on.contains(&"services/router".to_string()),
+        agent.depends_on.contains(&"router".to_string()),
         "wind-agent depends on wind-model: {:?}",
         agent.depends_on
     );
     assert!(first.flows().iter().any(|flow| {
-        flow.from == "agent" && flow.to == "services/router" && flow.kind == FlowKind::DependsOn
+        flow.from == "agent" && flow.to == "router" && flow.kind == FlowKind::DependsOn
     }));
     assert!(
         first

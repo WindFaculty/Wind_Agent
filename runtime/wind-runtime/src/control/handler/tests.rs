@@ -90,8 +90,7 @@ fn failed_startup_recovery_reports_degraded_health() {
     let control = RuntimeControl::new(Arc::clone(&runtime), dir.path().to_path_buf(), 1);
     let response = control.handle(&health_request());
     assert!(response.ok, "{response:?}");
-    let view: HealthView =
-        serde_json::from_value(response.result.expect("health result")).unwrap();
+    let view: HealthView = serde_json::from_value(response.result.expect("health result")).unwrap();
     assert!(view.degraded, "{view:?}");
     assert_eq!(view.status, "DEGRADED");
     let reason = view.degraded_reason.clone().unwrap_or_default();

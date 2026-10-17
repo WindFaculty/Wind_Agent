@@ -576,10 +576,7 @@ impl<T: ControlTransport> ControlClient<T> {
         subagent_id: &str,
     ) -> Result<SubAgentDetailView, ControlClientError> {
         let mut payload = task_payload(session_id);
-        payload.insert(
-            "subagent_id".into(),
-            Value::String(subagent_id.to_string()),
-        );
+        payload.insert("subagent_id".into(), Value::String(subagent_id.to_string()));
         let value = self.request(ControlMethod::AgentSubagentGet, payload, None)?;
         self.parse(value)
     }
@@ -587,11 +584,12 @@ impl<T: ControlTransport> ControlClient<T> {
     /// Todos are not a durable concept in this runtime; the host answers
     /// `CapabilityUnsupported`. Kept typed so a caller cannot mistake the
     /// refusal for an empty list.
-    pub fn agent_todos_list(
-        &mut self,
-        session_id: &str,
-    ) -> Result<Value, ControlClientError> {
-        self.request(ControlMethod::AgentTodosList, task_payload(session_id), None)
+    pub fn agent_todos_list(&mut self, session_id: &str) -> Result<Value, ControlClientError> {
+        self.request(
+            ControlMethod::AgentTodosList,
+            task_payload(session_id),
+            None,
+        )
     }
 
     pub fn agent_tools_list(
@@ -627,11 +625,7 @@ impl<T: ControlTransport> ControlClient<T> {
         &mut self,
         session_id: &str,
     ) -> Result<AgentUsageView, ControlClientError> {
-        let value = self.request(
-            ControlMethod::AgentUsageGet,
-            task_payload(session_id),
-            None,
-        )?;
+        let value = self.request(ControlMethod::AgentUsageGet, task_payload(session_id), None)?;
         self.parse(value)
     }
 

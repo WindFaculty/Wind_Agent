@@ -114,10 +114,7 @@ impl AppCore {
         Ok(client.agent_messages_list(session_id, before, limit)?)
     }
 
-    pub fn agent_subagents(
-        &mut self,
-        session_id: &str,
-    ) -> Result<Vec<SubAgentNodeView>, AppError> {
+    pub fn agent_subagents(&mut self, session_id: &str) -> Result<Vec<SubAgentNodeView>, AppError> {
         let client = self.agent_client()?;
         Ok(client.agent_subagents_list(session_id)?)
     }
@@ -185,7 +182,12 @@ impl AppCore {
         let key = self.next_key("agent-create");
         let created = {
             let client = self.agent_client()?;
-            client.agent_session_create(Some(&workspace), title.as_deref(), model.as_deref(), &key)?
+            client.agent_session_create(
+                Some(&workspace),
+                title.as_deref(),
+                model.as_deref(),
+                &key,
+            )?
         };
         let session_id = created.summary.id.clone();
         if title.is_some() || model.is_some() {

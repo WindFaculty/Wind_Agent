@@ -21,11 +21,7 @@ fn request(method: ControlMethod, payload: Value) -> ControlRequest {
     }
 }
 
-fn create_session(
-    runtime: &Arc<WindRuntime>,
-    dir: &std::path::Path,
-    key: &str,
-) -> SessionId {
+fn create_session(runtime: &Arc<WindRuntime>, dir: &std::path::Path, key: &str) -> SessionId {
     let receipt = runtime
         .sessions
         .create_for_workspace(dir, "new", Some(key))
@@ -130,7 +126,10 @@ fn accepted_turn_is_visible_in_messages_events_and_cancel() {
         other => panic!("expected a text part, got {other:?}"),
     }
     assert_eq!(page.page.has_more, false);
-    assert_eq!(page.oldest_cursor.as_deref(), Some(page.messages[0].id.as_str()));
+    assert_eq!(
+        page.oldest_cursor.as_deref(),
+        Some(page.messages[0].id.as_str())
+    );
 
     let events = control
         .agent_events_poll(&request(
@@ -158,7 +157,10 @@ fn accepted_turn_is_visible_in_messages_events_and_cancel() {
         ))
         .expect("cancel");
     let cancelled: CancelledView = serde_json::from_value(cancelled).unwrap();
-    assert!(cancelled.cancelled, "the durable turn.cancel path answers true");
+    assert!(
+        cancelled.cancelled,
+        "the durable turn.cancel path answers true"
+    );
 
     let subagents = control
         .agent_subagents_list(&request(

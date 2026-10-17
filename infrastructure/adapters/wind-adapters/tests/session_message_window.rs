@@ -166,7 +166,9 @@ fn window_before(storage: &Storage, session: &SessionId, before: &str, limit: u6
     let wanted = session.clone();
     let cursor = before.to_string();
     let rows = storage
-        .read(move |conn| TurnMessageRepository.list_by_session_before(conn, &wanted, &cursor, limit))
+        .read(move |conn| {
+            TurnMessageRepository.list_by_session_before(conn, &wanted, &cursor, limit)
+        })
         .unwrap();
     rows.iter().map(|r| r.ordinal).collect()
 }

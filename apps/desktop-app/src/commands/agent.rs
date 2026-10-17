@@ -82,7 +82,10 @@ struct EventsPollQuery {
 }
 
 /// Decode the one `query` argument into its command-specific struct.
-fn decode_query<T: DeserializeOwned>(query: Option<serde_json::Value>, command: &str) -> Result<T, String> {
+fn decode_query<T: DeserializeOwned>(
+    query: Option<serde_json::Value>,
+    command: &str,
+) -> Result<T, String> {
     let value = query.ok_or_else(|| format!("`{command}` requires its query argument"))?;
     serde_json::from_value(value).map_err(|error| format!("invalid `{command}` query: {error}"))
 }
@@ -143,7 +146,11 @@ pub fn agent_messages_list(
 ) -> Result<serde_json::Value, String> {
     let request: MessagesQuery = decode_query(query, "agent_messages_list")?;
     state.with(|core| {
-        let page = core.agent_messages(&request.session_id, request.before.as_deref(), request.limit)?;
+        let page = core.agent_messages(
+            &request.session_id,
+            request.before.as_deref(),
+            request.limit,
+        )?;
         Ok(encode(page).unwrap_or(serde_json::Value::Null))
     })
 }
