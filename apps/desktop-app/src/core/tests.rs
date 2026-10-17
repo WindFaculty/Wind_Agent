@@ -358,6 +358,9 @@ fn router_settings(id: &str) -> ProviderSettings {
     }
 }
 
+/// One field edit applied to a `ProviderSettings` in a test case.
+type SettingsMutation = Box<dyn Fn(&mut ProviderSettings)>;
+
 /// A value the host cannot dispatch must never reach `providers.toml`: the
 /// loader refuses `protocol = "google"` and the composition root fails boot on
 /// it, so a save that wrote one would report success and break the host later.
@@ -367,7 +370,7 @@ fn router_rejects_a_provider_the_host_could_not_dispatch() {
     let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
     core.set_workspace(dir.path()).unwrap();
 
-    let cases: [(&str, Box<dyn Fn(&mut ProviderSettings)>); 6] = [
+    let cases: [(&str, SettingsMutation); 6] = [
         (
             "blank id",
             Box::new(|s: &mut ProviderSettings| s.id = "   ".to_string()),

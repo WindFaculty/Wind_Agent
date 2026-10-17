@@ -790,9 +790,7 @@ fn grants_for(
                     approval_spent = true;
                 }
             }
-            Err(wind_security::BrokerError::ApprovalRequired { reason: _, .. })
-                if requirement.optional =>
-            {
+            Err(wind_security::BrokerError::ApprovalRequired { .. }) if requirement.optional => {
                 continue;
             }
             Err(wind_security::BrokerError::Denied { reason, .. })

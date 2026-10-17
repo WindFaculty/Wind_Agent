@@ -9,7 +9,7 @@
 //!
 //! * the turn body ([`SubAgentTurn`]), because proving that two workers are
 //!   *simultaneously inside* a turn needs a turn that blocks until its sibling
-//!     arrives â€” a scripted model that returns in microseconds cannot be made to
+//!   arrives â€” a scripted model that returns in microseconds cannot be made to
 //!   overlap, only raced. One test below runs the production
 //!   [`AgentLoopTurn`] to show the seam is wired to something that works;
 //! * the clock, so the lease-expiry case is a number instead of a sleep.
@@ -451,7 +451,7 @@ impl SubAgentTurn for ScriptedTurn {
         if peers > 0 {
             // Hold the turn open until the expected number of workers are inside
             // theirs, so a lease can be expired underneath a LIVE worker.
-            let _ = self.wait_entered(peers as usize, Duration::from_secs(30));
+            let _ = self.wait_entered(peers, Duration::from_secs(30));
             std::thread::sleep(Duration::from_millis(150));
         }
         self.outcome.lock().unwrap().clone()
@@ -1153,11 +1153,7 @@ fn acceptance_durable_delegation_rows_survive_a_host_restart() {
             "WA04-A4-PLAN",
         )
         .expect("the host accepted the delegation plan");
-    assert_eq!(
-        accepted["epoch"].as_u64().unwrap_or(0) > 0,
-        true,
-        "{accepted}"
-    );
+    assert!(accepted["epoch"].as_u64().unwrap_or(0) > 0, "{accepted}");
     assert_eq!(
         accepted["dispatched"].as_array().map(|v| v.len()),
         Some(2),
@@ -1480,7 +1476,7 @@ fn acceptance_a_stale_epoch_result_is_refused_through_the_durable_inbox() {
         "a result from an earlier incarnation is refused on its epoch: {applied}"
     );
     assert!(
-        applied.contains(&format!("tsk_child_a")),
+        applied.contains(&"tsk_child_a".to_string()),
         "the refusal names the task: {applied}"
     );
     // And the row is consumed, so the refusal does not repeat forever.
@@ -1684,11 +1680,7 @@ fn acceptance_the_production_turn_body_runs_through_the_facade() {
             1,
         )
         .expect("the facade accepted the plan");
-    assert_eq!(
-        outcome.epoch >= 1,
-        true,
-        "the plan is stamped with an epoch"
-    );
+    assert!(outcome.epoch >= 1, "the plan is stamped with an epoch");
     assert_eq!(outcome.dispatched, vec![task("tsk_prod")]);
     assert!(outcome.refused.is_empty(), "{:?}", outcome.refused);
 

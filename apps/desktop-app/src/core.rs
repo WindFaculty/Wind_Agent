@@ -363,7 +363,7 @@ impl AppCore {
         }
         found.then(|| {
             let digest = hasher.finalize();
-            format!("sha256:{}", hex(&digest)[..16].to_string())
+            format!("sha256:{}", &hex(&digest)[..16])
         })
     }
 }

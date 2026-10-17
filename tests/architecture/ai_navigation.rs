@@ -607,7 +607,7 @@ fn acceptance_cases_fit_navigation_budget() {
             // sends the reader hunting through the navigation set; the split is
             // what says whether the case needs a smaller set or the set needs
             // splitting in the source tree.
-            per_file.sort_by(|left, right| right.1.cmp(&left.1));
+            per_file.sort_by_key(|entry| std::cmp::Reverse(entry.1));
             let breakdown = per_file
                 .iter()
                 .map(|(file, loc)| format!("{loc:>6}  {file}"))

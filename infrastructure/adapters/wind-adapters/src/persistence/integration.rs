@@ -121,7 +121,7 @@ impl GateStore for SqliteGateStore {
                 }
                 Ok(())
             })
-            .map_err(|error| Self::backend(error))
+            .map_err(Self::backend)
     }
 
     fn update_phase(&mut self, operation_id: &str, phase: GatePhase) -> Result<(), StoreError> {
@@ -142,7 +142,7 @@ impl GateStore for SqliteGateStore {
                 }
                 Ok(())
             })
-            .map_err(|error| Self::backend(error))
+            .map_err(Self::backend)
     }
 
     fn operation(&self, operation_id: &str) -> Result<Option<OperationRecord>, StoreError> {
@@ -183,7 +183,7 @@ impl GateStore for SqliteGateStore {
                     .map_err(StorageError::from)?;
                 Ok(())
             })
-            .map_err(|error| Self::backend(error))
+            .map_err(Self::backend)
     }
 
     fn receipt(&self, operation_id: &str) -> Result<Option<Receipt>, StoreError> {

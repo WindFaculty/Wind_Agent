@@ -592,7 +592,7 @@ impl ParentJoin {
             .collect();
         victims.extend(self.in_flight.iter().map(|flight| flight.task.clone()));
         for task in victims {
-            if &task == &root.task_id || cancelled.contains(&task) {
+            if task == root.task_id || cancelled.contains(&task) {
                 continue;
             }
             let _ = scheduler.cancel_tree(&task, now_ms);

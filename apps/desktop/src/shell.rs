@@ -70,6 +70,12 @@ impl TaskControl {
 }
 
 /// The result of applying a control.
+///
+/// `Task` carries the whole view while `EmergencyStop` is two integers, which
+/// clippy reads as a large variant. It is left unboxed on purpose: a
+/// `ControlOutcome` is constructed once per control command and handed straight
+/// to the renderer, never collected, so the size difference buys nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum ControlOutcome {
     Task(TaskView),

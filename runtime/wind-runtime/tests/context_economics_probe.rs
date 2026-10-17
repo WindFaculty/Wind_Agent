@@ -502,7 +502,7 @@ fn replay_history(
         serde_json::from_str(content).expect("recorded result is json");
     let body = body.as_bytes();
     (0..length)
-        .map(|index| {
+        .flat_map(|index| {
             let start = (index * READ_SLICE_BYTES).min(body.len());
             let end = (start + READ_SLICE_BYTES).min(body.len());
             let slice = String::from_utf8_lossy(&body[start..end]).to_string();
@@ -537,7 +537,6 @@ fn replay_history(
                 },
             ]
         })
-        .flatten()
         .collect()
 }
 

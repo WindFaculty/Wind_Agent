@@ -568,6 +568,10 @@ fn p03_a02_effect_without_receipt_is_reconciled_not_replayed() {
 // P03-A03 — bad plugin digest/protocol/response is rejected; host healthy
 // ---------------------------------------------------------------------------
 
+/// One rejected-plugin case: label, digest override, config pairs, expected
+/// substring in the refusal. Four of these per test, so the tuple gets a name.
+type PluginScenario<'a> = (&'a str, Option<&'a str>, &'a [(&'a str, &'a str)], &'a str);
+
 #[cfg(windows)]
 #[test]
 fn p03_a03_bad_plugin_is_rejected_and_host_stays_healthy() {
@@ -578,7 +582,7 @@ fn p03_a03_bad_plugin_is_rejected_and_host_stays_healthy() {
     let Some(plugin) = plugin_binary("P03-A03") else {
         return;
     };
-    let scenarios: [(&str, Option<&str>, &[(&str, &str)], &str); 4] = [
+    let scenarios: [PluginScenario<'_>; 4] = [
         (
             "wrong digest",
             Some("0000000000000000000000000000000000000000000000000000000000000000"),

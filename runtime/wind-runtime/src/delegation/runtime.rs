@@ -785,9 +785,8 @@ impl DelegationRuntime {
         parent: &TaskId,
         f: impl FnOnce(&mut wind_agent::join::ParentJoin, &mut Scheduler) -> R,
     ) -> Option<R> {
-        self.core.join_mut(parent, |join| match join {
-            Some(join) => Some(self.core.with_scheduler(|scheduler| f(join, scheduler))),
-            None => None,
+        self.core.join_mut(parent, |join| {
+            join.map(|join| self.core.with_scheduler(|scheduler| f(join, scheduler)))
         })
     }
 

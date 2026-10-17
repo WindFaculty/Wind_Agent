@@ -1031,7 +1031,7 @@ fn p01_a10_verifier_failure_delivers_cause_and_session_survives() {
         .expect("a failed execution still carries its cause");
     assert_eq!(delivery["state"], "FAILED");
     assert!(
-        delivery["failure"].as_str().unwrap_or("").len() > 0,
+        !delivery["failure"].as_str().unwrap_or("").is_empty(),
         "the failure reason is durable: {delivery}"
     );
     let verification = &delivery["verification"];

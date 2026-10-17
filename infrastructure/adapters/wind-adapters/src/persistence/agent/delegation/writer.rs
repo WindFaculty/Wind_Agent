@@ -520,8 +520,7 @@ impl DelegationWriter {
     /// role a worker *actually ran under* is observable. `None` for a task that
     /// has never been dispatched — which is a fact, not a missing read.
     pub fn latest_role(&self, conn: &ReadConn<'_>, task_id: &TaskId) -> Result<Option<String>> {
-        Ok(conn
-            .raw()
+        conn.raw()
             .query_row(
                 "SELECT role FROM task_assignments
                  WHERE task_id = ?1 ORDER BY generation DESC LIMIT 1",
@@ -529,7 +528,7 @@ impl DelegationWriter {
                 |row| row.get::<_, String>(0),
             )
             .optional()
-            .map_err(StorageError::from)?)
+            .map_err(StorageError::from)
     }
 
     /// The generation a task's next dispatch must be issued at or above.

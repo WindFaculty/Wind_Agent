@@ -893,11 +893,7 @@ fn a_parent_that_may_not_spawn_runs_as_a_plain_turn() {
     );
     // No regression: every task still ran its turn and landed its one record.
     for id in [PARENT, CHILD_A, CHILD_B, VERIFIER] {
-        assert_eq!(
-            script.thread_of(&task(id)).is_some(),
-            true,
-            "{id} ran a turn"
-        );
+        assert!(script.thread_of(&task(id)).is_some(), "{id} ran a turn");
         let rows = delegation
             .worker_results(&task(id))
             .expect("read the durable records");

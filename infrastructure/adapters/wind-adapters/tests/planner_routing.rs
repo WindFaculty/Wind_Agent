@@ -7,7 +7,7 @@
 //! indexed workspace (`ArchitectureFacts`). Routing is deterministic, so the
 //! same facts always produce the same primary capability.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use wind_adapters::intelligence::architecture::{architecture_facts, workspace_member_roots};
 use wind_adapters::intelligence::index::WorkspaceIntelligence;
