@@ -65,11 +65,55 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
   hai nhánh lệch nhau 4 commit mỗi bên, chênh lệch code chỉ là phần local-model.
 - Integration/merge branch 01–12: **vẫn hoãn tới khi người dùng yêu cầu** (đã kiểm bằng
   `git merge-base --is-ancestor`: không branch nào trong 01–12 nằm trong `main`). Khi đó
-  cần xử lý (đã chuẩn bị sẵn):
-  renumber migration 04→0019, 11→0020, 12→0021, 13→0022 (thứ tự chốt khi hợp nhất); hợp nhất
-  `architecture-debt.toml`, schema, catalog, `app/bootstrap/mocks.ts` (chỉ còn core),
+  cần hợp nhất `architecture-debt.toml`, schema, catalog, `app/bootstrap/mocks.ts` (chỉ còn core),
   `features/router/mocks/*`, ShootingPage (10+11), các điểm cross-branch ghi trong TASK.md
   của 12 (đăng ký `renderJob.outputLocation` vào Projects catalog).
+
+### 4a. Bảng renumber migration — đo lại, không chép kế hoạch cũ
+
+Kế hoạch cũ ghi `04→0019, 11→0020, 12→0021, 13→0022`. Sai, vì nó không biết hai điều:
+`main` đã chiếm **0018** (`0018_local_decision_trace.sql`, commit `375413f`), và branch 01
+có thêm `0017_turn_lease.sql` mà lúc đó chưa tồn tại. Đo bằng
+`git diff --name-status --diff-filter=A 4604319 <branch> -- migrations/sqlite`:
+
+| Branch | File mới tự thêm | Ghi chú |
+|---|---|---|
+| 01 | `0017_turn_lease.sql` | |
+| 02 | `0017_assets.sql` | |
+| 03 | `0018_film_core.sql` | **08/09/10/11/12 thừa hưởng file này** (base của chúng là 03) |
+| 04 | `0018_projects_outputs.sql` | |
+| 05/06/07 | — | không thêm migration |
+| 11 | `0019_film_render.sql` | phần delta của riêng 11 |
+| 12 | `0019_film_edit.sql` | phần delta của riêng 12 |
+| 13 | `0018_local_decision_trace.sql` | đã ở `main` |
+
+Số cuối cùng, theo đúng thứ tự merge (0018 đã bị `main` chiếm, nên dãy mới bắt đầu từ 0019):
+
+```text
+01 turn_lease        -> 0017   (giữ nguyên)
+02 assets            -> 0019
+03 film_core         -> 0020   (08/09/10 đi kèm, không thêm số)
+04 projects_outputs  -> 0021   (trước 11/12: 12 cần Projects catalog có trước)
+11 film_render       -> 0022
+12 film_edit         -> 0023
+```
+
+Sáu file, không phải bốn như kế hoạch cũ.
+
+### 4c. Hai suite đỏ có sẵn trên nền tích hợp
+
+Cả hai đều **đã kiểm bằng cách stash thay đổi của mình rồi chạy lại**, không phải suy đoán:
+
+- `delegation_join_production` (wind-runtime): 7 test đỏ, "the fan-out never finished".
+  `ke_hoach.md` P01 của phiên 2026-10-16 ghi cùng kết luận bằng một lần stash độc lập — hai
+  nguồn, cùng một kết quả.
+- `p21_acceptance` (wind-adapters): 1 test đỏ, 17/24 case sai kiểu
+  `routed to router, expected services/router`. Commit cuối đụng
+  `wind-adapters/src/intelligence/architecture.rs` là `8b7d14da refactor(repo): restructure
+  capabilities tree` — fixture acceptance còn giữ tên capability theo zone cũ
+  (`services/router`, `infrastructure/adapters`) trong khi planner trả tên trần (`router`,
+  `adapters`). Chưa sửa: phải chốt bên nào đúng (id capability trần hay tên có zone) trước,
+  sửa sai bên là ghi đè ý định thiết kế bằng một lần đoán.
 
 ## 4b. B-01 — approval decision (đã làm trên `desktop/00-foundation`)
 
