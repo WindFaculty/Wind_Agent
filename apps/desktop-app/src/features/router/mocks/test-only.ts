@@ -1,5 +1,8 @@
 /**
- * Test-only entry for the `desktop/05-router-dashboard` telemetry mocks.
- * Imported by `src/test/mocks.ts`; never by `app/bootstrap/mocks.ts`.
+ * Test-only entry for the router mocks. All 14 V1 router commands are real, so
+ * production bootstrap never registers these handlers; `src/test/mocks.ts`
+ * does, so the React pages keep rendering canon fixtures.
  */
+export { registerRouterProviderMocks as registerRouterProviderTestMocks } from "./providers";
 export { registerRouterDashboardMocks as registerRouterDashboardTestMocks } from "./dashboard";
+export { resetRouterMockState } from "./fixtures";

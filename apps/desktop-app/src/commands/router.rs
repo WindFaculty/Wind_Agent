@@ -1,12 +1,28 @@
-//! Router commands: the pre-V1 provider/credential surface (real) plus the V1
-//! read surface (stubs owned by `desktop/05-router-dashboard` and
-//! `desktop/06-router-provider`).
+//! Router commands: the pre-V1 provider/credential surface plus the V1
+//! surface, all real now.
+//!
+//! Provider-side commands (`router_providers_list`, `router_provider_*`,
+//! `router_models_list`, `router_credential_*`) are real since
+//! `desktop/06-router-provider`; they administer the workspace
+//! `config/router.json` (see `core/router_v1/mod.rs`).
+//!
+//! Telemetry commands (`router_dashboard_get`, `router_requests_list`,
+//! `router_request_get`, `router_health_get`) are real since
+//! `desktop/05-router-dashboard`; they read through the host control plane
+//! (see `core/router_telemetry.rs`).
 
 use tauri::State;
 use wind_desktop_app::core::router_telemetry::{DashboardQuery, RequestByIdQuery, RequestsQuery};
-use wind_desktop_app::ProviderSettings;
+use wind_desktop_app::{
+    AppError, CredentialIdQuery, CredentialSaveQuery, ProviderFilterQuery, ProviderIdQuery,
+    ProviderSaveQuery, ProviderSettings,
+};
 
 use super::AppState;
+
+fn encode<T: serde::Serialize>(value: T) -> Result<serde_json::Value, AppError> {
+    serde_json::to_value(value).map_err(|error| AppError::State(error.to_string()))
+}
 
 // -- Pre-V1 surface (real; declared in UNUSED_COMMANDS while branches migrate) --
 
@@ -103,25 +119,101 @@ pub fn router_delete_credential(
     })
 }
 
-// -- V1 read/write surface (stubs; owned by desktop/05 and desktop/06) --------
+// -- V1 surface: provider / model / credential administration (real) ---------
 
-macro_rules! stub {
-    ($name:ident) => {
-        #[tauri::command]
-        pub fn $name() -> Result<serde_json::Value, String> {
-            Err(super::not_implemented(stringify!($name)))
-        }
-    };
-    ($name:ident, query) => {
-        #[tauri::command]
-        pub fn $name(query: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
-            let _ = query;
-            Err(super::not_implemented(stringify!($name)))
-        }
-    };
+#[tauri::command]
+pub fn router_providers_list(state: State<AppState>) -> Result<serde_json::Value, String> {
+    state.with(|core| encode(core.router_providers_v1()?))
 }
 
-// -- desktop/05-router-dashboard: telemetry reads (real) ----------------------
+#[tauri::command]
+pub fn router_provider_get(
+    state: State<AppState>,
+    query: ProviderIdQuery,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| encode(core.router_provider_v1(&query.provider_id)?))
+}
+
+#[tauri::command]
+pub fn router_models_list(
+    state: State<AppState>,
+    query: Option<ProviderFilterQuery>,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let provider_id = query.and_then(|query| query.provider_id);
+        encode(core.router_models_v1(provider_id.as_deref())?)
+    })
+}
+
+#[tauri::command]
+pub fn router_credentials_list(
+    state: State<AppState>,
+    query: Option<ProviderFilterQuery>,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let provider_id = query.and_then(|query| query.provider_id);
+        encode(core.router_credentials_v1(provider_id.as_deref())?)
+    })
+}
+
+#[tauri::command]
+pub fn router_provider_save(
+    state: State<AppState>,
+    query: ProviderSaveQuery,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| encode(core.router_provider_save_v1(&query)?))
+}
+
+#[tauri::command]
+pub fn router_provider_remove(
+    state: State<AppState>,
+    query: ProviderIdQuery,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let removed = core.router_provider_remove_v1(&query.provider_id)?;
+        encode(serde_json::json!({ "removed": removed }))
+    })
+}
+
+#[tauri::command]
+pub fn router_provider_select(
+    state: State<AppState>,
+    query: ProviderIdQuery,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let selected = core.router_provider_select_v1(&query.provider_id)?;
+        encode(serde_json::json!({ "selected": selected }))
+    })
+}
+
+#[tauri::command]
+pub fn router_provider_probe(
+    state: State<AppState>,
+    query: ProviderIdQuery,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| encode(core.router_provider_probe_v1(&query.provider_id)?))
+}
+
+#[tauri::command]
+pub fn router_credential_save(
+    state: State<AppState>,
+    query: CredentialSaveQuery,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| encode(core.router_credential_save_v1(&query)?))
+}
+
+#[tauri::command]
+pub fn router_credential_delete(
+    state: State<AppState>,
+    query: CredentialIdQuery,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let deleted = core.router_credential_delete_v1(&query.provider_id, &query.credential_id)?;
+        encode(serde_json::json!({ "deleted": deleted }))
+    })
+}
+
+// -- V1 telemetry surface (real since desktop/05-router-dashboard) ------------
 
 /// Router dashboard: metrics, hourly series and traffic shares over a window.
 #[tauri::command]
@@ -156,16 +248,3 @@ pub fn router_request_get(
     let query = query.ok_or_else(|| "requestId is required".to_string())?;
     state.with(|core| core.router_request_get(query))
 }
-
-// -- desktop/06-router-provider: read/write surface (stubs) -------------------
-
-stub!(router_providers_list);
-stub!(router_provider_get, query);
-stub!(router_models_list, query);
-stub!(router_credentials_list, query);
-stub!(router_provider_save, query);
-stub!(router_provider_remove, query);
-stub!(router_provider_select, query);
-stub!(router_provider_probe, query);
-stub!(router_credential_save, query);
-stub!(router_credential_delete, query);

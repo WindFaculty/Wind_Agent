@@ -207,8 +207,8 @@ remove_by_phase = "P15"
 
 [[wiring_debt]]
 crate_name = "wind-desktop-app"
-loc = 6798
-reason = "ENTRY POINT, not debt. Binary crate; reachable as a process, not as a dependency. LOC refreshed after settings, agent, and asset commands were integrated."
+loc = 8458
+reason = "ENTRY POINT, not debt. Binary crate; reachable as a process, not as a dependency. LOC refreshed after router provider commands were integrated."
 remove_by_phase = "P15"
 
 [[wiring_debt]]

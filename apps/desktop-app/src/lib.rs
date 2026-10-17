@@ -13,9 +13,11 @@ pub mod core;
 
 pub use core::{
     AppCore, AppError, AssetIdQuery, AssetsImportQuery, AssetsListQuery, AssetsUpdateQuery,
-    CredentialStatus, DiagnosticBundle, GrantsView, HostStatus, MissionAcceptance,
-    OnboardingSnapshot, OperationView, PendingGrant, ProviderSettings, ResyncCause, RouterConfig,
-    RouterModelView, RouterProbeView, RouterProviderView, RouterSessionView, RouterSnapshot,
-    RouterStatus, RouterUsageView, RunPoll, SettingsSnapshot, APP_VERSION, DEFAULT_LIVE_MODEL,
-    SUPPORTED_PROTOCOLS,
+    CredentialIdQuery, CredentialSaveQuery, CredentialStatus, DiagnosticBundle, GrantsView,
+    HostStatus, MissionAcceptance, OnboardingSnapshot, OperationView, PendingGrant,
+    ProviderDetailDto, ProviderFilterQuery, ProviderHealthEntryDto, ProviderIdQuery,
+    ProviderModelDto, ProviderSaveQuery, ProviderSettings, ProviderSummaryDto, ResyncCause,
+    RouterConfig, RouterModelView, RouterProbeView, RouterProviderView, RouterSessionView,
+    RouterSnapshot, RouterStatus, RouterUsageView, RunPoll, SettingsSnapshot, APP_VERSION,
+    DEFAULT_LIVE_MODEL, SUPPORTED_PROTOCOLS,
 };

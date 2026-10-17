@@ -386,6 +386,7 @@ pub mod mission;
 pub mod onboarding;
 pub mod router;
 pub mod router_telemetry;
+pub mod router_v1;
 pub mod runs;
 mod settings_catalog;
 mod settings_diagnostics;
@@ -400,6 +401,13 @@ pub use settings_catalog::{
     AboutInfo, AboutLink, SettingDescriptor, SettingOption, SettingScope, SettingSource,
     SettingValueType, SettingsCatalog, SettingsSection, SettingsSectionId, StorageReport,
     StorageRoot, UpdateStatus,
+};
+// V1 router administration (`desktop/06-router-provider`): the request payloads
+// the Tauri command layer deserializes before it reaches the AppCore methods.
+pub use router_v1::{
+    CredentialIdQuery, CredentialSaveQuery, CredentialSummaryDto, ProviderDetailDto,
+    ProviderFilterQuery, ProviderHealthEntryDto, ProviderIdQuery, ProviderModelDto,
+    ProviderSaveQuery, ProviderSummaryDto,
 };
 pub use settings_diagnostics::redact;
 use settings_diagnostics::{
