@@ -255,6 +255,18 @@ impl RuntimeControl {
             ControlMethod::GrantsGet => self.grants_get(request),
             ControlMethod::GrantsDecide => crate::control::grants::decide(&self.runtime, request),
             ControlMethod::UsageGet => crate::control::usage::totals(&self.runtime, request),
+            ControlMethod::RouterDashboardGet => {
+                crate::control::router::dashboard(&self.runtime, request)
+            }
+            ControlMethod::RouterHealthGet => {
+                crate::control::router::health(&self.runtime, request)
+            }
+            ControlMethod::RouterRequestsList => {
+                crate::control::router::requests(&self.runtime, request)
+            }
+            ControlMethod::RouterRequestGet => {
+                crate::control::router::request(&self.runtime, request)
+            }
             ControlMethod::CredentialPut => self.credential_put(request),
             ControlMethod::CredentialStatus => self.credential_status(request),
             ControlMethod::CredentialDelete => self.credential_delete(request),

@@ -184,6 +184,21 @@ impl ProviderHealthStore for SqliteProviderHealthStore {
         rows.filter_map(Result::ok).collect()
     }
 
+    /// `updated_at_ms` is written by every `upsert_with`, so the age of a
+    /// cooldown is answerable without re-deriving it from the failure stamps.
+    fn updated_at(&self, key: &str) -> Option<u64> {
+        self.lock()
+            .query_row(
+                "SELECT updated_at_ms FROM provider_health WHERE scope_key = ?1",
+                params![key],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .and_then(|value| u64::try_from(value).ok())
+    }
+
     /// Atomic across processes: `BEGIN IMMEDIATE` takes the write lock before
     /// the read, so two workers cannot both observe "probe slot free".
     fn update(

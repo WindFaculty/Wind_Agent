@@ -80,6 +80,14 @@ pub trait ProviderHealthStore: Send + Sync + std::fmt::Debug {
     fn remove(&self, key: &str);
     fn keys(&self) -> Vec<String>;
 
+    /// Unix milliseconds of the last write to `key`, when the store records it.
+    ///
+    /// `None` means the store cannot date the record -- a reader must not
+    /// substitute a clock reading and present it as an observation time.
+    fn updated_at(&self, _key: &str) -> Option<u64> {
+        None
+    }
+
     /// Read-modify-write one record. The closure returns the replacement
     /// record, or `None` to delete the key.
     fn update(

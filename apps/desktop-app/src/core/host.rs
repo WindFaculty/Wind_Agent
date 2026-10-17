@@ -94,6 +94,13 @@ impl AppCore {
             .stderr(Stdio::from(stderr));
         if let Some(endpoint) = &self.router_endpoint {
             command.env("WIND_ROUTER_URL", endpoint);
+            // Router telemetry (provider health / physical attempts) lives in
+            // the sidecar's DB; the host reads it read-only. Same path format
+            // `spawn_router` passes to the router process.
+            command.env(
+                "WIND_ROUTER_DB",
+                Path::new(workspace).join(".wind").join("router.db"),
+            );
         }
         detach(&mut command);
         let child = command.spawn().map_err(|error| {

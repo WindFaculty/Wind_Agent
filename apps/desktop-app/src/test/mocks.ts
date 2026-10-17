@@ -2,6 +2,7 @@ import { registerAllMocks } from "../app/bootstrap/mocks";
 import { registerDecisionTestMocks } from "../features/local-decision/mocks/test-only";
 import { registerAgentTestMocks } from "../features/agent/mocks/test-only";
 import { registerAssetsTestMocks } from "../features/assets/mocks/test-only";
+import { registerRouterDashboardTestMocks } from "../features/router/mocks/test-only";
 import { clearMockTimers, getMockScene, setMockScene, type MockSceneMode } from "../shared/ipc/mock";
 import { isMockMode, setMockMode } from "../shared/ipc/transport";
 
@@ -10,14 +11,15 @@ import { isMockMode, setMockMode } from "../shared/ipc/transport";
  * `setupMockBackend()` so fixtures and scenario switches are deterministic
  * (zero latency, live mode).
  *
- * Agent, Local Decision, and asset commands use real Rust backends in
- * production, so their fixtures are registered only by this test harness.
+ * Agent, Local Decision, assets, and router telemetry use real Rust backends
+ * in production, so their fixtures are registered only by this test harness.
  */
 export function setupMockBackend(scene: MockSceneMode = "live"): void {
   registerAllMocks();
   registerAgentTestMocks();
   registerDecisionTestMocks();
   registerAssetsTestMocks();
+  registerRouterDashboardTestMocks();
   setMockMode(true);
   setMockScene({ mode: scene, latencyMs: 0 });
 }

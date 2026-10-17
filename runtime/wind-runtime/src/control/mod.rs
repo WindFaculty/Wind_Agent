@@ -8,6 +8,7 @@
 //! handler    RuntimeControl: request -> runtime facade calls
 //! grants     grants_decide: approval decisions (the resolve path grants_get lacks)
 //! usage      usage_get: durable token/cost totals + gateway counters
+//! router     router telemetry: dashboard, health, request list/detail
 //! delegation delegation_submit/get/cancel: sub-agent fan-out over the pipe
 //! server     transport-agnostic frame decode/dispatch/encode
 //! client     shared typed client (desktop shell + CLI + tests)
@@ -28,6 +29,7 @@ pub mod handler;
 pub mod integration;
 pub mod pipe_transport;
 pub mod projection;
+pub mod router;
 pub mod server;
 pub mod transport;
 pub mod usage;

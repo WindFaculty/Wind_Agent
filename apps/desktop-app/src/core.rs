@@ -385,6 +385,7 @@ pub mod host;
 pub mod mission;
 pub mod onboarding;
 pub mod router;
+pub mod router_telemetry;
 pub mod runs;
 mod settings_catalog;
 mod settings_diagnostics;

@@ -3,6 +3,7 @@
 //! `desktop/06-router-provider`).
 
 use tauri::State;
+use wind_desktop_app::core::router_telemetry::{DashboardQuery, RequestByIdQuery, RequestsQuery};
 use wind_desktop_app::ProviderSettings;
 
 use super::AppState;
@@ -120,14 +121,48 @@ macro_rules! stub {
     };
 }
 
-stub!(router_dashboard_get, query);
+// -- desktop/05-router-dashboard: telemetry reads (real) ----------------------
+
+/// Router dashboard: metrics, hourly series and traffic shares over a window.
+#[tauri::command]
+pub fn router_dashboard_get(
+    state: State<AppState>,
+    query: Option<DashboardQuery>,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| core.router_dashboard_get(query.unwrap_or_default()))
+}
+
+/// Provider health entries plus the overall status.
+#[tauri::command]
+pub fn router_health_get(state: State<AppState>) -> Result<serde_json::Value, String> {
+    state.with(|core| core.router_health_get())
+}
+
+/// Durable logical requests with optional provider/model/result/session filters.
+#[tauri::command]
+pub fn router_requests_list(
+    state: State<AppState>,
+    query: Option<RequestsQuery>,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| core.router_requests_list(query.unwrap_or_default()))
+}
+
+/// One durable request with its attempt chain and previews.
+#[tauri::command]
+pub fn router_request_get(
+    state: State<AppState>,
+    query: Option<RequestByIdQuery>,
+) -> Result<serde_json::Value, String> {
+    let query = query.ok_or_else(|| "requestId is required".to_string())?;
+    state.with(|core| core.router_request_get(query))
+}
+
+// -- desktop/06-router-provider: read/write surface (stubs) -------------------
+
 stub!(router_providers_list);
 stub!(router_provider_get, query);
 stub!(router_models_list, query);
 stub!(router_credentials_list, query);
-stub!(router_requests_list, query);
-stub!(router_request_get, query);
-stub!(router_health_get);
 stub!(router_provider_save, query);
 stub!(router_provider_remove, query);
 stub!(router_provider_select, query);
