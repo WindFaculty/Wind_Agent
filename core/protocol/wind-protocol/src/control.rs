@@ -179,10 +179,25 @@ pub enum ControlMethod {
     ProjectsOpenFolder,
     /// Copy, reveal, or request a transcode for one output.
     ProjectsExport,
+    /// Start a recording through the capture integration plugin. The runtime
+    /// routes this to `capture.start` through the production integration gate.
+    RecordingStart,
+    /// Pause the recording timeline.
+    RecordingPause,
+    /// Resume a paused recording.
+    RecordingResume,
+    /// Finalize the recording and return its full segment list.
+    RecordingStop,
+    /// Read the live recording status and its segment records.
+    RecordingStatus,
+    /// Merge finalized segments into an export artifact.
+    RecordingExport,
+    /// Attach recorded segment(s) to a stage of one film as artifacts.
+    FilmArtifactAttach,
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 79] = [
+    pub const ALL: [ControlMethod; 86] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -262,6 +277,13 @@ impl ControlMethod {
         ControlMethod::ProjectsOutputGet,
         ControlMethod::ProjectsOpenFolder,
         ControlMethod::ProjectsExport,
+        ControlMethod::RecordingStart,
+        ControlMethod::RecordingPause,
+        ControlMethod::RecordingResume,
+        ControlMethod::RecordingStop,
+        ControlMethod::RecordingStatus,
+        ControlMethod::RecordingExport,
+        ControlMethod::FilmArtifactAttach,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -345,6 +367,13 @@ impl ControlMethod {
             ControlMethod::ProjectsOutputGet => "projects_output_get",
             ControlMethod::ProjectsOpenFolder => "projects_open_folder",
             ControlMethod::ProjectsExport => "projects_export",
+            ControlMethod::RecordingStart => "recording_start",
+            ControlMethod::RecordingPause => "recording_pause",
+            ControlMethod::RecordingResume => "recording_resume",
+            ControlMethod::RecordingStop => "recording_stop",
+            ControlMethod::RecordingStatus => "recording_status",
+            ControlMethod::RecordingExport => "recording_export",
+            ControlMethod::FilmArtifactAttach => "film_artifact_attach",
         }
     }
 
@@ -414,6 +443,16 @@ impl ControlMethod {
                 // Copy writes an output file beside the source. A retry must
                 // replay the original receipt rather than make another copy.
                 | ControlMethod::ProjectsExport
+                // Recording control reaches the capture plugin through
+                // `integration_dispatch`, and the script keeps those calls
+                // replay-safe; `recording_status` is a read and needs no key.
+                | ControlMethod::RecordingStart
+                | ControlMethod::RecordingPause
+                | ControlMethod::RecordingResume
+                | ControlMethod::RecordingStop
+                | ControlMethod::RecordingExport
+                // Attaching artifacts writes `stage_artifacts` rows.
+                | ControlMethod::FilmArtifactAttach
         )
     }
 
@@ -508,6 +547,16 @@ impl ControlMethod {
                 &["output_id"]
             }
             ControlMethod::ProjectsExport => &["output_id", "target"],
+            // The capture plugin owns the recording state; the id is the same
+            // one every capture.* tool keys on, so it is required on every
+            // recording method.
+            ControlMethod::RecordingStart
+            | ControlMethod::RecordingPause
+            | ControlMethod::RecordingResume
+            | ControlMethod::RecordingStop
+            | ControlMethod::RecordingStatus => &["recording_id"],
+            ControlMethod::RecordingExport => &["recording_id", "export_id"],
+            ControlMethod::FilmArtifactAttach => &["film_id", "stage_id", "artifacts"],
         }
     }
 
@@ -562,6 +611,20 @@ impl ControlMethod {
             ControlMethod::FilmProjectCreate => &["episode", "duration_target_sec", "description"],
             ControlMethod::FilmShotsList => &["scene_id"],
             ControlMethod::FilmArtifactsList => &["stage_id"],
+            // The capture target and profile default in the adapter
+            // (`adapter.rs:153-190`); the runtime only forwards what is given.
+            // `approval_id` is the operator's approval token for screen capture,
+            // which the broker treats as a High-risk capability.
+            ControlMethod::RecordingStart => &[
+                "target_id",
+                "target_kind",
+                "title",
+                "profile",
+                "approval_id",
+            ],
+            // Absent `segment_ids` means "every decodable segment of the
+            // recording", decided by the plugin against its own manifest.
+            ControlMethod::RecordingExport => &["segment_ids"],
             _ => &[],
         }
     }

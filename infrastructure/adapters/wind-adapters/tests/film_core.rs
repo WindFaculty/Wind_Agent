@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use serde_json::json;
 use wind_adapters::film::{
-    CharacterRow, CreateFilmRequest, FilmAgentRole, FilmError, FilmRepository, FilmRoleRegistry,
-    FilmStudio, PanelRow, PipelineOperation, RoleCapability, SceneRow, ShotRow, StageProduction,
-    StageWork, DEFAULT_STAGES,
+    AttachArtifactRequest, CharacterRow, CreateFilmRequest, FilmAgentRole, FilmError,
+    FilmRepository, FilmRoleRegistry, FilmStudio, PanelRow, PipelineOperation, RoleCapability,
+    SceneRow, ShotRow, StageProduction, StageWork, DEFAULT_STAGES,
 };
 use wind_fixtures::FakeClock;
 use wind_kernel::Timestamp;
@@ -770,6 +770,142 @@ fn shooting_and_edit_are_honest_unavailable_views() {
         message.contains("desktop/12-film-davinci"),
         "the message names the owning branch: {message}"
     );
+    drop(storage);
+    drop(dir);
+}
+
+/// Recorded takes become durable stage artifacts (`film_artifact_attach`,
+/// desktop/10-film-recording). Every row is validated before a transaction
+/// opens, and the list comes back read from the database.
+#[test]
+fn attaching_recorded_segments_persists_validated_artifacts() {
+    let (dir, storage) = open();
+    let studio = open_studio(&storage);
+    let film = create(&studio, "Orbital Tide");
+    let id = film.summary.id.clone();
+    let shooting = stage_id(&studio.pipeline(&id).unwrap(), "shooting");
+
+    let attached = studio
+        .attach_artifacts(
+            &id,
+            &shooting,
+            vec![
+                AttachArtifactRequest {
+                    kind: "other".to_string(),
+                    label: "Mika alone in the cockpit — 1 segment".to_string(),
+                    location: "D:\\recordings\\exports\\art-take-1.mp4".to_string(),
+                    version: Some(1),
+                    size_bytes: Some(12_582_912),
+                },
+                AttachArtifactRequest {
+                    kind: "render".to_string(),
+                    label: "proxy".to_string(),
+                    location: "D:\\recordings\\exports\\art-take-1-proxy.mp4".to_string(),
+                    version: None,
+                    size_bytes: None,
+                },
+            ],
+        )
+        .unwrap();
+    assert_eq!(attached.len(), 2);
+    // The read-back order is `(created_at, artifact_id)`, so the rows are
+    // looked up by label rather than by insertion position.
+    let take = attached
+        .iter()
+        .find(|artifact| artifact.kind == "other")
+        .expect("the take is attached");
+    assert_eq!(take.version, 1);
+    assert_eq!(take.size_bytes, Some(12_582_912));
+    let proxy = attached
+        .iter()
+        .find(|artifact| artifact.kind == "render")
+        .expect("the proxy is attached");
+    assert_eq!(proxy.version, 1, "version defaults to 1");
+
+    // A fresh studio over the same storage reads the same rows.
+    let reopened = open_studio(&storage);
+    let listed = reopened.artifacts(&id, Some(&shooting)).unwrap();
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed, attached);
+
+    // Every validation failure attaches nothing.
+    let before = reopened.artifacts(&id, None).unwrap().len();
+    for bad in [
+        AttachArtifactRequest {
+            kind: "explode".to_string(),
+            label: "x".to_string(),
+            location: "y".to_string(),
+            version: None,
+            size_bytes: None,
+        },
+        AttachArtifactRequest {
+            kind: "other".to_string(),
+            label: "  ".to_string(),
+            location: "y".to_string(),
+            version: None,
+            size_bytes: None,
+        },
+        AttachArtifactRequest {
+            kind: "other".to_string(),
+            label: "x".to_string(),
+            location: " ".to_string(),
+            version: None,
+            size_bytes: None,
+        },
+        AttachArtifactRequest {
+            kind: "other".to_string(),
+            label: "x".to_string(),
+            location: "y".to_string(),
+            version: Some(0),
+            size_bytes: None,
+        },
+        AttachArtifactRequest {
+            kind: "other".to_string(),
+            label: "x".to_string(),
+            location: "y".to_string(),
+            version: None,
+            size_bytes: Some(-1),
+        },
+    ] {
+        assert!(matches!(
+            studio.attach_artifacts(&id, &shooting, vec![bad]),
+            Err(FilmError::Invalid(_))
+        ));
+    }
+    assert_eq!(reopened.artifacts(&id, None).unwrap().len(), before);
+
+    // A whitespace-only list is refused too.
+    assert!(matches!(
+        studio.attach_artifacts(&id, &shooting, Vec::new()),
+        Err(FilmError::Invalid(_))
+    ));
+
+    drop(storage);
+    drop(dir);
+}
+
+#[test]
+fn attach_rejects_an_unknown_film_or_stage() {
+    let (dir, storage) = open();
+    let studio = open_studio(&storage);
+    let film = create(&studio, "Orbital Tide");
+    let id = film.summary.id.clone();
+    let take = AttachArtifactRequest {
+        kind: "other".to_string(),
+        label: "take".to_string(),
+        location: "D:\\take.mp4".to_string(),
+        version: None,
+        size_bytes: None,
+    };
+
+    assert!(matches!(
+        studio.attach_artifacts("film-nope", "stage-nope", vec![take.clone()]),
+        Err(FilmError::NotFound(_))
+    ));
+    assert!(matches!(
+        studio.attach_artifacts(&id, "stage-nope", vec![take]),
+        Err(FilmError::StageNotFound { .. })
+    ));
     drop(storage);
     drop(dir);
 }

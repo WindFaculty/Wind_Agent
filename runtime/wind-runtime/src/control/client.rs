@@ -17,6 +17,7 @@ use crate::control::contract::{HealthView, SnapshotView, TaskSummaryView, TaskVi
 use crate::control::transport::{ControlTransport, TransportError};
 mod assets;
 mod film;
+mod recording;
 use crate::CodingExecutionReconcileView;
 use crate::CodingExecutionView;
 use serde::de::DeserializeOwned;

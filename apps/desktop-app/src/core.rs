@@ -386,6 +386,7 @@ pub mod host;
 pub mod mission;
 pub mod onboarding;
 pub mod projects;
+pub mod recording;
 pub mod router;
 pub mod router_telemetry;
 pub mod router_v1;
@@ -396,10 +397,11 @@ mod views;
 
 pub use assets::{AssetIdQuery, AssetsImportQuery, AssetsListQuery, AssetsUpdateQuery};
 pub use film::{
-    ArtifactsQuery, CreateFilmRequest, FilmIdQuery, PipelineUpdateQuery, ScriptSaveQuery,
-    ShotsQuery, StageQuery, StorySaveQuery,
+    ArtifactsQuery, AttachArtifactQuery, CreateFilmRequest, FilmArtifactAttachQuery, FilmIdQuery,
+    PipelineUpdateQuery, ScriptSaveQuery, ShotsQuery, StageQuery, StorySaveQuery,
 };
 pub use projects::{OutputIdQuery, ProjectsExportQuery};
+pub use recording::{RecordingExportQuery, RecordingIdQuery, RecordingStartQuery};
 pub use router::{
     ProviderSettings, RouterConfig, RouterModelView, RouterProbeView, RouterProviderView,
     RouterSessionView, RouterSnapshot, RouterUsageView, SUPPORTED_PROTOCOLS,

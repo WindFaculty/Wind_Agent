@@ -138,6 +138,14 @@ fn main() {
             film_edit_get,
             film_review_get,
             film_artifacts_list,
+            film_artifact_attach,
+            // recording (V1, desktop/10-film-recording)
+            recording_start,
+            recording_pause,
+            recording_resume,
+            recording_stop,
+            recording_status,
+            recording_export,
             // projects (V1)
             projects_outputs_list,
             projects_output_get,

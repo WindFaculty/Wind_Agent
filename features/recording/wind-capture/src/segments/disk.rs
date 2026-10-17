@@ -58,7 +58,7 @@ fn io_error(path: &Path, error: std::io::Error) -> CaptureError {
     }
 }
 
-fn sha256_file(path: &Path) -> Result<String, CaptureError> {
+pub(crate) fn sha256_file(path: &Path) -> Result<String, CaptureError> {
     let mut file = File::open(path).map_err(|error| io_error(path, error))?;
     let mut hasher = sha2::Sha256::new();
     use sha2::Digest;
@@ -114,7 +114,7 @@ fn is_plain_component(value: &str) -> bool {
 }
 
 /// Refuse a store name that is not a plain component, before it becomes a path.
-fn ensure_plain_component(label: &str, value: &str) -> Result<(), CaptureError> {
+pub(crate) fn ensure_plain_component(label: &str, value: &str) -> Result<(), CaptureError> {
     if is_plain_component(value) {
         return Ok(());
     }

@@ -23,6 +23,10 @@ pub const CAPTURE_OPERATIONS: &[&str] = &[
     "capture.stop",
     "capture.status",
     "capture.marker",
+    // Merge finalized segments into a new artifact (desktop/10-film-recording:
+    // the film UI's export action). Added after the original six so existing
+    // handshakes keep their order; the tool list is compared as a set.
+    "capture.export",
 ];
 
 fn object_schema(required: &[&str], properties: Value) -> Value {
@@ -44,6 +48,7 @@ fn input_schema(tool: &str) -> Value {
         "capture.marker" => vec!["request_id", "recording_id", "marker_id"],
         // A read: the gate keys every operation, the adapter reads no request id.
         "capture.status" => vec!["recording_id"],
+        "capture.export" => vec!["request_id", "recording_id", "export_id"],
         _ => vec!["request_id", "recording_id"],
     };
     let properties = match tool {
@@ -67,6 +72,13 @@ fn input_schema(tool: &str) -> Value {
             "marker_id": {"type": "string", "minLength": 1},
             "label": {"type": "string", "minLength": 1},
         }),
+        "capture.export" => json!({
+            "request_id": {"type": "string", "minLength": 1},
+            "recording_id": {"type": "string", "minLength": 1},
+            "export_id": {"type": "string", "minLength": 1},
+            // Absent means "every finalized, non-recovery segment".
+            "segment_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        }),
         _ => json!({
             "request_id": {"type": "string", "minLength": 1},
             "recording_id": {"type": "string", "minLength": 1},
@@ -87,19 +99,54 @@ fn output_schema(tool: &str) -> Value {
                 "total_frames": {"type": "integer"},
                 "dropped_frames": {"type": "integer"},
                 "segments": {"type": "integer"},
+                // The full records behind the count, so a caller never has to
+                // treat `segments` as a number it cannot resolve to ids.
+                "segment_records": {"type": "array"},
             }),
         );
     }
+    if tool == "capture.export" {
+        return object_schema(
+            &[
+                "recording_id",
+                "export_id",
+                "artifact_id",
+                "merged",
+                "sources",
+            ],
+            json!({
+                "recording_id": {"type": "string"},
+                "export_id": {"type": "string"},
+                "artifact_id": {"type": "string"},
+                // True when the bytes were joined into one artifact; a real
+                // recording is joined by the pinned FFmpeg remuxer.
+                "merged": {"type": "boolean"},
+                "sources": {"type": "array"},
+                "byte_len": {"type": "integer"},
+                "sha256": {"type": "string"},
+                "path": {"type": ["string", "null"]},
+                "duration_ms": {"type": ["integer", "null"]},
+                "frame_count": {"type": ["integer", "null"]},
+                "container": {"type": ["string", "null"]},
+            }),
+        );
+    }
+    let mut schema = json!({
+        "recording_id": {"type": "string"},
+        "operation": {"type": "string"},
+        "state": state,
+        "applied": {"type": "boolean"},
+        "replayed": {"type": "boolean"},
+        "detail": {"type": ["string", "null"]},
+    });
+    if tool == "capture.stop" {
+        // A stop reports every segment the session produced, not just the one
+        // it finalized: that is the list the caller attaches as take artifacts.
+        schema["segment_records"] = json!({"type": "array"});
+    }
     object_schema(
         &["recording_id", "operation", "state", "applied", "replayed"],
-        json!({
-            "recording_id": {"type": "string"},
-            "operation": {"type": "string"},
-            "state": state,
-            "applied": {"type": "boolean"},
-            "replayed": {"type": "boolean"},
-            "detail": {"type": ["string", "null"]},
-        }),
+        schema,
     )
 }
 

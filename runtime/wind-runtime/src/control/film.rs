@@ -12,7 +12,8 @@ use crate::composition::film_director::FilmDirector;
 use crate::control::contract::{error, malformed};
 use crate::control::handler::request_support::to_value;
 use wind_adapters::film::{
-    CreateFilmRequest, FilmError, FilmStudio, PipelineOperation, ScriptDocView, StoryDocView,
+    AttachArtifactRequest, CreateFilmRequest, FilmError, FilmStudio, PipelineOperation,
+    ScriptDocView, StoryDocView,
 };
 
 /// Route one `film_*` request. The caller guarantees the method belongs to this
@@ -248,6 +249,34 @@ fn artifacts_list(studio: &FilmStudio, request: &ControlRequest) -> Result<Value
         .artifacts(&film_id, stage_id.as_deref())
         .map_err(|failure| map_film(request, failure))?;
     to_value(request, &artifacts)
+}
+
+/// `film_artifact_attach` (desktop/10-film-recording): persist recorded
+/// segment(s) as artifacts of a stage. The request array is typed and
+/// validated by `FilmStudio::attach_artifacts`, so nothing is written unless
+/// every row is admissible.
+pub(crate) fn attach(studio: &FilmStudio, request: &ControlRequest) -> Result<Value, RuntimeError> {
+    let film_id = required_string(request, "film_id")?;
+    let stage_id = required_string(request, "stage_id")?;
+    let raw = request.payload.get("artifacts").ok_or_else(|| {
+        error(
+            request,
+            ErrorCode::InvalidCommand,
+            "artifacts must be an array of artifact objects",
+        )
+    })?;
+    let artifacts: Vec<AttachArtifactRequest> =
+        serde_json::from_value(raw.clone()).map_err(|failure| {
+            error(
+                request,
+                ErrorCode::InvalidCommand,
+                format!("artifacts is not a valid artifact list: {failure}"),
+            )
+        })?;
+    let attached = studio
+        .attach_artifacts(&film_id, &stage_id, artifacts)
+        .map_err(|failure| map_film(request, failure))?;
+    to_value(request, &attached)
 }
 
 fn decode_doc<T: serde::de::DeserializeOwned>(

@@ -56,6 +56,10 @@ wind-capture.workspace = true
 wind-fixtures.workspace = true
 tempfile.workspace = true
 rusqlite.workspace = true
+# desktop/10-film-recording: the gated plugin test grants the operator's
+# screen-capture approval on the integration broker (same version as the
+# normal dependency; this only makes the types importable from tests).
+wind-security.workspace = true
 wind-integration-browser.workspace = true
 wind-integration-desktop.workspace = true
 wind-integration-vscode.workspace = true

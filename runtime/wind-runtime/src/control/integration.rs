@@ -106,6 +106,55 @@ pub(crate) fn dispatch(
         .get("holder")
         .and_then(Value::as_str)
         .map(str::to_string);
+    dispatch_tool(
+        runtime,
+        request,
+        tool,
+        version,
+        arguments,
+        generation,
+        holder,
+        Some(operation_id),
+        Some(attempt_id),
+    )
+}
+
+/// Run one tool through the production gate and render the durable receipt.
+///
+/// Shared by the `integration_dispatch` handler and the typed recording
+/// commands (`control/recording.rs`): those are a typed façade over this same
+/// machinery, never a second side channel. The execution path — capability
+/// check, generation fence, durable operation, receipts — is byte-for-byte the
+/// one `integration_dispatch` uses.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn dispatch_tool(
+    runtime: &WindRuntime,
+    request: &ControlRequest,
+    tool: String,
+    version: u32,
+    arguments: Value,
+    generation: u64,
+    holder: Option<String>,
+    operation_id: Option<String>,
+    attempt_id: Option<String>,
+) -> Result<Value, RuntimeError> {
+    let generation = generation.max(1);
+    let operation_id = operation_id.unwrap_or_else(|| {
+        format!(
+            "iop_{}",
+            &digest_hex(&format!(
+                "{}|{}",
+                request.method.as_str(),
+                request.request_id
+            ))[..24]
+        )
+    });
+    let attempt_id = attempt_id.unwrap_or_else(|| {
+        format!(
+            "att_{}",
+            &digest_hex(&format!("{operation_id}|{generation}"))[..16]
+        )
+    });
     let command = crate::composition::DispatchCommand {
         tool,
         version,
@@ -233,7 +282,10 @@ fn receipt_json(receipt: &wind_integration_sdk::Receipt) -> Value {
     })
 }
 
-fn integration_error(request: &ControlRequest, error: IntegrationRuntimeError) -> RuntimeError {
+pub(crate) fn integration_error(
+    request: &ControlRequest,
+    error: IntegrationRuntimeError,
+) -> RuntimeError {
     let code = match &error {
         IntegrationRuntimeError::Unavailable { .. } => ErrorCode::CapabilityUnsupported,
         IntegrationRuntimeError::UnknownTool { .. } => ErrorCode::NotFound,

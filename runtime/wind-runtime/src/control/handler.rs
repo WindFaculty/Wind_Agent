@@ -369,6 +369,17 @@ impl RuntimeControl {
             | ControlMethod::ProjectsExport => {
                 crate::control::projects::dispatch(&self.outputs, request)
             }
+            ControlMethod::FilmArtifactAttach => crate::control::film::attach(&self.films, request),
+            // Recording control (desktop/10-film-recording): typed façade over
+            // the integration runtime's capture plugin.
+            ControlMethod::RecordingStart
+            | ControlMethod::RecordingPause
+            | ControlMethod::RecordingResume
+            | ControlMethod::RecordingStop
+            | ControlMethod::RecordingStatus
+            | ControlMethod::RecordingExport => {
+                crate::control::recording::dispatch(&self.runtime, self.generation, request)
+            }
         }
     }
 
