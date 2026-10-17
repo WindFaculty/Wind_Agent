@@ -1,8 +1,9 @@
 # Desktop V1 — Resume Ledger
 
 Cập nhật: sau khi tích hợp `desktop/01-agent-runtime`, `desktop/02-assets`,
-`desktop/07-settings` và `desktop/05-router-dashboard` vào `desktop/00-foundation`
-theo yêu cầu của người dùng. Tiếp tục Wave A từ branch 06; chạy gate sau mỗi merge.
+`desktop/07-settings`, `desktop/05-router-dashboard` và `desktop/06-router-provider`
+vào `desktop/00-foundation` theo yêu cầu của người dùng. Tiếp tục Wave A từ branch 03;
+chạy gate sau mỗi merge.
 
 ## 1. Điểm neo
 
@@ -37,7 +38,7 @@ app thật chạy + screenshot). Chi tiết: `BASELINE.md`, `ARCHITECTURE.md`.
 | 03 | `desktop/03-film-core` | `6a0a85b` | Film project + pipeline persistence (migration 0018), 18 lệnh | `WindAgent-wt-03-film` |
 | 04 | `desktop/04-projects` | `ed84c9c` | Final output catalog (0018 → sẽ renumber 0019 khi hợp nhất) | `WindAgent-wt-04-projects` |
 | 05 | `desktop/05-router-dashboard` | `53e3aa3` | Router telemetry thật; đã tích hợp tại `72e3097` | `WindAgent-wt-05-router-dash` |
-| 06 | `desktop/06-router-provider` | `1d01aba` | Multi-provider admin trên RouterConfig thật; credential chỉ lưu ref | `WindAgent-wt-06-router-prov` |
+| 06 | `desktop/06-router-provider` | `1d01aba` | Multi-provider admin trên RouterConfig thật; credential chỉ lưu ref; tích hợp tại `7a697ef` | `WindAgent-wt-06-router-prov` |
 | 07 | `desktop/07-settings` | `f93acbd` | Settings catalog thật; đã tích hợp tại `f236ba2` | `WindAgent-wt-07-settings` |
 | 08 | `desktop/08-film-director` | `fa08ea7` | Director service: plan, assign, advance/retry/revision cho story/script | `WindAgent-wt-08-director` |
 | 09 | `desktop/09-film-subagents` | `cd2d55e` | FilmRoleRegistry 11 vai + custom; worker theo yêu cầu | `WindAgent-wt-09-subagents` |
@@ -61,7 +62,7 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
   benchmark). Nghĩa là `14`/`15` không còn là "chưa làm" — chúng đang chạy trên `main`, và
   `main` **không** phải ancestor của `desktop/00-foundation` (ngược lại cũng đúng):
   hai nhánh lệch nhau 4 commit mỗi bên, chênh lệch code chỉ là phần local-model.
-- Tích hợp Wave A: 01/02/07/05 đã merge; tiếp tục 06 → 03 → 04. Sau Film Core,
+- Tích hợp Wave A: 01/02/07/05/06 đã merge; tiếp tục 03 → 04. Sau Film Core,
   tích hợp 08 → 09 → 10 → 11 → 12. Các điểm cần hợp nhất gồm `architecture-debt.toml`, schema,
   catalog, mocks, ShootingPage (10+11), và đăng ký `renderJob.outputLocation` của 12 vào Projects catalog.
 
@@ -138,6 +139,13 @@ Cả hai đều **đã kiểm bằng cách stash thay đổi của mình rồi c
 
 - Pass: `cargo fmt --all --check`; schema JSON hợp lệ; protocol 32/32; runtime router unit 10/10 và integration `router_telemetry` 9/9; adapter `provider_health_store` 3/3; desktop app lib 43/43; compile 15 crates; frontend typecheck và Vitest 113/113; catalog 21 capability; architecture 19/19.
 - `delegation_join_production` vẫn không thoát sau gần 4 phút, không có output; đã ngắt đúng tiến trình test của phiên này. Đây là suite fan-out đỏ đã ghi trước integration. `wind-platform` vẫn có AppContainer error; P21 vẫn còn ba mismatch tại 4c.
+
+### 4h. Gate checkpoint sau merge 06
+
+- Pass: `cargo fmt --all --check`; frontend typecheck và Vitest 113/113; catalog 21 capability; architecture 19/19 sau khi cập nhật desktop LOC lên 8,458.
+- `cargo test -p wind-desktop-app --lib --locked -- --test-threads=1`: 55 pass, 1 fail tại `apps/desktop-app/src/core/router_v1/tests.rs:313`; bài kiểm chứng non-disclosure gọi `CredWriteW` và môi trường trả mã 1312. Audit trước đã phân loại cùng lỗi này là `ENVIRONMENT_FAILURE` (`audit/2026-10-03/build_report.py:97-100`, `failures_classified.json:63-70`). Không đổi test hoặc bỏ qua assertion.
+- Production mock bootstrap bỏ registrar router; provider và dashboard fixtures chỉ được đăng ký trong test harness. `architecture-debt.toml` dùng đúng LOC đo bởi architecture gate.
+- `wind-platform` vẫn có AppContainer error; `delegation_join_production` vẫn treo như mục 4g; P21 còn ba mismatch route tại 4c. Kế tiếp: merge 03, rồi 04, 08 → 09 → 10 → 11 → 12.
 
 ## 4b. B-01 — approval decision (đã làm trên `desktop/00-foundation`)
 
