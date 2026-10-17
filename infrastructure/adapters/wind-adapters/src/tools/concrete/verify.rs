@@ -7,6 +7,7 @@
 //! `verify_targeted.rs` (shared command mechanics are `pub(crate)`).
 
 use crate::tools::concrete::object_schema;
+use crate::tools::concrete::truncate_inline;
 use crate::tools::concrete::PATH_HINT;
 use crate::tools::error::ToolError;
 use crate::tools::paths::relativize_all;
@@ -116,7 +117,7 @@ pub(crate) fn run_process(
             ctx.spill_output("process-stdout", output.stdout.text.clone().into_bytes())?
         {
             stdout_artifact = Some(artifact.as_str().to_string());
-            stdout.truncate(INLINE_CAP as usize);
+            truncate_inline(&mut stdout, INLINE_CAP as usize);
         }
     }
     if output.stderr.total_bytes > INLINE_CAP {
@@ -124,7 +125,7 @@ pub(crate) fn run_process(
             ctx.spill_output("process-stderr", output.stderr.text.clone().into_bytes())?
         {
             stderr_artifact = Some(artifact.as_str().to_string());
-            stderr.truncate(INLINE_CAP as usize);
+            truncate_inline(&mut stderr, INLINE_CAP as usize);
         }
     }
     Ok(CommandRun {
