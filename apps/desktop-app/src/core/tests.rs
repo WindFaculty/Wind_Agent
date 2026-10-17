@@ -367,7 +367,8 @@ fn router_rejects_a_provider_the_host_could_not_dispatch() {
     let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
     core.set_workspace(dir.path()).unwrap();
 
-    let cases: [(&str, Box<dyn Fn(&mut ProviderSettings)>); 6] = [
+    type Case = (&'static str, Box<dyn Fn(&mut ProviderSettings)>);
+    let cases: [Case; 6] = [
         (
             "blank id",
             Box::new(|s: &mut ProviderSettings| s.id = "   ".to_string()),

@@ -120,9 +120,13 @@ impl AppCore {
             .as_mut()
             .ok_or_else(|| AppError::State("host client is not connected".to_string()))?;
         let outcome = match control {
-            TaskControl::Pause => ControlOutcome::Task(client.pause_task(task_id, &key)?),
-            TaskControl::Resume => ControlOutcome::Task(client.resume_task(task_id, &key)?),
-            TaskControl::Cancel => ControlOutcome::Task(client.cancel_task(task_id, &key)?),
+            TaskControl::Pause => ControlOutcome::Task(Box::new(client.pause_task(task_id, &key)?)),
+            TaskControl::Resume => {
+                ControlOutcome::Task(Box::new(client.resume_task(task_id, &key)?))
+            }
+            TaskControl::Cancel => {
+                ControlOutcome::Task(Box::new(client.cancel_task(task_id, &key)?))
+            }
             TaskControl::EmergencyStop => emergency_outcome(client.emergency_stop(None, &key)?),
         };
         Ok(outcome)

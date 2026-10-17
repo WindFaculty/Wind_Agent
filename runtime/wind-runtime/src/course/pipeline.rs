@@ -393,7 +393,7 @@ impl CoursePipeline {
         let store_dir = self.root.join("takes").join(chapter_id).join(&take_id);
         fs::create_dir_all(&store_dir).map_err(|error| CourseError::io(&store_dir, error))?;
 
-        let seconds = ((chapter.estimated_duration_ms() + 999) / 1_000).max(1) as u32;
+        let seconds = chapter.estimated_duration_ms().div_ceil(1_000).max(1) as u32;
         let spec = self.episode.profile.media_spec(seconds);
         let start_ms = self.timeline_ms;
 
@@ -539,12 +539,13 @@ impl CoursePipeline {
         let master_sha256 = sha256_hex(&master_bytes);
 
         let entries = self.manifest_entries()?;
-        let mut bundle_files = Vec::new();
-        bundle_files.push("master.mp4".to_string());
-        bundle_files.push("manifest.json".to_string());
-        bundle_files.push("scripts.json".to_string());
-        bundle_files.push("episode.json".to_string());
-        bundle_files.push("evidence/test_evidence.json".to_string());
+        let mut bundle_files = vec![
+            "master.mp4".to_string(),
+            "manifest.json".to_string(),
+            "scripts.json".to_string(),
+            "episode.json".to_string(),
+            "evidence/test_evidence.json".to_string(),
+        ];
 
         // Script + episode artifacts.
         write_json(&bundle_dir.join("scripts.json"), &self.episode.revisions)?;

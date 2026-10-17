@@ -578,7 +578,8 @@ fn p03_a03_bad_plugin_is_rejected_and_host_stays_healthy() {
     let Some(plugin) = plugin_binary("P03-A03") else {
         return;
     };
-    let scenarios: [(&str, Option<&str>, &[(&str, &str)], &str); 4] = [
+    type Scenario<'a> = (&'a str, Option<&'a str>, &'a [(&'a str, &'a str)], &'a str);
+    let scenarios: [Scenario<'_>; 4] = [
         (
             "wrong digest",
             Some("0000000000000000000000000000000000000000000000000000000000000000"),

@@ -493,6 +493,13 @@ impl ParentJoin {
         if let Some(root) = self.arbitration.root_cause().cloned() {
             let reason = format!("required work failed: {root}");
             let cancelled = self.cancel_siblings(scheduler, &root, now_ms);
+            // The scheduler decides the terminal state in memory, exactly as the
+            // Accept path does; the executor's `translate` writes it durably. A
+            // parent that has not reported its own result yet is still RUNNING
+            // and this call is refused for it, which is the same refusal the
+            // durable write would produce.
+            let _ = scheduler.fail_verification(&self.spec.parent);
+            self.phase = JoinPhase::Finished;
             return Ok(JoinStep::Failed {
                 root: Some(root),
                 cancelled,
@@ -509,7 +516,10 @@ impl ParentJoin {
         if self.arbitration.requires_escalation() {
             // Fail-closed, and the shape invariant 4 asks for: a required
             // producer that went `Unknown` has no `Fatal` to point at, so the
-            // join refuses to name a cause and hands it to a human instead.
+            // join refuses to name a cause and hands it to a human instead. The
+            // join is over either way: re-deciding every tick would re-escalate
+            // every tick, and the parent's row stays VERIFYING in both machines.
+            self.phase = JoinPhase::Finished;
             return Ok(JoinStep::Escalate {
                 reason: format!(
                     "no fatal failure explains this outcome, so no child may be named the \
@@ -525,6 +535,8 @@ impl ParentJoin {
                 .iter()
                 .map(|gap| format!("{}:{}", gap.task_id, gap.reason))
                 .collect();
+            let _ = scheduler.fail_verification(&self.spec.parent);
+            self.phase = JoinPhase::Finished;
             return Ok(JoinStep::Failed {
                 root: self.arbitration.root_cause().cloned(),
                 cancelled: Vec::new(),
@@ -592,7 +604,7 @@ impl ParentJoin {
             .collect();
         victims.extend(self.in_flight.iter().map(|flight| flight.task.clone()));
         for task in victims {
-            if &task == &root.task_id || cancelled.contains(&task) {
+            if task == root.task_id || cancelled.contains(&task) {
                 continue;
             }
             let _ = scheduler.cancel_tree(&task, now_ms);

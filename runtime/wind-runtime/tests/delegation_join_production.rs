@@ -472,7 +472,7 @@ fn the_durable_parent_completes_after_the_runtime_is_dropped() {
         );
         assert!(settled, "the parent reached COMPLETED durably");
         assert!(
-            notes
+            !notes
                 .iter()
                 .any(|note| note.contains("REQUEUED") || note.contains("FAILED")),
             "the round had no rejection, so a requeue note would be a lie: {notes:?}"
@@ -509,10 +509,15 @@ fn the_durable_parent_completes_after_the_runtime_is_dropped() {
     };
 
     // Everything above is gone: the delegation runtime (its scheduler, its join
-    // table, its workers) and the composition root. What is left is the file.
-    let Harness { dir, runtime, .. } = harness;
+    // table, its workers) and the composition root. The workspace directory
+    // itself stays alive - `TempDir` deletes on drop, and the file this test
+    // reads back lives inside it. What is left for the readback is the file.
+    let Harness {
+        dir: _workspace,
+        runtime,
+        ..
+    } = harness;
     drop(runtime);
-    drop(dir);
 
     // Machine evidence that the runtime really was dropped rather than merely
     // forgotten: nothing owns the storage root any more, so a fresh ownership
@@ -609,25 +614,19 @@ fn a_superseded_verdict_does_not_complete_a_re_dispatched_parent() {
     .expect("open the delegation runtime");
     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
 
-    // Pump until the verifier's verdict is durably recorded but the pump has not
-    // been run again, so the join has not read it yet.
-    let deadline = Instant::now() + Duration::from_secs(90);
-    let mut verdict_landed = false;
-    while Instant::now() < deadline {
+    // Pump until the verifier is a real task inside its turn: the join is
+    // asking, and the verdict is the one thing still missing. The script's gate
+    // keeps the answer out of the world until this test opens it, so "the
+    // verdict has not been read yet" is a fact rather than a race.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < deadline && script.thread_of(&task(VERIFIER)).is_none() {
         delegation.pump(delegation.now_ms()).expect("pump");
-        let rows = delegation
-            .worker_results(&task(VERIFIER))
-            .expect("read the verifier's rows");
-        if rows
-            .iter()
-            .any(|row| row.evidence.contains("answer=PASSED"))
-        {
-            verdict_landed = true;
-            break;
-        }
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(verdict_landed, "the verifier's verdict is on disk");
+    assert!(
+        script.thread_of(&task(VERIFIER)).is_some(),
+        "the verifier was dispatched and is inside its turn"
+    );
     assert_eq!(
         durable_state(&delegation, PARENT),
         Some(TaskState::Verifying),
@@ -667,9 +666,12 @@ fn a_superseded_verdict_does_not_complete_a_re_dispatched_parent() {
         .expect("write the re-dispatch");
 
     // One more pump: the join reads the verdict, `Scheduler::verify` moves the
-    // parent in memory, and the durable write is fenced.
+    // parent in memory, and the durable write is fenced. The gate above is what
+    // makes the ordering deterministic: the verdict cannot land before this
+    // test lets it.
+    script.open_gate();
     let mut notes = Vec::new();
-    for _ in 0..20 {
+    for _ in 0..200 {
         notes.extend(delegation.pump(delegation.now_ms()).expect("pump").joins);
         if notes.iter().any(|note| note.contains("REFUSED")) {
             break;
@@ -705,9 +707,20 @@ fn the_driver_thread_returns_before_the_verdict_exists() {
     .expect("open the delegation runtime");
     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
 
-    // Pump until the verifier is inside its turn â€” parked, with no verdict.
+    // Pump until the verifier is inside its turn - parked, with no verdict.
+    // There is no driver thread in this harness; the pump calls below are the
+    // driver, and the verifier cannot be reached without them.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut inside = false;
+    while Instant::now() < deadline && !inside {
+        delegation.pump(delegation.now_ms()).expect("pump");
+        inside = script.wait_inside(&[VERIFIER], Duration::from_millis(0));
+        if !inside {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
     assert!(
-        script.wait_inside(&[VERIFIER], Duration::from_secs(60)),
+        inside,
         "the verifier was dispatched like any other task and is inside its turn"
     );
     // This pump RAN to completion on this thread while the verifier is parked.
@@ -880,6 +893,9 @@ fn a_parent_that_may_not_spawn_runs_as_a_plain_turn() {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+    // The verifier's answer parks on the script's gate; nothing reads it (there
+    // is no join), so the test releases it itself before waiting for the pool.
+    script.open_gate();
     assert!(delegation.wait_idle(Duration::from_secs(30)));
     assert!(
         notes.is_empty(),
@@ -893,11 +909,7 @@ fn a_parent_that_may_not_spawn_runs_as_a_plain_turn() {
     );
     // No regression: every task still ran its turn and landed its one record.
     for id in [PARENT, CHILD_A, CHILD_B, VERIFIER] {
-        assert_eq!(
-            script.thread_of(&task(id)).is_some(),
-            true,
-            "{id} ran a turn"
-        );
+        assert!(script.thread_of(&task(id)).is_some(), "{id} ran a turn");
         let rows = delegation
             .worker_results(&task(id))
             .expect("read the durable records");
@@ -936,11 +948,18 @@ fn a_verifier_cannot_fork_and_the_recursion_stops_there() {
     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
 
     // Pump until the verifier is a real task with a real issued assignment, so the
-    // refusal below is the ROLE refusing and not a task that never started.
-    assert!(
-        script.wait_inside(&[VERIFIER], Duration::from_secs(60)),
-        "the verifier was dispatched"
-    );
+    // refusal below is the ROLE refusing and not a task that never started. There
+    // is no driver thread in this harness; the pump calls are the driver.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut inside = false;
+    while Instant::now() < deadline && !inside {
+        delegation.pump(delegation.now_ms()).expect("pump");
+        inside = script.wait_inside(&[VERIFIER], Duration::from_millis(0));
+        if !inside {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    assert!(inside, "the verifier was dispatched");
     script.open_gate();
     let (_, settled) = drive_until(
         &delegation,

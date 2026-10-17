@@ -11,7 +11,7 @@
 //! unsupported architectural claims                 0  (planner-only evidence)
 //! ```
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use wind_adapters::agent::planner::IntelligencePlanner;

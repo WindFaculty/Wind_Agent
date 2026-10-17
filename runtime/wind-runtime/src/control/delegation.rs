@@ -148,7 +148,7 @@ pub(crate) fn get(runtime: &WindRuntime, request: &ControlRequest) -> Result<Val
         return Err(error(
             request,
             ErrorCode::NotFound,
-            &format!("session {session_id} has no durable delegation rows"),
+            format!("session {session_id} has no durable delegation rows"),
         ));
     }
     Ok(state.to_json())

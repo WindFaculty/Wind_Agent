@@ -182,8 +182,7 @@ impl DelegationSnapshot {
     }
 
     fn newest_role(&self, conn: &ReadConn<'_>, task_id: &TaskId) -> Result<Option<String>> {
-        Ok(conn
-            .raw()
+        conn.raw()
             .query_row(
                 "SELECT role FROM task_assignments
                  WHERE task_id = ?1 ORDER BY generation DESC LIMIT 1",
@@ -191,7 +190,7 @@ impl DelegationSnapshot {
                 |row| row.get::<_, String>(0),
             )
             .optional()
-            .map_err(StorageError::from)?)
+            .map_err(StorageError::from)
     }
 }
 
@@ -203,6 +202,7 @@ impl TaskEventInboxRepository {
     /// `epoch` is the incarnation the writer ran under and is the only token that
     /// can refuse a pre-restart zombie, so it is stored rather than derived
     /// (migration 0012).
+    #[allow(clippy::too_many_arguments)]
     pub fn append(
         &self,
         tx: &WriteTx<'_>,
@@ -415,7 +415,7 @@ impl TaskEventInbox for SqliteInbox {
 
     fn consume(&mut self, seq: i64, now_ms: u64) -> std::result::Result<bool, InboxError> {
         self.storage
-            .commit(move |tx| TaskEventInboxRepository.consume(&tx, seq, now_ms))
+            .commit(move |tx| TaskEventInboxRepository.consume(tx, seq, now_ms))
             .map_err(|error| InboxError::new(error.to_string()))
     }
 }

@@ -47,7 +47,7 @@ fn child(id: &str, artifacts: Vec<WorkerOutput>, evidence: Vec<EvidenceRef>) -> 
 }
 
 fn aggregation(records: &[ChildRecord], claims: Vec<Claim>) -> Aggregation {
-    let contracts = vec![OutputContract {
+    let contracts = [OutputContract {
         name: "out_a".to_string(),
         kind: "patch".to_string(),
         required: true,

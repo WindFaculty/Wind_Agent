@@ -219,9 +219,17 @@ Không file nào khác ngoài owned + allowed.
   file_size), desktop-app (40+1 ignored), adapters health store (3), wind-model lib (107),
   runtime lib (78) + router_telemetry (9), catalog, schema check, schema counts, capability
   coverage, renderer lint/typecheck/vitest (112).
-- Pre-existing đỏ trên `origin/main`, không thuộc nhánh này (file trùng main 100%):
-  `clippy --workspace --all-targets --all-features` fail ở `wind-agent/src/join/parent.rs:595`
-  (op_ref), `wind-agent/src/join/verifier_tests.rs:50` (useless_vec), và 8 lint trong
-  `wind-adapters/src/persistence/{agent/delegation/inbox.rs, agent/delegation/writer.rs,
-  agent/turn.rs, integration.rs}` (chỉ lộ sau khi wind-agent hết lỗi).
-  `delegation_join_production` (7 test) đỏ trên base — xem mục Tests.
+- Pre-existing đỏ trên `origin/main` đã được xử lý trong commit follow-up (yêu cầu trực tiếp
+  của user, ngoài scope 05 nhưng không để nợ):
+  - `cargo clippy --workspace --all-targets --all-features -D warnings`: xanh. Các lint cũ trải
+    trên `wind-agent` (join), `wind-adapters` (persistence delegation/integration, test p21),
+    `wind-router` (quota_scope), `wind-runtime` (composition/course/delegation), `apps/desktop`,
+    `wind-host` system tests và architecture tests.
+  - `delegation_join_production`: 7/7 xanh (122s). Nguyên nhân gốc: (1) join được seed SAU khi
+    worker của parent kịp báo `Succeeded -> VERIFYING` nên `ParentJoin::new` (đòi parent RUNNING)
+    không bao giờ thành công — nay pump persist dispatch + advance join TRƯỚC khi spawn worker;
+    (2) `reconcile` bỏ qua `JoinStep` mà `submit_recorded` trả về nên `Failed` không bao giờ
+    durable; (3) join không chốt state in-memory khi Failed/Escalate — thêm
+    `Scheduler::fail_verification` (khác `verify(false)`: không đi qua retry budget). 5 lỗi test
+    (assert ngược, đọc DB sau khi `drop(dir)`, hai test chờ driver thread không tồn tại, gate
+    không mở trước `wait_idle`, race superseded-verdict) đã sửa theo đúng ý định comment.

@@ -72,7 +72,7 @@ impl TaskControl {
 /// The result of applying a control.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ControlOutcome {
-    Task(TaskView),
+    Task(Box<TaskView>),
     EmergencyStop {
         already_stopped: bool,
         revoked_approvals: u64,
@@ -240,13 +240,13 @@ impl<C: ControlPlaneClient> DesktopShell<C> {
         match control {
             TaskControl::Pause => self
                 .pause_task(task_id, idempotency_key)
-                .map(ControlOutcome::Task),
+                .map(|task| ControlOutcome::Task(Box::new(task))),
             TaskControl::Resume => self
                 .resume_task(task_id, idempotency_key)
-                .map(ControlOutcome::Task),
+                .map(|task| ControlOutcome::Task(Box::new(task))),
             TaskControl::Cancel => self
                 .cancel_task(task_id, idempotency_key)
-                .map(ControlOutcome::Task),
+                .map(|task| ControlOutcome::Task(Box::new(task))),
             TaskControl::EmergencyStop => self.emergency_stop(None, idempotency_key),
         }
     }

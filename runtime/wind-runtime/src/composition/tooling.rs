@@ -156,8 +156,10 @@ impl ToolingConfig {
     }
 
     pub fn pipeline_config(&self) -> Result<PipelineConfig, AppError> {
-        let mut config = PipelineConfig::default();
-        config.read_only = self.tools.read_only;
+        let mut config = PipelineConfig {
+            read_only: self.tools.read_only,
+            ..PipelineConfig::default()
+        };
         if let Some(profile) = self
             .tools
             .default_sandbox_profile

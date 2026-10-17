@@ -9,7 +9,7 @@
 //! The truth is the reconstructible full pack (P21.1): losing the planning
 //! cache may cost time, never semantic output.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use wind_adapters::agent::context::ContextCorePort;

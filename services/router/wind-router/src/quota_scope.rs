@@ -56,9 +56,7 @@ impl QuotaScope {
         let mut next = |label: &str| -> Result<Option<String>, QuotaScopeError> {
             match segments.next() {
                 None => Ok(None),
-                Some(segment) if segment.is_empty() => {
-                    Err(QuotaScopeError::EmptySegment(format!("{label} in {raw}")))
-                }
+                Some("") => Err(QuotaScopeError::EmptySegment(format!("{label} in {raw}"))),
                 Some(segment) => Ok(Some(segment.to_string())),
             }
         };

@@ -233,9 +233,11 @@ impl Observed {
     }
 }
 
+type TestBody = Box<dyn Fn(&TaskId, &SubAgentRequest<'_>) -> SubAgentOutcome + Send + Sync>;
+
 struct TestTurn {
     observed: Arc<Observed>,
-    body: Box<dyn Fn(&TaskId, &SubAgentRequest<'_>) -> SubAgentOutcome + Send + Sync>,
+    body: TestBody,
 }
 
 impl TestTurn {
@@ -394,7 +396,7 @@ fn m3_a_production_turn_runs_the_coding_loop_and_lands_one_record() {
         runtime.task_state(&task("tsk_prod")),
         Some(TaskState::Verifying)
     );
-    assert_eq!(runtime.heartbeat_report(&task("tsk_prod")).is_some(), true);
+    assert!(runtime.heartbeat_report(&task("tsk_prod")).is_some());
 }
 
 // ---------------------------------------------------------------------------

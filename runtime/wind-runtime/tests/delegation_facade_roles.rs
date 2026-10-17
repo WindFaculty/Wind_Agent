@@ -39,7 +39,7 @@ fn task(id: &str) -> TaskId {
 fn only_an_integrator_may_fork_and_only_a_root_is_granted_the_capability() {
     let dir = tempfile::tempdir().unwrap();
     let root = task("tsk_root");
-    let config = delegation_config(dir.path(), 2, &[root.clone()]);
+    let config = delegation_config(dir.path(), 2, std::slice::from_ref(&root));
 
     // The choice, stated once and visible rather than buried in a map literal.
     assert!(

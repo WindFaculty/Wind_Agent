@@ -294,9 +294,7 @@ fn map_turn_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<TurnRow>> {
             revision: revision as u64,
             created_at: parse_timestamp(created_at)?,
             updated_at: parse_timestamp(updated_at)?,
-            cancel_requested_at: cancel_requested_at
-                .map(|value| parse_timestamp(value))
-                .transpose()?,
+            cancel_requested_at: cancel_requested_at.map(parse_timestamp).transpose()?,
             cancel_reason,
         })
     })())
