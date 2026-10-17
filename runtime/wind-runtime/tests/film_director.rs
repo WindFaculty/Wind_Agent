@@ -7,6 +7,7 @@
 
 #![allow(clippy::result_large_err)]
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +22,7 @@ use wind_runtime::{
     AgentSettings, CostRoutingSettings, GatewaySettings, LoggingMode, ProviderConfig,
     ProviderInstanceSettings, RuntimeOptions, WindRuntime,
 };
+use wind_session::SessionState;
 
 type TestClient = ControlClient<LoopbackTransport<RuntimeControl>>;
 
@@ -71,12 +73,16 @@ fn scripted_config(scenario: &str) -> ProviderConfig {
 
 struct Harness {
     workspace: TempDir,
+    /// The same runtime the control plane serves, so a test can read the
+    /// runtime's own session records — the film workers' visibility surface.
+    runtime: RefCell<Option<Arc<WindRuntime>>>,
 }
 
 impl Harness {
     fn new() -> Self {
         Self {
             workspace: tempfile::tempdir().unwrap(),
+            runtime: RefCell::new(None),
         }
     }
 
@@ -91,6 +97,7 @@ impl Harness {
             options.provider_config = Some(scripted_config(scenario));
         }
         let runtime = Arc::new(WindRuntime::open(options).expect("runtime opens"));
+        *self.runtime.borrow_mut() = Some(Arc::clone(&runtime));
         let control = RuntimeControl::new(runtime, self.workspace.path().to_path_buf(), 8);
         ControlClient::new(LoopbackTransport::new(Arc::new(ControlServer::new(
             control,
@@ -100,6 +107,13 @@ impl Harness {
             max: Duration::ZERO,
             max_attempts: 2,
         })
+    }
+
+    fn runtime(&self) -> Arc<WindRuntime> {
+        self.runtime
+            .borrow()
+            .clone()
+            .expect("client() was called before runtime()")
     }
 
     fn create(&self, client: &mut TestClient) -> String {
@@ -319,5 +333,75 @@ fn request_revision_reopens_the_stage_and_reruns_to_a_new_version() {
     assert_eq!(
         client.film_artifacts_list(&id, None).unwrap()[1]["version"],
         2
+    );
+}
+
+#[test]
+fn a_producer_runs_in_a_real_worker_session_and_reuses_it_per_role() {
+    let harness = Harness::new();
+    let mut client = harness.client(Some("text-basic"));
+    let id = harness.create(&mut client);
+    let pipeline = client.film_pipeline_get(&id).unwrap();
+    let story = stage_id(&pipeline, "story");
+    let script = stage_id(&pipeline, "script");
+
+    // Two advances take story READY then RUNNING; the Writer turn runs in a
+    // real runtime session.
+    advance(&mut client, &id, &story, "DIR-WS1");
+    advance(&mut client, &id, &story, "DIR-WS2");
+    let sessions = harness.runtime().sessions.list(false).unwrap();
+    assert_eq!(sessions.len(), 1, "the Writer is one real runtime session");
+    assert_eq!(sessions[0].state, SessionState::Active);
+
+    // The script stage belongs to the same Writer role: it reuses that
+    // session instead of opening a second, parallel worker.
+    advance(&mut client, &id, &script, "DIR-WS3");
+    advance(&mut client, &id, &script, "DIR-WS4");
+    let after = harness.runtime().sessions.list(false).unwrap();
+    assert_eq!(after.len(), 1, "one worker session per (film, role)");
+    assert_eq!(after[0].session_id, sessions[0].session_id);
+    assert_eq!(
+        client.film_story_get(&id).unwrap()["beats"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        client.film_script_get(&id).unwrap()["scenes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_non_producer_role_is_instantiated_on_demand_but_runs_no_agent() {
+    let harness = Harness::new();
+    let mut client = harness.client(Some("text-basic"));
+    let id = harness.create(&mut client);
+    let pipeline = client.film_pipeline_get(&id).unwrap();
+    let lighting = stage_id(&pipeline, "lighting");
+    assert!(
+        stage(&pipeline, "lighting")["agentId"].is_null(),
+        "the plan leaves lighting open"
+    );
+
+    // PENDING -> READY: the Director instantiates the stage's registry role
+    // and persists it, even though the role cannot produce here.
+    let pipeline = advance(&mut client, &id, &lighting, "DIR-NP1");
+    let assigned = stage(&pipeline, "lighting");
+    assert_eq!(assigned["state"], "READY");
+    assert_eq!(assigned["agentId"], "sub-lighting");
+    assert_eq!(assigned["agentName"], "Lighting Agent");
+
+    // READY -> RUNNING: the stage walks 03's state machine, but no producer
+    // exists, so no worker session and no agent turn are created.
+    let pipeline = advance(&mut client, &id, &lighting, "DIR-NP2");
+    assert_eq!(stage(&pipeline, "lighting")["state"], "RUNNING");
+    assert!(
+        harness.runtime().sessions.list(false).unwrap().is_empty(),
+        "an unavailable role never runs an agent"
     );
 }

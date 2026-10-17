@@ -24,7 +24,10 @@ pub use repository::{
     ArtifactRow, CharacterRow, DocumentRow, FilmRepository, FilmRow, PanelRow, SceneRow, ShotRow,
     StageRow,
 };
-pub use roles::{DirectorAgent, StageWork, DIRECTOR_AGENTS};
+pub use roles::{
+    DirectorAgent, FilmAgentRole, FilmRoleRegistry, RoleCapability, StageProduction, StageWork,
+    DIRECTOR_AGENTS, FILM_AGENT_ROLES,
+};
 pub use studio::{CreateFilmRequest, FilmStudio, DEFAULT_STAGES, SCRIPT_DOC, STORY_DOC};
 pub use views::{
     project_summary, CharacterView, EditView, FilmProjectSummaryView, FilmProjectView,
