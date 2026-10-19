@@ -25,6 +25,28 @@ use wind_context::planner::{
 pub fn capability_area(root: &str, package: &str) -> String {
     let _ = package;
     let normalized = normalize_member(root);
+    catalog_entry(&normalized)
+        .and_then(|capability| capability["id"].as_str())
+        .map(str::to_string)
+        .unwrap_or(normalized)
+}
+
+/// The catalog `root` of the capability owning this crate.
+///
+/// The ID is not the directory: `intelligence` is rooted at `features/coding`,
+/// `memory` at `agent/memory`, `adapters` at `infrastructure/adapters`. Only
+/// three of the twenty-one capabilities have an ID equal to their root, so a
+/// document lookup keyed on the ID finds the capability's own README for those
+/// three and silently drops it for the other eighteen.
+pub fn capability_root(package_root: &str) -> Option<String> {
+    let normalized = normalize_member(package_root);
+    catalog_entry(&normalized)
+        .and_then(|capability| capability["root"].as_str())
+        .map(normalize_member)
+}
+
+/// The one catalog entry that owns this crate, if exactly one claims it.
+fn catalog_entry(package_root: &str) -> Option<&serde_json::Value> {
     static CATALOG: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     let catalog = CATALOG.get_or_init(|| {
         serde_json::from_str(include_str!(concat!(
@@ -33,7 +55,7 @@ pub fn capability_area(root: &str, package: &str) -> String {
         )))
         .expect("generated capability catalog must be valid JSON")
     });
-    let owners: Vec<&str> = catalog["capabilities"]
+    let owners: Vec<&serde_json::Value> = catalog["capabilities"]
         .as_array()
         .into_iter()
         .flatten()
@@ -41,14 +63,13 @@ pub fn capability_area(root: &str, package: &str) -> String {
             capability["crates"].as_array().is_some_and(|crates| {
                 crates
                     .iter()
-                    .any(|member| member.as_str() == Some(normalized.as_str()))
+                    .any(|member| member.as_str() == Some(package_root))
             })
         })
-        .filter_map(|capability| capability["id"].as_str())
         .collect();
     match owners.as_slice() {
-        [owner] => (*owner).to_string(),
-        _ => normalized,
+        [owner] => Some(owner),
+        _ => None,
     }
 }
 
@@ -323,7 +344,7 @@ pub fn architecture_facts(
         }
 
         for document in snapshot.documentation() {
-            if document_owner(document, &root, &capability.area) {
+            if document_owner(document, &root, capability_root(&root).as_deref()) {
                 capability
                     .documents
                     .push(map_document(index, document, &root));
@@ -361,17 +382,26 @@ pub fn architecture_facts(
 }
 
 /// A document belongs to a capability when it sits inside its root, or when
-/// it sits directly in the capability area directory (`core/kernel/README.md`
+/// it sits directly in the capability directory (`core/kernel/README.md`
 /// belongs to `core/kernel/wind-kernel`). Documents outside every capability
 /// (workspace README, `docs/`) are not architecture facts.
-fn document_owner(document: &DocumentationRecord, root: &str, area: &str) -> bool {
+///
+/// The capability directory is the catalog `root`, not the ID: only `agent`,
+/// `features` and `runtime` have the two equal, so keying this on the ID drops
+/// the declared routing table of the other eighteen capabilities and leaves the
+/// router ranking on symbol and path noise alone.
+fn document_owner(
+    document: &DocumentationRecord,
+    root: &str,
+    capability_root: Option<&str>,
+) -> bool {
     if under_root(&document.path, root) {
         return true;
     }
-    document
-        .path
-        .rsplit_once('/')
-        .is_some_and(|(directory, _)| directory == area)
+    let Some((directory, _)) = document.path.rsplit_once('/') else {
+        return false;
+    };
+    Some(directory) == capability_root
 }
 
 fn map_document(index: &CodeIndex, document: &DocumentationRecord, root: &str) -> FactDocument {
@@ -487,6 +517,41 @@ mod tests {
             }
         }
         assert!(!members.is_empty());
+    }
+
+    /// The routing table lives in the capability's own `README.md`, at its
+    /// catalog root. Keying the lookup on the ID instead dropped that README for
+    /// every capability whose ID is not its directory, which is all but three.
+    #[test]
+    fn a_capability_owns_the_document_at_its_catalog_root() {
+        let readme = DocumentationRecord {
+            path: "features/coding/README.md".to_string(),
+            kind: wind_code_intelligence::DocumentationKind::Readme,
+            headings: Vec::new(),
+            routing_targets: Vec::new(),
+            routing_rows: Vec::new(),
+            invariants: Vec::new(),
+        };
+        let crate_root = "features/coding/wind-code-intelligence";
+        assert_eq!(capability_area(crate_root, ""), "intelligence");
+        assert_ne!(capability_area(crate_root, ""), "features/coding");
+        assert!(document_owner(
+            &readme,
+            crate_root,
+            capability_root(crate_root).as_deref()
+        ));
+        // The parent capability keeps its own README, and nothing else.
+        assert!(!document_owner(
+            &readme,
+            "features/recording/wind-capture",
+            capability_root("features/recording/wind-capture").as_deref()
+        ));
+        // A document outside every capability is not an architecture fact.
+        assert!(!document_owner(
+            &readme,
+            "features/coding/wind-code-intelligence",
+            Some("features/local-decision")
+        ));
     }
 
     #[test]
