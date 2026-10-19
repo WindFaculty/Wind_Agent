@@ -1,23 +1,29 @@
 # Desktop V1 — Resume Ledger
 
-Cập nhật: Wave A, các branch desktop/01–12, đã tích hợp vào `desktop/00-foundation`; branch 12 merge commit `f33b577`. Gates sau mỗi merge được ghi ở các mục 4d–4o.
+Cập nhật: `desktop/00-foundation` đã fast-forward vào `main` (cả hai ở `528dd03a`); P21
+đóng bằng fix `document_owner` ở mục 4p; B-13 đóng bằng nút emergency stop ở mục 4q.
+Gate sau mỗi merge được ghi ở các mục 4d–4o, trạng thái đo mới nhất ở mục 6.
 
 ## 1. Điểm neo
 
 | Mục | Giá trị |
 |---|---|
-| Foundation branch | `desktop/00-foundation` (main repo, `019f054`) — **đã rebase lên `main`** |
+| Foundation branch | `desktop/00-foundation` — **đã fast-forward vào `main`**, hai ref bằng nhau tại `528dd03a` |
 | DESKTOP_BASE_SHA | `460431984dd7b58e31d9ad1197b58bb0e451be8e` (12 branch 01–12 vẫn bám SHA này) |
 | Baseline trước khi thay UI | `faf47564e6f16fb9b5689ec0779476a355f09ebe` (main gốc) |
-| `main` | `82c3bcc` — đã chứa foundation + branch 13 + 3 commit local-model |
+| `main` | `528dd03a` — đã chứa foundation + branch 13 + 3 commit local-model + delegation fix |
 | Docs | `docs/desktop/{BASELINE,OWNERSHIP,ARCHITECTURE,STATUS}.md` |
 | Evidence | `evidence/desktop-v1/{baseline,foundation}/` |
 
-**`main` không còn là `faf4756`.** Nó đã đi tiếp: `375413f` (branch 13) + `cbddb0a` +
-`f2498f2` + `82c3bcc`. Trước khi rebase, `main` và `desktop/00-foundation` **không phải
-ancestor của nhau** (mỗi bên lệch 4 commit). Nay `desktop/00-foundation` đã nằm trên
-`main`: `82c3bcc` → 4 commit ledger → B-01 `9d74422` → `019f054`. Một xung đột duy nhất
-(`architecture-debt.toml`); branch 01–12 không bị đụng vì chúng không dựa vào
+Trước đổi: `main` và `desktop/00-foundation` lệch nhau (mỗi bên một hướng). Nay `main`
+là fast-forward của `528dd03a` và không còn commit nào chỉ nằm trên foundation.
+Lý do an toàn: `git merge-base --is-ancestor main desktop/00-foundation` xanh trước khi
+di chuyển ref, và `git branch -f` từ chối non-fast-forward nên lệnh này không thể tạo
+mất commit.
+
+`main` không còn là `faf4756`. Nó đã đi tiếp: `375413f` (branch 13) + `cbddb0a` +
+`f2498f2` + `82c3bcc`, rồi `0486ea8a` (delegation fan-out fix). Xung đột duy nhất khi
+rebase là `architecture-debt.toml`; branch 01–12 không bị đụng vì chúng không dựa vào
 `desktop/00-foundation`.
 
 ## 2. Đã hoàn thành
@@ -56,9 +62,9 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
 
 - `main` đã chạy tiếp hướng local-model **ngoài các branch này**: `cbddb0a` (3-tier safety
   layer), `f2498f2` (chốt `Deem-9B-v1 Q4_K_M` trên llama-server), `82c3bcc` (workspace
-  benchmark). Nghĩa là `14`/`15` không còn là "chưa làm" — chúng đang chạy trên `main`, và
-  `main` **không** phải ancestor của `desktop/00-foundation` (ngược lại cũng đúng):
-  hai nhánh lệch nhau 4 commit mỗi bên, chênh lệch code chỉ là phần local-model.
+  benchmark). Nghĩa là `14`/`15` không còn là "chưa làm" — chúng đã nằm trong lịch sử
+  `main`. Phần local-model là chênh lệch duy nhất giữa hai hướng trước khi gộp; nay đã
+  gộp xong.
 - Tích hợp Wave A 01–12 đã merge vào `desktop/00-foundation` tại `f33b577`; gate 12 ở mục 4o.
   Resolve lưu EDL hoặc timeline URI trong Edit job; V1 chưa tạo video final nên không ghi các giá trị này vào Projects outputs.
 
@@ -97,18 +103,66 @@ Sáu file, không phải bốn như kế hoạch cũ.
 
 Cả hai đều **đã kiểm bằng cách stash thay đổi của mình rồi chạy lại**, không phải suy đoán:
 
-- `delegation_join_production` (wind-runtime): 7 test đỏ, "the fan-out never finished".
-  `ke_hoach.md` P01 của phiên 2026-10-16 ghi cùng kết luận bằng một lần stash độc lập — hai
-  nguồn, cùng một kết quả.
+- `delegation_join_production` (wind-runtime): **đã xanh 7/7**. Sai lệch ghi ở các mục
+  dưới đây là do đo trước `0486ea8a` (seed joins trước khi worker chạy); commit đó đã vào
+  `main` và được merge vào foundation.
 - Capability name chuẩn là `CAPABILITY.toml.id`, không phải `root`: ví dụ `services/router/CAPABILITY.toml:3-4`
   khai `id = "router"`, `root = "services/router"`; `architecture.rs:21-51` đối chiếu catalog theo
   crate member rồi trả `id`, và `architecture.rs:493-499` kiểm contract này. Vì vậy đã đổi expected
   của P21 và P18 từ tên zone sang ID.
-- P18 `planner_routing` xanh sau đổi expected: 1 suite pass (186.03s). P21 `p21_acceptance` còn
-  3 mismatch về ý nghĩa route, không còn 17 mismatch tên: `feature-python-symbols` → `agent`
-  (expected `intelligence`), `arch-intelligence-doc` → `agent` (expected `intelligence`),
-  `reg-dirty-index` → `features` (expected `intelligence`). Chưa đổi ba expected này; cần xác định
-  owner theo chức năng trước khi sửa planner hoặc fixture.
+- **P21 `p21_acceptance`: 5/5 xanh.** Ba mismatch route đã tìm ra nguyên nhân gốc ở mục 4p —
+  không phải fixture sai, không phải cần sửa expected.
+
+### 4p. P21 — nguyên nhân gốc ba mismatch route (đã sửa)
+
+Mục 4c cũ ghi "cần xác định owner theo chức năng trước khi sửa planner hoặc fixture". Đã
+xác định: **cả ba expected là đúng, planner sai.**
+
+`infrastructure/adapters/wind-adapters/src/intelligence/architecture.rs` gom tài liệu
+vào capability bằng `document_owner`, nhận `(document, package_root, area)`. Điều kiện
+"README nằm ngay trong thư mục capability" so **directory** với **`area` — tức capability
+ID**. Trong catalog chỉ ba capability có `id == root`: `agent`, `features`, `runtime`.
+Hai mươi capability còn lại im lặng mất bảng `## IF YOU NEED TO CHANGE` của chính mình —
+đúng bảng routing mà AGENTS.md bắt buộc mọi capability core phải khai.
+
+Hệ quả đo được trước fix (score của `route()`):
+
+| Task | Thắng trước | Sau fix | Bằng chứng của `intelligence` sau fix |
+|---|---|---|---|
+| `feature-python-symbols` | `agent` | `intelligence` | `responsibility:python`, `responsibility:language` |
+| `arch-intelligence-doc` | `features` | `intelligence` | `package:intelligence`, `responsibility:architecture` |
+| `reg-dirty-index` | `features` | `intelligence` | `responsibility:index`, `responsibility:facts` |
+
+`intelligence` là capability duy nhất trong ba task này sở hữu token đặc thù
+(`python`, `intelligence`, `index`), nhưng lại là một trong những capability *không* có
+bảng routing — nên nó thua `agent` và `features`, hai capability còn lại giữ bảng.
+
+Fix: `document_owner` so với catalog `root` qua `capability_root()` thay vì ID. Không
+đổi trọng số `RouteSource` và không đổi bất kỳ expected nào. Regression test:
+`a_capability_owns_the_document_at_its_catalog_root`.
+
+Gate sau fix: `p21_acceptance` 5/5 (24/24 task); `planner_routing` 1/1; `code_index_rust`
++ `code_index_python` + `code_index_incremental` 18/18; `wind-adapters --lib` 117/117;
+`wind-code-intelligence` 20/20; `wind-architecture-tests` 19/19; catalog 21 up to date;
+`cargo fmt --check` sạch; clippy không còn cảnh báo trong file đã sửa.
+
+### 4q. B-13 — nút emergency stop cấp app (đã làm)
+
+Rust đã có `emergency_stop` từ trước nhưng renderer không có call site nào, nên lệnh
+nằm trong `UNUSED_COMMANDS`; thao tác dừng chỉ chạy được qua `apply_control` với một
+`task_id` cụ thể — tức không dừng được run không nằm trong view hiện tại.
+
+- `apps/desktop-app/src/layouts/TopBar.tsx`: component `EmergencyStop` trong shell header,
+  ngoài phạm vi task. Nút `danger` mở `Modal` xác nhận (nhấn lần một không gọi host),
+  kết quả hiện thành badge cạnh nút; lỗi giữ dialog mở để đọc được lý do.
+- `emergency_stop` chuyển từ `UNUSED_COMMANDS` sang `RENDERER_COMMANDS` trong
+  `src/commands.ts`; `ui_contract` 5/5 xanh xác nhận khớp `generate_handler!`.
+- Bốn test trong `src/app/app.test.tsx`: confirm rồi mới gọi, cancel không gọi, host từ
+  chối thì dialog đóng lại với lý do, `already_stopped` không được báo là đã dừng.
+  Vitest 124/124.
+
+Còn nở trong `B-13`: sau khi dừng, không có `emergency_resume` (đã ghi ở `B-03`), nên
+host phải restart. Đây là khoảng trống của `B-03`, không phải của nút.
 
 ### 4d. Gate checkpoint sau merge 01
 
@@ -235,13 +289,15 @@ vào bất kỳ nhánh nào lấy `main` làm gốc.
 - `film_edit_jobs.output_location` là đường dẫn EDL ở handoff hoặc URI timeline Resolve ở lane scripting/in-app (`features/film/resolve/wind-integration-resolve`); V1 chưa render cut. Không đăng ký trường này vào Projects outputs: catalog chỉ nhận container video `mp4`, `mov`, `mkv` (`infrastructure/adapters/wind-adapters/src/projects/catalog.rs:40,249`), còn output Resolve chưa phải video (`infrastructure/adapters/wind-adapters/src/film/edit.rs:254,280,316`).
 - Pass: `cargo fmt --all -- --check`; `cargo check -p wind-desktop-app -p wind-runtime -p wind-host -p wind-integration-resolve --locked` (16 crates); catalog 21 capability; schema 7/7; protocol 32/32; Resolve 49/49; adapter `film_core` + `film_edit` + hai migration suites 51/51; platform migrations 7/7; runtime `film_control` 9/9; architecture 19/19; desktop `ui_contract` 5/5; frontend typecheck và Vitest 120/120.
 - Full `cargo test -p wind-desktop-app --locked -- --test-threads=1`: 57 pass, 1 fail tại `apps/desktop-app/src/core/router_v1/tests.rs:325`; `CredWriteW` trả code 1312. Assertion giữ nguyên; đây là cùng lỗi credential-store đã ghi ở 4n, không tính full suite là pass.
-- Contract capability giữ theo `CAPABILITY.toml.id`: `router`; `services/router` là `root` cho đường dẫn (`services/router/CAPABILITY.toml:3` và `:4`). P21 không bị sửa trong merge này; ba mismatch route theo nghĩa chức năng còn được ghi ở 4c.
+- Contract capability giữ theo `CAPABILITY.toml.id`: `router`; `services/router` là `root` cho đường dẫn (`services/router/CAPABILITY.toml:3` và `:4`). P21 không bị sửa trong merge này; ba mismatch route theo nghĩa chức năng còn được ghi ở 4c và đã đóng ở 4p.
 
 ## 5. Quy tắc vận hành
 
 1. Mỗi tính năng một worktree/branch; branch từ `DESKTOP_BASE_SHA` hoặc từ dependency đã ghi
    (08←03, 09←08, 10/11/12←03).
-2. Không merge, không rebase lẫn nhau trừ khi được yêu cầu.
+2. Không merge, không rebase lẫn nhau trừ khi được yêu cầu. `desktop/00-foundation` đã
+   được gộp vào `main` bằng fast-forward — đây là ngoại lệ đã được yêu cầu, không phải mặc
+   định.
 3. Mỗi branch tự chạy gate: `cargo test -p wind-desktop-app --locked -- --test-threads=1`,
    `cargo test -p wind-architecture-tests --locked --no-fail-fast -- --test-threads=1`,
    `npx vitest run` + `npm run typecheck`.
@@ -249,3 +305,22 @@ vào bất kỳ nhánh nào lấy `main` làm gốc.
    `evidence/g00/contracts/run.json`, `run.ps1`, `.agents/`, `architecture-audit/`,
    `docs/audit/2026-10-06/`, `docs/audit/desktop-v1-progress-2026-10-08.html`,
    `evaluation/bench/deem_v2/`, `wind_agent_v1.md` — không stage.
+
+## 6. Còn đỏ sau phiên 2026-10-19
+
+Đo lại từ đầu, không đọc lại ledger:
+
+- **Xanh**: catalog 21; architecture 19/19; `p21_acceptance` 5/5; `planner_routing` 1/1;
+  `delegation_join_production` 7/7; `ui_contract` 5/5; protocol 32/32;
+  `wind-adapters --lib` 117/117; `wind-code-intelligence` 20/20; code-index 18/18;
+  frontend typecheck sạch; Vitest 124/124; `cargo fmt --check` sạch.
+- **Còn đỏ, không phải regression của phiên này**:
+  - `wind-desktop-app` full suite: 1 fail ở credential non-disclosure
+    (`apps/desktop-app/src/core/router_v1/tests.rs:325`), `CredWriteW` trả 1312. Đã phân loại
+    `ENVIRONMENT_FAILURE` tại `audit/2026-10-03/build_report.py:97-100`.
+  - `wind-platform` AppContainer profile error `0x80070002`.
+- **Chưa đo lại** (cần chạy trước khi tin): `scripts/test.ps1` toàn bộ, `wind-capture` full
+  (10 fail do thiếu `ffmpeg`), `wind-runtime` system-gates đầy đủ.
+- **Chưa làm, theo thứ tự đề xuất**: B-14 onboarding gate (panel Setup đã bị tháo lúc
+  restructure nên phải re-scope trước khi làm) → B-03 token cho pipe → B-04 backup trước
+  migrate → B-05 streaming → B-06 memory persist. B-02 bị chặn bởi cert.
