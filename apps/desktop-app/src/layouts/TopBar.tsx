@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import type { AppStatus } from "../bindings";
-import { useDesktopQuery } from "../shared/ipc/client";
+import type { AppStatus, ControlOutcome } from "../bindings";
+import { useDesktopCommand, useDesktopQuery } from "../shared/ipc/client";
 import { getMockScene, setMockScene, type MockSceneMode } from "../shared/ipc/mock";
 import { isMockMode, onTransportModeChange, setMockMode } from "../shared/ipc/transport";
 import { toggleTheme, useUiState } from "../shared/state/uiStore";
-import { Badge, Icon, IconButton, Select, StatusDot } from "../shared/ui";
+import { Badge, Button, Icon, IconButton, Modal, Select, StatusDot } from "../shared/ui";
 
 const SCENES: MockSceneMode[] = ["live", "loading", "empty", "partial", "offline", "degraded", "error", "permission_required", "unavailable"];
 
@@ -73,6 +73,80 @@ export function TopBar() {
       </button>
 
       <IconButton icon={ui.theme === "dark" ? "sun" : "moon"} label="Toggle theme" onClick={toggleTheme} />
+
+      <EmergencyStop />
     </header>
+  );
+}
+
+/**
+ * The app-level stop (audit B-13).
+ *
+ * The Rust command existed while the renderer had no way to reach it, so an
+ * operator could only stop a run by naming a task from a view that happened to
+ * have one. This sits in the shell header, outside any task scope.
+ *
+ * The outcome stays on screen next to the button, and a failure keeps the dialog
+ * open: an operator who pressed the one button that can kill every run has to be
+ * able to read why nothing happened.
+ */
+function EmergencyStop() {
+  const stop = useDesktopCommand("emergency_stop");
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
+
+  const fire = () =>
+    stop.mutate(undefined, {
+      onSuccess: (outcome: ControlOutcome) => {
+        setAsking(false);
+        if (outcome.kind !== "emergency_stop") {
+          setNote({ tone: "warn", text: "host reported a task-scoped control" });
+          return;
+        }
+        setNote(
+          outcome.already_stopped
+            ? { tone: "warn", text: "already stopped" }
+            : { tone: "ok", text: `stopped all · ${outcome.revoked_approvals} approval(s) revoked` },
+        );
+      },
+    });
+
+  return (
+    <>
+      {note ? <Badge tone={note.tone}>{note.text}</Badge> : null}
+      <Button
+        size="sm"
+        variant="danger"
+        icon="alert"
+        disabled={stop.isPending}
+        onClick={() => setAsking(true)}
+        title="Stop every run and revoke pending approvals"
+      >
+        Emergency stop
+      </Button>
+
+      <Modal
+        open={asking}
+        onClose={() => setAsking(false)}
+        title="Stop everything?"
+        width={440}
+        footer={
+          <>
+            <Button size="sm" variant="ghost" disabled={stop.isPending} onClick={() => setAsking(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="danger" icon="alert" loading={stop.isPending} onClick={fire}>
+              Stop all runs
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-relaxed text-muted">
+          Every agent turn is cancelled and <strong className="text-heading">every pending approval is revoked</strong>. There is no undo from this
+          dialog.
+        </p>
+        {stop.error ? <p className="mt-3 text-[12px] text-bad">{stop.error.message}</p> : null}
+      </Modal>
+    </>
   );
 }
