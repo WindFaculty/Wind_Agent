@@ -699,17 +699,14 @@ mod tests {
             default_registry(dir.path()),
             Arc::new(ProcessManager::new("test")),
         );
-        let shell = broker.evaluate(
-            "cmd.exe",
-            &["/c".to_string(), "dir".to_string()],
-            dir.path(),
-        );
+        let cwd = canonical_or_absolute(dir.path());
+        let shell = broker.evaluate("cmd.exe", &["/c".to_string(), "dir".to_string()], &cwd);
         assert_eq!(shell.rule_id, "deny.process.generic_shell");
-        let unregistered = broker.evaluate("rm_rf", &[], dir.path());
+        let unregistered = broker.evaluate("rm_rf", &[], &cwd);
         assert_eq!(unregistered.rule_id, "deny.process.unregistered");
-        let bad_args = broker.evaluate("cargo.build", &["publish".to_string()], dir.path());
+        let bad_args = broker.evaluate("cargo.build", &["publish".to_string()], &cwd);
         assert_eq!(bad_args.rule_id, "deny.process.arguments");
-        let allowed = broker.evaluate("cargo.build", &["build".to_string()], dir.path());
+        let allowed = broker.evaluate("cargo.build", &["build".to_string()], &cwd);
         assert!(allowed.is_allow());
         assert_eq!(allowed.rule_id, "allow.process.typed");
     }

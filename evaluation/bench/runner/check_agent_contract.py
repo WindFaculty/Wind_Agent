@@ -109,19 +109,30 @@ def run_harness(agent_cmd: str | None, out_name: str, arm: str) -> tuple[dict, i
     the shell observed. Asserting only on the artifact cannot see whether the
     process actually failed, which is the whole of the last two checks below.
     """
-    out = os.path.join(tempfile.gettempdir(), out_name)
-    argv = [sys.executable, HARNESS, "--out", out, "--arm", arm]
-    if agent_cmd is not None:
-        argv += ["--agent-cmd", agent_cmd]
-    proc = subprocess.run(
-        argv,
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        timeout=900,
-    )
-    with open(out, encoding="utf-8") as fh:
-        return json.load(fh), proc.returncode
+    with tempfile.TemporaryDirectory(prefix="wind-bench-contract-") as tmp:
+        out = os.path.join(tmp, out_name)
+        argv = [sys.executable, HARNESS, "--out", out, "--arm", arm]
+        env = os.environ.copy()
+        if agent_cmd is not None:
+            # This suite invokes only the deterministic local stub, never a provider.
+            # Give the harness a dedicated sentinel instead of relying on real keys.
+            env["WIND_BENCH_STUB_CREDENTIAL"] = "local-test-only"
+            argv += ["--agent-cmd", agent_cmd, "--credential-env", "WIND_BENCH_STUB_CREDENTIAL"]
+        proc = subprocess.run(
+            argv,
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            timeout=900,
+            env=env,
+        )
+        if not os.path.isfile(out):
+            raise RuntimeError(
+                f"harness exited {proc.returncode} without writing {out_name}:\n"
+                f"{proc.stdout}\n{proc.stderr}"
+            )
+        with open(out, encoding="utf-8") as fh:
+            return json.load(fh), proc.returncode
 
 
 def drive(mode: str) -> dict:

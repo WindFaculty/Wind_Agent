@@ -344,7 +344,7 @@ impl RuntimeControl {
                     format!("sub-agent {subagent_id} was not found in session {session}"),
                 )
             })?;
-        let turn_id = self.task_turn_id(&subagent_id)?;
+        let turn_id = self.task_turn_id(subagent_id)?;
         let messages = match turn_id {
             Some(turn) => {
                 let rows = self.read_turn_messages(&turn)?;
@@ -639,7 +639,7 @@ impl RuntimeControl {
                 }
                 None => TurnMessageRepository.list_by_session(conn, &session, limit),
             })
-            .map_err(|storage| map_app_storage(storage))
+            .map_err(map_app_storage)
     }
 
     fn read_turn_messages(

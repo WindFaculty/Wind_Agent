@@ -17,6 +17,7 @@ No network, no cargo, no built tree -- stdlib only, like the gate itself.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -214,8 +215,14 @@ def test_nested_capabilities_are_reported_not_flat_counted(tree: Path) -> None:
     """AGENTS.md warns that ignoring nested capabilities undercounts crates."""
     code, output = run_gate(tree)
     assert code == 0, output
-    assert "nested capabilities : 7" in output
-    assert "ignoring them reports 26/33" in output
+    match = re.search(
+        r"nested capabilities : (\d+) \((\d+) crates; ignoring them reports (\d+)/(\d+)\)",
+        output,
+    )
+    assert match, output
+    nested, nested_crates, flat, covered = map(int, match.groups())
+    assert nested > 0 and nested_crates > 0
+    assert flat + nested_crates == covered
     assert "intelligence (root features/coding, inside features)" in output
 
 

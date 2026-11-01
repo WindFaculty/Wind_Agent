@@ -372,7 +372,7 @@ impl CaptureAdapter {
             .filter(|record| {
                 requested
                     .as_ref()
-                    .map_or(true, |ids| ids.iter().any(|id| id == &record.segment_id.0))
+                    .is_none_or(|ids| ids.iter().any(|id| id == &record.segment_id.0))
             })
             .collect();
         if records.is_empty() {

@@ -125,7 +125,7 @@ fn accepted_turn_is_visible_in_messages_events_and_cancel() {
         MessagePartView::Text { text } => assert_eq!(text, "inspect the render graph"),
         other => panic!("expected a text part, got {other:?}"),
     }
-    assert_eq!(page.page.has_more, false);
+    assert!(!page.page.has_more);
     assert_eq!(
         page.oldest_cursor.as_deref(),
         Some(page.messages[0].id.as_str())

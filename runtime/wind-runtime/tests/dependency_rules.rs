@@ -11,6 +11,8 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "wind-agent",
     "wind-capture",
     "wind-context",
+    // The composition root wires the local decision service to its adapter.
+    "wind-decision",
     "wind-evaluation",
     "wind-evolution",
     "wind-kernel",

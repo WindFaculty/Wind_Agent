@@ -849,6 +849,23 @@ footer {
 <td></td>
 </tr>
 </tbody></table>
+<p><strong>P3.1 chưa làm gì (đọc trước khi nhận việc):</strong></p>
+<ul>
+<li><strong>Không</strong> đẩy attempt thành công vào <code>GatewayOutcome.attempts</code>. Contract của</li>
+</ul>
+<p><code>wind-model</code> đã ghim ngược lại: *&quot;the successful attempt is the outcome, not an attempt record&quot;* (<code>services/router/wind-model/tests/provider_reliability.rs:438</code>), và <code>healthy_request_records_no_failed_attempts</code> (<code>provider_reliability.rs:1121-1140</code>) assert <code>outcome.attempts.is_empty()</code>. Làm vậy chỉ có thể bằng cách nới bốn assertion đó — không được.</p>
+<ul>
+<li><strong>Không</strong> wire <code>ModelProfileTracker</code>. Nó thuộc deliverable của <strong>P3.2</strong></li>
+</ul>
+<p>(<code>Capture success/failure, latency, tokens/cost ở call lifecycle</code>) chứ không phải P3.1; tính đến lần audit này <code>ModelProfileTracker::record</code> vẫn có <strong>0</strong> production call site, nên P3.2 vẫn là <code>NOT_VERIFIED</code>.</p>
+<ul>
+<li><strong>Chưa đo</strong> storage overhead cho một attempt <strong>dài hạn</strong>: số 737 B/request đo</li>
+</ul>
+<p>trên request terminal với <code>payload_json = &quot;{}&quot;</code>. Một payload thật (system prompt, tool schema, transcript) lớn hơn nhiều, và <code>payload_json</code> nằm ở <code>router_requests</code> chứ không ở <code>router_attempts</code> — nên con số này <strong>không</strong> nên đọc là chi phí telemetry per-attempt. Nó là chi phí durable *request*.</p>
+<ul>
+<li>Raw event <strong>mức <code>model_request</code></strong> (một request, gộp mọi retry qua</li>
+</ul>
+<p><code>attempts_json</code>) chưa có bảng riêng. <code>router_requests.attempts_json</code> hiện là chỗ gom gần nhất; tách nó ra thành bảng raw event là câu hỏi P3.2/P3.3, vì nó kéo theo <code>model_revision</code>/task class/versions mà <code>router_attempts</code> không có.</p>
 <p><strong>Raw facts tối thiểu:</strong> model, provider, model revision nếu có, endpoint/profile, task class, workflow, effort, latency, input/output/cached tokens nếu có, cost, success/failure, provider error, invalid tool argument, retry, timestamp, agent version, tool schema version, prompt/contract version nếu khả thi. Token/ cost chưa biết là nullable với availability reason; không gán 0. Facts không chứa secrets hoặc private reasoning. Raw event có identity + request/attempt ID; EMA α/window/rebuild version thuộc config. Không chỉ persist EMA.</p>
 <p><strong>Exit gate:</strong> cùng task/điều kiện trên ít nhất hai model cho trace phân biệt, durable raw facts đối chiếu request, replay stats và low-sample fallback pass. Observability value được đo riêng, không cần ép telemetry làm solved rate tăng.</p>
 <hr>

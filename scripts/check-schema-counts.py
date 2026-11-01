@@ -3,10 +3,9 @@
 
 WHY THIS FILE EXISTS
 --------------------
-`docs/roadmap/BASELINE.json` records 38 domain tables and 44 indexes. Until
-this file was written it recorded 48, and the 48 was wrong -- the reason it was
-wrong is the more useful part: it counted `CREATE` STATEMENTS rather than
-created NAMES. The document has since been corrected to 44.
+`docs/roadmap/BASELINE.json` records the current domain table and index counts.
+An earlier snapshot recorded 48 indexes incorrectly because it counted `CREATE`
+statements rather than created names.
 
 WHAT THIS FILE ACTUALLY CHECKS
 ------------------------------
@@ -34,14 +33,13 @@ CREATE INDEX"), which lifts the statement count to the 40/48 the baseline used
 to quote.
 
 The explanation pinned beside the old number was worse: it blamed
-`CREATE TABLE IF NOT EXISTS`. That string occurs ZERO times in
-`migrations/sqlite/*.sql`, so it cannot have caused any discrepancy. A pinned
-method that is itself wrong is worse than no pinned method, because it reads
-like a check.
+`CREATE TABLE IF NOT EXISTS`. That string did not occur in the first 14
+migrations, so it cannot explain the historical discrepancy. Later migrations
+may legitimately use it.
 
 WHAT MAKES THIS A GATE AND NOT A COMMENT
 ----------------------------------------
-The counts are not re-derived by reading the SQL a second way. All 14
+The counts are not re-derived by reading the SQL a second way. All current
 migrations are applied to a real, in-memory SQLite database and the result is
 read back out of `sqlite_master`. That is a genuinely independent path: the
 database engine resolves `ALTER TABLE ... RENAME TO` and the table rebuild on
@@ -177,6 +175,10 @@ def main() -> int:
         len(re.findall(r"IF\s+NOT\s+EXISTS", open(p, encoding="utf-8").read(), re.IGNORECASE))
         for p in files
     )
+    historical_if_not_exists = sum(
+        len(re.findall(r"IF\s+NOT\s+EXISTS", open(p, encoding="utf-8").read(), re.IGNORECASE))
+        for p in files if int(os.path.basename(p).split("_", 1)[0]) <= 14
+    )
 
     print("\nground truth (sqlite_master after applying every migration)")
     persistence = baseline_persistence()
@@ -211,9 +213,9 @@ def main() -> int:
         f"{idx_statements} statements vs {len(indexes)} distinct names",
     )
     check(
-        "'IF NOT EXISTS' does NOT occur, so it cannot be the explanation anyone gave",
-        if_not_exists == 0,
-        f"{if_not_exists} occurrence(s); the old baseline blamed this string for a discrepancy it cannot cause",
+        "'IF NOT EXISTS' did not occur in the first 14 migrations",
+        historical_if_not_exists == 0,
+        f"{historical_if_not_exists} historical occurrence(s); {if_not_exists} across all migrations",
     )
 
     print("\nno count is load-bearing on a trigger or an internal index")

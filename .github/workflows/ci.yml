@@ -117,7 +117,7 @@ jobs:
         # nothing here touches them. This moves WHERE they run, not WHAT they
         # assert.
         run: >-
-          cargo test --workspace --locked --all-features -- -- --test-threads=1
+          cargo test --workspace --locked --all-features --
           --test-threads=1
           --skip the_durable_parent_completes_after_the_runtime_is_dropped
           --skip a_dead_required_child_fails_the_parent_durably

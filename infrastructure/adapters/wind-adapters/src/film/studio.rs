@@ -502,7 +502,7 @@ impl FilmStudio {
         let rows = self.storage.read(move |conn| {
             FilmRepository.list_artifacts(conn, &id).map(|rows| {
                 rows.into_iter()
-                    .filter(|row| stage.as_deref().map_or(true, |stage| row.stage_id == stage))
+                    .filter(|row| stage.as_deref().is_none_or(|stage| row.stage_id == stage))
                     .collect::<Vec<_>>()
             })
         })?;

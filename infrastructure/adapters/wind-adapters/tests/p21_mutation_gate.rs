@@ -80,7 +80,7 @@ fn blind_write_to_an_indexed_file_is_blocked() {
     assert!(!hash.is_empty());
     let verdict = planner
         .gate(&request(
-            "Fix the context pack evidence ordering",
+            "Fix the TurnRepository CAS race in the persistence repository",
             LOOP_FILE,
             None,
         ))

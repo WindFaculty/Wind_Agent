@@ -17,7 +17,7 @@
     "crate_count_source": "Cargo.toml [workspace].members",
     "table_count_source": "CREATE TABLE <name> across migrations/sqlite/*.sql, deduplicated by name",
     "index_count_source": "CREATE [UNIQUE] INDEX <name> across migrations/sqlite/*.sql, deduplicated by name",
-    "why_method_is_pinned": "Deduplication by name is not optional bookkeeping, it is the whole answer. Migration 0010 rebuilds control_executions (ALTER TABLE ... RENAME TO control_executions__before_waiting_approval at :1, CREATE TABLE at :3, DROP TABLE at :47), so the table and its three indexes are each written twice in the source: once by 0007 and once by 0010. Counting CREATE statements instead of names yields 39 tables and 47 indexes; a looser regex also picks up the prose comment at 0011_delegation_writer.sql:12 ('two CREATE TABLE, four CREATE INDEX'), giving the 40/48 this file previously recorded. `IF NOT EXISTS` appears ZERO times in migrations/sqlite/*.sql, so the earlier explanation of the excess -- double-counting CREATE TABLE IF NOT EXISTS -- described a string that does not exist in this repo and could never have caused anything. Ground truth is sqlite_master after applying all 14 migrations: 38 tables, 44 indexes. Any count quoted without its method is not evidence."
+    "why_method_is_pinned": "Migration 0010 rebuilds control_executions, so counting CREATE statements overcounts objects. At the original 14-migration snapshot sqlite_master contained 38 tables and 44 indexes, and IF NOT EXISTS did not occur in those migrations. Later migrations legitimately use IF NOT EXISTS. Current persistence counts are independently measured from sqlite_master after applying every migration."
   },
   "size": {
     "rust_physical_lines_total": 305036,
@@ -30,18 +30,17 @@
   },
   "persistence": {
     "engine": "SQLite",
-    "migrations": 16,
-    "domain_tables": 39,
-    "indexes": 46,
+    "migrations": 23,
+    "domain_tables": 60,
+    "indexes": 69,
     "schema_versions_table": "managed by the migration runner, not counted in domain_tables",
     "journal_mode": "WAL",
     "foreign_keys": "ON",
     "evidence": [
-      "evidence/v2_execution/p0/initial-ground-truth.json",
-      "evidence/v2_execution/checks/p0-schema-counts.log"
+      "python scripts/check-schema-counts.py --json"
     ],
-    "measured_at": "2026-10-06T09:25:35.288825+00:00",
-    "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+    "measured_at": "2026-11-01",
+    "head_sha": "006fc1feb292c88c20b1e724515316c727dee104",
     "worktree_dirty": true
   },
   "test_runs": [

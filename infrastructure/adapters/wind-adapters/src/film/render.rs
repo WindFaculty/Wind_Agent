@@ -107,7 +107,7 @@ pub fn frame_count(duration_sec: f64, fps: u32) -> u32 {
 /// Parse `4096x2160` / `4096×2160`; anything else falls back to 1920x1080.
 /// The fallback is recorded in the render message, not hidden.
 pub fn parse_resolution(resolution: &str) -> (u32, u32) {
-    let normalized = resolution.replace('×', "x").replace('*', "x");
+    let normalized = resolution.replace(['×', '*'], "x");
     let mut parts = normalized.split('x');
     let parsed = parts
         .next()

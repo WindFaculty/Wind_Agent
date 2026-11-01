@@ -343,7 +343,7 @@ impl Plugin {
                     }),
                 },
             },
-            Ok((frames, _, _missing)) if frames == 0 => AdapterOutcome::NoEffect {
+            Ok((0, _, _missing)) => AdapterOutcome::NoEffect {
                 observed_at: now_utc(),
             },
             Ok((frames, _, missing)) => AdapterOutcome::Reconcile {
