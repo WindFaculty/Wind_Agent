@@ -140,9 +140,14 @@ pub struct ProcessBroker {
 
 impl ProcessBroker {
     pub fn new(
-        registry: BTreeMap<String, TypedExecutable>,
+        mut registry: BTreeMap<String, TypedExecutable>,
         processes: Arc<ProcessManager>,
     ) -> Self {
+        // The file broker passes canonical working directories to evaluation.
+        // Normalize custom registry roots too, including Windows path aliases.
+        for entry in registry.values_mut() {
+            entry.cwd_root = canonical_or_absolute(&entry.cwd_root);
+        }
         Self {
             registry,
             processes,
@@ -709,5 +714,23 @@ mod tests {
         let allowed = broker.evaluate("cargo.build", &["build".to_string()], &cwd);
         assert!(allowed.is_allow());
         assert_eq!(allowed.rule_id, "allow.process.typed");
+    }
+
+    #[test]
+    fn custom_registry_roots_are_canonicalized_before_containment() {
+        let workspace = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir(workspace.path().join("nested")).unwrap();
+        let mut registry = default_registry(workspace.path());
+        registry.get_mut("cargo.build").unwrap().cwd_root =
+            workspace.path().join("nested").join("..");
+        let broker = ProcessBroker::new(registry, Arc::new(ProcessManager::new("test")));
+        let args = ["build".to_string()];
+        let cwd = canonical_or_absolute(workspace.path());
+        assert!(broker.evaluate("cargo.build", &args, &cwd).is_allow());
+
+        let escaped = canonical_or_absolute(outside.path());
+        let denied = broker.evaluate("cargo.build", &args, &escaped);
+        assert_eq!(denied.rule_id, "deny.process.cwd");
     }
 }
