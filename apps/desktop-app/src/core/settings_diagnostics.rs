@@ -148,6 +148,20 @@ pub(super) fn tcp_reachable(endpoint: &str) -> std::io::Result<bool> {
 /// rather than left off, because `to_socket_addrs` rejects a bare host too.
 pub(super) fn tcp_probe(endpoint: &str) -> std::io::Result<Option<u64>> {
     use std::net::{TcpStream, ToSocketAddrs};
+    let Some(hostport) = tcp_probe_authority(endpoint) else {
+        return Ok(None);
+    };
+    let Some(address) = hostport.to_socket_addrs()?.next() else {
+        return Ok(None);
+    };
+    let started = Instant::now();
+    if TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_err() {
+        return Ok(None);
+    }
+    Ok(Some(started.elapsed().as_millis() as u64))
+}
+
+pub(super) fn tcp_probe_authority(endpoint: &str) -> Option<String> {
     let trimmed = endpoint.trim();
     let (secure, rest) = if let Some(rest) = trimmed.strip_prefix("https://") {
         (true, rest)
@@ -166,25 +180,17 @@ pub(super) fn tcp_probe(endpoint: &str) -> std::io::Result<Option<u64>> {
         .unwrap_or_default()
         .trim();
     if authority.is_empty() {
-        return Ok(None);
+        return None;
     }
     // A bracketed IPv6 literal keeps its colons; only a bare host gets a port.
     let has_port = authority
         .rfind(':')
         .is_some_and(|at| at > authority.rfind(']').unwrap_or(0));
-    let hostport = if has_port {
+    Some(if has_port {
         authority.to_string()
     } else {
         format!("{authority}:{}", if secure { 443 } else { 80 })
-    };
-    let Some(address) = hostport.to_socket_addrs()?.next() else {
-        return Ok(None);
-    };
-    let started = Instant::now();
-    if TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_err() {
-        return Ok(None);
-    }
-    Ok(Some(started.elapsed().as_millis() as u64))
+    })
 }
 
 pub(super) fn build_digest() -> String {

@@ -1,5 +1,5 @@
 use super::router::onboarding_profile;
-use super::settings_diagnostics::tcp_probe;
+use super::settings_diagnostics::{tcp_probe, tcp_probe_authority};
 use super::*;
 use std::collections::BTreeMap;
 use wind_runtime::StaticModelCatalog;
@@ -747,15 +747,15 @@ fn the_probe_extracts_host_and_port_from_a_url_with_a_path() {
 /// reaching `to_socket_addrs` as a bare host, which it rejects.
 #[test]
 fn the_probe_fills_a_missing_port_from_the_scheme() {
-    // 127.0.0.1:80 and :443 are the scheme defaults. Both are closed here, so
-    // the probe reports "not reachable" -- the point is that it resolves the
-    // address at all instead of erroring on the parse.
-    for endpoint in ["http://127.0.0.1/api/v1", "https://127.0.0.1/api/v1"] {
-        let result = tcp_probe(endpoint).expect("the authority must parse");
-        assert!(
-            result.is_none(),
-            "{endpoint} unexpectedly connected to a closed loopback port"
-        );
+    // Test the derived authority itself: services may already listen on the
+    // default loopback ports on a developer machine or hosted runner.
+    for (endpoint, expected) in [
+        ("http://127.0.0.1/api/v1", "127.0.0.1:80"),
+        ("https://127.0.0.1/api/v1", "127.0.0.1:443"),
+        ("127.0.0.1/path", "127.0.0.1:443"),
+        ("https://[::1]/api/v1", "[::1]:443"),
+    ] {
+        assert_eq!(tcp_probe_authority(endpoint).as_deref(), Some(expected));
     }
 }
 
