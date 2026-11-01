@@ -94,6 +94,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install pinned FFmpeg and ffprobe
+        run: ./scripts/ci-install-ffmpeg.ps1
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: rust
@@ -685,6 +687,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install pinned FFmpeg and ffprobe
+        run: ./scripts/ci-install-ffmpeg.ps1
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: rust
