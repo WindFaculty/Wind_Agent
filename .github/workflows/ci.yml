@@ -410,31 +410,16 @@ jobs:
         # the first real run does not discover a typo with a metered model.
         run: uv run --locked python evaluation/bench/runner/check_model_runner.py
       - name: Anti-fraud -- runs that disagree are refused, not averaged
-        # ps_run20/ps_run21 replaced ps_run16/ps_run17. Both older pairs are
-        # still tracked -- they are measurements of an older harness, and
-        # deleting a measurement is worse than labelling one -- but they carry
-        # the harness sha256 of a `run_bench.py` that no longer exists, and the
-        # guard now compares against the code in THIS working tree. Two runs
-        # that agree perfectly with each other about the past are still a
-        # description of the past.
-        #
-        # ps_run18/ps_run19 are NOT pinned, and the reason is the whole point of
-        # this gate. They were an attempt at replacing 16/17 that produced no
-        # measurement at all: 33 of 33 invocations died with WinError 2, because
-        # the `--agent-cmd` argv[0] was a RELATIVE path written with forward
-        # slashes and CreateProcess only treats `\` as a directory separator.
-        # They exited 0. That last part was a defect in the harness itself --
-        # an agent arm that was invoked and returned nothing was reported as
-        # ORACLE_ONLY, the same verdict and the same exit code as the ci-bench
-        # job above, which genuinely measured no agent. Fixed: `NOT_RUN` with
-        # `provider_invocations > 0` is now AGENT_ERRORED (exit 4), and
-        # check_agent_contract.py asserts both directions so it cannot rot back.
+        # These two real, sequential Windows runs use the current harness and
+        # the same prebuilt adapter test binaries. Their score is a local
+        # deterministic test pass rate, not a model measurement. Older runs stay
+        # tracked as historical evidence; their harness hash is no longer current.
         # Both runs are of the SAME arm; pooling an A arm with its B control
         # would average a treatment with the thing it was measured against.
         run: |
           $runs = @(
-            "evidence/bench_phase1/ps_run20_arm.json",
-            "evidence/bench_phase1/ps_run21_arm.json"
+            "evidence/bench_phase1/ps_run22_arm.json",
+            "evidence/bench_phase1/ps_run23_arm.json"
           )
           $present = $runs | Where-Object { Test-Path $_ }
           if ($present.Count -lt 2) {
