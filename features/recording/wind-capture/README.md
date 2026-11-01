@@ -33,17 +33,23 @@ it never depends on the UI or the model loop.
 ## Test entrypoint
 
 ```powershell
-cargo test -p wind-capture --locked
-cargo test -p wind-runtime --features system-gates --test recording_gates --locked
-cargo test -p wind-runtime --features system-gates --test wp06_recording --locked
+cargo test -p wind-capture --locked -- --test-threads=1
+cargo test -p wind-runtime --features system-gates --test recording_gates --locked -- --test-threads=1
+cargo test -p wind-runtime --features system-gates --test wp06_recording --locked -- --test-threads=1
 ```
 
 The `--features system-gates` is not optional: without it `cargo test -p
 wind-runtime` compiles **zero** of those tests.
 
-One test inside this crate drives real hardware — a display, a microphone and the
-pinned FFmpeg — and **panics rather than skips** when a prerequisite is missing,
-so it is feature-gated and `#[ignore]`d out of an unattended run:
+Test `requires_real_hardware_a_real_monitor_region_and_endpoints` yêu cầu màn hình,
+microphone và FFmpeg thật; thiếu thiết bị sẽ báo lỗi. GitHub-hosted CI không có
+microphone bảo đảm, nên loại riêng test này khỏi job workspace và ghi rõ hardware
+capture **NOT VERIFIED**. Chạy workflow thủ công với `capture_hardware=true` trên
+runner có các label `self-hosted`, `Windows`, `capture-hardware` để thu evidence.
+Các test còn lại vẫn chạy trên hosted runner.
+
+Probe concurrency là một thử nghiệm phần cứng riêng, được feature-gate và
+`#[ignore]` để không chạy ngoài ý muốn:
 
 ```powershell
 cargo test -p wind-capture --features capture-hardware-probe -- --ignored --test-threads=1

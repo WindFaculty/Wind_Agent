@@ -30,6 +30,10 @@ on:
         description: 'Run paid source-QA release evaluation (not a coding parity claim)'
         type: boolean
         default: false
+      capture_hardware:
+        description: 'Run the live monitor and microphone capture test on a capture-hardware runner'
+        type: boolean
+        default: false
       benchmark_model:
         description: 'Exact model matching the committed provider profile'
         type: string
@@ -101,6 +105,9 @@ jobs:
           shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
+      - name: Report live capture coverage
+        run: |
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'Live monitor/microphone capture is NOT VERIFIED by the GitHub-hosted runner. Run ci-capture-hardware on a suitable self-hosted machine.'
       - name: cargo test --locked --all-features -- --test-threads=1
         # --test-threads=1 is mandatory in this repo (AGENTS.md): these tests
         # spawn editor processes, touch the registry and bind ports, so the
@@ -128,6 +135,21 @@ jobs:
           --skip a_rejection_re_queues_with_feedback_in_the_next_prompt
           --skip a_parent_that_may_not_spawn_runs_as_a_plain_turn
           --skip a_verifier_cannot_fork_and_the_recursion_stops_there
+          --skip wgc::tests::requires_real_hardware_a_real_monitor_region_and_endpoints
+
+  # A hosted VM has no guaranteed microphone or capturable monitor. Never turn
+  # that absence into a passing hardware claim: run this on a labelled machine
+  # that has both devices when capture acceptance evidence is needed.
+  ci-capture-hardware:
+    name: ci-capture-hardware
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.capture_hardware }}
+    runs-on: [self-hosted, Windows, capture-hardware]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned FFmpeg and ffprobe
+        run: ./scripts/ci-install-ffmpeg.ps1
+      - name: Capture real monitor and audio endpoints
+        run: cargo test --locked -p wind-capture --lib requires_real_hardware_a_real_monitor_region_and_endpoints -- --test-threads=1
 
   # P6.2. The join target is slow and red for a reason nobody has diagnosed
   # yet, which is a different thing from a test that is broken. Moving it out
