@@ -93,12 +93,12 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-# The harness kills the child at 600s (run_bench.py:1566). Staying under it
+# The harness kills the child at 600s (run_bench.py:2114). Staying under it
 # means this runner's own timeout fires first and can be named, instead of the
 # child vanishing mid-write and leaving a half-parsed stdout behind.
 WIND_TIMEOUT_S = 540
 
-# Any non-zero exit is booked by the harness as ERROR (run_bench.py:1575-1585),
+# Any non-zero exit is booked by the harness as ERROR (run_bench.py:2136-2153),
 # coverage falls below 1.0, and the harness then refuses to emit a score at all
 # (run_bench.py:1673-1686). That is the intended outcome: a broken run yields no
 # number. It is NOT a zero.

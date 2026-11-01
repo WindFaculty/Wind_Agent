@@ -129,7 +129,7 @@ với `oracle.json` của chính nó.
 | `advisory` | Verdict mà scenario chờ mà oracle không viết ra ở đâu | Báo cáo, **không** chặn |
 
 Chốt chặn lỗ hổng im lặng: `F1.gate_floor` yêu cầu mỗi task có **≥ 6** gate check
-(`GATE_FLOOR_PER_TASK`, `run_bench.py:142`). Một domain không có nhánh trong
+(`GATE_FLOOR_PER_TASK`, `run_bench.py:176`). Một domain không có nhánh trong
 `domain_cross_checks()` chỉ chạy U1..U4 rồi trượt tới `coherent: true`; sàn 6 chặn
 đúng trường hợp đó (nhánh thiếu tối đa 5 check).
 

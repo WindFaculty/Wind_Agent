@@ -38,7 +38,7 @@ Anti-fraud properties this file is built to preserve
 Stdout contract
 ---------------
 `run_bench.py` does `json.loads(proc.stdout)` on the whole stream
-(run_bench.py:1588). One stray `print` anywhere on stdout turns every task into
+(run_bench.py:2157). One stray `print` anywhere on stdout turns every task into
 an ERROR and collapses the run to NOT_RUN. Therefore: everything else --
 progress, per-target output, warnings -- goes to stderr, and a per-task
 evidence record is written to disk under `--evidence-dir`.
@@ -83,7 +83,7 @@ LIBTEST_SUMMARY = re.compile(
 )
 
 # Per-target wall-clock ceiling. The whole slice must fit inside the harness's
-# own 600 s per-task timeout (run_bench.py:1566) with room to spare, so this is
+# own 600 s per-task timeout (run_bench.py:2114) with room to spare, so this is
 # deliberately well under that: `p21_acceptance` alone measured 182.82 s.
 TARGET_TIMEOUT_S = 420
 
@@ -355,7 +355,7 @@ def depfile_sources(exe: Path, repo_root: Path) -> list[Path] | None:
 # Measured wall-clock cost per cargo target, in seconds.
 #
 # WHY THIS IS DATA AND NOT A GUESS: the harness gives each task 600 s
-# (run_bench.py:1566) and one target, `p21_acceptance`, measured 182.82 s on
+# (run_bench.py:2114) and one target, `p21_acceptance`, measured 182.82 s on
 # this machine. A partition that ignored cost could stack three heavy targets
 # into one task and time the whole run out. Costs were measured with one
 # sequential run per target, `--test-threads=1`; the full table is in RUNNER.md.
@@ -716,7 +716,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # ============================ EMISSION =============================
     # The ONLY write to stdout in this file. run_bench.py parses the child's
-    # entire stdout with json.loads (run_bench.py:1588), so this must be a bare
+    # entire stdout with json.loads (run_bench.py:2157), so this must be a bare
     # JSON object and nothing may follow it -- no banner, no trailing debug
     # line, no newline beyond the JSON's own. `score_kind` travels inside the
     # verdict so the "this is not a model number" label cannot be lost between
@@ -732,7 +732,7 @@ def main(argv: list[str] | None = None) -> int:
         "tests_failed": result["tests_failed"],
         "reason": result["reason"],
         # Must be in the VERDICT, not only in the per-task evidence file: the
-        # harness reads nothing but this object's stdout (run_bench.py:1588), so
+        # harness reads nothing but this object's stdout (run_bench.py:2157), so
         # an omitted key here is not "no binaries were measured" downstream --
         # it is silence, and the field it writes into reads as "did not run".
         # Provenance belongs on the one record the orchestrator actually keeps.

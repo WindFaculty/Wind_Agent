@@ -348,7 +348,7 @@ hết khi chạy tuần tự.
 > *tôi*, và cả hai đều cho kết quả xanh giả:
 >
 > 1. **`binaries` có trong file evidence nhưng không có trong verdict stdout.**
->    Harness chỉ đọc stdout (`evaluation/bench/run_bench.py:1588`), nên `agent.binaries` ra
+>    Harness chỉ đọc stdout (`evaluation/bench/run_bench.py:2157`), nên `agent.binaries` ra
 >    **rỗng** trong artifact — một run chấm điểm mà không nói nó đã chạy cái gì.
 >    Vá: đưa `"binaries"` vào dict verdict. Bằng chứng nó **có tải trọng thật**:
 >    sửa `binaries[0].size = 1` làm `check_run_agreement` **từ chối** (`EXIT=1`)

@@ -243,7 +243,7 @@ vô hại với verdict; sai số mẫu thì không.
 > con số trông hợp lệ. Script trích xuất giờ **tự từ chối** nếu số dòng gán
 > được khác số dòng `test result:` thật, thay vì in ra tổng đã rút bớt.
 
-Harness cho mỗi task 600 s (`run_bench.py:1566`). Miếng nặng nhất ước tính
+Harness cho mỗi task 600 s (`run_bench.py:2114`). Miếng nặng nhất ước tính
 190.9 s — dư hơn 3 lần. Trường `MEASURED_COST_S` trong runner **chỉ dùng để
 cân bằng, không bao giờ đi vào verdict**: một máy chậm gấp ba vẫn cho điểm
 đúng, chỉ chạy lâu hơn. Target chưa có trong bảng được coi là nặng
@@ -263,7 +263,7 @@ cân bằng, không bao giờ đi vào verdict**: một máy chậm gấp ba v�
 ### 5.1 stdout chỉ có verdict
 
 `run_bench.py` parse **toàn bộ** stdout của tiến trình con bằng `json.loads`
-(`run_bench.py:1588`). Một dòng `print` lạ trên stdout biến **mọi** task thành
+(`run_bench.py:2157`). Một dòng `print` lạ trên stdout biến **mọi** task thành
 ERROR và làm cả lần chạy sụp xuống `NOT_RUN`.
 
 Vì vậy: mọi thứ khác — tiến trình, cảnh báo, log từng target — đi ra **stderr**.
@@ -394,7 +394,7 @@ Hàng 10 và 11 là một cặp, không phải hai phép thử độc lập: hà
 minh hàng 10 không phải một chốt cứ từ chối mọi con số. Xem §3.5.
 
 Về phép thử 8: `run_bench.py` nạp `task.toml` bằng `tomllib`
-(`run_bench.py:309`). Ban đầu runner dùng regex; đã đổi sang `tomllib` để
+(`run_bench.py:417`). Ban đầu runner dùng regex; đã đổi sang `tomllib` để
 không lệch, rồi đối chiếu trực tiếp với loader của harness — cùng 33 id, cùng
 thứ tự.
 
@@ -990,7 +990,7 @@ Gộp 33 file evidence:
 34 cargo target, 317 pass / 1 fail / 1 ignored, 0 unmeasured
 ```
 
-`docs/roadmap/CURRENT_STATE.md:66,98` và `WIND_AGENT_V2.md:130` ghi ground truth
+`docs/roadmap/CURRENT_STATE.md:66,98` và `WIND_AGENT_V2.md:216` ghi ground truth
 P0.7 cho `cargo test -p wind-adapters` là:
 
 ```text
