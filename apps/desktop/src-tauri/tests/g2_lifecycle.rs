@@ -79,20 +79,7 @@ fn launch_args(root: &Path) -> Vec<String> {
 
 #[cfg(windows)]
 fn is_process_alive(pid: u32) -> bool {
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, STILL_ACTIVE},
-        System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
-    };
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if handle.is_null() {
-        return false;
-    }
-    let mut exit_code: u32 = 0;
-    let ok = unsafe { GetExitCodeProcess(handle, &raw mut exit_code) };
-    unsafe {
-        CloseHandle(handle);
-    }
-    ok != 0 && exit_code == STILL_ACTIVE as u32
+    windagent_platform::job::is_process_alive(pid)
 }
 
 #[cfg(not(windows))]

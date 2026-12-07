@@ -18,6 +18,8 @@ use tokio::{
     time::timeout,
 };
 use uuid::Uuid;
+#[cfg(windows)]
+use windagent_platform::job::{Job, JobLimits};
 use windagent_protocol::{
     CancelAck, CancelTaskRequest, ErrorCode, Handshake, HandshakeParams, Health, JSON_RPC,
     MAX_FRAME_BYTES, MAX_V2_FRAME_BYTES, Method, PROBE_VERSION, PROTOCOL_VERSION,
@@ -43,7 +45,7 @@ pub struct RuntimeProbe {
 struct ProbeProcess {
     child: Child,
     #[cfg(windows)]
-    _job: Option<win32_job::JobObject>,
+    _job: Option<Job>,
     tx: mpsc::UnboundedSender<Vec<u8>>,
     pending: PendingMap,
     next_id: Arc<AtomicU64>,
@@ -318,7 +320,11 @@ impl ProbeProcess {
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
 
         #[cfg(windows)]
-        let job = win32_job::JobObject::new_kill_on_close().ok();
+        let job = Job::create(JobLimits {
+            kill_on_close: true,
+            ..JobLimits::default()
+        })
+        .ok();
 
         let mut child = command.spawn().map_err(|error| match error.kind() {
             io::ErrorKind::NotFound => ErrorCode::ProbeMissing,
@@ -327,7 +333,7 @@ impl ProbeProcess {
 
         #[cfg(windows)]
         if let (Some(j), Some(handle)) = (&job, child.raw_handle()) {
-            let _ = j.assign_raw_handle(handle);
+            let _ = j.assign_process_handle(handle);
         }
 
         let mut input = child.stdin.take().ok_or(ErrorCode::ProbeSpawnFailed)?;
@@ -534,69 +540,5 @@ fn sanitize_event(event: RuntimeEvent) -> RuntimeEvent {
             }
         }
         other => other,
-    }
-}
-
-#[cfg(windows)]
-mod win32_job {
-    use std::{ffi::c_void, io, mem::size_of, ptr};
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, HANDLE},
-        System::JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-            SetInformationJobObject,
-        },
-    };
-
-    pub struct JobObject {
-        handle: HANDLE,
-    }
-
-    // SAFETY: Win32 Job Object handles are thread-safe kernel handles.
-    unsafe impl Send for JobObject {}
-    // SAFETY: Win32 Job Object handles can be shared across threads; Drop closes handle once.
-    unsafe impl Sync for JobObject {}
-
-    impl JobObject {
-        pub fn new_kill_on_close() -> io::Result<Self> {
-            let handle = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
-            if handle.is_null() {
-                return Err(io::Error::last_os_error());
-            }
-            let job = Self { handle };
-            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            let ok = unsafe {
-                SetInformationJobObject(
-                    job.handle,
-                    JobObjectExtendedLimitInformation,
-                    (&raw const info).cast::<c_void>(),
-                    size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-                )
-            };
-            if ok == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(job)
-        }
-
-        pub fn assign_raw_handle(&self, process_handle: *mut c_void) -> io::Result<()> {
-            let ok = unsafe { AssignProcessToJobObject(self.handle, process_handle as HANDLE) };
-            if ok == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        }
-    }
-
-    impl Drop for JobObject {
-        fn drop(&mut self) {
-            if !self.handle.is_null() {
-                unsafe {
-                    CloseHandle(self.handle);
-                }
-            }
-        }
     }
 }

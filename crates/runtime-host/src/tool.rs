@@ -1,7 +1,4 @@
-use crate::{
-    memory::SessionStore,
-    win32::{CancellationToken, JobObject},
-};
+use crate::{memory::SessionStore, win32::CancellationToken};
 use std::{
     collections::HashMap,
     fs,
@@ -12,6 +9,7 @@ use std::{
 };
 use tokio::{io::AsyncReadExt, process::Command, sync::oneshot};
 use uuid::Uuid;
+use windagent_platform::job::{Job, JobLimits};
 use windagent_protocol::{
     ApprovalDecision, ErrorCode, RiskTier, RuntimeEvent, SubmitApprovalRequest,
     SubmitApprovalResult, redaction::redact_secrets,
@@ -339,7 +337,11 @@ impl ToolExecutor {
         manifest: &ToolManifest,
         cancel: CancellationToken,
     ) -> Result<ToolOutput, ErrorCode> {
-        let job = JobObject::new_kill_on_close().map_err(|_| ErrorCode::ProbeSpawnFailed)?;
+        let job = Job::create(JobLimits {
+            kill_on_close: true,
+            ..JobLimits::default()
+        })
+        .map_err(|_| ErrorCode::ProbeSpawnFailed)?;
         let mut command = Command::new(program);
         command
             .args(args)

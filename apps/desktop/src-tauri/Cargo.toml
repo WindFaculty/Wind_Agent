@@ -16,10 +16,8 @@ tokio.workspace = true
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }
 uuid.workspace = true
+windagent-platform.workspace = true
 windagent-protocol.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
