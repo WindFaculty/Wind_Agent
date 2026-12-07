@@ -1,0 +1,347 @@
+//! Workspace registry and per-workspace state (DES-G3-040).
+//!
+//! A workspace is identified by the first 16 hex characters of the SHA-256 of
+//! its lowercased display root, so the same directory always gets the same id
+//! regardless of how the path was typed. Comparison is case-insensitive.
+
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+
+use tokio::sync::broadcast;
+use windagent_protocol::v3::{TurnId, WorkspaceId};
+use windagent_store::audit::AuditLog;
+use windagent_store::cas::ObjectStore;
+use windagent_store::paths::ProfileRoot;
+
+use crate::error::WorkspaceError;
+use crate::paths::{path_string, relative_under};
+use crate::read::ReadCache;
+use crate::review::ReviewStore;
+use crate::util::{first16, sha256_hex};
+use crate::watcher::{OwnWrite, WatcherHandle, WorkspaceEvent};
+
+/// Lock state of a workspace, queryable for `workspace/update lock_changed`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WorkspaceLockState {
+    pub locked: bool,
+    pub by_turn_id: Option<TurnId>,
+}
+
+#[derive(Debug, Default)]
+struct LockCell {
+    locked: AtomicBool,
+    holder: Mutex<Option<TurnId>>,
+}
+
+/// Held while a ChangeSet commits or recovery runs. Dropping releases the lock.
+pub struct WorkspaceGuard {
+    _guard: tokio::sync::OwnedMutexGuard<()>,
+    cell: Arc<LockCell>,
+}
+
+impl Drop for WorkspaceGuard {
+    fn drop(&mut self) {
+        self.cell.locked.store(false, Ordering::SeqCst);
+        if let Ok(mut holder) = self.cell.holder.lock() {
+            *holder = None;
+        }
+    }
+}
+
+/// One open workspace.
+pub struct Workspace {
+    id: WorkspaceId,
+    root: PathBuf,
+    display_root: PathBuf,
+    name: String,
+    profile: ProfileRoot,
+    objects: ObjectStore,
+    audit: Option<Arc<AuditLog>>,
+    commit_mutex: Arc<tokio::sync::Mutex<()>>,
+    lock_cell: Arc<LockCell>,
+    events: broadcast::Sender<WorkspaceEvent>,
+    watcher: Mutex<Option<WatcherHandle>>,
+    own_writes: Mutex<HashMap<String, OwnWrite>>,
+    read_cache: Mutex<ReadCache>,
+    review: RwLock<ReviewStore>,
+}
+
+impl Workspace {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        id: WorkspaceId,
+        root: PathBuf,
+        display_root: PathBuf,
+        profile: ProfileRoot,
+        audit: Option<Arc<AuditLog>>,
+    ) -> Self {
+        let name = display_root
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| display_root.to_string_lossy().into_owned());
+        let (events, _) = broadcast::channel(256);
+        Self {
+            id,
+            root,
+            display_root,
+            name,
+            objects: ObjectStore::new(&profile),
+            profile,
+            audit,
+            commit_mutex: Arc::new(tokio::sync::Mutex::new(())),
+            lock_cell: Arc::new(LockCell::default()),
+            events,
+            watcher: Mutex::new(None),
+            own_writes: Mutex::new(HashMap::new()),
+            read_cache: Mutex::new(ReadCache::new(256)),
+            review: RwLock::new(ReviewStore::default()),
+        }
+    }
+
+    pub fn id(&self) -> &WorkspaceId {
+        &self.id
+    }
+
+    /// Canonical root with the `\\?\` verbatim prefix, used for file system
+    /// calls.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Canonical root without the verbatim prefix, used for display and the id.
+    pub fn display_root(&self) -> &Path {
+        &self.display_root
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn profile(&self) -> &ProfileRoot {
+        &self.profile
+    }
+
+    pub fn objects(&self) -> &ObjectStore {
+        &self.objects
+    }
+
+    pub fn audit(&self) -> Option<&Arc<AuditLog>> {
+        self.audit.as_ref()
+    }
+
+    /// Relative path of `path` below the root, case-insensitively.
+    pub fn relative_of(&self, path: &Path) -> Option<PathBuf> {
+        relative_under(&self.root, path)
+    }
+
+    /// Display form of a path relative to the root.
+    pub fn display_relative(&self, path: &Path) -> String {
+        match self.relative_of(path) {
+            Some(relative) => path_string(&relative),
+            None => path_string(path),
+        }
+    }
+
+    pub fn lock_state(&self) -> WorkspaceLockState {
+        WorkspaceLockState {
+            locked: self.lock_cell.locked.load(Ordering::SeqCst),
+            by_turn_id: self
+                .lock_cell
+                .holder
+                .lock()
+                .ok()
+                .and_then(|holder| holder.clone()),
+        }
+    }
+
+    /// Acquires the per-workspace ChangeSet lock.
+    pub async fn acquire(&self, turn_id: Option<&TurnId>) -> WorkspaceGuard {
+        let guard = Arc::clone(&self.commit_mutex).lock_owned().await;
+        self.lock_cell.locked.store(true, Ordering::SeqCst);
+        if let Ok(mut holder) = self.lock_cell.holder.lock() {
+            *holder = turn_id.cloned();
+        }
+        WorkspaceGuard {
+            _guard: guard,
+            cell: Arc::clone(&self.lock_cell),
+        }
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<WorkspaceEvent> {
+        self.events.subscribe()
+    }
+
+    pub(crate) fn emit(&self, event: WorkspaceEvent) {
+        let _ = self.events.send(event);
+    }
+
+    pub(crate) fn read_cache(&self) -> std::sync::MutexGuard<'_, ReadCache> {
+        match self.read_cache.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    pub(crate) fn review_store(&self) -> std::sync::RwLockReadGuard<'_, ReviewStore> {
+        match self.review.read() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    pub(crate) fn review_store_mut(&self) -> std::sync::RwLockWriteGuard<'_, ReviewStore> {
+        match self.review.write() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    pub(crate) fn own_writes(&self) -> std::sync::MutexGuard<'_, HashMap<String, OwnWrite>> {
+        match self.own_writes.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    pub(crate) fn watcher_slot(&self) -> std::sync::MutexGuard<'_, Option<WatcherHandle>> {
+        match self.watcher.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    /// Starts the notify watcher. Idempotent.
+    pub fn start_watcher(self: &Arc<Self>) -> Result<(), WorkspaceError> {
+        crate::watcher::start(self)
+    }
+
+    pub fn stop_watcher(&self) {
+        if let Ok(mut slot) = self.watcher.lock() {
+            *slot = None;
+        }
+    }
+}
+
+/// Several workspaces can be open at once.
+pub struct WorkspaceRegistry {
+    profile: ProfileRoot,
+    audit: Option<Arc<AuditLog>>,
+    workspaces: RwLock<BTreeMap<WorkspaceId, Arc<Workspace>>>,
+}
+
+impl WorkspaceRegistry {
+    pub fn new(profile: ProfileRoot) -> Self {
+        Self {
+            profile,
+            audit: None,
+            workspaces: RwLock::new(BTreeMap::new()),
+        }
+    }
+
+    pub fn with_audit(profile: ProfileRoot, audit: Arc<AuditLog>) -> Self {
+        Self {
+            profile,
+            audit: Some(audit),
+            workspaces: RwLock::new(BTreeMap::new()),
+        }
+    }
+
+    pub fn profile(&self) -> &ProfileRoot {
+        &self.profile
+    }
+
+    /// Opens (or returns the already open) workspace at `path`.
+    pub fn open(&self, path: impl AsRef<Path>) -> Result<Arc<Workspace>, WorkspaceError> {
+        let path = path.as_ref();
+        let root = windagent_platform::fs::final_path(path)?;
+        if !root.is_dir() {
+            return Err(WorkspaceError::InvalidParams(format!(
+                "not a directory: {}",
+                path.display()
+            )));
+        }
+        let display_root = windagent_platform::fs::final_path_display(&root)?;
+        let id = workspace_id_for(&display_root);
+        {
+            let workspaces = self
+                .workspaces
+                .read()
+                .map_err(|_| WorkspaceError::Internal("workspace registry is poisoned".into()))?;
+            if let Some(existing) = workspaces.get(&id) {
+                return Ok(Arc::clone(existing));
+            }
+        }
+        let workspace = Arc::new(Workspace::new(
+            id.clone(),
+            root,
+            display_root,
+            self.profile.clone(),
+            self.audit.clone(),
+        ));
+        let mut workspaces = self
+            .workspaces
+            .write()
+            .map_err(|_| WorkspaceError::Internal("workspace registry is poisoned".into()))?;
+        Ok(Arc::clone(workspaces.entry(id).or_insert(workspace)))
+    }
+
+    pub fn get(&self, id: &WorkspaceId) -> Option<Arc<Workspace>> {
+        self.workspaces
+            .read()
+            .ok()
+            .and_then(|workspaces| workspaces.get(id).cloned())
+    }
+
+    pub fn close(&self, id: &WorkspaceId) -> Result<(), WorkspaceError> {
+        let removed = self
+            .workspaces
+            .write()
+            .map_err(|_| WorkspaceError::Internal("workspace registry is poisoned".into()))?
+            .remove(id);
+        match removed {
+            Some(workspace) => {
+                workspace.stop_watcher();
+                Ok(())
+            }
+            None => Err(WorkspaceError::NotFound(id.to_string())),
+        }
+    }
+
+    pub fn list(&self) -> Vec<Arc<Workspace>> {
+        self.workspaces
+            .read()
+            .map(|workspaces| workspaces.values().cloned().collect())
+            .unwrap_or_default()
+    }
+}
+
+/// First 16 hex characters of SHA-256(lowercased display root).
+pub fn workspace_id_for(display_root: &Path) -> WorkspaceId {
+    let key = display_root.to_string_lossy().to_lowercase();
+    WorkspaceId::from(first16(&sha256_hex(key.as_bytes())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspace_ids_depend_on_the_lowercased_root() {
+        let first = workspace_id_for(Path::new(r"C:\Work\Repo"));
+        let second = workspace_id_for(Path::new(r"c:\work\repo"));
+        assert_eq!(first, second);
+        assert_eq!(first.as_str().len(), 16);
+        assert!(first.as_str().chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(first, workspace_id_for(Path::new(r"C:\Work\Other")));
+    }
+
+    #[test]
+    fn workspace_and_registry_are_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Workspace>();
+        assert_send_sync::<WorkspaceRegistry>();
+    }
+}
