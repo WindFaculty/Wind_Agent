@@ -13,7 +13,8 @@ use crate::error::GatewayError;
 use crate::providers::Provider;
 
 /// Context window assumed for threshold calculations until the user sets one.
-pub const DEFAULT_CONTEXT_WINDOW: u64 = 131_072;
+/// "128K" in DES-G3-031 (TC-M1-008 uses 128,000).
+pub const DEFAULT_CONTEXT_WINDOW: u64 = 128_000;
 
 const STATIC_CATALOG: &str = include_str!("models.json");
 const MAX_MODEL_LIST_BYTES: usize = 8 * 1024 * 1024;

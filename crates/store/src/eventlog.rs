@@ -17,8 +17,10 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use windagent_protocol::v3::{
-    CallId, ChangeSetId, ChangeSource, HunkId, ItemId, ModelId, ModelRef, Protocol, ProviderId,
-    SessionId, TurnId, TurnState, WorkspaceId,
+    CallId, ChangeSetId, ChangeSource, ContentBlock, ContentRef, HunkId, ItemId, ModelId, ModelRef,
+    PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy, Protocol,
+    ProviderId, RequestId, SessionId, TodoItem, ToolCallId, ToolKind, ToolStatus, TurnId,
+    TurnState, WorkspaceId,
 };
 
 use crate::{Result, StoreError};
@@ -87,6 +89,8 @@ pub struct TurnCompleted {
     pub state: TurnState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -99,6 +103,10 @@ pub struct TurnStateChanged {
 pub struct UserMessage {
     pub item_id: ItemId,
     pub text_preview: String,
+    /// Full prompt content so a loaded session rebuilds the model context.
+    /// Empty in logs written before F4b.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub content: Vec<ContentBlock>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -107,6 +115,10 @@ pub struct ItemCompleted {
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_preview: Option<String>,
+    /// Full item JSON so a loaded session rebuilds the model context. Absent
+    /// in logs written before F4b.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<Value>,
 }
 
 /// Coalesced streaming text of one item. `text` accumulates the deltas of a
@@ -115,6 +127,83 @@ pub struct ItemCompleted {
 pub struct ItemDelta {
     pub item_id: ItemId,
     pub text: String,
+    /// Item kind (`agent_message` or `agent_reasoning`); absent in F1 logs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolCallRecorded {
+    pub item_id: ItemId,
+    pub tool_call_id: ToolCallId,
+    pub tool: String,
+    pub title: String,
+    pub kind: ToolKind,
+    pub args_preview: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolCallUpdated {
+    pub tool_call_id: ToolCallId,
+    pub status: ToolStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_preview: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_ref: Option<ContentRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PermissionRequested {
+    pub request_id: RequestId,
+    pub tool_call_id: ToolCallId,
+    pub category: PermissionCategory,
+    pub summary: String,
+    pub paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    pub approval_token: String,
+    pub expires: PermissionExpiry,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PermissionResolved {
+    pub request_id: RequestId,
+    pub decision: PermissionDecision,
+    pub by: PermissionResolvedBy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelCallStarted {
+    pub call_id: CallId,
+    pub provider_id: ProviderId,
+    pub model_id: ModelId,
+    pub protocol: Protocol,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelChanged {
+    pub model_ref: ModelRef,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompactionStarted {
+    pub tokens_before: u64,
+}
+
+/// One completed compaction. `summary` replaces every item with a sequence at
+/// or below `covers_until_seq` in the model context.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Compaction {
+    pub item_id: ItemId,
+    pub summary: String,
+    pub covers_until_seq: u64,
+    pub tokens_before: u64,
+    pub tokens_after: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TodoUpdated {
+    pub items: Vec<TodoItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -171,6 +260,8 @@ pub struct ModelCallFinished {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_write_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
@@ -195,9 +286,18 @@ pub enum StoredEvent {
     UserMessage(UserMessage),
     ItemCompleted(ItemCompleted),
     ItemDelta(ItemDelta),
+    ToolCall(ToolCallRecorded),
+    ToolCallUpdate(ToolCallUpdated),
+    PermissionRequested(PermissionRequested),
+    PermissionResolved(PermissionResolved),
     ChangeSetRecorded(ChangeSetRecorded),
     ChangeSetReview(ChangeSetReview),
+    ModelCallStarted(ModelCallStarted),
     ModelCallFinished(ModelCallFinished),
+    ModelChanged(ModelChanged),
+    CompactionStarted(CompactionStarted),
+    Compaction(Compaction),
+    TodoUpdated(TodoUpdated),
     Raw(RawEvent),
 }
 
@@ -213,9 +313,18 @@ impl StoredEvent {
             Self::UserMessage(_) => "user_message",
             Self::ItemCompleted(_) => "item_completed",
             Self::ItemDelta(_) => "item_delta",
+            Self::ToolCall(_) => "tool_call",
+            Self::ToolCallUpdate(_) => "tool_call_update",
+            Self::PermissionRequested(_) => "permission_requested",
+            Self::PermissionResolved(_) => "permission_resolved",
             Self::ChangeSetRecorded(_) => "changeset_recorded",
             Self::ChangeSetReview(_) => "changeset_review",
+            Self::ModelCallStarted(_) => "model_call_started",
             Self::ModelCallFinished(_) => "model_call_finished",
+            Self::ModelChanged(_) => "model_changed",
+            Self::CompactionStarted(_) => "compaction_started",
+            Self::Compaction(_) => "compaction",
+            Self::TodoUpdated(_) => "todo_updated",
             Self::Raw(raw) => &raw.type_name,
         }
     }
@@ -239,15 +348,34 @@ impl StoredEvent {
             "user_message" => parse_payload::<UserMessage>(&payload).map(Self::UserMessage),
             "item_completed" => parse_payload::<ItemCompleted>(&payload).map(Self::ItemCompleted),
             "item_delta" => parse_payload::<ItemDelta>(&payload).map(Self::ItemDelta),
+            "tool_call" => parse_payload::<ToolCallRecorded>(&payload).map(Self::ToolCall),
+            "tool_call_update" => {
+                parse_payload::<ToolCallUpdated>(&payload).map(Self::ToolCallUpdate)
+            }
+            "permission_requested" => {
+                parse_payload::<PermissionRequested>(&payload).map(Self::PermissionRequested)
+            }
+            "permission_resolved" => {
+                parse_payload::<PermissionResolved>(&payload).map(Self::PermissionResolved)
+            }
             "changeset_recorded" => {
                 parse_payload::<ChangeSetRecorded>(&payload).map(Self::ChangeSetRecorded)
             }
             "changeset_review" => {
                 parse_payload::<ChangeSetReview>(&payload).map(Self::ChangeSetReview)
             }
+            "model_call_started" => {
+                parse_payload::<ModelCallStarted>(&payload).map(Self::ModelCallStarted)
+            }
             "model_call_finished" => {
                 parse_payload::<ModelCallFinished>(&payload).map(Self::ModelCallFinished)
             }
+            "model_changed" => parse_payload::<ModelChanged>(&payload).map(Self::ModelChanged),
+            "compaction_started" => {
+                parse_payload::<CompactionStarted>(&payload).map(Self::CompactionStarted)
+            }
+            "compaction" => parse_payload::<Compaction>(&payload).map(Self::Compaction),
+            "todo_updated" => parse_payload::<TodoUpdated>(&payload).map(Self::TodoUpdated),
             _ => None,
         };
         parsed.unwrap_or_else(|| {
@@ -269,9 +397,18 @@ impl StoredEvent {
             Self::UserMessage(payload) => serde_json::to_value(payload)?,
             Self::ItemCompleted(payload) => serde_json::to_value(payload)?,
             Self::ItemDelta(payload) => serde_json::to_value(payload)?,
+            Self::ToolCall(payload) => serde_json::to_value(payload)?,
+            Self::ToolCallUpdate(payload) => serde_json::to_value(payload)?,
+            Self::PermissionRequested(payload) => serde_json::to_value(payload)?,
+            Self::PermissionResolved(payload) => serde_json::to_value(payload)?,
             Self::ChangeSetRecorded(payload) => serde_json::to_value(payload)?,
             Self::ChangeSetReview(payload) => serde_json::to_value(payload)?,
+            Self::ModelCallStarted(payload) => serde_json::to_value(payload)?,
             Self::ModelCallFinished(payload) => serde_json::to_value(payload)?,
+            Self::ModelChanged(payload) => serde_json::to_value(payload)?,
+            Self::CompactionStarted(payload) => serde_json::to_value(payload)?,
+            Self::Compaction(payload) => serde_json::to_value(payload)?,
+            Self::TodoUpdated(payload) => serde_json::to_value(payload)?,
             Self::Raw(raw) => raw.payload.clone(),
         })
     }
@@ -292,6 +429,8 @@ impl StoredEvent {
             Self::UserMessage(payload) => Some(&payload.item_id),
             Self::ItemCompleted(payload) => Some(&payload.item_id),
             Self::ItemDelta(payload) => Some(&payload.item_id),
+            Self::ToolCall(payload) => Some(&payload.item_id),
+            Self::Compaction(payload) => Some(&payload.item_id),
             _ => None,
         }
     }
@@ -378,6 +517,7 @@ impl EventRecord {
             StoredEvent::ItemDelta(ItemDelta {
                 item_id: item_id.into(),
                 text: text.into(),
+                kind: None,
             }),
         )
     }
@@ -747,7 +887,7 @@ pub fn coalesce_item_deltas(events: Vec<EventRecord>) -> Vec<EventRecord> {
         if let Some(previous) = coalesced.last_mut() {
             let merge = match (&mut previous.event, &event.event) {
                 (StoredEvent::ItemDelta(previous), StoredEvent::ItemDelta(next))
-                    if previous.item_id == next.item_id =>
+                    if previous.item_id == next.item_id && previous.kind == next.kind =>
                 {
                     Some(next.text.clone())
                 }

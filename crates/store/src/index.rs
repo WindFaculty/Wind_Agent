@@ -627,7 +627,17 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
                 ],
             )?;
         }
-        StoredEvent::ItemDelta(_) | StoredEvent::Raw(_) => {}
+        StoredEvent::ItemDelta(_)
+        | StoredEvent::ToolCall(_)
+        | StoredEvent::ToolCallUpdate(_)
+        | StoredEvent::PermissionRequested(_)
+        | StoredEvent::PermissionResolved(_)
+        | StoredEvent::ModelCallStarted(_)
+        | StoredEvent::ModelChanged(_)
+        | StoredEvent::CompactionStarted(_)
+        | StoredEvent::Compaction(_)
+        | StoredEvent::TodoUpdated(_)
+        | StoredEvent::Raw(_) => {}
     }
 
     conn.execute(

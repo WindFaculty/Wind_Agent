@@ -1,0 +1,1942 @@
+//! Session, turn and item persistence with one monotonic sequence per session
+//! (DES-G3-030, DES-G3-043).
+
+pub mod item;
+
+pub use item::{Item, PersistedToolCall, ReasoningData};
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use windagent_gateway::{ModelGateway, ToolSpec};
+use windagent_policy::Rules;
+use windagent_protocol::v3::{
+    CallId, ChangeSetFileChange, ContentBlock, ErrorCode, HunkId, ItemId, ModelRef,
+    PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy, Protocol,
+    RequestId, SafeU64, SessionId, SessionItem, SessionUpdate, SessionUpdateNotification,
+    ToolCallId, TurnId, TurnState, VersionToken, WorkspaceUpdate,
+};
+use windagent_store::eventlog::{
+    ChangeSetFileEntry, Compaction as StoredCompaction,
+    CompactionStarted as StoredCompactionStarted, EventRecord, ItemCompleted,
+    ModelCallFinished as StoredModelCallFinished, ModelCallStarted as StoredModelCallStarted,
+    ModelChanged as StoredModelChanged, PermissionRequested as StoredPermissionRequested,
+    PermissionResolved as StoredPermissionResolved, SessionCreated, SessionKind, SessionRenamed,
+    StoredEvent, TodoUpdated as StoredTodoUpdated, ToolCallRecorded,
+    ToolCallUpdated as StoredToolCallUpdated, TurnCompleted, TurnStarted as StoredTurnStarted,
+    TurnStateChanged, UserMessage,
+};
+use windagent_store::{BatchWriter, StoreError, read_log};
+use windagent_workspace::registry::Workspace;
+use windagent_workspace::{ChangeSet, WorkspaceError};
+
+use crate::context::{CompactionRecord, TokenState};
+use crate::permission::PermissionBroker;
+use crate::prompt::SYSTEM_PROMPT;
+use crate::sink::{UpdateSink, WorkspaceSink};
+use crate::tools::{Tool, ToolRegistry};
+use crate::turn::{ActiveTurn, TurnOutcome, TurnRecord};
+use tokio_util::sync::CancellationToken;
+
+/// Frame/page limit for `session/load`.
+pub const SNAPSHOT_PAGE_LIMIT: usize = 500;
+/// Default maximum model steps per turn.
+pub const DEFAULT_MAX_STEPS: usize = 200;
+/// Resume note required by DES-G3-035.
+pub const RESUME_NOTE: &str = "Lượt trước bị gián đoạn; kiểm tra trạng thái tệp trước khi tiếp tục";
+
+/// Errors raised by session operations.
+#[derive(Debug)]
+pub enum SessionError {
+    Code(ErrorCode),
+    Busy(TurnId),
+    Store(StoreError),
+    Workspace(WorkspaceError),
+    Io(std::io::Error),
+    Json(serde_json::Error),
+    NoTurn,
+    TurnNotFound(TurnId),
+    Closed,
+    Internal(String),
+}
+
+impl SessionError {
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::Code(code) => code.clone(),
+            Self::Busy(turn_id) => ErrorCode::WorkspaceBusy {
+                turn_id: turn_id.clone(),
+            },
+            Self::Store(_) | Self::Io(_) | Self::Json(_) | Self::Closed | Self::Internal(_) => {
+                ErrorCode::Internal
+            }
+            Self::Workspace(error) => error.error_code(),
+            Self::NoTurn | Self::TurnNotFound(_) => ErrorCode::NotFound,
+        }
+    }
+}
+
+impl std::fmt::Display for SessionError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Code(code) => write!(formatter, "{}", code.as_str()),
+            Self::Busy(turn_id) => write!(formatter, "session busy with turn {turn_id}"),
+            Self::Store(error) => write!(formatter, "store error: {error}"),
+            Self::Workspace(error) => write!(formatter, "workspace error: {error}"),
+            Self::Io(error) => write!(formatter, "i/o error: {error}"),
+            Self::Json(error) => write!(formatter, "json error: {error}"),
+            Self::NoTurn => write!(formatter, "no active turn"),
+            Self::TurnNotFound(turn_id) => write!(formatter, "unknown turn {turn_id}"),
+            Self::Closed => write!(formatter, "session is closed"),
+            Self::Internal(reason) => write!(formatter, "session error: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for SessionError {}
+impl From<StoreError> for SessionError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+impl From<WorkspaceError> for SessionError {
+    fn from(error: WorkspaceError) -> Self {
+        Self::Workspace(error)
+    }
+}
+impl From<std::io::Error> for SessionError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+impl From<serde_json::Error> for SessionError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error)
+    }
+}
+
+/// Parameters for [`Session::create`].
+pub struct SessionParams {
+    pub workspace: Arc<Workspace>,
+    pub model_ref: ModelRef,
+    pub title: Option<String>,
+    pub kind: SessionKind,
+    pub parent_session_id: Option<SessionId>,
+    pub sink: Arc<dyn UpdateSink>,
+    pub workspace_sink: Arc<dyn WorkspaceSink>,
+    pub log_path: Option<PathBuf>,
+    pub context_window: Option<u64>,
+    pub max_steps: Option<usize>,
+    pub summary_model: Option<ModelRef>,
+}
+
+/// Parameters for [`Session::load`].
+pub struct SessionLoadParams {
+    pub log_path: PathBuf,
+    pub workspace: Arc<Workspace>,
+    pub sink: Arc<dyn UpdateSink>,
+    pub workspace_sink: Arc<dyn WorkspaceSink>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PreparedSummary {
+    pub summary: String,
+    pub covers_until_seq: u64,
+    /// Last history sequence the summary was prepared against.
+    pub prepared_at_seq: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ReviewEvent {
+    pub changeset_id: windagent_protocol::v3::ChangeSetId,
+    pub path: Option<String>,
+    pub hunk_id: Option<HunkId>,
+    pub review_state: String,
+}
+
+struct Inner {
+    title: String,
+    kind: SessionKind,
+    parent_session_id: Option<SessionId>,
+    items: Vec<(u64, Item)>,
+    turns: Vec<TurnRecord>,
+    compaction: Option<CompactionRecord>,
+    review_events: Vec<ReviewEvent>,
+}
+
+impl Inner {
+    fn new(title: String, kind: SessionKind, parent_session_id: Option<SessionId>) -> Self {
+        Self {
+            title,
+            kind,
+            parent_session_id,
+            items: Vec::new(),
+            turns: Vec::new(),
+            compaction: None,
+            review_events: Vec::new(),
+        }
+    }
+
+    fn turn(&self, turn_id: &TurnId) -> Option<&TurnRecord> {
+        self.turns.iter().find(|turn| &turn.turn_id == turn_id)
+    }
+
+    fn turn_mut(&mut self, turn_id: &TurnId) -> Option<&mut TurnRecord> {
+        self.turns.iter_mut().find(|turn| &turn.turn_id == turn_id)
+    }
+}
+
+/// One agent session. All writers of its event log go through this object.
+pub struct Session {
+    id: SessionId,
+    workspace: Arc<Workspace>,
+    log_path: PathBuf,
+    writer: tokio::sync::Mutex<Option<BatchWriter>>,
+    sink: Arc<dyn UpdateSink>,
+    workspace_sink: Arc<dyn WorkspaceSink>,
+    seq: AtomicU64,
+    emit_lock: tokio::sync::Mutex<()>,
+    inner: Mutex<Inner>,
+    current_model: Mutex<ModelRef>,
+    summary_model: Mutex<Option<ModelRef>>,
+    protocol: Mutex<Protocol>,
+    active: Mutex<Option<ActiveTurn>>,
+    tokens: Mutex<TokenState>,
+    versions: Mutex<HashMap<String, VersionToken>>,
+    permissions: Arc<PermissionBroker>,
+    prepared: Mutex<Option<PreparedSummary>>,
+    prepare_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    rules: Mutex<Rules>,
+    tools: Mutex<ToolRegistry>,
+    context_window: AtomicU64,
+    max_steps: usize,
+}
+
+impl Session {
+    /// Creates a new session and writes its `session_created` event.
+    pub async fn create(params: SessionParams) -> Result<Arc<Self>, SessionError> {
+        let id = new_session_id();
+        let log_path = params
+            .log_path
+            .unwrap_or_else(|| params.workspace.profile().session_log(current_year(), &id));
+        let writer = BatchWriter::open(&log_path)?;
+        let title = params.title.unwrap_or_else(|| "Phiên mới".to_string());
+        let session = Arc::new(Self {
+            id: id.clone(),
+            workspace: params.workspace,
+            log_path,
+            writer: tokio::sync::Mutex::new(Some(writer)),
+            sink: params.sink,
+            workspace_sink: params.workspace_sink,
+            seq: AtomicU64::new(0),
+            emit_lock: tokio::sync::Mutex::new(()),
+            inner: Mutex::new(Inner::new(
+                title.clone(),
+                params.kind,
+                params.parent_session_id.clone(),
+            )),
+            current_model: Mutex::new(params.model_ref.clone()),
+            summary_model: Mutex::new(params.summary_model),
+            protocol: Mutex::new(Protocol::OpenaiChat),
+            active: Mutex::new(None),
+            tokens: Mutex::new(TokenState::default()),
+            versions: Mutex::new(HashMap::new()),
+            permissions: Arc::new(PermissionBroker::new()),
+            prepared: Mutex::new(None),
+            prepare_task: Mutex::new(None),
+            rules: Mutex::new(Rules::default()),
+            tools: Mutex::new(ToolRegistry::m1()),
+            context_window: AtomicU64::new(
+                params
+                    .context_window
+                    .unwrap_or(crate::context::DEFAULT_CONTEXT_WINDOW),
+            ),
+            max_steps: params.max_steps.unwrap_or(DEFAULT_MAX_STEPS),
+        });
+        session
+            .emit_only(
+                StoredEvent::SessionCreated(SessionCreated {
+                    workspace_id: session.workspace.id().clone(),
+                    kind: params.kind,
+                    parent_session_id: params.parent_session_id,
+                    title,
+                    model_ref: params.model_ref,
+                }),
+                None,
+            )
+            .await?;
+        Ok(session)
+    }
+
+    /// Loads a session from its event log, rebuilding items, turns, the current
+    /// model and compaction state. Turns left Running or CancelRequested become
+    /// Interrupted by appending a terminal event.
+    pub async fn load(params: SessionLoadParams) -> Result<Arc<Self>, SessionError> {
+        let read = read_log(&params.log_path)?;
+        let first = read
+            .events
+            .first()
+            .ok_or(SessionError::Code(ErrorCode::NotFound))?;
+        let session_id = first.session_id.clone();
+        let created = read.events.iter().find_map(|record| match &record.event {
+            StoredEvent::SessionCreated(payload) => Some(payload.clone()),
+            _ => None,
+        });
+        let Some(created) = created else {
+            return Err(SessionError::Code(ErrorCode::NotFound));
+        };
+        if created.workspace_id != *params.workspace.id() {
+            return Err(SessionError::Internal(
+                "session belongs to another workspace".to_string(),
+            ));
+        }
+        let mut inner = Inner::new(
+            created.title.clone(),
+            created.kind,
+            created.parent_session_id.clone(),
+        );
+        let mut current_model = created.model_ref.clone();
+        let mut last_seq = 0u64;
+        for record in &read.events {
+            last_seq = last_seq.max(record.seq);
+            match &record.event {
+                StoredEvent::SessionRenamed(payload) => inner.title = payload.title.clone(),
+                StoredEvent::TurnStarted(payload) => inner.turns.push(TurnRecord {
+                    turn_id: payload.turn_id.clone(),
+                    parent_turn_id: payload.parent_turn_id.clone(),
+                    state: TurnState::Running,
+                    stop_reason: None,
+                    model_ref: payload.model_ref.clone(),
+                    started_seq: record.seq,
+                    ended_seq: None,
+                }),
+                StoredEvent::TurnState(payload) => {
+                    if let Some(turn) = inner.turn_mut(&payload.turn_id) {
+                        turn.state = payload.state;
+                    }
+                }
+                StoredEvent::TurnCompleted(payload) => {
+                    if let Some(turn) = inner.turn_mut(&payload.turn_id) {
+                        turn.state = payload.state;
+                        turn.stop_reason = payload.stop_reason.clone();
+                        turn.ended_seq = Some(record.seq);
+                    }
+                }
+                StoredEvent::UserMessage(payload) => {
+                    let content = if payload.content.is_empty() {
+                        vec![ContentBlock::Text {
+                            text: payload.text_preview.clone(),
+                        }]
+                    } else {
+                        payload.content.clone()
+                    };
+                    inner.items.push((
+                        record.seq,
+                        Item::UserMessage {
+                            item_id: payload.item_id.clone(),
+                            turn_id: record
+                                .turn_id
+                                .clone()
+                                .unwrap_or_else(|| TurnId::from("unknown")),
+                            content,
+                        },
+                    ));
+                }
+                StoredEvent::ItemCompleted(payload) => {
+                    if let Some(item) = payload.item.as_ref().and_then(Item::from_value) {
+                        inner.items.push((record.seq, item));
+                    } else if payload.kind == item::KIND_AGENT_MESSAGE
+                        && let Some(preview) = &payload.text_preview
+                    {
+                        inner.items.push((
+                            record.seq,
+                            Item::AssistantMessage {
+                                item_id: payload.item_id.clone(),
+                                turn_id: record
+                                    .turn_id
+                                    .clone()
+                                    .unwrap_or_else(|| TurnId::from("unknown")),
+                                text: preview.clone(),
+                                reasoning: None,
+                                tool_calls: Vec::new(),
+                            },
+                        ));
+                    }
+                }
+                StoredEvent::Compaction(payload) => {
+                    let record_value = CompactionRecord {
+                        summary: payload.summary.clone(),
+                        covers_until_seq: payload.covers_until_seq,
+                        tokens_before: payload.tokens_before,
+                        tokens_after: payload.tokens_after,
+                    };
+                    inner.compaction = Some(record_value);
+                    inner.items.push((
+                        record.seq,
+                        Item::Compaction {
+                            item_id: payload.item_id.clone(),
+                            turn_id: record
+                                .turn_id
+                                .clone()
+                                .unwrap_or_else(|| TurnId::from("unknown")),
+                            summary: payload.summary.clone(),
+                            covers_until_seq: payload.covers_until_seq,
+                            tokens_before: payload.tokens_before,
+                            tokens_after: payload.tokens_after,
+                        },
+                    ));
+                }
+                StoredEvent::ModelChanged(payload) => current_model = payload.model_ref.clone(),
+                StoredEvent::ChangeSetReview(payload) => inner.review_events.push(ReviewEvent {
+                    changeset_id: payload.changeset_id.clone(),
+                    path: payload.path.clone(),
+                    hunk_id: payload.hunk_id.clone(),
+                    review_state: payload.review_state.clone(),
+                }),
+                _ => {}
+            }
+        }
+        let token_state = match &inner.compaction {
+            Some(compaction) => {
+                let mut state = TokenState::from_bytes(compaction.summary.len() as u64);
+                for (seq, item) in &inner.items {
+                    if *seq > compaction.covers_until_seq
+                        && !matches!(item, Item::Compaction { .. })
+                    {
+                        state.add_bytes(item.context_bytes());
+                    }
+                }
+                state
+            }
+            None => TokenState::from_items(&inner.items),
+        };
+        let writer = BatchWriter::open(&params.log_path)?;
+        let session = Arc::new(Self {
+            id: session_id,
+            workspace: params.workspace,
+            log_path: params.log_path,
+            writer: tokio::sync::Mutex::new(Some(writer)),
+            sink: params.sink,
+            workspace_sink: params.workspace_sink,
+            seq: AtomicU64::new(last_seq),
+            emit_lock: tokio::sync::Mutex::new(()),
+            inner: Mutex::new(inner),
+            current_model: Mutex::new(current_model),
+            summary_model: Mutex::new(None),
+            protocol: Mutex::new(Protocol::OpenaiChat),
+            active: Mutex::new(None),
+            tokens: Mutex::new(token_state),
+            versions: Mutex::new(HashMap::new()),
+            permissions: Arc::new(PermissionBroker::new()),
+            prepared: Mutex::new(None),
+            prepare_task: Mutex::new(None),
+            rules: Mutex::new(Rules::default()),
+            tools: Mutex::new(ToolRegistry::m1()),
+            context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
+            max_steps: DEFAULT_MAX_STEPS,
+        });
+        let interrupted: Vec<TurnId> = session
+            .inner()?
+            .turns
+            .iter()
+            .filter(|turn| {
+                matches!(
+                    turn.state,
+                    TurnState::Queued | TurnState::Running | TurnState::CancelRequested
+                )
+            })
+            .map(|turn| turn.turn_id.clone())
+            .collect();
+        for turn_id in interrupted {
+            session
+                .finish_turn(&turn_id, TurnState::Interrupted, "interrupted", None)
+                .await?;
+        }
+        Ok(session)
+    }
+
+    pub fn id(&self) -> &SessionId {
+        &self.id
+    }
+
+    pub fn workspace(&self) -> &Arc<Workspace> {
+        &self.workspace
+    }
+
+    pub fn log_path(&self) -> &std::path::Path {
+        &self.log_path
+    }
+
+    pub fn permissions(&self) -> &Arc<PermissionBroker> {
+        &self.permissions
+    }
+
+    pub fn model_ref(&self) -> Result<ModelRef, SessionError> {
+        Ok(self.lock(&self.current_model)?.clone())
+    }
+
+    pub fn protocol(&self) -> Result<Protocol, SessionError> {
+        Ok(*self.lock(&self.protocol)?)
+    }
+
+    pub fn set_protocol(&self, protocol: Protocol) -> Result<(), SessionError> {
+        *self.lock(&self.protocol)? = protocol;
+        Ok(())
+    }
+
+    pub fn title(&self) -> Result<String, SessionError> {
+        Ok(self.inner()?.title.clone())
+    }
+
+    pub fn kind(&self) -> Result<SessionKind, SessionError> {
+        Ok(self.inner()?.kind)
+    }
+
+    pub fn parent_session_id(&self) -> Result<Option<SessionId>, SessionError> {
+        Ok(self.inner()?.parent_session_id.clone())
+    }
+
+    pub fn last_seq(&self) -> u64 {
+        self.seq.load(Ordering::SeqCst)
+    }
+
+    pub fn context_window(&self) -> u64 {
+        self.context_window.load(Ordering::SeqCst)
+    }
+
+    pub fn set_context_window(&self, window: u64) {
+        self.context_window.store(window, Ordering::SeqCst);
+    }
+
+    pub fn max_steps(&self) -> usize {
+        self.max_steps
+    }
+
+    pub fn thresholds(&self) -> crate::context::Thresholds {
+        crate::context::Thresholds::for_window(self.context_window())
+    }
+
+    pub fn set_rules(&self, rules: Rules) -> Result<(), SessionError> {
+        *self.lock(&self.rules)? = rules;
+        Ok(())
+    }
+
+    pub fn rules(&self) -> Result<Rules, SessionError> {
+        Ok(self.lock(&self.rules)?.clone())
+    }
+
+    pub fn register_tool(&self, tool: Arc<dyn Tool>) -> Result<(), SessionError> {
+        self.lock(&self.tools)?.register(tool);
+        Ok(())
+    }
+
+    pub fn tool_specs(&self) -> Result<Vec<ToolSpec>, SessionError> {
+        Ok(self.lock(&self.tools)?.specs())
+    }
+
+    pub fn tool(&self, name: &str) -> Result<Option<Arc<dyn Tool>>, SessionError> {
+        Ok(self.lock(&self.tools)?.get(name))
+    }
+
+    pub fn items(&self) -> Result<Vec<(u64, Item)>, SessionError> {
+        Ok(self.inner()?.items.clone())
+    }
+
+    pub fn turns(&self) -> Result<Vec<TurnRecord>, SessionError> {
+        Ok(self.inner()?.turns.clone())
+    }
+
+    pub fn turn(&self, turn_id: &TurnId) -> Result<Option<TurnRecord>, SessionError> {
+        Ok(self.inner()?.turn(turn_id).cloned())
+    }
+
+    pub fn compaction(&self) -> Result<Option<CompactionRecord>, SessionError> {
+        Ok(self.inner()?.compaction.clone())
+    }
+
+    pub fn review_events(&self) -> Result<Vec<ReviewEvent>, SessionError> {
+        Ok(self.inner()?.review_events.clone())
+    }
+
+    pub fn active_turn(&self) -> Result<Option<TurnId>, SessionError> {
+        Ok(self
+            .lock(&self.active)?
+            .as_ref()
+            .map(|turn| turn.turn_id.clone()))
+    }
+
+    pub fn estimated_tokens(&self) -> Result<u64, SessionError> {
+        Ok(self.lock(&self.tokens)?.tokens())
+    }
+
+    pub(crate) fn observe_usage(&self, input_tokens: u64) -> Result<(), SessionError> {
+        self.lock(&self.tokens)?.observe_usage(input_tokens);
+        Ok(())
+    }
+
+    pub(crate) fn add_context_bytes(&self, bytes: u64) -> Result<(), SessionError> {
+        self.lock(&self.tokens)?.add_bytes(bytes);
+        Ok(())
+    }
+
+    /// Sets the token estimate to the post-compaction context size.
+    pub(crate) fn reset_token_estimate(&self, bytes: u64) -> Result<(), SessionError> {
+        *self.lock(&self.tokens)? = TokenState::from_bytes(bytes);
+        Ok(())
+    }
+
+    pub fn remember_version(&self, display: &str, version: &windagent_protocol::v3::VersionToken) {
+        if let Ok(mut versions) = self.versions.lock() {
+            versions.insert(display.to_lowercase(), version.clone());
+        }
+    }
+
+    pub fn version(&self, display: &str) -> Option<windagent_protocol::v3::VersionToken> {
+        self.versions
+            .lock()
+            .ok()
+            .and_then(|versions| versions.get(&display.to_lowercase()).cloned())
+    }
+
+    pub fn version_map(&self) -> HashMap<String, windagent_protocol::v3::VersionToken> {
+        self.versions
+            .lock()
+            .map(|versions| versions.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn forget_versions<'a>(&self, paths: impl IntoIterator<Item = &'a str>) {
+        let Ok(mut versions) = self.versions.lock() else {
+            return;
+        };
+        for path in paths {
+            versions.remove(&path.to_lowercase());
+        }
+    }
+
+    /// Creates a turn (Queued -> Running), persists `turn_started` and the user
+    /// message, and returns its id. At most one turn runs per session.
+    pub async fn prompt(
+        &self,
+        content: Vec<ContentBlock>,
+        model_ref: Option<ModelRef>,
+    ) -> Result<TurnId, SessionError> {
+        let existing = self.active_turn()?;
+        if let Some(turn_id) = existing {
+            let terminal = self
+                .turn(&turn_id)?
+                .map(|turn| turn.is_terminal())
+                .unwrap_or(true);
+            if !terminal {
+                return Err(SessionError::Busy(turn_id));
+            }
+        }
+        let model = match model_ref {
+            Some(model) => {
+                *self.lock(&self.current_model)? = model.clone();
+                model
+            }
+            None => self.model_ref()?,
+        };
+        let recorded_model = model.clone();
+        let turn_id = new_turn_id();
+        let cancel = CancellationToken::new();
+        {
+            let mut active = self.lock(&self.active)?;
+            if let Some(current) = active.as_ref() {
+                let terminal = self
+                    .inner()?
+                    .turn(&current.turn_id)
+                    .map(|turn| turn.is_terminal())
+                    .unwrap_or(true);
+                if !terminal {
+                    return Err(SessionError::Busy(current.turn_id.clone()));
+                }
+            }
+            *active = Some(ActiveTurn {
+                turn_id: turn_id.clone(),
+                model_ref: model.clone(),
+                cancel,
+            });
+        }
+        let started_seq = self
+            .emit_internal(
+                SessionUpdate::TurnStarted {
+                    turn_id: turn_id.clone(),
+                    parent_turn_id: None,
+                    model_ref: model,
+                },
+                Some(&turn_id),
+            )
+            .await?;
+        {
+            let mut inner = self.inner()?;
+            inner.turns.push(TurnRecord {
+                turn_id: turn_id.clone(),
+                parent_turn_id: None,
+                state: TurnState::Running,
+                stop_reason: None,
+                model_ref: recorded_model,
+                started_seq,
+                ended_seq: None,
+            });
+        }
+        self.persist_user_message(new_item_id(), &turn_id, content)
+            .await?;
+        Ok(turn_id)
+    }
+
+    /// Starts a new turn continuing the last interrupted or failed turn. No
+    /// tool call is replayed; the context gets a Vietnamese resume note.
+    pub async fn resume(&self) -> Result<TurnId, SessionError> {
+        let parent = {
+            let inner = self.inner()?;
+            inner
+                .turns
+                .iter()
+                .rev()
+                .find(|turn| matches!(turn.state, TurnState::Interrupted | TurnState::Failed))
+                .map(|turn| turn.turn_id.clone())
+                .ok_or(SessionError::Code(ErrorCode::NotFound))?
+        };
+        self.resume_from(parent).await
+    }
+
+    /// Same as [`Self::resume`] with an explicit parent turn
+    /// (`session/resume {interrupted_turn_id}`).
+    pub async fn resume_from(&self, parent: TurnId) -> Result<TurnId, SessionError> {
+        let existing = self.active_turn()?;
+        if let Some(turn_id) = existing {
+            let terminal = self
+                .turn(&turn_id)?
+                .map(|turn| turn.is_terminal())
+                .unwrap_or(true);
+            if !terminal {
+                return Err(SessionError::Busy(turn_id));
+            }
+        }
+        let model = self.model_ref()?;
+        let turn_id = new_turn_id();
+        let cancel = CancellationToken::new();
+        {
+            let mut active = self.lock(&self.active)?;
+            *active = Some(ActiveTurn {
+                turn_id: turn_id.clone(),
+                model_ref: model.clone(),
+                cancel,
+            });
+        }
+        let started_seq = self
+            .emit_internal(
+                SessionUpdate::TurnStarted {
+                    turn_id: turn_id.clone(),
+                    parent_turn_id: Some(parent.clone()),
+                    model_ref: model.clone(),
+                },
+                Some(&turn_id),
+            )
+            .await?;
+        {
+            let mut inner = self.inner()?;
+            inner.turns.push(TurnRecord {
+                turn_id: turn_id.clone(),
+                parent_turn_id: Some(parent),
+                state: TurnState::Running,
+                stop_reason: None,
+                model_ref: model,
+                started_seq,
+                ended_seq: None,
+            });
+        }
+        self.complete_item(Item::Note {
+            item_id: new_item_id(),
+            turn_id: turn_id.clone(),
+            text: RESUME_NOTE.to_string(),
+        })
+        .await?;
+        Ok(turn_id)
+    }
+
+    pub async fn cancel(&self, turn_id: Option<&TurnId>) -> Result<TurnState, SessionError> {
+        let target = match turn_id {
+            Some(turn_id) => turn_id.clone(),
+            None => self
+                .active_turn()?
+                .ok_or(SessionError::Code(ErrorCode::NotFound))?,
+        };
+        let state = {
+            let mut inner = self.inner()?;
+            let Some(turn) = inner.turn_mut(&target) else {
+                return Err(SessionError::TurnNotFound(target));
+            };
+            turn.state
+        };
+        if matches!(
+            state,
+            TurnState::Cancelled
+                | TurnState::Completed
+                | TurnState::Failed
+                | TurnState::Interrupted
+                | TurnState::FailedCleanup
+                | TurnState::CancelRequested
+                | TurnState::CancelAcknowledged
+        ) {
+            return Ok(state);
+        }
+        {
+            let mut inner = self.inner()?;
+            if let Some(turn) = inner.turn_mut(&target) {
+                turn.state = TurnState::CancelRequested;
+            }
+        }
+        self.emit_only(
+            StoredEvent::TurnState(TurnStateChanged {
+                turn_id: target.clone(),
+                state: TurnState::CancelRequested,
+            }),
+            Some(&target),
+        )
+        .await?;
+        self.permissions.end_turn(&target);
+        if let Some(active) = self.lock(&self.active)?.as_ref()
+            && active.turn_id == target
+        {
+            active.cancel.cancel();
+        }
+        Ok(TurnState::CancelRequested)
+    }
+
+    pub(crate) async fn acknowledge_cancel(&self, turn_id: &TurnId) -> Result<(), SessionError> {
+        {
+            let mut inner = self.inner()?;
+            let Some(turn) = inner.turn_mut(turn_id) else {
+                return Err(SessionError::TurnNotFound(turn_id.clone()));
+            };
+            if turn.state != TurnState::CancelRequested {
+                return Ok(());
+            }
+            turn.state = TurnState::CancelAcknowledged;
+        }
+        self.emit_only(
+            StoredEvent::TurnState(TurnStateChanged {
+                turn_id: turn_id.clone(),
+                state: TurnState::CancelAcknowledged,
+            }),
+            Some(turn_id),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) fn turn_cancel_token(
+        &self,
+        turn_id: &TurnId,
+    ) -> Result<tokio_util::sync::CancellationToken, SessionError> {
+        let active = self.lock(&self.active)?;
+        match active.as_ref() {
+            Some(turn) if turn.turn_id == *turn_id => Ok(turn.cancel.clone()),
+            _ => Err(SessionError::TurnNotFound(turn_id.clone())),
+        }
+    }
+
+    /// Finishes one turn exactly once. Repeated calls return the first outcome.
+    pub async fn finish_turn(
+        &self,
+        turn_id: &TurnId,
+        state: TurnState,
+        stop_reason: &str,
+        error: Option<String>,
+    ) -> Result<TurnOutcome, SessionError> {
+        let existing = {
+            let mut inner = self.inner()?;
+            let Some(turn) = inner.turn_mut(turn_id) else {
+                return Err(SessionError::TurnNotFound(turn_id.clone()));
+            };
+            if turn.is_terminal() {
+                Some(TurnOutcome {
+                    turn_id: turn_id.clone(),
+                    state: turn.state,
+                    stop_reason: turn.stop_reason.clone().unwrap_or_default(),
+                    error: None,
+                })
+            } else {
+                turn.state = state;
+                turn.stop_reason = Some(stop_reason.to_string());
+                None
+            }
+        };
+        if let Some(existing) = existing {
+            return Ok(existing);
+        }
+        let seq = self
+            .emit_update(
+                StoredEvent::TurnCompleted(TurnCompleted {
+                    turn_id: turn_id.clone(),
+                    state,
+                    stop_reason: Some(stop_reason.to_string()),
+                    error: error.clone(),
+                }),
+                SessionUpdate::TurnCompleted {
+                    turn_id: turn_id.clone(),
+                    state,
+                    stop_reason: stop_reason.to_string(),
+                    error: error.clone(),
+                },
+                Some(turn_id),
+            )
+            .await?;
+        {
+            let mut inner = self.inner()?;
+            if let Some(turn) = inner.turn_mut(turn_id) {
+                turn.ended_seq = Some(seq);
+            }
+        }
+        self.permissions.end_turn(turn_id);
+        let mut active = self.lock(&self.active)?;
+        if active.as_ref().is_some_and(|turn| turn.turn_id == *turn_id)
+            && let Some(turn) = active.take()
+        {
+            turn.cancel.cancel();
+        }
+        Ok(TurnOutcome {
+            turn_id: turn_id.clone(),
+            state,
+            stop_reason: stop_reason.to_string(),
+            error,
+        })
+    }
+
+    async fn emit_only(
+        &self,
+        event: StoredEvent,
+        turn_id: Option<&TurnId>,
+    ) -> Result<u64, SessionError> {
+        let _guard = self.emit_lock.lock().await;
+        self.append_locked(event, turn_id).await
+    }
+
+    pub(crate) async fn emit_update(
+        &self,
+        event: StoredEvent,
+        update: SessionUpdate,
+        turn_id: Option<&TurnId>,
+    ) -> Result<u64, SessionError> {
+        let _guard = self.emit_lock.lock().await;
+        let seq = self.append_locked(event, turn_id).await?;
+        self.send_update(seq, update).await;
+        Ok(seq)
+    }
+
+    /// Emits one protocol update, mapping it to its stored event.
+    pub(crate) async fn emit_internal(
+        &self,
+        update: SessionUpdate,
+        turn_id: Option<&TurnId>,
+    ) -> Result<u64, SessionError> {
+        let event = event_for_update(&update)?;
+        self.emit_update(event, update, turn_id).await
+    }
+
+    async fn send_update(&self, seq: u64, update: SessionUpdate) {
+        let notification = SessionUpdateNotification {
+            session_id: self.id.clone(),
+            seq: SafeU64::saturating(seq),
+            update,
+        };
+        self.sink.send(notification).await;
+    }
+
+    async fn append_locked(
+        &self,
+        event: StoredEvent,
+        turn_id: Option<&TurnId>,
+    ) -> Result<u64, SessionError> {
+        let seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut record = EventRecord::new(self.id.clone(), seq, event);
+        record.turn_id = turn_id.cloned().or(record.turn_id);
+        let writer = self.writer.lock().await;
+        let Some(writer) = writer.as_ref() else {
+            return Err(SessionError::Closed);
+        };
+        writer.push(record)?;
+        Ok(seq)
+    }
+
+    /// Persists one completed item and notifies the UI.
+    pub(crate) async fn complete_item(&self, item: Item) -> Result<u64, SessionError> {
+        let item_id = item.item_id().clone();
+        let turn_id = item.turn_id().clone();
+        let kind = item.kind().to_string();
+        let preview = item.text_preview();
+        let value = item.to_value();
+        let context_bytes = if matches!(item, Item::Error { .. }) {
+            0
+        } else {
+            item.context_bytes()
+        };
+        let _guard = self.emit_lock.lock().await;
+        let seq = self
+            .append_locked(
+                StoredEvent::ItemCompleted(ItemCompleted {
+                    item_id: item_id.clone(),
+                    kind: kind.clone(),
+                    text_preview: Some(preview),
+                    item: value,
+                }),
+                Some(&turn_id),
+            )
+            .await?;
+        {
+            let mut inner = self.inner()?;
+            inner.items.push((seq, item));
+        }
+        self.add_context_bytes(context_bytes)?;
+        self.send_update(seq, SessionUpdate::ItemCompleted { item_id, kind })
+            .await;
+        Ok(seq)
+    }
+
+    /// Persists a user prompt item.
+    pub(crate) async fn persist_user_message(
+        &self,
+        item_id: ItemId,
+        turn_id: &TurnId,
+        content: Vec<ContentBlock>,
+    ) -> Result<u64, SessionError> {
+        let preview = preview_of(&content);
+        let item = Item::UserMessage {
+            item_id: item_id.clone(),
+            turn_id: turn_id.clone(),
+            content: content.clone(),
+        };
+        let bytes = item.context_bytes();
+        let _guard = self.emit_lock.lock().await;
+        let seq = self
+            .append_locked(
+                StoredEvent::UserMessage(UserMessage {
+                    item_id: item_id.clone(),
+                    text_preview: preview,
+                    content: content.clone(),
+                }),
+                Some(turn_id),
+            )
+            .await?;
+        {
+            let mut inner = self.inner()?;
+            inner.items.push((seq, item));
+        }
+        self.add_context_bytes(bytes)?;
+        self.send_update(seq, SessionUpdate::UserMessage { item_id, content })
+            .await;
+        Ok(seq)
+    }
+
+    /// Records a committed ChangeSet and emits `changeset_applied` plus a
+    /// workspace update.
+    pub async fn record_changeset(&self, changeset: &ChangeSet) -> Result<(), SessionError> {
+        let files: Vec<ChangeSetFileEntry> = changeset
+            .ops
+            .iter()
+            .map(|op| ChangeSetFileEntry {
+                path: windagent_workspace::paths::path_string(&op.path),
+                op: op.kind.as_str().to_string(),
+                pre_hash: op.pre_hash.clone(),
+                post_hash: op.post_hash.clone(),
+                added: op.added,
+                removed: op.removed,
+            })
+            .collect();
+        let update_files: Vec<ChangeSetFileChange> = changeset
+            .ops
+            .iter()
+            .map(|op| ChangeSetFileChange {
+                path: windagent_workspace::paths::path_string(&op.path),
+                status: op.kind.status(),
+                added: SafeU64::saturating(op.added),
+                removed: SafeU64::saturating(op.removed),
+            })
+            .collect();
+        let event = StoredEvent::ChangeSetRecorded(windagent_store::eventlog::ChangeSetRecorded {
+            changeset_id: changeset.id.clone(),
+            workspace_id: changeset.workspace_id.clone(),
+            turn_id: changeset.turn_id.clone(),
+            source: changeset.source,
+            files,
+        });
+        let update = SessionUpdate::ChangesetApplied {
+            changeset_id: changeset.id.clone(),
+            source: changeset.source,
+            files: update_files,
+        };
+        self.emit_update(event, update, changeset.turn_id.as_ref())
+            .await?;
+        let paths: Vec<String> = changeset
+            .ops
+            .iter()
+            .flat_map(|op| {
+                let mut paths = vec![windagent_workspace::paths::path_string(&op.path)];
+                if let Some(to) = &op.to {
+                    paths.push(windagent_workspace::paths::path_string(to));
+                }
+                paths
+            })
+            .collect();
+        self.workspace_sink
+            .send(WorkspaceUpdate::FilesChanged {
+                paths,
+                source: changeset.source,
+            })
+            .await;
+        Ok(())
+    }
+
+    /// Appends one review change so the index and a restarted host rebuild it.
+    pub async fn record_changeset_review(
+        &self,
+        changeset_id: &windagent_protocol::v3::ChangeSetId,
+        path: Option<String>,
+        hunk_id: Option<HunkId>,
+        review_state: &str,
+    ) -> Result<(), SessionError> {
+        let payload = windagent_store::eventlog::ChangeSetReview {
+            changeset_id: changeset_id.clone(),
+            path: path.clone(),
+            hunk_id: hunk_id.clone(),
+            review_state: review_state.to_string(),
+        };
+        self.emit_only(StoredEvent::ChangeSetReview(payload), None)
+            .await?;
+        if let Ok(mut inner) = self.inner() {
+            inner.review_events.push(ReviewEvent {
+                changeset_id: changeset_id.clone(),
+                path,
+                hunk_id,
+                review_state: review_state.to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Replays persisted review changes into the workspace engine. The host
+    /// calls this once after loading sessions at startup (F4c).
+    pub fn restore_reviews(&self) -> Result<usize, SessionError> {
+        let events = self.review_events()?;
+        let mut applied = 0usize;
+        for event in events {
+            if self.workspace.apply_review_state(
+                &event.changeset_id,
+                event.path.as_deref(),
+                event.hunk_id.as_ref(),
+                &event.review_state,
+            ) {
+                applied += 1;
+            }
+        }
+        Ok(applied)
+    }
+
+    /// Runs a synchronous summary now and stores it as the prepared summary for
+    /// the next compaction.
+    pub async fn prepare_summary_now<G>(
+        self: &Arc<Self>,
+        gateway: Arc<G>,
+        cancel: CancellationToken,
+    ) -> Result<Option<PreparedSummary>, SessionError>
+    where
+        G: ModelGateway + Send + Sync + 'static,
+    {
+        let items = self.items()?;
+        let estimated = self.estimated_tokens()?;
+        let Some(plan) = crate::context::plan_compaction(&items, estimated) else {
+            return Ok(None);
+        };
+        let previous = self.compaction()?.map(|record| record.summary);
+        let request = crate::context::summary_request(
+            new_call_id(),
+            self.summary_model()?,
+            previous.as_deref(),
+            &plan.source_items,
+        );
+        let summary = match crate::loop_::collect_summary(gateway.as_ref(), request, &cancel).await
+        {
+            Ok(summary) => summary,
+            Err(_) if cancel.is_cancelled() => return Ok(None),
+            Err(error) => return Err(SessionError::Internal(error)),
+        };
+        let prepared = PreparedSummary {
+            summary,
+            covers_until_seq: plan.covers_until_seq,
+            prepared_at_seq: self.last_seq(),
+        };
+        self.store_prepared(Some(prepared.clone()));
+        Ok(Some(prepared))
+    }
+
+    /// Compacts at a safe point when the context crossed `compact`, or always
+    /// when `force` is set. Reuses the prepared summary when it still covers a
+    /// prefix of the current history.
+    pub async fn compact_if_needed<G>(
+        self: &Arc<Self>,
+        gateway: Arc<G>,
+        turn_id: &TurnId,
+        force: bool,
+        cancel: CancellationToken,
+    ) -> Result<Option<CompactionRecord>, SessionError>
+    where
+        G: ModelGateway + Send + Sync + 'static,
+    {
+        let thresholds = self.thresholds();
+        let tokens_before = self.estimated_tokens()?;
+        if !force && tokens_before < thresholds.compact {
+            return Ok(None);
+        }
+        let items = self.items()?;
+        let last_seq = self.last_seq();
+        let prepared = self.prepared_summary().filter(|prepared| {
+            prepared.covers_until_seq < last_seq && prepared.prepared_at_seq <= last_seq
+        });
+        let prepared_reused = prepared.is_some();
+        let (summary, covers_until_seq) = match prepared {
+            Some(prepared) => (prepared.summary, prepared.covers_until_seq),
+            None => {
+                let Some(plan) = crate::context::plan_compaction(&items, tokens_before) else {
+                    return Ok(None);
+                };
+                self.emit_compaction_started(turn_id, tokens_before).await?;
+                let previous = self.compaction()?.map(|record| record.summary);
+                let request = crate::context::summary_request(
+                    new_call_id(),
+                    self.summary_model()?,
+                    previous.as_deref(),
+                    &plan.source_items,
+                );
+                let summary = crate::loop_::collect_summary(gateway.as_ref(), request, &cancel)
+                    .await
+                    .map_err(SessionError::Internal)?;
+                (summary, plan.covers_until_seq)
+            }
+        };
+        if prepared_reused {
+            self.emit_compaction_started(turn_id, tokens_before).await?;
+        }
+        let mut bytes =
+            crate::prompt::compose_system(&self.workspace).len() as u64 + summary.len() as u64;
+        for (seq, item) in &items {
+            if *seq > covers_until_seq && !matches!(item, Item::Compaction { .. }) {
+                bytes = bytes.saturating_add(item.context_bytes());
+            }
+        }
+        let tokens_after = crate::context::estimate_tokens(bytes);
+        self.store_prepared(None);
+        persist_compaction(
+            self,
+            turn_id,
+            summary,
+            covers_until_seq,
+            tokens_before,
+            tokens_after,
+        )
+        .await
+        .map(Some)
+    }
+
+    /// `session/compact` entry point: summarise now and emit events.
+    pub async fn compact_now<G>(
+        self: &Arc<Self>,
+        gateway: Arc<G>,
+    ) -> Result<Option<CompactionRecord>, SessionError>
+    where
+        G: ModelGateway + Send + Sync + 'static,
+    {
+        let turn_id = match self.active_turn()? {
+            Some(turn_id) => turn_id,
+            None => self
+                .turns()?
+                .last()
+                .map(|turn| turn.turn_id.clone())
+                .ok_or(SessionError::NoTurn)?,
+        };
+        self.compact_if_needed(gateway, &turn_id, true, CancellationToken::new())
+            .await
+    }
+
+    /// Reads a page of stored updates for `session/load`.
+    pub fn snapshot(
+        &self,
+        after_seq: Option<u64>,
+        limit: usize,
+    ) -> Result<Vec<SessionItem>, SessionError> {
+        let read = read_log(&self.log_path)?;
+        let after = after_seq.unwrap_or(0);
+        let limit = limit.clamp(1, SNAPSHOT_PAGE_LIMIT);
+        let mut items = Vec::new();
+        for record in read.events {
+            if record.seq <= after {
+                continue;
+            }
+            if let Some(update) = snapshot_update(&record) {
+                items.push(SessionItem {
+                    seq: SafeU64::saturating(record.seq),
+                    update,
+                });
+                if items.len() >= limit {
+                    break;
+                }
+            }
+        }
+        Ok(items)
+    }
+
+    pub async fn flush(&self) -> Result<(), SessionError> {
+        let writer = self.writer.lock().await;
+        if let Some(writer) = writer.as_ref() {
+            writer.flush().await?;
+        }
+        Ok(())
+    }
+
+    pub async fn close(&self) -> Result<(), SessionError> {
+        let writer = self.writer.lock().await.take();
+        if let Some(writer) = writer {
+            writer.close().await?;
+        }
+        Ok(())
+    }
+
+    /// Applies `model_changed`; the next model call reads this value.
+    pub async fn set_model(&self, model_ref: ModelRef) -> Result<(), SessionError> {
+        *self.lock(&self.current_model)? = model_ref.clone();
+        if let Ok(mut prepared) = self.prepared.lock() {
+            *prepared = None;
+        }
+        self.emit_internal(
+            SessionUpdate::ModelChanged {
+                model_ref: model_ref.clone(),
+                effective: windagent_protocol::v3::ModelEffective::NextCall,
+            },
+            self.active_turn()?.as_ref(),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn rename(&self, title: &str) -> Result<(), SessionError> {
+        {
+            let mut inner = self.inner()?;
+            inner.title = title.to_string();
+        }
+        self.emit_only(
+            StoredEvent::SessionRenamed(SessionRenamed {
+                title: title.to_string(),
+            }),
+            None,
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub fn summary_model(&self) -> Result<ModelRef, SessionError> {
+        match self.lock(&self.summary_model)?.clone() {
+            Some(model) => Ok(model),
+            None => self.model_ref(),
+        }
+    }
+
+    pub fn set_summary_model(&self, model: Option<ModelRef>) -> Result<(), SessionError> {
+        *self.lock(&self.summary_model)? = model;
+        Ok(())
+    }
+
+    pub(crate) fn prepared_summary(&self) -> Option<PreparedSummary> {
+        self.prepared
+            .lock()
+            .ok()
+            .and_then(|prepared| prepared.clone())
+    }
+
+    pub(crate) fn store_prepared(&self, prepared: Option<PreparedSummary>) {
+        if let Ok(mut slot) = self.prepared.lock() {
+            *slot = prepared;
+        }
+    }
+
+    fn lock<'a, T>(&'a self, mutex: &'a Mutex<T>) -> Result<MutexGuard<'a, T>, SessionError> {
+        mutex
+            .lock()
+            .map_err(|_| SessionError::Internal("lock poisoned".to_string()))
+    }
+
+    fn inner(&self) -> Result<MutexGuard<'_, Inner>, SessionError> {
+        self.lock(&self.inner)
+    }
+
+    /// Starts a background summary when the context is at the prepare
+    /// threshold. The task is cancellable and never blocks the turn.
+    pub(crate) fn spawn_prepare<G>(
+        self: &Arc<Self>,
+        gateway: Arc<G>,
+        cancel: tokio_util::sync::CancellationToken,
+    ) where
+        G: ModelGateway + Send + Sync + 'static,
+    {
+        if self.prepared_summary().is_some() {
+            return;
+        }
+        let mut task = match self.prepare_task.lock() {
+            Ok(task) => task,
+            Err(_) => return,
+        };
+        if task.is_some() {
+            return;
+        }
+        let session = Arc::clone(self);
+        let handle = tokio::spawn(async move {
+            let _ = session.prepare_summary_now(gateway, cancel).await;
+        });
+        *task = Some(handle);
+    }
+}
+
+fn new_session_id() -> SessionId {
+    SessionId::new(uuid::Uuid::new_v4().to_string())
+}
+
+pub(crate) fn new_item_id() -> ItemId {
+    ItemId::new(uuid::Uuid::new_v4().to_string())
+}
+
+pub(crate) fn new_turn_id() -> TurnId {
+    TurnId::new(uuid::Uuid::new_v4().to_string())
+}
+
+pub(crate) fn new_request_id() -> RequestId {
+    RequestId::new(uuid::Uuid::new_v4().to_string())
+}
+
+pub(crate) fn new_call_id() -> CallId {
+    CallId::new(uuid::Uuid::new_v4().to_string())
+}
+
+fn current_year() -> u16 {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    // 1970-01-01 + 365.2425 days per year; good enough for the log directory.
+    let year = 1970 + seconds / 31_556_952;
+    u16::try_from(year).unwrap_or(u16::MAX)
+}
+
+fn preview_of(content: &[ContentBlock]) -> String {
+    match content.first() {
+        Some(ContentBlock::Text { text }) => {
+            let mut preview: String = text.chars().take(400).collect();
+            if text.chars().count() > 400 {
+                preview.push('…');
+            }
+            preview
+        }
+        Some(ContentBlock::File { path, .. }) => format!("[tệp] {path}"),
+        None => String::new(),
+    }
+}
+
+fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError> {
+    Ok(match update {
+        SessionUpdate::TurnStarted {
+            turn_id,
+            parent_turn_id,
+            model_ref,
+        } => StoredEvent::TurnStarted(StoredTurnStarted {
+            turn_id: turn_id.clone(),
+            parent_turn_id: parent_turn_id.clone(),
+            model_ref: model_ref.clone(),
+        }),
+        SessionUpdate::UserMessage { item_id, content } => StoredEvent::UserMessage(UserMessage {
+            item_id: item_id.clone(),
+            text_preview: preview_of(content),
+            content: content.clone(),
+        }),
+        SessionUpdate::AgentMessageChunk { item_id, text } => {
+            StoredEvent::ItemDelta(windagent_store::eventlog::ItemDelta {
+                item_id: item_id.clone(),
+                text: text.clone(),
+                kind: Some(item::KIND_AGENT_MESSAGE.to_string()),
+            })
+        }
+        SessionUpdate::AgentReasoningChunk { item_id, text } => {
+            StoredEvent::ItemDelta(windagent_store::eventlog::ItemDelta {
+                item_id: item_id.clone(),
+                text: text.clone(),
+                kind: Some(item::KIND_AGENT_REASONING.to_string()),
+            })
+        }
+        SessionUpdate::ItemCompleted { item_id, kind } => {
+            StoredEvent::ItemCompleted(ItemCompleted {
+                item_id: item_id.clone(),
+                kind: kind.clone(),
+                text_preview: None,
+                item: None,
+            })
+        }
+        SessionUpdate::ToolCall {
+            item_id,
+            tool_call_id,
+            tool,
+            title,
+            kind,
+            args_preview,
+        } => StoredEvent::ToolCall(ToolCallRecorded {
+            item_id: item_id.clone(),
+            tool_call_id: tool_call_id.clone(),
+            tool: tool.clone(),
+            title: title.clone(),
+            kind: *kind,
+            args_preview: args_preview.clone(),
+        }),
+        SessionUpdate::ToolCallUpdate {
+            tool_call_id,
+            status,
+            output_preview,
+            content_ref,
+        } => StoredEvent::ToolCallUpdate(StoredToolCallUpdated {
+            tool_call_id: tool_call_id.clone(),
+            status: *status,
+            output_preview: output_preview.clone(),
+            content_ref: content_ref.clone(),
+        }),
+        SessionUpdate::PermissionRequested {
+            request_id,
+            tool_call_id,
+            category,
+            summary,
+            paths,
+            command,
+            approval_token,
+            expires,
+        } => StoredEvent::PermissionRequested(StoredPermissionRequested {
+            request_id: request_id.clone(),
+            tool_call_id: tool_call_id.clone(),
+            category: *category,
+            summary: summary.clone(),
+            paths: paths.clone(),
+            command: command.clone(),
+            approval_token: approval_token.clone(),
+            expires: *expires,
+        }),
+        SessionUpdate::PermissionResolved {
+            request_id,
+            decision,
+            by,
+        } => StoredEvent::PermissionResolved(StoredPermissionResolved {
+            request_id: request_id.clone(),
+            decision: *decision,
+            by: *by,
+        }),
+        SessionUpdate::ModelCallStarted {
+            call_id,
+            provider_id,
+            model_id,
+            protocol,
+        } => StoredEvent::ModelCallStarted(StoredModelCallStarted {
+            call_id: call_id.clone(),
+            provider_id: provider_id.clone(),
+            model_id: model_id.clone(),
+            protocol: *protocol,
+        }),
+        SessionUpdate::ModelCallFinished {
+            call_id,
+            usage,
+            stop_reason,
+            error,
+        } => StoredEvent::ModelCallFinished(StoredModelCallFinished {
+            call_id: call_id.clone(),
+            turn_id: TurnId::from("unknown"),
+            provider_id: windagent_protocol::v3::ProviderId::from("unknown"),
+            model_id: windagent_protocol::v3::ModelId::from("unknown"),
+            protocol: windagent_protocol::v3::Protocol::OpenaiChat,
+            started: windagent_store::now_ms(),
+            first_byte_ms: None,
+            ended: windagent_store::now_ms(),
+            input_tokens: usage.as_ref().map(|usage| usage.input_tokens.get()),
+            output_tokens: usage.as_ref().map(|usage| usage.output_tokens.get()),
+            reasoning_tokens: usage.as_ref().map(|usage| usage.reasoning_tokens.get()),
+            cache_read_tokens: None,
+            cache_write_tokens: None,
+            stop_reason: Some(stop_reason.clone()),
+            error: error.clone(),
+        }),
+        SessionUpdate::ModelChanged { model_ref, .. } => {
+            StoredEvent::ModelChanged(StoredModelChanged {
+                model_ref: model_ref.clone(),
+            })
+        }
+        SessionUpdate::CompactionStarted { tokens_before } => {
+            StoredEvent::CompactionStarted(StoredCompactionStarted {
+                tokens_before: tokens_before.get(),
+            })
+        }
+        SessionUpdate::CompactionCompleted { .. } => {
+            return Err(SessionError::Internal(
+                "compaction_completed needs a Compaction record".to_string(),
+            ));
+        }
+        SessionUpdate::TodoUpdated { items } => StoredEvent::TodoUpdated(StoredTodoUpdated {
+            items: items.clone(),
+        }),
+        SessionUpdate::TurnCompleted {
+            turn_id,
+            state,
+            stop_reason,
+            error,
+        } => StoredEvent::TurnCompleted(TurnCompleted {
+            turn_id: turn_id.clone(),
+            state: *state,
+            stop_reason: Some(stop_reason.clone()),
+            error: error.clone(),
+        }),
+        SessionUpdate::ChangesetApplied { .. } => {
+            return Err(SessionError::Internal(
+                "changeset_applied needs a changeset_recorded event".to_string(),
+            ));
+        }
+        SessionUpdate::SubagentStarted { .. } | SessionUpdate::SubagentFinished { .. } => {
+            return Err(SessionError::Internal(
+                "sub-agent updates are added by phase F7".to_string(),
+            ));
+        }
+    })
+}
+
+fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
+    match &record.event {
+        StoredEvent::TurnStarted(payload) => Some(SessionUpdate::TurnStarted {
+            turn_id: payload.turn_id.clone(),
+            parent_turn_id: payload.parent_turn_id.clone(),
+            model_ref: payload.model_ref.clone(),
+        }),
+        StoredEvent::UserMessage(payload) => Some(SessionUpdate::UserMessage {
+            item_id: payload.item_id.clone(),
+            content: if payload.content.is_empty() {
+                vec![ContentBlock::Text {
+                    text: payload.text_preview.clone(),
+                }]
+            } else {
+                payload.content.clone()
+            },
+        }),
+        StoredEvent::ItemDelta(payload) => match payload.kind.as_deref() {
+            Some(item::KIND_AGENT_REASONING) => Some(SessionUpdate::AgentReasoningChunk {
+                item_id: payload.item_id.clone(),
+                text: payload.text.clone(),
+            }),
+            _ => Some(SessionUpdate::AgentMessageChunk {
+                item_id: payload.item_id.clone(),
+                text: payload.text.clone(),
+            }),
+        },
+        StoredEvent::ItemCompleted(payload) => Some(SessionUpdate::ItemCompleted {
+            item_id: payload.item_id.clone(),
+            kind: payload.kind.clone(),
+        }),
+        StoredEvent::ToolCall(payload) => Some(SessionUpdate::ToolCall {
+            item_id: payload.item_id.clone(),
+            tool_call_id: payload.tool_call_id.clone(),
+            tool: payload.tool.clone(),
+            title: payload.title.clone(),
+            kind: payload.kind,
+            args_preview: payload.args_preview.clone(),
+        }),
+        StoredEvent::ToolCallUpdate(payload) => Some(SessionUpdate::ToolCallUpdate {
+            tool_call_id: payload.tool_call_id.clone(),
+            status: payload.status,
+            output_preview: payload.output_preview.clone(),
+            content_ref: payload.content_ref.clone(),
+        }),
+        StoredEvent::PermissionRequested(payload) => Some(SessionUpdate::PermissionRequested {
+            request_id: payload.request_id.clone(),
+            tool_call_id: payload.tool_call_id.clone(),
+            category: payload.category,
+            summary: payload.summary.clone(),
+            paths: payload.paths.clone(),
+            command: payload.command.clone(),
+            approval_token: payload.approval_token.clone(),
+            expires: payload.expires,
+        }),
+        StoredEvent::PermissionResolved(payload) => Some(SessionUpdate::PermissionResolved {
+            request_id: payload.request_id.clone(),
+            decision: payload.decision,
+            by: payload.by,
+        }),
+        StoredEvent::ChangeSetRecorded(payload) => Some(SessionUpdate::ChangesetApplied {
+            changeset_id: payload.changeset_id.clone(),
+            source: payload.source,
+            files: payload
+                .files
+                .iter()
+                .map(|file| ChangeSetFileChange {
+                    path: file.path.clone(),
+                    status: match file.op.as_str() {
+                        "create" => windagent_protocol::v3::FileChangeStatus::Added,
+                        "delete" => windagent_protocol::v3::FileChangeStatus::Deleted,
+                        "rename" => windagent_protocol::v3::FileChangeStatus::Renamed,
+                        _ => windagent_protocol::v3::FileChangeStatus::Modified,
+                    },
+                    added: SafeU64::saturating(file.added),
+                    removed: SafeU64::saturating(file.removed),
+                })
+                .collect(),
+        }),
+        StoredEvent::ModelCallStarted(payload) => Some(SessionUpdate::ModelCallStarted {
+            call_id: payload.call_id.clone(),
+            provider_id: payload.provider_id.clone(),
+            model_id: payload.model_id.clone(),
+            protocol: payload.protocol,
+        }),
+        StoredEvent::ModelCallFinished(payload) => Some(SessionUpdate::ModelCallFinished {
+            call_id: payload.call_id.clone(),
+            usage: Some(windagent_protocol::v3::TokenUsage {
+                input_tokens: SafeU64::saturating(payload.input_tokens.unwrap_or(0)),
+                output_tokens: SafeU64::saturating(payload.output_tokens.unwrap_or(0)),
+                reasoning_tokens: SafeU64::saturating(payload.reasoning_tokens.unwrap_or(0)),
+                cache_tokens: SafeU64::saturating(payload.cache_read_tokens.unwrap_or(0)),
+            }),
+            stop_reason: payload
+                .stop_reason
+                .clone()
+                .unwrap_or_else(|| "stop".to_string()),
+            error: payload.error.clone(),
+        }),
+        StoredEvent::ModelChanged(payload) => Some(SessionUpdate::ModelChanged {
+            model_ref: payload.model_ref.clone(),
+            effective: windagent_protocol::v3::ModelEffective::NextCall,
+        }),
+        StoredEvent::CompactionStarted(payload) => Some(SessionUpdate::CompactionStarted {
+            tokens_before: SafeU64::saturating(payload.tokens_before),
+        }),
+        StoredEvent::Compaction(payload) => Some(SessionUpdate::CompactionCompleted {
+            tokens_before: SafeU64::saturating(payload.tokens_before),
+            tokens_after: SafeU64::saturating(payload.tokens_after),
+            item_id: payload.item_id.clone(),
+        }),
+        StoredEvent::TodoUpdated(payload) => Some(SessionUpdate::TodoUpdated {
+            items: payload.items.clone(),
+        }),
+        StoredEvent::TurnCompleted(payload) => Some(SessionUpdate::TurnCompleted {
+            turn_id: payload.turn_id.clone(),
+            state: payload.state,
+            stop_reason: payload.stop_reason.clone().unwrap_or_default(),
+            error: payload.error.clone(),
+        }),
+        _ => None,
+    }
+}
+
+/// Persists one compaction and emits `compaction_completed` with the same seq.
+pub(crate) async fn persist_compaction(
+    session: &Session,
+    turn_id: &TurnId,
+    summary: String,
+    covers_until_seq: u64,
+    tokens_before: u64,
+    tokens_after: u64,
+) -> Result<CompactionRecord, SessionError> {
+    let item_id = new_item_id();
+    let update = SessionUpdate::CompactionCompleted {
+        tokens_before: SafeU64::saturating(tokens_before),
+        tokens_after: SafeU64::saturating(tokens_after),
+        item_id: item_id.clone(),
+    };
+    let _guard = session.emit_lock.lock().await;
+    let seq = session
+        .append_locked(
+            StoredEvent::Compaction(StoredCompaction {
+                item_id: item_id.clone(),
+                summary: summary.clone(),
+                covers_until_seq,
+                tokens_before,
+                tokens_after,
+            }),
+            Some(turn_id),
+        )
+        .await?;
+    {
+        let mut inner = session.inner()?;
+        inner.compaction = Some(CompactionRecord {
+            summary: summary.clone(),
+            covers_until_seq,
+            tokens_before,
+            tokens_after,
+        });
+        inner.items.push((
+            seq,
+            Item::Compaction {
+                item_id,
+                turn_id: turn_id.clone(),
+                summary: summary.clone(),
+                covers_until_seq,
+                tokens_before,
+                tokens_after,
+            },
+        ));
+    }
+    let bytes = context_bytes_for_compaction(session, &summary, covers_until_seq)?;
+    session.reset_token_estimate(bytes)?;
+    drop(_guard);
+    session.send_update(seq, update).await;
+    Ok(CompactionRecord {
+        summary,
+        covers_until_seq,
+        tokens_before,
+        tokens_after,
+    })
+}
+
+fn context_bytes_for_compaction(
+    session: &Session,
+    summary: &str,
+    covers_until_seq: u64,
+) -> Result<u64, SessionError> {
+    let inner = session.inner()?;
+    let mut bytes = SYSTEM_PROMPT.len() as u64 + summary.len() as u64;
+    for (seq, item) in &inner.items {
+        if *seq > covers_until_seq && !matches!(item, Item::Compaction { .. }) {
+            bytes = bytes.saturating_add(item.context_bytes());
+        }
+    }
+    Ok(bytes)
+}
+
+/// Helpers used by the agent loop.
+impl Session {
+    pub(crate) async fn emit_compaction_started(
+        &self,
+        turn_id: &TurnId,
+        tokens_before: u64,
+    ) -> Result<(), SessionError> {
+        self.emit_internal(
+            SessionUpdate::CompactionStarted {
+                tokens_before: SafeU64::saturating(tokens_before),
+            },
+            Some(turn_id),
+        )
+        .await?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn emit_permission_requested(
+        &self,
+        request_id: &RequestId,
+        tool_call_id: &ToolCallId,
+        category: PermissionCategory,
+        summary: String,
+        paths: Vec<String>,
+        command: Option<String>,
+        token: String,
+        turn_id: &TurnId,
+    ) -> Result<(), SessionError> {
+        self.emit_internal(
+            SessionUpdate::PermissionRequested {
+                request_id: request_id.clone(),
+                tool_call_id: tool_call_id.clone(),
+                category,
+                summary,
+                paths,
+                command,
+                approval_token: token,
+                expires: PermissionExpiry::TurnEnd,
+            },
+            Some(turn_id),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn emit_permission_resolved(
+        &self,
+        request_id: &RequestId,
+        decision: PermissionDecision,
+        by: PermissionResolvedBy,
+        turn_id: &TurnId,
+    ) -> Result<(), SessionError> {
+        self.emit_internal(
+            SessionUpdate::PermissionResolved {
+                request_id: request_id.clone(),
+                decision,
+                by,
+            },
+            Some(turn_id),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn emit_model_call_started(
+        &self,
+        call_id: &CallId,
+        model: &ModelRef,
+        protocol: windagent_protocol::v3::Protocol,
+        turn_id: &TurnId,
+    ) -> Result<(), SessionError> {
+        self.emit_internal(
+            SessionUpdate::ModelCallStarted {
+                call_id: call_id.clone(),
+                provider_id: model.provider_id.clone(),
+                model_id: model.model_id.clone(),
+                protocol,
+            },
+            Some(turn_id),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn persist_model_call_finished(
+        &self,
+        call_id: &CallId,
+        model: &ModelRef,
+        protocol: windagent_protocol::v3::Protocol,
+        snapshot: &crate::loop_::ModelCallReport,
+        turn_id: &TurnId,
+    ) -> Result<(), SessionError> {
+        let model_id = model.model_id.clone();
+        let provider_id = model.provider_id.clone();
+        let usage = snapshot.usage;
+        let event = StoredEvent::ModelCallFinished(StoredModelCallFinished {
+            call_id: call_id.clone(),
+            turn_id: turn_id.clone(),
+            provider_id: provider_id.clone(),
+            model_id: model_id.clone(),
+            protocol,
+            started: snapshot.started,
+            first_byte_ms: snapshot.first_byte_ms,
+            ended: snapshot.ended,
+            input_tokens: usage.map(|usage| usage.input),
+            output_tokens: usage.map(|usage| usage.output),
+            reasoning_tokens: usage.and_then(|usage| usage.reasoning),
+            cache_read_tokens: usage.and_then(|usage| usage.cache_read),
+            cache_write_tokens: usage.and_then(|usage| usage.cache_write),
+            stop_reason: Some(snapshot.stop_reason.clone()),
+            error: snapshot.error.clone(),
+        });
+        let update = SessionUpdate::ModelCallFinished {
+            call_id: call_id.clone(),
+            usage: usage.map(|usage| windagent_protocol::v3::TokenUsage {
+                input_tokens: SafeU64::saturating(usage.input),
+                output_tokens: SafeU64::saturating(usage.output),
+                reasoning_tokens: SafeU64::saturating(usage.reasoning.unwrap_or(0)),
+                cache_tokens: SafeU64::saturating(
+                    usage.cache_read.unwrap_or(0) + usage.cache_write.unwrap_or(0),
+                ),
+            }),
+            stop_reason: snapshot.stop_reason.clone(),
+            error: snapshot.error.clone(),
+        };
+        self.emit_update(event, update, Some(turn_id)).await?;
+        Ok(())
+    }
+}

@@ -28,6 +28,7 @@
 //! an empty context line. `*** Add File` and `*** Delete File` take no body and
 //! no hunks respectively; `*** Move to` renames after applying the hunks.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -280,7 +281,28 @@ impl ChangeSetDraft {
     ///
     /// Update/delete/move preconditions use the version read during compile, so
     /// compile and commit form one atomic read-modify-write for the caller.
-    pub fn apply_patch(mut self, patch: &str) -> Result<Self, WorkspaceError> {
+    pub fn apply_patch(self, patch: &str) -> Result<Self, WorkspaceError> {
+        self.apply_patch_inner(patch, None)
+    }
+
+    /// Like [`Self::apply_patch`], but files present in `known` must still have
+    /// the version the caller read. A file that changed since that read is
+    /// reported as a [`WorkspaceError::Conflict`] instead of relying on hunk
+    /// context alone. Files never read by the caller keep the Codex
+    /// context-match semantics.
+    pub fn apply_patch_checked(
+        self,
+        patch: &str,
+        known: &HashMap<String, VersionToken>,
+    ) -> Result<Self, WorkspaceError> {
+        self.apply_patch_inner(patch, Some(known))
+    }
+
+    fn apply_patch_inner(
+        mut self,
+        patch: &str,
+        known: Option<&HashMap<String, VersionToken>>,
+    ) -> Result<Self, WorkspaceError> {
         let sections = parse_patch(patch)?;
         if sections.is_empty() {
             return Err(WorkspaceError::InvalidPatch(
@@ -300,6 +322,7 @@ impl ChangeSetDraft {
                 PatchSection::Delete { path } => {
                     let resolved = self.resolve(&path)?;
                     let (_bytes, version) = read_file_with_version(&resolved.absolute)?;
+                    check_known(known, &path, &resolved.relative, &version)?;
                     self.delete(&path, &version)?
                 }
                 PatchSection::Update {
@@ -309,6 +332,7 @@ impl ChangeSetDraft {
                 } => {
                     let resolved = self.resolve(&path)?;
                     let (bytes, version) = read_file_with_version(&resolved.absolute)?;
+                    check_known(known, &path, &resolved.relative, &version)?;
                     let document = Document::load(&resolved.absolute, &bytes)?;
                     let old_lf = document.lf_text();
                     let new_lf = apply_hunks(&old_lf, &hunks)?;
@@ -395,6 +419,41 @@ fn check_base(
             actual: actual.clone(),
         })
     }
+}
+
+/// Rejects a patch target that changed since the caller's last read.
+fn check_known(
+    known: Option<&HashMap<String, VersionToken>>,
+    patch_path: &str,
+    relative: &Path,
+    actual: &VersionToken,
+) -> Result<(), WorkspaceError> {
+    let Some(known) = known else {
+        return Ok(());
+    };
+    let normalized = normalize_key(patch_path);
+    let Some(expected) = known
+        .iter()
+        .find(|(candidate, _)| normalize_key(candidate) == normalized)
+        .map(|(_, version)| version)
+    else {
+        return Ok(());
+    };
+    if expected.sha256.eq_ignore_ascii_case(&actual.sha256) {
+        Ok(())
+    } else {
+        Err(WorkspaceError::Conflict {
+            path: relative.to_path_buf(),
+            expected: expected.clone(),
+            actual: actual.clone(),
+        })
+    }
+}
+
+fn normalize_key(path: &str) -> String {
+    path.replace('\\', "/")
+        .trim_start_matches("./")
+        .to_lowercase()
 }
 
 fn same_relative(expected: &Path, patch_path: &str) -> bool {

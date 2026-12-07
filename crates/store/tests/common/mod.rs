@@ -66,6 +66,7 @@ pub fn user_message(
         StoredEvent::UserMessage(UserMessage {
             item_id: item.clone(),
             text_preview: text.to_string(),
+            content: Vec::new(),
         }),
         ts,
     )
@@ -86,6 +87,7 @@ pub fn item_completed(
             item_id: item.clone(),
             kind: kind.to_string(),
             text_preview: Some(text.to_string()),
+            item: None,
         }),
         ts,
     )
@@ -105,6 +107,7 @@ pub fn turn_completed(
             turn_id: turn.clone(),
             state,
             stop_reason: Some("end_turn".to_string()),
+            error: None,
         }),
         ts,
     )
@@ -176,6 +179,7 @@ pub fn model_call_finished(session: &SessionId, seq: u64, turn: &TurnId, ts: i64
             reasoning_tokens: Some(5),
             cache_read_tokens: Some(30),
             cache_write_tokens: Some(7),
+            stop_reason: Some("stop".to_string()),
             error: None,
         }),
         ts,
