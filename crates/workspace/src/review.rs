@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use windagent_protocol::v3::{
     ChangeSetId, ChangeSource, ChangesetReviewResult, FileChangeStatus, HunkId, ReviewAction,
-    ReviewConflict, ReviewScope, SafeU64, TurnId, VersionToken,
+    ReviewConflict, ReviewScope, SafeU64, SessionId, ToolCallId, TurnId, VersionToken, WorkspaceId,
 };
 use windagent_store::cas::Sha256Hex;
 
@@ -116,6 +116,139 @@ struct OpOutcome {
     reverted: Vec<String>,
     conflicts: Vec<ReviewConflict>,
     updates: Vec<StateUpdate>,
+}
+
+/// One file record needed to rebuild a ChangeSet after a restart (F4c).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoredFile {
+    pub path: String,
+    pub op: String,
+    pub pre_hash: Option<String>,
+    pub post_hash: Option<String>,
+    pub added: u64,
+    pub removed: u64,
+    pub review_state: String,
+}
+
+/// Persisted metadata used by the host to repopulate [`ReviewStore`] at
+/// workspace open. Hunk bodies are recomputed from the CAS pre/post images.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoredChangeSet {
+    pub changeset_id: ChangeSetId,
+    pub workspace_id: WorkspaceId,
+    pub session_id: Option<SessionId>,
+    pub turn_id: Option<TurnId>,
+    pub tool_call_id: Option<ToolCallId>,
+    pub source: ChangeSource,
+    pub created_ms: u64,
+    pub files: Vec<RestoredFile>,
+}
+
+impl Workspace {
+    /// Rebuilds one ChangeSet from index metadata. Returns false when it is
+    /// already known or carries no usable ops.
+    pub fn restore_changeset(&self, record: RestoredChangeSet) -> bool {
+        if self.review_store().get(&record.changeset_id).is_some() {
+            return false;
+        }
+        let mut ops = Vec::new();
+        let mut files = Vec::new();
+        for file in record.files {
+            let Some(kind) = parse_op_kind(&file.op) else {
+                continue;
+            };
+            let pre = file
+                .pre_hash
+                .as_deref()
+                .and_then(|hash| Sha256Hex::parse(hash).ok())
+                .and_then(|hash| self.objects().get(&hash).ok());
+            let post = file
+                .post_hash
+                .as_deref()
+                .and_then(|hash| Sha256Hex::parse(hash).ok())
+                .and_then(|hash| self.objects().get(&hash).ok());
+            let path = PathBuf::from(&file.path);
+            let pre_text = pre
+                .as_deref()
+                .map(|bytes| decode_for_diff(&path, bytes))
+                .unwrap_or_default();
+            let post_text = post
+                .as_deref()
+                .map(|bytes| decode_for_diff(&path, bytes))
+                .unwrap_or_default();
+            let hunks = match kind {
+                OpKind::Create if post.is_some() => diff_hunks(&file.path, "", &post_text),
+                OpKind::Delete if pre.is_some() => diff_hunks(&file.path, &pre_text, ""),
+                OpKind::Update | OpKind::Rename if pre.is_some() && post.is_some() => {
+                    diff_hunks(&file.path, &pre_text, &post_text)
+                }
+                _ => Vec::new(),
+            };
+            let state = parse_review_state(&file.review_state).unwrap_or(ReviewState::Unreviewed);
+            let hunk_state = match state {
+                ReviewState::Kept => ReviewState::Kept,
+                ReviewState::Reverted => ReviewState::Reverted,
+                ReviewState::Unreviewed | ReviewState::Conflict => ReviewState::Unreviewed,
+            };
+            files.push(FileReview {
+                path: path.clone(),
+                status: kind.status(),
+                state,
+                hunks: hunks
+                    .iter()
+                    .map(|hunk| HunkReview {
+                        hunk_id: hunk.hunk_id.clone(),
+                        state: hunk_state,
+                    })
+                    .collect(),
+            });
+            ops.push(ChangeSetOp {
+                kind,
+                path,
+                to: None,
+                base: None,
+                new_bytes: match kind {
+                    OpKind::Create | OpKind::Update => post,
+                    OpKind::Delete | OpKind::Rename => None,
+                },
+                pre_hash: file.pre_hash,
+                post_hash: file.post_hash,
+                added: file.added,
+                removed: file.removed,
+                hunks,
+            });
+        }
+        if ops.is_empty() {
+            return false;
+        }
+        let mut stored = StoredChangeSet {
+            changeset: ChangeSet {
+                id: record.changeset_id,
+                workspace_id: record.workspace_id,
+                session_id: record.session_id,
+                turn_id: record.turn_id,
+                tool_call_id: record.tool_call_id,
+                source: record.source,
+                created_ms: record.created_ms,
+                ops,
+            },
+            files,
+            state: ReviewState::Unreviewed,
+        };
+        recalc_changeset(&mut stored);
+        self.review_store_mut().insert(stored);
+        true
+    }
+}
+
+fn parse_op_kind(value: &str) -> Option<OpKind> {
+    match value {
+        "create" => Some(OpKind::Create),
+        "update" => Some(OpKind::Update),
+        "delete" => Some(OpKind::Delete),
+        "rename" => Some(OpKind::Rename),
+        _ => None,
+    }
 }
 
 impl Workspace {

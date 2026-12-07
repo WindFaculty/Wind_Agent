@@ -117,7 +117,12 @@ fn parse_client_method(method: &str) -> Option<ClientMethod> {
 
 /// Serve one already-connected v3 peer. Requests run in their own task, so slow
 /// handlers never block the reader and responses may be out of order.
-pub async fn serve<R, W>(mut input: R, output: W, runtime: Arc<HostRuntime>) -> io::Result<()>
+pub async fn serve<R, W>(
+    mut input: R,
+    output: W,
+    runtime: Arc<HostRuntime>,
+    state: Arc<crate::state::HostState>,
+) -> io::Result<()>
 where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
@@ -126,7 +131,8 @@ where
         context::FrameSender::start(output, DEFAULT_MAX_FRAME_BYTES.get() as usize);
     let (router, capabilities) = handlers::router();
     let router = Arc::new(router);
-    let context = Arc::new(HostContext::new(runtime, sender, capabilities));
+    let context = Arc::new(HostContext::new(runtime, state, sender, capabilities));
+    context.install_host_shutdown_hook();
 
     loop {
         match read_incoming(&mut input, context.max_frame_bytes()).await {
@@ -149,6 +155,7 @@ where
         }
     }
 
+    context.begin_shutdown().await;
     writer_task.abort();
     Ok(())
 }
@@ -204,7 +211,13 @@ async fn dispatch(router: Arc<Router>, context: Arc<HostContext>, body: Vec<u8>)
                 std::process::exit(0);
             }
         }
-        Err(code) => context.send_error(id, code).await,
+        Err(code) => {
+            context.state().log.log(
+                "handler_failed",
+                serde_json::json!({ "method": method, "code": code.as_str() }),
+            );
+            context.send_error(id, code).await
+        }
     }
 }
 
@@ -242,8 +255,8 @@ mod tests {
                     .any(|entry| entry.capability == capability.as_str())
             );
         }
-        // This phase registers only implicit host lifecycle handlers.
-        assert!(capabilities.is_empty());
+        // F4c registers every protocol capability group.
+        assert_eq!(capabilities.len(), CAPABILITIES.len());
     }
 
     #[test]

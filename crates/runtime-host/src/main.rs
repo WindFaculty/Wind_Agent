@@ -11,6 +11,8 @@ struct CliArgs {
     config_dir: Option<PathBuf>,
     data_dir: Option<PathBuf>,
     log_dir: Option<PathBuf>,
+    /// Debug/test only: a self-contained profile root used by end-to-end tests.
+    profile_root: Option<PathBuf>,
 }
 
 fn parse_args() -> io::Result<CliArgs> {
@@ -18,6 +20,7 @@ fn parse_args() -> io::Result<CliArgs> {
     let mut config_dir = None;
     let mut data_dir = None;
     let mut log_dir = None;
+    let mut profile_root = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -52,6 +55,17 @@ fn parse_args() -> io::Result<CliArgs> {
                     io::Error::new(io::ErrorKind::InvalidInput, "missing --log-dir value")
                 })?));
             }
+            "--profile-root" => {
+                if !cfg!(debug_assertions) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "--profile-root is only available in debug builds",
+                    ));
+                }
+                profile_root = Some(PathBuf::from(args.next().ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "missing --profile-root value")
+                })?));
+            }
             other => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -66,19 +80,28 @@ fn parse_args() -> io::Result<CliArgs> {
         config_dir,
         data_dir,
         log_dir,
+        profile_root,
     })
 }
 
 #[tokio::main]
 async fn main() -> io::Result<()> {
     let cli = parse_args()?;
-    let paths = match (cli.config_dir, cli.data_dir, cli.log_dir) {
-        (Some(config), Some(data), Some(log)) => HostPaths::new(cli.profile, config, data, log)?,
-        (None, None, None) => HostPaths::for_system_profile(cli.profile)?,
+    let paths = match (cli.config_dir, cli.data_dir, cli.log_dir, cli.profile_root) {
+        (Some(config), Some(data), Some(log), None) => {
+            HostPaths::new(cli.profile, config, data, log)?
+        }
+        (None, None, None, Some(root)) => HostPaths::new(
+            cli.profile,
+            root.join("config"),
+            root.join("data"),
+            root.join("logs"),
+        )?,
+        (None, None, None, None) => HostPaths::for_system_profile(cli.profile)?,
         _ => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "--config-dir, --data-dir, and --log-dir must all be provided together",
+                "--config-dir, --data-dir, and --log-dir must all be provided together, or use --profile-root",
             ));
         }
     };

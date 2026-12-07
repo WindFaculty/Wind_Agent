@@ -37,8 +37,8 @@ mod util;
 
 pub use changeset::{
     ChangeSet, ChangeSetDraft, ChangeSetHunk, ChangeSetMeta, ChangeSetOp, CommitStage,
-    CommittedChangeSet, CommittedFile, Edit, OpKind, RecoveryReport, recover_all,
-    recover_workspace,
+    CommittedChangeSet, CommittedFile, Edit, OpKind, RecoveryReport, cleanup_terminal_journals,
+    recover_all, recover_workspace,
 };
 pub use error::WorkspaceError;
 pub use paths::{OutsideApproval, PathError, ResolvedPath, SECRET_DIRS, is_secret_file, resolve};
@@ -50,7 +50,8 @@ pub use registry::{
     Workspace, WorkspaceGuard, WorkspaceLockState, WorkspaceRegistry, workspace_id_for,
 };
 pub use review::{
-    FileReview, HunkReview, ReviewRequest, ReviewState, ReviewStore, StoredChangeSet,
+    FileReview, HunkReview, RestoredChangeSet, RestoredFile, ReviewRequest, ReviewState,
+    ReviewStore, StoredChangeSet,
 };
 pub use search::{
     GREP_FILE_LIMIT, GrepMatch, GrepOptions, GrepResult, MAX_TREE_DEPTH, TreeEntry, glob, grep,

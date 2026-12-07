@@ -5108,13 +5108,22 @@ dependencies = [
 name = "windagent-runtime-host"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "futures-util",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
  "tokio",
+ "tokio-util",
  "uuid",
+ "windagent-agent",
+ "windagent-gateway",
  "windagent-platform",
  "windagent-protocol",
  "windagent-runtime-host",
+ "windagent-store",
+ "windagent-workspace",
 ]
 
 [[package]]

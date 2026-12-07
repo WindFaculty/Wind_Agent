@@ -49,6 +49,22 @@ pub fn redact_secrets(input: &str) -> (String, bool) {
     redact_with_known(input, &[])
 }
 
+/// Masks only exact values registered with [`register_secret`], leaving
+/// pattern-like text (for example an opaque approval token) intact. Event logs
+/// use this so registered keys never reach disk without breaking tokens the UI
+/// must replay.
+pub fn redact_registered_secrets(input: &str) -> (String, bool) {
+    let mut current = input.to_string();
+    let mut changed = false;
+    for secret in known_secrets(&[]) {
+        if current.contains(&secret) {
+            current = current.replace(&secret, REDACTED);
+            changed = true;
+        }
+    }
+    (current, changed)
+}
+
 pub fn redact_with_known(input: &str, known: &[&str]) -> (String, bool) {
     let mut current = input.to_string();
     let mut changed = false;
@@ -409,6 +425,17 @@ mod tests {
             redact_secrets("plain text"),
             ("plain text".to_string(), false)
         );
+    }
+
+    #[test]
+    fn registered_only_redaction_keeps_opaque_tokens() {
+        let secret = "wa-registered-canary-xyz";
+        register_secret(secret);
+        let raw = format!("value {secret} stays hidden; approval_token=0123456789abcdef");
+        let (clean, changed) = redact_registered_secrets(&raw);
+        assert!(changed);
+        assert!(!clean.contains(secret));
+        assert!(clean.contains("approval_token=0123456789abcdef"), "{clean}");
     }
 
     #[test]

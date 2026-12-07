@@ -1,0 +1,886 @@
+//! End-to-end tests that spawn the real runtime-host binary (TC-M1-003/005/
+//! 006/007/012/018). The mock provider is an in-process axum server speaking
+//! OpenAI chat SSE.
+
+mod common;
+
+use std::time::Duration;
+
+use common::{
+    HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, error_code, tool,
+    wait_until,
+};
+use serde_json::{Value, json};
+
+fn prompt_turn(host: &mut HostProcess, session_id: &str, text: &str) -> String {
+    host.prompt(session_id, text)
+}
+
+#[test]
+fn tc_m1_003_changeset_round_trip_and_revert() {
+    let alpha = "alpha one\nalpha two\n";
+    let beta = "beta one\nbeta two\n";
+    let patch = "*** Begin Patch\n\
+*** Update File: alpha.txt\n\
+@@\n\
+-alpha one\n\
++alpha one updated\n\
+@@\n\
+-alpha two\n\
++alpha two updated\n\
+*** Update File: beta.txt\n\
+@@\n\
+-beta one\n\
++beta one updated\n\
+*** End Patch\n";
+    let mock = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![
+            tool("read_file", json!({ "path": "README.md" })),
+            tool("grep", json!({ "pattern": "TODO" })),
+        ]),
+        MockStep::ToolCalls(vec![
+            tool("apply_patch", json!({ "patch": patch })),
+            tool(
+                "run_command",
+                json!({ "command": "echo ok", "shell": "cmd" }),
+            ),
+        ]),
+        MockStep::Text("Đã xong.".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[
+        ("README.md", "TODO: demo\n"),
+        ("alpha.txt", alpha),
+        ("beta.txt", beta),
+    ]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    let canary = format!("wa-canary-{}", uuid::Uuid::new_v4());
+    let credential = host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": canary }),
+    );
+    assert!(credential.get("error").is_none(), "{credential}");
+
+    prompt_turn(&mut host, &session_id, "Hãy đọc README rồi sửa hai tệp.");
+    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
+    let update = &completed["params"]["update"];
+    assert_eq!(update["state"], "completed", "{completed}");
+    assert_eq!(update["stop_reason"], "end_turn", "{completed}");
+
+    let updates = host.session_updates(&session_id);
+    let sequences: Vec<u64> = updates
+        .iter()
+        .map(|params| params["seq"].as_u64().expect("seq"))
+        .collect();
+    assert!(
+        sequences.windows(2).all(|pair| pair[0] < pair[1]),
+        "session seq must be strictly increasing: {sequences:?}"
+    );
+    assert!(
+        updates.iter().any(|params| {
+            params["update"]["type"] == "tool_call" && params["update"]["tool"] == "read_file"
+        }),
+        "read_file tool call not observed"
+    );
+    assert!(
+        updates.iter().any(|params| {
+            params["update"]["type"] == "tool_call" && params["update"]["tool"] == "grep"
+        }),
+        "grep tool call not observed"
+    );
+    assert!(
+        updates
+            .iter()
+            .any(|params| params["update"]["type"] == "changeset_applied"),
+        "changeset_applied not observed"
+    );
+    let applied = updates
+        .iter()
+        .find(|params| params["update"]["type"] == "changeset_applied")
+        .expect("changeset_applied");
+    assert_eq!(applied["update"]["source"], "agent");
+    assert_eq!(applied["update"]["files"].as_array().map(Vec::len), Some(2));
+
+    let workspace_updates = host.workspace_updates(&workspace_id);
+    assert!(
+        workspace_updates.iter().any(|params| {
+            params["update"]["type"] == "files_changed"
+                && params["update"]["source"] == "agent"
+                && params["update"]["paths"]
+                    .as_array()
+                    .is_some_and(|paths| paths.iter().any(|path| path == "alpha.txt"))
+        }),
+        "workspace/update files_changed not observed: {workspace_updates:?}"
+    );
+
+    let list = host.request("changeset/list", json!({ "workspace_id": workspace_id }));
+    let changesets = list["result"]["changesets"]
+        .as_array()
+        .expect("changeset list");
+    assert_eq!(changesets.len(), 1, "{list}");
+    assert_eq!(changesets[0]["review_state"], "unreviewed");
+    assert_eq!(changesets[0]["files"], 2);
+    let changeset_id = changesets[0]["changeset_id"].as_str().expect("id");
+
+    let detail = host.request("changeset/get", json!({ "changeset_id": changeset_id }));
+    let files = detail["result"]["files"].as_array().expect("files");
+    assert_eq!(files.len(), 2, "{detail}");
+    for file in files {
+        assert!(
+            file["hunks"]
+                .as_array()
+                .is_some_and(|hunks| !hunks.is_empty()),
+            "get must expose hunks: {detail}"
+        );
+        assert!(file["pre_content_ref"].is_string(), "{detail}");
+        assert!(file["post_content_ref"].is_string(), "{detail}");
+    }
+    let alpha_file = files
+        .iter()
+        .find(|file| file["path"] == "alpha.txt")
+        .expect("alpha file");
+    let blob = host.request(
+        "blob/read",
+        json!({
+            "ref": alpha_file["pre_content_ref"],
+            "offset": 0,
+            "len": 4096,
+        }),
+    );
+    assert!(blob.get("error").is_none(), "blob/read failed: {blob}");
+    assert!(
+        blob["result"]["content"]
+            .as_str()
+            .is_some_and(|content| content.contains("alpha one")),
+        "{blob}"
+    );
+
+    let reviewed = host.request(
+        "changeset/review",
+        json!({
+            "changeset_id": changeset_id,
+            "scope": "file",
+            "targets": ["alpha.txt"],
+            "action": "revert",
+        }),
+    );
+    assert!(reviewed.get("error").is_none(), "{reviewed}");
+    assert!(
+        reviewed["result"]["reverted"]
+            .as_array()
+            .is_some_and(|reverted| reverted.iter().any(|path| path == "alpha.txt")),
+        "{reviewed}"
+    );
+    assert_eq!(
+        String::from_utf8(workspace.read("alpha.txt")).unwrap(),
+        alpha
+    );
+    assert_ne!(String::from_utf8(workspace.read("beta.txt")).unwrap(), beta);
+
+    let status = host.shutdown();
+    assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn session_list_search_uses_item_previews() {
+    let mock = MockProvider::start(vec![MockStep::Text("Xin chào.".to_string())]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-search-key-123456" }),
+    );
+    host.prompt(&session_id, "Nội dung về máy học lượng tử.");
+    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
+    let found = host.request(
+        "session/list",
+        json!({ "workspace_id": workspace_id, "query": "lượng tử" }),
+    );
+    let sessions = found["result"]["sessions"].as_array().expect("sessions");
+    assert!(
+        sessions
+            .iter()
+            .any(|session| session["session_id"].as_str() == Some(session_id.as_str())),
+        "{found}"
+    );
+    let missing = host.request(
+        "session/list",
+        json!({ "workspace_id": workspace_id, "query": "không-tồn-tại-xyz" }),
+    );
+    assert_eq!(
+        missing["result"]["sessions"].as_array().map(Vec::len),
+        Some(0)
+    );
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
+fn tc_m1_005_permission_is_single_use() {
+    let mock = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "run_command",
+            json!({ "command": "npm install --help" }),
+        )]),
+        MockStep::Text("Đã kiểm tra.".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-test-key-123456" }),
+    );
+
+    host.prompt(&session_id, "Cài gói giúp tôi.");
+    let request = host
+        .wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
+            update["type"] == "permission_requested"
+        })
+        .expect("permission requested");
+    let update = &request["params"]["update"];
+    assert_eq!(update["category"], "install_or_download", "{update}");
+    let request_id = update["request_id"].as_str().expect("request id");
+    let token = update["approval_token"].as_str().expect("token");
+
+    let allowed = host.request(
+        "permission/respond",
+        json!({ "request_id": request_id, "approval_token": token, "decision": "allow_once" }),
+    );
+    assert!(allowed.get("error").is_none(), "{allowed}");
+    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
+    assert_eq!(completed["params"]["update"]["state"], "completed");
+
+    let replay = host.request(
+        "permission/respond",
+        json!({ "request_id": request_id, "approval_token": token, "decision": "allow_once" }),
+    );
+    assert_eq!(error_code(&replay), "approval_invalid", "{replay}");
+
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
+fn tc_m1_006_cancel_stream_and_command_tree() {
+    // A: cancel a stalled model stream.
+    let stall = MockProvider::start(vec![MockStep::Stall]);
+    let sleep = MockProvider::start(vec![MockStep::ToolCalls(vec![tool(
+        "run_command",
+        json!({
+            "command": "$PID | Set-Content pid.txt; Start-Sleep -Seconds 30",
+            "timeout_s": 120
+        }),
+    )])]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[
+        ("stall".to_string(), stall.port),
+        ("sleep".to_string(), sleep.port),
+    ]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "stall", "value": "wa-stall-key-123456" }),
+    );
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "sleep", "value": "wa-sleep-key-123456" }),
+    );
+
+    let stream_session = host.new_session(&workspace_id, "stall");
+    let stream_turn = host.prompt(&stream_session, "Hãy trả lời.");
+    host.wait_for_session_update(&stream_session, Duration::from_secs(30), |update| {
+        update["type"] == "agent_message_chunk"
+    })
+    .expect("first streamed chunk");
+    host.request(
+        "session/cancel",
+        json!({ "session_id": stream_session, "turn_id": stream_turn }),
+    );
+    let completed = host.wait_for_turn_completed(&stream_session, Duration::from_secs(30));
+    assert_eq!(completed["params"]["update"]["state"], "cancelled");
+    assert_eq!(completed["params"]["update"]["stop_reason"], "cancelled");
+    let again = host.request(
+        "session/cancel",
+        json!({ "session_id": stream_session, "turn_id": stream_turn }),
+    );
+    assert!(
+        again.get("error").is_none(),
+        "double cancel must be idempotent"
+    );
+
+    // B: cancel a running command; the Job Object kills the process tree.
+    let command_session = host.new_session(&workspace_id, "sleep");
+    let command_turn = host.prompt(&command_session, "Chạy lệnh dài.");
+    let pid_path = workspace.path().join("pid.txt");
+    assert!(
+        wait_until(Duration::from_secs(30), || pid_path.is_file()),
+        "command did not start"
+    );
+    let pid: u32 = std::fs::read_to_string(&pid_path)
+        .expect("read pid file")
+        .trim()
+        .parse()
+        .expect("parse pid");
+    assert!(
+        windagent_platform::job::is_process_alive(pid),
+        "command process should be alive"
+    );
+    host.request(
+        "session/cancel",
+        json!({ "session_id": command_session, "turn_id": command_turn }),
+    );
+    let completed = host.wait_for_turn_completed(&command_session, Duration::from_secs(30));
+    assert_eq!(completed["params"]["update"]["state"], "cancelled");
+    assert!(
+        wait_until(Duration::from_secs(10), || {
+            !windagent_platform::job::is_process_alive(pid)
+        }),
+        "cancelled command process is still alive"
+    );
+
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
+fn tc_m1_007_crash_recovery_interrupted_resume_and_journal_rollback() {
+    let mock = MockProvider::start(vec![MockStep::Stall]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("victim.txt", "original\n")]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-crash-key-123456" }),
+    );
+    let turn_id = host.prompt(&session_id, "Bắt đầu một lượt dài.");
+    host.wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
+        update["type"] == "agent_message_chunk"
+    })
+    .expect("turn started");
+    std::thread::sleep(Duration::from_millis(600));
+    host.kill();
+
+    // Craft an unfinished ChangeSet journal: the target holds the post-image
+    // but no `committed` record, so startup recovery must restore the
+    // pre-image from the CAS.
+    let pre = b"original\n";
+    let post = b"half committed\n";
+    let pre_hash = common::sha256_hex(pre);
+    let post_hash = common::sha256_hex(post);
+    let workspace_id_value = workspace_id.clone();
+    let root = profile.root().to_path_buf();
+    let object = root
+        .join("store")
+        .join("objects")
+        .join(&pre_hash[..2])
+        .join(&pre_hash);
+    std::fs::create_dir_all(object.parent().expect("object parent")).expect("create object dir");
+    std::fs::write(&object, pre).expect("write pre-image");
+    std::fs::write(workspace.path().join("victim.txt"), post).expect("write post-image");
+    let journal_dir = root.join("journal").join(&workspace_id_value);
+    std::fs::create_dir_all(&journal_dir).expect("create journal dir");
+    let journal = json!({
+        "v": 1,
+        "changeset_id": "cs-crash",
+        "workspace_id": workspace_id_value,
+        "workspace_root": workspace.path().to_string_lossy(),
+        "created_ms": windagent_store::now_ms().max(0) as u64,
+        "source": "agent",
+        "steps": [{
+            "kind": "update",
+            "path": "victim.txt",
+            "pre_hash": pre_hash,
+            "post_hash": post_hash,
+        }],
+    });
+    std::fs::write(
+        journal_dir.join("cs-crash.json"),
+        serde_json::to_vec(&journal).expect("encode journal"),
+    )
+    .expect("write journal");
+
+    // Restart with the same profile and a text answer for the resume turn.
+    mock.set_steps(vec![MockStep::Text("Tiếp tục xong.".to_string())]);
+    let mut restarted = HostProcess::spawn(&profile);
+    restarted.initialize();
+    restarted.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-crash-key-123456" }),
+    );
+    let loaded = restarted.request(
+        "session/load",
+        json!({ "session_id": session_id, "limit": 500 }),
+    );
+    assert!(
+        loaded.get("error").is_none(),
+        "session/load failed: {loaded}"
+    );
+    let items = loaded["result"]["items"].as_array().expect("items");
+    let interrupted = items.iter().find(|item| {
+        item["update"]["type"] == "turn_completed"
+            && item["update"]["turn_id"].as_str() == Some(turn_id.as_str())
+    });
+    let interrupted = interrupted.unwrap_or_else(|| panic!("interrupted turn not found: {loaded}"));
+    assert_eq!(interrupted["update"]["state"], "interrupted");
+
+    assert_eq!(
+        String::from_utf8(workspace.read("victim.txt")).unwrap(),
+        "original\n",
+        "recovery must roll back the half-committed file"
+    );
+
+    let resumed = restarted.request(
+        "session/resume",
+        json!({ "session_id": session_id, "interrupted_turn_id": turn_id }),
+    );
+    assert!(resumed.get("error").is_none(), "resume failed: {resumed}");
+    let new_turn = resumed["result"]["turn_id"]
+        .as_str()
+        .expect("resumed turn id")
+        .to_string();
+    assert_ne!(new_turn, turn_id);
+    let started = restarted
+        .wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
+            update["type"] == "turn_started"
+                && update["turn_id"].as_str() == Some(new_turn.as_str())
+        })
+        .expect("resumed turn_started");
+    assert_eq!(
+        started["params"]["update"]["parent_turn_id"],
+        turn_id.as_str()
+    );
+    let completed = restarted
+        .wait_for_session_update(&session_id, Duration::from_secs(60), |update| {
+            update["type"] == "turn_completed"
+                && update["turn_id"].as_str() == Some(new_turn.as_str())
+        })
+        .expect("resumed turn_completed");
+    assert_eq!(
+        completed["params"]["update"]["state"], "completed",
+        "{completed}"
+    );
+
+    assert_eq!(restarted.shutdown().code(), Some(0));
+}
+
+#[test]
+fn tc_m1_012_workspace_storage_survives_index_rebuild() {
+    let mock = MockProvider::start(vec![MockStep::Text("Xin chào.".to_string())]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let storage = host.request(
+        "workspace/set_storage",
+        json!({ "workspace_id": workspace_id, "mode": "workspace" }),
+    );
+    assert!(storage.get("error").is_none(), "{storage}");
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join(".windagent").join(".gitignore"))
+            .expect("gitignore"),
+        "*\n"
+    );
+    let session_id = host.new_session(&workspace_id, "mock");
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-storage-key-123456" }),
+    );
+    host.prompt(&session_id, "Chào.");
+    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
+    let log_path = workspace
+        .path()
+        .join(".windagent")
+        .join("sessions")
+        .join(format!("{session_id}.jsonl"));
+    if !log_path.is_file() {
+        let mut found = Vec::new();
+        for root in [workspace.path().to_path_buf(), profile.root().to_path_buf()] {
+            let mut stack = vec![root];
+            while let Some(directory) = stack.pop() {
+                let Ok(entries) = std::fs::read_dir(&directory) else {
+                    continue;
+                };
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        stack.push(path);
+                    } else if path
+                        .extension()
+                        .is_some_and(|extension| extension == "jsonl")
+                    {
+                        found.push(path);
+                    }
+                }
+            }
+        }
+        panic!("workspace-local log missing: {log_path:?}; found {found:?}");
+    }
+
+    let before_sessions = host.request(
+        "session/list",
+        json!({ "workspace_id": workspace_id, "limit": 50 }),
+    )["result"]["sessions"]
+        .clone();
+    let before_usage = wait_usage(&mut host);
+
+    assert_eq!(host.shutdown().code(), Some(0));
+    for suffix in ["", "-wal", "-shm"] {
+        let path = profile
+            .root()
+            .join("index")
+            .join(format!("windagent.sqlite{suffix}"));
+        let _ = std::fs::remove_file(path);
+    }
+
+    let mut restarted = HostProcess::spawn(&profile);
+    restarted.initialize();
+    let after_sessions = restarted.request(
+        "session/list",
+        json!({ "workspace_id": workspace_id, "limit": 50 }),
+    )["result"]["sessions"]
+        .clone();
+    assert_eq!(
+        after_sessions, before_sessions,
+        "session/list after rebuild"
+    );
+    let after_usage = wait_usage(&mut restarted);
+    assert_eq!(after_usage, before_usage, "usage/summary after rebuild");
+    let loaded = restarted.request(
+        "session/load",
+        json!({ "session_id": session_id, "limit": 500 }),
+    );
+    assert!(
+        loaded.get("error").is_none(),
+        "session/load after rebuild: {loaded}"
+    );
+    assert!(
+        loaded["result"]["items"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty()),
+        "{loaded}"
+    );
+    assert_eq!(restarted.shutdown().code(), Some(0));
+}
+
+fn wait_usage(host: &mut HostProcess) -> Value {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let usage = host.request(
+            "usage/summary",
+            json!({ "from": 0, "to": 9_007_199_254_740_991u64, "group_by": "provider" }),
+        );
+        let groups = usage["result"]["groups"].clone();
+        if groups.as_array().is_some_and(|groups| !groups.is_empty()) {
+            return groups;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "usage data did not appear: {usage}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn tc_m1_018_key_never_leaks_to_disk_or_frames() {
+    let mock = MockProvider::start(vec![MockStep::Text("Đã trả lời.".to_string())]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    let canary = format!("wa-canary-{}", uuid::Uuid::new_v4());
+    let credential = host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": canary }),
+    );
+    assert!(credential.get("error").is_none(), "{credential}");
+    // Reading the credential status and model list must not echo the key.
+    let status = host.request("credentials/status", json!({}));
+    assert!(status.get("error").is_none(), "{status}");
+    let models = host.request("models/list", json!({}));
+    assert!(models.get("error").is_none(), "{models}");
+
+    host.prompt(&session_id, "Chào.");
+    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
+    assert_eq!(host.shutdown().code(), Some(0));
+
+    let forbidden = canary.clone();
+    let frames = serde_json::to_string(&host.received_frames()).expect("frames");
+    assert!(
+        !frames.contains(&forbidden),
+        "the key appeared in a protocol frame"
+    );
+    let hits = common::scan_tree_for(profile.root(), &canary);
+    assert!(hits.is_empty(), "the key appeared in {hits:?}");
+    let authorization = mock.authorization_header().unwrap_or_default();
+    assert!(
+        authorization.contains(&canary),
+        "the mock provider must have received the key in its request"
+    );
+}
+
+#[test]
+fn fs_write_is_rejected_while_a_turn_runs() {
+    let mock = MockProvider::start(vec![MockStep::Stall]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-busy-key-123456" }),
+    );
+    let turn_id = host.prompt(&session_id, "Bắt đầu.");
+    host.wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
+        update["type"] == "agent_message_chunk"
+    })
+    .expect("turn started");
+    let blocked = host.request(
+        "fs/write",
+        json!({
+            "workspace_id": workspace_id,
+            "path": "README.md",
+            "base_version": { "sha256": "0".repeat(64), "size": 0, "mtime_ms": 0 },
+            "content": "changed\n",
+        }),
+    );
+    assert_eq!(error_code(&blocked), "workspace_busy", "{blocked}");
+    assert_eq!(
+        blocked
+            .pointer("/error/data/turn_id")
+            .and_then(Value::as_str),
+        Some(turn_id.as_str())
+    );
+    let _ = host.request(
+        "session/cancel",
+        json!({ "session_id": session_id, "turn_id": turn_id }),
+    );
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
+fn review_survives_a_host_restart() {
+    let original = "one\ntwo\n";
+    let patch = "*** Begin Patch\n*** Update File: note.txt\n@@\n-one\n+ONE\n*** End Patch\n";
+    let mock = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![
+            tool("read_file", json!({ "path": "note.txt" })),
+            tool("apply_patch", json!({ "patch": patch })),
+        ]),
+        MockStep::Text("Xong.".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("note.txt", original)]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-review-key-123456" }),
+    );
+    host.prompt(&session_id, "Sửa note.txt.");
+    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
+    let list = host.request("changeset/list", json!({ "workspace_id": workspace_id }));
+    let changeset_id = list["result"]["changesets"][0]["changeset_id"]
+        .as_str()
+        .expect("changeset id")
+        .to_string();
+    assert_eq!(host.shutdown().code(), Some(0));
+
+    let mut restarted = HostProcess::spawn(&profile);
+    restarted.initialize();
+    restarted.open_workspace(workspace.path());
+    let list = restarted.request("changeset/list", json!({ "workspace_id": workspace_id }));
+    let changesets = list["result"]["changesets"].as_array().expect("changesets");
+    assert_eq!(changesets.len(), 1, "{list}");
+    assert_eq!(changesets[0]["review_state"], "unreviewed");
+    let detail = restarted.request("changeset/get", json!({ "changeset_id": changeset_id }));
+    assert!(
+        detail["result"]["files"][0]["hunks"]
+            .as_array()
+            .is_some_and(|hunks| !hunks.is_empty()),
+        "hunks must be rebuilt from CAS: {detail}"
+    );
+    let reviewed = restarted.request(
+        "changeset/review",
+        json!({ "changeset_id": changeset_id, "scope": "all", "targets": [], "action": "revert" }),
+    );
+    assert!(reviewed.get("error").is_none(), "{reviewed}");
+    assert_eq!(
+        String::from_utf8(workspace.read("note.txt")).unwrap(),
+        original
+    );
+    assert_eq!(restarted.shutdown().code(), Some(0));
+}
+
+#[test]
+fn settings_get_update_persists_and_validates() {
+    let profile = ProfileFixture::new();
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let initial = host.request("settings/get", json!({}));
+    assert_eq!(initial["result"]["settings"]["max_steps"], 200, "{initial}");
+    let mut settings = initial["result"]["settings"].clone();
+    settings["max_steps"] = json!(350);
+    settings["command_timeout_s"] = json!(60);
+    let updated = host.request("settings/update", json!({ "settings": settings }));
+    assert!(updated.get("error").is_none(), "{updated}");
+    let read_back = host.request("settings/get", json!({}));
+    assert_eq!(read_back["result"]["settings"]["max_steps"], 350);
+    let persisted = std::fs::read_to_string(profile.root().join("config").join("settings.json"))
+        .expect("settings file");
+    assert!(persisted.contains("350"), "{persisted}");
+
+    let mut invalid = read_back["result"]["settings"].clone();
+    invalid["max_steps"] = json!(0);
+    let rejected = host.request("settings/update", json!({ "settings": invalid }));
+    assert_eq!(error_code(&rejected), "invalid_params", "{rejected}");
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
+fn providers_upsert_and_remove_update_the_catalog() {
+    let profile = ProfileFixture::new();
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let listed = host.request("providers/list", json!({}));
+    let providers = listed["result"]["providers"].as_array().expect("providers");
+    assert!(
+        providers
+            .iter()
+            .any(|provider| provider["id"] == "nvidia" && provider["builtin"] == true)
+    );
+    let added = host.request(
+        "providers/upsert",
+        json!({
+            "id": "local-test",
+            "name": "Local test",
+            "protocol": "openai_chat",
+            "base_url": "http://127.0.0.1:9/v1",
+            "auth": "bearer",
+        }),
+    );
+    assert!(added.get("error").is_none(), "{added}");
+    let listed = host.request("providers/list", json!({}));
+    assert!(
+        listed["result"]["providers"]
+            .as_array()
+            .is_some_and(|providers| providers
+                .iter()
+                .any(|provider| provider["id"] == "local-test" && provider["builtin"] == false))
+    );
+    let insecure = host.request(
+        "providers/upsert",
+        json!({
+            "id": "insecure",
+            "name": "Insecure",
+            "protocol": "openai_chat",
+            "base_url": "http://example.com/v1",
+            "auth": "bearer",
+        }),
+    );
+    assert_eq!(error_code(&insecure), "invalid_params", "{insecure}");
+    let removed = host.request("providers/remove", json!({ "id": "local-test" }));
+    assert!(removed.get("error").is_none(), "{removed}");
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
+fn models_refresh_merges_the_provider_list() {
+    let mock = MockProvider::start(vec![MockStep::Text("ok".to_string())]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-refresh-key-123456" }),
+    );
+    let refreshed = host.request("models/refresh", json!({ "provider_id": "mock" }));
+    assert!(refreshed.get("error").is_none(), "{refreshed}");
+    assert!(
+        refreshed["result"]["models"].as_u64().unwrap_or(0) >= 1,
+        "{refreshed}"
+    );
+    let models = host.request("models/list", json!({}));
+    assert!(
+        models["result"]["models"]
+            .as_array()
+            .is_some_and(|models| models
+                .iter()
+                .any(|model| model["provider_id"] == "mock" && model["has_key"] == true)),
+        "{models}"
+    );
+    let deleted = host.request("credentials/delete", json!({ "provider_id": "mock" }));
+    assert!(deleted.get("error").is_none(), "{deleted}");
+    let status = host.request("credentials/status", json!({}));
+    assert!(
+        status["result"].as_array().is_some_and(|statuses| statuses
+            .iter()
+            .any(|status| status["provider_id"] == "mock" && status["has_key"] == false)),
+        "{status}"
+    );
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
+fn shutdown_with_a_running_turn_finishes_within_deadline() {
+    let mock = MockProvider::start(vec![MockStep::Stall]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-shutdown-key-123456" }),
+    );
+    host.prompt(&session_id, "Bắt đầu.");
+    host.wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
+        update["type"] == "agent_message_chunk"
+    })
+    .expect("stream started");
+
+    let started = std::time::Instant::now();
+    let response = host.request("shutdown", json!({}));
+    assert!(response.get("error").is_none(), "{response}");
+    let status = host
+        .wait_for_exit(Duration::from_millis(2500))
+        .expect("host exits after shutdown");
+    assert_eq!(status.code(), Some(0));
+    assert!(
+        started.elapsed() < Duration::from_millis(2500),
+        "shutdown took {:?}",
+        started.elapsed()
+    );
+}

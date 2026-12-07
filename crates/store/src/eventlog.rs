@@ -32,6 +32,37 @@ pub const MAX_BATCH_EVENTS: usize = 64;
 /// A batch closes this long after its first pending event.
 pub const FLUSH_INTERVAL: Duration = Duration::from_millis(250);
 
+/// Masks registered secret values in every payload string before the event
+/// is queued for disk.
+fn redact_record(mut record: EventRecord) -> EventRecord {
+    let type_name = record.event.type_name().to_string();
+    if let Ok(mut payload) = record.event.payload() {
+        redact_registered_value(&mut payload);
+        record.event = StoredEvent::from_parts(&type_name, payload);
+    }
+    record
+}
+
+fn redact_registered_value(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) => {
+            let (clean, _) = windagent_protocol::redaction::redact_registered_secrets(text);
+            *text = clean;
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_registered_value(item);
+            }
+        }
+        serde_json::Value::Object(fields) => {
+            for field in fields.values_mut() {
+                redact_registered_value(field);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Current unix time in milliseconds.
 pub fn now_ms() -> i64 {
     let millis = SystemTime::now()
@@ -973,9 +1004,11 @@ impl BatchWriter {
     }
 
     /// Queues one event. Errors when a previous write failed or the writer is
-    /// closed.
+    /// closed. Payload strings are redacted before they can reach the log
+    /// (SEC-G3-005).
     pub fn push(&self, event: EventRecord) -> Result<()> {
         self.check_failure()?;
+        let event = redact_record(event);
         self.tx
             .send(Command::Push(Box::new(event)))
             .map_err(|_| self.closed_error())
