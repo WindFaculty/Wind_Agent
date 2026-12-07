@@ -3,9 +3,11 @@
 mod logging;
 mod probe;
 mod profile;
+mod rpc_v3;
 
 use probe::RuntimeProbe;
 use profile::ProfilePaths;
+use rpc_v3::{RpcErrorDto, RpcV3Host, UpdateHub};
 use std::{io, sync::Arc, time::Duration};
 use tauri::{Emitter, Manager, RunEvent, State};
 use windagent_protocol::{
@@ -71,6 +73,34 @@ async fn submit_approval(
         .map_err(|code| code.as_str().to_string())
 }
 
+/// Single allowlisted entry point for protocol v3 calls from the WebView.
+#[tauri::command]
+async fn rpc_call(
+    method: String,
+    params: serde_json::Value,
+    window: tauri::WebviewWindow,
+    host: State<'_, Arc<RpcV3Host>>,
+) -> Result<serde_json::Value, RpcErrorDto> {
+    // The WebView cannot choose the owner of the credential dialog.
+    #[cfg(windows)]
+    let parent_hwnd = window
+        .hwnd()
+        .map(|hwnd| hwnd.0 as usize as u64)
+        .unwrap_or(0);
+    #[cfg(not(windows))]
+    let parent_hwnd = 0u64;
+    host.rpc_call(&method, params, parent_hwnd).await
+}
+
+#[tauri::command]
+fn subscribe_updates(
+    channel: tauri::ipc::Channel<serde_json::Value>,
+    hub: State<'_, Arc<UpdateHub>>,
+) -> Result<(), String> {
+    hub.subscribe(channel);
+    Ok(())
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
@@ -106,14 +136,29 @@ fn main() {
                 let _ = app_handle.emit("windagent://runtime-event", &event);
             });
             let probe = Arc::new(RuntimeProbe::new_v2(
-                executable,
+                executable.clone(),
                 Duration::from_secs(2),
-                launch_args,
+                launch_args.clone(),
                 Some(sink),
             ));
+
+            let update_hub = Arc::new(UpdateHub::default());
+            let hub_sink = Arc::clone(&update_hub);
+            let notification_sink: rpc_v3::NotificationSink =
+                Arc::new(move |value| hub_sink.broadcast(value));
+            let v3_host = Arc::new(RpcV3Host::new(executable, launch_args, notification_sink));
+            let warmup = Arc::clone(&v3_host);
+
             app.manage(paths);
             app.manage(Arc::clone(&probe));
+            app.manage(Arc::clone(&update_hub));
+            app.manage(Arc::clone(&v3_host));
             tauri::async_runtime::spawn(async move { probe.health().await });
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = warmup.ensure_started().await {
+                    tracing::warn!(event = "v3_host_start_failed", error = %error.message);
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -121,14 +166,20 @@ fn main() {
             health_check,
             start_task,
             cancel_task,
-            submit_approval
+            submit_approval,
+            rpc_call,
+            subscribe_updates
         ])
         .build(tauri::generate_context!())
         .expect("WindAgent could not initialize");
 
     app.run(|handle, event| {
         if matches!(event, RunEvent::Exit) {
-            tauri::async_runtime::block_on(handle.state::<Arc<RuntimeProbe>>().stop());
+            tauri::async_runtime::block_on(async {
+                // GAP-22: the v3 host gets 3 s before its Job is terminated.
+                handle.state::<Arc<RpcV3Host>>().stop().await;
+                handle.state::<Arc<RuntimeProbe>>().stop().await;
+            });
         }
     });
 }

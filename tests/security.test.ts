@@ -19,6 +19,8 @@ test("both profiles enforce least-privilege capabilities, strict CSP, and isolat
     "allow-start-task",
     "allow-cancel-task",
     "allow-submit-approval",
+    "allow-rpc-call",
+    "allow-subscribe-updates",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
   ]);

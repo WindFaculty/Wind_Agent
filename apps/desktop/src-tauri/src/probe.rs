@@ -33,6 +33,58 @@ pub type EventSink = Arc<dyn Fn(RuntimeEvent) + Send + Sync>;
 type PendingMap =
     Arc<StdMutex<HashMap<u64, oneshot::Sender<Result<serde_json::Value, ErrorCode>>>>>;
 
+/// A spawned host process plus its Job Object and stdio pipes. Shared by the v2
+/// probe and the v3 bridge so both hold the same sandbox guarantees.
+pub(crate) struct SidecarProcess {
+    pub child: Child,
+    #[cfg(windows)]
+    pub job: Option<Job>,
+    pub input: tokio::process::ChildStdin,
+    pub output: tokio::process::ChildStdout,
+}
+
+pub(crate) fn spawn_sidecar(
+    executable: &std::path::Path,
+    launch_args: &[String],
+) -> Result<SidecarProcess, ErrorCode> {
+    let mut command = Command::new(executable);
+    command
+        .args(launch_args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+
+    #[cfg(windows)]
+    let job = Job::create(JobLimits {
+        kill_on_close: true,
+        ..JobLimits::default()
+    })
+    .ok();
+
+    let mut child = command.spawn().map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => ErrorCode::ProbeMissing,
+        _ => ErrorCode::ProbeSpawnFailed,
+    })?;
+
+    #[cfg(windows)]
+    if let (Some(j), Some(handle)) = (&job, child.raw_handle()) {
+        let _ = j.assign_process_handle(handle);
+    }
+
+    let input = child.stdin.take().ok_or(ErrorCode::ProbeSpawnFailed)?;
+    let output = child.stdout.take().ok_or(ErrorCode::ProbeSpawnFailed)?;
+    Ok(SidecarProcess {
+        child,
+        #[cfg(windows)]
+        job,
+        input,
+        output,
+    })
+}
+
 pub struct RuntimeProbe {
     executable: PathBuf,
     action_timeout: Duration,
@@ -309,35 +361,15 @@ impl ProbeProcess {
         launch_args: &[String],
         event_sink: Option<EventSink>,
     ) -> Result<Self, ErrorCode> {
-        let mut command = Command::new(executable);
-        command
-            .args(launch_args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
-        #[cfg(windows)]
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-
-        #[cfg(windows)]
-        let job = Job::create(JobLimits {
-            kill_on_close: true,
-            ..JobLimits::default()
-        })
-        .ok();
-
-        let mut child = command.spawn().map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => ErrorCode::ProbeMissing,
-            _ => ErrorCode::ProbeSpawnFailed,
-        })?;
-
-        #[cfg(windows)]
-        if let (Some(j), Some(handle)) = (&job, child.raw_handle()) {
-            let _ = j.assign_process_handle(handle);
-        }
-
-        let mut input = child.stdin.take().ok_or(ErrorCode::ProbeSpawnFailed)?;
-        let mut output = child.stdout.take().ok_or(ErrorCode::ProbeSpawnFailed)?;
+        let SidecarProcess {
+            child,
+            #[cfg(windows)]
+            job,
+            input,
+            output,
+        } = spawn_sidecar(executable, launch_args)?;
+        let mut input = input;
+        let mut output = output;
 
         let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let pending: PendingMap = Arc::new(StdMutex::new(HashMap::new()));

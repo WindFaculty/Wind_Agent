@@ -180,6 +180,7 @@ impl ModelProvider for LocalDeterministicProvider {
         on_chunk: &'a mut (dyn FnMut(StreamChunk) + Send),
     ) -> BoxFuture<'a, Result<TokenUsage, ProviderError>> {
         Box::pin(async move {
+            #[cfg(feature = "g2-test-directives")]
             if let Some(duration_ms) = parse_slow_ms(&request.prompt) {
                 let step_ms = 25u64;
                 let steps = (duration_ms / step_ms).max(1);
@@ -228,6 +229,7 @@ impl ModelProvider for LocalDeterministicProvider {
     }
 }
 
+#[cfg(feature = "g2-test-directives")]
 fn parse_slow_ms(prompt: &str) -> Option<u64> {
     if let Some(idx) = prompt.find("[simulate:slow:") {
         let rest = &prompt[idx + "[simulate:slow:".len()..];
