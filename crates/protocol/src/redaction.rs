@@ -1,4 +1,49 @@
+use std::sync::{OnceLock, RwLock};
+
 const REDACTED: &str = "[REDACTED]";
+
+/// Shortest value the process-wide registry accepts.
+pub const MIN_REGISTERED_SECRET_LEN: usize = 8;
+
+/// Process-wide registry of secret values (API keys, tokens) that must never
+/// appear in logs, events or audit records.
+static REGISTERED_SECRETS: OnceLock<RwLock<Vec<String>>> = OnceLock::new();
+
+fn registered_secrets() -> &'static RwLock<Vec<String>> {
+    REGISTERED_SECRETS.get_or_init(|| RwLock::new(Vec::new()))
+}
+
+/// Registers an exact secret value so every later redaction masks it anywhere
+/// in a string. Values shorter than [`MIN_REGISTERED_SECRET_LEN`] characters are
+/// ignored (they would mask ordinary text); duplicates are kept once.
+pub fn register_secret(secret: &str) {
+    if secret.trim().chars().count() < MIN_REGISTERED_SECRET_LEN {
+        return;
+    }
+    let mut secrets = registered_secrets()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !secrets.iter().any(|known| known == secret) {
+        secrets.push(secret.to_string());
+    }
+}
+
+fn known_secrets(extra: &[&str]) -> Vec<String> {
+    let mut secrets = registered_secrets()
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    secrets.extend(
+        extra
+            .iter()
+            .filter(|secret| !secret.is_empty())
+            .map(|secret| (*secret).to_string()),
+    );
+    // Longer values first so a secret that contains another is masked whole.
+    secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    secrets.dedup();
+    secrets
+}
 
 pub fn redact_secrets(input: &str) -> (String, bool) {
     redact_with_known(input, &[])
@@ -8,9 +53,9 @@ pub fn redact_with_known(input: &str, known: &[&str]) -> (String, bool) {
     let mut current = input.to_string();
     let mut changed = false;
 
-    for secret in known {
-        if !secret.is_empty() && current.contains(secret) {
-            current = current.replace(secret, REDACTED);
+    for secret in known_secrets(known) {
+        if current.contains(&secret) {
+            current = current.replace(&secret, REDACTED);
             changed = true;
         }
     }
@@ -30,6 +75,10 @@ pub fn redact_with_known(input: &str, known: &[&str]) -> (String, bool) {
     let (next, kv_changed) = redact_key_value_secrets(&current);
     current = next;
     changed |= kv_changed;
+
+    let (next, json_changed) = redact_json_field_secrets(&current);
+    current = next;
+    changed |= json_changed;
 
     (current, changed)
 }
@@ -179,6 +228,134 @@ fn redact_key_value_secrets(input: &str) -> (String, bool) {
     (output, changed)
 }
 
+fn redact_json_field_secrets(input: &str) -> (String, bool) {
+    let mut output = String::with_capacity(input.len());
+    let mut cursor = 0usize;
+    let mut changed = false;
+
+    while cursor < input.len() {
+        let Some(open_rel) = input[cursor..].find('"') else {
+            output.push_str(&input[cursor..]);
+            break;
+        };
+        let open = cursor + open_rel;
+        let Some(close_rel) = string_end(&input[open + 1..]) else {
+            output.push_str(&input[cursor..]);
+            break;
+        };
+        let close = open + 1 + close_rel;
+        if !is_secret_field_name(&input[open + 1..close]) {
+            output.push_str(&input[cursor..=close]);
+            cursor = close + 1;
+            continue;
+        }
+
+        let after_key = close + 1;
+        let mut colon = after_key;
+        while colon < input.len() && input.as_bytes()[colon].is_ascii_whitespace() {
+            colon += 1;
+        }
+        if colon >= input.len() || input.as_bytes()[colon] != b':' {
+            output.push_str(&input[cursor..after_key]);
+            cursor = after_key;
+            continue;
+        }
+
+        let mut value_start = colon + 1;
+        while value_start < input.len() && input.as_bytes()[value_start].is_ascii_whitespace() {
+            value_start += 1;
+        }
+        output.push_str(&input[cursor..value_start]);
+
+        if value_start < input.len() && input.as_bytes()[value_start] == b'"' {
+            let Some(value_end_rel) = string_end(&input[value_start + 1..]) else {
+                output.push_str(&input[value_start..]);
+                break;
+            };
+            let value_end = value_start + 1 + value_end_rel;
+            if value_end > value_start + 1 {
+                output.push_str("\"[REDACTED]\"");
+                changed = true;
+            } else {
+                output.push_str(&input[value_start..=value_end]);
+            }
+            cursor = value_end + 1;
+        } else {
+            let mut end = value_start;
+            while end < input.len()
+                && !matches!(
+                    input.as_bytes()[end],
+                    b',' | b'}' | b']' | b'"' | b'\n' | b'\r'
+                )
+            {
+                end += 1;
+            }
+            let mut trimmed = end;
+            while trimmed > value_start && input.as_bytes()[trimmed - 1].is_ascii_whitespace() {
+                trimmed -= 1;
+            }
+            if trimmed > value_start {
+                output.push_str(REDACTED);
+                changed = true;
+            }
+            output.push_str(&input[trimmed..end]);
+            cursor = end;
+        }
+    }
+
+    (output, changed)
+}
+
+/// Finds the closing quote of a JSON string body, skipping escaped quotes.
+fn string_end(rest: &str) -> Option<usize> {
+    let bytes = rest.as_bytes();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\\' => index += 2,
+            b'"' => return Some(index),
+            _ => index += 1,
+        }
+    }
+    None
+}
+
+/// True when a JSON field name denotes a credential.
+///
+/// Matches the listed words at token boundaries so `max_tokens`/`tokens_used`
+/// do not match while `access_token` and `x-api-key` do.
+fn is_secret_field_name(key: &str) -> bool {
+    const NEEDLES: [&str; 7] = [
+        "api_key",
+        "apikey",
+        "authorization",
+        "x-api-key",
+        "token",
+        "secret",
+        "password",
+    ];
+    let key = key.to_ascii_lowercase();
+    NEEDLES
+        .iter()
+        .any(|needle| contains_at_boundary(&key, needle))
+}
+
+fn contains_at_boundary(haystack: &str, needle: &str) -> bool {
+    let bytes = haystack.as_bytes();
+    let mut from = 0usize;
+    while let Some(rel) = haystack[from..].find(needle) {
+        let start = from + rel;
+        let end = start + needle.len();
+        let before_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+        let after_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if before_ok && after_ok {
+            return true;
+        }
+        from = start + 1;
+    }
+    false
+}
+
 fn is_token_char(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'+' | b'/' | b'=')
 }
@@ -207,5 +384,57 @@ mod tests {
             redact_with_known("token=custom-raw-val", &["custom-raw-val"]);
         assert!(known_changed);
         assert_eq!(clean_known, "token=[REDACTED]");
+    }
+
+    #[test]
+    fn masks_registered_secret_values_anywhere() {
+        let secret = "registered-canary-9f3c2a";
+        assert!(!redact_secrets("before").0.contains(secret));
+        register_secret(secret);
+        let raw = format!("prefix {secret} in the middle {secret} suffix");
+        let (clean, changed) = redact_secrets(&raw);
+        assert!(changed);
+        assert!(!clean.contains(secret));
+        assert_eq!(clean.matches(REDACTED).count(), 2);
+
+        // Empty registrations are ignored rather than masking every string.
+        register_secret("");
+        assert_eq!(
+            redact_secrets("plain text"),
+            ("plain text".to_string(), false)
+        );
+        // Too-short values are ignored as well.
+        register_secret("text");
+        assert_eq!(
+            redact_secrets("plain text"),
+            ("plain text".to_string(), false)
+        );
+    }
+
+    #[test]
+    fn masks_json_fields_whose_name_denotes_a_credential() {
+        let raw = concat!(
+            r#"{"api_key":"sk-unknown-prefix","Authorization":"Basic abc123","#,
+            r#""x-api-key":"raw-key","access_token":"raw-token","password":"p","#,
+            r#""nested":{"secret_value":"s"},"max_tokens":123,"completion_tokens":7}"#
+        );
+        let (clean, changed) = redact_secrets(raw);
+        assert!(changed);
+        for leaked in [
+            "sk-unknown-prefix",
+            "Basic abc123",
+            "raw-key",
+            "raw-token",
+            r#""p""#,
+            r#""s""#,
+        ] {
+            assert!(!clean.contains(leaked), "leaked {leaked}: {clean}");
+        }
+        assert!(clean.contains(r#""max_tokens":123"#), "{clean}");
+        assert!(clean.contains(r#""completion_tokens":7"#), "{clean}");
+        assert!(clean.contains(r#""api_key":"[REDACTED]""#), "{clean}");
+
+        let empty = r#"{"api_key":""}"#;
+        assert_eq!(redact_secrets(empty), (empty.to_string(), false));
     }
 }

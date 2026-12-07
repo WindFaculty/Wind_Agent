@@ -1,0 +1,262 @@
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::{Adapter, finishes, fixture, last_usage, reasoning_of, text_of};
+use futures_util::StreamExt;
+use tokio_util::sync::CancellationToken;
+use windagent_gateway::{FinishReason, GatewayError, ModelEvent};
+
+fn token() -> CancellationToken {
+    CancellationToken::new()
+}
+
+#[tokio::test]
+async fn text_deltas_arrive_incrementally_before_the_stream_ends() {
+    let fixture = fixture(Adapter::Chat, "text", Duration::from_secs(5)).await;
+    let mut stream = Box::pin(fixture.gateway.stream(common::request(&fixture), token()));
+    let started = Instant::now();
+    let mut stamps = Vec::new();
+    let mut text = String::new();
+    let mut finished = None;
+    while let Some(item) = stream.next().await {
+        match item.expect("stream") {
+            ModelEvent::TextDelta(delta) => {
+                stamps.push(started.elapsed());
+                text.push_str(&delta);
+            }
+            ModelEvent::Finish { reason } => finished = Some(reason),
+            _ => {}
+        }
+    }
+    assert_eq!(text, "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(stamps.len(), 5);
+    assert_eq!(finished, Some(FinishReason::Stop));
+    assert!(
+        stamps[0] < started.elapsed(),
+        "first delta must precede the end"
+    );
+    assert!(
+        started.elapsed() - stamps[0] >= Duration::from_millis(100),
+        "deltas were buffered: first={:?}",
+        stamps[0]
+    );
+    assert!(stamps.windows(2).all(|pair| pair[0] < pair[1]));
+}
+
+#[tokio::test]
+async fn tool_call_split_across_five_chunks_reassembles_to_valid_json() {
+    let fixture = fixture(Adapter::Chat, "tools", Duration::from_secs(5)).await;
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(error.is_none());
+    let start = events
+        .iter()
+        .find_map(|event| match event {
+            ModelEvent::ToolCallStart { index, id, name } => {
+                Some((*index, id.clone(), name.clone()))
+            }
+            _ => None,
+        })
+        .expect("tool call start");
+    assert_eq!(
+        start,
+        (0, "call_abc".to_string(), "get_weather".to_string())
+    );
+    let arguments = common::arguments_of(&events);
+    let parsed: serde_json::Value = serde_json::from_str(&arguments).expect("valid JSON");
+    assert_eq!(parsed["city"], "Shanghai");
+    assert_eq!(parsed["unit"], "c");
+    assert_eq!(parsed["note"], "split across chunks");
+    assert_eq!(finishes(&events), vec![FinishReason::ToolCalls]);
+}
+
+#[tokio::test]
+async fn reasoning_fields_are_emitted_separately_from_text() {
+    let fixture = fixture(Adapter::Chat, "reasoning", Duration::from_secs(5)).await;
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(error.is_none());
+    assert_eq!(reasoning_of(&events), "think-1 think-2");
+    assert_eq!(text_of(&events), "answer");
+}
+
+#[tokio::test]
+async fn usage_and_finish_are_emitted_for_a_normal_stream() {
+    let fixture = fixture(Adapter::Chat, "text", Duration::from_secs(5)).await;
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(error.is_none());
+    let usage = last_usage(&events).expect("usage");
+    assert_eq!(usage.input, 3);
+    assert_eq!(usage.output, 5);
+    assert_eq!(finishes(&events), vec![FinishReason::Stop]);
+}
+
+#[tokio::test]
+async fn only_the_first_finish_reason_is_emitted() {
+    let fixture = fixture(Adapter::Chat, "double-finish", Duration::from_secs(5)).await;
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(error.is_none());
+    assert_eq!(finishes(&events), vec![FinishReason::Stop]);
+}
+
+#[tokio::test]
+async fn unauthorized_response_is_an_auth_error() {
+    let fixture = fixture(Adapter::Chat, "401", Duration::from_secs(5)).await;
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(events.is_empty());
+    assert_eq!(error, Some(GatewayError::Auth));
+    assert_eq!(fixture.server.mock.request_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn rate_limit_with_retry_after_seven_waits_then_succeeds() {
+    let fixture = fixture(Adapter::Chat, "retry7", Duration::from_secs(5)).await;
+    let started = tokio::time::Instant::now();
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(error.is_none(), "{error:?}");
+    assert!(started.elapsed() >= Duration::from_secs(7));
+    assert_eq!(fixture.server.mock.request_count(), 2);
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert_eq!(fixture.usage.records().len(), 1);
+    assert!(fixture.usage.records()[0].error.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_after_below_the_floor_waits_five_seconds() {
+    let fixture = fixture(Adapter::Chat, "retry1", Duration::from_secs(5)).await;
+    let started = tokio::time::Instant::now();
+    let (_, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(error.is_none(), "{error:?}");
+    assert!(started.elapsed() >= Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert_eq!(fixture.server.mock.request_count(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn three_overloaded_attempts_fail_with_exactly_three_requests() {
+    let fixture = fixture(Adapter::Chat, "503", Duration::from_secs(5)).await;
+    let started = tokio::time::Instant::now();
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(events.is_empty());
+    assert_eq!(error, Some(GatewayError::Overloaded { retry_after: None }));
+    assert_eq!(fixture.server.mock.request_count(), 3);
+    assert!(started.elapsed() >= Duration::from_secs(20));
+    let records = fixture.usage.records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        records[0].error,
+        Some(windagent_protocol::v3::ErrorCode::ProviderOverloaded)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stall_after_the_first_event_times_out_without_retrying() {
+    let fixture = fixture(Adapter::Chat, "stall", Duration::from_millis(200)).await;
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert_eq!(text_of(&events), "first ");
+    assert_eq!(error, Some(GatewayError::Timeout));
+    assert_eq!(fixture.server.mock.request_count(), 1);
+}
+
+#[tokio::test]
+async fn cancellation_returns_quickly_and_closes_the_connection() {
+    let fixture = fixture(Adapter::Chat, "forever", Duration::from_secs(5)).await;
+    let cancel = CancellationToken::new();
+    let mut stream = Box::pin(
+        fixture
+            .gateway
+            .stream(common::request(&fixture), cancel.clone()),
+    );
+    loop {
+        match stream.next().await {
+            Some(Ok(ModelEvent::TextDelta(_))) => break,
+            Some(Ok(_)) => {}
+            other => panic!("expected a text delta, got {other:?}"),
+        }
+    }
+
+    let cancelled_at = Instant::now();
+    cancel.cancel();
+    let mut result = None;
+    while let Some(item) = stream.next().await {
+        if let Err(error) = item {
+            result = Some(error);
+            break;
+        }
+    }
+    let elapsed = cancelled_at.elapsed();
+    assert_eq!(result, Some(GatewayError::Cancelled));
+    assert!(
+        elapsed < Duration::from_millis(100),
+        "cancel took {elapsed:?}"
+    );
+
+    let mut observed = false;
+    for _ in 0..100 {
+        if fixture.server.mock.disconnect_count() > 0 {
+            observed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(observed, "mock never observed the disconnect");
+}
+
+#[tokio::test(start_paused = true)]
+async fn circuit_breaker_opens_after_five_failed_calls() {
+    let fixture = fixture(Adapter::Chat, "503", Duration::from_secs(1)).await;
+    for _ in 0..5 {
+        let (_, error) =
+            common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+        assert_eq!(error, Some(GatewayError::Overloaded { retry_after: None }));
+    }
+    assert_eq!(fixture.server.mock.request_count(), 15);
+
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(events.is_empty());
+    assert!(matches!(
+        error,
+        Some(GatewayError::Overloaded {
+            retry_after: Some(_)
+        })
+    ));
+    assert_eq!(
+        fixture.server.mock.request_count(),
+        15,
+        "an open breaker must not reach the provider"
+    );
+    assert_eq!(
+        fixture.usage.records().len(),
+        6,
+        "one usage record per call, even when rejected"
+    );
+}
+
+#[tokio::test]
+async fn every_protocol_sends_the_configured_auth_header() {
+    for (adapter, expected) in [
+        (Adapter::Chat, "Bearer test-key"),
+        (Adapter::Responses, "Bearer test-key"),
+        (Adapter::Messages, "test-key"),
+    ] {
+        let fixture = fixture(adapter, "text", Duration::from_secs(5)).await;
+        let _ = common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+        let auth = fixture
+            .server
+            .mock
+            .auth
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        assert_eq!(auth.first().map(String::as_str), Some(expected));
+    }
+}
