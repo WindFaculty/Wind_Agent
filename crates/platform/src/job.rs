@@ -24,6 +24,9 @@ pub struct JobLimits {
 pub struct CommandSpec {
     pub program: PathBuf,
     pub args: Vec<String>,
+    /// Appended verbatim (after the quoted program) instead of `args`. Used for
+    /// interpreters such as cmd.exe that have their own quoting rules.
+    pub raw_args: Option<String>,
     pub current_dir: Option<PathBuf>,
     /// Start without a console window (the M1 sandbox default).
     pub no_window: bool,
@@ -34,9 +37,15 @@ impl CommandSpec {
         Self {
             program: program.into(),
             args: Vec::new(),
+            raw_args: None,
             current_dir: None,
             no_window: true,
         }
+    }
+
+    pub fn raw_args(mut self, raw: impl Into<String>) -> Self {
+        self.raw_args = Some(raw.into());
+        self
     }
 
     pub fn arg(mut self, arg: impl Into<String>) -> Self {
@@ -62,15 +71,22 @@ impl CommandSpec {
 #[cfg(windows)]
 mod imp {
     use std::{
-        ffi::{OsStr, c_void},
+        ffi::{OsStr, OsString, c_void},
+        fs::File,
         mem::size_of,
         os::windows::ffi::OsStrExt,
+        os::windows::io::{FromRawHandle, RawHandle},
         path::Path,
         ptr,
     };
 
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, HANDLE, STILL_ACTIVE},
+        Foundation::{
+            CloseHandle, GENERIC_READ, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
+            STILL_ACTIVE, SetHandleInformation,
+        },
+        Security::SECURITY_ATTRIBUTES,
+        Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING},
         System::{
             JobObjects::{
                 AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
@@ -81,10 +97,14 @@ mod imp {
                 JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation,
                 QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
             },
+            Pipes::CreatePipe,
             Threading::{
-                CREATE_NO_WINDOW, CREATE_SUSPENDED, CreateProcessW, GetExitCodeProcess,
-                OpenProcess, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-                PROCESS_SET_QUOTA, PROCESS_TERMINATE, ResumeThread, STARTUPINFOW, TerminateProcess,
+                CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+                DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess,
+                InitializeProcThreadAttributeList, OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+                PROCESS_TERMINATE, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+                STARTUPINFOW, TerminateProcess, UpdateProcThreadAttribute,
             },
         },
     };
@@ -274,20 +294,128 @@ mod imp {
         out.push(34);
     }
 
+    /// Owned Win32 handle closed exactly once on drop.
+    struct OwnedKernelHandle(HANDLE);
+
+    // SAFETY: Win32 kernel handles have no thread affinity.
+    unsafe impl Send for OwnedKernelHandle {}
+    // SAFETY: Win32 kernel handles can be used from any thread; Drop closes once.
+    unsafe impl Sync for OwnedKernelHandle {}
+
+    impl OwnedKernelHandle {
+        fn into_file(self) -> File {
+            let handle = self.0;
+            std::mem::forget(self);
+            // SAFETY: ownership of the Win32 handle is transferred to File exactly once.
+            unsafe { File::from_raw_handle(handle as RawHandle) }
+        }
+    }
+
+    impl Drop for OwnedKernelHandle {
+        fn drop(&mut self) {
+            // SAFETY: handle is owned by this guard and closed exactly once.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    /// A spawned process whose stdout/stderr are read by the caller.
+    pub struct ChildPipes {
+        pub pid: u32,
+        stdout: Option<File>,
+        stderr: Option<File>,
+        process: OwnedKernelHandle,
+    }
+
+    impl ChildPipes {
+        /// Take the stdout reader exactly once.
+        pub fn take_stdout(&mut self) -> Option<File> {
+            self.stdout.take()
+        }
+
+        /// Take the stderr reader exactly once.
+        pub fn take_stderr(&mut self) -> Option<File> {
+            self.stderr.take()
+        }
+
+        /// Exit code once the process has exited, or `None` while it is running.
+        pub fn try_wait(&mut self) -> Result<Option<u32>, PlatformError> {
+            let mut exit_code = 0u32;
+            // SAFETY: process is a valid handle owned by self.
+            let ok = unsafe { GetExitCodeProcess(self.process.0, &raw mut exit_code) };
+            if ok == 0 {
+                return Err(PlatformError::from_last_error("GetExitCodeProcess"));
+            }
+            if exit_code == STILL_ACTIVE as u32 {
+                Ok(None)
+            } else {
+                Ok(Some(exit_code))
+            }
+        }
+    }
+
+    fn build_command_line(spec: &CommandSpec) -> Vec<u16> {
+        let mut command_line = Vec::new();
+        quote_arg(spec.program.as_os_str(), &mut command_line);
+        if let Some(raw) = &spec.raw_args {
+            command_line.push(u16::from(b' '));
+            command_line.extend(OsStr::new(raw).encode_wide());
+        } else {
+            for arg in &spec.args {
+                command_line.push(u16::from(b' '));
+                quote_arg(OsStr::new(arg), &mut command_line);
+            }
+        }
+        command_line.push(0);
+        command_line
+    }
+
+    fn ascii_lower(unit: u16) -> u16 {
+        if (u16::from(b'A')..=u16::from(b'Z')).contains(&unit) {
+            unit + 32
+        } else {
+            unit
+        }
+    }
+
+    fn environment_block(environment: &[(OsString, OsString)]) -> Vec<u16> {
+        let mut entries: Vec<(Vec<u16>, Vec<u16>)> = environment
+            .iter()
+            .map(|(name, value)| (name.encode_wide().collect(), value.encode_wide().collect()))
+            .collect();
+        entries.sort_by(|left, right| {
+            left.0
+                .iter()
+                .map(|unit| ascii_lower(*unit))
+                .cmp(right.0.iter().map(|unit| ascii_lower(*unit)))
+        });
+        let mut block = Vec::new();
+        for (name, value) in entries {
+            block.extend(name);
+            block.push(u16::from(b'='));
+            block.extend(value);
+            block.push(0);
+        }
+        block.push(0);
+        block
+    }
+
+    struct AttributeListGuard(*mut c_void);
+
+    impl Drop for AttributeListGuard {
+        fn drop(&mut self) {
+            // SAFETY: the list was initialised by InitializeProcThreadAttributeList.
+            unsafe { DeleteProcThreadAttributeList(self.0) };
+        }
+    }
+
     /// Start `spec` suspended inside `job` and resume it only after assignment.
     ///
     /// `CreateProcessW` is used directly because `std::process::Command` does not
     /// expose the primary thread handle needed to resume a suspended process.
-    // shortcut: no stdio piping or custom environment; extend when tool execution moves onto this helper.
+    // This variant captures no output and inherits the environment; tool
+    // execution uses `spawn_in_job_piped` instead.
     pub fn spawn_in_job(spec: &CommandSpec, job: &Job) -> Result<u32, PlatformError> {
-        let mut command_line = Vec::new();
-        quote_arg(spec.program.as_os_str(), &mut command_line);
-        for arg in &spec.args {
-            command_line.push(u16::from(b' '));
-            quote_arg(OsStr::new(arg), &mut command_line);
-        }
-        command_line.push(0);
-
+        let mut command_line = build_command_line(spec);
         let current_dir = spec.current_dir.as_ref().map(|path| wide_path(path));
         let startup = STARTUPINFOW {
             cb: size_of::<STARTUPINFOW>() as u32,
@@ -339,6 +467,173 @@ mod imp {
         Ok(info.dwProcessId)
     }
 
+    /// Spawn `spec` suspended inside `job` with stdout/stderr pipes and stdin
+    /// from NUL. The child starts only after the job assignment, and only the
+    /// three child-side handles are inherited.
+    pub fn spawn_in_job_piped(
+        spec: &CommandSpec,
+        job: &Job,
+        environment: Option<&[(OsString, OsString)]>,
+    ) -> Result<ChildPipes, PlatformError> {
+        let mut command_line = build_command_line(spec);
+        let current_dir = spec.current_dir.as_ref().map(|path| wide_path(path));
+
+        // SECURITY: inheritable security attributes are required for the child
+        // ends of the pipes; the parent ends are made non-inheritable below.
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: ptr::null_mut(),
+            bInheritHandle: 1,
+        };
+        let mut stdout_read: HANDLE = ptr::null_mut();
+        let mut stdout_write: HANDLE = ptr::null_mut();
+        let mut stderr_read: HANDLE = ptr::null_mut();
+        let mut stderr_write: HANDLE = ptr::null_mut();
+        // SAFETY: the out pointers are valid; on success both handles are created.
+        if unsafe { CreatePipe(&raw mut stdout_read, &raw mut stdout_write, &attributes, 0) } == 0 {
+            return Err(PlatformError::from_last_error("CreatePipe"));
+        }
+        let stdout_read = OwnedKernelHandle(stdout_read);
+        let stdout_write = OwnedKernelHandle(stdout_write);
+        // SAFETY: the out pointers are valid; on success both handles are created.
+        if unsafe { CreatePipe(&raw mut stderr_read, &raw mut stderr_write, &attributes, 0) } == 0 {
+            return Err(PlatformError::from_last_error("CreatePipe"));
+        }
+        let stderr_read = OwnedKernelHandle(stderr_read);
+        let stderr_write = OwnedKernelHandle(stderr_write);
+        for read_end in [stdout_read.0, stderr_read.0] {
+            // SAFETY: read_end is a valid pipe handle owned above.
+            if unsafe { SetHandleInformation(read_end, HANDLE_FLAG_INHERIT, 0) } == 0 {
+                return Err(PlatformError::from_last_error("SetHandleInformation"));
+            }
+        }
+
+        let nul_path = wide_path(Path::new("NUL"));
+        // SAFETY: nul_path is a valid NUL-terminated buffer.
+        let nul = unsafe {
+            CreateFileW(
+                nul_path.as_ptr(),
+                GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                &attributes,
+                OPEN_EXISTING,
+                0,
+                ptr::null_mut(),
+            )
+        };
+        if nul == INVALID_HANDLE_VALUE {
+            return Err(PlatformError::from_last_error("CreateFileW"));
+        }
+        let nul = OwnedKernelHandle(nul);
+
+        let child_handles: [HANDLE; 3] = [nul.0, stdout_write.0, stderr_write.0];
+        let mut attribute_size = 0usize;
+        // SAFETY: a null list with a valid size pointer queries the required size.
+        unsafe {
+            InitializeProcThreadAttributeList(ptr::null_mut(), 1, 0, &raw mut attribute_size)
+        };
+        if attribute_size == 0 {
+            return Err(PlatformError::from_last_error(
+                "InitializeProcThreadAttributeList",
+            ));
+        }
+        let mut attribute_buffer = vec![0u8; attribute_size];
+        let attribute_list = attribute_buffer.as_mut_ptr().cast::<c_void>();
+        // SAFETY: attribute_buffer is at least attribute_size bytes.
+        if unsafe {
+            InitializeProcThreadAttributeList(attribute_list, 1, 0, &raw mut attribute_size)
+        } == 0
+        {
+            return Err(PlatformError::from_last_error(
+                "InitializeProcThreadAttributeList",
+            ));
+        }
+        let _attribute_guard = AttributeListGuard(attribute_list);
+        // SAFETY: child_handles is live for the duration of the spawn; only these
+        // handles are inherited even though bInheritHandles is TRUE.
+        if unsafe {
+            UpdateProcThreadAttribute(
+                attribute_list,
+                0,
+                PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+                child_handles.as_ptr().cast::<c_void>(),
+                size_of::<[HANDLE; 3]>(),
+                ptr::null_mut(),
+                ptr::null(),
+            )
+        } == 0
+        {
+            return Err(PlatformError::from_last_error("UpdateProcThreadAttribute"));
+        }
+
+        let environment_block = environment.map(environment_block);
+        let mut startup = STARTUPINFOEXW::default();
+        startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput = nul.0;
+        startup.StartupInfo.hStdOutput = stdout_write.0;
+        startup.StartupInfo.hStdError = stderr_write.0;
+        startup.lpAttributeList = attribute_list;
+
+        let mut flags = CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT;
+        if spec.no_window {
+            flags |= CREATE_NO_WINDOW;
+        }
+        if environment_block.is_some() {
+            flags |= CREATE_UNICODE_ENVIRONMENT;
+        }
+        let environment_ptr = environment_block
+            .as_ref()
+            .map_or(ptr::null(), |block| block.as_ptr().cast::<c_void>());
+        let mut info = PROCESS_INFORMATION::default();
+        // SAFETY: all buffers are live for the call; the process is created suspended.
+        let ok = unsafe {
+            CreateProcessW(
+                ptr::null(),
+                command_line.as_mut_ptr(),
+                ptr::null(),
+                ptr::null(),
+                1,
+                flags,
+                environment_ptr,
+                current_dir
+                    .as_ref()
+                    .map_or(ptr::null(), |directory| directory.as_ptr()),
+                &startup.StartupInfo,
+                &mut info,
+            )
+        };
+        if ok == 0 {
+            return Err(PlatformError::from_last_error("CreateProcessW"));
+        }
+        let process = OwnedKernelHandle(info.hProcess);
+        let thread = OwnedKernelHandle(info.hThread);
+        if let Err(error) = job.assign_process_handle(process.0) {
+            // SAFETY: the suspended process handle is valid and still owned here.
+            unsafe { TerminateProcess(process.0, 1) };
+            return Err(error);
+        }
+        // SAFETY: thread is the primary thread of the suspended process.
+        let resumed = unsafe { ResumeThread(thread.0) };
+        if resumed == u32::MAX {
+            let error = PlatformError::from_last_error("ResumeThread");
+            // SAFETY: the suspended process handle is valid and still owned here.
+            unsafe { TerminateProcess(process.0, 1) };
+            return Err(error);
+        }
+        // Close the parent copies of the child-side handles before waiting for EOF.
+        drop(thread);
+        drop(stdout_write);
+        drop(stderr_write);
+        drop(nul);
+        Ok(ChildPipes {
+            pid: info.dwProcessId,
+            stdout: Some(stdout_read.into_file()),
+            stderr: Some(stderr_read.into_file()),
+            process,
+        })
+    }
+
     /// Whether a process is still running. Returns false when it cannot be opened.
     pub fn is_process_alive(pid: u32) -> bool {
         if pid == 0 {
@@ -360,12 +655,33 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use std::ffi::c_void;
+    use std::{ffi::OsString, ffi::c_void, fs::File};
 
     use super::{CommandSpec, JobLimits};
     use crate::error::PlatformError;
 
     pub struct Job;
+
+    /// Piped spawning is only implemented on Windows (DES-G3-032).
+    pub struct ChildPipes {
+        pub pid: u32,
+        stdout: Option<File>,
+        stderr: Option<File>,
+    }
+
+    impl ChildPipes {
+        pub fn take_stdout(&mut self) -> Option<File> {
+            self.stdout.take()
+        }
+
+        pub fn take_stderr(&mut self) -> Option<File> {
+            self.stderr.take()
+        }
+
+        pub fn try_wait(&mut self) -> Result<Option<u32>, PlatformError> {
+            Err(PlatformError::unsupported("GetExitCodeProcess"))
+        }
+    }
 
     impl Job {
         pub fn create(_limits: JobLimits) -> Result<Self, PlatformError> {
@@ -401,9 +717,17 @@ mod imp {
         Ok(child.id())
     }
 
+    pub fn spawn_in_job_piped(
+        _spec: &CommandSpec,
+        _job: &Job,
+        _environment: Option<&[(OsString, OsString)]>,
+    ) -> Result<ChildPipes, PlatformError> {
+        Err(PlatformError::unsupported("spawn_in_job_piped"))
+    }
+
     pub fn is_process_alive(_pid: u32) -> bool {
         false
     }
 }
 
-pub use imp::{Job, is_process_alive, spawn_in_job};
+pub use imp::{ChildPipes, Job, is_process_alive, spawn_in_job, spawn_in_job_piped};
