@@ -1,0 +1,147 @@
+//! MOD-MEM-001 · Session storage: append-only JSONL event log, rebuildable
+//! SQLite index, audit log, content-addressed store and retention.
+//!
+//! # Disk layout (DES-G3-006)
+//!
+//! A profile root holds `sessions/<yyyy>/<session_id>.jsonl`,
+//! `index/windagent.sqlite`, `audit/<yyyy-mm>.jsonl`,
+//! `store/objects/<aa>/<sha256>`, `journal/<workspace_id>/`, `catalog/`,
+//! `config/` and `logs/`. Workspace-local storage keeps only session logs
+//! under `<workspace>/.windagent/`; index, audit and objects stay in AppData.
+//!
+//! # Event log (DES-G3-043, ADR-G3-003)
+//!
+//! Every session has one append-only JSONL file. A batch is written as one
+//! `write_all` of zero or more event lines followed by one sync line, then
+//! `sync_data`:
+//!
+//! ```json
+//! {"v":1,"seq":1,"session_id":"s","type":"session_created","ts":0,"payload":{…}}
+//! {"v":1,"type":"sync","session_id":"s","count":1,"last_seq":1,"ts":0}
+//! ```
+//!
+//! A batch closes at 64 events or 250 ms after its first event, whichever
+//! comes first. Reading stops at the last valid sync line and validates the
+//! batch count, `last_seq` and `seq` monotonicity.
+//!
+//! Streaming text is stored as `item_delta` records. Consecutive `item_delta`
+//! records of the same item inside one batch are coalesced into a single
+//! record whose `seq`/`ts` are those of the last delta, so a crash loses at
+//! most one batch of text and the next batch still continues the session seq.
+//!
+//! The projection understands these event types (payload fields in braces;
+//! unknown types are kept as [`eventlog::StoredEvent::Raw`] and ignored by the
+//! index):
+//!
+//! - `session_created{workspace_id, kind, parent_session_id?, title, model_ref}`
+//! - `session_renamed{title}`
+//! - `session_deleted{}`
+//! - `turn_started{turn_id, parent_turn_id?, model_ref}`
+//! - `turn_completed{turn_id, state, stop_reason?}`
+//! - `turn_state{turn_id, state}`
+//! - `user_message{item_id, text_preview}`
+//! - `item_completed{item_id, kind, text_preview?}`
+//! - `item_delta{item_id, text}` (log only; the index keeps completed items)
+//! - `changeset_recorded{changeset_id, workspace_id, turn_id?, source, files}`
+//! - `changeset_review{changeset_id, path?, hunk_id?, review_state}`
+//! - `model_call_finished{call_id, turn_id, provider_id, model_id, protocol,
+//!   started, first_byte_ms?, ended, input_tokens?, output_tokens?,
+//!   reasoning_tokens?, cache_read_tokens?, cache_write_tokens?, error?}`
+//!
+//! # Index
+//!
+//! [`index`] is a pure projection of the logs (schema version 1, WAL). One
+//! dedicated thread owns the write connection; readers use separate read-only
+//! connections. Rebuilds go to a temporary database and are swapped in.
+
+pub mod audit;
+pub mod cas;
+pub mod eventlog;
+pub mod index;
+pub mod paths;
+pub mod retention;
+
+pub use audit::{AuditKind, AuditLog, AuditRecord};
+pub use cas::{ObjectMeta, ObjectStore, Sha256Hex};
+pub use eventlog::{
+    BatchWriter, EventRecord, ItemDelta, LogRead, RawEvent, SessionKind, StoredEvent, append_batch,
+    coalesce_item_deltas, now_ms, read_log, repair_tail,
+};
+pub use index::{
+    ChangeSetRow, IndexReader, IndexWriter, ItemRow, RebuildJob, RebuildProgress, SCHEMA_VERSION,
+    SearchHit, SessionRow, TurnRow, UsageRow, WorkspaceInfo, needs_rebuild, rebuild,
+};
+pub use paths::{ProfileRoot, ensure_workspace_gitignore};
+pub use retention::{DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_BYTES, GcReport, delete_session, gc};
+
+use std::fmt;
+
+/// Errors raised by the storage layer. Messages never include secret material.
+#[derive(Debug)]
+pub enum StoreError {
+    Io(std::io::Error),
+    Json(serde_json::Error),
+    Sqlite(rusqlite::Error),
+    InvalidBatch(String),
+    InvalidHash(String),
+    InvalidPath(String),
+    SchemaVersion { found: u32, expected: u32 },
+    WriterClosed,
+    WriterFailed(String),
+    Background(String),
+    Join(String),
+}
+
+pub type Result<T> = std::result::Result<T, StoreError>;
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(formatter, "i/o error: {error}"),
+            Self::Json(error) => write!(formatter, "json error: {error}"),
+            Self::Sqlite(error) => write!(formatter, "sqlite error: {error}"),
+            Self::InvalidBatch(reason) => write!(formatter, "invalid event batch: {reason}"),
+            Self::InvalidHash(value) => write!(formatter, "invalid sha256 hash: {value}"),
+            Self::InvalidPath(value) => write!(formatter, "invalid path: {value}"),
+            Self::SchemaVersion { found, expected } => {
+                write!(
+                    formatter,
+                    "index schema version {found}, expected {expected}"
+                )
+            }
+            Self::WriterClosed => write!(formatter, "storage writer is closed"),
+            Self::WriterFailed(reason) => write!(formatter, "storage writer failed: {reason}"),
+            Self::Background(reason) => write!(formatter, "background task failed: {reason}"),
+            Self::Join(reason) => write!(formatter, "worker thread failed: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Json(error) => Some(error),
+            Self::Sqlite(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for StoreError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<serde_json::Error> for StoreError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error)
+    }
+}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Sqlite(error)
+    }
+}
