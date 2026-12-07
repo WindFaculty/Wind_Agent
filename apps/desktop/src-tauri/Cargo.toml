@@ -12,6 +12,7 @@ custom-protocol = ["tauri/custom-protocol"]
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "=2.13.0", default-features = false, features = ["wry", "compression", "common-controls-v6"] }
+tauri-plugin-dialog.workspace = true
 tokio.workspace = true
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }

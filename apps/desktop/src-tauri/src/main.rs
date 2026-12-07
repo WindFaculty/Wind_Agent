@@ -10,6 +10,7 @@ use profile::ProfilePaths;
 use rpc_v3::{RpcErrorDto, RpcV3Host, UpdateHub};
 use std::{io, sync::Arc, time::Duration};
 use tauri::{Emitter, Manager, RunEvent, State};
+use tauri_plugin_dialog::DialogExt;
 use windagent_protocol::{
     AppInfo, CancelAck, CancelTaskRequest, ErrorCode, Health, PROTOCOL_VERSION, ProbeStatus,
     Profile, StartTaskRequest, SubmitApprovalRequest, SubmitApprovalResult, TaskHandle,
@@ -101,8 +102,22 @@ fn subscribe_updates(
     Ok(())
 }
 
+/// Native folder picker. The blocking dialog runs off the async runtime; the
+/// UI only receives the chosen path, never a dialog-plugin command.
+#[tauri::command]
+async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let folder =
+        tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder())
+            .await
+            .map_err(|error| error.to_string())?;
+    Ok(folder
+        .and_then(|path| path.into_path().ok())
+        .map(|path| path.to_string_lossy().into_owned()))
+}
+
 fn main() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let paths = ProfilePaths::initialize(app.handle())?;
             logging::initialize(&paths.log_dir, paths.profile == Profile::Dev)?;
@@ -168,7 +183,8 @@ fn main() {
             cancel_task,
             submit_approval,
             rpc_call,
-            subscribe_updates
+            subscribe_updates,
+            pick_folder
         ])
         .build(tauri::generate_context!())
         .expect("WindAgent could not initialize");

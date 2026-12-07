@@ -1,0 +1,604 @@
+import { create } from "zustand";
+import type {
+  ContentBlock,
+  ModelRef,
+  SessionLoadResult,
+  SessionUpdate,
+  TodoItem,
+  ToolKind,
+  ToolStatus,
+  TokenUsage,
+  TurnState,
+} from "../generated/protocol";
+
+export type PermissionRequested = Extract<SessionUpdate, { type: "permission_requested" }>;
+
+export interface ModelCallState {
+  callId: string;
+  providerId: string;
+  modelId: string;
+  protocol: string;
+  finished: boolean;
+  stopReason?: string;
+  error?: string;
+  usage?: TokenUsage;
+}
+
+export type ChatItemKind = "user" | "assistant" | "reasoning" | "tool";
+
+export interface ToolCallState {
+  toolCallId: string;
+  tool: string;
+  title: string;
+  kind: ToolKind;
+  status: ToolStatus;
+  argsPreview?: string;
+  outputPreview?: string;
+  contentRef?: string;
+}
+
+export interface ChatItemState {
+  itemId: string;
+  seq: number;
+  kind: ChatItemKind;
+  text: string;
+  content?: ContentBlock[];
+  complete: boolean;
+  tool?: ToolCallState;
+}
+
+export interface TurnRecord {
+  turnId: string;
+  parentTurnId?: string;
+  modelRef?: ModelRef;
+  calls: ModelCallState[];
+  itemIds: string[];
+  state?: TurnState;
+  stopReason?: string;
+  error?: string;
+  startedSeq: number;
+}
+
+export interface SessionRecord {
+  sessionId: string;
+  loaded: boolean;
+  loading: boolean;
+  resyncing: boolean;
+  nextSeq: number;
+  pending: Record<number, SessionUpdate>;
+  turns: TurnRecord[];
+  items: Record<string, ChatItemState>;
+  currentTurnId?: string;
+  modelRef?: ModelRef;
+  todo: TodoItem[];
+  compacting: { tokensBefore: number } | null;
+  permissions: Record<string, PermissionRequested>;
+  loadError?: string;
+}
+
+export type SessionLoader = (afterSeq: number) => Promise<SessionLoadResult>;
+
+export interface SessionStoreState {
+  sessions: Record<string, SessionRecord>;
+  markLoaded(sessionId: string, modelRef?: ModelRef): void;
+  ingest(sessionId: string, seq: number, update: SessionUpdate, load?: SessionLoader): void;
+  loadHistory(sessionId: string, load: SessionLoader): Promise<void>;
+  flushStreaming(sessionId?: string): void;
+}
+
+function emptySession(sessionId: string): SessionRecord {
+  return {
+    sessionId,
+    loaded: false,
+    loading: false,
+    resyncing: false,
+    nextSeq: 1,
+    pending: {},
+    turns: [],
+    items: {},
+    todo: [],
+    compacting: null,
+    permissions: {},
+  };
+}
+
+function cloneSession(session: SessionRecord): SessionRecord {
+  return {
+    ...session,
+    pending: { ...session.pending },
+    turns: [...session.turns],
+    items: { ...session.items },
+    todo: [...session.todo],
+    permissions: { ...session.permissions },
+  };
+}
+
+function withCurrentTurn(
+  session: SessionRecord,
+  createTurnId: string,
+  seq: number,
+): { turn: TurnRecord; index: number } {
+  let index = session.turns.findIndex((turn) => turn.turnId === session.currentTurnId);
+  if (index === -1) {
+    const turn: TurnRecord = {
+      turnId: session.currentTurnId ?? createTurnId,
+      calls: [],
+      itemIds: [],
+      startedSeq: seq,
+    };
+    session.turns.push(turn);
+    session.currentTurnId = turn.turnId;
+    index = session.turns.length - 1;
+  }
+  return { turn: session.turns[index] as TurnRecord, index };
+}
+
+function replaceTurn(session: SessionRecord, index: number, turn: TurnRecord): void {
+  session.turns[index] = turn;
+}
+
+function addItemToTurn(session: SessionRecord, turnId: string | undefined, itemId: string, seq: number): void {
+  const index = session.turns.findIndex((turn) => turn.turnId === turnId);
+  if (index === -1) {
+    const { turn, index: createdIndex } = withCurrentTurn(session, `turn-${seq}`, seq);
+    replaceTurn(session, createdIndex, { ...turn, itemIds: [...turn.itemIds, itemId] });
+    return;
+  }
+  const turn = session.turns[index] as TurnRecord;
+  if (turn.itemIds.includes(itemId)) return;
+  replaceTurn(session, index, { ...turn, itemIds: [...turn.itemIds, itemId] });
+}
+
+function setItem(session: SessionRecord, seq: number, itemId: string, create: () => ChatItemState): void {
+  if (session.items[itemId]) return;
+  session.items[itemId] = create();
+  addItemToTurn(session, session.currentTurnId, itemId, seq);
+}
+
+function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate): void {
+  switch (update.type) {
+    case "turn_started": {
+      if (!session.turns.some((turn) => turn.turnId === update.turn_id)) {
+        session.turns.push({
+          turnId: update.turn_id,
+          parentTurnId: update.parent_turn_id,
+          modelRef: update.model_ref,
+          calls: [],
+          itemIds: [],
+          startedSeq: seq,
+        });
+      }
+      session.currentTurnId = update.turn_id;
+      session.modelRef = update.model_ref;
+      return;
+    }
+    case "user_message": {
+      setItem(session, seq, update.item_id, () => ({
+        itemId: update.item_id,
+        seq,
+        kind: "user",
+        text: "",
+        content: update.content,
+        complete: true,
+      }));
+      return;
+    }
+    case "agent_message_chunk": {
+      const item = session.items[update.item_id];
+      if (item) {
+        session.items[update.item_id] = { ...item, text: item.text + update.text };
+      } else {
+        setItem(session, seq, update.item_id, () => ({
+          itemId: update.item_id,
+          seq,
+          kind: "assistant",
+          text: update.text,
+          complete: false,
+        }));
+      }
+      return;
+    }
+    case "agent_reasoning_chunk": {
+      const item = session.items[update.item_id];
+      if (item) {
+        session.items[update.item_id] = { ...item, text: item.text + update.text };
+      } else {
+        setItem(session, seq, update.item_id, () => ({
+          itemId: update.item_id,
+          seq,
+          kind: "reasoning",
+          text: update.text,
+          complete: false,
+        }));
+      }
+      return;
+    }
+    case "item_completed": {
+      const item = session.items[update.item_id];
+      if (item) session.items[update.item_id] = { ...item, complete: true };
+      return;
+    }
+    case "tool_call": {
+      setItem(session, seq, update.item_id, () => ({
+        itemId: update.item_id,
+        seq,
+        kind: "tool",
+        text: "",
+        complete: false,
+        tool: {
+          toolCallId: update.tool_call_id,
+          tool: update.tool,
+          title: update.title,
+          kind: update.kind,
+          status: "pending",
+          argsPreview: update.args_preview,
+        },
+      }));
+      return;
+    }
+    case "tool_call_update": {
+      const entry = Object.values(session.items).find(
+        (item) => item.tool?.toolCallId === update.tool_call_id,
+      );
+      if (!entry) {
+        const itemId = `tool-${update.tool_call_id}`;
+        setItem(session, seq, itemId, () => ({
+          itemId,
+          seq,
+          kind: "tool",
+          text: "",
+          complete: update.status === "completed",
+          tool: {
+            toolCallId: update.tool_call_id,
+            tool: "tool",
+            title: update.tool_call_id,
+            kind: "other",
+            status: update.status,
+            outputPreview: update.output_preview,
+            contentRef: update.content_ref,
+          },
+        }));
+        return;
+      }
+      session.items[entry.itemId] = {
+        ...entry,
+        complete: update.status === "completed",
+        tool: {
+          ...(entry.tool as ToolCallState),
+          status: update.status,
+          ...(update.output_preview === undefined ? {} : { outputPreview: update.output_preview }),
+          ...(update.content_ref === undefined ? {} : { contentRef: update.content_ref }),
+        },
+      };
+      return;
+    }
+    case "model_call_started": {
+      const { turn, index } = withCurrentTurn(session, `turn-${seq}`, seq);
+      const existing = turn.calls.find((call) => call.callId === update.call_id);
+      if (!existing) {
+        replaceTurn(session, index, {
+          ...turn,
+          calls: [
+            ...turn.calls,
+            {
+              callId: update.call_id,
+              providerId: update.provider_id,
+              modelId: update.model_id,
+              protocol: update.protocol,
+              finished: false,
+            },
+          ],
+        });
+      }
+      return;
+    }
+    case "model_call_finished": {
+      const index = session.turns.findIndex((turn) =>
+        turn.calls.some((call) => call.callId === update.call_id),
+      );
+      if (index === -1) return;
+      const turn = session.turns[index] as TurnRecord;
+      replaceTurn(session, index, {
+        ...turn,
+        calls: turn.calls.map((call) =>
+          call.callId === update.call_id
+            ? {
+                ...call,
+                finished: true,
+                stopReason: update.stop_reason,
+                error: update.error,
+                usage: update.usage,
+              }
+            : call,
+        ),
+      });
+      return;
+    }
+    case "model_changed":
+      session.modelRef = update.model_ref;
+      return;
+    case "compaction_started":
+      session.compacting = { tokensBefore: update.tokens_before };
+      return;
+    case "compaction_completed":
+      session.compacting = null;
+      return;
+    case "todo_updated":
+      session.todo = update.items;
+      return;
+    case "permission_requested":
+      session.permissions[update.request_id] = update;
+      return;
+    case "permission_resolved": {
+      delete session.permissions[update.request_id];
+      return;
+    }
+    case "turn_completed": {
+      const index = session.turns.findIndex((turn) => turn.turnId === update.turn_id);
+      if (index === -1) {
+        session.turns.push({
+          turnId: update.turn_id,
+          calls: [],
+          itemIds: [],
+          startedSeq: seq,
+          state: update.state,
+          stopReason: update.stop_reason,
+          error: update.error,
+        });
+      } else {
+        const turn = session.turns[index] as TurnRecord;
+        replaceTurn(session, index, {
+          ...turn,
+          state: update.state,
+          stopReason: update.stop_reason,
+          error: update.error,
+        });
+      }
+      if (session.currentTurnId === update.turn_id) session.currentTurnId = undefined;
+      return;
+    }
+    default:
+      // changeset_applied, sub-agent cards and item kinds beyond F5 are kept
+      // for later phases; the event still advances the sequence.
+      return;
+  }
+}
+
+interface PendingText {
+  seq: number;
+  itemId: string;
+  text: string;
+  reasoning: boolean;
+}
+
+export function createSessionStore() {
+  const pendingText = new Map<string, Map<string, PendingText>>();
+  let scheduled: ReturnType<typeof setTimeout> | null = null;
+
+  return create<SessionStoreState>()((set, get) => {
+    function mutate(sessionId: string, change: (session: SessionRecord) => void): void {
+      set((state) => {
+        const current = state.sessions[sessionId] ?? emptySession(sessionId);
+        const next = cloneSession(current);
+        change(next);
+        return { sessions: { ...state.sessions, [sessionId]: next } };
+      });
+    }
+
+    function advance(sessionId: string, seq: number, update: SessionUpdate): void {
+      if (update.type !== "agent_message_chunk" && update.type !== "agent_reasoning_chunk") {
+        // A later event (e.g. item_completed) may depend on text still waiting
+        // for the animation frame; flush before applying it.
+        get().flushStreaming(sessionId);
+      }
+      mutate(sessionId, (session) => {
+        applyUpdate(session, seq, update);
+        session.nextSeq = Math.max(session.nextSeq, seq + 1);
+        delete session.pending[seq];
+      });
+    }
+
+    function drainPending(sessionId: string): void {
+      for (;;) {
+        const session = get().sessions[sessionId];
+        const buffered = session?.pending[session.nextSeq];
+        if (!session || !buffered) return;
+        advance(sessionId, session.nextSeq, buffered);
+      }
+    }
+
+    async function resync(sessionId: string, load: SessionLoader): Promise<void> {
+      if (get().sessions[sessionId]?.resyncing) return;
+      mutate(sessionId, (session) => {
+        session.resyncing = true;
+      });
+      try {
+        for (;;) {
+          const session = get().sessions[sessionId];
+          if (!session) return;
+          const page = await load(session.nextSeq - 1);
+          for (const item of page.items) {
+            const current = get().sessions[sessionId];
+            if (!current || item.seq < current.nextSeq) continue;
+            advance(sessionId, item.seq, item.update);
+          }
+          if (!page.next_after_seq) break;
+        }
+        drainPending(sessionId);
+        // The host has no more history: apply whatever was buffered so the UI
+        // does not stall forever on a permanently missing sequence.
+        const remaining = get().sessions[sessionId];
+        if (remaining) {
+          const seqs = Object.keys(remaining.pending)
+            .map(Number)
+            .sort((left, right) => left - right);
+          for (const seq of seqs) {
+            const update = get().sessions[sessionId]?.pending[seq];
+            if (update) advance(sessionId, seq, update);
+          }
+        }
+      } catch (error) {
+        mutate(sessionId, (session) => {
+          session.loadError = error instanceof Error ? error.message : String(error);
+        });
+      } finally {
+        mutate(sessionId, (session) => {
+          session.resyncing = false;
+        });
+      }
+    }
+
+    function queueText(sessionId: string, seq: number, update: SessionUpdate): void {
+      if (update.type !== "agent_message_chunk" && update.type !== "agent_reasoning_chunk") return;
+      let sessionChunks = pendingText.get(sessionId);
+      if (!sessionChunks) {
+        sessionChunks = new Map();
+        pendingText.set(sessionId, sessionChunks);
+      }
+      const existing = sessionChunks.get(update.item_id);
+      if (existing) {
+        existing.text += update.text;
+      } else {
+        sessionChunks.set(update.item_id, {
+          seq,
+          itemId: update.item_id,
+          text: update.text,
+          reasoning: update.type === "agent_reasoning_chunk",
+        });
+      }
+      if (scheduled === null) {
+        const flush = (): void => {
+          scheduled = null;
+          get().flushStreaming();
+        };
+        scheduled =
+          typeof requestAnimationFrame === "function"
+            ? (requestAnimationFrame(flush) as unknown as ReturnType<typeof setTimeout>)
+            : setTimeout(flush, 16);
+      }
+    }
+
+    return {
+      sessions: {},
+
+      markLoaded(sessionId, modelRef) {
+        mutate(sessionId, (session) => {
+          session.loaded = true;
+          if (modelRef) session.modelRef = modelRef;
+        });
+      },
+
+      ingest(sessionId, seq, update, load) {
+        if (!get().sessions[sessionId]) mutate(sessionId, () => {});
+        const session = get().sessions[sessionId] as SessionRecord;
+        if (seq < session.nextSeq) return;
+        if (update.type === "agent_message_chunk" || update.type === "agent_reasoning_chunk") {
+          if (session.nextSeq === seq) {
+            queueText(sessionId, seq, update);
+            mutate(sessionId, (draft) => {
+              draft.nextSeq = seq + 1;
+            });
+            drainPending(sessionId);
+            const afterDrain = get().sessions[sessionId];
+            if (afterDrain && Object.keys(afterDrain.pending).length > 0 && load) {
+              void resync(sessionId, load);
+            }
+            return;
+          }
+        }
+        if (seq === session.nextSeq) {
+          advance(sessionId, seq, update);
+          drainPending(sessionId);
+          const current = get().sessions[sessionId];
+          if (current && Object.keys(current.pending).length > 0 && load) {
+            void resync(sessionId, load);
+          }
+          return;
+        }
+        mutate(sessionId, (draft) => {
+          draft.pending[seq] = update;
+        });
+        if (load) void resync(sessionId, load);
+      },
+
+      async loadHistory(sessionId, load) {
+        const session = get().sessions[sessionId];
+        if (session?.loaded || session?.loading) return;
+        mutate(sessionId, (draft) => {
+          draft.loading = true;
+        });
+        try {
+          for (;;) {
+            const current = get().sessions[sessionId];
+            if (!current) return;
+            const page = await load(current.nextSeq - 1);
+            for (const item of page.items) {
+              const latest = get().sessions[sessionId];
+              if (!latest) return;
+              if (item.seq < latest.nextSeq) continue;
+              advance(sessionId, item.seq, item.update);
+            }
+            if (!page.next_after_seq) break;
+          }
+          mutate(sessionId, (draft) => {
+            draft.loading = false;
+            draft.loaded = true;
+          });
+        } catch (error) {
+          mutate(sessionId, (draft) => {
+            draft.loading = false;
+            draft.loadError = error instanceof Error ? error.message : String(error);
+          });
+        }
+      },
+
+      flushStreaming(sessionId) {
+        const entries = [...pendingText.entries()].filter(
+          ([id]) => sessionId === undefined || id === sessionId,
+        );
+        if (entries.length === 0) return;
+        for (const [id] of entries) pendingText.delete(id);
+        set((state) => {
+          const sessions = { ...state.sessions };
+          for (const [id, chunks] of entries) {
+            const current = sessions[id] ?? emptySession(id);
+            const next = cloneSession(current);
+            for (const chunk of chunks.values()) {
+              const existing = next.items[chunk.itemId];
+              if (existing) {
+                next.items[chunk.itemId] = { ...existing, text: existing.text + chunk.text };
+              } else {
+                setItem(next, chunk.seq, chunk.itemId, () => ({
+                  itemId: chunk.itemId,
+                  seq: chunk.seq,
+                  kind: chunk.reasoning ? "reasoning" : "assistant",
+                  text: chunk.text,
+                  complete: false,
+                }));
+              }
+            }
+            sessions[id] = next;
+          }
+          return { sessions };
+        });
+      },
+    };
+  });
+}
+
+export const useSessionStore = createSessionStore();
+export type SessionStore = ReturnType<typeof createSessionStore>;
+
+export function isSessionStreaming(session: SessionRecord | undefined): boolean {
+  return session?.currentTurnId !== undefined;
+}
+
+export function lastUserContent(session: SessionRecord, turnId: string): ContentBlock[] | null {
+  const turn = session.turns.find((candidate) => candidate.turnId === turnId);
+  if (!turn) return null;
+  for (const itemId of turn.itemIds) {
+    const item = session.items[itemId];
+    if (item?.kind === "user" && item.content) return item.content;
+  }
+  return null;
+}

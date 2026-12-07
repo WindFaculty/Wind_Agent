@@ -640,6 +640,10 @@ export interface FsSearchResult {
  * via the `definition` "FsTreeEntry".
  */
 export interface FsTreeEntry {
+  /**
+   * Matched by .gitignore/.ignore rules or hidden; shown dimmed in the tree.
+   */
+  is_ignored: boolean;
   is_secret: boolean;
   kind: TreeEntryKind;
   path: string;
@@ -761,10 +765,10 @@ export interface InitializeResult {
  * via the `definition` "ModelCatalogEntry".
  */
 export interface ModelCatalogEntry {
-  context_window: SafeU64;
+  context_window?: SafeU64;
   display_name: string;
   has_key: boolean;
-  max_output_tokens: SafeU64;
+  max_output_tokens?: SafeU64;
   model_id: string;
   protocol: Protocol;
   provider_id: string;
