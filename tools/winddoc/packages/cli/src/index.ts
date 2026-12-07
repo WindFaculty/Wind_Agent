@@ -6,10 +6,14 @@ import {
   analyzeImpact,
   buildContext,
   buildProject,
+  exportLikeC4,
   getByUid,
   isPathWithinRoot,
   loadConfig,
+  loadProjectModel,
+  RefIndex,
   runDoctor,
+  syncProject,
   validateProject,
 } from '@winddoc/core';
 
@@ -23,6 +27,7 @@ interface ParsedArgs {
   clean: boolean;
   strictLifecycle: boolean;
   approvedOnly: boolean;
+  check: boolean;
   outDir?: string;
   serveDir?: string;
   host: string;
@@ -56,7 +61,7 @@ function parseCliArgs(rawArgv: string[]): ParsedArgs {
   const argv = rawArgv[0] === '--' ? rawArgv.slice(1) : rawArgv;
   if (argv.length === 0) {
     throw new CliUsageError(
-      'Usage: winddoc <doctor|validate|build|serve|get|impact|context|report> [options]',
+      'Usage: winddoc <doctor|validate|build|serve|sync|model|get|impact|context|report> [options]',
     );
   }
 
@@ -67,6 +72,7 @@ function parseCliArgs(rawArgv: string[]): ParsedArgs {
   let clean = false;
   let strictLifecycle = false;
   let approvedOnly = false;
+  let check = false;
   let outDir: string | undefined;
   let serveDir: string | undefined;
   let host = '127.0.0.1';
@@ -119,6 +125,8 @@ function parseCliArgs(rawArgv: string[]): ParsedArgs {
       strictLifecycle = true;
     } else if (arg === '--approved-only') {
       approvedOnly = true;
+    } else if (arg === '--check') {
+      check = true;
     } else if (arg.startsWith('-')) {
       throw new CliUsageError(`Unknown flag: ${arg}`);
     } else {
@@ -134,6 +142,7 @@ function parseCliArgs(rawArgv: string[]): ParsedArgs {
     clean,
     strictLifecycle,
     approvedOnly,
+    check,
     ...(outDir ? { outDir } : {}),
     ...(serveDir ? { serveDir } : {}),
     host,
@@ -312,6 +321,42 @@ async function main(): Promise<number> {
         : ['  Build aborted due to validation errors; output directory untouched.']),
     ]);
     return res.exitCode;
+  }
+
+  if (args.command === 'sync') {
+    const res = syncProject(effectiveConfig, loaded.configDir, { check: args.check });
+    writeOut(args.format, res, [
+      `Sync${res.check ? ' --check' : ''}: ${res.ok ? 'PASS' : 'FAIL'} · ${res.files.length} trang · ${res.changedFiles.length} ${res.check ? 'lệch' : 'đã cập nhật'}`,
+      ...res.changedFiles.map((f) => `  ${res.check ? 'stale' : 'updated'}: ${f}`),
+      ...res.diagnostics.map((d) => `  [${d.severity}] ${d.code} ${d.file}: ${d.message}`),
+    ]);
+    return res.exitCode;
+  }
+
+  if (args.command === 'model') {
+    if (args.positionals[0] !== 'export') throw new CliUsageError('Usage: winddoc model export [--out <file.c4>]');
+    const val = validateProject(effectiveConfig, loaded.configDir);
+    const refs = new RefIndex(val.resolved.snapshot);
+    const res = loadProjectModel(effectiveConfig, loaded.configDir, refs);
+    if (!res.model) {
+      writeOut(args.format, { ok: false, diagnostics: res.diagnostics }, [
+        effectiveConfig.modelFile ? 'Model export: FAIL' : 'Model export: FAIL · config không khai báo modelFile',
+        ...res.diagnostics.map((d) => `  [${d.severity}] ${d.code} ${d.file}: ${d.message}`),
+      ]);
+      return 1;
+    }
+    const rootAbs = path.resolve(loaded.configDir, effectiveConfig.rootDir);
+    const outAbs = path.resolve(args.outDir ?? path.join(rootAbs, '.winddoc', 'likec4', 'windagent.c4'));
+    const linkBase = path.relative(rootAbs, path.dirname(outAbs)).split(path.sep).join('/') || '.';
+    fs.mkdirSync(path.dirname(outAbs), { recursive: true });
+    fs.writeFileSync(outAbs, exportLikeC4(res.model, refs, linkBase), 'utf8');
+    const errors = res.diagnostics.filter((d) => d.severity === 'error').length;
+    writeOut(args.format, { ok: errors === 0, out: outAbs, diagnostics: res.diagnostics }, [
+      `Model export: ${errors === 0 ? 'PASS' : 'FAIL'} · LikeC4 → ${outAbs}`,
+      `  Xem tương tác: npx likec4 start "${path.dirname(outAbs)}"`,
+      ...res.diagnostics.map((d) => `  [${d.severity}] ${d.code} ${d.file}: ${d.message}`),
+    ]);
+    return errors === 0 ? 0 : 1;
   }
 
   if (args.command === 'serve') {

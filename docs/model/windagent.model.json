@@ -1,0 +1,225 @@
+{
+  "$schema": "../../tools/winddoc/packages/core/schemas/winddoc-model.schema.json",
+  "schemaVersion": "1.0.0",
+  "title": "Mô hình kiến trúc WindAgent V2",
+  "elements": [
+    { "key": "user", "kind": "person", "title": "Người dùng", "summary": "Giao mục tiêu, duyệt thao tác rủi ro, theo dõi kết quả." },
+    { "key": "windagent", "kind": "system", "title": "WindAgent V2", "tech": "Ứng dụng desktop Windows", "summary": "Chạy agent AI ngay trên máy người dùng, mọi thao tác rủi ro đều cần người duyệt.", "ref": "DOC-G1-001" },
+    { "key": "llm", "kind": "external", "title": "Nhà cung cấp mô hình AI", "summary": "API mô hình ngôn ngữ, gọi qua Internet." },
+    { "key": "windows", "kind": "external", "title": "Windows 11", "summary": "Credential Manager, DPAPI và Job Object." },
+    { "key": "workspace", "kind": "external", "title": "Thư mục dự án", "summary": "Workspace người dùng cho phép agent đọc và ghi." },
+    { "key": "procs", "kind": "external", "title": "Tiến trình công cụ", "summary": "Lệnh và công cụ do agent khởi chạy." },
+    { "key": "ui", "kind": "container", "title": "Giao diện", "tech": "React 19 · WebView", "summary": "Hiển thị trạng thái, dòng sự kiện, hộp thoại duyệt. Không có quyền shell hay tệp.", "ref": "MOD-SHELL-001" },
+    { "key": "bridge", "kind": "container", "title": "Rust Bridge", "tech": "Rust · Tauri 2", "summary": "Kiểm capability, xác thực token duyệt, quản lý tiến trình Host.", "ref": "MOD-SHELL-001" },
+    { "key": "host", "kind": "container", "title": "Runtime Host", "tech": "Rust · tiến trình riêng", "summary": "Nhận khung JSON-RPC qua stdio, giữ vòng đời, phục hồi sau sập.", "ref": "MOD-HOST-001" },
+    { "key": "exec", "kind": "component", "title": "Điều phối tác vụ", "summary": "Máy trạng thái tác vụ và lan truyền lệnh hủy.", "ref": "MOD-EXEC-001" },
+    { "key": "model", "kind": "component", "title": "Cổng mô hình", "summary": "Gọi nhà cung cấp, giới hạn token và số lần thử.", "ref": "MOD-MODEL-001" },
+    { "key": "tool", "kind": "component", "title": "Công cụ và policy", "summary": "Mặc định từ chối, kiểm đường dẫn, xin người duyệt.", "ref": "MOD-TOOL-001" },
+    { "key": "mem", "kind": "store", "title": "Kho phiên", "summary": "Trạng thái tác vụ, nhật ký audit, tách Dev và Production.", "ref": "MOD-MEM-001" }
+  ],
+  "relations": [
+    { "from": "user", "to": "windagent", "label": "Giao mục tiêu, duyệt thao tác, xem kết quả" },
+    { "from": "windagent", "to": "llm", "label": "Gửi prompt, nhận trả lời từng đoạn" },
+    { "from": "windagent", "to": "windows", "label": "Giữ khóa API, dọn tiến trình con", "kind": "data" },
+    { "from": "windagent", "to": "workspace", "label": "Đọc, ghi tệp trong phạm vi cho phép", "kind": "data" },
+    { "from": "windagent", "to": "procs", "label": "Chạy công cụ trong sandbox" },
+
+    { "from": "user", "to": "ui", "label": "Nhập mục tiêu, bấm duyệt" },
+    { "from": "ui", "to": "bridge", "label": "Command Tauri", "ref": "API-IPC-001" },
+    { "from": "bridge", "to": "ui", "label": "Sự kiện EVT-*", "kind": "event" },
+    { "from": "bridge", "to": "host", "label": "JSON-RPC qua stdio", "ref": "API-PROTO-001" },
+    { "from": "host", "to": "bridge", "label": "Notification", "kind": "event" },
+    { "from": "host", "to": "exec", "label": "Giao tác vụ" },
+    { "from": "exec", "to": "model", "label": "Gọi mô hình" },
+    { "from": "exec", "to": "mem", "label": "Ghi trạng thái", "kind": "data" },
+    { "from": "exec", "to": "tool", "label": "Chạy công cụ", "ref": "API-TOOL-001" },
+    { "from": "tool", "to": "mem", "label": "Nhật ký audit", "kind": "data" },
+    { "from": "model", "to": "llm", "label": "HTTPS" },
+    { "from": "model", "to": "windows", "label": "Lấy khóa API", "kind": "data" },
+    { "from": "tool", "to": "workspace", "label": "Đọc, ghi trong root", "kind": "data" },
+    { "from": "tool", "to": "procs", "label": "Chạy trong Job Object" }
+  ],
+  "views": [
+    {
+      "key": "context",
+      "type": "layered",
+      "title": "WindAgent trong bối cảnh",
+      "caption": "Mức 1 của mô hình C4: ai dùng WindAgent và WindAgent chạm tới những gì bên ngoài.",
+      "rows": [["user"], ["windagent"], ["llm", "windows", "workspace", "procs"]]
+    },
+    {
+      "key": "containers",
+      "type": "layered",
+      "title": "Bên trong WindAgent: bốn ranh giới tin cậy",
+      "caption": "Mức 2 của C4. Mỗi tầng chỉ tin tầng ngay dưới nó; dữ liệu từ tầng 4 luôn bị coi là không tin cậy.",
+      "rows": [["user"], ["ui"], ["bridge"], ["host"], ["exec"], ["model", "mem", "tool"], ["llm", "windows", "workspace", "procs"]],
+      "zones": [
+        { "title": "Tầng 1 · WebView — không tin cậy", "tone": "untrusted", "from": 1, "to": 1 },
+        { "title": "Tầng 2 · Rust Bridge — cổng kiểm quyền", "tone": "gate", "from": 2, "to": 2 },
+        { "title": "Tầng 3 · Runtime Host — thực thi và giữ bí mật", "tone": "trusted", "from": 3, "to": 5 },
+        { "title": "Tầng 4 · Bên ngoài", "tone": "external", "from": 6, "to": 6 }
+      ]
+    },
+    {
+      "key": "modules",
+      "type": "modules",
+      "title": "Bảy module và chiều phụ thuộc",
+      "caption": "Vẽ thẳng từ quan hệ depends-on trong charter module. Mũi tên đi từ module dùng tới module được dùng; không được có vòng."
+    },
+    {
+      "key": "events",
+      "type": "events",
+      "title": "Ai phát và ai nhận sự kiện",
+      "caption": "Tầng dưới chỉ báo ngược lên UI bằng sự kiện định kiểu. Vẽ từ quan hệ emits và consumes."
+    },
+    {
+      "key": "trace",
+      "type": "trace",
+      "title": "Từ yêu cầu tới module và ca kiểm thử",
+      "caption": "Mỗi yêu cầu được giao cho module nào và kiểm bằng ca nào. Ca viền đứt là chưa có bằng chứng chạy."
+    },
+    {
+      "key": "flow-startup",
+      "type": "sequence",
+      "title": "Khởi động và bắt tay giao thức",
+      "caption": "Bridge mở Runtime Host, hai bên chọn phiên bản giao thức, Host dọn tác vụ còn treo từ lần chạy trước.",
+      "ref": "DES-ARCH-003",
+      "participants": ["ui", "bridge", "host", "mem"],
+      "steps": [
+        { "from": "bridge", "to": "host", "label": "Khởi chạy windagent-runtime-host trong Job Object", "ref": "ADR-G1-001" },
+        { "from": "bridge", "to": "host", "label": "handshake: supported_versions [1, 2]", "ref": "API-PROTO-001" },
+        { "from": "host", "to": "mem", "label": "Đối soát phiên trước: tác vụ dở → Interrupted" },
+        { "from": "host", "to": "bridge", "label": "Phiên bản đã chọn, trần kích thước khung", "kind": "return" },
+        { "from": "ui", "to": "bridge", "label": "health_check", "ref": "API-IPC-001" },
+        { "from": "bridge", "to": "ui", "label": "Health { status, handshakeMs }", "kind": "return" },
+        { "section": "Nếu lệch phiên bản" },
+        { "note": "Bridge hủy handshake. UI hiện DEGRADED kèm VERSION_MISMATCH và không chạy tác vụ nào.", "over": ["bridge", "host"] }
+      ]
+    },
+    {
+      "key": "flow-goal",
+      "type": "sequence",
+      "title": "Chạy một mục tiêu có bước cần duyệt",
+      "caption": "Sự kiện từ Host đi qua Bridge rồi mới tới UI; sơ đồ vẽ tắt thẳng tới UI cho gọn.",
+      "ref": "DES-ARCH-003",
+      "participants": ["user", "ui", "bridge", "exec", "model", "tool"],
+      "steps": [
+        { "from": "user", "to": "ui", "label": "Nhập mục tiêu" },
+        { "from": "ui", "to": "bridge", "label": "start_task(goalPrompt, workspaceId, …)", "ref": "API-IPC-001" },
+        { "from": "bridge", "to": "exec", "label": "Chuyển qua Runtime Host bằng stdio", "ref": "API-PROTO-001" },
+        { "from": "exec", "to": "exec", "label": "Lưu tác vụ: Queued → Running" },
+        { "from": "exec", "to": "ui", "label": "TaskStateChanged: Running", "kind": "event", "ref": "EVT-EXEC-001" },
+        { "from": "exec", "to": "model", "label": "Gọi mô hình" },
+        { "from": "model", "to": "ui", "label": "ModelStreamChunk: từng đoạn trả lời", "kind": "event", "ref": "EVT-MODEL-001" },
+        { "from": "exec", "to": "tool", "label": "Yêu cầu chạy công cụ", "ref": "API-TOOL-001" },
+        { "note": "Policy mặc định từ chối. Đường dẫn phải nằm trong workspace đã cấp.", "over": ["tool"] },
+        { "from": "tool", "to": "ui", "label": "ApprovalRequested: cần người dùng duyệt", "kind": "event", "ref": "EVT-TOOL-001" },
+        { "from": "user", "to": "ui", "label": "Cho phép một lần" },
+        { "from": "ui", "to": "bridge", "label": "submit_approval(approvalId, allow_once)", "ref": "API-IPC-001" },
+        { "from": "bridge", "to": "tool", "label": "Token duyệt dùng một lần, qua Host" },
+        { "from": "tool", "to": "exec", "label": "Kết quả gắn nhãn untrusted", "kind": "return" },
+        { "from": "exec", "to": "ui", "label": "TaskStateChanged: Completed", "kind": "event", "ref": "EVT-EXEC-001" }
+      ]
+    },
+    {
+      "key": "flow-cancel",
+      "type": "sequence",
+      "title": "Hủy một tác vụ đang chạy",
+      "caption": "Hủy là hợp tác: Host dừng mô hình và cây tiến trình con trong grace period rồi mới báo xong.",
+      "ref": "ADR-G1-002",
+      "participants": ["user", "ui", "bridge", "exec", "model", "tool"],
+      "steps": [
+        { "from": "user", "to": "ui", "label": "Bấm Hủy" },
+        { "from": "ui", "to": "bridge", "label": "cancel_task(taskId)", "ref": "API-IPC-001" },
+        { "from": "bridge", "to": "exec", "label": "cancel_task qua stdio" },
+        { "from": "exec", "to": "exec", "label": "Running → CancelRequested" },
+        { "from": "exec", "to": "model", "label": "Hủy lượt gọi mô hình" },
+        { "from": "exec", "to": "tool", "label": "Dừng cây tiến trình con" },
+        { "from": "exec", "to": "ui", "label": "TaskCancelAcknowledged", "kind": "event", "ref": "EVT-EXEC-002" },
+        { "from": "exec", "to": "exec", "label": "→ Cancelled, hoặc FailedCleanup nếu không dọn được" },
+        { "from": "exec", "to": "ui", "label": "TaskCancelAcknowledged: Cancelled", "kind": "event", "ref": "EVT-EXEC-002" },
+        { "note": "Gọi cancel_task lần nữa trả cùng kết quả (lũy đẳng).", "over": ["bridge", "exec"] }
+      ]
+    },
+    {
+      "key": "flow-shutdown",
+      "type": "sequence",
+      "title": "Đóng ứng dụng và dọn tiến trình",
+      "caption": "Nếu Host không tự thoát kịp, Windows dọn toàn bộ cây tiến trình khi Bridge đóng Job Object.",
+      "ref": "DES-ARCH-003",
+      "participants": ["ui", "bridge", "host", "windows"],
+      "steps": [
+        { "from": "ui", "to": "bridge", "label": "Đóng cửa sổ" },
+        { "from": "bridge", "to": "host", "label": "shutdown kèm deadline", "ref": "API-PROTO-001" },
+        { "from": "host", "to": "bridge", "label": "Đã dọn, thoát", "kind": "return" },
+        { "section": "Nếu quá deadline" },
+        { "from": "bridge", "to": "host", "label": "Đóng stdin" },
+        { "from": "bridge", "to": "windows", "label": "Đóng handle Job Object" },
+        { "from": "windows", "to": "host", "label": "Kết thúc Host và mọi tiến trình con" }
+      ]
+    },
+    {
+      "key": "task-states",
+      "type": "state",
+      "title": "Vòng đời một tác vụ",
+      "caption": "Mọi tác vụ bắt đầu ở Queued và dừng ở đúng một trạng thái viền đôi. Host chỉ chấp nhận các mũi tên dưới đây.",
+      "ref": "ADR-G1-002",
+      "source": "crates/runtime-host/src/memory.rs · is_valid_transition",
+      "states": [
+        { "key": "failed", "title": "Failed", "col": 1, "row": 0, "tone": "err", "final": true },
+        { "key": "queued", "title": "Queued", "col": 0, "row": 1, "initial": true },
+        { "key": "running", "title": "Running", "col": 1, "row": 1, "tone": "info" },
+        { "key": "completed", "title": "Completed", "col": 3, "row": 1, "tone": "ok", "final": true },
+        { "key": "cancel-requested", "title": "CancelRequested", "col": 1, "row": 2, "tone": "warn" },
+        { "key": "cancel-ack", "title": "CancelAcknowledged", "col": 2, "row": 2, "tone": "warn" },
+        { "key": "cancelled", "title": "Cancelled", "col": 0, "row": 3, "final": true },
+        { "key": "failed-cleanup", "title": "FailedCleanup", "col": 1, "row": 3, "tone": "err", "final": true },
+        { "key": "interrupted", "title": "Interrupted", "col": 3, "row": 3, "tone": "err", "final": true }
+      ],
+      "groups": [
+        { "key": "live", "title": "Chưa kết thúc", "states": ["queued", "running", "cancel-requested", "cancel-ack"] }
+      ],
+      "transitions": [
+        { "from": "queued", "to": "running", "label": "bắt đầu" },
+        { "from": "queued", "to": "failed", "label": "lỗi" },
+        { "from": "running", "to": "failed", "label": "lỗi" },
+        { "from": "running", "to": "completed", "label": "hoàn tất" },
+        { "from": "queued", "to": "cancel-requested", "label": "yêu cầu hủy" },
+        { "from": "queued", "to": "cancelled", "label": "hủy ngay" },
+        { "from": "running", "to": "cancel-requested", "label": "yêu cầu hủy" },
+        { "from": "cancel-requested", "to": "cancel-ack", "label": "Host xác nhận" },
+        { "from": "cancel-requested", "to": "cancelled", "label": "dừng ngay" },
+        { "from": "cancel-requested", "to": "failed-cleanup", "label": "dọn lỗi" },
+        { "from": "cancel-ack", "to": "cancelled", "label": "dọn xong" },
+        { "from": "cancel-ack", "to": "failed-cleanup", "label": "quá grace period" },
+        { "from": "live", "to": "interrupted", "label": "Host sập rồi khởi động lại" }
+      ]
+    },
+    {
+      "key": "timeline",
+      "type": "timeline",
+      "title": "Dự án đang ở đâu",
+      "caption": "Mỗi mốc trỏ tới tài liệu quyết định của nó; trạng thái đổi theo metadata tài liệu.",
+      "tracks": [
+        {
+          "title": "Sản phẩm WindAgent V2",
+          "items": [
+            { "title": "G0 · Nền tảng", "when": "PASS 05/12/2026", "date": "2026-12-05", "ref": "DOC-G0-006", "summary": "Monorepo Bun và Cargo, Tauri, probe qua stdio, installer NSIS." },
+            { "title": "G1 · Kiến trúc", "ref": "DOC-G1-000", "summary": "Bốn ranh giới tin cậy, bảy module, IPC v2, ba ADR chờ duyệt." },
+            { "title": "G2 · Vertical slice", "ref": "DOC-G2-001", "summary": "Bảy module chạy trên ba crate; báo cáo chờ nghiệm thu." }
+          ]
+        },
+        {
+          "title": "Hệ thống tài liệu WindDoc",
+          "items": [
+            { "title": "D0 · Khóa nghiên cứu", "ref": "DOC-WD-004", "summary": "Source ledger, sáu ADR tài liệu, PoC." },
+            { "title": "D1 · Lõi biên dịch", "ref": "DOC-WD-007", "summary": "validate và build; đang tái kiểm Q01–Q02." },
+            { "title": "D2 · Nhân tài liệu", "state": "active", "summary": "winddoc sync: khung trang và sơ đồ tự sinh." },
+            { "title": "F1 · Sự thật từ mã", "ref": "ADR-DOC-007", "state": "planned", "summary": "Đọc Cargo và TypeScript; chờ duyệt ADR-DOC-007, 008." },
+            { "title": "D3–D5 · Đồ thị, AI, drift", "state": "planned", "summary": "Chỉ làm khi có nhu cầu thật và bằng chứng." }
+          ]
+        }
+      ]
+    }
+  ]
+}

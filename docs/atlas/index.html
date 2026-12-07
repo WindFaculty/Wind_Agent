@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ATLAS-000">
+  <meta name="winddoc:type" content="index">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Bản đồ dự án · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li>Bản đồ dự án</li>
+        <li aria-current="page">Tổng quan bằng sơ đồ</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="index.html" aria-current="page">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ATLAS-000" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">Bản đồ dự án</p>
+          <h1>Bản đồ dự án</h1>
+          <p class="lede">WindAgent làm gì, gồm những phần nào, dữ liệu chạy ra sao và dự án đang ở đâu, kể bằng sơ đồ. Sơ đồ được sinh từ tài liệu và mô hình kiến trúc, nên tài liệu đổi thì sơ đồ đổi theo.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ATLAS-000</code></dd></div>
+            <div><dt>Loại</dt><dd>index</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="lam-gi">
+            <h2>WindAgent làm gì</h2>
+            <p>WindAgent V2 là ứng dụng desktop cho Windows. Người dùng giao một mục tiêu; agent AI gọi mô hình ngôn ngữ, đọc và sửa tệp trong thư mục dự án được cho phép, và dừng lại xin duyệt trước mọi thao tác rủi ro. Mọi thứ chạy trên máy người dùng; khóa API nằm trong kho bí mật của Windows, không bao giờ tới giao diện.</p>
+          <!-- winddoc:sync diagram:context -->
+          <figure class="diagram" data-view="context">
+            <div class="diagram-canvas" role="region" tabindex="0" aria-label="Sơ đồ: WindAgent trong bối cảnh">
+              <svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 928 429" width="928" height="429" aria-label="WindAgent trong bối cảnh">
+                <title>WindAgent trong bối cảnh</title>
+                <g class="dg-edges">
+                  <g class="dg-edge" data-kind="call">
+                    <path d="M464 92 L464 162"/>
+                    <polygon class="dg-arrow" points="464,168 460.2,161 467.9,161"/>
+                  </g>
+                  <g class="dg-edge" data-kind="call">
+                    <path d="M425 261 C425 299 128 299 128 337"/>
+                    <polygon class="dg-arrow" points="122,337 118.2,330 125.9,330"/>
+                  </g>
+                  <g class="dg-edge" data-kind="data">
+                    <path d="M451 261 C451 299 356 299 356 337"/>
+                    <polygon class="dg-arrow" points="350,337 346.2,330 353.9,330"/>
+                  </g>
+                  <g class="dg-edge" data-kind="data">
+                    <path d="M477 261 C477 299 572 299 572 337"/>
+                    <polygon class="dg-arrow" points="578,337 574.2,330 581.9,330"/>
+                  </g>
+                  <g class="dg-edge" data-kind="call">
+                    <path d="M503 261 C503 299 800 299 800 337"/>
+                    <polygon class="dg-arrow" points="806,337 802.2,330 809.9,330"/>
+                  </g>
+                </g>
+                <g class="dg-nodes">
+                  <g class="dg-node" data-kind="person">
+                    <title>Người dùng</title>
+                    <rect x="370" y="28" width="188" height="64" rx="18"/>
+                    <text class="dg-title" x="464" y="49" text-anchor="middle">Người dùng</text>
+                    <text class="dg-sub" x="464" y="64" text-anchor="middle">Giao mục tiêu, duyệt thao</text>
+                    <text class="dg-sub" x="464" y="79" text-anchor="middle">tác rủi ro, theo dõi kết quả.</text>
+                  </g>
+                  <g class="dg-node" data-kind="system">
+                    <a href="../G1/system-architecture.html">
+                      <title>WindAgent V2 · DOC-G1-001</title>
+                      <rect x="348" y="168" width="232" height="93" rx="8"/>
+                      <text class="dg-title" x="464" y="189" text-anchor="middle">WindAgent V2</text>
+                      <text class="dg-tech" x="464" y="203" text-anchor="middle">[Ứng dụng desktop Windows]</text>
+                      <text class="dg-sub" x="464" y="218" text-anchor="middle">Chạy agent AI ngay trên máy người</text>
+                      <text class="dg-sub" x="464" y="233" text-anchor="middle">dùng, mọi thao tác rủi ro đều cần</text>
+                      <text class="dg-sub" x="464" y="248" text-anchor="middle">người duyệt.</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="external">
+                    <title>Nhà cung cấp mô hình AI</title>
+                    <rect x="28" y="337" width="188" height="64" rx="8"/>
+                    <text class="dg-title" x="122" y="358" text-anchor="middle">Nhà cung cấp mô hình AI</text>
+                    <text class="dg-sub" x="122" y="373" text-anchor="middle">API mô hình ngôn ngữ, gọi</text>
+                    <text class="dg-sub" x="122" y="388" text-anchor="middle">qua Internet.</text>
+                  </g>
+                  <g class="dg-node" data-kind="external">
+                    <title>Windows 11</title>
+                    <rect x="256" y="337" width="188" height="64" rx="8"/>
+                    <text class="dg-title" x="350" y="358" text-anchor="middle">Windows 11</text>
+                    <text class="dg-sub" x="350" y="373" text-anchor="middle">Credential Manager, DPAPI</text>
+                    <text class="dg-sub" x="350" y="388" text-anchor="middle">và Job Object.</text>
+                  </g>
+                  <g class="dg-node" data-kind="external">
+                    <title>Thư mục dự án</title>
+                    <rect x="484" y="337" width="188" height="64" rx="8"/>
+                    <text class="dg-title" x="578" y="358" text-anchor="middle">Thư mục dự án</text>
+                    <text class="dg-sub" x="578" y="373" text-anchor="middle">Workspace người dùng cho</text>
+                    <text class="dg-sub" x="578" y="388" text-anchor="middle">phép agent đọc và ghi.</text>
+                  </g>
+                  <g class="dg-node" data-kind="external">
+                    <title>Tiến trình công cụ</title>
+                    <rect x="712" y="337" width="188" height="64" rx="8"/>
+                    <text class="dg-title" x="806" y="358" text-anchor="middle">Tiến trình công cụ</text>
+                    <text class="dg-sub" x="806" y="373" text-anchor="middle">Lệnh và công cụ do agent khởi</text>
+                    <text class="dg-sub" x="806" y="388" text-anchor="middle">chạy.</text>
+                  </g>
+                </g>
+                <g class="dg-labels">
+                  <rect class="dg-label-bg" x="376.5" y="123.4" width="174.9" height="32" rx="3"/>
+                  <text class="dg-label" x="464" y="136.4" text-anchor="middle">Giao mục tiêu, duyệt thao tác,</text>
+                  <text class="dg-label" x="464" y="150.4" text-anchor="middle">xem kết quả</text>
+                  <rect class="dg-label-bg" x="118.9" y="292.4" width="168.7" height="32" rx="3"/>
+                  <text class="dg-label" x="203.3" y="305.4" text-anchor="middle">Gửi prompt, nhận trả lời từng</text>
+                  <text class="dg-label" x="203.3" y="319.4" text-anchor="middle">đoạn</text>
+                  <rect class="dg-label-bg" x="294.5" y="292.4" width="165.2" height="32" rx="3"/>
+                  <text class="dg-label" x="377.1" y="305.4" text-anchor="middle">Giữ khóa API, dọn tiến trình</text>
+                  <text class="dg-label" x="377.1" y="319.4" text-anchor="middle">con</text>
+                  <rect class="dg-label-bg" x="463.6" y="292.4" width="174.7" height="32" rx="3"/>
+                  <text class="dg-label" x="550.9" y="305.4" text-anchor="middle">Đọc, ghi tệp trong phạm vi cho</text>
+                  <text class="dg-label" x="550.9" y="319.4" text-anchor="middle">phép</text>
+                  <rect class="dg-label-bg" x="644.4" y="299.4" width="160.6" height="18" rx="3"/>
+                  <text class="dg-label" x="724.7" y="312.4" text-anchor="middle">Chạy công cụ trong sandbox</text>
+                </g>
+              </svg>
+            </div>
+            <figcaption><strong>WindAgent trong bối cảnh.</strong> Mức 1 của mô hình C4: ai dùng WindAgent và WindAgent chạm tới những gì bên ngoài. <span class="dg-legend"><span class="dg-key" data-kind="call">gọi</span> <span class="dg-key" data-kind="data">dữ liệu</span></span> <span class="dg-src">Nguồn: <code>docs/model/windagent.model.json</code> · sinh bởi <code>winddoc sync</code></span></figcaption>
+            <details class="dg-text">
+              <summary>Đọc sơ đồ dạng chữ</summary>
+              <ul>
+                <li>Người dùng — Giao mục tiêu, duyệt thao tác rủi ro, theo dõi kết quả.</li>
+                <li><a href="../G1/system-architecture.html">WindAgent V2</a> — Chạy agent AI ngay trên máy người dùng, mọi thao tác rủi ro đều cần người duyệt.</li>
+                <li>Nhà cung cấp mô hình AI — API mô hình ngôn ngữ, gọi qua Internet.; Windows 11 — Credential Manager, DPAPI và Job Object.; Thư mục dự án — Workspace người dùng cho phép agent đọc và ghi.; Tiến trình công cụ — Lệnh và công cụ do agent khởi chạy.</li>
+              </ul>
+              <ul>
+                <li>Người dùng → WindAgent V2: Giao mục tiêu, duyệt thao tác, xem kết quả</li>
+                <li>WindAgent V2 → Nhà cung cấp mô hình AI: Gửi prompt, nhận trả lời từng đoạn</li>
+                <li>WindAgent V2 → Windows 11: Giữ khóa API, dọn tiến trình con</li>
+                <li>WindAgent V2 → Thư mục dự án: Đọc, ghi tệp trong phạm vi cho phép</li>
+                <li>WindAgent V2 → Tiến trình công cụ: Chạy công cụ trong sandbox</li>
+              </ul>
+            </details>
+          </figure>
+          <!-- /winddoc:sync diagram:context -->
+          </section>
+
+          <section id="tien-do">
+            <h2>Dự án đang ở đâu</h2>
+            <p>Hai mạch chạy song song: sản phẩm đi qua các gate G0, G1, G2; hệ thống tài liệu WindDoc đi qua các mốc D0 đến D5. Một mốc chuyển sang <em>Xong</em> khi tài liệu quyết định của nó được duyệt, nên sơ đồ luôn khớp với hồ sơ.</p>
+          <!-- winddoc:sync diagram:timeline -->
+          <figure class="diagram" data-view="timeline">
+            <div class="diagram-canvas" role="region" tabindex="0" aria-label="Sơ đồ: Dự án đang ở đâu">
+              <svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 902 395" width="902" height="395" aria-label="Dự án đang ở đâu">
+                <title>Dự án đang ở đâu</title>
+                <text class="dg-col-title" x="24" y="36">Sản phẩm WindAgent V2</text>
+                <path class="dg-rail" d="M24 58 H530"/>
+                <g class="dg-milestone" data-state="done">
+                  <a href="../G0/gate.html">
+                    <title>G0 · Nền tảng · Xong · tài liệu đã duyệt</title>
+                    <circle class="dg-dot" cx="103" cy="58" r="7"/>
+                    <rect x="24" y="74" width="158" height="115" rx="8"/>
+                    <text class="dg-title" x="34" y="94">G0 · Nền tảng</text>
+                    <text class="dg-tech" x="34" y="108">PASS 05/12/2026</text>
+                    <text class="dg-sub" x="34" y="123">Monorepo Bun và Cargo,</text>
+                    <text class="dg-sub" x="34" y="138">Tauri, probe qua stdio,</text>
+                    <text class="dg-sub" x="34" y="153">installer NSIS.</text>
+                    <rect class="dg-chip" x="34" y="163" width="44.6" height="18" rx="9"/>
+                    <text class="dg-chip-text" x="56.3" y="176" text-anchor="middle">Xong</text>
+                  </a>
+                </g>
+                <g class="dg-milestone" data-state="active">
+                  <a href="../G1/index.html">
+                    <title>G1 · Kiến trúc · Đang làm · tài liệu nháp</title>
+                    <circle class="dg-dot" cx="277" cy="58" r="7"/>
+                    <rect x="198" y="74" width="158" height="115" rx="8"/>
+                    <text class="dg-title" x="208" y="94">G1 · Kiến trúc</text>
+                    <text class="dg-sub" x="208" y="109">Bốn ranh giới tin cậy, bảy</text>
+                    <text class="dg-sub" x="208" y="124">module, IPC v2, ba ADR</text>
+                    <text class="dg-sub" x="208" y="139">chờ duyệt.</text>
+                    <rect class="dg-chip" x="208" y="163" width="67.7" height="18" rx="9"/>
+                    <text class="dg-chip-text" x="241.8" y="176" text-anchor="middle">Đang làm</text>
+                  </a>
+                </g>
+                <g class="dg-milestone" data-state="active">
+                  <a href="../G2/implementation-report.html">
+                    <title>G2 · Vertical slice · Đang làm · tài liệu nháp</title>
+                    <circle class="dg-dot" cx="451" cy="58" r="7"/>
+                    <rect x="372" y="74" width="158" height="115" rx="8"/>
+                    <text class="dg-title" x="382" y="94">G2 · Vertical slice</text>
+                    <text class="dg-sub" x="382" y="109">Bảy module chạy trên ba</text>
+                    <text class="dg-sub" x="382" y="124">crate; báo cáo chờ</text>
+                    <text class="dg-sub" x="382" y="139">nghiệm thu.</text>
+                    <rect class="dg-chip" x="382" y="163" width="67.7" height="18" rx="9"/>
+                    <text class="dg-chip-text" x="415.8" y="176" text-anchor="middle">Đang làm</text>
+                  </a>
+                </g>
+                <text class="dg-col-title" x="24" y="231">Hệ thống tài liệu WindDoc</text>
+                <path class="dg-rail" d="M24 253 H878"/>
+                <g class="dg-milestone" data-state="active">
+                  <a href="../winddoc/d0-review.html">
+                    <title>D0 · Khóa nghiên cứu · Đang làm · tài liệu nháp</title>
+                    <circle class="dg-dot" cx="103" cy="253" r="7"/>
+                    <rect x="24" y="269" width="158" height="102" rx="8"/>
+                    <text class="dg-title" x="34" y="289">D0 · Khóa nghiên cứu</text>
+                    <text class="dg-sub" x="34" y="304">Source ledger, sáu ADR</text>
+                    <text class="dg-sub" x="34" y="319">tài liệu, PoC.</text>
+                    <rect class="dg-chip" x="34" y="345" width="67.7" height="18" rx="9"/>
+                    <text class="dg-chip-text" x="67.8" y="358" text-anchor="middle">Đang làm</text>
+                  </a>
+                </g>
+                <g class="dg-milestone" data-state="active">
+                  <a href="../winddoc/d1-review.html">
+                    <title>D1 · Lõi biên dịch · Đang làm · tài liệu nháp</title>
+                    <circle class="dg-dot" cx="277" cy="253" r="7"/>
+                    <rect x="198" y="269" width="158" height="102" rx="8"/>
+                    <text class="dg-title" x="208" y="289">D1 · Lõi biên dịch</text>
+                    <text class="dg-sub" x="208" y="304">validate và build; đang</text>
+                    <text class="dg-sub" x="208" y="319">tái kiểm Q01–Q02.</text>
+                    <rect class="dg-chip" x="208" y="345" width="67.7" height="18" rx="9"/>
+                    <text class="dg-chip-text" x="241.8" y="358" text-anchor="middle">Đang làm</text>
+                  </a>
+                </g>
+                <g class="dg-milestone" data-state="active">
+                  <title>D2 · Nhân tài liệu · Đang làm</title>
+                  <circle class="dg-dot" cx="451" cy="253" r="7"/>
+                  <rect x="372" y="269" width="158" height="102" rx="8"/>
+                  <text class="dg-title" x="382" y="289">D2 · Nhân tài liệu</text>
+                  <text class="dg-sub" x="382" y="304">winddoc sync: khung</text>
+                  <text class="dg-sub" x="382" y="319">trang và sơ đồ tự sinh.</text>
+                  <rect class="dg-chip" x="382" y="345" width="67.7" height="18" rx="9"/>
+                  <text class="dg-chip-text" x="415.8" y="358" text-anchor="middle">Đang làm</text>
+                </g>
+                <g class="dg-milestone" data-state="planned">
+                  <a href="../adr/ADR-DOC-007-facts-and-generated-regions.html#ADR-DOC-007">
+                    <title>F1 · Sự thật từ mã · Kế hoạch · tài liệu nháp</title>
+                    <circle class="dg-dot" cx="625" cy="253" r="7"/>
+                    <rect x="546" y="269" width="158" height="102" rx="8"/>
+                    <text class="dg-title" x="556" y="289">F1 · Sự thật từ mã</text>
+                    <text class="dg-sub" x="556" y="304">Đọc Cargo và</text>
+                    <text class="dg-sub" x="556" y="319">TypeScript; chờ duyệt</text>
+                    <text class="dg-sub" x="556" y="334">ADR-DOC-007, 008.</text>
+                    <rect class="dg-chip" x="556" y="345" width="67" height="18" rx="9"/>
+                    <text class="dg-chip-text" x="589.5" y="358" text-anchor="middle">Kế hoạch</text>
+                  </a>
+                </g>
+                <g class="dg-milestone" data-state="planned">
+                  <title>D3–D5 · Đồ thị, AI, drift · Kế hoạch</title>
+                  <circle class="dg-dot" cx="799" cy="253" r="7"/>
+                  <rect x="720" y="269" width="158" height="102" rx="8"/>
+                  <text class="dg-title" x="730" y="289">D3–D5 · Đồ thị, AI,</text>
+                  <text class="dg-title" x="730" y="305">drift</text>
+                  <text class="dg-sub" x="730" y="320">Chỉ làm khi có nhu cầu</text>
+                  <text class="dg-sub" x="730" y="335">thật và bằng chứng.</text>
+                  <rect class="dg-chip" x="730" y="345" width="67" height="18" rx="9"/>
+                  <text class="dg-chip-text" x="763.5" y="358" text-anchor="middle">Kế hoạch</text>
+                </g>
+              </svg>
+            </div>
+            <figcaption><strong>Dự án đang ở đâu.</strong> Mỗi mốc trỏ tới tài liệu quyết định của nó; trạng thái đổi theo metadata tài liệu. <span class="dg-legend"><span class="dg-key" data-state="done">xong: tài liệu đã duyệt</span> <span class="dg-key" data-state="active">đang làm: tài liệu còn nháp</span> <span class="dg-key" data-state="planned">kế hoạch</span></span> <span class="dg-src">Nguồn: <code>docs/model/windagent.model.json</code> · sinh bởi <code>winddoc sync</code> · trạng thái lấy từ metadata tài liệu</span></figcaption>
+            <details class="dg-text">
+              <summary>Đọc sơ đồ dạng chữ</summary>
+              <p><strong>Sản phẩm WindAgent V2</strong></p>
+              <ul>
+                <li><a href="../G0/gate.html">G0 · Nền tảng</a> — Xong (PASS 05/12/2026): Monorepo Bun và Cargo, Tauri, probe qua stdio, installer NSIS.</li>
+                <li><a href="../G1/index.html">G1 · Kiến trúc</a> — Đang làm: Bốn ranh giới tin cậy, bảy module, IPC v2, ba ADR chờ duyệt.</li>
+                <li><a href="../G2/implementation-report.html">G2 · Vertical slice</a> — Đang làm: Bảy module chạy trên ba crate; báo cáo chờ nghiệm thu.</li>
+              </ul>
+              <p><strong>Hệ thống tài liệu WindDoc</strong></p>
+              <ul>
+                <li><a href="../winddoc/d0-review.html">D0 · Khóa nghiên cứu</a> — Đang làm: Source ledger, sáu ADR tài liệu, PoC.</li>
+                <li><a href="../winddoc/d1-review.html">D1 · Lõi biên dịch</a> — Đang làm: validate và build; đang tái kiểm Q01–Q02.</li>
+                <li>D2 · Nhân tài liệu — Đang làm: winddoc sync: khung trang và sơ đồ tự sinh.</li>
+                <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html#ADR-DOC-007">F1 · Sự thật từ mã</a> — Kế hoạch: Đọc Cargo và TypeScript; chờ duyệt ADR-DOC-007, 008.</li>
+                <li>D3–D5 · Đồ thị, AI, drift — Kế hoạch: Chỉ làm khi có nhu cầu thật và bằng chứng.</li>
+              </ul>
+            </details>
+          </figure>
+          <!-- /winddoc:sync diagram:timeline -->
+          </section>
+
+          <section id="xem-tiep">
+            <h2>Xem tiếp</h2>
+            <ul class="cards">
+              <li class="card">
+                <h3><a href="architecture.html">Kiến trúc qua sơ đồ</a></h3>
+                <p>Bốn ranh giới tin cậy, bảy module và ai phát sự kiện cho ai.</p>
+                <div class="card-foot"><span class="uid">DOC-ATLAS-001</span></div>
+              </li>
+              <li class="card">
+                <h3><a href="flows.html">Luồng chạy từng bước</a></h3>
+                <p>Khởi động, chạy một mục tiêu, hủy, đóng ứng dụng và vòng đời tác vụ.</p>
+                <div class="card-foot"><span class="uid">DOC-ATLAS-002</span></div>
+              </li>
+              <li class="card">
+                <h3><a href="traceability.html">Truy vết yêu cầu</a></h3>
+                <p>Yêu cầu nào giao cho module nào, kiểm bằng ca nào, đã có bằng chứng chưa.</p>
+                <div class="card-foot"><span class="uid">DOC-ATLAS-003</span></div>
+              </li>
+              <li class="card">
+                <h3><a href="tools.html">Bản tương tác và video lịch sử</a></h3>
+                <p>Xuất mô hình sang LikeC4 để zoom, bấm; dựng video Gource từ lịch sử Git.</p>
+                <div class="card-foot"><span class="uid">DOC-ATLAS-004</span></div>
+              </li>
+            </ul>
+          </section>
+
+          <section id="nguon-so-do">
+            <h2>Sơ đồ đến từ đâu</h2>
+            <p>Không sơ đồ nào được vẽ tay. Lệnh <code>winddoc sync</code> sinh SVG tĩnh từ hai nguồn, CI chạy <code>sync --check</code> để chặn sơ đồ lỗi thời, và <code>validate</code> báo lỗi khi sơ đồ trỏ tới ID không còn tồn tại.</p>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="bang-so-do">
+              <table>
+                <caption id="bang-so-do">Các sơ đồ và nguồn dữ liệu</caption>
+                <thead>
+                  <tr><th scope="col">Sơ đồ</th><th scope="col">Nguồn</th><th scope="col">Đổi theo khi</th></tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">Bối cảnh, container, luồng tuần tự, vòng đời tác vụ</th><td>Mô hình <code>docs/model/windagent.model.json</code></td><td>Sửa mô hình; tiêu đề và trạng thái của ID được trỏ tới</td></tr>
+                  <tr><th scope="row">Dòng thời gian</th><td>Mô hình, cộng metadata tài liệu</td><td>Tài liệu mốc đổi <code>winddoc:status</code></td></tr>
+                  <tr><th scope="row">Module, sự kiện, truy vết</th><td>Quan hệ <code>data-ref</code> trong tài liệu</td><td>Sửa charter, hợp đồng, yêu cầu hoặc ca kiểm thử; không cần đụng mô hình</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Mỗi sơ đồ có phần <em>Đọc sơ đồ dạng chữ</em> ngay bên dưới, chứa cùng thông tin dưới dạng danh sách có liên kết. Agent và trình đọc màn hình dùng phần này; người đọc bấm vào khối bất kỳ trong sơ đồ để tới mục tài liệu gốc.</p>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="../guides/troubleshooting.html"><span>← Trước</span>Tra lỗi runtime probe</a>
+          <a class="next" href="architecture.html"><span>Tiếp →</span>Kiến trúc qua sơ đồ</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ATLAS-000</code> · rev 1 · Nguồn: <code>docs/atlas/index.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#lam-gi">WindAgent làm gì</a></li>
+        <li><a href="#tien-do">Dự án đang ở đâu</a></li>
+        <li><a href="#xem-tiep">Xem tiếp</a></li>
+        <li><a href="#nguon-so-do">Sơ đồ đến từ đâu</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

@@ -5,7 +5,6 @@ on:
     paths:
       - 'docs/**'
       - 'README.html'
-      - 'WindDoc-Master-Plan.html'
       - 'tools/winddoc/**'
       - '.github/workflows/docs-ci.yml'
   push:
@@ -15,7 +14,6 @@ on:
     paths:
       - 'docs/**'
       - 'README.html'
-      - 'WindDoc-Master-Plan.html'
       - 'tools/winddoc/**'
       - '.github/workflows/docs-ci.yml'
 
@@ -54,6 +52,9 @@ jobs:
 
       - name: Run unit & integration tests
         run: pnpm run test
+
+      - name: Check generated regions are up to date
+        run: pnpm run winddoc -- sync --check
 
       - name: Validate WindAgent docs corpus
         run: pnpm run winddoc -- validate --format json

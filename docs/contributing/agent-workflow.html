@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-GOV-101">
+  <meta name="winddoc:type" content="governance">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Quy trình agent · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li>Đóng góp</li>
+        <li aria-current="page">Quy trình agent</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="agent-workflow.html" aria-current="page">Quy trình agent</a></li>
+        <li><a href="style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-GOV-101" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">Đóng góp</p>
+          <h1>Quy trình agent WindAgent V2</h1>
+          <p class="lede">Năm bước mọi agent và người làm việc trong repo đều theo: xác định phạm vi, lấy ngữ cảnh theo ID, thay đổi, kiểm thử, bàn giao. Tài liệu là nguồn sự thật chung, nên thay đổi mã đi kèm thay đổi tài liệu trong cùng nhánh.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-GOV-101</code></dd></div>
+            <div><dt>Loại</dt><dd>governance</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          
+          <section aria-labelledby="xac-dinh-pham-vi">
+            <h2 id="xac-dinh-pham-vi">1. Xác định phạm vi</h2>
+            <ul>
+              <li>Đọc các tệp liên quan và kiểm tra trạng thái worktree. Xác định sản phẩm bàn giao, các tệp hoặc thành phần cần sửa và tiêu chí nghiệm thu có thể kiểm tra.</li>
+              <li>Với công việc nhiều bước, nêu trình tự triển khai, cách kiểm tra kết quả và các giả định có ảnh hưởng đến phạm vi.</li>
+              <li>Khi yêu cầu đã rõ, thực hiện trong phạm vi người dùng giao. Xin xác nhận trước khi mở rộng phạm vi, thay đổi đáng kể đặc tả, sản phẩm bàn giao hoặc cách kiểm thử đã thống nhất, hay thực hiện thao tác phá hủy khó khôi phục.</li>
+            </ul>
+          </section>
+          
+          <section aria-labelledby="lay-ngu-canh">
+            <h2 id="lay-ngu-canh">2. Lấy ngữ cảnh theo ID</h2>
+            <p>Mỗi yêu cầu, quyết định và ca kiểm thử có một ID ổn định, ví dụ <code>REQ-G1-001</code>, <code>ADR-G1-002</code>, <code>TC-G0-004</code>. Dùng ID thay cho mô tả bằng lời khi trích dẫn, và tra ID trước khi sửa phần liên quan.</p>
+            <ul>
+              <li>Tìm trang chứa ID: <code>grep -rn 'id="REQ-G1-001"' docs</code>. Phần tử mang ID là nguồn chuẩn; các trang khác chỉ liên kết tới nó bằng <code>&lt;a data-ref&gt;</code>.</li>
+              <li>Đọc các quan hệ đi ra và đi vào của ID (<code>data-relation</code>: <code>implements</code>, <code>verifies</code>, <code>supersedes</code>…) để biết phần nào bị ảnh hưởng.</li>
+              <li>Bắt đầu từ <a href="../index.html">trang chủ tài liệu</a> và <a href="../adr/index.html">sổ ADR</a> khi chưa biết ID.</li>
+            </ul>
+          </section>
+
+          <section aria-labelledby="thuc-hien-thay-doi">
+            <h2 id="thuc-hien-thay-doi">3. Thực hiện thay đổi</h2>
+            <ul>
+              <li>Nếu máy có RTK, lệnh shell được hook tự viết lại thành <code>rtk …</code> để rút gọn đầu ra; không cần gõ tiền tố bằng tay. Đọc nguồn HTML trực tiếp từ worktree khi dùng CLI.</li>
+              <li>Có thể gộp các lượt đọc độc lập và sửa các tệp cùng phạm vi trong một bản vá. Chạy tuần tự các thao tác cần kết quả từ bước trước.</li>
+              <li>Kiểm tra thay đổi ở từng tệp sau khi sửa. Giữ các chỉnh sửa có sẵn ngoài phạm vi công việc.</li>
+            </ul>
+          </section>
+          
+          <section aria-labelledby="viet-va-chay-test">
+            <h2 id="viet-va-chay-test">4. Kiểm thử và xác minh</h2>
+            <p>Chọn nhóm kiểm thử theo phạm vi thay đổi. Nếu E2E, Unit hoặc Functional không áp dụng, ghi rõ lý do. Với mỗi ca cần chạy, xác định tên hoặc mã, hành vi, điểm vào, dữ liệu và tham số, lệnh hoặc thao tác, kết quả mong đợi và tiêu chí đạt.</p>
+          
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="diem-vao-kiem-thu">
+              <table>
+                <caption id="diem-vao-kiem-thu">Điểm vào theo loại kiểm thử</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Loại kiểm thử</th>
+                    <th scope="col">Cách kiểm tra</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">End-to-End (E2E)</th>
+                    <td>Chạy luồng hoàn chỉnh qua điểm vào người dùng thực sự sử dụng, như cửa sổ Desktop hoặc CLI. Kiểm tra kết quả quan sát được ở cuối luồng.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Unit</th>
+                    <td>Gọi hàm hoặc module từ mã nguồn thật. Kiểm tra giá trị trả về, trạng thái hoặc lỗi của đơn vị được kiểm thử.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Functional (Func)</th>
+                    <td>Gọi hàm, API, script hoặc lệnh thật của chức năng. Đối chiếu đầu ra hoặc tác dụng với đặc tả.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Các loại khác</th>
+                    <td>Gọi thành phần triển khai thật qua điểm vào phù hợp. Kiểm tra kết quả tại ranh giới mà ca kiểm thử bao phủ.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          
+            <ul>
+              <li>Đặt tên ca theo hành vi và kết quả mong đợi. Thêm một dòng mô tả nếu tên ca chưa đủ rõ.</li>
+              <li>Với test ngoài E2E, giữ logic nghiệp vụ trong mã nguồn triển khai. Tệp test chuẩn bị dữ liệu, gọi mã nguồn và kiểm tra kết quả. Có thể dùng fixture hoặc mock tại ranh giới phụ thuộc.</li>
+              <li>Khi gộp nhiều ca vào một lệnh, giữ dữ liệu độc lập, báo kết quả theo từng ca và trả mã thoát lỗi nếu có ca thất bại.</li>
+              <li>Chạy các nhóm kiểm thử đã xác định và các kiểm tra bắt buộc của gate áp dụng trước khi kết luận đạt.</li>
+            </ul>
+          </section>
+          
+          <section aria-labelledby="ban-giao">
+            <h2 id="ban-giao">5. Bàn giao kết quả</h2>
+            <ul>
+              <li>Nêu kết quả đã hoàn thành, đường dẫn tệp bàn giao và cách người dùng kiểm tra.</li>
+              <li>Khi báo cáo kiểm thử nghiệm thu, ghi lệnh hoặc thao tác thực tế, revision nguồn, kết quả từng ca và đường dẫn bằng chứng. Ghi <code>Chưa chạy</code> cho các ca chưa thực hiện.</li>
+              <li>Ghi rõ các lỗi, phần còn chờ xác minh hoặc giới hạn bằng chứng ảnh hưởng đến nghiệm thu.</li>
+            </ul>
+          </section>
+          
+          <section aria-labelledby="quy-dinh-cua-gate-hien-hanh">
+            <h2 id="quy-dinh-cua-gate-hien-hanh">Quy định theo gate</h2>
+            <p>Giữ thay đổi trong phạm vi gate được giao. Trạng thái từng gate nằm trên <a href="../index.html">trang chủ tài liệu</a>; phạm vi G0 trong <a href="../G0/plan.html">kế hoạch G0</a> và <a href="../G0/gate.html">quyết định exit gate</a>, kiến trúc G1 trong <a href="../G1/index.html">tổng quan G1</a>.</p>
+            <ul>
+              <li>Chạy lệnh Bun từ thư mục gốc của repo. Khi thay đổi dependency, đưa <code>bun.lock</code> và <code>Cargo.lock</code> vào cùng commit.</li>
+              <li>Tách định danh và vùng lưu trữ của Dev và Production. Chỉ bổ sung quyền truy cập hệ điều hành cho frontend khi đã tài liệu hóa trường hợp sử dụng.</li>
+              <li>Giới hạn runtime probe trong hợp đồng stdio có phiên bản. Log chỉ chứa metadata có cấu trúc.</li>
+            </ul>
+          </section>
+          
+          <section aria-labelledby="dinh-dang-tai-lieu">
+            <h2 id="dinh-dang-tai-lieu">Quy chuẩn tài liệu</h2>
+            <p>Viết tài liệu bằng HTML tĩnh theo <a href="style-guide.html">quy chuẩn tài liệu</a>, bắt đầu từ <a href="template.html">mẫu trang</a>. Chạy các lệnh sau trong <code>tools/winddoc</code>:</p>
+            <ol>
+              <li>Thêm trang mới vào <code>docs/nav.json</code>, rồi chạy <code>pnpm run winddoc -- sync</code>. Lệnh này sinh lại danh mục, breadcrumb, thẻ metadata, mục lục và nút trước/sau trong các vùng <code>&lt;!-- winddoc:sync … --&gt;</code>. Không sửa tay nội dung trong các vùng đó.</li>
+              <li>Chạy <code>pnpm run winddoc -- validate</code>. Lỗi ID, quan hệ hoặc liên kết hỏng phải sửa trước khi bàn giao; CI chạy cả <code>sync --check</code> và từ chối trang lỗi thời.</li>
+              <li>Khi đổi tên hoặc chuyển tệp, sửa mọi liên kết tới nó trong cùng thay đổi.</li>
+            </ol>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="../winddoc/d1-review.html"><span>← Trước</span>Nghiệm thu D1</a>
+          <a class="next" href="style-guide.html"><span>Tiếp →</span>Quy chuẩn tài liệu</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-GOV-101</code> · rev 1 · Nguồn: <code>docs/contributing/agent-workflow.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#xac-dinh-pham-vi">1. Xác định phạm vi</a></li>
+        <li><a href="#lay-ngu-canh">2. Lấy ngữ cảnh theo ID</a></li>
+        <li><a href="#thuc-hien-thay-doi">3. Thực hiện thay đổi</a></li>
+        <li><a href="#viet-va-chay-test">4. Kiểm thử và xác minh</a></li>
+        <li><a href="#ban-giao">5. Bàn giao kết quả</a></li>
+        <li><a href="#quy-dinh-cua-gate-hien-hanh">Quy định theo gate</a></li>
+        <li><a href="#dinh-dang-tai-lieu">Quy chuẩn tài liệu</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

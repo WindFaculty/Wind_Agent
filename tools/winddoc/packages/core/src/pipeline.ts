@@ -6,6 +6,7 @@ import { discoverHtmlFiles } from './discover/index.js';
 import { extractDocument } from './extract/index.js';
 import { parseHtmlFile } from './parse/index.js';
 import { buildRegistry, validateConfigSchema } from './registry/index.js';
+import { loadProjectModel, RefIndex } from './model/index.js';
 import { emitDeterministicBuild } from './render/index.js';
 import { resolveProject } from './resolve/index.js';
 import { buildTraceReport } from './trace/index.js';
@@ -114,6 +115,10 @@ export function validateProject(
     resolved,
     [...discovery.diagnostics, ...registry.diagnostics],
   );
+
+  if (config.modelFile) {
+    allDiagnostics.push(...loadProjectModel(config, configDir, new RefIndex(resolved.snapshot)).diagnostics);
+  }
 
   const trace = buildTraceReport(resolved);
   const errorCount = allDiagnostics.filter((d) => d.severity === 'error').length;

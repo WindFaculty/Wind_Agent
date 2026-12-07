@@ -8,56 +8,177 @@
   <meta name="winddoc:status" content="draft">
   <meta name="winddoc:owner" content="project-owner">
   <meta name="winddoc:revision" content="1">
-  <title>Đánh giá mức hoàn thành D0 · WindDoc</title>
+  <title>Đánh giá mức hoàn thành D0 · WindDoc · Tài liệu WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
 <body>
-  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
-  <header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-mark" aria-hidden="true">W</span><a href="../../README.html">WindAgent V2</a></div></div></header>
-  <div class="layout">
-    <nav class="sidebar" aria-label="Mục lục">
-      <p class="sidebar-title">Mục lục</p>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="master-plan.html">WindDoc</a></li>
+        <li aria-current="page">Đánh giá D0</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
       <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="master-plan.html">Master plan</a></li>
+        <li><a href="project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
         <li><a href="index.html">Hồ sơ D0</a></li>
-        <li><a href="#nghiem-thu">Mức hoàn thành</a></li>
-        <li><a href="#phat-hien">Các điểm cần xử lý</a></li>
-        <li><a href="#xac-minh">Kết quả đối chiếu độc lập</a></li>
+        <li><a href="source-ledger.html">Source ledger</a></li>
+        <li><a href="candidate-lock.html">Candidate lock</a></li>
+        <li><a href="poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="poc-results.html">Kết quả PoC</a></li>
+        <li><a href="d0-review.html" aria-current="page">Đánh giá D0</a></li>
+        <li><a href="d1-report.html">Báo cáo D1</a></li>
+        <li><a href="d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
       </ul>
     </nav>
-    <main id="noi-dung" tabindex="-1">
-      <header class="hero"><h1>Đánh giá mức hoàn thành D0</h1><p>WindDoc Research Lock · 06/12/2026 · Worktree trên nhánh <code>chore/agent-workflow</code></p></header>
-      <article id="DOC-WD-004" class="sample doc-body" data-type="document" data-status="draft">
-        <h2 id="nghiem-thu">Mức hoàn thành theo master plan</h2>
-        <p><strong>D0 đã có đủ bốn loại sản phẩm để Khoa xem xét. Gate vẫn mở.</strong> WD-09 yêu cầu duyệt kiến trúc ứng viên. Sáu ADR đang ở trạng thái nháp và một phần quy trình nghiên cứu của WD-01 còn thiếu bằng chứng. WD-13 đặt điều kiện cho cả D0–D2. CLI, frozen install và kết quả chạy fixture thuộc các mốc triển khai sau. <a href="../../WindDoc-Master-Plan.html#WD-09">Roadmap WD-09</a> · <a href="../../WindDoc-Master-Plan.html#WD-13">Nghiệm thu WD-13</a> · <a href="index.html#gate-phe-duyet">Trạng thái gate D0</a>.</p>
-        <div class="table-frame" role="region" tabindex="0" aria-labelledby="ket-qua">
-          <table>
-            <caption id="ket-qua">Bốn sản phẩm bàn giao và điều kiện phê duyệt</caption>
-            <thead><tr><th scope="col">Hạng mục</th><th scope="col">Mức đạt</th><th scope="col">Bằng chứng và giới hạn</th></tr></thead>
-            <tbody>
-              <tr><th scope="row">Source ledger</th><td>Đủ phạm vi nguồn, đạt một phần chiều sâu audit</td><td>16 nhóm, 20 repo có SHA và quyết định sử dụng. Ba repo ghi rõ thiếu release/tag. JSON manifest có 20 bản ghi, trong đó R08 và R09 có trường <code>manifest: null</code>. <a href="source-ledger.html#chi-tiet-nguon">Chi tiết từng nguồn</a> · <a href="evidence/r01-r16-manifests.json">Dữ liệu manifest</a>.</td></tr>
-              <tr><th scope="row">Candidate lock</th><td>Đạt ở mức ứng viên</td><td>Node 24.19.0, pnpm 12.26.0, TypeScript 5.9.3 và các gói P0/P1 có cơ sở đối chiếu. Bảng chứa 25 giá trị integrity của npm. Truy vấn thứ 26 dành cho TypeScript 7.0.2, phương án đã loại. Cài đặt tái lập trên Windows/Linux thuộc WD-T02. <a href="candidate-lock.html">Bảng phiên bản</a> · <a href="evidence/npm-candidates-audit.json">Snapshot npm</a>.</td></tr>
-              <tr><th scope="row">ADR kiến trúc</th><td>6/6 bản nháp</td><td>Mỗi ADR có phương án, quyết định đề xuất, điều kiện xem xét lại và liên kết tới bằng chứng. Cả sáu ghi chờ Khoa duyệt. <a href="index.html#danh-muc-ban-giao">Danh mục ADR</a>.</td></tr>
-              <tr><th scope="row">PoC và fixture</th><td>Đã thiết kế, cần thống nhất kế hoạch chạy</td><td>9 PoC, 6 tài liệu mẫu với 24 thực thể dự kiến, 14 ca âm và bộ dữ liệu hiệu năng. Đủ quy mô thiết kế cho D1. Tại thời điểm đánh giá, 0/9 PoC có kết quả runtime. <a href="poc-and-fixtures.html">Thiết kế và tiêu chí đạt</a>.</td></tr>
-              <tr><th scope="row">Duyệt để mở D1</th><td>Chờ Khoa</td><td>Hồ sơ ghi rõ chủ dự án quyết định mở WD-T02–WD-T08. Quyết định nên nêu phiên bản hồ sơ được duyệt và các điểm chuyển tiếp sang D1. <a href="index.html#gate-phe-duyet">Điều kiện phê duyệt</a>.</td></tr>
-            </tbody>
-          </table>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-WD-004" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">WindDoc</p>
+          <h1>Đánh giá mức hoàn thành D0</h1>
+          <p class="lede">WindDoc Research Lock · 06/12/2026 · Worktree trên nhánh <code>chore/agent-workflow</code></p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-WD-004</code></dd></div>
+            <div><dt>Loại</dt><dd>planning</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <h2 id="nghiem-thu">Mức hoàn thành theo master plan</h2>
+          <p><strong>D0 đã có đủ bốn loại sản phẩm để Khoa xem xét. Gate vẫn mở.</strong> WD-09 yêu cầu duyệt kiến trúc ứng viên. Sáu ADR đang ở trạng thái nháp và một phần quy trình nghiên cứu của WD-01 còn thiếu bằng chứng. WD-13 đặt điều kiện cho cả D0–D2. CLI, frozen install và kết quả chạy fixture thuộc các mốc triển khai sau. <a href="master-plan.html#WD-09">Roadmap WD-09</a> · <a href="master-plan.html#WD-13">Nghiệm thu WD-13</a> · <a href="index.html#gate-phe-duyet">Trạng thái gate D0</a>.</p>
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="ket-qua">
+            <table>
+              <caption id="ket-qua">Bốn sản phẩm bàn giao và điều kiện phê duyệt</caption>
+              <thead><tr><th scope="col">Hạng mục</th><th scope="col">Mức đạt</th><th scope="col">Bằng chứng và giới hạn</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Source ledger</th><td>Đủ phạm vi nguồn, đạt một phần chiều sâu audit</td><td>16 nhóm, 20 repo có SHA và quyết định sử dụng. Ba repo ghi rõ thiếu release/tag. JSON manifest có 20 bản ghi, trong đó R08 và R09 có trường <code>manifest: null</code>. <a href="source-ledger.html#chi-tiet-nguon">Chi tiết từng nguồn</a> · <a href="evidence/r01-r16-manifests.json">Dữ liệu manifest</a>.</td></tr>
+                <tr><th scope="row">Candidate lock</th><td>Đạt ở mức ứng viên</td><td>Node 24.19.0, pnpm 12.26.0, TypeScript 5.9.3 và các gói P0/P1 có cơ sở đối chiếu. Bảng chứa 25 giá trị integrity của npm. Truy vấn thứ 26 dành cho TypeScript 7.0.2, phương án đã loại. Cài đặt tái lập trên Windows/Linux thuộc WD-T02. <a href="candidate-lock.html">Bảng phiên bản</a> · <a href="evidence/npm-candidates-audit.json">Snapshot npm</a>.</td></tr>
+                <tr><th scope="row">ADR kiến trúc</th><td>6/6 bản nháp</td><td>Mỗi ADR có phương án, quyết định đề xuất, điều kiện xem xét lại và liên kết tới bằng chứng. Cả sáu ghi chờ Khoa duyệt. <a href="index.html#danh-muc-ban-giao">Danh mục ADR</a>.</td></tr>
+                <tr><th scope="row">PoC và fixture</th><td>Đã thiết kế, cần thống nhất kế hoạch chạy</td><td>9 PoC, 6 tài liệu mẫu với 24 thực thể dự kiến, 14 ca âm và bộ dữ liệu hiệu năng. Đủ quy mô thiết kế cho D1. Tại thời điểm đánh giá, 0/9 PoC có kết quả runtime. <a href="poc-and-fixtures.html">Thiết kế và tiêu chí đạt</a>.</td></tr>
+                <tr><th scope="row">Duyệt để mở D1</th><td>Chờ Khoa</td><td>Hồ sơ ghi rõ chủ dự án quyết định mở WD-T02–WD-T08. Quyết định nên nêu phiên bản hồ sơ được duyệt và các điểm chuyển tiếp sang D1. <a href="index.html#gate-phe-duyet">Điều kiện phê duyệt</a>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h2 id="phat-hien">Các điểm cần xử lý khi chốt D0</h2>
+          <ol>
+            <li><strong>Bổ sung bằng chứng cho quyết định chọn thư viện lõi.</strong> WD-01 yêu cầu đọc entrypoint, mô hình dữ liệu, xử lý lỗi và test, rồi lần theo một luồng từ nguồn qua IR đến đầu ra. Ledger và nhật ký chủ yếu ghi metadata, manifest, tên thư mục và giấy phép. Với pipeline parser được chọn, nên dẫn tệp hoặc symbol ở SHA đã kiểm tra, nêu nơi giữ vị trí nguồn, nơi báo lỗi và test minh họa. Khoa có thể ghi rõ phần sẽ kiểm chứng bằng PoC-001 ở D1. <a href="master-plan.html#WD-01">Yêu cầu WD-01</a> · <a href="source-ledger.html#phuong-phap-gioi-han">Giới hạn ledger</a> · <a href="evidence/d0-audit-commands.txt">Nhật ký nguồn</a>.</li>
+            <li><strong>Chốt lịch PoC và giữ tiêu chí Windows/Linux.</strong> Hub đưa PoC-005 vào D1, còn phiếu chi tiết đặt CSS/Vite ở D2 và Lit/Web Awesome ở D3. Log xếp PoC-004 vào D3–D4, trong khi phiếu ghi D2. WD-09 yêu cầu PoC-009 kiểm tính xác định trên Windows/Linux. Phiếu hiện chỉ ghi Windows 11 và mục tiêu hiệu năng. Cần chỉ định cùng bộ fixture, cùng đầu vào và đầu ra hoặc hash phải khớp trên hai hệ điều hành. <a href="index.html#gate-phe-duyet">Hub</a> · <a href="evidence/d0-audit-commands.txt">Log mục 6</a> · <a href="poc-and-fixtures.html#POC-DOC-005">PoC-005</a> · <a href="poc-and-fixtures.html#POC-DOC-009">PoC-009</a> · <a href="master-plan.html#WD-09">Ma trận gốc</a>.</li>
+            <li><strong>Cho phép chạy lại kết quả PASS đã công bố.</strong> Hub dẫn lệnh <code>rtk proxy node verify-d0.mjs</code>. Tìm cả tệp ẩn và bị Git bỏ qua trong worktree không thấy script đó. Các trang D0 và bộ evidence đang ở trạng thái untracked, nên chỉ checkout <code>268851f</code> sẽ thiếu đầu vào. Khi khóa baseline, lưu script hoặc lệnh tương đương cùng phiên bản hồ sơ. <a href="index.html#ket-qua-kiem-thu">Kết quả được công bố</a>.</li>
+          </ol>
+          <h2 id="xac-minh">Kết quả đối chiếu độc lập</h2>
+          <ul>
+            <li><strong>GitHub và npm — đạt.</strong> Với từng mục JSON, truy vấn <code>GET /repos/{owner}/{repo}/commits/{sha}</code> ở GitHub và <code>GET /{package}/{version}</code> ở npm registry. Cả 20 SHA khớp repo tương ứng. Cả 26 cặp tên/phiên bản trả về <code>dist.integrity</code> và <code>engines</code> khớp snapshot. Phép kiểm so sánh metadata công bố. Kiểm tra byte của gói tải xuống và frozen install thuộc bước triển khai. <a href="evidence/r01-r16-github-audit.json">GitHub snapshot</a> · <a href="evidence/npm-candidates-audit.json">npm snapshot</a>.</li>
+            <li><strong>Functional tĩnh — đạt trong phạm vi đã kiểm.</strong> Dùng Python/lxml đọc 4 trang WindDoc và 6 ADR, so ID từ metadata với ID thực thể, kiểm tra đích của liên kết cục bộ và fragment theo tệp đích. Có 10 ID tài liệu, 53 ID thực thể, 0 trùng, 128 <code>data-ref</code> có quan hệ và fragment khớp. Từ README duyệt được 31 trang HTML trước khi thêm báo cáo này.</li>
+            <li><strong>E2E đọc tài liệu — đạt.</strong> Chrome headless mở README bằng <code>file://</code>, đi qua hub, ledger, mục SRC-DOC-016, candidate lock, PoC, ADR-001, ADR-003 và trở về README. Cả hai kích thước 1440×900 và 390×844 hoàn tất 12 lượt điều hướng mỗi kích thước. CSS nạp được, các trang trong luồng vừa chiều ngang, ghi nhận 0 ngoại lệ JavaScript và 0 yêu cầu HTTP(S) từ tab.</li>
+            <li><strong>Unit của engine — chưa áp dụng.</strong> Chưa có workspace <code>tools/winddoc/</code>. PoC runtime, benchmark và CI đa nền tảng chưa chạy trong lần đánh giá này.</li>
+          </ul>
+          <p>Git HEAD tại lúc đọc là <code>268851fb3d0dc59505c338379c070c1f9e25d380</code>. Dấu vân tay SHA-256 của 15 tệp đầu vào là <code>4cd912a1c997bd677d1157659e7ab0e22d548b7c8d6f782a7d9bae989e7c1ac2</code>. Tập đầu vào gồm master plan, 6 ADR, 4 trang D0 và 4 tệp evidence. Giá trị băm được tính trên các dòng UTF-8 <code>đường_dẫn_tương_đối[TAB]sha256_hex[LF]</code> sắp theo đường dẫn dùng dấu <code>/</code>.</p>
         </div>
-        <h2 id="phat-hien">Các điểm cần xử lý khi chốt D0</h2>
-        <ol>
-          <li><strong>Bổ sung bằng chứng cho quyết định chọn thư viện lõi.</strong> WD-01 yêu cầu đọc entrypoint, mô hình dữ liệu, xử lý lỗi và test, rồi lần theo một luồng từ nguồn qua IR đến đầu ra. Ledger và nhật ký chủ yếu ghi metadata, manifest, tên thư mục và giấy phép. Với pipeline parser được chọn, nên dẫn tệp hoặc symbol ở SHA đã kiểm tra, nêu nơi giữ vị trí nguồn, nơi báo lỗi và test minh họa. Khoa có thể ghi rõ phần sẽ kiểm chứng bằng PoC-001 ở D1. <a href="../../WindDoc-Master-Plan.html#WD-01">Yêu cầu WD-01</a> · <a href="source-ledger.html#phuong-phap-gioi-han">Giới hạn ledger</a> · <a href="evidence/d0-audit-commands.txt">Nhật ký nguồn</a>.</li>
-          <li><strong>Chốt lịch PoC và giữ tiêu chí Windows/Linux.</strong> Hub đưa PoC-005 vào D1, còn phiếu chi tiết đặt CSS/Vite ở D2 và Lit/Web Awesome ở D3. Log xếp PoC-004 vào D3–D4, trong khi phiếu ghi D2. WD-09 yêu cầu PoC-009 kiểm tính xác định trên Windows/Linux. Phiếu hiện chỉ ghi Windows 11 và mục tiêu hiệu năng. Cần chỉ định cùng bộ fixture, cùng đầu vào và đầu ra hoặc hash phải khớp trên hai hệ điều hành. <a href="index.html#gate-phe-duyet">Hub</a> · <a href="evidence/d0-audit-commands.txt">Log mục 6</a> · <a href="poc-and-fixtures.html#POC-DOC-005">PoC-005</a> · <a href="poc-and-fixtures.html#POC-DOC-009">PoC-009</a> · <a href="../../WindDoc-Master-Plan.html#WD-09">Ma trận gốc</a>.</li>
-          <li><strong>Cho phép chạy lại kết quả PASS đã công bố.</strong> Hub dẫn lệnh <code>rtk proxy node verify-d0.mjs</code>. Tìm cả tệp ẩn và bị Git bỏ qua trong worktree không thấy script đó. Các trang D0 và bộ evidence đang ở trạng thái untracked, nên chỉ checkout <code>268851f</code> sẽ thiếu đầu vào. Khi khóa baseline, lưu script hoặc lệnh tương đương cùng phiên bản hồ sơ. <a href="index.html#ket-qua-kiem-thu">Kết quả được công bố</a>.</li>
-        </ol>
-        <h2 id="xac-minh">Kết quả đối chiếu độc lập</h2>
-        <ul>
-          <li><strong>GitHub và npm — đạt.</strong> Với từng mục JSON, truy vấn <code>GET /repos/{owner}/{repo}/commits/{sha}</code> ở GitHub và <code>GET /{package}/{version}</code> ở npm registry. Cả 20 SHA khớp repo tương ứng. Cả 26 cặp tên/phiên bản trả về <code>dist.integrity</code> và <code>engines</code> khớp snapshot. Phép kiểm so sánh metadata công bố. Kiểm tra byte của gói tải xuống và frozen install thuộc bước triển khai. <a href="evidence/r01-r16-github-audit.json">GitHub snapshot</a> · <a href="evidence/npm-candidates-audit.json">npm snapshot</a>.</li>
-          <li><strong>Functional tĩnh — đạt trong phạm vi đã kiểm.</strong> Dùng Python/lxml đọc 4 trang WindDoc và 6 ADR, so ID từ metadata với ID thực thể, kiểm tra đích của liên kết cục bộ và fragment theo tệp đích. Có 10 ID tài liệu, 53 ID thực thể, 0 trùng, 128 <code>data-ref</code> có quan hệ và fragment khớp. Từ README duyệt được 31 trang HTML trước khi thêm báo cáo này.</li>
-          <li><strong>E2E đọc tài liệu — đạt.</strong> Chrome headless mở README bằng <code>file://</code>, đi qua hub, ledger, mục SRC-DOC-016, candidate lock, PoC, ADR-001, ADR-003 và trở về README. Cả hai kích thước 1440×900 và 390×844 hoàn tất 12 lượt điều hướng mỗi kích thước. CSS nạp được, các trang trong luồng vừa chiều ngang, ghi nhận 0 ngoại lệ JavaScript và 0 yêu cầu HTTP(S) từ tab.</li>
-          <li><strong>Unit của engine — chưa áp dụng.</strong> Chưa có workspace <code>tools/winddoc/</code>. PoC runtime, benchmark và CI đa nền tảng chưa chạy trong lần đánh giá này.</li>
-        </ul>
-        <p>Git HEAD tại lúc đọc là <code>268851fb3d0dc59505c338379c070c1f9e25d380</code>. Dấu vân tay SHA-256 của 15 tệp đầu vào là <code>4cd912a1c997bd677d1157659e7ab0e22d548b7c8d6f782a7d9bae989e7c1ac2</code>. Tập đầu vào gồm master plan, 6 ADR, 4 trang D0 và 4 tệp evidence. Giá trị băm được tính trên các dòng UTF-8 <code>đường_dẫn_tương_đối[TAB]sha256_hex[LF]</code> sắp theo đường dẫn dùng dấu <code>/</code>.</p>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="poc-results.html"><span>← Trước</span>Kết quả PoC</a>
+          <a class="next" href="d1-report.html"><span>Tiếp →</span>Báo cáo D1</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-WD-004</code> · rev 1 · Nguồn: <code>docs/winddoc/d0-review.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
       </article>
     </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#nghiem-thu">Mức hoàn thành theo master plan</a></li>
+        <li><a href="#phat-hien">Các điểm cần xử lý khi chốt D0</a></li>
+        <li><a href="#xac-minh">Kết quả đối chiếu độc lập</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
   </div>
 </body>
 </html>

@@ -23,6 +23,8 @@
       "items": { "type": "string", "minLength": 1 }
     },
     "maxBytesPerDoc": { "type": "integer", "minimum": 1024 },
+    "navFile": { "type": "string", "minLength": 1 },
+    "modelFile": { "type": "string", "minLength": 1 },
     "previewFiles": {
       "type": "array",
       "uniqueItems": true,

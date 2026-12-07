@@ -12,167 +12,277 @@
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
 <body>
-  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
   <header class="topbar">
-    <div class="topbar-inner">
-      <span class="brand"><span class="brand-mark" aria-hidden="true">W</span> <a href="../../README.html">WindAgent V2</a></span>
-      <span class="approval">Approved · Đã duyệt 06/12/2026</span>
-    </div>
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="master-plan.html">WindDoc</a></li>
+        <li aria-current="page">Candidate lock</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
   </header>
-  <div class="layout">
-    <nav class="sidebar" aria-label="Mục lục">
-      <p class="sidebar-title">Mục lục</p>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
       <ul>
-        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
-        <li><a href="index.html">WindDoc D0 Hub</a></li>
-        <li><a href="#RSR-DOC-001">RSR-DOC-001 · Toolchain &amp; Node 24.19</a></li>
-        <li><a href="#RSR-DOC-002">RSR-DOC-002 · P0 Core &amp; Portal</a></li>
-        <li><a href="#RSR-DOC-003">RSR-DOC-003 · P0 QA &amp; Testing</a></li>
-        <li><a href="#RSR-DOC-004">RSR-DOC-004 · P1 Deferred</a></li>
-        <li><a href="#manifest-de-xuat">Manifest đề xuất cho D1</a></li>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="master-plan.html">Master plan</a></li>
+        <li><a href="project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="index.html">Hồ sơ D0</a></li>
+        <li><a href="source-ledger.html">Source ledger</a></li>
+        <li><a href="candidate-lock.html" aria-current="page">Candidate lock</a></li>
+        <li><a href="poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="poc-results.html">Kết quả PoC</a></li>
+        <li><a href="d0-review.html">Đánh giá D0</a></li>
+        <li><a href="d1-report.html">Báo cáo D1</a></li>
+        <li><a href="d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
       </ul>
     </nav>
-    <main id="noi-dung" tabindex="-1">
-      <header class="hero">
-        <p class="eyebrow">WindDoc · D0 Research Lock · Dependency Baseline</p>
-        <h1>Candidate Stack &amp; Toolchain Lock</h1>
-        <p>Khóa phiên bản đề xuất, giấy phép và mã băm SHA-512 từ npm registry ngày 06/12/2026 (ICT). Phân tách rõ bộ gói P0 (D1–D2) với các gói P1 bị hoãn đến khi PoC đạt ngưỡng (D3–D4).</p>
-      </header>
-      <article id="DOC-WD-002" class="sample doc-body" data-type="document" data-status="approved">
-        <dl class="metadata">
-          <div><dt>Document ID</dt><dd><code>DOC-WD-002</code></dd></div>
-          <div><dt>Trạng thái</dt><dd><span class="status">Approved</span> · Đã duyệt 06/12/2026 (khóa D1)</dd></div>
-          <div><dt>Bằng chứng JSON</dt><dd><a href="evidence/npm-candidates-audit.json">npm-candidates-audit.json</a> (26 mục)</dd></div>
-        </dl>
-
-        <section id="RSR-DOC-001" data-type="research" data-status="approved">
-          <h2>RSR-DOC-001 · Chuẩn hóa toolchain &amp; runtime trên Windows 11</h2>
-          <p>Kết quả kiểm tra máy phát triển ngày 06/12/2026 giải quyết ba điểm lệch so với bản nháp <code>WD-05</code>:</p>
-          <ul>
-            <li><strong>Node.js thực tế là <code>v24.19.0</code> (Active LTS)</strong> — thay cho ghi chú "Node 22" cũ trong <code>WD-05</code>. Toàn bộ gói P0 được khóa đều khai báo hỗ trợ Node <code>24.19.0</code> (đặc biệt <code>html-validate@11.26.0</code> yêu cầu <code>^22.22.0 || &gt;= 24.8.0</code> và <code>vitest@5.1.2</code> yêu cầu <code>^22.12.0 || ^24.0.0 || &gt;=26.0.0</code>).</li>
-            <li><strong>Tách <code>pnpm@12.26.0</code> khỏi G0 <code>bun@1.4.5</code>:</strong> Root repo dùng <code>bun@1.4.5</code> trong <code>.tools</code> cho ứng dụng Tauri G0. <code>pnpm</code> hiện chưa có trên PATH hệ thống, nhưng <code>corepack 0.35.0</code> đi kèm Node 24.19.0 cho phép cấp <code>pnpm@12.26.0</code> riêng cho workspace <code>tools/winddoc/</code> ở bước D1 <code>WD-T02</code> mà không làm thay đổi <code>bun.lock</code> hay PATH hệ thống.</li>
-            <li><strong>Pin <code>typescript@5.9.3</code> thay vì <code>7.0.2</code>:</strong> <code>npm view typescript</code> trả bản <code>latest</code> là <code>7.0.2</code> (bản native Go kéo 20 dependency nhị phân theo nền tảng), trong khi <code>apps/desktop</code> đang dùng ổn định <code>typescript@5.9.3</code> (Apache-2.0, 0 dependency). Chọn <code>5.9.3</code> cho D1 để tránh rủi ro hệ sinh thái mới.</li>
-          </ul>
-          <p>Quyết định liên quan: <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a>.</p>
-        </section>
-
-        <section id="RSR-DOC-002" data-type="research" data-status="approved">
-          <h2>RSR-DOC-002 · P0 Core Compiler &amp; Portal Build Stack (D1–D2)</h2>
-          <div class="table-frame" role="region" tabindex="0" aria-labelledby="p0-core-cap">
-            <table>
-              <caption id="p0-core-cap">Các gói P0 lõi biên dịch và đóng gói tài liệu</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Gói</th>
-                  <th scope="col">Version</th>
-                  <th scope="col">License</th>
-                  <th scope="col">Module / Engines</th>
-                  <th scope="col">Direct deps</th>
-                  <th scope="col">SHA-512 integrity</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row"><code>pnpm</code></th><td><code>12.26.0</code></td><td>MIT</td><td>ESM · Node <code>&gt;=18</code></td><td>0</td><td><code>sha512-W05eCOcD3LyL/gkedH0c9ws0Sdlto5E3sFDLSQTz6qTOPPnkX7CaMpCmTwPY6LNw+VuQ75qTf9APs5+DNINFqQ==</code></td></tr>
-                <tr><th scope="row"><code>typescript</code></th><td><code>5.9.3</code></td><td>Apache-2.0</td><td>CJS/CLI · Node <code>&gt;=14.17</code></td><td>0</td><td><code>sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==</code></td></tr>
-                <tr><th scope="row"><code>unified</code></th><td><code>11.0.5</code></td><td>MIT</td><td>ESM · Node any</td><td>7</td><td><code>sha512-xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA==</code></td></tr>
-                <tr><th scope="row"><code>rehype-parse</code></th><td><code>9.0.1</code></td><td>MIT</td><td>ESM · Node any</td><td>3</td><td><code>sha512-ksCzCD0Fgfh7trPDxr2rSylbwq9iYDkSn8TCDmEJ49ljEUBxDVCzCHv7QNzZOfODanX4+bWQ4WZqLCRWYLfhag==</code></td></tr>
-                <tr><th scope="row"><code>rehype-stringify</code></th><td><code>10.0.1</code></td><td>MIT</td><td>ESM · Node any</td><td>3</td><td><code>sha512-k9ecfXHmIPuFVI61B9DeLPN0qFHfawM6RsuX48hoqlaKSF61RskNjSm1lI8PhBEM0MRdLxVVm4WmTqJQccH9mA==</code></td></tr>
-                <tr><th scope="row"><code>parse5</code></th><td><code>8.1.1</code></td><td>MIT</td><td>ESM · Node any</td><td>1</td><td><code>sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==</code></td></tr>
-                <tr><th scope="row"><code>hast-util-from-html</code></th><td><code>2.1.0</code></td><td>MIT</td><td>ESM · Node any</td><td>6</td><td><code>sha512-873p9AuH93gBnATbH8rU3YvjTKxyrIeWd/M9tiLMzn3G82Os0xhQurctfnbYUSrDXoyjbJGpJ2qmTpefMw7ZaQ==</code></td></tr>
-                <tr><th scope="row"><code>@types/hast</code></th><td><code>3.0.5</code></td><td>MIT</td><td>Types</td><td>1</td><td><code>sha512-rp/ezSWaD1m44dPKICGhiskI13nVr7qTloFwDa/IYkhhf5nzwP+zIQcIJh3WIFSBOy/H1PzB40jPjMDksN4F+g==</code></td></tr>
-                <tr><th scope="row"><code>unist-util-visit</code></th><td><code>5.2.0</code></td><td>MIT</td><td>ESM · Node any</td><td>3</td><td><code>sha512-fpsYs/VVoZxfGY9/j3FQpZmN8wdLJaV1Pt38AaJNZu9uKIHcFU3halCdBveEq1HGKO1OEfJY65w1zvoFV1b3qQ==</code></td></tr>
-                <tr><th scope="row"><code>ajv</code></th><td><code>8.20.0</code></td><td>MIT</td><td>CJS/ESM-compat</td><td>4</td><td><code>sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==</code></td></tr>
-                <tr><th scope="row"><code>vite</code></th><td><code>8.4.1</code></td><td>MIT</td><td>ESM · Node <code>^20.19 || &gt;=22.12</code></td><td>5</td><td><code>sha512-2bl8n3+GkKBKQQR8CZC+t+3NvjWCBNh9S0Dbfu7hr7+Jjeg71jcZk7uKF6mo8GZXjIws+Nl6jhvAfHUO320VuQ==</code></td></tr>
-              </tbody>
-            </table>
-          </div>
-          <p>Quyết định liên quan: <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a> · PoC đối chứng parser: <a data-ref="POC-DOC-001" data-relation="references" href="poc-and-fixtures.html#POC-DOC-001">POC-DOC-001</a>.</p>
-        </section>
-
-        <section id="RSR-DOC-003" data-type="research" data-status="approved">
-          <h2>RSR-DOC-003 · P0 Quality, Validation &amp; Testing Stack</h2>
-          <div class="table-frame" role="region" tabindex="0" aria-labelledby="p0-qa-cap">
-            <table>
-              <caption id="p0-qa-cap">Các công cụ kiểm tra HTML, liên kết và kiểm thử tự động (P0)</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Công cụ</th>
-                  <th scope="col">Version</th>
-                  <th scope="col">License</th>
-                  <th scope="col">Engines / Nền tảng</th>
-                  <th scope="col">Ràng buộc dùng</th>
-                  <th scope="col">SHA-512 / Asset</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row"><code>html-validate</code></th><td><code>11.26.0</code></td><td>MIT</td><td>CJS (`exports`) · Node <code>^22.22 || &gt;=24.8</code></td><td>Kiểm HTML sinh ra ở D1/D2</td><td><code>sha512-v/EG5xoO7IVrUoEnbZlvlgqjZkyJQSS3cqBZhONy4MLfqi17ZokUdTrK7ypcM2J4RnWMHSUd8QbZM4BvQ8sKdg==</code></td></tr>
-                <tr><th scope="row"><code>lychee</code></th><td><code>0.24.2</code></td><td>Apache-2.0 / MIT</td><td>Rust CLI Windows x64</td><td>Chế độ <code>--offline</code> trong PR; external nightly</td><td><code>lychee-x86_64-pc-windows-msvc.zip</code> (6.868.524 B + <code>.sha256</code>)</td></tr>
-                <tr><th scope="row"><code>vitest</code></th><td><code>5.1.2</code></td><td>MIT</td><td>ESM · Node <code>^22.12 || ^24 || &gt;=26</code></td><td>Unit &amp; integration tests</td><td><code>sha512-VIa2wXV208WraXUbzH+dQUrGcFpPuaiRA8HlhXS8R6/sy9cynw6OMqGj8fmAlH1hot7huTCtWUE14+FdXU3eLw==</code></td></tr>
-                <tr><th scope="row"><code>playwright</code></th><td><code>1.65.2</code></td><td>Apache-2.0</td><td>Node <code>&gt;=20</code></td><td>E2E browser smoke, JS-off, mobile</td><td><code>sha512-Bfg9lfUnqknFzjWrvz2GMckl656TWYwDHiR+T8MQK1V+Sp1D+ODuxpcsnMQ31BYH+LBiKs6kXRMInesqO8F41w==</code></td></tr>
-                <tr><th scope="row"><code>@axe-core/playwright</code></th><td><code>4.14.1</code></td><td><strong>MPL-2.0</strong></td><td>Node <code>&gt;=22.12.0</code></td><td><strong>Chỉ devDependencies</strong> (test A11y, không bundle)</td><td><code>sha512-cSN1ijrWLnlOof22sPN4RtWGSoPpt7GzOVyOKomyhnPsy1fPNoRdBiJAUziuCRs8KoK50kKufiMUFt7itAuwOg==</code></td></tr>
-              </tbody>
-            </table>
-          </div>
-          <p>Quyết định liên quan: <a data-ref="ADR-DOC-006" data-relation="references" href="../adr/ADR-DOC-006-quality-gates-lifecycle.html#ADR-DOC-006">ADR-DOC-006</a>.</p>
-        </section>
-
-        <section id="RSR-DOC-004" data-type="research" data-status="approved">
-          <h2>RSR-DOC-004 · P1 Deferred Candidates (Hoãn đến D3–D4, bắt buộc qua PoC)</h2>
-          <div class="callout info">
-            <strong>Nguyên tắc chặn phình phạm vi</strong>
-            <p>Tuyệt đối không cài bất kỳ gói nào trong bảng dưới đây ở D1. Chỉ mở khóa sau khi D1/D2 đạt gate và PoC tương ứng (<a data-ref="POC-DOC-005" data-relation="references" href="poc-and-fixtures.html#POC-DOC-005">POC-DOC-005</a> đến <a data-ref="POC-DOC-008" data-relation="references" href="poc-and-fixtures.html#POC-DOC-008">POC-DOC-008</a>) chứng minh hiệu quả.</p>
-          </div>
-          <div class="table-frame" role="region" tabindex="0" aria-labelledby="p1-def-cap">
-            <table>
-              <caption id="p1-def-cap">Ứng viên P1 đã kiểm tra registry nhưng hoãn tới D3–D4</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Gói</th>
-                  <th scope="col">Version</th>
-                  <th scope="col">License</th>
-                  <th scope="col">Direct deps / Engines</th>
-                  <th scope="col">Ghi chú &amp; PoC cổng</th>
-                  <th scope="col">SHA-512 integrity</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row"><code>pagefind</code></th><td><code>1.6.0</code></td><td>MIT</td><td>0 deps · ESM</td><td>D3 · <a data-ref="POC-DOC-007" data-relation="references" href="poc-and-fixtures.html#POC-DOC-007">POC-DOC-007</a> (VI/EN &amp; exact UID)</td><td><code>sha512-yeOd9EA0TUE1PUfbQIluBxzPadBG5/0BV48FAxwMVLkhZcOvwCz6TX4/a/Ofz97pF9/FwwT7CVbTC97BfmI+LQ==</code></td></tr>
-                <tr><th scope="row"><code>graphology</code></th><td><code>0.26.0</code></td><td>MIT</td><td>1 dep (<code>events</code>)</td><td>D3 · <a data-ref="POC-DOC-006" data-relation="references" href="poc-and-fixtures.html#POC-DOC-006">POC-DOC-006</a> (5k/15k multigraph)</td><td><code>sha512-8SSImzgUUYC89Z042s+0r/vMibY7GX/Emz4LDO5e7jYXhuoWfHISPFJYjpRLUSJGq6UQ6xlenvX1p/hJdfXuXg==</code></td></tr>
-                <tr><th scope="row"><code>sigma</code></th><td><code>4.0.6</code></td><td>MIT</td><td>2 deps</td><td>D3 · <a data-ref="POC-DOC-006" data-relation="references" href="poc-and-fixtures.html#POC-DOC-006">POC-DOC-006</a> (lazy render + table fallback)</td><td><code>sha512-3yD7On7NLHGMkBcG2fyhIECxkliqZ+lVcTBS1Lfm/qnndQVGMB+Xp2qL1A/co1qUJAM5bKank3cSrNO5L6J9Zw==</code></td></tr>
-                <tr><th scope="row"><code>@modelcontextprotocol/server</code></th><td><code>2.4.0</code></td><td>Apache-2.0</td><td>2 deps (<code>zod@^4.2</code>, <code>core</code>) · Node <code>&gt;=20</code></td><td>D4 · <a data-ref="POC-DOC-008" data-relation="references" href="poc-and-fixtures.html#POC-DOC-008">POC-DOC-008</a> (nhánh modular v2)</td><td><code>sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q==</code></td></tr>
-                <tr><th scope="row"><code>@modelcontextprotocol/core</code></th><td><code>2.4.0</code></td><td>Apache-2.0</td><td>1 dep (<code>zod@^4.2</code>) · Node <code>&gt;=20</code></td><td>D4 · đi kèm <code>server@2.4.0</code></td><td><code>sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q==</code></td></tr>
-                <tr><th scope="row"><code>@modelcontextprotocol/sdk</code></th><td><code>1.32.2</code></td><td>MIT</td><td>17 deps · Node <code>&gt;=18</code></td><td>D4 · <a data-ref="POC-DOC-008" data-relation="references" href="poc-and-fixtures.html#POC-DOC-008">POC-DOC-008</a> (nhánh fallback v1)</td><td><code>sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==</code></td></tr>
-                <tr><th scope="row"><code>lit</code></th><td><code>3.3.3</code></td><td>BSD-3-Clause</td><td>3 deps · ESM</td><td>D3 · <a data-ref="POC-DOC-005" data-relation="references" href="poc-and-fixtures.html#POC-DOC-005">POC-DOC-005</a> (tránh Shadow DOM cho prose)</td><td><code>sha512-fycuvZg/hkpozL00lm1pEJH5nN/lr9ZXd6mJI2HSN4+Bzc+LDNdEApJ6HFbPkdFNHLvOplIIuJvxkS4XUxqirw==</code></td></tr>
-                <tr><th scope="row"><code>@awesome.me/webawesome</code></th><td><code>3.15.0</code></td><td>MIT</td><td>14 deps · Node <code>&gt;=14.17</code></td><td>D3 · <a data-ref="POC-DOC-005" data-relation="references" href="poc-and-fixtures.html#POC-DOC-005">POC-DOC-005</a> (bundle weight gate)</td><td><code>sha512-r2RWOu/QAaTShbTy3QfpOw+j2Mc7z+iY/PA1rBbsmrWOm2DMv7K2wNYe4IXt6TgTswkrKuQM19RCGC5FJh7GFg==</code></td></tr>
-                <tr><th scope="row"><code>mermaid</code></th><td><code>12.4.1</code></td><td>MIT</td><td>22 deps · Node <code>&gt;=22.12</code></td><td>D3 · render SVG cục bộ offline</td><td><code>sha512-8uCLCSeow+N6CrNzAB54lbNFipC1DOPXZeOTeSlfvJaNUohg0A9eebmJNxs4Ik/OyEDqmF2thvyCzkwkmNnTtg==</code></td></tr>
-                <tr><th scope="row"><code>shiki</code></th><td><code>4.6.0</code></td><td>MIT</td><td>8 deps · Node <code>&gt;=20</code></td><td>D3 · optional build-time highlighting</td><td><code>sha512-imjLsVHgPuWhvpU3P+zOekvMYqnel7QmKsFC4Sn0fCuAvaaalBsxwKEsrU8Ko5BdFnZA6Go/8a0RzahS634UgA==</code></td></tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section id="manifest-de-xuat">
-          <h2>Manifest đề xuất cho bước D1 (chưa tạo/chưa cài trong D0)</h2>
-          <p>Khi Khoa duyệt D0 để mở khóa nhiệm vụ <code>WD-T02</code>, tệp <code>tools/winddoc/package.json</code> đề xuất khởi tạo với bộ phiên bản chính xác sau (không dùng ký tự <code>^</code> hay <code>~</code> tự trôi):</p>
-          <pre><code>{
-  "name": "winddoc-workspace",
-  "private": true,
-  "type": "module",
-  "packageManager": "pnpm@12.26.0",
-  "engines": { "node": "&gt;=24.19.0 &lt;25" },
-  "devDependencies": {
-    "typescript": "5.9.3",
-    "vitest": "5.1.2",
-    "html-validate": "11.26.0",
-    "playwright": "1.65.2",
-    "@axe-core/playwright": "4.14.1"
-  }
-}</code></pre>
-          <p><code>packages/core/package.json</code> dùng <code>unified: "11.0.5"</code>, <code>rehype-parse: "9.0.1"</code>, <code>rehype-stringify: "10.0.1"</code>, <code>parse5: "8.1.1"</code>, <code>unist-util-visit: "5.2.0"</code>, <code>@types/hast: "3.0.5"</code>, <code>ajv: "8.20.0"</code>; <code>packages/portal/package.json</code> dùng <code>vite: "8.4.1"</code>.</p>
-        </section>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-WD-002" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">WindDoc · D0 Research Lock · Dependency Baseline</p>
+          <h1>Candidate Stack &amp; Toolchain Lock</h1>
+          <p class="lede">Khóa phiên bản đề xuất, giấy phép và mã băm SHA-512 từ npm registry ngày 06/12/2026 (ICT). Phân tách rõ bộ gói P0 (D1–D2) với các gói P1 bị hoãn đến khi PoC đạt ngưỡng (D3–D4).</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-WD-002</code></dd></div>
+            <div><dt>Loại</dt><dd>research</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>winddoc-core</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+                  <dl class="metadata">
+                    <div><dt>Document ID</dt><dd><code>DOC-WD-002</code></dd></div>
+                    <div><dt>Trạng thái</dt><dd><span class="status">Approved</span> · Đã duyệt 06/12/2026 (khóa D1)</dd></div>
+                    <div><dt>Bằng chứng JSON</dt><dd><a href="evidence/npm-candidates-audit.json">npm-candidates-audit.json</a> (26 mục)</dd></div>
+                  </dl>
+          
+                  <section id="RSR-DOC-001" data-type="research" data-status="approved">
+                    <h2>RSR-DOC-001 · Chuẩn hóa toolchain &amp; runtime trên Windows 11</h2>
+                    <p>Kết quả kiểm tra máy phát triển ngày 06/12/2026 giải quyết ba điểm lệch so với bản nháp <code>WD-05</code>:</p>
+                    <ul>
+                      <li><strong>Node.js thực tế là <code>v24.19.0</code> (Active LTS)</strong> — thay cho ghi chú "Node 22" cũ trong <code>WD-05</code>. Toàn bộ gói P0 được khóa đều khai báo hỗ trợ Node <code>24.19.0</code> (đặc biệt <code>html-validate@11.26.0</code> yêu cầu <code>^22.22.0 || &gt;= 24.8.0</code> và <code>vitest@5.1.2</code> yêu cầu <code>^22.12.0 || ^24.0.0 || &gt;=26.0.0</code>).</li>
+                      <li><strong>Tách <code>pnpm@12.26.0</code> khỏi G0 <code>bun@1.4.5</code>:</strong> Root repo dùng <code>bun@1.4.5</code> trong <code>.tools</code> cho ứng dụng Tauri G0. <code>pnpm</code> hiện chưa có trên PATH hệ thống, nhưng <code>corepack 0.35.0</code> đi kèm Node 24.19.0 cho phép cấp <code>pnpm@12.26.0</code> riêng cho workspace <code>tools/winddoc/</code> ở bước D1 <code>WD-T02</code> mà không làm thay đổi <code>bun.lock</code> hay PATH hệ thống.</li>
+                      <li><strong>Pin <code>typescript@5.9.3</code> thay vì <code>7.0.2</code>:</strong> <code>npm view typescript</code> trả bản <code>latest</code> là <code>7.0.2</code> (bản native Go kéo 20 dependency nhị phân theo nền tảng), trong khi <code>apps/desktop</code> đang dùng ổn định <code>typescript@5.9.3</code> (Apache-2.0, 0 dependency). Chọn <code>5.9.3</code> cho D1 để tránh rủi ro hệ sinh thái mới.</li>
+                    </ul>
+                    <p>Quyết định liên quan: <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a>.</p>
+                  </section>
+          
+                  <section id="RSR-DOC-002" data-type="research" data-status="approved">
+                    <h2>RSR-DOC-002 · P0 Core Compiler &amp; Portal Build Stack (D1–D2)</h2>
+                    <div class="table-frame" role="region" tabindex="0" aria-labelledby="p0-core-cap">
+                      <table>
+                        <caption id="p0-core-cap">Các gói P0 lõi biên dịch và đóng gói tài liệu</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Gói</th>
+                            <th scope="col">Version</th>
+                            <th scope="col">License</th>
+                            <th scope="col">Module / Engines</th>
+                            <th scope="col">Direct deps</th>
+                            <th scope="col">SHA-512 integrity</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr><th scope="row"><code>pnpm</code></th><td><code>12.26.0</code></td><td>MIT</td><td>ESM · Node <code>&gt;=18</code></td><td>0</td><td><code>sha512-W05eCOcD3LyL/gkedH0c9ws0Sdlto5E3sFDLSQTz6qTOPPnkX7CaMpCmTwPY6LNw+VuQ75qTf9APs5+DNINFqQ==</code></td></tr>
+                          <tr><th scope="row"><code>typescript</code></th><td><code>5.9.3</code></td><td>Apache-2.0</td><td>CJS/CLI · Node <code>&gt;=14.17</code></td><td>0</td><td><code>sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==</code></td></tr>
+                          <tr><th scope="row"><code>unified</code></th><td><code>11.0.5</code></td><td>MIT</td><td>ESM · Node any</td><td>7</td><td><code>sha512-xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA==</code></td></tr>
+                          <tr><th scope="row"><code>rehype-parse</code></th><td><code>9.0.1</code></td><td>MIT</td><td>ESM · Node any</td><td>3</td><td><code>sha512-ksCzCD0Fgfh7trPDxr2rSylbwq9iYDkSn8TCDmEJ49ljEUBxDVCzCHv7QNzZOfODanX4+bWQ4WZqLCRWYLfhag==</code></td></tr>
+                          <tr><th scope="row"><code>rehype-stringify</code></th><td><code>10.0.1</code></td><td>MIT</td><td>ESM · Node any</td><td>3</td><td><code>sha512-k9ecfXHmIPuFVI61B9DeLPN0qFHfawM6RsuX48hoqlaKSF61RskNjSm1lI8PhBEM0MRdLxVVm4WmTqJQccH9mA==</code></td></tr>
+                          <tr><th scope="row"><code>parse5</code></th><td><code>8.1.1</code></td><td>MIT</td><td>ESM · Node any</td><td>1</td><td><code>sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==</code></td></tr>
+                          <tr><th scope="row"><code>hast-util-from-html</code></th><td><code>2.1.0</code></td><td>MIT</td><td>ESM · Node any</td><td>6</td><td><code>sha512-873p9AuH93gBnATbH8rU3YvjTKxyrIeWd/M9tiLMzn3G82Os0xhQurctfnbYUSrDXoyjbJGpJ2qmTpefMw7ZaQ==</code></td></tr>
+                          <tr><th scope="row"><code>@types/hast</code></th><td><code>3.0.5</code></td><td>MIT</td><td>Types</td><td>1</td><td><code>sha512-rp/ezSWaD1m44dPKICGhiskI13nVr7qTloFwDa/IYkhhf5nzwP+zIQcIJh3WIFSBOy/H1PzB40jPjMDksN4F+g==</code></td></tr>
+                          <tr><th scope="row"><code>unist-util-visit</code></th><td><code>5.2.0</code></td><td>MIT</td><td>ESM · Node any</td><td>3</td><td><code>sha512-fpsYs/VVoZxfGY9/j3FQpZmN8wdLJaV1Pt38AaJNZu9uKIHcFU3halCdBveEq1HGKO1OEfJY65w1zvoFV1b3qQ==</code></td></tr>
+                          <tr><th scope="row"><code>ajv</code></th><td><code>8.20.0</code></td><td>MIT</td><td>CJS/ESM-compat</td><td>4</td><td><code>sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==</code></td></tr>
+                          <tr><th scope="row"><code>vite</code></th><td><code>8.4.1</code></td><td>MIT</td><td>ESM · Node <code>^20.19 || &gt;=22.12</code></td><td>5</td><td><code>sha512-2bl8n3+GkKBKQQR8CZC+t+3NvjWCBNh9S0Dbfu7hr7+Jjeg71jcZk7uKF6mo8GZXjIws+Nl6jhvAfHUO320VuQ==</code></td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <p>Quyết định liên quan: <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a> · PoC đối chứng parser: <a data-ref="POC-DOC-001" data-relation="references" href="poc-and-fixtures.html#POC-DOC-001">POC-DOC-001</a>.</p>
+                  </section>
+          
+                  <section id="RSR-DOC-003" data-type="research" data-status="approved">
+                    <h2>RSR-DOC-003 · P0 Quality, Validation &amp; Testing Stack</h2>
+                    <div class="table-frame" role="region" tabindex="0" aria-labelledby="p0-qa-cap">
+                      <table>
+                        <caption id="p0-qa-cap">Các công cụ kiểm tra HTML, liên kết và kiểm thử tự động (P0)</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Công cụ</th>
+                            <th scope="col">Version</th>
+                            <th scope="col">License</th>
+                            <th scope="col">Engines / Nền tảng</th>
+                            <th scope="col">Ràng buộc dùng</th>
+                            <th scope="col">SHA-512 / Asset</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr><th scope="row"><code>html-validate</code></th><td><code>11.26.0</code></td><td>MIT</td><td>CJS (`exports`) · Node <code>^22.22 || &gt;=24.8</code></td><td>Kiểm HTML sinh ra ở D1/D2</td><td><code>sha512-v/EG5xoO7IVrUoEnbZlvlgqjZkyJQSS3cqBZhONy4MLfqi17ZokUdTrK7ypcM2J4RnWMHSUd8QbZM4BvQ8sKdg==</code></td></tr>
+                          <tr><th scope="row"><code>lychee</code></th><td><code>0.24.2</code></td><td>Apache-2.0 / MIT</td><td>Rust CLI Windows x64</td><td>Chế độ <code>--offline</code> trong PR; external nightly</td><td><code>lychee-x86_64-pc-windows-msvc.zip</code> (6.868.524 B + <code>.sha256</code>)</td></tr>
+                          <tr><th scope="row"><code>vitest</code></th><td><code>5.1.2</code></td><td>MIT</td><td>ESM · Node <code>^22.12 || ^24 || &gt;=26</code></td><td>Unit &amp; integration tests</td><td><code>sha512-VIa2wXV208WraXUbzH+dQUrGcFpPuaiRA8HlhXS8R6/sy9cynw6OMqGj8fmAlH1hot7huTCtWUE14+FdXU3eLw==</code></td></tr>
+                          <tr><th scope="row"><code>playwright</code></th><td><code>1.65.2</code></td><td>Apache-2.0</td><td>Node <code>&gt;=20</code></td><td>E2E browser smoke, JS-off, mobile</td><td><code>sha512-Bfg9lfUnqknFzjWrvz2GMckl656TWYwDHiR+T8MQK1V+Sp1D+ODuxpcsnMQ31BYH+LBiKs6kXRMInesqO8F41w==</code></td></tr>
+                          <tr><th scope="row"><code>@axe-core/playwright</code></th><td><code>4.14.1</code></td><td><strong>MPL-2.0</strong></td><td>Node <code>&gt;=22.12.0</code></td><td><strong>Chỉ devDependencies</strong> (test A11y, không bundle)</td><td><code>sha512-cSN1ijrWLnlOof22sPN4RtWGSoPpt7GzOVyOKomyhnPsy1fPNoRdBiJAUziuCRs8KoK50kKufiMUFt7itAuwOg==</code></td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <p>Quyết định liên quan: <a data-ref="ADR-DOC-006" data-relation="references" href="../adr/ADR-DOC-006-quality-gates-lifecycle.html#ADR-DOC-006">ADR-DOC-006</a>.</p>
+                  </section>
+          
+                  <section id="RSR-DOC-004" data-type="research" data-status="approved">
+                    <h2>RSR-DOC-004 · P1 Deferred Candidates (Hoãn đến D3–D4, bắt buộc qua PoC)</h2>
+                    <div class="callout info">
+                      <strong>Nguyên tắc chặn phình phạm vi</strong>
+                      <p>Tuyệt đối không cài bất kỳ gói nào trong bảng dưới đây ở D1. Chỉ mở khóa sau khi D1/D2 đạt gate và PoC tương ứng (<a data-ref="POC-DOC-005" data-relation="references" href="poc-and-fixtures.html#POC-DOC-005">POC-DOC-005</a> đến <a data-ref="POC-DOC-008" data-relation="references" href="poc-and-fixtures.html#POC-DOC-008">POC-DOC-008</a>) chứng minh hiệu quả.</p>
+                    </div>
+                    <div class="table-frame" role="region" tabindex="0" aria-labelledby="p1-def-cap">
+                      <table>
+                        <caption id="p1-def-cap">Ứng viên P1 đã kiểm tra registry nhưng hoãn tới D3–D4</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Gói</th>
+                            <th scope="col">Version</th>
+                            <th scope="col">License</th>
+                            <th scope="col">Direct deps / Engines</th>
+                            <th scope="col">Ghi chú &amp; PoC cổng</th>
+                            <th scope="col">SHA-512 integrity</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr><th scope="row"><code>pagefind</code></th><td><code>1.6.0</code></td><td>MIT</td><td>0 deps · ESM</td><td>D3 · <a data-ref="POC-DOC-007" data-relation="references" href="poc-and-fixtures.html#POC-DOC-007">POC-DOC-007</a> (VI/EN &amp; exact UID)</td><td><code>sha512-yeOd9EA0TUE1PUfbQIluBxzPadBG5/0BV48FAxwMVLkhZcOvwCz6TX4/a/Ofz97pF9/FwwT7CVbTC97BfmI+LQ==</code></td></tr>
+                          <tr><th scope="row"><code>graphology</code></th><td><code>0.26.0</code></td><td>MIT</td><td>1 dep (<code>events</code>)</td><td>D3 · <a data-ref="POC-DOC-006" data-relation="references" href="poc-and-fixtures.html#POC-DOC-006">POC-DOC-006</a> (5k/15k multigraph)</td><td><code>sha512-8SSImzgUUYC89Z042s+0r/vMibY7GX/Emz4LDO5e7jYXhuoWfHISPFJYjpRLUSJGq6UQ6xlenvX1p/hJdfXuXg==</code></td></tr>
+                          <tr><th scope="row"><code>sigma</code></th><td><code>4.0.6</code></td><td>MIT</td><td>2 deps</td><td>D3 · <a data-ref="POC-DOC-006" data-relation="references" href="poc-and-fixtures.html#POC-DOC-006">POC-DOC-006</a> (lazy render + table fallback)</td><td><code>sha512-3yD7On7NLHGMkBcG2fyhIECxkliqZ+lVcTBS1Lfm/qnndQVGMB+Xp2qL1A/co1qUJAM5bKank3cSrNO5L6J9Zw==</code></td></tr>
+                          <tr><th scope="row"><code>@modelcontextprotocol/server</code></th><td><code>2.4.0</code></td><td>Apache-2.0</td><td>2 deps (<code>zod@^4.2</code>, <code>core</code>) · Node <code>&gt;=20</code></td><td>D4 · <a data-ref="POC-DOC-008" data-relation="references" href="poc-and-fixtures.html#POC-DOC-008">POC-DOC-008</a> (nhánh modular v2)</td><td><code>sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q==</code></td></tr>
+                          <tr><th scope="row"><code>@modelcontextprotocol/core</code></th><td><code>2.4.0</code></td><td>Apache-2.0</td><td>1 dep (<code>zod@^4.2</code>) · Node <code>&gt;=20</code></td><td>D4 · đi kèm <code>server@2.4.0</code></td><td><code>sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q==</code></td></tr>
+                          <tr><th scope="row"><code>@modelcontextprotocol/sdk</code></th><td><code>1.32.2</code></td><td>MIT</td><td>17 deps · Node <code>&gt;=18</code></td><td>D4 · <a data-ref="POC-DOC-008" data-relation="references" href="poc-and-fixtures.html#POC-DOC-008">POC-DOC-008</a> (nhánh fallback v1)</td><td><code>sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==</code></td></tr>
+                          <tr><th scope="row"><code>lit</code></th><td><code>3.3.3</code></td><td>BSD-3-Clause</td><td>3 deps · ESM</td><td>D3 · <a data-ref="POC-DOC-005" data-relation="references" href="poc-and-fixtures.html#POC-DOC-005">POC-DOC-005</a> (tránh Shadow DOM cho prose)</td><td><code>sha512-fycuvZg/hkpozL00lm1pEJH5nN/lr9ZXd6mJI2HSN4+Bzc+LDNdEApJ6HFbPkdFNHLvOplIIuJvxkS4XUxqirw==</code></td></tr>
+                          <tr><th scope="row"><code>@awesome.me/webawesome</code></th><td><code>3.15.0</code></td><td>MIT</td><td>14 deps · Node <code>&gt;=14.17</code></td><td>D3 · <a data-ref="POC-DOC-005" data-relation="references" href="poc-and-fixtures.html#POC-DOC-005">POC-DOC-005</a> (bundle weight gate)</td><td><code>sha512-r2RWOu/QAaTShbTy3QfpOw+j2Mc7z+iY/PA1rBbsmrWOm2DMv7K2wNYe4IXt6TgTswkrKuQM19RCGC5FJh7GFg==</code></td></tr>
+                          <tr><th scope="row"><code>mermaid</code></th><td><code>12.4.1</code></td><td>MIT</td><td>22 deps · Node <code>&gt;=22.12</code></td><td>D3 · render SVG cục bộ offline</td><td><code>sha512-8uCLCSeow+N6CrNzAB54lbNFipC1DOPXZeOTeSlfvJaNUohg0A9eebmJNxs4Ik/OyEDqmF2thvyCzkwkmNnTtg==</code></td></tr>
+                          <tr><th scope="row"><code>shiki</code></th><td><code>4.6.0</code></td><td>MIT</td><td>8 deps · Node <code>&gt;=20</code></td><td>D3 · optional build-time highlighting</td><td><code>sha512-imjLsVHgPuWhvpU3P+zOekvMYqnel7QmKsFC4Sn0fCuAvaaalBsxwKEsrU8Ko5BdFnZA6Go/8a0RzahS634UgA==</code></td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+          
+                  <section id="manifest-de-xuat">
+                    <h2>Manifest đề xuất cho bước D1 (chưa tạo/chưa cài trong D0)</h2>
+                    <p>Khi Khoa duyệt D0 để mở khóa nhiệm vụ <code>WD-T02</code>, tệp <code>tools/winddoc/package.json</code> đề xuất khởi tạo với bộ phiên bản chính xác sau (không dùng ký tự <code>^</code> hay <code>~</code> tự trôi):</p>
+                    <pre><code>{
+            "name": "winddoc-workspace",
+            "private": true,
+            "type": "module",
+            "packageManager": "pnpm@12.26.0",
+            "engines": { "node": "&gt;=24.19.0 &lt;25" },
+            "devDependencies": {
+              "typescript": "5.9.3",
+              "vitest": "5.1.2",
+              "html-validate": "11.26.0",
+              "playwright": "1.65.2",
+              "@axe-core/playwright": "4.14.1"
+            }
+          }</code></pre>
+                    <p><code>packages/core/package.json</code> dùng <code>unified: "11.0.5"</code>, <code>rehype-parse: "9.0.1"</code>, <code>rehype-stringify: "10.0.1"</code>, <code>parse5: "8.1.1"</code>, <code>unist-util-visit: "5.2.0"</code>, <code>@types/hast: "3.0.5"</code>, <code>ajv: "8.20.0"</code>; <code>packages/portal/package.json</code> dùng <code>vite: "8.4.1"</code>.</p>
+                  </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="source-ledger.html"><span>← Trước</span>Source ledger</a>
+          <a class="next" href="poc-and-fixtures.html"><span>Tiếp →</span>PoC và fixture</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-WD-002</code> · rev 1 · Nguồn: <code>docs/winddoc/candidate-lock.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
       </article>
-      <footer class="review-footer"><a href="#noi-dung">Về đầu trang</a> · <a href="index.html">WindDoc D0 Hub</a></footer>
     </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#RSR-DOC-001">RSR-DOC-001 · Chuẩn hóa toolchain &amp; runtime trên Windows 11</a></li>
+        <li><a href="#RSR-DOC-002">RSR-DOC-002 · P0 Core Compiler &amp; Portal Build Stack (D1–D2)</a></li>
+        <li><a href="#RSR-DOC-003">RSR-DOC-003 · P0 Quality, Validation &amp; Testing Stack</a></li>
+        <li><a href="#RSR-DOC-004">RSR-DOC-004 · P1 Deferred Candidates (Hoãn đến D3–D4, bắt buộc qua PoC)</a></li>
+        <li><a href="#manifest-de-xuat">Manifest đề xuất cho bước D1 (chưa tạo/chưa cài trong D0)</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
   </div>
 </body>
 </html>

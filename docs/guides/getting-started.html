@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-GUIDE-001">
+  <meta name="winddoc:type" content="guide">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Cài đặt và chạy Dev · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="../index.html">Bắt đầu</a></li>
+        <li aria-current="page">Cài đặt và chạy Dev</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="getting-started.html" aria-current="page">Cài đặt và chạy Dev</a></li>
+        <li><a href="build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-GUIDE-001" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">Hướng dẫn</p>
+          <h1>Cài đặt và chạy Dev</h1>
+          <p class="lede">Chuẩn bị máy Windows, đồng bộ dependency và mở ứng dụng ở profile Dev với HMR.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-GUIDE-001</code></dd></div>
+            <div><dt>Loại</dt><dd>guide</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="yeu-cau">
+            <h2>Yêu cầu máy</h2>
+            <ul>
+              <li>Windows 11 x64, Git, Rustup với Rust MSVC 1.97.1.</li>
+              <li>Visual Studio C++ x64 và Windows SDK.</li>
+              <li>WebView2 Evergreen Runtime.</li>
+              <li>Bun 1.4.5 trên PATH của shell.</li>
+            </ul>
+            <p>Các bản đã xác minh ở <a href="../G0/environment.html">hồ sơ môi trường G0</a>. Lệnh chạy bằng PowerShell từ thư mục gốc repo.</p>
+          </section>
+
+          <section id="bootstrap">
+            <h2>Chuẩn bị dependency</h2>
+            <figure class="code">
+              <figcaption>PowerShell</figcaption>
+              <pre><code>bun run bootstrap</code></pre>
+            </figure>
+            <p><code>bootstrap</code> kiểm prerequisite và đồng bộ dependency từ <code>bun.lock</code> và <code>Cargo.lock</code>.</p>
+            <div class="callout">
+              <strong>Bun cục bộ</strong>
+              <p>Nếu máy có Node/npm nhưng chưa có Bun, cài Bun vào <code>.tools/</code> (Git bỏ qua) rồi thêm PATH cho phiên hiện tại:</p>
+            </div>
+            <figure class="code">
+              <figcaption>PowerShell · Bun và pnpm cục bộ</figcaption>
+              <pre><code>npm.cmd install --prefix .tools --no-save --package-lock=false --no-audit --no-fund bun@1.4.5
+          $env:Path = "$(Join-Path $PWD '.tools\node_modules\bun\bin');$(Join-Path $PWD '.tools\pnpm\node_modules\.bin');$env:Path"</code></pre>
+            </figure>
+          </section>
+
+          <section id="dev">
+            <h2>Chạy Dev</h2>
+            <figure class="code">
+              <figcaption>PowerShell</figcaption>
+              <pre><code>bun run dev</code></pre>
+            </figure>
+            <ol class="steps">
+              <li><strong>Vite lắng nghe tại <code>127.0.0.1:1420</code>.</strong> Cargo build Desktop và runtime probe.</li>
+              <li><strong>Cửa sổ mở với profile Dev.</strong> UI hiển thị phiên bản, trạng thái Rust bridge và kết quả handshake với probe.</li>
+              <li><strong>Sửa React/CSS áp dụng qua HMR.</strong> Sửa nguồn hoặc manifest Rust thì công cụ build lại và mở lại cửa sổ.</li>
+              <li><strong>Dừng</strong> bằng cách đóng cửa sổ hoặc nhấn <kbd>Ctrl</kbd>+<kbd>C</kbd>. Nếu build Rust lỗi, sửa rồi lưu để thử lại.</li>
+            </ol>
+          </section>
+
+          <section id="profile">
+            <h2>Đường dẫn profile</h2>
+            <p>Dev và Production dùng identifier riêng nên không đọc ghi dữ liệu của nhau (<a href="../adr/ADR-G0-002-profile-isolation.html">ADR-G0-002</a>).</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="profile-caption">
+              <table>
+                <caption id="profile-caption">Vị trí dữ liệu theo profile</caption>
+                <thead><tr><th scope="col">Dữ liệu</th><th scope="col">Dev</th><th scope="col">Production</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Config</th><td><code>%APPDATA%\io.windagent.v2.dev\config</code></td><td><code>%APPDATA%\io.windagent.v2\config</code></td></tr>
+                  <tr><th scope="row">Data</th><td><code>%LOCALAPPDATA%\io.windagent.v2.dev\data</code></td><td><code>%LOCALAPPDATA%\io.windagent.v2\data</code></td></tr>
+                  <tr><th scope="row">Log</th><td><code>%LOCALAPPDATA%\io.windagent.v2.dev\logs\windagent.jsonl</code></td><td><code>%LOCALAPPDATA%\io.windagent.v2\logs\windagent.jsonl</code></td></tr>
+                  <tr><th scope="row">WebView2</th><td><code>%LOCALAPPDATA%\io.windagent.v2.dev\EBWebView</code></td><td><code>%LOCALAPPDATA%\io.windagent.v2\EBWebView</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="../../README.html"><span>← Trước</span>Giới thiệu dự án</a>
+          <a class="next" href="build-and-release.html"><span>Tiếp →</span>Kiểm tra, build và cài đặt</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-GUIDE-001</code> · rev 1 · Nguồn: <code>docs/guides/getting-started.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#yeu-cau">Yêu cầu máy</a></li>
+        <li><a href="#bootstrap">Chuẩn bị dependency</a></li>
+        <li><a href="#dev">Chạy Dev</a></li>
+        <li><a href="#profile">Đường dẫn profile</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

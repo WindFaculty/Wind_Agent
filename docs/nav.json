@@ -1,0 +1,105 @@
+{
+  "schemaVersion": "1.0.0",
+  "home": "docs/index.html",
+  "homeLabel": "Tài liệu",
+  "sections": [
+    {
+      "title": "Bắt đầu",
+      "pages": [
+        { "path": "docs/index.html", "title": "Trang chủ tài liệu" },
+        { "path": "README.html", "title": "Giới thiệu dự án" },
+        { "path": "docs/guides/getting-started.html", "title": "Cài đặt và chạy Dev" },
+        { "path": "docs/guides/build-and-release.html", "title": "Kiểm tra, build và cài đặt" },
+        { "path": "docs/guides/troubleshooting.html", "title": "Tra lỗi runtime probe" }
+      ]
+    },
+    {
+      "title": "Bản đồ dự án",
+      "pages": [
+        { "path": "docs/atlas/index.html", "title": "Tổng quan bằng sơ đồ" },
+        { "path": "docs/atlas/architecture.html", "title": "Kiến trúc qua sơ đồ" },
+        { "path": "docs/atlas/flows.html", "title": "Luồng chạy từng bước" },
+        { "path": "docs/atlas/traceability.html", "title": "Truy vết yêu cầu" },
+        { "path": "docs/atlas/tools.html", "title": "Bản tương tác và video" }
+      ]
+    },
+    {
+      "title": "G0 · Nền tảng",
+      "pages": [
+        { "path": "docs/G0/plan.html", "title": "Kế hoạch G0" },
+        { "path": "docs/G0/environment.html", "title": "Môi trường kiểm thử" },
+        { "path": "docs/G0/test-plan.html", "title": "Kế hoạch kiểm thử" },
+        { "path": "docs/G0/test-report.html", "title": "Kết quả kiểm thử" },
+        { "path": "docs/G0/implementation-report.html", "title": "Báo cáo triển khai" },
+        { "path": "docs/G0/gate.html", "title": "Quyết định exit gate" }
+      ]
+    },
+    {
+      "title": "G1 · Kiến trúc",
+      "pages": [
+        { "path": "docs/G1/index.html", "title": "Tổng quan G1" },
+        { "path": "docs/G1/system-architecture.html", "title": "Kiến trúc hệ thống" },
+        { "path": "docs/G1/module-charters.html", "title": "Charter 7 module" },
+        { "path": "docs/G1/contracts-and-ipc.html", "title": "Hợp đồng IPC và sự kiện" },
+        { "path": "docs/G1/security-and-requirements.html", "title": "Yêu cầu và bảo mật" }
+      ]
+    },
+    {
+      "title": "G2 · Vertical slice",
+      "pages": [
+        { "path": "docs/G2/implementation-report.html", "title": "Báo cáo triển khai G2" }
+      ]
+    },
+    {
+      "title": "Quyết định kiến trúc",
+      "pages": [
+        { "path": "docs/adr/index.html", "title": "Sổ ADR" },
+        { "path": "docs/adr/ADR-G0-001-stack-and-monorepo.html", "title": "G0-001 · Stack và monorepo" },
+        { "path": "docs/adr/ADR-G0-002-profile-isolation.html", "title": "G0-002 · Cô lập profile" },
+        { "path": "docs/adr/ADR-G0-003-ipc-sidecar.html", "title": "G0-003 · Probe và IPC v1" },
+        { "path": "docs/adr/ADR-G0-004-packaging.html", "title": "G0-004 · Installer NSIS" },
+        { "path": "docs/adr/ADR-DOC-001-html-canonical.html", "title": "DOC-001 · HTML chuẩn tắc" },
+        { "path": "docs/adr/ADR-DOC-002-id-and-relations.html", "title": "DOC-002 · ID và quan hệ" },
+        { "path": "docs/adr/ADR-DOC-003-workspace-and-ir.html", "title": "DOC-003 · Workspace và IR" },
+        { "path": "docs/adr/ADR-DOC-004-local-first-artifacts.html", "title": "DOC-004 · Artifact local-first" },
+        { "path": "docs/adr/ADR-DOC-005-readonly-context-mcp.html", "title": "DOC-005 · Context read-only" },
+        { "path": "docs/adr/ADR-DOC-006-quality-gates-lifecycle.html", "title": "DOC-006 · Quality gates" },
+        { "path": "docs/adr/ADR-DOC-007-facts-and-generated-regions.html", "title": "DOC-007 · Lớp sự thật" },
+        { "path": "docs/adr/ADR-DOC-008-code-doc-linking.html", "title": "DOC-008 · Nối mã và tài liệu" },
+        { "path": "docs/adr/ADR-DOC-009-ai-proposals.html", "title": "DOC-009 · Đề xuất do AI viết" },
+        { "path": "docs/adr/ADR-DOC-010-generated-diagrams.html", "title": "DOC-010 · Sơ đồ sinh tự động" },
+        { "path": "docs/adr/ADR-G1-001-ipc-transport-and-lifecycle.html", "title": "G1-001 · IPC v2" },
+        { "path": "docs/adr/ADR-G1-002-cancellation-and-state-ownership.html", "title": "G1-002 · Hủy và trạng thái" },
+        { "path": "docs/adr/ADR-G1-003-policy-approval-and-credential-boundary.html", "title": "G1-003 · Phê duyệt và credential" }
+      ]
+    },
+    {
+      "title": "WindDoc",
+      "pages": [
+        { "path": "docs/winddoc/master-plan.html", "title": "Master plan" },
+        { "path": "docs/winddoc/project-intelligence.html", "title": "Nghiên cứu Project Intelligence" },
+        { "path": "docs/winddoc/index.html", "title": "Hồ sơ D0" },
+        { "path": "docs/winddoc/source-ledger.html", "title": "Source ledger" },
+        { "path": "docs/winddoc/candidate-lock.html", "title": "Candidate lock" },
+        { "path": "docs/winddoc/poc-and-fixtures.html", "title": "PoC và fixture" },
+        { "path": "docs/winddoc/poc-results.html", "title": "Kết quả PoC" },
+        { "path": "docs/winddoc/d0-review.html", "title": "Đánh giá D0" },
+        { "path": "docs/winddoc/d1-report.html", "title": "Báo cáo D1" },
+        { "path": "docs/winddoc/d1-review.html", "title": "Nghiệm thu D1" }
+      ]
+    },
+    {
+      "title": "Đóng góp",
+      "pages": [
+        { "path": "docs/contributing/agent-workflow.html", "title": "Quy trình agent" },
+        { "path": "docs/contributing/style-guide.html", "title": "Quy chuẩn tài liệu" },
+        { "path": "docs/contributing/template.html", "title": "Mẫu trang" },
+        { "path": "docs/records/index.html", "title": "Nhật ký công việc" },
+        { "path": "docs/records/git-local-branch.html", "title": "Tạo nhánh Git local" },
+        { "path": "docs/records/commit-agent-workflow.html", "title": "Commit quy trình agent" },
+        { "path": "docs/records/html-docs-migration.html", "title": "Chuyển tài liệu sang HTML" },
+        { "path": "docs/records/github-connection.html", "title": "Kết nối GitHub" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-009">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR-DOC-009 · Đề xuất do AI viết, người duyệt · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Quyết định kiến trúc</a></li>
+        <li aria-current="page">DOC-009 · Đề xuất do AI viết</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Sổ ADR</a></li>
+        <li><a href="ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="ADR-DOC-009-ai-proposals.html" aria-current="page">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ADR-009" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">WindDoc · Architecture Decision Record</p>
+          <h1>ADR-DOC-009 · Đề xuất do AI viết, người duyệt</h1>
+          <p class="lede">Công cụ đóng gói bằng chứng; agent viết nháp trong phiên cục bộ; người duyệt qua PR.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ADR-009</code></dd></div>
+            <div><dt>Loại</dt><dd>adr</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ADR-DOC-009" data-type="adr" data-status="draft">
+            <h2>Trạng thái và định danh quyết định</h2>
+            <dl class="kv">
+              <dt>Decision ID</dt><dd><code>ADR-DOC-009</code> (Document <code>DOC-ADR-009</code>)</dd>
+              <dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span> · chờ chủ dự án duyệt</dd>
+              <dt>Phạm vi</dt><dd>Cách agent đề xuất cập nhật tài liệu khi mã hoặc bằng chứng thay đổi</dd>
+            </dl>
+
+            <h3 id="context">Bối cảnh</h3>
+            <p>Vùng sinh và lớp sự thật tự cập nhật phần dữ kiện. Phần ý định (mô tả module, thiết kế, lý do) vẫn cần người viết. Agent có thể viết bản nháp tốt nếu được cấp đúng context, nhưng mọi nội dung do AI viết phải được người duyệt trước khi thành chuẩn tắc (<a data-ref="ADR-DOC-005" href="ADR-DOC-005-readonly-context-mcp.html#ADR-DOC-005">ADR-DOC-005</a>).</p>
+
+            <h3 id="decision">Quyết định</h3>
+            <ol>
+              <li><strong><code>winddoc propose &lt;ID&gt;</code> chỉ đóng gói, không gọi LLM.</strong> Lệnh xuất gói bằng chứng JSON: section hiện tại của ID, sự thật liên quan, diff mã từ lần duyệt gần nhất, các contract và ADR approved liên quan, kèm provenance.</li>
+              <li><strong>LLM chỉ chạy trong phiên agent cục bộ.</strong> Agent đọc gói, viết diff HTML trên nhánh làm việc, chạy <code>sync</code> và <code>validate</code>. CI không có API key và không gọi LLM.</li>
+              <li><strong>Người duyệt quyết định.</strong> Đề xuất vào qua PR. Agent không tự đổi <code>winddoc:status</code> lên <code>approved</code> và không tăng revision của tài liệu approved khi chưa được duyệt.</li>
+              <li><strong>Đánh dấu nguồn gốc.</strong> Commit do agent tạo ghi rõ ID được cập nhật và gói bằng chứng đã dùng.</li>
+            </ol>
+
+            <h3 id="alternatives">Phương án đã cân nhắc</h3>
+            <ul>
+              <li><strong>Gọi LLM trong CI để tự sửa tài liệu:</strong> loại; cần secret trong CI, khó tái lập, dễ ghi đè ý định đã duyệt.</li>
+              <li><strong>Wiki sinh hoàn toàn bằng AI (kiểu DeepWiki):</strong> loại; <a data-ref="SRC-DOC-027" data-relation="justified-by" href="../winddoc/project-intelligence.html#SRC-DOC-027">SRC-DOC-027</a>.</li>
+            </ul>
+
+            <h3 id="consequences">Hệ quả</h3>
+            <ul>
+              <li>Công cụ WindDoc giữ tính tất định; kết quả <code>propose</code> tái lập được từ commit.</li>
+              <li>Chất lượng đề xuất phụ thuộc agent; người duyệt vẫn là cổng cuối.</li>
+            </ul>
+
+            <h3 id="revisit-rollback">Điều kiện xem xét lại và rollback</h3>
+            <p>Xem lại khi có nhu cầu chạy đề xuất tự động theo lịch và có cách quản lý secret được duyệt riêng.</p>
+
+            <h3 id="evidence">Bằng chứng</h3>
+            <ul>
+              <li><a data-ref="RSR-DOC-005" data-relation="justified-by" href="../winddoc/project-intelligence.html#RSR-DOC-005">RSR-DOC-005</a> · <a data-ref="SRC-DOC-025" data-relation="justified-by" href="../winddoc/project-intelligence.html#SRC-DOC-025">SRC-DOC-025</a> · <a data-ref="SRC-DOC-021" data-relation="justified-by" href="../winddoc/project-intelligence.html#SRC-DOC-021">SRC-DOC-021</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="ADR-DOC-008-code-doc-linking.html"><span>← Trước</span>DOC-008 · Nối mã và tài liệu</a>
+          <a class="next" href="ADR-DOC-010-generated-diagrams.html"><span>Tiếp →</span>DOC-010 · Sơ đồ sinh tự động</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ADR-009</code> · rev 1 · Nguồn: <code>docs/adr/ADR-DOC-009-ai-proposals.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ADR-DOC-009">Trạng thái và định danh quyết định</a>
+          <ul>
+            <li><a href="#context">Bối cảnh</a></li>
+            <li><a href="#decision">Quyết định</a></li>
+            <li><a href="#alternatives">Phương án đã cân nhắc</a></li>
+            <li><a href="#consequences">Hệ quả</a></li>
+            <li><a href="#revisit-rollback">Điều kiện xem xét lại và rollback</a></li>
+            <li><a href="#evidence">Bằng chứng</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

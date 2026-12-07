@@ -12,122 +12,235 @@
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
 <body>
-  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
   <header class="topbar">
-    <div class="topbar-inner">
-      <span class="brand"><span class="brand-mark" aria-hidden="true">W</span> <a href="../../README.html">WindAgent V2</a></span>
-      <span class="approval">Draft · Chờ Khoa phê duyệt</span>
-    </div>
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Quyết định kiến trúc</a></li>
+        <li aria-current="page">G1-001 · IPC v2</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
   </header>
-  <div class="layout">
-    <nav class="sidebar" aria-label="Mục lục">
-      <p class="sidebar-title">Mục lục</p>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
       <ul>
-        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
-        <li><a href="../G1/index.html">Hồ sơ G1</a></li>
-        <li><a href="#ADR-G1-001">ADR-G1-001</a></li>
-        <li><a href="#context">Bối cảnh</a></li>
-        <li><a href="#assumptions">Giả định</a></li>
-        <li><a href="#alternatives">Phương án &amp; tiêu chí</a></li>
-        <li><a href="#decision">Quyết định</a></li>
-        <li><a href="#consequences">Hệ quả</a></li>
-        <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
-        <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
-        <li><a href="#evidence">Bằng chứng &amp; nghiên cứu</a></li>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Sổ ADR</a></li>
+        <li><a href="ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html" aria-current="page">G1-001 · IPC v2</a></li>
+        <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
       </ul>
     </nav>
-    <main id="noi-dung" tabindex="-1">
-      <header class="hero">
-        <p class="eyebrow">WindAgent · G1 Architecture Decision Record</p>
-        <h1>ADR-G1-001 · Giao thức IPC v2 và vòng đời Runtime Host</h1>
-        <p>Giữ mô hình sidecar do Desktop sở hữu kèm Windows Job Object, nâng cấp framing stdio từ Protocol v1 lên v2 có đàm phán năng lực và đẩy thông báo bất đồng bộ, đồng thời tách trait vận chuyển để mở đường cho Named Pipes nếu cần.</p>
-      </header>
-      <article class="sample doc-body">
-        <section id="ADR-G1-001" data-type="adr" data-status="draft">
-          <h2>Trạng thái và định danh quyết định</h2>
-          <dl class="metadata">
-            <div><dt>Decision ID</dt><dd><code>ADR-G1-001</code> (Document <code>DOC-ADR-011</code>)</dd></div>
-            <div><dt>Trạng thái</dt><dd><span class="status">Draft</span> · Chờ Khoa phê duyệt</dd></div>
-            <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-PROTO-001</code>, <code>MOD-HOST-001</code>, <code>MOD-SHELL-001</code> (G1 → G2)</dd></div>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ADR-011" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G1 Architecture Decision Record</p>
+          <h1>ADR-G1-001 · Giao thức IPC v2 và vòng đời Runtime Host</h1>
+          <p class="lede">Giữ mô hình sidecar do Desktop sở hữu kèm Windows Job Object, nâng cấp framing stdio từ Protocol v1 lên v2 có đàm phán năng lực và đẩy thông báo bất đồng bộ, đồng thời tách trait vận chuyển để mở đường cho Named Pipes nếu cần.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ADR-011</code></dd></div>
+            <div><dt>Loại</dt><dd>adr</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
           </dl>
-
-          <h3 id="context">Bối cảnh</h3>
-          <p>Ở G0 (<a href="0003-ipc-sidecar.html">ADR 0003</a>), ứng dụng Desktop chạy <code>windagent-runtime-host.exe</code> qua pipe <code>stdio</code> với frame <code>u32 little-endian</code> tối đa 4096 byte và ba lệnh đồng bộ (<code>handshake</code>, <code>health</code>, <code>shutdown</code>). Bước sang G1–G2, Runtime Host phải xử lý tác vụ agent dài, phát luồng sự kiện tiến độ, truyền lời gọi công cụ và xác nhận hủy tác vụ theo thời gian thực mà vẫn đảm bảo dọn sạch tiến trình con trên Windows 11.</p>
-
-          <h3 id="assumptions">Giả định</h3>
-          <ul>
-            <li>G2 vẫn chạy mô hình một người dùng, một cửa sổ Desktop chính quản lý một tiến trình Runtime Host cục bộ trên Windows 11 x64.</li>
-            <li><code>crates/protocol</code> tiếp tục đóng vai trò hợp đồng DTO dùng chung giữa Desktop Rust bridge và Runtime Host để loại trừ lệch schema lúc biên dịch.</li>
-          </ul>
-
-          <h3 id="alternatives">Phương án đã cân nhắc &amp; tiêu chí đánh giá</h3>
-          <div class="table-frame" role="region" tabindex="0" aria-labelledby="adrg1-1-alt">
-            <table>
-              <caption id="adrg1-1-alt">So sánh cơ chế vận chuyển IPC và vòng đời tiến trình</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Phương án</th>
-                  <th scope="col">Độ tin cậy trên Windows 11</th>
-                  <th scope="col">Độ phức tạp &amp; rủi ro</th>
-                  <th scope="col">Kết luận</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th scope="row">A · Sidecar stdio Protocol v2 + Job Object + Transport Trait (chọn)</th>
-                  <td>Cao: kế thừa cơ chế đóng pipe thoát tự động của G0 và gắn <code>JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE</code> để không sót tiến trình con khi crash.</td>
-                  <td>Thấp: giữ đơn giản cho G2 PoC, dễ nâng cấp tương thích ngược với Protocol v1 và có sẵn ranh giới để đổi sang Named Pipes sau này.</td>
-                  <td>Chọn.</td>
-                </tr>
-                <tr>
-                  <th scope="row">B · Chuyển ngay sang Daemon nền + Windows Named Pipes ở G1</th>
-                  <td>Phức tạp: phát sinh xác thực ACL pipe, quản lý PID/lock, chống xung đột giữa hai profile Dev/Production.</td>
-                  <td>Quá tải cho giai đoạn chưa có tác vụ nền chạy sau khi đóng app.</td>
-                  <td>Hoãn; chỉ mở lại nếu có yêu cầu chạy ngầm đa cửa sổ.</td>
-                </tr>
-                <tr>
-                  <th scope="row">C · Nhúng thẳng Agent Runtime vào tiến trình Tauri Desktop</th>
-                  <td>Không cô lập lỗi/bộ nhớ; lỗi OOM hoặc crash từ tool/SDK kéo sập toàn bộ giao diện.</td>
-                  <td>Vi phạm ranh giới tin cậy đã xác minh ở G0.</td>
-                  <td>Loại.</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <h3 id="decision">Quyết định</h3>
-          <ol>
-            <li><strong>Giữ mô hình Sidecar gắn Job Object:</strong> Desktop Rust bridge khởi động <code>windagent-runtime-host</code> theo profile, gắn tiến trình con và toàn bộ cây tiến trình công cụ vào Windows Job Object với cờ <code>KILL_ON_JOB_CLOSE</code>.</li>
-            <li><strong>Nâng cấp Protocol v1 → v2 trên stdio:</strong> Giữ nguyên framing 4-byte <code>u32 little-endian</code> + JSON-RPC 2.0 UTF-8; nâng trần kích thước khung thương lượng lên tối đa <code>1 MiB</code> (<code>1.048.576 byte</code>) cho payload G1+, bổ sung bước đàm phán phiên bản/năng lực khi handshake và hỗ trợ thông báo một chiều (notifications) từ Host lên Desktop cho các sự kiện streaming/approval.</li>
-            <li><strong>Trừu tượng hóa Transport Trait:</strong> Tách interface vận chuyển trong <code>crates/protocol</code> khỏi logic xử lý yêu cầu/sự kiện để có thể thay <code>stdio</code> bằng Named Pipes ở G3+ mà không đổi DTO nghiệp vụ.</li>
-            <li><strong>Tương thích ngược lệnh sức khỏe G0:</strong> <code>handshake</code>, <code>health</code> và <code>shutdown</code> của v1 vẫn được giữ hợp lệ để kiểm thử hồi quy liên tục.</li>
-          </ol>
-
-          <h3 id="consequences">Hệ quả</h3>
-          <ul>
-            <li>Tiết kiệm thời gian triển khai G2 và loại trừ sớm nguy cơ rò rỉ tiến trình con trên Windows khi người dùng đóng app hoặc Desktop gặp sự cố.</li>
-            <li>Chưa hỗ trợ tác vụ tiếp tục chạy sau khi tắt hoàn toàn cửa sổ Desktop ở G2 (được ghi rõ là giới hạn có chủ đích).</li>
-          </ul>
-
-          <h3 id="affected-ids">ID bị ảnh hưởng</h3>
-          <ul>
-            <li><a data-ref="MOD-PROTO-001" data-relation="references" href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a> · <a data-ref="MOD-HOST-001" data-relation="references" href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a> · <a data-ref="MOD-SHELL-001" data-relation="references" href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></li>
-            <li><a data-ref="API-PROTO-001" data-relation="references" href="../G1/contracts-and-ipc.html#API-PROTO-001">API-PROTO-001 (Hợp đồng Protocol v1→v2)</a></li>
-            <li><a data-ref="REQ-SYS-001" data-relation="references" href="../G1/security-and-requirements.html#REQ-SYS-001">REQ-SYS-001</a> · <a data-ref="NFR-SYS-001" data-relation="references" href="../G1/security-and-requirements.html#NFR-SYS-001">NFR-SYS-001</a> · <a data-ref="NFR-SYS-004" data-relation="references" href="../G1/security-and-requirements.html#NFR-SYS-004">NFR-SYS-004</a></li>
-          </ul>
-
-          <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
-          <p>Mở lại quyết định khi sản phẩm yêu cầu chạy lịch nền (daemon) lúc đóng cửa sổ hoặc nhiều cửa sổ Desktop kết nối chung một Runtime Host; khi đó triển khai thêm adapter Named Pipes sau transport trait đã tách.</p>
-
-          <h3 id="evidence">Bằng chứng &amp; nghiên cứu</h3>
-          <ul>
-            <li><a data-ref="RSR-G1-001" data-relation="justified-by" href="../G1/module-charters.html#RSR-G1-001">RSR-G1-001 · Nghiên cứu vận chuyển IPC &amp; vòng đời tiến trình Windows</a></li>
-            <li>Tham chiếu nền tảng G0: <a href="0003-ipc-sidecar.html">ADR 0003</a> và <code>crates/protocol/src/lib.rs</code>.</li>
-          </ul>
-        </section>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ADR-G1-001" data-type="adr" data-status="draft">
+            <h2>Trạng thái và định danh quyết định</h2>
+            <dl class="metadata">
+              <div><dt>Decision ID</dt><dd><code>ADR-G1-001</code> (Document <code>DOC-ADR-011</code>)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="status">Draft</span> · Chờ Khoa phê duyệt</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-PROTO-001</code>, <code>MOD-HOST-001</code>, <code>MOD-SHELL-001</code> (G1 → G2)</dd></div>
+            </dl>
+          
+            <h3 id="context">Bối cảnh</h3>
+            <p>Ở G0 (<a href="ADR-G0-003-ipc-sidecar.html">ADR 0003</a>), ứng dụng Desktop chạy <code>windagent-runtime-host.exe</code> qua pipe <code>stdio</code> với frame <code>u32 little-endian</code> tối đa 4096 byte và ba lệnh đồng bộ (<code>handshake</code>, <code>health</code>, <code>shutdown</code>). Bước sang G1–G2, Runtime Host phải xử lý tác vụ agent dài, phát luồng sự kiện tiến độ, truyền lời gọi công cụ và xác nhận hủy tác vụ theo thời gian thực mà vẫn đảm bảo dọn sạch tiến trình con trên Windows 11.</p>
+          
+            <h3 id="assumptions">Giả định</h3>
+            <ul>
+              <li>G2 vẫn chạy mô hình một người dùng, một cửa sổ Desktop chính quản lý một tiến trình Runtime Host cục bộ trên Windows 11 x64.</li>
+              <li><code>crates/protocol</code> tiếp tục đóng vai trò hợp đồng DTO dùng chung giữa Desktop Rust bridge và Runtime Host để loại trừ lệch schema lúc biên dịch.</li>
+            </ul>
+          
+            <h3 id="alternatives">Phương án đã cân nhắc &amp; tiêu chí đánh giá</h3>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="adrg1-1-alt">
+              <table>
+                <caption id="adrg1-1-alt">So sánh cơ chế vận chuyển IPC và vòng đời tiến trình</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Phương án</th>
+                    <th scope="col">Độ tin cậy trên Windows 11</th>
+                    <th scope="col">Độ phức tạp &amp; rủi ro</th>
+                    <th scope="col">Kết luận</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">A · Sidecar stdio Protocol v2 + Job Object + Transport Trait (chọn)</th>
+                    <td>Cao: kế thừa cơ chế đóng pipe thoát tự động của G0 và gắn <code>JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE</code> để không sót tiến trình con khi crash.</td>
+                    <td>Thấp: giữ đơn giản cho G2 PoC, dễ nâng cấp tương thích ngược với Protocol v1 và có sẵn ranh giới để đổi sang Named Pipes sau này.</td>
+                    <td>Chọn.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">B · Chuyển ngay sang Daemon nền + Windows Named Pipes ở G1</th>
+                    <td>Phức tạp: phát sinh xác thực ACL pipe, quản lý PID/lock, chống xung đột giữa hai profile Dev/Production.</td>
+                    <td>Quá tải cho giai đoạn chưa có tác vụ nền chạy sau khi đóng app.</td>
+                    <td>Hoãn; chỉ mở lại nếu có yêu cầu chạy ngầm đa cửa sổ.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">C · Nhúng thẳng Agent Runtime vào tiến trình Tauri Desktop</th>
+                    <td>Không cô lập lỗi/bộ nhớ; lỗi OOM hoặc crash từ tool/SDK kéo sập toàn bộ giao diện.</td>
+                    <td>Vi phạm ranh giới tin cậy đã xác minh ở G0.</td>
+                    <td>Loại.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          
+            <h3 id="decision">Quyết định</h3>
+            <ol>
+              <li><strong>Giữ mô hình Sidecar gắn Job Object:</strong> Desktop Rust bridge khởi động <code>windagent-runtime-host</code> theo profile, gắn tiến trình con và toàn bộ cây tiến trình công cụ vào Windows Job Object với cờ <code>KILL_ON_JOB_CLOSE</code>.</li>
+              <li><strong>Nâng cấp Protocol v1 → v2 trên stdio:</strong> Giữ nguyên framing 4-byte <code>u32 little-endian</code> + JSON-RPC 2.0 UTF-8; nâng trần kích thước khung thương lượng lên tối đa <code>1 MiB</code> (<code>1.048.576 byte</code>) cho payload G1+, bổ sung bước đàm phán phiên bản/năng lực khi handshake và hỗ trợ thông báo một chiều (notifications) từ Host lên Desktop cho các sự kiện streaming/approval.</li>
+              <li><strong>Trừu tượng hóa Transport Trait:</strong> Tách interface vận chuyển trong <code>crates/protocol</code> khỏi logic xử lý yêu cầu/sự kiện để có thể thay <code>stdio</code> bằng Named Pipes ở G3+ mà không đổi DTO nghiệp vụ.</li>
+              <li><strong>Tương thích ngược lệnh sức khỏe G0:</strong> <code>handshake</code>, <code>health</code> và <code>shutdown</code> của v1 vẫn được giữ hợp lệ để kiểm thử hồi quy liên tục.</li>
+            </ol>
+          
+            <h3 id="consequences">Hệ quả</h3>
+            <ul>
+              <li>Tiết kiệm thời gian triển khai G2 và loại trừ sớm nguy cơ rò rỉ tiến trình con trên Windows khi người dùng đóng app hoặc Desktop gặp sự cố.</li>
+              <li>Chưa hỗ trợ tác vụ tiếp tục chạy sau khi tắt hoàn toàn cửa sổ Desktop ở G2 (được ghi rõ là giới hạn có chủ đích).</li>
+            </ul>
+          
+            <h3 id="affected-ids">ID bị ảnh hưởng</h3>
+            <ul>
+              <li><a data-ref="MOD-PROTO-001" data-relation="references" href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a> · <a data-ref="MOD-HOST-001" data-relation="references" href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a> · <a data-ref="MOD-SHELL-001" data-relation="references" href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></li>
+              <li><a data-ref="API-PROTO-001" data-relation="references" href="../G1/contracts-and-ipc.html#API-PROTO-001">API-PROTO-001 (Hợp đồng Protocol v1→v2)</a></li>
+              <li><a data-ref="REQ-SYS-001" data-relation="references" href="../G1/security-and-requirements.html#REQ-SYS-001">REQ-SYS-001</a> · <a data-ref="NFR-SYS-001" data-relation="references" href="../G1/security-and-requirements.html#NFR-SYS-001">NFR-SYS-001</a> · <a data-ref="NFR-SYS-004" data-relation="references" href="../G1/security-and-requirements.html#NFR-SYS-004">NFR-SYS-004</a></li>
+            </ul>
+          
+            <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
+            <p>Mở lại quyết định khi sản phẩm yêu cầu chạy lịch nền (daemon) lúc đóng cửa sổ hoặc nhiều cửa sổ Desktop kết nối chung một Runtime Host; khi đó triển khai thêm adapter Named Pipes sau transport trait đã tách.</p>
+          
+            <h3 id="evidence">Bằng chứng &amp; nghiên cứu</h3>
+            <ul>
+              <li><a data-ref="RSR-G1-001" data-relation="justified-by" href="../G1/module-charters.html#RSR-G1-001">RSR-G1-001 · Nghiên cứu vận chuyển IPC &amp; vòng đời tiến trình Windows</a></li>
+              <li>Tham chiếu nền tảng G0: <a href="ADR-G0-003-ipc-sidecar.html">ADR 0003</a> và <code>crates/protocol/src/lib.rs</code>.</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="ADR-DOC-010-generated-diagrams.html"><span>← Trước</span>DOC-010 · Sơ đồ sinh tự động</a>
+          <a class="next" href="ADR-G1-002-cancellation-and-state-ownership.html"><span>Tiếp →</span>G1-002 · Hủy và trạng thái</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ADR-011</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G1-001-ipc-transport-and-lifecycle.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
       </article>
-      <footer class="review-footer"><a href="#noi-dung">Về đầu trang</a> · <a href="../G1/index.html">Hồ sơ G1</a></footer>
     </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ADR-G1-001">Trạng thái và định danh quyết định</a>
+          <ul>
+            <li><a href="#context">Bối cảnh</a></li>
+            <li><a href="#assumptions">Giả định</a></li>
+            <li><a href="#alternatives">Phương án đã cân nhắc &amp; tiêu chí đánh giá</a></li>
+            <li><a href="#decision">Quyết định</a></li>
+            <li><a href="#consequences">Hệ quả</a></li>
+            <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+            <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
+            <li><a href="#evidence">Bằng chứng &amp; nghiên cứu</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
   </div>
 </body>
 </html>

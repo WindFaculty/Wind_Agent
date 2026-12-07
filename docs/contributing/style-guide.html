@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-GOV-102">
+  <meta name="winddoc:type" content="governance">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="2">
+  <title>Quy chuẩn tài liệu · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="agent-workflow.html">Đóng góp</a></li>
+        <li aria-current="page">Quy chuẩn tài liệu</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="style-guide.html" aria-current="page">Quy chuẩn tài liệu</a></li>
+        <li><a href="template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-GOV-102" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">Đóng góp</p>
+          <h1>Quy chuẩn tài liệu</h1>
+          <p class="lede">Cách tạo trang, khai báo metadata và entity, dùng vùng sinh và chọn thành phần hiển thị.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-GOV-102</code></dd></div>
+            <div><dt>Loại</dt><dd>governance</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Áp dụng cho mọi trang trong <code>docs/</code> và <code>README.html</code>. Trang là HTML tĩnh, dùng chung <code>docs/assets/docs.css</code>, mở được qua <code>file://</code> và qua kiểm định WindDoc. Bắt đầu từ <a href="template.html">mẫu trang</a>.</p>
+
+          <section id="tao-trang">
+            <h2>Tạo trang mới</h2>
+            <ol class="steps">
+              <li><strong>Chép mẫu vào đúng nhóm.</strong> Tên tệp kebab-case tiếng Anh, đuôi <code>.html</code>. ADR theo quy ước ở <a href="../adr/index.html#quy-uoc-adr">sổ ADR</a>.</li>
+              <li><strong>Điền metadata.</strong> Năm thẻ <code>winddoc:*</code> trong <code>head</code>; <code>article</code> gốc có <code>id</code> bằng Document ID.</li>
+              <li><strong>Thêm vào <code>docs/nav.json</code>.</strong> Chọn nhóm, vị trí và tiêu đề ngắn.</li>
+              <li><strong>Viết nội dung trong <code>.prose</code>.</strong> Mỗi mục chính là <code>section</code> có <code>id</code> và một <code>h2</code>.</li>
+              <li><strong>Chạy công cụ.</strong> <code>winddoc sync</code> rồi <code>winddoc validate</code> trong <code>tools/winddoc</code>.</li>
+            </ol>
+          </section>
+
+          <section id="khung-trang">
+            <h2>Khung trang và vùng sinh</h2>
+            <p>Khung trang gồm topbar, danh mục, breadcrumb, dải metadata, mục lục, trang trước/sau và chân trang. Tất cả do <code>winddoc sync</code> ghi giữa hai marker:</p>
+            <figure class="code">
+              <figcaption>HTML · vùng sinh</figcaption>
+              <pre><code>&lt;!-- winddoc:sync toc --&gt;
+          … công cụ ghi …
+          &lt;!-- /winddoc:sync toc --&gt;</code></pre>
+            </figure>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="vung-caption">
+              <table>
+                <caption id="vung-caption">Các vùng sinh và nguồn dữ liệu</caption>
+                <thead><tr><th scope="col">Vùng</th><th scope="col">Vị trí</th><th scope="col">Sinh từ</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>crumbs</code></th><td>Topbar</td><td>Nhóm và tiêu đề trong <code>nav.json</code></td></tr>
+                  <tr><th scope="row"><code>nav</code></th><td>Cột trái</td><td>Toàn bộ <code>nav.json</code>; trang hiện tại có <code>aria-current</code></td></tr>
+                  <tr><th scope="row"><code>meta</code></th><td>Cuối <code>.page-head</code></td><td>Thẻ <code>winddoc:*</code> trong <code>head</code></td></tr>
+                  <tr><th scope="row"><code>toc</code></th><td>Cột phải</td><td><code>h2</code>/<code>h3</code> trong <code>.prose</code> có <code>id</code>, hoặc <code>section</code> cha có <code>id</code></td></tr>
+                  <tr><th scope="row"><code>pager</code></th><td>Cuối bài</td><td>Thứ tự trong <code>nav.json</code>; chân trang ghi Document ID, revision, đường dẫn nguồn</td></tr>
+                  <tr><th scope="row"><code>diagram:KEY</code></th><td>Bất kỳ chỗ nào trong <code>.prose</code></td><td>View <code>KEY</code> trong <code>docs/model/windagent.model.json</code>, cộng quan hệ <code>data-ref</code> của tài liệu; xem <a href="../atlas/tools.html#them-so-do">cách thêm sơ đồ</a></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout warning">
+              <strong>Không sửa tay trong vùng sinh</strong>
+              <p>Lần chạy <code>sync</code> sau sẽ ghi đè. CI chạy <code>sync --check</code> và thất bại khi vùng sinh lệch đầu vào.</p>
+            </div>
+          </section>
+
+          <section id="metadata">
+            <h2>Metadata và entity</h2>
+            <figure class="code">
+              <figcaption>HTML · head và article gốc</figcaption>
+              <pre><code>&lt;meta name="winddoc:id" content="DOC-G1-001"&gt;
+          &lt;meta name="winddoc:type" content="architecture"&gt;
+          &lt;meta name="winddoc:status" content="draft"&gt;      &lt;!-- draft | in-review | approved | superseded | deprecated --&gt;
+          &lt;meta name="winddoc:owner" content="project-owner"&gt;
+          &lt;meta name="winddoc:revision" content="1"&gt;
+          …
+          &lt;article id="DOC-G1-001" data-type="document" data-status="draft"&gt;</code></pre>
+            </figure>
+            <ul>
+              <li><strong>Entity</strong> là phần tử có <code>id</code> dạng <code>KIND-AREA-NNN</code> (ví dụ <code>REQ-SYS-001</code>, <code>TC-G0-001</code>) cùng <code>data-type</code> và <code>data-status</code>. Mã cũ đặt trong <code>data-aliases</code>.</li>
+              <li><strong>Quan hệ</strong> là liên kết <code>&lt;a data-ref="ID" data-relation="…" href="…"&gt;</code>. Không có <code>data-relation</code> thì là <code>references</code>. 13 quan hệ hợp lệ ở <a href="../adr/ADR-DOC-002-id-and-relations.html">ADR-DOC-002</a>.</li>
+              <li><strong>Agent không tự đổi trạng thái lên <code>approved</code>.</strong> Chỉ chủ dự án duyệt; tăng <code>revision</code> khi nội dung chuẩn tắc đổi.</li>
+              <li><strong><code>data-status</code> chỉ dành cho entity.</strong> Màu hiển thị dùng <code>data-state</code>.</li>
+            </ul>
+          </section>
+
+          <section id="thanh-phan">
+            <h2>Thành phần</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="tp-caption">
+              <table>
+                <caption id="tp-caption">Chọn thành phần theo mục đích đọc</caption>
+                <thead><tr><th scope="col">Mục đích</th><th scope="col">Thành phần</th><th scope="col">Ví dụ</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Trạng thái, kết quả</th><td><code>span.chip[data-state]</code>: <code>draft</code>, <code>in-review</code>, <code>approved</code>, <code>superseded</code>, <code>pass</code>, <code>fail</code>, <code>not-run</code>, <code>planned</code>, <code>done</code>, <code>stale</code></td><td><span class="chip" data-state="pass">PASS</span> <span class="chip" data-state="draft">Draft</span></td></tr>
+                  <tr><th scope="row">Định danh</th><td><code>span.uid</code></td><td><span class="uid">REQ-SYS-001</span></td></tr>
+                  <tr><th scope="row">Kết luận gate, báo cáo</th><td><code>div.verdict[data-state]</code> và <code>ul.stats</code></td><td><a href="../G0/gate.html">G0 gate</a></td></tr>
+                  <tr><th scope="row">Tra cứu</th><td><code>div.table-wrap</code> có <code>role="region"</code>, <code>tabindex="0"</code>, <code>caption</code>, tiêu đề cột và hàng</td><td>Bảng này</td></tr>
+                  <tr><th scope="row">Thuộc tính ngắn</th><td><code>dl.kv</code></td><td><a href="../G0/test-report.html#revision">Revision G0</a></td></tr>
+                  <tr><th scope="row">Hướng dẫn thao tác</th><td><code>ol.steps</code> và <code>figure.code</code> với <code>figcaption</code> ghi shell và thư mục</td><td><a href="../guides/getting-started.html">Cài đặt</a></td></tr>
+                  <tr><th scope="row">Luồng xử lý</th><td><code>ol.flow</code>, mỗi bước <code>strong</code> + <code>span</code></td><td><a href="../winddoc/project-intelligence.html#kien-truc">Bốn lớp</a></td></tr>
+                  <tr><th scope="row">Điều hướng nhóm trang</th><td><code>ul.cards</code> với <code>li.card</code> và <code>.card-foot</code></td><td><a href="../index.html">Trang chủ</a></td></tr>
+                  <tr><th scope="row">Lưu ý</th><td><code>div.callout</code>, thêm <code>warning</code>, <code>danger</code>, <code>success</code>; nhãn chữ trong <code>strong</code> đầu tiên</td><td>Khối cảnh báo ở trên</td></tr>
+                  <tr><th scope="row">Thực thể có quan hệ</th><td><code>section.entity</code> với <code>.entity-head</code> và <code>ul.relations</code></td><td>REQ, DES, TC</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="viet">
+            <h2>Cách viết</h2>
+            <ul>
+              <li>Câu mở đầu nêu trang dùng để làm gì và trạng thái hiện tại. Tiêu đề mục nói nội dung, không dùng số thứ tự nếu thứ tự không quan trọng.</li>
+              <li>Tách sự thật đã kiểm chứng khỏi giả định và đề xuất. Ghi <span class="chip" data-state="not-run">Chưa chạy</span> cho phần chưa thực hiện; ghi rõ mức xác minh của nguồn.</li>
+              <li>Lệnh, phiên bản, mã lỗi, mã ca và đường dẫn bằng chứng phải khớp nguồn. Dẫn tới tệp bằng chứng theo định dạng gốc.</li>
+              <li>Không đặt <code>script</code>, <code>iframe</code>, <code>object</code>, <code>embed</code>, tài nguyên ngoài hay secret trong trang; Q01 sẽ chặn.</li>
+            </ul>
+          </section>
+
+          <section id="truoc-ban-giao">
+            <h2>Trước khi bàn giao</h2>
+            <figure class="code">
+              <figcaption>PowerShell · tools/winddoc</figcaption>
+              <pre><code>pnpm run winddoc -- sync
+          pnpm run winddoc -- sync --check
+          pnpm run winddoc -- validate --format json</code></pre>
+            </figure>
+            <ul>
+              <li>Mở trang trong trình duyệt ở chế độ sáng, tối và bề rộng mobile; kiểm bản in nếu là báo cáo.</li>
+              <li>Làm theo bước kiểm thử và bàn giao trong <a href="agent-workflow.html">quy trình agent</a>.</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="agent-workflow.html"><span>← Trước</span>Quy trình agent</a>
+          <a class="next" href="template.html"><span>Tiếp →</span>Mẫu trang</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-GOV-102</code> · rev 2 · Nguồn: <code>docs/contributing/style-guide.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#tao-trang">Tạo trang mới</a></li>
+        <li><a href="#khung-trang">Khung trang và vùng sinh</a></li>
+        <li><a href="#metadata">Metadata và entity</a></li>
+        <li><a href="#thanh-phan">Thành phần</a></li>
+        <li><a href="#viet">Cách viết</a></li>
+        <li><a href="#truoc-ban-giao">Trước khi bàn giao</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

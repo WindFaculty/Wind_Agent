@@ -102,6 +102,10 @@ export interface WindDocConfig {
   allowedTypes?: string[];
   maxBytesPerDoc?: number;
   previewFiles?: string[];
+  /** Đường dẫn (tương đối rootDir) tới nav.json dùng cho `winddoc sync`. */
+  navFile?: string;
+  /** Đường dẫn (tương đối rootDir) tới mô hình kiến trúc dùng cho vùng `diagram:*` và `winddoc model export`. */
+  modelFile?: string;
 }
 
 export interface AuthoredRef {

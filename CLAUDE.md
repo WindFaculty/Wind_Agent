@@ -17,10 +17,12 @@ Chạy từ thư mục gốc repo:
 - `bun run test` — test frontend, `tests/security.test.ts`, `cargo test --workspace`.
 - `bun run dev` / `bun run build` / `bun run smoke` — xem [README.html](README.html).
 
-Tài liệu (chạy trong `tools/winddoc`):
+Tài liệu bắt đầu từ [docs/index.html](docs/index.html). Lệnh (chạy trong `tools/winddoc`):
 
 - `pnpm install --frozen-lockfile`
 - `pnpm run ci` — build package, typecheck, vitest.
+- `pnpm run winddoc -- sync` — sinh lại danh mục, breadcrumb, metadata, mục lục, pager từ `docs/nav.json` (CI chạy `sync --check`).
+- `pnpm run winddoc -- model export` — xuất mô hình kiến trúc (`docs/model/windagent.model.json`) sang LikeC4 vào `.winddoc/likec4/`.
 - `pnpm run winddoc -- validate --format json`
 
 ## Quy ước
