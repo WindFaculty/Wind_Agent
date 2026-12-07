@@ -5,6 +5,8 @@ fn main() {
         "start_task",
         "cancel_task",
         "submit_approval",
+        "rpc_call",
+        "subscribe_updates",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("Tauri configuration failed");

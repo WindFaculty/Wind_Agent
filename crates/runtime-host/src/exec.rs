@@ -128,6 +128,7 @@ impl ExecutionEngine {
         done: Arc<Notify>,
         emit: EventEmitter,
     ) {
+        #[cfg(feature = "g2-test-directives")]
         if let Some(hold_ms) = parse_queued_hold_ms(&prompt) {
             tokio::select! {
                 () = cancel.cancelled() => {
@@ -160,7 +161,13 @@ impl ExecutionEngine {
         }
 
         let start_cleanup: Option<Instant>;
-        let outcome = if let Some(invocation) = parse_tool_directive(&prompt) {
+        // GAP-05: prompt directives exist only for the crate's own G2 tests and
+        // are compiled out of every production (release) build.
+        #[cfg(feature = "g2-test-directives")]
+        let directive = parse_tool_directive(&prompt);
+        #[cfg(not(feature = "g2-test-directives"))]
+        let directive: Option<ToolInvocation> = None;
+        let outcome = if let Some(invocation) = directive {
             let emit_clone = Arc::clone(&emit);
             let store_clone = Arc::clone(&self.store);
             let tool_res = self
@@ -423,6 +430,7 @@ impl ExecutionEngine {
     }
 }
 
+#[cfg(feature = "g2-test-directives")]
 fn parse_queued_hold_ms(prompt: &str) -> Option<u64> {
     let idx = prompt.find("[simulate:queued:")?;
     let rest = &prompt[idx + "[simulate:queued:".len()..];
@@ -431,6 +439,7 @@ fn parse_queued_hold_ms(prompt: &str) -> Option<u64> {
     Some(ms.clamp(10, 10_000))
 }
 
+#[cfg(feature = "g2-test-directives")]
 fn parse_tool_directive(prompt: &str) -> Option<ToolInvocation> {
     let trimmed = prompt.trim();
     if let Some(rest) = trimmed

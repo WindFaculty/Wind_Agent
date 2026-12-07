@@ -65,7 +65,46 @@ impl HostRuntime {
 }
 
 pub async fn serve_stdio(runtime: Arc<HostRuntime>) -> io::Result<()> {
-    serve_async(tokio::io::stdin(), tokio::io::stdout(), runtime).await
+    let mut input = tokio::io::stdin();
+    let first = windagent_protocol::v3::read_frame(&mut input, MAX_V2_FRAME_BYTES).await?;
+    let Some(first) = first else {
+        return Ok(());
+    };
+
+    // Re-attach the peeked frame so both serving paths see an untouched stream.
+    let mut buffered = Vec::with_capacity(first.len() + 4);
+    buffered.extend_from_slice(&(first.len() as u32).to_le_bytes());
+    buffered.extend_from_slice(&first);
+    let input = std::io::Cursor::new(buffered).chain(input);
+
+    if is_v3_start(&first) {
+        crate::rpc::serve(input, tokio::io::stdout(), runtime).await
+    } else {
+        serve_async(input, tokio::io::stdout(), runtime).await
+    }
+}
+
+/// v2 clients start with `handshake`; every other method belongs to v3. In
+/// particular a v3 method sent before `initialize` must reach the v3 router so
+/// it can answer with `capability_not_negotiated` instead of a v2 parse error.
+fn is_v3_start(body: &[u8]) -> bool {
+    let Ok(message) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return false;
+    };
+    let Some(method) = message.get("method").and_then(|value| value.as_str()) else {
+        return false;
+    };
+    !matches!(
+        method,
+        "handshake"
+            | "health"
+            | "shutdown"
+            | "start_task"
+            | "cancel_task"
+            | "submit_approval"
+            | "get_task_snapshot"
+            | "list_tasks"
+    )
 }
 
 pub async fn serve_async<R, W>(

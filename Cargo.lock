@@ -4234,6 +4234,7 @@ dependencies = [
  "uuid",
  "windagent-platform",
  "windagent-protocol",
+ "windagent-runtime-host",
 ]
 
 [[package]]

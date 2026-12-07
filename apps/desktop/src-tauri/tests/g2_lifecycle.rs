@@ -47,7 +47,14 @@ fn runtime_host_exe() -> PathBuf {
         return candidate;
     }
     let status = Command::new("cargo")
-        .args(["build", "--offline", "-p", "windagent-runtime-host"])
+        .args([
+            "build",
+            "--offline",
+            "-p",
+            "windagent-runtime-host",
+            "--features",
+            "g2-test-directives",
+        ])
         .status()
         .unwrap();
     assert!(status.success(), "failed to build windagent-runtime-host");
