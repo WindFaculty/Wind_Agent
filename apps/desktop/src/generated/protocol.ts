@@ -17,6 +17,11 @@ export type AuthKind = "bearer" | "x-api-key";
 export type SafeU64 = number;
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ReviewState".
+ */
+export type ReviewState = "unreviewed" | "kept" | "reverted" | "partial" | "conflict";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "FileChangeStatus".
  */
 export type FileChangeStatus = "added" | "modified" | "deleted" | "renamed";
@@ -133,6 +138,11 @@ export type ErrorCode =
 export type TreeEntryKind = "file" | "directory";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "Profile".
+ */
+export type Profile = "dev" | "production";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "HostUpdate".
  */
 export type HostUpdate =
@@ -159,11 +169,6 @@ export type HostUpdate =
       call_id: string;
       type: "usage_recorded";
     };
-/**
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "Profile".
- */
-export type Profile = "dev" | "production";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "Protocol".
@@ -386,10 +391,20 @@ export interface HttpsWindagentInvalidProtocolV3SchemaJson {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpAgentConfig".
+ */
+export interface AcpAgentConfig {
+  args: string[];
+  command: string;
+  name: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AgentInfo".
  */
 export interface AgentInfo {
   command: string;
+  enabled: boolean;
   name: string;
   version?: string;
 }
@@ -420,8 +435,15 @@ export interface BlobReadResult {
  * via the `definition` "ChangeSetFile".
  */
 export interface ChangeSetFile {
+  added: SafeU64;
+  binary: boolean;
   hunks: Hunk[];
+  old_path?: string;
   path: string;
+  post_content_ref?: string;
+  pre_content_ref?: string;
+  removed: SafeU64;
+  review_state: ReviewState;
   status: FileChangeStatus;
 }
 /**
@@ -435,6 +457,7 @@ export interface Hunk {
   old_lines: SafeU64;
   old_start: SafeU64;
   preview: string;
+  review_state: ReviewState;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -451,11 +474,18 @@ export interface ChangeSetFileChange {
  * via the `definition` "ChangeSetSummary".
  */
 export interface ChangeSetSummary {
+  added: SafeU64;
   changeset_id: string;
   created_ms: SafeU64;
+  files: SafeU64;
+  removed: SafeU64;
+  review_state: ReviewState;
+  session_id?: string;
   source: ChangeSource;
   status: string;
+  tool_call_id?: string;
   turn_id?: string;
+  workspace_id: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -471,15 +501,36 @@ export interface ChangesetGetParams {
  */
 export interface ChangesetGetResult {
   changeset_id: string;
+  created_ms: SafeU64;
   files: ChangeSetFile[];
+  model_ref?: ModelRef;
+  review_state: ReviewState;
+  session_id?: string;
+  source: ChangeSource;
+  status: string;
+  tool_call_id?: string;
+  turn_id?: string;
+  workspace_id: string;
+}
+/**
+ * Provider/model pair used to select a model call.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ModelRef".
+ */
+export interface ModelRef {
+  model_id: string;
+  provider_id: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ChangesetListParams".
  */
 export interface ChangesetListParams {
+  review_state?: ReviewState;
   session_id?: string;
   status?: string;
+  turn_id?: string;
   workspace_id?: string;
 }
 /**
@@ -505,6 +556,7 @@ export interface ChangesetReviewParams {
  * via the `definition` "ChangesetReviewResult".
  */
 export interface ChangesetReviewResult {
+  changesets: ChangeSetSummary[];
   conflicts: ReviewConflict[];
   reverted: string[];
 }
@@ -513,9 +565,11 @@ export interface ChangesetReviewResult {
  * via the `definition` "ReviewConflict".
  */
 export interface ReviewConflict {
-  actual: VersionToken;
-  expected: VersionToken;
+  actual?: VersionToken;
+  expected?: VersionToken;
+  hunk_id?: string;
   path: string;
+  reason: string;
 }
 /**
  * Version token of a file, used for optimistic concurrency.
@@ -584,6 +638,14 @@ export interface CredentialsPromptResult {
  * via the `definition` "CredentialsStatusParams".
  */
 export interface CredentialsStatusParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ExternalAgentSetting".
+ */
+export interface ExternalAgentSetting {
+  agent: string;
+  enabled: boolean;
+}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "FsReadParams".
@@ -703,6 +765,19 @@ export interface HostInfo {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HostSettings".
+ */
+export interface HostSettings {
+  acp_agents: AcpAgentConfig[];
+  command_timeout_s: SafeU64;
+  default_model?: ModelRef;
+  external_agents: ExternalAgentSetting[];
+  max_steps: SafeU64;
+  summary_model?: ModelRef;
+  worktree_check_command?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "HostStatusParams".
  */
 export interface HostStatusParams {}
@@ -712,6 +787,7 @@ export interface HostStatusParams {}
  */
 export interface HostStatusResult {
   index: IndexState;
+  profile: Profile;
   recovery: RecoveryProgress;
   version: string;
 }
@@ -776,16 +852,6 @@ export interface ModelCatalogEntry {
   supports_tools: boolean;
 }
 /**
- * Provider/model pair used to select a model call.
- *
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "ModelRef".
- */
-export interface ModelRef {
-  model_id: string;
-  provider_id: string;
-}
-/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ModelsListParams".
  */
@@ -808,7 +874,9 @@ export interface ModelsRefreshParams {
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ModelsRefreshResult".
  */
-export interface ModelsRefreshResult {}
+export interface ModelsRefreshResult {
+  models: SafeU64;
+}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "PermissionRespondParams".
@@ -830,6 +898,7 @@ export interface PermissionRespondResult {}
 export interface ProviderInfo {
   auth: AuthKind;
   base_url: string;
+  builtin: boolean;
   id: string;
   name: string;
   protocol: Protocol;
@@ -954,6 +1023,8 @@ export interface TodoItem {
  */
 export interface SessionListParams {
   cursor?: string;
+  limit?: SafeU64;
+  query?: string;
   workspace_id: string;
 }
 /**
@@ -969,6 +1040,7 @@ export interface SessionListResult {
  * via the `definition` "SessionSummary".
  */
 export interface SessionSummary {
+  last_turn_state?: TurnState;
   session_id: string;
   title?: string;
   updated_ms: SafeU64;
@@ -980,7 +1052,8 @@ export interface SessionSummary {
  */
 export interface SessionLoadParams {
   after_seq?: SafeU64;
-  limit: SafeU64;
+  before_seq?: SafeU64;
+  limit?: SafeU64;
   session_id: string;
 }
 /**
@@ -988,6 +1061,7 @@ export interface SessionLoadParams {
  * via the `definition` "SessionLoadResult".
  */
 export interface SessionLoadResult {
+  has_more_before: boolean;
   items: SessionItem[];
   next_after_seq?: SafeU64;
 }
@@ -1076,6 +1150,32 @@ export interface SessionUpdateNotification {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SettingsGetParams".
+ */
+export interface SettingsGetParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SettingsGetResult".
+ */
+export interface SettingsGetResult {
+  settings: HostSettings;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SettingsUpdateParams".
+ */
+export interface SettingsUpdateParams {
+  settings: HostSettings;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SettingsUpdateResult".
+ */
+export interface SettingsUpdateResult {
+  settings: HostSettings;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ShutdownParams".
  */
 export interface ShutdownParams {}
@@ -1090,6 +1190,7 @@ export interface ShutdownResult {}
  */
 export interface UsageGroup {
   cache_tokens: SafeU64;
+  calls: SafeU64;
   input_tokens: SafeU64;
   key: string;
   output_tokens: SafeU64;

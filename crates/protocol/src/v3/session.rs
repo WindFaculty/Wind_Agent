@@ -70,6 +70,18 @@ pub struct SessionListParams {
         deserialize_with = "optional::deserialize"
     )]
     pub cursor: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub query: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub limit: Option<SafeU64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -84,6 +96,12 @@ pub struct SessionSummary {
     )]
     pub title: Option<String>,
     pub updated_ms: SafeU64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub last_turn_state: Option<TurnState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -115,7 +133,18 @@ pub struct SessionLoadParams {
         deserialize_with = "optional::deserialize"
     )]
     pub after_seq: Option<SafeU64>,
-    pub limit: SafeU64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub before_seq: Option<SafeU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub limit: Option<SafeU64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -128,6 +157,7 @@ pub struct SessionLoadResult {
         deserialize_with = "optional::deserialize"
     )]
     pub next_after_seq: Option<SafeU64>,
+    pub has_more_before: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

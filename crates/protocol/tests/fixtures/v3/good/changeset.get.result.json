@@ -1,0 +1,38 @@
+{
+  "changeset_id": "cs-1",
+  "workspace_id": "ws-1",
+  "session_id": "sess-1",
+  "turn_id": "turn-1",
+  "tool_call_id": "toolcall-1",
+  "source": "agent",
+  "status": "applied",
+  "review_state": "unreviewed",
+  "created_ms": 1700000000000,
+  "model_ref": {
+    "provider_id": "nvidia",
+    "model_id": "minimaxai/minimax-m3.1-flash"
+  },
+  "files": [
+    {
+      "path": "src/main.ts",
+      "status": "modified",
+      "hunks": [
+        {
+          "hunk_id": "hunk-1-0-0",
+          "old_start": 7,
+          "old_lines": 1,
+          "new_start": 7,
+          "new_lines": 2,
+          "preview": "-const port = 4310;\n+const port = 4311;\n+const started = Date.now();",
+          "review_state": "unreviewed"
+        }
+      ],
+      "review_state": "unreviewed",
+      "added": 2,
+      "removed": 1,
+      "pre_content_ref": "cas-pre-1",
+      "post_content_ref": "cas-post-1",
+      "binary": false
+    }
+  ]
+}

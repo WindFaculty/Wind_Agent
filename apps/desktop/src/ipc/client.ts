@@ -63,6 +63,10 @@ import type {
   SessionSetModelParams,
   SessionSetModelResult,
   SessionUpdateNotification,
+  SettingsGetParams,
+  SettingsGetResult,
+  SettingsUpdateParams,
+  SettingsUpdateResult,
   UsageSummaryParams,
   UsageSummaryResult,
   WorkspaceCloseParams,
@@ -157,6 +161,8 @@ export interface MethodTypes {
   "credentials/delete": { params: CredentialsDeleteParams; result: CredentialsDeleteResult };
   "credentials/status": { params: CredentialsStatusParams; result: CredentialsStatusResult };
   "usage/summary": { params: UsageSummaryParams; result: UsageSummaryResult };
+  "settings/get": { params: SettingsGetParams; result: SettingsGetResult };
+  "settings/update": { params: SettingsUpdateParams; result: SettingsUpdateResult };
   "agents/list": { params: AgentsListParams; result: AgentsListResult };
   "blob/read": { params: BlobReadParams; result: BlobReadResult };
 }

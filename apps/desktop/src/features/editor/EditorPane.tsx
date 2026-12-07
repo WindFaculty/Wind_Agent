@@ -4,8 +4,11 @@ import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
 import { useEditorStore } from "../../state/editorStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
+import { applyFileContentToModel } from "./applyChangeSet";
 import { compareTab, reloadTab, saveTab, updateDirty } from "./editorActions";
 import { languageForPath, modelUri, monaco } from "./monaco";
+
+const AGENT_SOURCES = new Set(["agent", "subagent", "external_agent", "revert"]);
 
 function hostOrNull() {
   try {
@@ -22,6 +25,7 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
   const compare = useEditorStore((state) => state.compare);
   const locked = useWorkspaceStore((state) => state.workspaces[workspaceId]?.locked ?? false);
   const external = useWorkspaceStore((state) => state.lastExternal);
+  const filesChanged = useWorkspaceStore((state) => state.lastFilesChanged);
 
   const hostRef = useRef<HTMLDivElement>(null);
   const diffHostRef = useRef<HTMLDivElement>(null);
@@ -140,6 +144,40 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
     }
   }, [external?.token, workspaceId]);
 
+  useEffect(() => {
+    if (!filesChanged || filesChanged.workspaceId !== workspaceId) return;
+    if (!AGENT_SOURCES.has(filesChanged.source)) return;
+    const host = hostOrNull();
+    if (!host) return;
+    const changed = new Set(filesChanged.paths);
+    const state = useEditorStore.getState();
+    for (const tab of Object.values(state.tabs)) {
+      if (tab.workspaceId !== workspaceId || !changed.has(tab.path)) continue;
+      const model = modelsRef.current.get(tab.id);
+      if (!model || model.isDisposed()) continue;
+      if (tab.dirty) {
+        // Keep the user's buffer; reload/compare stay available.
+        state.setExternalChange(tab.id, true);
+        continue;
+      }
+      void (async () => {
+        try {
+          const read = await host.call("fs/read", {
+            workspace_id: workspaceId,
+            path: tab.path,
+          });
+          if (model.isDisposed()) return;
+          applyFileContentToModel(model, read.content);
+          useEditorStore
+            .getState()
+            .markReloaded(tab.id, read.content, read.version, model.getAlternativeVersionId());
+        } catch {
+          useEditorStore.getState().setExternalChange(tab.id, true);
+        }
+      })();
+    }
+  }, [filesChanged?.token, workspaceId]);
+
   const visibleTabs = order
     .map((tabId) => tabs[tabId])
     .filter((tab) => tab?.workspaceId === workspaceId);
@@ -247,11 +285,16 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
             </div>
           ) : null}
           {activeTab.externalChange && !activeTab.conflict ? (
-            <div className="banner">
-              {vi.editor.externalBanner}
+            <div className={`banner${activeTab.dirty ? " banner-warn" : ""}`}>
+              {activeTab.dirty ? vi.editor.agentChangeBanner : vi.editor.externalBanner}
               <button type="button" onClick={reloadActive}>
                 {vi.editor.reload}
               </button>
+              {activeTab.dirty ? (
+                <button type="button" onClick={compareActive}>
+                  {vi.editor.compare}
+                </button>
+              ) : null}
             </div>
           ) : null}
           {activeTab.conflict ? (

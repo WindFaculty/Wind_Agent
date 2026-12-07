@@ -24,6 +24,7 @@ test("call forwards the method and validated params through rpc_call", async () 
     recovery: { phase: "idle", done: 0, total: 0 },
     index: { state: "unknown", progress: 0 },
     version: "0.1.0",
+    profile: "dev",
   });
 
   const result = await call("host/status", {});

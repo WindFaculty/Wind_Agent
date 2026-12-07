@@ -14,3 +14,12 @@ export function applyChangeSetToModel(
   model.pushEditOperations([], [...edits], () => null);
   model.pushStackElement();
 }
+
+/**
+ * One agent ChangeSet = one undo step. The protocol does not carry the edits,
+ * so the new file content replaces the buffer as a single operation.
+ */
+export function applyFileContentToModel(model: editor.ITextModel, content: string): void {
+  if (model.getValue() === content) return;
+  applyChangeSetToModel(model, [{ range: model.getFullModelRange(), text: content }]);
+}

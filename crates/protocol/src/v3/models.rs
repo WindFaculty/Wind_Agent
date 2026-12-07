@@ -59,7 +59,9 @@ pub struct ModelsRefreshParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ModelsRefreshResult {}
+pub struct ModelsRefreshResult {
+    pub models: SafeU64,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -69,6 +71,7 @@ pub struct ProviderInfo {
     pub protocol: Protocol,
     pub base_url: String,
     pub auth: AuthKind,
+    pub builtin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

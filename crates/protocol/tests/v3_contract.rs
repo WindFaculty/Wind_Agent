@@ -13,6 +13,9 @@ enum FixtureKind {
     InitializeParams,
     InitializeResult,
     SessionPromptParams,
+    SessionLoadParams,
+    ChangesetGetResult,
+    SettingsUpdateParams,
     SessionUpdateNotification,
     WorkspaceUpdateNotification,
     HostUpdateNotification,
@@ -27,6 +30,12 @@ impl FixtureKind {
             Self::InitializeResult
         } else if name.starts_with("session.prompt.") {
             Self::SessionPromptParams
+        } else if name.starts_with("session.load.") {
+            Self::SessionLoadParams
+        } else if name.starts_with("changeset.get.") {
+            Self::ChangesetGetResult
+        } else if name.starts_with("settings.update.") {
+            Self::SettingsUpdateParams
         } else if name.starts_with("session.update.") {
             Self::SessionUpdateNotification
         } else if name.starts_with("workspace.update.") {
@@ -45,6 +54,9 @@ impl FixtureKind {
             Self::InitializeParams => "InitializeParams",
             Self::InitializeResult => "InitializeResult",
             Self::SessionPromptParams => "SessionPromptParams",
+            Self::SessionLoadParams => "SessionLoadParams",
+            Self::ChangesetGetResult => "ChangesetGetResult",
+            Self::SettingsUpdateParams => "SettingsUpdateParams",
             Self::SessionUpdateNotification => "SessionUpdateNotification",
             Self::WorkspaceUpdateNotification => "WorkspaceUpdateNotification",
             Self::HostUpdateNotification => "HostUpdateNotification",
@@ -58,6 +70,13 @@ impl FixtureKind {
             Self::InitializeResult => serde_json::from_value::<InitializeResult>(value).map(drop),
             Self::SessionPromptParams => {
                 serde_json::from_value::<SessionPromptParams>(value).map(drop)
+            }
+            Self::SessionLoadParams => serde_json::from_value::<SessionLoadParams>(value).map(drop),
+            Self::ChangesetGetResult => {
+                serde_json::from_value::<ChangesetGetResult>(value).map(drop)
+            }
+            Self::SettingsUpdateParams => {
+                serde_json::from_value::<SettingsUpdateParams>(value).map(drop)
             }
             Self::SessionUpdateNotification => {
                 serde_json::from_value::<SessionUpdateNotification>(value).map(drop)
@@ -117,7 +136,7 @@ fn fixtures(directory: &str) -> Vec<(String, Value)> {
 #[test]
 fn good_fixtures_validate_against_schema_and_deserialize() {
     let good = fixtures("tests/fixtures/v3/good");
-    assert_eq!(good.len(), 25, "expected 25 good fixtures");
+    assert_eq!(good.len(), 28, "expected 28 good fixtures");
 
     let mut session_updates = 0;
     for (name, value) in good {

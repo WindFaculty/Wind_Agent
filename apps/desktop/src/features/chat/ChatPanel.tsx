@@ -1,15 +1,20 @@
 import { useEffect, useState } from "react";
 import type { ContentBlock } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
-import { retryTurn, selectSession } from "../../state/runtime";
+import { loadMoreHistory, retryTurn, selectSession } from "../../state/runtime";
 import {
+  changesetsForTurn,
   useSessionStore,
   type ChatItemState,
+  type PendingPermission,
   type TurnRecord,
 } from "../../state/sessionStore";
+import { useUiStore } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
+import { PermissionCard } from "../permissions/PermissionCard";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
+import { TodoList } from "./TodoList";
 import { ToolCallCard } from "./ToolCallCard";
 
 function UserContent({ content }: { content: ContentBlock[] }) {
@@ -103,16 +108,41 @@ function TurnError({ sessionId, turn }: { sessionId: string; turn: TurnRecord })
   );
 }
 
+function PendingPermissionCard({
+  sessionId,
+  requestId,
+}: {
+  sessionId: string;
+  requestId: string;
+}) {
+  const pending = useSessionStore(
+    (state) => state.sessions[sessionId]?.permissions[requestId],
+  );
+  if (!pending) return null;
+  return <PermissionCard request={pending.request} />;
+}
+
 function TurnView({ sessionId, turnId }: { sessionId: string; turnId: string }) {
   const turn = useSessionStore((state) =>
     state.sessions[sessionId]?.turns.find((candidate) => candidate.turnId === turnId),
   );
+  const pending = useSessionStore(
+    (state) => state.sessions[sessionId]?.permissions,
+  );
+  const allChangesets = useSessionStore(
+    (state) => state.sessions[sessionId]?.changesets,
+  );
+  const changesets = changesetsForTurn(allChangesets, turnId);
   if (!turn) return null;
   const showError =
     turn.state === "failed" ||
     turn.state === "failed_cleanup" ||
     turn.state === "interrupted" ||
     turn.state === "cancelled";
+  const permissions = Object.entries(pending ?? {}).filter(
+    (entry): entry is [string, PendingPermission] => entry[1]?.turnId === turnId,
+  );
+  const rendered = new Set<string>();
   return (
     <article className="turn">
       <div className="turn-models">
@@ -131,9 +161,52 @@ function TurnView({ sessionId, turnId }: { sessionId: string; turnId: string }) 
               )
             : null}
       </div>
-      {turn.itemIds.map((itemId) => (
-        <MessageItem key={itemId} sessionId={sessionId} itemId={itemId} />
-      ))}
+      {turn.itemIds.map((itemId) => {
+        const item = useSessionStore.getState().sessions[sessionId]?.items[itemId];
+        const toolCallId = item?.tool?.toolCallId;
+        const matching = permissions.filter(
+          ([, entry]) => toolCallId !== undefined && entry.request.tool_call_id === toolCallId,
+        );
+        for (const [requestId] of matching) rendered.add(requestId);
+        return (
+          <div key={itemId} className="turn-item">
+            <MessageItem sessionId={sessionId} itemId={itemId} />
+            {matching.map(([requestId]) => (
+              <PendingPermissionCard
+                key={requestId}
+                sessionId={sessionId}
+                requestId={requestId}
+              />
+            ))}
+          </div>
+        );
+      })}
+      {permissions
+        .filter(([requestId]) => !rendered.has(requestId))
+        .map(([requestId]) => (
+          <PendingPermissionCard key={requestId} sessionId={sessionId} requestId={requestId} />
+        ))}
+      {changesets.length > 0 ? (
+        <div className="turn-changesets">
+          <span className="turn-changesets-label">{vi.chat.changesets}</span>
+          {changesets.map((changeset) => (
+            <button
+              key={changeset.changesetId}
+              type="button"
+              className="ghost small"
+              onClick={() =>
+                useUiStore.getState().openReview({
+                  sessionId,
+                  turnId,
+                  changesetId: changeset.changesetId,
+                })
+              }
+            >
+              {vi.chat.reviewChangeset} · {changeset.files.length}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {showError ? <TurnError sessionId={sessionId} turn={turn} /> : null}
     </article>
   );
@@ -152,6 +225,18 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   const loadError = useSessionStore((state) =>
     sessionId ? state.sessions[sessionId]?.loadError : undefined,
   );
+  const todo = useSessionStore((state) =>
+    sessionId ? state.sessions[sessionId]?.todo : undefined,
+  );
+  const hasMoreBefore = useSessionStore((state) =>
+    sessionId ? state.sessions[sessionId]?.hasMoreBefore : false,
+  );
+  const loadingMore = useSessionStore((state) =>
+    sessionId ? state.sessions[sessionId]?.loadingMore : false,
+  );
+  const streaming = useSessionStore((state) =>
+    sessionId ? state.sessions[sessionId]?.currentTurnId !== undefined : false,
+  );
 
   useEffect(() => {
     if (sessionId) void selectSession(workspaceId, sessionId);
@@ -165,6 +250,16 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
         <>
           <div className="chat-scroll">
             {loadError ? <p className="error-text">{vi.session.loadFailed}</p> : null}
+            {hasMoreBefore ? (
+              <button
+                type="button"
+                className="ghost small load-more"
+                onClick={() => void loadMoreHistory(sessionId)}
+                disabled={loadingMore}
+              >
+                {loadingMore ? vi.chat.loadingMore : vi.chat.loadMore}
+              </button>
+            ) : null}
             {turnIds.length === 0 ? (
               <p className="empty-state">{vi.chat.empty}</p>
             ) : (
@@ -174,6 +269,7 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
             )}
             {compacting ? <div className="compaction-indicator">{vi.chat.compaction}</div> : null}
           </div>
+          {todo && todo.length > 0 && streaming ? <TodoList items={todo} /> : null}
           <Composer sessionId={sessionId} workspaceId={workspaceId} />
         </>
       )}

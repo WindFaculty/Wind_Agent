@@ -1,7 +1,10 @@
 import { create } from "zustand";
 import type {
+  ChangeSetFileChange,
+  ChangeSource,
   ContentBlock,
   ModelRef,
+  SessionItem,
   SessionLoadResult,
   SessionUpdate,
   TodoItem,
@@ -12,6 +15,19 @@ import type {
 } from "../generated/protocol";
 
 export type PermissionRequested = Extract<SessionUpdate, { type: "permission_requested" }>;
+
+export interface PendingPermission {
+  request: PermissionRequested;
+  turnId?: string;
+}
+
+export interface AppliedChangeSet {
+  changesetId: string;
+  turnId?: string;
+  source: ChangeSource;
+  files: ChangeSetFileChange[];
+  seq: number;
+}
 
 export interface ModelCallState {
   callId: string;
@@ -57,6 +73,8 @@ export interface TurnRecord {
   stopReason?: string;
   error?: string;
   startedSeq: number;
+  /** Created from a page that began mid-turn; merged when the real turn id appears. */
+  synthetic?: boolean;
 }
 
 export interface SessionRecord {
@@ -72,17 +90,24 @@ export interface SessionRecord {
   modelRef?: ModelRef;
   todo: TodoItem[];
   compacting: { tokensBefore: number } | null;
-  permissions: Record<string, PermissionRequested>;
+  permissions: Record<string, PendingPermission>;
+  changesets: AppliedChangeSet[];
+  hasMoreBefore: boolean;
+  oldestSeq?: number;
+  loadingMore: boolean;
   loadError?: string;
 }
 
 export type SessionLoader = (afterSeq: number) => Promise<SessionLoadResult>;
+export type HistoryLoader = (beforeSeq?: number) => Promise<SessionLoadResult>;
 
 export interface SessionStoreState {
   sessions: Record<string, SessionRecord>;
   markLoaded(sessionId: string, modelRef?: ModelRef): void;
   ingest(sessionId: string, seq: number, update: SessionUpdate, load?: SessionLoader): void;
-  loadHistory(sessionId: string, load: SessionLoader): Promise<void>;
+  loadHistory(sessionId: string, load: HistoryLoader): Promise<void>;
+  loadMore(sessionId: string, load: HistoryLoader): Promise<void>;
+  forget(sessionId: string): void;
   flushStreaming(sessionId?: string): void;
 }
 
@@ -99,6 +124,9 @@ function emptySession(sessionId: string): SessionRecord {
     todo: [],
     compacting: null,
     permissions: {},
+    changesets: [],
+    hasMoreBefore: false,
+    loadingMore: false,
   };
 }
 
@@ -110,6 +138,7 @@ function cloneSession(session: SessionRecord): SessionRecord {
     items: { ...session.items },
     todo: [...session.todo],
     permissions: { ...session.permissions },
+    changesets: [...session.changesets],
   };
 }
 
@@ -120,17 +149,58 @@ function withCurrentTurn(
 ): { turn: TurnRecord; index: number } {
   let index = session.turns.findIndex((turn) => turn.turnId === session.currentTurnId);
   if (index === -1) {
+    const synthetic = session.currentTurnId === undefined;
     const turn: TurnRecord = {
       turnId: session.currentTurnId ?? createTurnId,
       calls: [],
       itemIds: [],
       startedSeq: seq,
+      ...(synthetic ? { synthetic: true } : {}),
     };
     session.turns.push(turn);
     session.currentTurnId = turn.turnId;
     index = session.turns.length - 1;
   }
   return { turn: session.turns[index] as TurnRecord, index };
+}
+
+/** A page can start mid-turn; adopt the real id when a later event carries it. */
+function adoptSyntheticTurn(
+  session: SessionRecord,
+  turnId: string,
+  seq: number,
+): number {
+  let index = -1;
+  for (let candidate = session.turns.length - 1; candidate >= 0; candidate -= 1) {
+    const turn = session.turns[candidate];
+    if (!turn?.synthetic || turn.state !== undefined) continue;
+    // A completion follows the synthetic start; an older page may bring the
+    // real turn_started that precedes it.
+    if (turn.startedSeq <= seq || candidate === 0) {
+      index = candidate;
+      break;
+    }
+  }
+  if (index === -1) return -1;
+  const synthetic = session.turns[index] as TurnRecord;
+  session.turns[index] = {
+    ...synthetic,
+    turnId,
+    startedSeq: Math.min(synthetic.startedSeq, seq),
+    synthetic: false,
+  };
+  if (session.currentTurnId === synthetic.turnId) session.currentTurnId = turnId;
+  return index;
+}
+
+function sortSessionOrder(session: SessionRecord): void {
+  session.turns.sort((left, right) => left.startedSeq - right.startedSeq);
+  for (const turn of session.turns) {
+    turn.itemIds.sort(
+      (left, right) => (session.items[left]?.seq ?? 0) - (session.items[right]?.seq ?? 0),
+    );
+  }
+  session.changesets.sort((left, right) => left.seq - right.seq);
 }
 
 function replaceTurn(session: SessionRecord, index: number, turn: TurnRecord): void {
@@ -159,14 +229,24 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
   switch (update.type) {
     case "turn_started": {
       if (!session.turns.some((turn) => turn.turnId === update.turn_id)) {
-        session.turns.push({
-          turnId: update.turn_id,
-          parentTurnId: update.parent_turn_id,
-          modelRef: update.model_ref,
-          calls: [],
-          itemIds: [],
-          startedSeq: seq,
-        });
+        const adopted = adoptSyntheticTurn(session, update.turn_id, seq);
+        if (adopted === -1) {
+          session.turns.push({
+            turnId: update.turn_id,
+            parentTurnId: update.parent_turn_id,
+            modelRef: update.model_ref,
+            calls: [],
+            itemIds: [],
+            startedSeq: seq,
+          });
+        } else {
+          const turn = session.turns[adopted] as TurnRecord;
+          session.turns[adopted] = {
+            ...turn,
+            parentTurnId: update.parent_turn_id,
+            modelRef: update.model_ref,
+          };
+        }
       }
       session.currentTurnId = update.turn_id;
       session.modelRef = update.model_ref;
@@ -327,14 +407,31 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
       session.todo = update.items;
       return;
     case "permission_requested":
-      session.permissions[update.request_id] = update;
+      session.permissions[update.request_id] = {
+        request: update,
+        ...(session.currentTurnId === undefined ? {} : { turnId: session.currentTurnId }),
+      };
       return;
     case "permission_resolved": {
       delete session.permissions[update.request_id];
       return;
     }
+    case "changeset_applied": {
+      if (session.changesets.some((entry) => entry.changesetId === update.changeset_id)) return;
+      session.changesets.push({
+        changesetId: update.changeset_id,
+        ...(session.currentTurnId === undefined ? {} : { turnId: session.currentTurnId }),
+        source: update.source,
+        files: update.files,
+        seq,
+      });
+      return;
+    }
     case "turn_completed": {
-      const index = session.turns.findIndex((turn) => turn.turnId === update.turn_id);
+      let index = session.turns.findIndex((turn) => turn.turnId === update.turn_id);
+      if (index === -1) {
+        index = adoptSyntheticTurn(session, update.turn_id, seq);
+      }
       if (index === -1) {
         session.turns.push({
           turnId: update.turn_id,
@@ -354,13 +451,66 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
           error: update.error,
         });
       }
+      // Permission approvals are single use and expire with the turn.
+      for (const [requestId, pending] of Object.entries(session.permissions)) {
+        if (pending.turnId === undefined || pending.turnId === update.turn_id) {
+          delete session.permissions[requestId];
+        }
+      }
       if (session.currentTurnId === update.turn_id) session.currentTurnId = undefined;
       return;
     }
     default:
-      // changeset_applied, sub-agent cards and item kinds beyond F5 are kept
-      // for later phases; the event still advances the sequence.
+      // Sub-agent cards and future update kinds still advance the sequence.
       return;
+  }
+}
+
+function applyHistoryPage(
+  session: SessionRecord,
+  items: SessionItem[],
+  preserveCurrent: boolean,
+): void {
+  const saved = preserveCurrent
+    ? {
+        currentTurnId: session.currentTurnId,
+        modelRef: session.modelRef,
+        todo: session.todo,
+        compacting: session.compacting,
+        permissions: session.permissions,
+      }
+    : null;
+  const ordered = [...items].sort((left, right) => Number(left.seq) - Number(right.seq));
+  for (const item of ordered) {
+    applyUpdate(session, Number(item.seq), item.update);
+  }
+  sortSessionOrder(session);
+  if (saved) {
+    if (
+      saved.currentTurnId === undefined ||
+      session.turns.some((turn) => turn.turnId === saved.currentTurnId)
+    ) {
+      session.currentTurnId = saved.currentTurnId;
+    }
+    session.modelRef = saved.modelRef;
+    session.todo = saved.todo;
+    session.compacting = saved.compacting;
+    session.permissions = saved.permissions;
+  }
+  const first = ordered[0];
+  const last = ordered[ordered.length - 1];
+  if (first) {
+    session.oldestSeq =
+      session.oldestSeq === undefined
+        ? Number(first.seq)
+        : Math.min(session.oldestSeq, Number(first.seq));
+  }
+  if (last) {
+    const nextSeq = Number(last.seq) + 1;
+    session.nextSeq = Math.max(session.nextSeq, nextSeq);
+    for (const key of Object.keys(session.pending)) {
+      if (Number(key) <= Number(last.seq)) delete session.pending[Number(key)];
+    }
   }
 }
 
@@ -528,28 +678,52 @@ export function createSessionStore() {
           draft.loading = true;
         });
         try {
-          for (;;) {
-            const current = get().sessions[sessionId];
-            if (!current) return;
-            const page = await load(current.nextSeq - 1);
-            for (const item of page.items) {
-              const latest = get().sessions[sessionId];
-              if (!latest) return;
-              if (item.seq < latest.nextSeq) continue;
-              advance(sessionId, item.seq, item.update);
-            }
-            if (!page.next_after_seq) break;
-          }
+          const page = await load();
           mutate(sessionId, (draft) => {
+            applyHistoryPage(draft, page.items, false);
             draft.loading = false;
             draft.loaded = true;
+            draft.hasMoreBefore = page.has_more_before;
           });
+          drainPending(sessionId);
         } catch (error) {
           mutate(sessionId, (draft) => {
             draft.loading = false;
             draft.loadError = error instanceof Error ? error.message : String(error);
           });
         }
+      },
+
+      async loadMore(sessionId, load) {
+        const session = get().sessions[sessionId];
+        if (!session?.hasMoreBefore || session.loadingMore) return;
+        if (session.oldestSeq === undefined) return;
+        mutate(sessionId, (draft) => {
+          draft.loadingMore = true;
+        });
+        try {
+          const current = get().sessions[sessionId];
+          if (!current || current.oldestSeq === undefined) return;
+          const page = await load(current.oldestSeq);
+          mutate(sessionId, (draft) => {
+            applyHistoryPage(draft, page.items, true);
+            draft.loadingMore = false;
+            draft.hasMoreBefore = page.has_more_before;
+          });
+        } catch (error) {
+          mutate(sessionId, (draft) => {
+            draft.loadingMore = false;
+            draft.loadError = error instanceof Error ? error.message : String(error);
+          });
+        }
+      },
+
+      forget(sessionId) {
+        set((state) => {
+          const sessions = { ...state.sessions };
+          delete sessions[sessionId];
+          return { sessions };
+        });
       },
 
       flushStreaming(sessionId) {
@@ -601,4 +775,24 @@ export function lastUserContent(session: SessionRecord, turnId: string): Content
     if (item?.kind === "user" && item.content) return item.content;
   }
   return null;
+}
+
+export function latestUsage(session: SessionRecord | undefined): TokenUsage | undefined {
+  if (!session) return undefined;
+  for (let turnIndex = session.turns.length - 1; turnIndex >= 0; turnIndex -= 1) {
+    const turn = session.turns[turnIndex];
+    if (!turn) continue;
+    for (let callIndex = turn.calls.length - 1; callIndex >= 0; callIndex -= 1) {
+      const call = turn.calls[callIndex];
+      if (call?.usage) return call.usage;
+    }
+  }
+  return undefined;
+}
+
+export function changesetsForTurn(
+  changesets: readonly AppliedChangeSet[] | undefined,
+  turnId: string,
+): AppliedChangeSet[] {
+  return changesets?.filter((entry) => entry.turnId === turnId) ?? [];
 }

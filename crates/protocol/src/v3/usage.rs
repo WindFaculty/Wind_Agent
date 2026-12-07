@@ -35,6 +35,7 @@ pub struct UsageGroup {
     pub output_tokens: SafeU64,
     pub reasoning_tokens: SafeU64,
     pub cache_tokens: SafeU64,
+    pub calls: SafeU64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -58,6 +59,7 @@ pub struct AgentInfo {
         deserialize_with = "optional::deserialize"
     )]
     pub version: Option<String>,
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
