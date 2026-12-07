@@ -205,6 +205,8 @@ impl Workspace {
         Ok(ChangesetReviewResult {
             reverted: Vec::new(),
             conflicts: Vec::new(),
+            // Updated summaries need index data; the host fills them in.
+            changesets: Vec::new(),
         })
     }
 
@@ -230,6 +232,8 @@ impl Workspace {
         let mut result = ChangesetReviewResult {
             reverted: Vec::new(),
             conflicts: Vec::new(),
+            // Updated summaries need index data; the host fills them in.
+            changesets: Vec::new(),
         };
         let mut updates: Vec<StateUpdate> = Vec::new();
 
@@ -362,8 +366,10 @@ impl Workspace {
                 .unwrap_or_else(|_| zero_token());
             outcome.conflicts.push(ReviewConflict {
                 path: path_string(&op.path),
-                expected: expected_token(op),
-                actual,
+                expected: Some(expected_token(op)),
+                actual: Some(actual),
+                hunk_id: None,
+                reason: "Tệp đã thay đổi sau ChangeSet; không hoàn tác được phần nào.".to_string(),
             });
             outcome.updates.push(StateUpdate {
                 changeset: stored.changeset.id.clone(),
@@ -557,8 +563,11 @@ impl Workspace {
                 for hunk in selected_hunks(op, hunk_targets) {
                     outcome.conflicts.push(ReviewConflict {
                         path: path_string(&current_relative),
-                        expected: expected.clone(),
-                        actual: zero_token(),
+                        expected: Some(expected.clone()),
+                        actual: None,
+                        hunk_id: Some(hunk.hunk_id.clone()),
+                        reason: "Không đọc được tệp hiện tại (đã bị xóa hoặc đổi tên?)."
+                            .to_string(),
                     });
                     outcome.updates.push(StateUpdate {
                         changeset: stored.changeset.id.clone(),
@@ -582,8 +591,10 @@ impl Workspace {
                 for hunk in selected_hunks(op, hunk_targets) {
                     outcome.conflicts.push(ReviewConflict {
                         path: path_string(&current_relative),
-                        expected: expected.clone(),
-                        actual: current_version.clone(),
+                        expected: Some(expected.clone()),
+                        actual: Some(current_version.clone()),
+                        hunk_id: Some(hunk.hunk_id.clone()),
+                        reason: "Tệp hiện tại không còn là văn bản đọc được.".to_string(),
                     });
                     outcome.updates.push(StateUpdate {
                         changeset: stored.changeset.id.clone(),
@@ -620,8 +631,10 @@ impl Workspace {
         for hunk_id in &conflicted {
             outcome.conflicts.push(ReviewConflict {
                 path: path_string(&current_relative),
-                expected: expected.clone(),
-                actual: current_version.clone(),
+                expected: Some(expected.clone()),
+                actual: Some(current_version.clone()),
+                hunk_id: Some(hunk_id.clone()),
+                reason: "Ngữ cảnh của hunk đã thay đổi; không hoàn tác tự động được.".to_string(),
             });
             outcome.updates.push(StateUpdate {
                 changeset: stored.changeset.id.clone(),
