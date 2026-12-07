@@ -205,8 +205,8 @@
           "title": "Sản phẩm WindAgent V2",
           "items": [
             { "title": "G0 · Nền tảng", "when": "PASS 05/12/2026", "date": "2026-12-05", "ref": "DOC-G0-006", "summary": "Monorepo Bun và Cargo, Tauri, probe qua stdio, installer NSIS." },
-            { "title": "G1 · Kiến trúc", "ref": "DOC-G1-000", "summary": "Bốn ranh giới tin cậy, bảy module, IPC v2, ba ADR chờ duyệt." },
-            { "title": "G2 · Vertical slice", "ref": "DOC-G2-001", "summary": "Bảy module chạy trên ba crate; báo cáo chờ nghiệm thu." }
+            { "title": "G1 · Kiến trúc", "ref": "DOC-G1-000", "summary": "Bốn ranh giới tin cậy, bảy module, IPC v2, ba ADR được duyệt ngày 07/12/2026." },
+            { "title": "G2 · Vertical slice", "state": "done", "ref": "DOC-G2-001", "summary": "7/7 ca đạt, kiểm UI và NSIS trên Windows tại 963cf8b." }
           ]
         },
         {

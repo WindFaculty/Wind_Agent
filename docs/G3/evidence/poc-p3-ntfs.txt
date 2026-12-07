@@ -1,0 +1,338 @@
+# PoC P3 — Atomic multi-file ChangeSet commit with journal on NTFS
+
+## Goal
+
+Prove or disprove that a Rust "Workspace Engine" can apply an ordered ChangeSet
+(edit / create / rename / delete) across several files so that either all ops
+take effect or none do, including after a process crash mid-commit, while
+preserving the bytes (UTF-8 BOM, CRLF, anything untouched) of non-target content.
+The PoC also records lock-conflict error codes and 50-file timing to inform
+WindAgent V2 (Windows 11 x64, Tauri 2 + Rust runtime host, `windows-sys` 0.61,
+edition 2024).
+
+## Environment
+
+- OS: Microsoft Windows 11 Home Single Language 26H2, build **26300.9974**, x64.
+  Workspace is on NTFS (`C:`).
+- `rustc 1.97.1 (8bab26f4f 2026-07-14)`, host `x86_64-pc-windows-msvc`, LLVM 22.1.6.
+- `cargo 1.97.1 (c980f4866 2026-06-30)`.
+- Edition 2024. No JS/npm needed. Bun 1.4.5 was available but unused.
+- Direct crates, pinned with `=` (exact versions also in `Cargo.lock`):
+  - `serde 1.0.228` (feature `derive`)
+  - `serde_json 1.0.145`
+  - `sha2 0.10.9`
+  - `windows-sys 0.61.2` (features `Win32_Foundation`,
+    `Win32_Storage_FileSystem`, `Win32_System_Memory`, `Win32_Security`)
+- crates.io network access worked; nothing was vendored.
+
+## What was built
+
+| File | Purpose |
+|---|---|
+| `Cargo.toml`, `Cargo.lock` | Pinned package/dependency versions |
+| `src/lib.rs` | Workspace engine: validation, temp files, content-addressed pre-image store, atomic JSON journal, commit, rollback, recovery |
+| `src/win.rs` | `ReplaceFileW` / `MoveFileExW` / `DeleteFileW` wrappers that preserve raw Win32 error codes |
+| `src/bin/wa_crash.rs` | Crash child: applies 4 edits and calls `process::exit(99)` immediately after the requested step's replacement (before the journal mark) |
+| `tests/acceptance.rs` | C1–C6 plus one supplementary delete/create-rollback test |
+| `.testtmp/` | Per-check logs and workspace directories left behind as evidence |
+
+### Protocol implemented
+
+1. **Prepare (validate first, write nothing):** every op is resolved relative to
+   the workspace root, checked for duplicate/case-insensitive path collisions,
+   checked for existence/regular-file/parent-dir, read once, SHA-256 hashed, and
+   compared with the expected base hash. Any mismatch aborts before a single
+   byte is written.
+2. **Stage:** new bytes are written to `.<name>.wa-tmp-<id>` in the target's own
+   directory and `sync_all`ed. Pre-images are written to `store/<sha256>`
+   (content-addressed) and `sync_all`ed. Temp files are `create_new`, so a stale
+   file is never silently reused.
+3. **Journal:** `.wa-journal.json` is written atomically (write
+   `.wa-journal.json.new`, `sync_all`, `MoveFileExW(..., REPLACE_EXISTING |
+   WRITE_THROUGH)`) before any target is touched. Each step records kind, target
+   (rename: source), destination, temp, backup path, pre-image hash, and a
+   `done` flag. After each applied step the whole journal is atomically rewritten
+   with `done: true`.
+4. **Commit:** edits use `ReplaceFileW(target, temp, ..., REPLACEFILE_WRITE_THROUGH)`;
+   creates and renames use `MoveFileExW(..., MOVEFILE_WRITE_THROUGH)`; deletes
+   use `DeleteFileW`.
+5. **Rollback/recovery:** for every journal step, compare the *current* target
+   hash with the pre-image hash and restore from `store/<sha>` only if it
+   differs (or is missing). This deliberately does not trust the `done` flag, so
+   a crash between a replacement and its journal mark is covered. Created files
+   and rename destinations are deleted, temps are removed, the journal ends in
+   `rolled-back` (or `rollback-failed` with details). `recover()` performs this
+   at startup and returns a report; it is idempotent. A new commit is refused
+   while a non-terminal journal exists.
+
+## Acceptance checks
+
+All commands were run from the PoC root. Full suite:
+
+```
+cargo test --all-targets -- --nocapture
+```
+→ exit 0, `7 passed; 0 failed; 0 ignored; finished in 10.69s`.
+
+Individual runs below use the filter matching one test, e.g.
+`cargo test --test acceptance <test-name> -- --nocapture`.
+
+### C1 — 3 edits + 1 create + 1 rename, byte preservation
+
+Command:
+```
+cargo test --test acceptance c1_commit_three_edits_create_rename_preserves_bytes -- --nocapture
+```
+Exit 0. Observed: `test c1_commit_three_edits_create_rename_preserves_bytes ... ok`,
+`1 passed; 0 failed`.
+
+Asserted and observed:
+- All five final files were byte-exact; `rename.txt` is gone and `renamed.txt`
+  holds the original bytes.
+- The BOM+CRLF file was edited from `line one\r\nline two\r\nline three\r\n`.
+  Its final bytes (od) are:
+  ```
+  ef bb bf 6c 69 6e 65 20 6f 6e 65 0d 0a
+  6c 69 6e 65 20 32 20 63 68 61 6e 67 65 64 0d 0a
+  6c 69 6e 65 20 74 68 72 65 65 0d 0a
+  ```
+  i.e. BOM `EF BB BF`, CRLF after every line, untouched lines `line one` and
+  `line three` unchanged.
+- A non-target file containing BOM+CRLF is byte-identical afterwards.
+- Journal is `committed`; no `.wa-tmp-*` files remain.
+
+**PASS**
+
+### C2 — base-hash mismatch writes nothing
+
+Command:
+```
+cargo test --test acceptance c2_base_hash_mismatch_writes_nothing -- --nocapture
+```
+Exit 0. Observed `... ok`, `1 passed; 0 failed`.
+
+- The error was `Error::Validation("base hash mismatch for b.txt: ...")`.
+- `a.txt`, `b.txt`, `c.txt` remained byte-identical; `created.txt` does not exist.
+- `.wa-journal.json`, `store/`, and all `.wa-tmp-*` files are absent.
+
+**PASS**
+
+### C3 — injected failure after step 2 of 4
+
+Command:
+```
+cargo test --test acceptance c3_injected_failure_after_step_2_rolls_back -- --nocapture
+```
+Exit 0. Observed:
+```
+C3 injected at step 2/4: os_code=None rolled_back=true errors=[]
+test c3_injected_failure_after_step_2_rolls_back ... ok
+```
+- All four files are byte-identical to their originals.
+- Journal is `rolled-back`; no temp files remain.
+- The failure is injected immediately after replacement of step 2 and before its
+  journal `done` mark (`os_code=None` because it is a test hook, not an OS error),
+  so it also exercises the "replace happened, journal did not record it" window.
+
+**PASS**
+
+### C4 — child process `exit(99)` after step 2, then recovery
+
+Command:
+```
+cargo test --test acceptance c4_process_exit_after_step_2_then_recovery -- --nocapture
+```
+Exit 0. Observed:
+```
+C4 child exit=Some(99); recovery actions=["removed temp .f3.txt.wa-tmp-…",
+"removed temp .f2.txt.wa-tmp-…", "restored f1.txt", "restored f0.txt"]
+test c4_process_exit_after_step_2_then_recovery ... ok
+```
+- The child (`src/bin/wa_crash.rs`) exited with code **99** and left the journal
+  in `committing`; no rollback ran in the child.
+- Post-recovery journal: `state: rolled-back`, step `done` flags were
+  `f0=true, f1=false, f2=false, f3=false`. Step f1 had actually been replaced but
+  not marked; recovery restored it anyway by hash comparison. f2/f3 were never
+  touched and only their staged temps were deleted.
+- All four files are byte-identical to before; journal ends `rolled-back`; a
+  second `recover()` returns `None` (no-op); no temps remain.
+
+**PASS**
+
+### C5 — locks held by another handle
+
+Command:
+```
+cargo test --test acceptance c5_locking_behaviour_replace_and_move -- --nocapture
+```
+Exit 0, eight observational cases recorded. Setup: handle opened with the stated
+share mode held for the whole commit; the test target is the **second** op, so a
+successful first op must be rolled back if the second fails. Case (d) opened the
+file with `FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE` **and** created a
+read-only memory-mapped view (to isolate the mapping effect).
+
+| Held handle | `ReplaceFileW` | `MoveFileExW` | Rollback / result |
+|---|---|---|---|
+| `FILE_SHARE_READ` | **ERROR 32** (ERROR_SHARING_VIOLATION) | **ERROR 32** | Clean: first op restored, all originals byte-identical, no temps, journal `rolled-back` |
+| `FILE_SHARE_READ\|FILE_SHARE_WRITE` | **ERROR 32** | **ERROR 32** | Clean: same as above |
+| `FILE_SHARE_READ\|FILE_SHARE_WRITE\|FILE_SHARE_DELETE` | **OK** | **OK** | Commit `committed`; no rollback needed |
+| full share + memory-mapped section | **OK**, existing mapping continues to see the **old** bytes (`mapped_view_old=true`) | **OK** | Commit `committed`; no rollback needed |
+
+Exact observed lines (condensed):
+```
+FILE_SHARE_READ            ReplaceFileW ERR win32=Some(32) rollback_clean=Some(true)
+FILE_SHARE_READ            MoveFileExW  ERR win32=Some(32) rollback_clean=Some(true)
+FILE_SHARE_READ|WRITE      ReplaceFileW ERR win32=Some(32) rollback_clean=Some(true)
+FILE_SHARE_READ|WRITE      MoveFileExW  ERR win32=Some(32) rollback_clean=Some(true)
+FILE_SHARE_READ|WRITE|DELETE ReplaceFileW OK
+FILE_SHARE_READ|WRITE|DELETE MoveFileExW  OK
+mapped-section             ReplaceFileW OK (mapped view still old bytes)
+mapped-section             MoveFileExW  OK
+```
+Only **32** was observed for these two APIs. `ERROR_ACCESS_DENIED (5)` and
+`ERROR_UNABLE_TO_REMOVE_REPLACED (1175)` did not occur in this environment. The
+failure cases happened before the locked target was modified, so rollback only
+had to undo the earlier, unlocked step — which it did byte-exactly.
+
+**PASS** (observations recorded; engine invariants held)
+
+### C6 — timing, 50 files × 20 KB (1,024,000 bytes)
+
+Command:
+```
+cargo test --test acceptance c6_timing_50_files_20kb -- --nocapture
+```
+Exit 0. Each round seeds 50 × 20,480-byte files, rebuilds the ChangeSet from
+their hashes, then times prepare+journal+commit (including all `sync_all` calls
+and the per-step journal rewrite). Final bytes are verified after every round.
+
+| Round | Debug elapsed | Release elapsed |
+|---|---:|---:|
+| 1 | 1,946.879 ms | 1,790.272 ms |
+| 2 | 1,855.387 ms | 1,643.031 ms |
+| 3 | 2,255.319 ms | 2,124.404 ms |
+| 4 | 2,123.265 ms | 2,031.285 ms |
+| 5 | 2,164.729 ms | 2,078.267 ms |
+| **Median** | **2,123.265 ms** | **2,031.285 ms** |
+
+Throughput ≈ **0.46 MiB/s** (debug) / **0.48 MiB/s** (release). Release was run
+with `cargo test --release --test acceptance c6 -- --nocapture`, exit 0. Range is
+1.64–2.26 s, so run-to-run variance is significant; release being no faster than
+debug indicates the cost is I/O/sync bound, not CPU.
+
+**PASS** (timing recorded; C6 has no threshold)
+
+### Supplementary — delete commit + create/delete/edit rollback
+
+Not one of C1–C6, but the design includes delete, so it is tested:
+```
+cargo test --test acceptance delete_commit_and_create_delete_rollback -- --nocapture
+```
+Exit 0. A delete commits and removes the file; then a ChangeSet that creates,
+deletes, and edits is failed after all three were applied; rollback removes the
+created file, restores the deleted file and the edit byte-exactly, journal ends
+`rolled-back`, no temps remain. **PASS**
+
+### Quality gates
+
+| Command | Result |
+|---|---|
+| `cargo fmt --check` | exit 0 |
+| `cargo clippy --all-targets -- -D warnings` | exit 0 |
+| `cargo build --release` | exit 0 |
+
+No blockers or failed checks. Bun/npm were not needed. Nothing outside this PoC
+folder was modified (Cargo's normal registry/target caches aside).
+
+## Surprises
+
+1. **Sharing violations appear as 32, not 1175.** Both `ReplaceFileW` and
+   `MoveFileExW` returned `ERROR_SHARING_VIOLATION (32)` when the held handle
+   lacked `FILE_SHARE_DELETE`. `ReplaceFileW`'s documented
+   `ERROR_UNABLE_TO_REMOVE_REPLACED (1175)` path was not reproduced; `5` was not
+   seen either.
+2. **A memory-mapped reader sees stale bytes after a successful replace.** With
+   full sharing, `ReplaceFileW` succeeded but the existing mapped view still read
+   the old content. Windows keeps the replaced file object alive while the
+   section exists; the writer gets no error. Any WindAgent editor/viewer must
+   reload or remap after a commit rather than assume readers observe new bytes.
+3. **Recovery had to undo a replacement that the journal did not mark.** In the
+   crash test the journal showed `f1 done=false` even though f1 had been replaced.
+   Restoring by comparing current SHA-256 to the pre-image (rather than trusting
+   `done`) restored f1 correctly. This is the most safety-critical detail of the
+   design.
+4. **Lock failures happen before modification**, so the common C5 failure cases
+   roll back cleanly. The riskier case (1175 after a partial replace) did not
+   occur, but the hash-based rollback would detect and attempt to restore it.
+5. **~2 seconds for 50 × 20 KB.** The per-step whole-journal rewrite (51 atomic
+   writes with fsync + write-through rename), 50 temp syncs, 50 backup syncs and
+   50 write-through replacements dominate. This is likely too slow for bulk
+   interactive operations at this granularity.
+6. **`store/` backups are retained** after both commit and rollback (they are
+   content-addressed and reusable). There is no GC in the PoC.
+
+## Deviations and limitations
+
+- **Rename has no temp file.** A rename carries no new bytes, so commit calls
+  `MoveFileExW(from, to, MOVEFILE_WRITE_THROUGH)` directly; the pre-image is
+  still backed up and rollback restores `from` and deletes `to`. Staging a copy
+  at the destination would create a window where both names exist.
+- **Create does not use `MOVEFILE_REPLACE_EXISTING`.** It uses only
+  `MOVEFILE_WRITE_THROUGH`, so a file that appears at the target after prepare is
+  not silently overwritten; the op fails and the ChangeSet rolls back. This is
+  stricter than the brief's generic "MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)"
+  wording and preserves create semantics.
+- The journal's first state is `committing` (written only after all validation,
+  temps and backups are durable). There is no separate `prepared` state.
+- The per-step journal update rewrites the whole JSON atomically instead of
+  appending. Semantics match "mark each step done in the journal".
+- Paths are workspace-relative; absolute paths and `..` are rejected. Parent
+  directories must already exist.
+- No workspace-level mutex is implemented. Two concurrent commits could race
+  during prepare (before the journal exists). A product version should hold a
+  single-instance/workspace lock.
+- A crash after staging temps but before the first journal write leaves hidden
+  `.wa-tmp-*` files with no journal; `recover()` cannot identify them. No orphan
+  sweep is implemented (would need a workspace lock to be safe).
+- No directory-handle flush is performed (not exposed simply by std on Windows);
+  durability relies on `sync_all` on files, `MOVEFILE_WRITE_THROUGH`,
+  `REPLACEFILE_WRITE_THROUGH`, and NTFS metadata journaling.
+- Symlinks/reparse points, alternate data streams, ACL/owner preservation, and
+  very large files are untested. The engine reads whole files into memory.
+- The store directory is `store/<sha256>` as specified. It is omitted from C2's
+  "nothing written" check by asserting the directory is absent.
+
+## Recommendation for WindAgent
+
+1. **Adopt the journal + content-addressed pre-image + hash-verified rollback
+   design.** C1–C4 pass, bytes/BOM/CRLF are preserved, and recovery works even in
+   the replace-but-not-yet-marked crash window.
+2. **Do not trust `done` flags during recovery.** Always compare the current
+   target hash with the recorded pre-image, as this PoC does; otherwise the crash
+   window between `ReplaceFileW` and the journal mark loses data.
+3. **Treat `ERROR_SHARING_VIOLATION (32)` as a normal, expected save conflict.**
+   Preflight or retry with a clear "file in use" message. Also re-read the target
+   after any `ReplaceFileW` failure: if its hash equals the *new* hash, the
+   replacement may already have happened (the documented 1175 caveat), and
+   rollback should be based on observed bytes, not the API result.
+4. **Invalidate open views after commit.** A memory-mapped reader keeps seeing
+   old bytes with no error to the writer; the UI should reload editors/viewers
+   after a successful ChangeSet.
+5. **Batch bulk work and revisit per-step durability.** 50 × 20 KB took ~2 s
+   median because every op incurs temp sync + backup sync + journal rewrite/sync
+   + write-through replacement. For 1–5 file interactive saves this may be
+   acceptable, but bulk operations should use a single journal fsync/group commit
+   (or an append-only journal with periodic checkpoints) rather than rewriting
+   the whole journal per step. Measure the product's real file sizes and accept
+   the trade-off explicitly.
+6. **Add a workspace lock and orphan-temp sweep** in the product engine so two
+   commits cannot interleave and a crash before journal creation can be cleaned
+   up. Keep the store GC policy explicit (the PoC never deletes backups).
+7. **Keep `ReplaceFileW` for existing targets** (it is designed to preserve
+   the replaced file's identity/metadata instead of exposing a delete+rename
+   window) and use `MoveFileExW` for create/rename; the PoC confirms both APIs'
+   lock behavior is predictable on this NTFS build.
+
+**Bottom line:** the atomicity/durability design is sound on this Windows 11
+NTFS machine and meets C1–C6. The main product risks are lock conflicts and the
+~2 s cost of a 50-file ChangeSet, not correctness.

@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="winddoc:id" content="DOC-ADR-011">
   <meta name="winddoc:type" content="adr">
-  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:status" content="approved">
   <meta name="winddoc:owner" content="architecture">
-  <meta name="winddoc:revision" content="1">
+  <meta name="winddoc:revision" content="2">
   <title>ADR-G1-001 · Giao thức IPC v2 và vòng đời Runtime Host · Tài liệu WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -66,6 +66,25 @@
       <ul>
         <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
       </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="index.html">Sổ ADR</a></li>
@@ -86,6 +105,15 @@
         <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html" aria-current="page">G1-001 · IPC v2</a></li>
         <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
         <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
       </ul>
       <h2>WindDoc</h2>
       <ul>
@@ -114,7 +142,7 @@
     </nav>
     <!-- /winddoc:sync nav -->
     <main id="content" class="main" tabindex="-1">
-      <article id="DOC-ADR-011" data-type="document" data-status="draft">
+      <article id="DOC-ADR-011" data-type="document" data-status="approved">
         <header class="page-head">
           <p class="kicker">WindAgent · G1 Architecture Decision Record</p>
           <h1>ADR-G1-001 · Giao thức IPC v2 và vòng đời Runtime Host</h1>
@@ -123,18 +151,18 @@
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-ADR-011</code></dd></div>
             <div><dt>Loại</dt><dd>adr</dd></div>
-            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
             <div><dt>Owner</dt><dd>architecture</dd></div>
-            <div><dt>Revision</dt><dd>1</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
         <div class="prose">
-          <section id="ADR-G1-001" data-type="adr" data-status="draft">
+          <section id="ADR-G1-001" data-type="adr" data-status="approved">
             <h2>Trạng thái và định danh quyết định</h2>
             <dl class="metadata">
               <div><dt>Decision ID</dt><dd><code>ADR-G1-001</code> (Document <code>DOC-ADR-011</code>)</dd></div>
-              <div><dt>Trạng thái</dt><dd><span class="status">Draft</span> · Chờ Khoa phê duyệt</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Đã duyệt</span> · Khoa, 07/12/2026</dd></div>
               <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-PROTO-001</code>, <code>MOD-HOST-001</code>, <code>MOD-SHELL-001</code> (G1 → G2)</dd></div>
             </dl>
           
@@ -183,6 +211,7 @@
             </div>
           
             <h3 id="decision">Quyết định</h3>
+            <p>Khi đóng ứng dụng, dừng runtime và toàn bộ tiến trình con. Lưu lịch sử phiên theo profile và workspace để khi mở lại người dùng có thể đọc và chọn Tiếp tục. Tiếp tục tạo lượt mới từ lịch sử đã lưu. Các lệnh có tác dụng phụ và quyết định phê duyệt cũ không được tự chạy lại.</p>
             <ol>
               <li><strong>Giữ mô hình Sidecar gắn Job Object:</strong> Desktop Rust bridge khởi động <code>windagent-runtime-host</code> theo profile, gắn tiến trình con và toàn bộ cây tiến trình công cụ vào Windows Job Object với cờ <code>KILL_ON_JOB_CLOSE</code>.</li>
               <li><strong>Nâng cấp Protocol v1 → v2 trên stdio:</strong> Giữ nguyên framing 4-byte <code>u32 little-endian</code> + JSON-RPC 2.0 UTF-8; nâng trần kích thước khung thương lượng lên tối đa <code>1 MiB</code> (<code>1.048.576 byte</code>) cho payload G1+, bổ sung bước đàm phán phiên bản/năng lực khi handshake và hỗ trợ thông báo một chiều (notifications) từ Host lên Desktop cho các sự kiện streaming/approval.</li>
@@ -218,7 +247,7 @@
           <a class="prev" href="ADR-DOC-010-generated-diagrams.html"><span>← Trước</span>DOC-010 · Sơ đồ sinh tự động</a>
           <a class="next" href="ADR-G1-002-cancellation-and-state-ownership.html"><span>Tiếp →</span>G1-002 · Hủy và trạng thái</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-ADR-011</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G1-001-ipc-transport-and-lifecycle.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-ADR-011</code> · rev 2 · Nguồn: <code>docs/adr/ADR-G1-001-ipc-transport-and-lifecycle.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>

@@ -66,6 +66,25 @@
       <ul>
         <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
       </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="../adr/index.html">Sổ ADR</a></li>
@@ -86,6 +105,15 @@
         <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
         <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
         <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
       </ul>
       <h2>WindDoc</h2>
       <ul>
@@ -136,410 +164,1129 @@
           <!-- winddoc:sync diagram:trace -->
           <figure class="diagram" data-view="trace">
             <div class="diagram-canvas" role="region" tabindex="0" aria-label="Sơ đồ: Từ yêu cầu tới module và ca kiểm thử">
-              <svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 806 1304" width="806" height="1304" aria-label="Từ yêu cầu tới module và ca kiểm thử">
+              <svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 806 3394" width="806" height="3394" aria-label="Từ yêu cầu tới module và ca kiểm thử">
                 <title>Từ yêu cầu tới module và ca kiểm thử</title>
                 <text class="dg-col-title" x="109" y="34" text-anchor="middle">Module chịu trách nhiệm</text>
                 <text class="dg-col-title" x="397" y="34" text-anchor="middle">Yêu cầu · NFR · Bảo mật</text>
                 <text class="dg-col-title" x="691" y="34" text-anchor="middle">Ca kiểm thử</text>
                 <g class="dg-edges">
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 85 C240 85 240 505 198 505"/>
-                    <polygon class="dg-arrow" points="198,511 205,507.2 205,514.9"/>
+                    <path d="M282 70 C240 70 240 1438.6 198 1438.6"/>
+                    <polygon class="dg-arrow" points="198,1444.6 205,1440.8 205,1448.4"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 166 C240 166 240 578 198 578"/>
-                    <polygon class="dg-arrow" points="198,584 205,580.2 205,587.9"/>
+                    <path d="M282 84 C240 84 240 1702.6 198 1702.6"/>
+                    <polygon class="dg-arrow" points="198,1708.6 205,1704.8 205,1712.5"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 180 C240 180 240 630 198 630"/>
-                    <polygon class="dg-arrow" points="198,636 205,632.2 205,639.9"/>
+                    <path d="M282 156 C240 156 240 1776.6 198 1776.6"/>
+                    <polygon class="dg-arrow" points="198,1782.6 205,1778.8 205,1786.5"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 268 C240 268 240 711 198 711"/>
-                    <polygon class="dg-arrow" points="198,717 205,713.2 205,720.9"/>
+                    <path d="M282 142 C240 142 240 1378.2 198 1378.2"/>
+                    <polygon class="dg-arrow" points="198,1384.2 205,1380.4 205,1388.1"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 254 C240 254 240 644 198 644"/>
-                    <polygon class="dg-arrow" points="198,650 205,646.2 205,653.9"/>
+                    <path d="M282 221 C240 221 240 1384.9 198 1384.9"/>
+                    <polygon class="dg-arrow" points="198,1390.9 205,1387.1 205,1394.8"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 349 C240 349 240 438 198 438"/>
-                    <polygon class="dg-arrow" points="198,444 205,440.2 205,447.9"/>
+                    <path d="M282 286 C240 286 240 1447.6 198 1447.6"/>
+                    <polygon class="dg-arrow" points="198,1453.6 205,1449.7 205,1457.4"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 444 C243 444 243 525 204 525"/>
-                    <polygon class="dg-arrow" points="198,525 205,521.2 205,528.9"/>
+                    <path d="M282 300 C240 300 240 1784.1 198 1784.1"/>
+                    <polygon class="dg-arrow" points="198,1790.1 205,1786.2 205,1793.9"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 430 C243 430 243 458 204 458"/>
-                    <polygon class="dg-arrow" points="198,458 205,454.2 205,461.9"/>
+                    <path d="M282 372 C240 372 240 1642.2 198 1642.2"/>
+                    <polygon class="dg-arrow" points="198,1648.2 205,1644.4 205,1652.1"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 525 C240 525 240 658 198 658"/>
-                    <polygon class="dg-arrow" points="198,664 205,660.2 205,667.9"/>
+                    <path d="M282 358 C240 358 240 1513 198 1513"/>
+                    <polygon class="dg-arrow" points="198,1519 205,1515.2 205,1522.9"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 620 C240 620 240 792 198 792"/>
-                    <polygon class="dg-arrow" points="198,798 205,794.2 205,801.9"/>
+                    <path d="M282 430 C240 430 240 1456.5 198 1456.5"/>
+                    <polygon class="dg-arrow" points="198,1462.5 205,1458.7 205,1466.4"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 606 C240 606 240 725 198 725"/>
-                    <polygon class="dg-arrow" points="198,731 205,727.2 205,734.9"/>
+                    <path d="M282 444 C240 444 240 1708.2 198 1708.2"/>
+                    <polygon class="dg-arrow" points="198,1714.2 205,1710.4 205,1718.1"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 700 C240 700 240 806 198 806"/>
-                    <polygon class="dg-arrow" points="198,812 205,808.2 205,815.9"/>
+                    <path d="M282 509 C240 509 240 1579 198 1579"/>
+                    <polygon class="dg-arrow" points="198,1585 205,1581.2 205,1588.9"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 686 C240 686 240 545 198 545"/>
-                    <polygon class="dg-arrow" points="198,539 205,535.2 205,542.9"/>
+                    <path d="M282 589 C240 589 240 1465.5 198 1465.5"/>
+                    <polygon class="dg-arrow" points="198,1471.5 205,1467.6 205,1475.3"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 773 C240 773 240 604 198 604"/>
-                    <polygon class="dg-arrow" points="198,598 205,594.2 205,601.9"/>
+                    <path d="M282 670 C240 670 240 1650.6 198 1650.6"/>
+                    <polygon class="dg-arrow" points="198,1656.6 205,1652.8 205,1660.5"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 861 C240 861 240 751 198 751"/>
-                    <polygon class="dg-arrow" points="198,745 205,741.2 205,748.9"/>
+                    <path d="M282 684 C240 684 240 1713.8 198 1713.8"/>
+                    <polygon class="dg-arrow" points="198,1719.8 205,1716 205,1723.7"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 942 C240 942 240 684 198 684"/>
-                    <polygon class="dg-arrow" points="198,678 205,674.2 205,681.9"/>
+                    <path d="M282 772 C240 772 240 1791.5 198 1791.5"/>
+                    <polygon class="dg-arrow" points="198,1797.5 205,1793.7 205,1801.4"/>
                   </g>
                   <g class="dg-edge" data-kind="alloc">
-                    <path d="M282 956 C243 956 243 879 204 879"/>
-                    <polygon class="dg-arrow" points="198,879 205,875.2 205,882.9"/>
+                    <path d="M282 758 C240 758 240 1719.4 198 1719.4"/>
+                    <polygon class="dg-arrow" points="198,1725.4 205,1721.6 205,1729.3"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 853 C240 853 240 1593 198 1593"/>
+                    <polygon class="dg-arrow" points="198,1599 205,1595.2 205,1602.9"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 940 C240 940 240 1725 198 1725"/>
+                    <polygon class="dg-arrow" points="198,1731 205,1727.2 205,1734.9"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 926 C240 926 240 1391.6 198 1391.6"/>
+                    <polygon class="dg-arrow" points="198,1397.6 205,1393.8 205,1401.5"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1020 C240 1020 240 1850.6 198 1850.6"/>
+                    <polygon class="dg-arrow" points="198,1856.6 205,1852.8 205,1860.5"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1006 C240 1006 240 1659 198 1659"/>
+                    <polygon class="dg-arrow" points="198,1665 205,1661.2 205,1668.9"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1101 C240 1101 240 1856.2 198 1856.2"/>
+                    <polygon class="dg-arrow" points="198,1862.2 205,1858.4 205,1866.1"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1115 C240 1115 240 1991 198 1991"/>
+                    <polygon class="dg-arrow" points="198,1997 205,1993.2 205,2000.9"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1087 C240 1087 240 1398.4 198 1398.4"/>
+                    <polygon class="dg-arrow" points="198,1404.4 205,1400.5 205,1408.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1189 C240 1189 240 1405.1 198 1405.1"/>
+                    <polygon class="dg-arrow" points="198,1411.1 205,1407.2 205,1414.9"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1277 C240 1277 240 2005 198 2005"/>
+                    <polygon class="dg-arrow" points="198,2011 205,2007.2 205,2014.9"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1364 C240 1364 240 1861.8 198 1861.8"/>
+                    <polygon class="dg-arrow" points="198,1867.8 205,1864 205,1871.7"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1350 C240 1350 240 1527 198 1527"/>
+                    <polygon class="dg-arrow" points="198,1533 205,1529.2 205,1536.9"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1444 C240 1444 240 1867.4 198 1867.4"/>
+                    <polygon class="dg-arrow" points="198,1873.4 205,1869.6 205,1877.3"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1430 C240 1430 240 1799 198 1799"/>
+                    <polygon class="dg-arrow" points="198,1805 205,1801.2 205,1808.9"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1517 C240 1517 240 1873 198 1873"/>
+                    <polygon class="dg-arrow" points="198,1879 205,1875.2 205,1882.9"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1582 C240 1582 240 1878.6 198 1878.6"/>
+                    <polygon class="dg-arrow" points="198,1884.6 205,1880.8 205,1888.5"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1596 C240 1596 240 1939 198 1939"/>
+                    <polygon class="dg-arrow" points="198,1945 205,1941.2 205,1948.9"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1676 C243 1676 243 1673.4 204 1673.4"/>
+                    <polygon class="dg-arrow" points="198,1673.4 205,1669.6 205,1677.3"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1662 C240 1662 240 1553 198 1553"/>
+                    <polygon class="dg-arrow" points="198,1547 205,1543.2 205,1550.9"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1764 C243 1764 243 1736.6 204 1736.6"/>
+                    <polygon class="dg-arrow" points="198,1736.6 205,1732.8 205,1740.5"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1750 C240 1750 240 1423.8 198 1423.8"/>
+                    <polygon class="dg-arrow" points="198,1417.8 205,1414 205,1421.6"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1837 C243 1837 243 1812.5 204 1812.5"/>
+                    <polygon class="dg-arrow" points="198,1812.5 205,1808.6 205,1816.3"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1916 C243 1916 243 1890.2 204 1890.2"/>
+                    <polygon class="dg-arrow" points="198,1890.2 205,1886.4 205,1894.1"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1902 C240 1902 240 1748.2 198 1748.2"/>
+                    <polygon class="dg-arrow" points="198,1742.2 205,1738.4 205,1746.1"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1982 C240 1982 240 1486.4 198 1486.4"/>
+                    <polygon class="dg-arrow" points="198,1480.4 205,1476.6 205,1484.3"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 1996 C240 1996 240 1619 198 1619"/>
+                    <polygon class="dg-arrow" points="198,1613 205,1609.2 205,1616.9"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 2077 C240 2077 240 1753.8 198 1753.8"/>
+                    <polygon class="dg-arrow" points="198,1747.8 205,1744 205,1751.7"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 2172 C240 2172 240 1901.8 198 1901.8"/>
+                    <polygon class="dg-arrow" points="198,1895.8 205,1892 205,1899.7"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 2158 C240 2158 240 1825.9 198 1825.9"/>
+                    <polygon class="dg-arrow" points="198,1819.9 205,1816.1 205,1823.8"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 2252 C240 2252 240 1907.4 198 1907.4"/>
+                    <polygon class="dg-arrow" points="198,1901.4 205,1897.6 205,1905.3"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 2238 C240 2238 240 1495.4 198 1495.4"/>
+                    <polygon class="dg-arrow" points="198,1489.4 205,1485.6 205,1493.3"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 2325 C240 2325 240 1687.8 198 1687.8"/>
+                    <polygon class="dg-arrow" points="198,1681.8 205,1678 205,1685.7"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 2413 C240 2413 240 1833.4 198 1833.4"/>
+                    <polygon class="dg-arrow" points="198,1827.4 205,1823.6 205,1831.3"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 2494 C240 2494 240 1759.4 198 1759.4"/>
+                    <polygon class="dg-arrow" points="198,1753.4 205,1749.6 205,1757.3"/>
+                  </g>
+                  <g class="dg-edge" data-kind="alloc">
+                    <path d="M282 2508 C240 2508 240 2031 198 2031"/>
+                    <polygon class="dg-arrow" points="198,2025 205,2021.2 205,2028.9"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 85 C554 85 554 504 596 504"/>
-                    <polygon class="dg-arrow" points="596,510 589,513.9 589,506.2"/>
+                    <path d="M512 77 C554 77 554 750 596 750"/>
+                    <polygon class="dg-arrow" points="596,756 589,759.9 589,752.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 173 C554 173 554 645 596 645"/>
-                    <polygon class="dg-arrow" points="596,651 589,654.9 589,647.2"/>
+                    <path d="M512 149 C554 149 554 824 596 824"/>
+                    <polygon class="dg-arrow" points="596,830 589,833.9 589,826.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 261 C554 261 554 578 596 578"/>
-                    <polygon class="dg-arrow" points="596,584 589,587.9 589,580.2"/>
+                    <path d="M512 221 C554 221 554 898 596 898"/>
+                    <polygon class="dg-arrow" points="596,904 589,907.9 589,900.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 349 C554 349 554 430 596 430"/>
-                    <polygon class="dg-arrow" points="596,436 589,439.9 589,432.2"/>
+                    <path d="M512 293 C554 293 554 972 596 972"/>
+                    <polygon class="dg-arrow" points="596,978 589,981.9 589,974.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 437 C551 437 551 450 590 450"/>
-                    <polygon class="dg-arrow" points="596,450 589,453.9 589,446.2"/>
+                    <path d="M512 365 C554 365 554 1689 596 1689"/>
+                    <polygon class="dg-arrow" points="596,1695 589,1698.9 589,1691.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 525 C554 525 554 659 596 659"/>
-                    <polygon class="dg-arrow" points="596,665 589,668.9 589,661.2"/>
+                    <path d="M512 437 C554 437 554 1038 596 1038"/>
+                    <polygon class="dg-arrow" points="596,1044 589,1047.9 589,1040.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 613 C554 613 554 733 596 733"/>
-                    <polygon class="dg-arrow" points="596,739 589,742.9 589,735.2"/>
+                    <path d="M512 509 C554 509 554 1104 596 1104"/>
+                    <polygon class="dg-arrow" points="596,1110 589,1113.9 589,1106.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 693 C554 693 554 530 596 530"/>
-                    <polygon class="dg-arrow" points="596,524 589,527.9 589,520.2"/>
+                    <path d="M512 589 C554 589 554 1393 596 1393"/>
+                    <polygon class="dg-arrow" points="596,1399 589,1402.9 589,1395.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 773 C551 773 551 806 590 806"/>
-                    <polygon class="dg-arrow" points="596,806 589,809.9 589,802.2"/>
+                    <path d="M512 677 C554 677 554 2126 596 2126"/>
+                    <polygon class="dg-arrow" points="596,2132 589,2135.9 589,2128.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 861 C554 861 554 604 596 604"/>
-                    <polygon class="dg-arrow" points="596,598 589,601.9 589,594.2"/>
+                    <path d="M512 765 C554 765 554 1615 596 1615"/>
+                    <polygon class="dg-arrow" points="596,1621 589,1624.9 589,1617.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 949 C551 949 551 873 590 873"/>
-                    <polygon class="dg-arrow" points="596,873 589,876.9 589,869.2"/>
+                    <path d="M512 853 C554 853 554 1319 596 1319"/>
+                    <polygon class="dg-arrow" points="596,1325 589,1328.9 589,1321.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 1030 C554 1030 554 685 596 685"/>
-                    <polygon class="dg-arrow" points="596,679 589,682.9 589,675.2"/>
+                    <path d="M512 933 C554 933 554 1985 596 1985"/>
+                    <polygon class="dg-arrow" points="596,1991 589,1994.9 589,1987.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 1104 C554 1104 554 826 596 826"/>
-                    <polygon class="dg-arrow" points="596,820 589,823.9 589,816.2"/>
+                    <path d="M512 1013 C554 1013 554 1178 596 1178"/>
+                    <polygon class="dg-arrow" points="596,1184 589,1187.9 589,1180.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 1178 C554 1178 554 893 596 893"/>
-                    <polygon class="dg-arrow" points="596,887 589,890.9 589,883.2"/>
+                    <path d="M512 1101 C554 1101 554 2281 596 2281"/>
+                    <polygon class="dg-arrow" points="596,2287 589,2290.9 589,2283.2"/>
                   </g>
                   <g class="dg-edge" data-kind="verify">
-                    <path d="M512 1252 C554 1252 554 907 596 907"/>
-                    <polygon class="dg-arrow" points="596,901 589,904.9 589,897.2"/>
+                    <path d="M512 1189 C551 1189 551 1258 590 1258"/>
+                    <polygon class="dg-arrow" points="596,1258 589,1261.9 589,1254.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 1277 C554 1277 554 2487.6 596 2487.6"/>
+                    <polygon class="dg-arrow" points="596,2493.6 589,2497.5 589,2489.8"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 1357 C554 1357 554 2355 596 2355"/>
+                    <polygon class="dg-arrow" points="596,2361 589,2364.9 589,2357.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 1437 C551 1437 551 1480 590 1480"/>
+                    <polygon class="dg-arrow" points="596,1480 589,1483.9 589,1476.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 1517 C551 1517 551 1554 590 1554"/>
+                    <polygon class="dg-arrow" points="596,1554 589,1557.9 589,1550.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 1589 C554 1589 554 2429 596 2429"/>
+                    <polygon class="dg-arrow" points="596,2435 589,2438.9 589,2431.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 1669 C554 1669 554 1770 596 1770"/>
+                    <polygon class="dg-arrow" points="596,1776 589,1779.9 589,1772.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 1757 C554 1757 554 1844 596 1844"/>
+                    <polygon class="dg-arrow" points="596,1850 589,1853.9 589,1846.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 1837 C554 1837 554 1918 596 1918"/>
+                    <polygon class="dg-arrow" points="596,1924 589,1927.9 589,1920.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 1909 C554 1909 554 2066 596 2066"/>
+                    <polygon class="dg-arrow" points="596,2072 589,2075.9 589,2068.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 1989 C554 1989 554 1345 596 1345"/>
+                    <polygon class="dg-arrow" points="596,1339 589,1342.9 589,1335.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2077 C551 2077 551 2146 590 2146"/>
+                    <polygon class="dg-arrow" points="596,2146 589,2149.9 589,2142.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2165 C551 2165 551 2220 590 2220"/>
+                    <polygon class="dg-arrow" points="596,2220 589,2223.9 589,2216.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2245 C554 2245 554 1419 596 1419"/>
+                    <polygon class="dg-arrow" points="596,1413 589,1416.9 589,1409.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2325 C554 2325 554 2577 596 2577"/>
+                    <polygon class="dg-arrow" points="596,2583 589,2586.9 589,2579.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2413 C554 2413 554 1641 596 1641"/>
+                    <polygon class="dg-arrow" points="596,1635 589,1638.9 589,1631.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2501 C554 2501 554 2644 596 2644"/>
+                    <polygon class="dg-arrow" points="596,2650 589,2653.9 589,2646.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2574 C551 2574 551 2504.8 590 2504.8"/>
+                    <polygon class="dg-arrow" points="596,2504.8 589,2508.7 589,2501"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2640 C554 2640 554 2522 596 2522"/>
+                    <polygon class="dg-arrow" points="596,2516 589,2519.9 589,2512.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2706 C554 2706 554 2533.2 596 2533.2"/>
+                    <polygon class="dg-arrow" points="596,2527.2 589,2531 589,2523.4"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2764 C554 2764 554 2011 596 2011"/>
+                    <polygon class="dg-arrow" points="596,2005 589,2008.9 589,2001.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2822 C554 2822 554 1715 596 1715"/>
+                    <polygon class="dg-arrow" points="596,1709 589,1712.9 589,1705.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2880 C554 2880 554 2381 596 2381"/>
+                    <polygon class="dg-arrow" points="596,2375 589,2378.9 589,2371.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2938 C554 2938 554 2544.4 596 2544.4"/>
+                    <polygon class="dg-arrow" points="596,2538.4 589,2542.3 589,2534.6"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 2996 C554 2996 554 2455 596 2455"/>
+                    <polygon class="dg-arrow" points="596,2449 589,2452.9 589,2445.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 3054 C554 3054 554 2307 596 2307"/>
+                    <polygon class="dg-arrow" points="596,2301 589,2304.9 589,2297.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 3120 C554 3120 554 2166 596 2166"/>
+                    <polygon class="dg-arrow" points="596,2160 589,2163.9 589,2156.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 3194 C554 3194 554 2603 596 2603"/>
+                    <polygon class="dg-arrow" points="596,2597 589,2600.9 589,2593.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 3268 C554 3268 554 2670 596 2670"/>
+                    <polygon class="dg-arrow" points="596,2664 589,2667.9 589,2660.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="verify">
+                    <path d="M512 3342 C554 3342 554 2684 596 2684"/>
+                    <polygon class="dg-arrow" points="596,2678 589,2681.9 589,2674.2"/>
                   </g>
                 </g>
                 <g class="dg-nodes">
-                  <g class="dg-node" data-kind="module" data-status="draft">
+                  <g class="dg-node" data-kind="module" data-status="approved">
                     <a href="../G1/module-charters.html#MOD-EXEC-001">
-                      <title>MOD-EXEC-001 · Goal &amp; Agent Execution Runtime (nháp)</title>
-                      <rect x="20" y="773" width="178" height="64" rx="8"/>
-                      <text class="dg-id" x="109" y="792" text-anchor="middle">MOD-EXEC-001</text>
-                      <text class="dg-title" x="109" y="808" text-anchor="middle">Goal &amp; Agent Execution</text>
-                      <text class="dg-title" x="109" y="824" text-anchor="middle">Runtime</text>
+                      <title>MOD-EXEC-001 · Goal &amp; Agent Execution Runtime (đã duyệt)</title>
+                      <rect x="20" y="1847" width="178" height="64" rx="8"/>
+                      <text class="dg-id" x="109" y="1866" text-anchor="middle">MOD-EXEC-001</text>
+                      <text class="dg-title" x="109" y="1882" text-anchor="middle">Goal &amp; Agent Execution</text>
+                      <text class="dg-title" x="109" y="1898" text-anchor="middle">Runtime</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="module" data-status="draft">
+                  <g class="dg-node" data-kind="module" data-status="approved">
                     <a href="../G1/module-charters.html#MOD-HOST-001">
-                      <title>MOD-HOST-001 · Runtime Host &amp; Process Lifecycle (nháp)</title>
-                      <rect x="20" y="493" width="178" height="64" rx="8"/>
-                      <text class="dg-id" x="109" y="512" text-anchor="middle">MOD-HOST-001</text>
-                      <text class="dg-title" x="109" y="528" text-anchor="middle">Runtime Host &amp; Process</text>
-                      <text class="dg-title" x="109" y="544" text-anchor="middle">Lifecycle</text>
+                      <title>MOD-HOST-001 · Runtime Host &amp; Process Lifecycle (đã duyệt)</title>
+                      <rect x="20" y="1435" width="178" height="64" rx="8"/>
+                      <text class="dg-id" x="109" y="1454" text-anchor="middle">MOD-HOST-001</text>
+                      <text class="dg-title" x="109" y="1470" text-anchor="middle">Runtime Host &amp; Process</text>
+                      <text class="dg-title" x="109" y="1486" text-anchor="middle">Lifecycle</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="module" data-status="draft">
+                  <g class="dg-node" data-kind="module" data-status="approved">
                     <a href="../G1/module-charters.html#MOD-MEM-001">
-                      <title>MOD-MEM-001 · Session, Memory &amp; Storage (nháp)</title>
-                      <rect x="20" y="699" width="178" height="64" rx="8"/>
-                      <text class="dg-id" x="109" y="718" text-anchor="middle">MOD-MEM-001</text>
-                      <text class="dg-title" x="109" y="734" text-anchor="middle">Session, Memory &amp;</text>
-                      <text class="dg-title" x="109" y="750" text-anchor="middle">Storage</text>
+                      <title>MOD-MEM-001 · Session, Memory &amp; Storage (đã duyệt)</title>
+                      <rect x="20" y="1773" width="178" height="64" rx="8"/>
+                      <text class="dg-id" x="109" y="1792" text-anchor="middle">MOD-MEM-001</text>
+                      <text class="dg-title" x="109" y="1808" text-anchor="middle">Session, Memory &amp;</text>
+                      <text class="dg-title" x="109" y="1824" text-anchor="middle">Storage</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="module" data-status="draft">
+                  <g class="dg-node" data-kind="module" data-status="approved">
                     <a href="../G1/module-charters.html#MOD-MODEL-001">
-                      <title>MOD-MODEL-001 · Model Gateway (nháp)</title>
-                      <rect x="20" y="567" width="178" height="48" rx="8"/>
-                      <text class="dg-id" x="109" y="586" text-anchor="middle">MOD-MODEL-001</text>
-                      <text class="dg-title" x="109" y="602" text-anchor="middle">Model Gateway</text>
+                      <title>MOD-MODEL-001 · Model Gateway (đã duyệt)</title>
+                      <rect x="20" y="1641" width="178" height="48" rx="8"/>
+                      <text class="dg-id" x="109" y="1660" text-anchor="middle">MOD-MODEL-001</text>
+                      <text class="dg-title" x="109" y="1676" text-anchor="middle">Model Gateway</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="module" data-status="draft">
+                  <g class="dg-node" data-kind="module" data-status="in-review">
+                    <a href="../G3/modules.html#MOD-PLAT-001">
+                      <title>MOD-PLAT-001 · Platform Windows (đang duyệt)</title>
+                      <rect x="20" y="1509" width="178" height="48" rx="8"/>
+                      <text class="dg-id" x="109" y="1528" text-anchor="middle">MOD-PLAT-001</text>
+                      <text class="dg-title" x="109" y="1544" text-anchor="middle">Platform Windows</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="approved">
                     <a href="../G1/module-charters.html#MOD-PROTO-001">
-                      <title>MOD-PROTO-001 · Protocol &amp; Versioned Contracts (nháp)</title>
-                      <rect x="20" y="419" width="178" height="64" rx="8"/>
-                      <text class="dg-id" x="109" y="438" text-anchor="middle">MOD-PROTO-001</text>
-                      <text class="dg-title" x="109" y="454" text-anchor="middle">Protocol &amp; Versioned</text>
-                      <text class="dg-title" x="109" y="470" text-anchor="middle">Contracts</text>
+                      <title>MOD-PROTO-001 · Protocol &amp; Versioned Contracts (đã duyệt)</title>
+                      <rect x="20" y="1567" width="178" height="64" rx="8"/>
+                      <text class="dg-id" x="109" y="1586" text-anchor="middle">MOD-PROTO-001</text>
+                      <text class="dg-title" x="109" y="1602" text-anchor="middle">Protocol &amp; Versioned</text>
+                      <text class="dg-title" x="109" y="1618" text-anchor="middle">Contracts</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="module" data-status="draft">
+                  <g class="dg-node" data-kind="module" data-status="approved">
                     <a href="../G1/module-charters.html#MOD-SHELL-001">
-                      <title>MOD-SHELL-001 · Desktop Shell &amp; Rust Bridge (nháp)</title>
-                      <rect x="20" y="625" width="178" height="64" rx="8"/>
-                      <text class="dg-id" x="109" y="644" text-anchor="middle">MOD-SHELL-001</text>
-                      <text class="dg-title" x="109" y="660" text-anchor="middle">Desktop Shell &amp; Rust</text>
-                      <text class="dg-title" x="109" y="676" text-anchor="middle">Bridge</text>
+                      <title>MOD-SHELL-001 · Desktop Shell &amp; Rust Bridge (đã duyệt)</title>
+                      <rect x="20" y="1699" width="178" height="64" rx="8"/>
+                      <text class="dg-id" x="109" y="1718" text-anchor="middle">MOD-SHELL-001</text>
+                      <text class="dg-title" x="109" y="1734" text-anchor="middle">Desktop Shell &amp; Rust</text>
+                      <text class="dg-title" x="109" y="1750" text-anchor="middle">Bridge</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="module" data-status="draft">
+                  <g class="dg-node" data-kind="module" data-status="approved">
                     <a href="../G1/module-charters.html#MOD-TOOL-001">
-                      <title>MOD-TOOL-001 · Tools, Policy, Sandbox &amp; Integrations (nháp)</title>
-                      <rect x="20" y="847" width="178" height="64" rx="8"/>
-                      <text class="dg-id" x="109" y="866" text-anchor="middle">MOD-TOOL-001</text>
-                      <text class="dg-title" x="109" y="882" text-anchor="middle">Tools, Policy, Sandbox &amp;</text>
-                      <text class="dg-title" x="109" y="898" text-anchor="middle">Integrations</text>
+                      <title>MOD-TOOL-001 · Tools, Policy, Sandbox &amp; Integrations (đã duyệt)</title>
+                      <rect x="20" y="1979" width="178" height="64" rx="8"/>
+                      <text class="dg-id" x="109" y="1998" text-anchor="middle">MOD-TOOL-001</text>
+                      <text class="dg-title" x="109" y="2014" text-anchor="middle">Tools, Policy, Sandbox &amp;</text>
+                      <text class="dg-title" x="109" y="2030" text-anchor="middle">Integrations</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="nfr" data-status="draft">
+                  <g class="dg-node" data-kind="module" data-status="in-review">
+                    <a href="../G3/modules.html#MOD-WS-001">
+                      <title>MOD-WS-001 · Workspace Engine (đang duyệt)</title>
+                      <rect x="20" y="1377" width="178" height="48" rx="8"/>
+                      <text class="dg-id" x="109" y="1396" text-anchor="middle">MOD-WS-001</text>
+                      <text class="dg-title" x="109" y="1412" text-anchor="middle">Workspace Engine</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="in-review">
+                    <a href="../G3/modules.html#MOD-XAGT-001">
+                      <title>MOD-XAGT-001 · External Agent Bridge (đang duyệt)</title>
+                      <rect x="20" y="1921" width="178" height="48" rx="8"/>
+                      <text class="dg-id" x="109" y="1940" text-anchor="middle">MOD-XAGT-001</text>
+                      <text class="dg-title" x="109" y="1956" text-anchor="middle">External Agent Bridge</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="nfr" data-status="in-review">
+                    <a href="../G3/index.html#NFR-M1-001">
+                      <title>NFR-M1-001 · Độ trễ stream (đang duyệt)</title>
+                      <rect x="282" y="46" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="65" text-anchor="middle">NFR-M1-001</text>
+                      <text class="dg-title" x="397" y="81" text-anchor="middle">Độ trễ stream</text>
+                      <text class="dg-tech" x="397" y="95" text-anchor="middle">Đặc tả: DES-G3-003</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="nfr" data-status="in-review">
+                    <a href="../G3/index.html#NFR-M1-002">
+                      <title>NFR-M1-002 · Độ bền khi crash (đang duyệt)</title>
+                      <rect x="282" y="118" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="137" text-anchor="middle">NFR-M1-002</text>
+                      <text class="dg-title" x="397" y="153" text-anchor="middle">Độ bền khi crash</text>
+                      <text class="dg-tech" x="397" y="167" text-anchor="middle">Đặc tả: DES-G3-041, DES-G3-043</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="nfr" data-status="in-review">
+                    <a href="../G3/index.html#NFR-M1-003">
+                      <title>NFR-M1-003 · Hiệu năng workspace (đang duyệt)</title>
+                      <rect x="282" y="190" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="209" text-anchor="middle">NFR-M1-003</text>
+                      <text class="dg-title" x="397" y="225" text-anchor="middle">Hiệu năng workspace</text>
+                      <text class="dg-tech" x="397" y="239" text-anchor="middle">Đặc tả: DES-G3-040</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="nfr" data-status="in-review">
+                    <a href="../G3/index.html#NFR-M1-004">
+                      <title>NFR-M1-004 · Bộ nhớ (đang duyệt)</title>
+                      <rect x="282" y="262" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="281" text-anchor="middle">NFR-M1-004</text>
+                      <text class="dg-title" x="397" y="297" text-anchor="middle">Bộ nhớ</text>
+                      <text class="dg-tech" x="397" y="311" text-anchor="middle">Đặc tả: DES-G3-005</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="nfr" data-status="in-review">
+                    <a href="../G3/index.html#NFR-M1-005">
+                      <title>NFR-M1-005 · Bí mật không lọt ra ngoài (đang duyệt)</title>
+                      <rect x="282" y="334" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="353" text-anchor="middle">NFR-M1-005</text>
+                      <text class="dg-title" x="397" y="369" text-anchor="middle">Bí mật không lọt ra ngoài</text>
+                      <text class="dg-tech" x="397" y="383" text-anchor="middle">Đặc tả: DES-G3-054</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="nfr" data-status="in-review">
+                    <a href="../G3/index.html#NFR-M1-006">
+                      <title>NFR-M1-006 · Khởi động nhanh (đang duyệt)</title>
+                      <rect x="282" y="406" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="425" text-anchor="middle">NFR-M1-006</text>
+                      <text class="dg-title" x="397" y="441" text-anchor="middle">Khởi động nhanh</text>
+                      <text class="dg-tech" x="397" y="455" text-anchor="middle">Đặc tả: DES-G3-002</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="nfr" data-status="in-review">
+                    <a href="../G3/index.html#NFR-M1-007">
+                      <title>NFR-M1-007 · JSON Schema IPC sinh từ Rust (đang duyệt)</title>
+                      <rect x="282" y="478" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="497" text-anchor="middle">NFR-M1-007</text>
+                      <text class="dg-title" x="397" y="513" text-anchor="middle">JSON Schema IPC sinh từ Rust</text>
+                      <text class="dg-tech" x="397" y="527" text-anchor="middle">Đặc tả: DES-G3-020</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="nfr" data-tone="warn" data-status="approved">
                     <a href="../G1/security-and-requirements.html#NFR-SYS-001">
-                      <title>NFR-SYS-001 · Không sót tiến trình con trên Windows 11 (nháp)</title>
-                      <rect x="282" y="46" width="230" height="78" rx="8"/>
-                      <text class="dg-id" x="397" y="65" text-anchor="middle">NFR-SYS-001</text>
-                      <text class="dg-title" x="397" y="81" text-anchor="middle">Không sót tiến trình con trên</text>
-                      <text class="dg-title" x="397" y="97" text-anchor="middle">Windows 11</text>
-                      <text class="dg-tech" x="397" y="111" text-anchor="middle">Đặc tả: DES-ARCH-004</text>
+                      <title>NFR-SYS-001 · Không sót tiến trình con trên Windows 11 (đã duyệt)</title>
+                      <rect x="282" y="550" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="569" text-anchor="middle">NFR-SYS-001</text>
+                      <text class="dg-title" x="397" y="585" text-anchor="middle">Không sót tiến trình con trên</text>
+                      <text class="dg-title" x="397" y="601" text-anchor="middle">Windows 11</text>
+                      <text class="dg-tech" x="397" y="615" text-anchor="middle">Đặc tả: DES-ARCH-004</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="nfr" data-status="draft">
+                  <g class="dg-node" data-kind="nfr" data-tone="warn" data-status="approved">
                     <a href="../G1/security-and-requirements.html#NFR-SYS-002">
-                      <title>NFR-SYS-002 · Không rò rỉ bí mật qua WebView, IPC hay Log (nháp)</title>
-                      <rect x="282" y="134" width="230" height="78" rx="8"/>
-                      <text class="dg-id" x="397" y="153" text-anchor="middle">NFR-SYS-002</text>
-                      <text class="dg-title" x="397" y="169" text-anchor="middle">Không rò rỉ bí mật qua WebView,</text>
-                      <text class="dg-title" x="397" y="185" text-anchor="middle">IPC hay Log</text>
-                      <text class="dg-tech" x="397" y="199" text-anchor="middle">Đặc tả: DES-ARCH-001</text>
+                      <title>NFR-SYS-002 · Không rò rỉ bí mật qua WebView, IPC hay Log (đã duyệt)</title>
+                      <rect x="282" y="638" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="657" text-anchor="middle">NFR-SYS-002</text>
+                      <text class="dg-title" x="397" y="673" text-anchor="middle">Không rò rỉ bí mật qua WebView,</text>
+                      <text class="dg-title" x="397" y="689" text-anchor="middle">IPC hay Log</text>
+                      <text class="dg-tech" x="397" y="703" text-anchor="middle">Đặc tả: DES-ARCH-001</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="nfr" data-status="draft">
+                  <g class="dg-node" data-kind="nfr" data-tone="warn" data-status="approved">
                     <a href="../G1/security-and-requirements.html#NFR-SYS-003">
-                      <title>NFR-SYS-003 · Tách biệt tuyệt đối dữ liệu Dev và Production (nháp)</title>
-                      <rect x="282" y="222" width="230" height="78" rx="8"/>
-                      <text class="dg-id" x="397" y="241" text-anchor="middle">NFR-SYS-003</text>
-                      <text class="dg-title" x="397" y="257" text-anchor="middle">Tách biệt tuyệt đối dữ liệu Dev và</text>
-                      <text class="dg-title" x="397" y="273" text-anchor="middle">Production</text>
-                      <text class="dg-tech" x="397" y="287" text-anchor="middle">Đặc tả: DES-ARCH-004</text>
+                      <title>NFR-SYS-003 · Tách biệt tuyệt đối dữ liệu Dev và Production (đã duyệt)</title>
+                      <rect x="282" y="726" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="745" text-anchor="middle">NFR-SYS-003</text>
+                      <text class="dg-title" x="397" y="761" text-anchor="middle">Tách biệt tuyệt đối dữ liệu Dev và</text>
+                      <text class="dg-title" x="397" y="777" text-anchor="middle">Production</text>
+                      <text class="dg-tech" x="397" y="791" text-anchor="middle">Đặc tả: DES-ARCH-004</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="nfr" data-status="draft">
+                  <g class="dg-node" data-kind="nfr" data-tone="warn" data-status="approved">
                     <a href="../G1/security-and-requirements.html#NFR-SYS-004">
-                      <title>NFR-SYS-004 · Tương thích giao thức &amp; giới hạn khung xác định (nháp)</title>
-                      <rect x="282" y="310" width="230" height="78" rx="8"/>
-                      <text class="dg-id" x="397" y="329" text-anchor="middle">NFR-SYS-004</text>
-                      <text class="dg-title" x="397" y="345" text-anchor="middle">Tương thích giao thức &amp; giới hạn</text>
-                      <text class="dg-title" x="397" y="361" text-anchor="middle">khung xác định</text>
-                      <text class="dg-tech" x="397" y="375" text-anchor="middle">Đặc tả: API-PROTO-001</text>
+                      <title>NFR-SYS-004 · Tương thích giao thức &amp; giới hạn khung xác định (đã duyệt)</title>
+                      <rect x="282" y="814" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="833" text-anchor="middle">NFR-SYS-004</text>
+                      <text class="dg-title" x="397" y="849" text-anchor="middle">Tương thích giao thức &amp; giới hạn</text>
+                      <text class="dg-title" x="397" y="865" text-anchor="middle">khung xác định</text>
+                      <text class="dg-tech" x="397" y="879" text-anchor="middle">Đặc tả: API-PROTO-001</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="requirement" data-status="draft">
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-001">
+                      <title>REQ-M1-001 · Nhiều workspace mở cùng lúc (đang duyệt)</title>
+                      <rect x="282" y="902" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="921" text-anchor="middle">REQ-M1-001</text>
+                      <text class="dg-title" x="397" y="937" text-anchor="middle">Nhiều workspace mở cùng lúc</text>
+                      <text class="dg-tech" x="397" y="951" text-anchor="middle">Đặc tả: DES-G3-040, UI-G3-001</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-002">
+                      <title>REQ-M1-002 · Phiên chat stream thật và đổi model (đang duyệt)</title>
+                      <rect x="282" y="974" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="993" text-anchor="middle">REQ-M1-002</text>
+                      <text class="dg-title" x="397" y="1009" text-anchor="middle">Phiên chat stream thật và đổi</text>
+                      <text class="dg-title" x="397" y="1025" text-anchor="middle">model</text>
+                      <text class="dg-tech" x="397" y="1039" text-anchor="middle">Đặc tả: DES-G3-030, DES-G3-050, UI-G3-002</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-003">
+                      <title>REQ-M1-003 · Agent tự làm trọn việc trong một lượt (đang duyệt)</title>
+                      <rect x="282" y="1062" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="1081" text-anchor="middle">REQ-M1-003</text>
+                      <text class="dg-title" x="397" y="1097" text-anchor="middle">Agent tự làm trọn việc trong</text>
+                      <text class="dg-title" x="397" y="1113" text-anchor="middle">một lượt</text>
+                      <text class="dg-tech" x="397" y="1127" text-anchor="middle">Đặc tả: API-G3-010, DES-G3-030</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-004">
+                      <title>REQ-M1-004 · ChangeSet nguyên tử, duyệt và hoàn tác (đang duyệt)</title>
+                      <rect x="282" y="1150" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="1169" text-anchor="middle">REQ-M1-004</text>
+                      <text class="dg-title" x="397" y="1185" text-anchor="middle">ChangeSet nguyên tử, duyệt và</text>
+                      <text class="dg-title" x="397" y="1201" text-anchor="middle">hoàn tác</text>
+                      <text class="dg-tech" x="397" y="1215" text-anchor="middle">Đặc tả: DES-G3-041, DES-G3-042, UI-G3-004</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-005">
+                      <title>REQ-M1-005 · Chạy tự động với ask-list và token duyệt một lần (đang duyệt)</title>
+                      <rect x="282" y="1238" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="1257" text-anchor="middle">REQ-M1-005</text>
+                      <text class="dg-title" x="397" y="1273" text-anchor="middle">Chạy tự động với ask-list và</text>
+                      <text class="dg-title" x="397" y="1289" text-anchor="middle">token duyệt một lần</text>
+                      <text class="dg-tech" x="397" y="1303" text-anchor="middle">Đặc tả: DES-G3-030, UI-G3-005</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-006">
+                      <title>REQ-M1-006 · Hủy được bất kỳ lúc nào (đang duyệt)</title>
+                      <rect x="282" y="1326" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="1345" text-anchor="middle">REQ-M1-006</text>
+                      <text class="dg-title" x="397" y="1361" text-anchor="middle">Hủy được bất kỳ lúc nào</text>
+                      <text class="dg-tech" x="397" y="1375" text-anchor="middle">Đặc tả: DES-G3-035</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-007">
+                      <title>REQ-M1-007 · Khởi động lại và tiếp tục lượt gián đoạn (đang duyệt)</title>
+                      <rect x="282" y="1398" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="1417" text-anchor="middle">REQ-M1-007</text>
+                      <text class="dg-title" x="397" y="1433" text-anchor="middle">Khởi động lại và tiếp tục lượt gián</text>
+                      <text class="dg-title" x="397" y="1449" text-anchor="middle">đoạn</text>
+                      <text class="dg-tech" x="397" y="1463" text-anchor="middle">Đặc tả: DES-G3-035, DES-G3-043, UI-G3-007</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-008">
+                      <title>REQ-M1-008 · Tự tóm tắt ngữ cảnh (đang duyệt)</title>
+                      <rect x="282" y="1486" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="1505" text-anchor="middle">REQ-M1-008</text>
+                      <text class="dg-title" x="397" y="1521" text-anchor="middle">Tự tóm tắt ngữ cảnh</text>
+                      <text class="dg-tech" x="397" y="1535" text-anchor="middle">Đặc tả: DES-G3-031</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-009">
+                      <title>REQ-M1-009 · Sub-agent nội bộ và agent ngoài (đang duyệt)</title>
+                      <rect x="282" y="1558" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="1577" text-anchor="middle">REQ-M1-009</text>
+                      <text class="dg-title" x="397" y="1593" text-anchor="middle">Sub-agent nội bộ và agent ngoài</text>
+                      <text class="dg-tech" x="397" y="1607" text-anchor="middle">Đặc tả: DES-G3-033, DES-G3-034</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-010">
+                      <title>REQ-M1-010 · Quản lý provider, model, khóa và mức dùng (đang duyệt)</title>
+                      <rect x="282" y="1630" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="1649" text-anchor="middle">REQ-M1-010</text>
+                      <text class="dg-title" x="397" y="1665" text-anchor="middle">Quản lý provider, model, khóa và</text>
+                      <text class="dg-title" x="397" y="1681" text-anchor="middle">mức dùng</text>
+                      <text class="dg-tech" x="397" y="1695" text-anchor="middle">Đặc tả: DES-G3-053, DES-G3-054, UI-G3-006</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-011">
+                      <title>REQ-M1-011 · Sửa tệp bằng Monaco khi agent không chạy (đang duyệt)</title>
+                      <rect x="282" y="1718" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="1737" text-anchor="middle">REQ-M1-011</text>
+                      <text class="dg-title" x="397" y="1753" text-anchor="middle">Sửa tệp bằng Monaco khi agent</text>
+                      <text class="dg-title" x="397" y="1769" text-anchor="middle">không chạy</text>
+                      <text class="dg-tech" x="397" y="1783" text-anchor="middle">Đặc tả: DES-G3-061, UI-G3-003</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-012">
+                      <title>REQ-M1-012 · Vị trí lưu phiên (đang duyệt)</title>
+                      <rect x="282" y="1806" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="1825" text-anchor="middle">REQ-M1-012</text>
+                      <text class="dg-title" x="397" y="1841" text-anchor="middle">Vị trí lưu phiên</text>
+                      <text class="dg-tech" x="397" y="1855" text-anchor="middle">Đặc tả: DES-G3-043</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-status="in-review">
+                    <a href="../G3/index.html#REQ-M1-013">
+                      <title>REQ-M1-013 · Tiếng Việt mặc định (đang duyệt)</title>
+                      <rect x="282" y="1878" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="1897" text-anchor="middle">REQ-M1-013</text>
+                      <text class="dg-title" x="397" y="1913" text-anchor="middle">Tiếng Việt mặc định</text>
+                      <text class="dg-tech" x="397" y="1927" text-anchor="middle">Đặc tả: DES-G3-030, UI-G3-002</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="requirement" data-tone="warn" data-status="approved">
                     <a href="../G1/security-and-requirements.html#REQ-SYS-001">
-                      <title>REQ-SYS-001 · Đàm phán giao thức IPC có phiên bản (nháp)</title>
-                      <rect x="282" y="398" width="230" height="78" rx="8"/>
-                      <text class="dg-id" x="397" y="417" text-anchor="middle">REQ-SYS-001</text>
-                      <text class="dg-title" x="397" y="433" text-anchor="middle">Đàm phán giao thức IPC có phiên</text>
-                      <text class="dg-title" x="397" y="449" text-anchor="middle">bản</text>
-                      <text class="dg-tech" x="397" y="463" text-anchor="middle">Đặc tả: API-PROTO-001</text>
+                      <title>REQ-SYS-001 · Đàm phán giao thức IPC có phiên bản (đã duyệt)</title>
+                      <rect x="282" y="1950" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="1969" text-anchor="middle">REQ-SYS-001</text>
+                      <text class="dg-title" x="397" y="1985" text-anchor="middle">Đàm phán giao thức IPC có phiên</text>
+                      <text class="dg-title" x="397" y="2001" text-anchor="middle">bản</text>
+                      <text class="dg-tech" x="397" y="2015" text-anchor="middle">Đặc tả: API-PROTO-001</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="requirement" data-status="draft">
+                  <g class="dg-node" data-kind="requirement" data-tone="warn" data-status="approved">
                     <a href="../G1/security-and-requirements.html#REQ-SYS-002">
-                      <title>REQ-SYS-002 · Bề mặt Tauri Bridge cô lập theo capability (nháp)</title>
-                      <rect x="282" y="486" width="230" height="78" rx="8"/>
-                      <text class="dg-id" x="397" y="505" text-anchor="middle">REQ-SYS-002</text>
-                      <text class="dg-title" x="397" y="521" text-anchor="middle">Bề mặt Tauri Bridge cô lập theo</text>
-                      <text class="dg-title" x="397" y="537" text-anchor="middle">capability</text>
-                      <text class="dg-tech" x="397" y="551" text-anchor="middle">Đặc tả: API-IPC-001</text>
+                      <title>REQ-SYS-002 · Bề mặt Tauri Bridge cô lập theo capability (đã duyệt)</title>
+                      <rect x="282" y="2038" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="2057" text-anchor="middle">REQ-SYS-002</text>
+                      <text class="dg-title" x="397" y="2073" text-anchor="middle">Bề mặt Tauri Bridge cô lập theo</text>
+                      <text class="dg-title" x="397" y="2089" text-anchor="middle">capability</text>
+                      <text class="dg-tech" x="397" y="2103" text-anchor="middle">Đặc tả: API-IPC-001</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="requirement" data-status="draft">
+                  <g class="dg-node" data-kind="requirement" data-tone="warn" data-status="approved">
                     <a href="../G1/security-and-requirements.html#REQ-SYS-003">
-                      <title>REQ-SYS-003 · Sở hữu trạng thái đơn chủ &amp; phục hồi crash (nháp)</title>
-                      <rect x="282" y="574" width="230" height="78" rx="8"/>
-                      <text class="dg-id" x="397" y="593" text-anchor="middle">REQ-SYS-003</text>
-                      <text class="dg-title" x="397" y="609" text-anchor="middle">Sở hữu trạng thái đơn chủ &amp; phục</text>
-                      <text class="dg-title" x="397" y="625" text-anchor="middle">hồi crash</text>
-                      <text class="dg-tech" x="397" y="639" text-anchor="middle">Đặc tả: DES-ARCH-003</text>
+                      <title>REQ-SYS-003 · Sở hữu trạng thái đơn chủ &amp; phục hồi crash (đã duyệt)</title>
+                      <rect x="282" y="2126" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="2145" text-anchor="middle">REQ-SYS-003</text>
+                      <text class="dg-title" x="397" y="2161" text-anchor="middle">Sở hữu trạng thái đơn chủ &amp; phục</text>
+                      <text class="dg-title" x="397" y="2177" text-anchor="middle">hồi crash</text>
+                      <text class="dg-tech" x="397" y="2191" text-anchor="middle">Đặc tả: DES-ARCH-003</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="requirement" data-status="draft">
+                  <g class="dg-node" data-kind="requirement" data-tone="warn" data-status="approved">
                     <a href="../G1/security-and-requirements.html#REQ-SYS-004">
-                      <title>REQ-SYS-004 · Hủy tác vụ hợp tác &amp; lũy đẳng (nháp)</title>
-                      <rect x="282" y="662" width="230" height="62" rx="8"/>
-                      <text class="dg-id" x="397" y="681" text-anchor="middle">REQ-SYS-004</text>
-                      <text class="dg-title" x="397" y="697" text-anchor="middle">Hủy tác vụ hợp tác &amp; lũy đẳng</text>
-                      <text class="dg-tech" x="397" y="711" text-anchor="middle">Đặc tả: DES-ARCH-003</text>
+                      <title>REQ-SYS-004 · Hủy tác vụ hợp tác &amp; lũy đẳng (đã duyệt)</title>
+                      <rect x="282" y="2214" width="230" height="62" rx="8"/>
+                      <text class="dg-id" x="397" y="2233" text-anchor="middle">REQ-SYS-004</text>
+                      <text class="dg-title" x="397" y="2249" text-anchor="middle">Hủy tác vụ hợp tác &amp; lũy đẳng</text>
+                      <text class="dg-tech" x="397" y="2263" text-anchor="middle">Đặc tả: DES-ARCH-003</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="requirement" data-status="draft">
+                  <g class="dg-node" data-kind="requirement" data-tone="warn" data-status="approved">
                     <a href="../G1/security-and-requirements.html#REQ-SYS-005">
-                      <title>REQ-SYS-005 · Model Gateway giới hạn ngân sách &amp; thử lại (nháp)</title>
-                      <rect x="282" y="734" width="230" height="78" rx="8"/>
-                      <text class="dg-id" x="397" y="753" text-anchor="middle">REQ-SYS-005</text>
-                      <text class="dg-title" x="397" y="769" text-anchor="middle">Model Gateway giới hạn ngân</text>
-                      <text class="dg-title" x="397" y="785" text-anchor="middle">sách &amp; thử lại</text>
-                      <text class="dg-tech" x="397" y="799" text-anchor="middle">Đặc tả: DES-ARCH-005</text>
+                      <title>REQ-SYS-005 · Model Gateway giới hạn ngân sách &amp; thử lại (đã duyệt)</title>
+                      <rect x="282" y="2286" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="2305" text-anchor="middle">REQ-SYS-005</text>
+                      <text class="dg-title" x="397" y="2321" text-anchor="middle">Model Gateway giới hạn ngân</text>
+                      <text class="dg-title" x="397" y="2337" text-anchor="middle">sách &amp; thử lại</text>
+                      <text class="dg-tech" x="397" y="2351" text-anchor="middle">Đặc tả: DES-ARCH-005</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="requirement" data-status="draft">
+                  <g class="dg-node" data-kind="requirement" data-tone="warn" data-status="approved">
                     <a href="../G1/security-and-requirements.html#REQ-SYS-006">
-                      <title>REQ-SYS-006 · Lưu trữ phiên bền vững theo Profile (nháp)</title>
-                      <rect x="282" y="822" width="230" height="78" rx="8"/>
-                      <text class="dg-id" x="397" y="841" text-anchor="middle">REQ-SYS-006</text>
-                      <text class="dg-title" x="397" y="857" text-anchor="middle">Lưu trữ phiên bền vững theo</text>
-                      <text class="dg-title" x="397" y="873" text-anchor="middle">Profile</text>
-                      <text class="dg-tech" x="397" y="887" text-anchor="middle">Đặc tả: DES-ARCH-004</text>
+                      <title>REQ-SYS-006 · Lưu trữ phiên bền vững theo Profile (đã duyệt)</title>
+                      <rect x="282" y="2374" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="2393" text-anchor="middle">REQ-SYS-006</text>
+                      <text class="dg-title" x="397" y="2409" text-anchor="middle">Lưu trữ phiên bền vững theo</text>
+                      <text class="dg-title" x="397" y="2425" text-anchor="middle">Profile</text>
+                      <text class="dg-tech" x="397" y="2439" text-anchor="middle">Đặc tả: DES-ARCH-004</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="requirement" data-status="draft">
+                  <g class="dg-node" data-kind="requirement" data-tone="warn" data-status="approved">
                     <a href="../G1/security-and-requirements.html#REQ-SYS-007">
-                      <title>REQ-SYS-007 · Chính sách thực thi công cụ &amp; phê duyệt con người (nháp)</title>
-                      <rect x="282" y="910" width="230" height="78" rx="8"/>
-                      <text class="dg-id" x="397" y="929" text-anchor="middle">REQ-SYS-007</text>
-                      <text class="dg-title" x="397" y="945" text-anchor="middle">Chính sách thực thi công cụ &amp;</text>
-                      <text class="dg-title" x="397" y="961" text-anchor="middle">phê duyệt con người</text>
-                      <text class="dg-tech" x="397" y="975" text-anchor="middle">Đặc tả: API-TOOL-001</text>
+                      <title>REQ-SYS-007 · Chính sách thực thi công cụ &amp; phê duyệt con người (đã duyệt)</title>
+                      <rect x="282" y="2462" width="230" height="78" rx="8"/>
+                      <text class="dg-id" x="397" y="2481" text-anchor="middle">REQ-SYS-007</text>
+                      <text class="dg-title" x="397" y="2497" text-anchor="middle">Chính sách thực thi công cụ &amp;</text>
+                      <text class="dg-title" x="397" y="2513" text-anchor="middle">phê duyệt con người</text>
+                      <text class="dg-tech" x="397" y="2527" text-anchor="middle">Đặc tả: API-TOOL-001</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="security" data-status="draft">
+                  <g class="dg-node" data-kind="security" data-status="in-review">
+                    <a href="../G3/security.html#SEC-G3-001">
+                      <title>SEC-G3-001 · Lớp chính sách (đang duyệt)</title>
+                      <rect x="282" y="2550" width="230" height="48" rx="8"/>
+                      <text class="dg-id" x="397" y="2569" text-anchor="middle">SEC-G3-001</text>
+                      <text class="dg-title" x="397" y="2585" text-anchor="middle">Lớp chính sách</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="security" data-status="in-review">
+                    <a href="../G3/security.html#SEC-G3-002">
+                      <title>SEC-G3-002 · Danh sách phải hỏi và bộ phân loại lệnh (đang duyệt)</title>
+                      <rect x="282" y="2608" width="230" height="64" rx="8"/>
+                      <text class="dg-id" x="397" y="2627" text-anchor="middle">SEC-G3-002</text>
+                      <text class="dg-title" x="397" y="2643" text-anchor="middle">Danh sách phải hỏi và bộ phân loại</text>
+                      <text class="dg-title" x="397" y="2659" text-anchor="middle">lệnh</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="security" data-status="in-review">
+                    <a href="../G3/security.html#SEC-G3-003">
+                      <title>SEC-G3-003 · Token duyệt (đang duyệt)</title>
+                      <rect x="282" y="2682" width="230" height="48" rx="8"/>
+                      <text class="dg-id" x="397" y="2701" text-anchor="middle">SEC-G3-003</text>
+                      <text class="dg-title" x="397" y="2717" text-anchor="middle">Token duyệt</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="security" data-status="in-review">
+                    <a href="../G3/security.html#SEC-G3-004">
+                      <title>SEC-G3-004 · Đường dẫn và tệp bí mật (đang duyệt)</title>
+                      <rect x="282" y="2740" width="230" height="48" rx="8"/>
+                      <text class="dg-id" x="397" y="2759" text-anchor="middle">SEC-G3-004</text>
+                      <text class="dg-title" x="397" y="2775" text-anchor="middle">Đường dẫn và tệp bí mật</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="security" data-status="in-review">
+                    <a href="../G3/security.html#SEC-G3-005">
+                      <title>SEC-G3-005 · Credential và redaction (đang duyệt)</title>
+                      <rect x="282" y="2798" width="230" height="48" rx="8"/>
+                      <text class="dg-id" x="397" y="2817" text-anchor="middle">SEC-G3-005</text>
+                      <text class="dg-title" x="397" y="2833" text-anchor="middle">Credential và redaction</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="security" data-status="in-review">
+                    <a href="../G3/security.html#SEC-G3-006">
+                      <title>SEC-G3-006 · Sandbox tiến trình (đang duyệt)</title>
+                      <rect x="282" y="2856" width="230" height="48" rx="8"/>
+                      <text class="dg-id" x="397" y="2875" text-anchor="middle">SEC-G3-006</text>
+                      <text class="dg-title" x="397" y="2891" text-anchor="middle">Sandbox tiến trình</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="security" data-status="in-review">
+                    <a href="../G3/security.html#SEC-G3-007">
+                      <title>SEC-G3-007 · Nội dung không tin cậy (đang duyệt)</title>
+                      <rect x="282" y="2914" width="230" height="48" rx="8"/>
+                      <text class="dg-id" x="397" y="2933" text-anchor="middle">SEC-G3-007</text>
+                      <text class="dg-title" x="397" y="2949" text-anchor="middle">Nội dung không tin cậy</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="security" data-status="in-review">
+                    <a href="../G3/security.html#SEC-G3-008">
+                      <title>SEC-G3-008 · Agent ngoài (đang duyệt)</title>
+                      <rect x="282" y="2972" width="230" height="48" rx="8"/>
+                      <text class="dg-id" x="397" y="2991" text-anchor="middle">SEC-G3-008</text>
+                      <text class="dg-title" x="397" y="3007" text-anchor="middle">Agent ngoài</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="security" data-status="in-review">
+                    <a href="../G3/security.html#SEC-G3-009">
+                      <title>SEC-G3-009 · Mạng (đang duyệt)</title>
+                      <rect x="282" y="3030" width="230" height="48" rx="8"/>
+                      <text class="dg-id" x="397" y="3049" text-anchor="middle">SEC-G3-009</text>
+                      <text class="dg-title" x="397" y="3065" text-anchor="middle">Mạng</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="security" data-status="approved">
                     <a href="../G1/security-and-requirements.html#SEC-SYS-001">
-                      <title>SEC-SYS-001 · Quyền tối thiểu Tauri Capabilities &amp; Strict CSP (nháp)</title>
-                      <rect x="282" y="998" width="230" height="64" rx="8"/>
-                      <text class="dg-id" x="397" y="1017" text-anchor="middle">SEC-SYS-001</text>
-                      <text class="dg-title" x="397" y="1033" text-anchor="middle">Quyền tối thiểu Tauri</text>
-                      <text class="dg-title" x="397" y="1049" text-anchor="middle">Capabilities &amp; Strict CSP</text>
+                      <title>SEC-SYS-001 · Quyền tối thiểu Tauri Capabilities &amp; Strict CSP (đã duyệt)</title>
+                      <rect x="282" y="3088" width="230" height="64" rx="8"/>
+                      <text class="dg-id" x="397" y="3107" text-anchor="middle">SEC-SYS-001</text>
+                      <text class="dg-title" x="397" y="3123" text-anchor="middle">Quyền tối thiểu Tauri</text>
+                      <text class="dg-title" x="397" y="3139" text-anchor="middle">Capabilities &amp; Strict CSP</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="security" data-status="draft">
+                  <g class="dg-node" data-kind="security" data-status="approved">
                     <a href="../G1/security-and-requirements.html#SEC-SYS-002">
-                      <title>SEC-SYS-002 · Cô lập Credential phía Host &amp; Redaction (nháp)</title>
-                      <rect x="282" y="1072" width="230" height="64" rx="8"/>
-                      <text class="dg-id" x="397" y="1091" text-anchor="middle">SEC-SYS-002</text>
-                      <text class="dg-title" x="397" y="1107" text-anchor="middle">Cô lập Credential phía Host &amp;</text>
-                      <text class="dg-title" x="397" y="1123" text-anchor="middle">Redaction</text>
+                      <title>SEC-SYS-002 · Cô lập Credential phía Host &amp; Redaction (đã duyệt)</title>
+                      <rect x="282" y="3162" width="230" height="64" rx="8"/>
+                      <text class="dg-id" x="397" y="3181" text-anchor="middle">SEC-SYS-002</text>
+                      <text class="dg-title" x="397" y="3197" text-anchor="middle">Cô lập Credential phía Host &amp;</text>
+                      <text class="dg-title" x="397" y="3213" text-anchor="middle">Redaction</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="security" data-status="draft">
+                  <g class="dg-node" data-kind="security" data-status="approved">
                     <a href="../G1/security-and-requirements.html#SEC-SYS-003">
-                      <title>SEC-SYS-003 · Phê duyệt con người bắt buộc cho tác động không đảo ngược (nháp)</title>
-                      <rect x="282" y="1146" width="230" height="64" rx="8"/>
-                      <text class="dg-id" x="397" y="1165" text-anchor="middle">SEC-SYS-003</text>
-                      <text class="dg-title" x="397" y="1181" text-anchor="middle">Phê duyệt con người bắt buộc cho</text>
-                      <text class="dg-title" x="397" y="1197" text-anchor="middle">tác động không đảo ngược</text>
+                      <title>SEC-SYS-003 · Phê duyệt con người bắt buộc cho tác động không đảo ngược (đã duyệt)</title>
+                      <rect x="282" y="3236" width="230" height="64" rx="8"/>
+                      <text class="dg-id" x="397" y="3255" text-anchor="middle">SEC-SYS-003</text>
+                      <text class="dg-title" x="397" y="3271" text-anchor="middle">Phê duyệt con người bắt buộc cho</text>
+                      <text class="dg-title" x="397" y="3287" text-anchor="middle">tác động không đảo ngược</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="security" data-status="draft">
+                  <g class="dg-node" data-kind="security" data-status="approved">
                     <a href="../G1/security-and-requirements.html#SEC-SYS-004">
-                      <title>SEC-SYS-004 · Chuẩn hóa đường dẫn &amp; Path Containment (nháp)</title>
-                      <rect x="282" y="1220" width="230" height="64" rx="8"/>
-                      <text class="dg-id" x="397" y="1239" text-anchor="middle">SEC-SYS-004</text>
-                      <text class="dg-title" x="397" y="1255" text-anchor="middle">Chuẩn hóa đường dẫn &amp; Path</text>
-                      <text class="dg-title" x="397" y="1271" text-anchor="middle">Containment</text>
+                      <title>SEC-SYS-004 · Chuẩn hóa đường dẫn &amp; Path Containment (đã duyệt)</title>
+                      <rect x="282" y="3310" width="230" height="64" rx="8"/>
+                      <text class="dg-id" x="397" y="3329" text-anchor="middle">SEC-SYS-004</text>
+                      <text class="dg-title" x="397" y="3345" text-anchor="middle">Chuẩn hóa đường dẫn &amp; Path</text>
+                      <text class="dg-title" x="397" y="3361" text-anchor="middle">Containment</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="draft">
+                  <g class="dg-node" data-kind="test-case" data-tone="ok" data-status="approved">
                     <a href="../G1/security-and-requirements.html#TC-G1-001">
-                      <title>TC-G1-001 · Đàm phán Protocol v1/v2, từ chối khung quá cỡ và trường lạ trên crates/ (nháp)</title>
-                      <rect x="596" y="411" width="190" height="64" rx="8"/>
-                      <text class="dg-id" x="691" y="430" text-anchor="middle">TC-G1-001</text>
-                      <text class="dg-title" x="691" y="446" text-anchor="middle">Đàm phán Protocol v1/v2,</text>
-                      <text class="dg-title" x="691" y="462" text-anchor="middle">từ chối khung quá cỡ và…</text>
+                      <title>TC-G1-001 · Đàm phán Protocol v1/v2, từ chối khung quá cỡ và trường lạ trên crates/ (đã duyệt)</title>
+                      <rect x="596" y="1300" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1319" text-anchor="middle">TC-G1-001</text>
+                      <text class="dg-title" x="691" y="1335" text-anchor="middle">Đàm phán Protocol v1/v2,</text>
+                      <text class="dg-title" x="691" y="1351" text-anchor="middle">từ chối khung quá cỡ và…</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="draft">
+                  <g class="dg-node" data-kind="test-case" data-tone="ok" data-status="approved">
                     <a href="../G1/security-and-requirements.html#TC-G1-002">
-                      <title>TC-G1-002 · Kiểm tra policy Tauri capability, CSP không cho unsafe-inline và xác mi (nháp)</title>
-                      <rect x="596" y="633" width="190" height="64" rx="8"/>
-                      <text class="dg-id" x="691" y="652" text-anchor="middle">TC-G1-002</text>
-                      <text class="dg-title" x="691" y="668" text-anchor="middle">Kiểm tra policy Tauri</text>
-                      <text class="dg-title" x="691" y="684" text-anchor="middle">capability, CSP không cho…</text>
+                      <title>TC-G1-002 · Kiểm tra policy Tauri capability, CSP không cho unsafe-inline và xác mi (đã duyệt)</title>
+                      <rect x="596" y="2114" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="2133" text-anchor="middle">TC-G1-002</text>
+                      <text class="dg-title" x="691" y="2149" text-anchor="middle">Kiểm tra policy Tauri</text>
+                      <text class="dg-title" x="691" y="2165" text-anchor="middle">capability, CSP không cho…</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="draft">
+                  <g class="dg-node" data-kind="test-case" data-tone="ok" data-status="approved">
                     <a href="../G1/security-and-requirements.html#TC-G1-003">
-                      <title>TC-G1-003 · Mô phỏng sập tiến trình Host giữa lúc tác vụ đang chạy và xác minh bản (nháp)</title>
-                      <rect x="596" y="707" width="190" height="64" rx="8"/>
-                      <text class="dg-id" x="691" y="726" text-anchor="middle">TC-G1-003</text>
-                      <text class="dg-title" x="691" y="742" text-anchor="middle">Mô phỏng sập tiến trình</text>
-                      <text class="dg-title" x="691" y="758" text-anchor="middle">Host giữa lúc tác vụ đang…</text>
+                      <title>TC-G1-003 · Mô phỏng sập tiến trình Host giữa lúc tác vụ đang chạy và xác minh bản (đã duyệt)</title>
+                      <rect x="596" y="2188" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="2207" text-anchor="middle">TC-G1-003</text>
+                      <text class="dg-title" x="691" y="2223" text-anchor="middle">Mô phỏng sập tiến trình</text>
+                      <text class="dg-title" x="691" y="2239" text-anchor="middle">Host giữa lúc tác vụ đang…</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="draft">
+                  <g class="dg-node" data-kind="test-case" data-tone="ok" data-status="approved">
                     <a href="../G1/security-and-requirements.html#TC-G1-004">
-                      <title>TC-G1-004 · Hủy trước khi chạy, đang gọi model, đang chạy tiến trình con, hủy lặp 3 (nháp)</title>
-                      <rect x="596" y="485" width="190" height="64" rx="8"/>
-                      <text class="dg-id" x="691" y="504" text-anchor="middle">TC-G1-004</text>
-                      <text class="dg-title" x="691" y="520" text-anchor="middle">Hủy trước khi chạy, đang</text>
-                      <text class="dg-title" x="691" y="536" text-anchor="middle">gọi model, đang chạy tiến…</text>
+                      <title>TC-G1-004 · Hủy trước khi chạy, đang gọi model, đang chạy tiến trình con, hủy lặp 3 (đã duyệt)</title>
+                      <rect x="596" y="1374" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1393" text-anchor="middle">TC-G1-004</text>
+                      <text class="dg-title" x="691" y="1409" text-anchor="middle">Hủy trước khi chạy, đang</text>
+                      <text class="dg-title" x="691" y="1425" text-anchor="middle">gọi model, đang chạy tiến…</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="draft">
+                  <g class="dg-node" data-kind="test-case" data-tone="ok" data-status="approved">
                     <a href="../G1/security-and-requirements.html#TC-G1-005">
-                      <title>TC-G1-005 · Kiểm thử Model Gateway adapter: giới hạn token/retry, ngắt ngay khi hủy (nháp)</title>
-                      <rect x="596" y="781" width="190" height="64" rx="8"/>
-                      <text class="dg-id" x="691" y="800" text-anchor="middle">TC-G1-005</text>
-                      <text class="dg-title" x="691" y="816" text-anchor="middle">Kiểm thử Model Gateway</text>
-                      <text class="dg-title" x="691" y="832" text-anchor="middle">adapter: giới hạn…</text>
+                      <title>TC-G1-005 · Kiểm thử Model Gateway adapter: giới hạn token/retry, ngắt ngay khi hủy (đã duyệt)</title>
+                      <rect x="596" y="2558" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="2577" text-anchor="middle">TC-G1-005</text>
+                      <text class="dg-title" x="691" y="2593" text-anchor="middle">Kiểm thử Model Gateway</text>
+                      <text class="dg-title" x="691" y="2609" text-anchor="middle">adapter: giới hạn…</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="draft">
+                  <g class="dg-node" data-kind="test-case" data-tone="ok" data-status="approved">
                     <a href="../G1/security-and-requirements.html#TC-G1-006">
-                      <title>TC-G1-006 · Kiểm thử cô lập kho lưu trữ phiên và log giữa profile Dev và Production (nháp)</title>
-                      <rect x="596" y="559" width="190" height="64" rx="8"/>
-                      <text class="dg-id" x="691" y="578" text-anchor="middle">TC-G1-006</text>
-                      <text class="dg-title" x="691" y="594" text-anchor="middle">Kiểm thử cô lập kho lưu trữ</text>
-                      <text class="dg-title" x="691" y="610" text-anchor="middle">phiên và log giữa profile…</text>
+                      <title>TC-G1-006 · Kiểm thử cô lập kho lưu trữ phiên và log giữa profile Dev và Production (đã duyệt)</title>
+                      <rect x="596" y="1596" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1615" text-anchor="middle">TC-G1-006</text>
+                      <text class="dg-title" x="691" y="1631" text-anchor="middle">Kiểm thử cô lập kho lưu trữ</text>
+                      <text class="dg-title" x="691" y="1647" text-anchor="middle">phiên và log giữa profile…</text>
                     </a>
                   </g>
-                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="draft">
+                  <g class="dg-node" data-kind="test-case" data-tone="ok" data-status="approved">
                     <a href="../G1/security-and-requirements.html#TC-G1-007">
-                      <title>TC-G1-007 · Kiểm thử default-deny, chặn ../ và junction thoát workspace, phát/xác n (nháp)</title>
-                      <rect x="596" y="855" width="190" height="64" rx="8"/>
-                      <text class="dg-id" x="691" y="874" text-anchor="middle">TC-G1-007</text>
-                      <text class="dg-title" x="691" y="890" text-anchor="middle">Kiểm thử default-deny,</text>
-                      <text class="dg-title" x="691" y="906" text-anchor="middle">chặn ../ và junction thoát…</text>
+                      <title>TC-G1-007 · Kiểm thử default-deny, chặn ../ và junction thoát workspace, phát/xác n (đã duyệt)</title>
+                      <rect x="596" y="2632" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="2651" text-anchor="middle">TC-G1-007</text>
+                      <text class="dg-title" x="691" y="2667" text-anchor="middle">Kiểm thử default-deny,</text>
+                      <text class="dg-title" x="691" y="2683" text-anchor="middle">chặn ../ và junction thoát…</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-001">
+                      <title>TC-M1-001 · Mở workspace, cây tệp và đọc tệp an toàn (đang duyệt)</title>
+                      <rect x="596" y="1966" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1985" text-anchor="middle">TC-M1-001</text>
+                      <text class="dg-title" x="691" y="2001" text-anchor="middle">Mở workspace, cây tệp và</text>
+                      <text class="dg-title" x="691" y="2017" text-anchor="middle">đọc tệp an toàn</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-002">
+                      <title>TC-M1-002 · Stream hai model thật, đổi model giữa lượt (đang duyệt)</title>
+                      <rect x="596" y="1152" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1171" text-anchor="middle">TC-M1-002</text>
+                      <text class="dg-title" x="691" y="1187" text-anchor="middle">Stream hai model thật, đổi</text>
+                      <text class="dg-title" x="691" y="1203" text-anchor="middle">model giữa lượt</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-003">
+                      <title>TC-M1-003 · Tác vụ nhiều tệp trong một lượt, chặn SSRF của web_fetch (đang duyệt)</title>
+                      <rect x="596" y="2262" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="2281" text-anchor="middle">TC-M1-003</text>
+                      <text class="dg-title" x="691" y="2297" text-anchor="middle">Tác vụ nhiều tệp trong</text>
+                      <text class="dg-title" x="691" y="2313" text-anchor="middle">một lượt, chặn SSRF của…</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-004">
+                      <title>TC-M1-004 · Duyệt và hoàn tác ChangeSet theo hunk, tệp, ChangeSet, lượt (đang duyệt)</title>
+                      <rect x="596" y="1226" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1245" text-anchor="middle">TC-M1-004</text>
+                      <text class="dg-title" x="691" y="1261" text-anchor="middle">Duyệt và hoàn tác</text>
+                      <text class="dg-title" x="691" y="1277" text-anchor="middle">ChangeSet theo hunk, tệp…</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-005">
+                      <title>TC-M1-005 · Ask-list hỏi đúng từng nhóm, token duyệt một lần (đang duyệt)</title>
+                      <rect x="596" y="2484" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="2503" text-anchor="middle">TC-M1-005</text>
+                      <text class="dg-title" x="691" y="2519" text-anchor="middle">Ask-list hỏi đúng từng</text>
+                      <text class="dg-title" x="691" y="2535" text-anchor="middle">nhóm, token duyệt một lần</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-006">
+                      <title>TC-M1-006 · Hủy khi stream, khi chạy tool, khi chờ duyệt, khi chạy tiến trình con (đang duyệt)</title>
+                      <rect x="596" y="2336" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="2355" text-anchor="middle">TC-M1-006</text>
+                      <text class="dg-title" x="691" y="2371" text-anchor="middle">Hủy khi stream, khi chạy</text>
+                      <text class="dg-title" x="691" y="2387" text-anchor="middle">tool, khi chờ duyệt, khi…</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-007">
+                      <title>TC-M1-007 · Crash host giữa lượt, Interrupted và Tiếp tục (đang duyệt)</title>
+                      <rect x="596" y="1448" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1467" text-anchor="middle">TC-M1-007</text>
+                      <text class="dg-title" x="691" y="1483" text-anchor="middle">Crash host giữa lượt,</text>
+                      <text class="dg-title" x="691" y="1499" text-anchor="middle">Interrupted và Tiếp tục</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-008">
+                      <title>TC-M1-008 · Ngưỡng tóm tắt cho cửa sổ 128K/256K/1M (đang duyệt)</title>
+                      <rect x="596" y="1522" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1541" text-anchor="middle">TC-M1-008</text>
+                      <text class="dg-title" x="691" y="1557" text-anchor="middle">Ngưỡng tóm tắt cho cửa sổ</text>
+                      <text class="dg-title" x="691" y="1573" text-anchor="middle">128K/256K/1M</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-009">
+                      <title>TC-M1-009 · Sub-agent nội bộ và agent ngoài thành ChangeSet (đang duyệt)</title>
+                      <rect x="596" y="2410" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="2429" text-anchor="middle">TC-M1-009</text>
+                      <text class="dg-title" x="691" y="2445" text-anchor="middle">Sub-agent nội bộ và agent</text>
+                      <text class="dg-title" x="691" y="2461" text-anchor="middle">ngoài thành ChangeSet</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-010">
+                      <title>TC-M1-010 · Hộp thoại khóa, has_key, danh mục model và mức dùng (đang duyệt)</title>
+                      <rect x="596" y="1744" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1763" text-anchor="middle">TC-M1-010</text>
+                      <text class="dg-title" x="691" y="1779" text-anchor="middle">Hộp thoại khóa, has_key,</text>
+                      <text class="dg-title" x="691" y="1795" text-anchor="middle">danh mục model và mức…</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-011">
+                      <title>TC-M1-011 · Lưu theo base_version, xung đột, chỉ đọc khi khóa, undo theo ChangeSet (đang duyệt)</title>
+                      <rect x="596" y="1818" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1837" text-anchor="middle">TC-M1-011</text>
+                      <text class="dg-title" x="691" y="1853" text-anchor="middle">Lưu theo base_version,</text>
+                      <text class="dg-title" x="691" y="1869" text-anchor="middle">xung đột, chỉ đọc khi khóa…</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-012">
+                      <title>TC-M1-012 · Hai chế độ lưu trữ, dựng lại chỉ mục (đang duyệt)</title>
+                      <rect x="596" y="1892" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1911" text-anchor="middle">TC-M1-012</text>
+                      <text class="dg-title" x="691" y="1927" text-anchor="middle">Hai chế độ lưu trữ, dựng lại</text>
+                      <text class="dg-title" x="691" y="1943" text-anchor="middle">chỉ mục</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-013">
+                      <title>TC-M1-013 · Trả lời tiếng Việt, commit message tiếng Anh (đang duyệt)</title>
+                      <rect x="596" y="2040" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="2059" text-anchor="middle">TC-M1-013</text>
+                      <text class="dg-title" x="691" y="2075" text-anchor="middle">Trả lời tiếng Việt, commit</text>
+                      <text class="dg-title" x="691" y="2091" text-anchor="middle">message tiếng Anh</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-014">
+                      <title>TC-M1-014 · Độ trễ stream p95 ≤ 100 ms (đang duyệt)</title>
+                      <rect x="596" y="724" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="743" text-anchor="middle">TC-M1-014</text>
+                      <text class="dg-title" x="691" y="759" text-anchor="middle">Độ trễ stream p95 ≤ 100</text>
+                      <text class="dg-title" x="691" y="775" text-anchor="middle">ms</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-015">
+                      <title>TC-M1-015 · Crash khi ghi lô và khi commit ChangeSet (đang duyệt)</title>
+                      <rect x="596" y="798" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="817" text-anchor="middle">TC-M1-015</text>
+                      <text class="dg-title" x="691" y="833" text-anchor="middle">Crash khi ghi lô và khi</text>
+                      <text class="dg-title" x="691" y="849" text-anchor="middle">commit ChangeSet</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-016">
+                      <title>TC-M1-016 · Hiệu năng trên repo 10.000 tệp (đang duyệt)</title>
+                      <rect x="596" y="872" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="891" text-anchor="middle">TC-M1-016</text>
+                      <text class="dg-title" x="691" y="907" text-anchor="middle">Hiệu năng trên repo</text>
+                      <text class="dg-title" x="691" y="923" text-anchor="middle">10.000 tệp</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-017">
+                      <title>TC-M1-017 · Bộ nhớ rảnh với 3 workspace &lt; 300 MB (đang duyệt)</title>
+                      <rect x="596" y="946" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="965" text-anchor="middle">TC-M1-017</text>
+                      <text class="dg-title" x="691" y="981" text-anchor="middle">Bộ nhớ rảnh với 3</text>
+                      <text class="dg-title" x="691" y="997" text-anchor="middle">workspace &lt; 300 MB</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-018">
+                      <title>TC-M1-018 · Khóa canary không xuất hiện ở IPC, log, event log, audit, index (đang duyệt)</title>
+                      <rect x="596" y="1670" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1689" text-anchor="middle">TC-M1-018</text>
+                      <text class="dg-title" x="691" y="1705" text-anchor="middle">Khóa canary không xuất</text>
+                      <text class="dg-title" x="691" y="1721" text-anchor="middle">hiện ở IPC, log, event log,…</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-019">
+                      <title>TC-M1-019 · Cửa sổ dùng được &lt; 2 giây (đang duyệt)</title>
+                      <rect x="596" y="1020" width="190" height="48" rx="8"/>
+                      <text class="dg-id" x="691" y="1039" text-anchor="middle">TC-M1-019</text>
+                      <text class="dg-title" x="691" y="1055" text-anchor="middle">Cửa sổ dùng được &lt; 2 giây</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="test-case" data-tone="none" data-status="in-review">
+                    <a href="../G3/implementation-plan.html#TC-M1-020">
+                      <title>TC-M1-020 · Drift check schema/TS chặn sửa tay trong CI (đang duyệt)</title>
+                      <rect x="596" y="1078" width="190" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="1097" text-anchor="middle">TC-M1-020</text>
+                      <text class="dg-title" x="691" y="1113" text-anchor="middle">Drift check schema/TS</text>
+                      <text class="dg-title" x="691" y="1129" text-anchor="middle">chặn sửa tay trong CI</text>
                     </a>
                   </g>
                 </g>
@@ -548,14 +1295,34 @@
             <figcaption><strong>Từ yêu cầu tới module và ca kiểm thử.</strong> Mỗi yêu cầu được giao cho module nào và kiểm bằng ca nào. Ca viền đứt là chưa có bằng chứng chạy. <span class="dg-legend"><span class="dg-key" data-kind="alloc">giao cho module</span> <span class="dg-key" data-kind="verify">kiểm bằng ca</span> <span class="dg-key" data-tone="none">ca chưa có bằng chứng</span> <span class="dg-key" data-tone="ok">bằng chứng đạt</span></span> <span class="dg-src">Nguồn: quan hệ <code>data-ref</code> trong tài liệu · tự cập nhật bởi <code>winddoc sync</code></span></figcaption>
             <details class="dg-text">
               <summary>Đọc sơ đồ dạng chữ</summary>
-              <p>15 mục được truy vết; 11/11 yêu cầu và NFR đã có ca kiểm thử; 0 có bằng chứng đạt; 0/7 ca kiểm thử có bằng chứng đạt.</p>
+              <p>44 mục được truy vết; 31/31 yêu cầu và NFR đã có ca kiểm thử; 0 có bằng chứng đạt; 7/27 ca kiểm thử có bằng chứng đạt.</p>
               <table>
                 <thead><tr><th scope="col">Mục</th><th scope="col">Module</th><th scope="col">Đặc tả</th><th scope="col">Ca kiểm thử</th></tr></thead>
                 <tbody>
+                  <tr><th scope="row"><a href="../G3/index.html#NFR-M1-001">NFR-M1-001</a></th><td><a href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a>, <a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></td><td><a href="../G3/system-architecture.html#DES-G3-003">DES-G3-003</a></td><td><a href="../G3/implementation-plan.html#TC-M1-014">TC-M1-014</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#NFR-M1-002">NFR-M1-002</a></th><td><a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a>, <a href="../G3/modules.html#MOD-WS-001">MOD-WS-001</a></td><td><a href="../G3/workspace-and-storage.html#DES-G3-041">DES-G3-041</a>, <a href="../G3/workspace-and-storage.html#DES-G3-043">DES-G3-043</a></td><td><a href="../G3/implementation-plan.html#TC-M1-015">TC-M1-015</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#NFR-M1-003">NFR-M1-003</a></th><td><a href="../G3/modules.html#MOD-WS-001">MOD-WS-001</a></td><td><a href="../G3/workspace-and-storage.html#DES-G3-040">DES-G3-040</a></td><td><a href="../G3/implementation-plan.html#TC-M1-016">TC-M1-016</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#NFR-M1-004">NFR-M1-004</a></th><td><a href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a>, <a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a></td><td><a href="../G3/system-architecture.html#DES-G3-005">DES-G3-005</a></td><td><a href="../G3/implementation-plan.html#TC-M1-017">TC-M1-017</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#NFR-M1-005">NFR-M1-005</a></th><td><a href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a>, <a href="../G3/modules.html#MOD-PLAT-001">MOD-PLAT-001</a></td><td><a href="../G3/model-gateway.html#DES-G3-054">DES-G3-054</a></td><td><a href="../G3/implementation-plan.html#TC-M1-018">TC-M1-018</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#NFR-M1-006">NFR-M1-006</a></th><td><a href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a>, <a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></td><td><a href="../G3/system-architecture.html#DES-G3-002">DES-G3-002</a></td><td><a href="../G3/implementation-plan.html#TC-M1-019">TC-M1-019</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#NFR-M1-007">NFR-M1-007</a></th><td><a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></td><td><a href="../G3/protocol-v3.html#DES-G3-020">DES-G3-020</a></td><td><a href="../G3/implementation-plan.html#TC-M1-020">TC-M1-020</a></td></tr>
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#NFR-SYS-001">NFR-SYS-001</a></th><td><a href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a></td><td><a href="../G1/system-architecture.html#DES-ARCH-004">DES-ARCH-004</a></td><td><a href="../G1/security-and-requirements.html#TC-G1-004">TC-G1-004</a></td></tr>
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#NFR-SYS-002">NFR-SYS-002</a></th><td><a href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a>, <a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></td><td><a href="../G1/system-architecture.html#DES-ARCH-001">DES-ARCH-001</a></td><td><a href="../G1/security-and-requirements.html#TC-G1-002">TC-G1-002</a></td></tr>
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#NFR-SYS-003">NFR-SYS-003</a></th><td><a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a>, <a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></td><td><a href="../G1/system-architecture.html#DES-ARCH-004">DES-ARCH-004</a></td><td><a href="../G1/security-and-requirements.html#TC-G1-006">TC-G1-006</a></td></tr>
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#NFR-SYS-004">NFR-SYS-004</a></th><td><a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></td><td><a href="../G1/contracts-and-ipc.html#API-PROTO-001">API-PROTO-001</a></td><td><a href="../G1/security-and-requirements.html#TC-G1-001">TC-G1-001</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-001">REQ-M1-001</a></th><td><a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a>, <a href="../G3/modules.html#MOD-WS-001">MOD-WS-001</a></td><td><a href="../G3/workspace-and-storage.html#DES-G3-040">DES-G3-040</a>, <a href="../G3/desktop-ui.html#UI-G3-001">UI-G3-001</a></td><td><a href="../G3/implementation-plan.html#TC-M1-001">TC-M1-001</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-002">REQ-M1-002</a></th><td><a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>, <a href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a></td><td><a href="../G3/agent-runtime.html#DES-G3-030">DES-G3-030</a>, <a href="../G3/model-gateway.html#DES-G3-050">DES-G3-050</a>, <a href="../G3/desktop-ui.html#UI-G3-002">UI-G3-002</a></td><td><a href="../G3/implementation-plan.html#TC-M1-002">TC-M1-002</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-003">REQ-M1-003</a></th><td><a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>, <a href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a>, <a href="../G3/modules.html#MOD-WS-001">MOD-WS-001</a></td><td><a href="../G3/agent-runtime.html#API-G3-010">API-G3-010</a>, <a href="../G3/agent-runtime.html#DES-G3-030">DES-G3-030</a></td><td><a href="../G3/implementation-plan.html#TC-M1-003">TC-M1-003</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-004">REQ-M1-004</a></th><td><a href="../G3/modules.html#MOD-WS-001">MOD-WS-001</a></td><td><a href="../G3/workspace-and-storage.html#DES-G3-041">DES-G3-041</a>, <a href="../G3/workspace-and-storage.html#DES-G3-042">DES-G3-042</a>, <a href="../G3/desktop-ui.html#UI-G3-004">UI-G3-004</a></td><td><a href="../G3/implementation-plan.html#TC-M1-004">TC-M1-004</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-005">REQ-M1-005</a></th><td><a href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a></td><td><a href="../G3/agent-runtime.html#DES-G3-030">DES-G3-030</a>, <a href="../G3/desktop-ui.html#UI-G3-005">UI-G3-005</a></td><td><a href="../G3/implementation-plan.html#TC-M1-005">TC-M1-005</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-006">REQ-M1-006</a></th><td><a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>, <a href="../G3/modules.html#MOD-PLAT-001">MOD-PLAT-001</a></td><td><a href="../G3/agent-runtime.html#DES-G3-035">DES-G3-035</a></td><td><a href="../G3/implementation-plan.html#TC-M1-006">TC-M1-006</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-007">REQ-M1-007</a></th><td><a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>, <a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a></td><td><a href="../G3/agent-runtime.html#DES-G3-035">DES-G3-035</a>, <a href="../G3/workspace-and-storage.html#DES-G3-043">DES-G3-043</a>, <a href="../G3/desktop-ui.html#UI-G3-007">UI-G3-007</a></td><td><a href="../G3/implementation-plan.html#TC-M1-007">TC-M1-007</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-008">REQ-M1-008</a></th><td><a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a></td><td><a href="../G3/agent-runtime.html#DES-G3-031">DES-G3-031</a></td><td><a href="../G3/implementation-plan.html#TC-M1-008">TC-M1-008</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-009">REQ-M1-009</a></th><td><a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>, <a href="../G3/modules.html#MOD-XAGT-001">MOD-XAGT-001</a></td><td><a href="../G3/agent-runtime.html#DES-G3-033">DES-G3-033</a>, <a href="../G3/agent-runtime.html#DES-G3-034">DES-G3-034</a></td><td><a href="../G3/implementation-plan.html#TC-M1-009">TC-M1-009</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-010">REQ-M1-010</a></th><td><a href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a>, <a href="../G3/modules.html#MOD-PLAT-001">MOD-PLAT-001</a></td><td><a href="../G3/model-gateway.html#DES-G3-053">DES-G3-053</a>, <a href="../G3/model-gateway.html#DES-G3-054">DES-G3-054</a>, <a href="../G3/desktop-ui.html#UI-G3-006">UI-G3-006</a></td><td><a href="../G3/implementation-plan.html#TC-M1-010">TC-M1-010</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-011">REQ-M1-011</a></th><td><a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a>, <a href="../G3/modules.html#MOD-WS-001">MOD-WS-001</a></td><td><a href="../G3/desktop-ui.html#DES-G3-061">DES-G3-061</a>, <a href="../G3/desktop-ui.html#UI-G3-003">UI-G3-003</a></td><td><a href="../G3/implementation-plan.html#TC-M1-011">TC-M1-011</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-012">REQ-M1-012</a></th><td><a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a></td><td><a href="../G3/workspace-and-storage.html#DES-G3-043">DES-G3-043</a></td><td><a href="../G3/implementation-plan.html#TC-M1-012">TC-M1-012</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/index.html#REQ-M1-013">REQ-M1-013</a></th><td><a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>, <a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></td><td><a href="../G3/agent-runtime.html#DES-G3-030">DES-G3-030</a>, <a href="../G3/desktop-ui.html#UI-G3-002">UI-G3-002</a></td><td><a href="../G3/implementation-plan.html#TC-M1-013">TC-M1-013</a></td></tr>
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#REQ-SYS-001">REQ-SYS-001</a></th><td><a href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a>, <a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></td><td><a href="../G1/contracts-and-ipc.html#API-PROTO-001">API-PROTO-001</a></td><td><a href="../G1/security-and-requirements.html#TC-G1-001">TC-G1-001</a></td></tr>
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#REQ-SYS-002">REQ-SYS-002</a></th><td><a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></td><td><a href="../G1/contracts-and-ipc.html#API-IPC-001">API-IPC-001</a></td><td><a href="../G1/security-and-requirements.html#TC-G1-002">TC-G1-002</a></td></tr>
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#REQ-SYS-003">REQ-SYS-003</a></th><td><a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>, <a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a></td><td><a href="../G1/system-architecture.html#DES-ARCH-003">DES-ARCH-003</a></td><td><a href="../G1/security-and-requirements.html#TC-G1-003">TC-G1-003</a></td></tr>
@@ -563,6 +1330,15 @@
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#REQ-SYS-005">REQ-SYS-005</a></th><td><a href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a></td><td><a href="../G1/system-architecture.html#DES-ARCH-005">DES-ARCH-005</a></td><td><a href="../G1/security-and-requirements.html#TC-G1-005">TC-G1-005</a></td></tr>
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#REQ-SYS-006">REQ-SYS-006</a></th><td><a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a></td><td><a href="../G1/system-architecture.html#DES-ARCH-004">DES-ARCH-004</a></td><td><a href="../G1/security-and-requirements.html#TC-G1-006">TC-G1-006</a></td></tr>
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#REQ-SYS-007">REQ-SYS-007</a></th><td><a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a>, <a href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a></td><td><a href="../G1/contracts-and-ipc.html#API-TOOL-001">API-TOOL-001</a></td><td><a href="../G1/security-and-requirements.html#TC-G1-007">TC-G1-007</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/security.html#SEC-G3-001">SEC-G3-001</a></th><td>—</td><td>—</td><td><a href="../G3/implementation-plan.html#TC-M1-005">TC-M1-005</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/security.html#SEC-G3-002">SEC-G3-002</a></th><td>—</td><td>—</td><td><a href="../G3/implementation-plan.html#TC-M1-005">TC-M1-005</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/security.html#SEC-G3-003">SEC-G3-003</a></th><td>—</td><td>—</td><td><a href="../G3/implementation-plan.html#TC-M1-005">TC-M1-005</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/security.html#SEC-G3-004">SEC-G3-004</a></th><td>—</td><td>—</td><td><a href="../G3/implementation-plan.html#TC-M1-001">TC-M1-001</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/security.html#SEC-G3-005">SEC-G3-005</a></th><td>—</td><td>—</td><td><a href="../G3/implementation-plan.html#TC-M1-018">TC-M1-018</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/security.html#SEC-G3-006">SEC-G3-006</a></th><td>—</td><td>—</td><td><a href="../G3/implementation-plan.html#TC-M1-006">TC-M1-006</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/security.html#SEC-G3-007">SEC-G3-007</a></th><td>—</td><td>—</td><td><a href="../G3/implementation-plan.html#TC-M1-005">TC-M1-005</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/security.html#SEC-G3-008">SEC-G3-008</a></th><td>—</td><td>—</td><td><a href="../G3/implementation-plan.html#TC-M1-009">TC-M1-009</a></td></tr>
+                  <tr><th scope="row"><a href="../G3/security.html#SEC-G3-009">SEC-G3-009</a></th><td>—</td><td>—</td><td><a href="../G3/implementation-plan.html#TC-M1-003">TC-M1-003</a></td></tr>
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#SEC-SYS-001">SEC-SYS-001</a></th><td>—</td><td>—</td><td><a href="../G1/security-and-requirements.html#TC-G1-002">TC-G1-002</a></td></tr>
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#SEC-SYS-002">SEC-SYS-002</a></th><td>—</td><td>—</td><td><a href="../G1/security-and-requirements.html#TC-G1-005">TC-G1-005</a></td></tr>
                   <tr><th scope="row"><a href="../G1/security-and-requirements.html#SEC-SYS-003">SEC-SYS-003</a></th><td>—</td><td>—</td><td><a href="../G1/security-and-requirements.html#TC-G1-007">TC-G1-007</a></td></tr>

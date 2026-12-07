@@ -1,0 +1,291 @@
+# PoC P4 — Monaco 0.58.0 (ESM) in Vite + React 19 under a strict CSP
+
+## Goal
+
+Prove that `monaco-editor@0.58.0` can be embedded as **ESM only** (no AMD loader) in a Vite +
+React 19 app, built so that it is compatible with a CSP as close as possible to WindAgent V2's
+current policy, and serve the result with selectable CSP variants so a later Chromium step can
+record actual violations.
+
+Scope of this PoC: build + static server + evidence. The Chromium run and CSP-violation capture
+is explicitly the next step's job and was **not** performed here.
+
+## Environment
+
+| Item | Value |
+|---|---|
+| OS | Windows 11 26H2, `Microsoft Windows [Version 10.0.26300.9974]`, build 26300 |
+| `rustc` / `cargo` | 1.97.1 (8bab26f4f 2026-07-14) / 1.97.1 (c980f4866 2026-06-30) — not used by this PoC |
+| Bun | 1.4.5 (`a7733435c`), `D:\code_ca_nhan\Wind_Agent\.tools\node_modules\bun\bin\bun.exe` |
+| Node (present, unused) | v24.19.0 |
+| `monaco-editor` | **0.58.0** (exact) |
+| `react` / `react-dom` | **19.3.1** / **19.3.1** (exact) |
+| `vite` | **8.4.1** (exact — Rolldown-based build) |
+| `@vitejs/plugin-react` | **6.3.1** (exact) |
+| `typescript` | **7.0.2** (exact; native `tsc`) |
+| `@types/react` / `@types/react-dom` | **19.3.3** / **19.3.0** (exact) |
+| Build output | `dist/` (13 files) |
+
+Install: `bun install` (from `package.json`, exact versions; `bun.lock` is in the folder).
+
+## What I built
+
+| File | Purpose |
+|---|---|
+| `package.json`, `bun.lock` | exact pinned deps + `build` / `typecheck` / `serve` scripts |
+| `tsconfig.json` | ES2022, bundler resolution, strict, `types: ["vite/client"]` |
+| `vite.config.ts` | React plugin, `build.target: es2022`, `assetsInlineLimit: 0`, `worker.format: "es"` |
+| `index.html` | single `<div id="root">`, one external module script |
+| `src/main.tsx` | React 19 root |
+| `src/monaco.ts` | ESM Monaco imports + `MonacoEnvironment.getWorker` via Vite `?worker` |
+| `src/App.tsx` | Rust editor, side-by-side TS diff editor, apply-edit / undo buttons, version log |
+| `src/sample.rs` | 193-line Rust sample, **CRLF**, 201 non-ASCII (Vietnamese) chars |
+| `src/diff-before.ts.txt`, `src/diff-after.ts.txt` | two versions of a TS file, imported `?raw` |
+| `src/app.css` | layout only (external CSS file, no inline styles) |
+| `serve.ts` | `Bun.serve` for `dist/`, CSP from `--variant`/`--csp`, `--report` -> `/csp-report` + `csp-reports.jsonl` |
+| `csp-variants.txt` | V0/V1/V2 policy strings |
+| `analyze.ts` | D1/D2/D3 evidence script (sizes, `eval`/`new Function`, style-injection counts) |
+| `dist/` | final build |
+
+Monaco wiring (the only imports of `monaco-editor`):
+`monaco-editor/editor` (API), `features/{bracketMatching,codicon,diffEditor,find,folding,hover}/register`,
+`languages/definitions/{javascript,markdown,rust,typescript}/register`,
+`languages/features/json/register` (JSON has no basic-language definition in 0.58),
+`editor/editor.worker?worker`, `languages/features/json/json.worker?worker`.
+
+The JSON worker is wired because the JSON *language* is registered; the page never creates a JSON
+model, so `jsonMode` and `json.worker` are never fetched at runtime. No TypeScript/CSS/HTML
+language-service worker is imported or emitted.
+
+App behaviour: editor shows the 193-line Rust sample and prints `JSON.stringify(model.getEOL())`
+in the toolbar (`"\r\n"`), so the CRLF question is visible at runtime. Diff editor is side-by-side,
+read-only, TypeScript. Buttons log `versionId`/`alternativeVersionId` before/after a
+`model.pushEditOperations` call, and before/after an undo triggered through the editor.
+
+## Acceptance checks
+
+### D1 — `vite build` succeeds + bundle sizes → **PASS**
+
+Command: `bun run build` (= `vite build`), exit code **0**, 1118 modules transformed, built in 1.24 s.
+One warning: chunks >500 kB (cosmetic; see Surprises).
+
+Exact file sizes from `find dist -type f -printf '%s'`:
+
+| File | Bytes | Notes |
+|---|---:|---|
+| `assets/index-B3XGi_cw.js` | 3,506,658 | main/startup chunk, gzip 909.32 kB |
+| `assets/jsonMode-BA2QA6uB.js` | 804,569 | **lazy** (only on first `json` model), gzip 208.84 kB |
+| `assets/json.worker-ctOEB8hf.js` | 470,395 | worker, separate file |
+| `assets/editor.worker-uluNhpFQ.js` | 341,381 | worker, separate file |
+| `assets/codicon-MIjLT6Vj.ttf` | 154,520 | font, separate file |
+| `assets/index-Bcvc9dBt.css` | 150,505 | gzip 22.17 kB |
+| `assets/jsonMode-uoFfhNuz.css` | 40,694 | lazy CSS (JSON mode) |
+| `assets/typescript-B6U7omIM.js` | 4,671 | lazy language chunk |
+| `assets/rust-DdL9SqIa.js` | 3,661 | lazy language chunk |
+| `assets/markdown-Cimd5fb3.js` | 3,639 | lazy language chunk |
+| `assets/javascript-C2Sd3kiy.js` | 688 | lazy language chunk |
+| `assets/editorWebWorkerMain-J2ryhYi2.js` | 544 | stray unbundled asset, never requested (see Surprises) |
+| `index.html` | 344 | |
+
+Totals: **JS 5,136,206 B (4.90 MiB)**, CSS 191,199 B, fonts 154,520 B, HTML 344 B.
+Largest chunk: `assets/index-B3XGi_cw.js`, 3,506,658 B (3,424.5 KiB, 909.32 kB gzip).
+
+Startup path (what the page actually loads): main JS 3.51 MB + main CSS 150 KB + codicon font
+154 KB (+ `editor.worker` 341 KB once the editor first needs it, + rust/ts language chunks 8 KB).
+
+Workers are **separate files** built as ES modules; the app instantiates them with
+`new Worker("/assets/editor.worker-uluNhpFQ.js", { type: "module" })` and the same for
+`json.worker` (verified in the built main chunk). No blob/inline worker.
+
+### D2 — `eval(` / `new Function` in built JS → **PASS (0 matches)**
+
+```
+grep -c 'eval(' dist/assets/*.js          -> 0 for all 9 files
+grep -c 'new Function' dist/assets/*.js   -> 0 for all 9 files
+cat dist/assets/*.js | grep -o 'eval(' | wc -l        -> 0
+cat dist/assets/*.js | grep -o 'new Function' | wc -l -> 0
+```
+
+No matches, in Monaco chunks, workers, or React. A single `define.amd` **check** exists in the main
+chunk (Monaco's optional global-API exposure); there is no AMD loader (`requirejs`/`almond` absent;
+the only `almond` hit is the color name `blanchedalmond`).
+
+Consequence: `script-src 'self'` is sufficient at build level — no `'unsafe-eval'` needed.
+
+### D3 — `<style>` / inline-style injection sources → **PASS (identified and counted)**
+
+Counts per built chunk (`bun run analyze.ts`, regex over minified JS; the minifier quotes these
+strings with backticks, the patterns are quote-agnostic):
+
+| Pattern | main `index-*.js` | workers | lazy `jsonMode-*.js` | total |
+|---|---:|---:|---:|---:|
+| `createElement('style')` | 4 | 0 | 0 | 4 |
+| `insertRule(` | 2 | 0 | 0 | 2 |
+| `cssText` | 1 | 0 | 0 | 1 |
+| `setAttribute('style', …)` | 1 | 0 | 0 | 1 |
+| `.type = 'text/css'` | 1 | 0 | 0 | 1 |
+| `new CSSStyleSheet` | 0 | 0 | 0 | 0 |
+| `adoptedStyleSheets` | 0 | 0 | 0 | 0 |
+| `blob:` | 1 (URL guard only) | 0 | 0 | 1 |
+
+The four `<style>` creation sites in the main chunk:
+
+1. **React DOM** stylesheet hoisting (`data-precedence` path, React 19 `preinit`-style code) — dead
+   for this app, which uses plain `<link rel=stylesheet>` from Vite.
+2. **Monaco `createStyleSheet()`** — `base/browser/domStylesheets.js`; creates
+   `<style type="text/css" media="screen">` in `document.head`, appends, and uses `insertRule` /
+   `cssText` for rule copying. This is the one that actually fires at runtime (list/menu/
+   context-view/sash/select-box widgets).
+3. **Monaco context view shadow root** — `base/browser/ui/contextview/contextview.js:307` attaches an
+   open shadow root and appends a `<style>` with `textContent`.
+4. **Monaco popover-reset sheet** — `adoptPopoverResetStyles()` in the same file
+   (`contextview.js:649`) injects `POPOVER_RESET_CSS` into an existing shadow root when a context
+   view is shown in popover mode.
+
+The single `setAttribute('style', …)` is `editor/browser/widget/diffEditor/components/
+diffEditorViewZones/diffEditorViewZones.js:199` (absolute-positioned diff line-decoration margin) —
+a real style **attribute**, which CSP blocks without `style-src 'unsafe-inline'`.
+
+There is no constructable-stylesheet path and no nonce hook, so `'unsafe-inline'` is the only lever
+for style. Note the two CSS files themselves are external `<link>` assets and are fine under
+`style-src 'self'`; only runtime injection is the problem.
+
+### D4 — `serve.ts` with each CSP variant → **PASS**
+
+Servers were started exactly like this (Git Bash; `bun` was added to PATH because it is not on the
+default PATH):
+
+```bash
+export PATH="/d/code_ca_nhan/Wind_Agent/.tools/node_modules/bun/bin:$PATH"
+bun serve.ts --variant V0 --port 8790    # http://127.0.0.1:8790
+bun serve.ts --variant V1 --port 8791    # http://127.0.0.1:8791
+bun serve.ts --variant V2 --port 8792    # http://127.0.0.1:8792
+```
+
+Equivalent without touching PATH:
+`"D:\code_ca_nhan\Wind_Agent\.tools\node_modules\bun\bin\bun.exe" serve.ts --variant V0 --port 8790`
+
+`curl -sS -D - -o /dev/null http://127.0.0.1:<port>/` observed:
+
+| Variant | Status | `Content-Security-Policy` response header |
+|---|---|---|
+| V0 | `HTTP/1.1 200 OK` | `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'` |
+| V1 | `HTTP/1.1 200 OK` | `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'` |
+| V2 | `HTTP/1.1 200 OK` | `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'` |
+
+Also verified:
+* `Content-Type` for `/` = `text/html; charset=utf-8`; for `codicon-*.ttf` = `font/ttf`.
+* 404 responses keep the CSP header.
+* `--csp "<literal policy>"` overrides the variant (`default-src 'none'; script-src 'self'; style-src 'self'` served verbatim).
+* `--report` (tested: `bun serve.ts --variant V0 --report --port 8793`) appends
+  `; report-uri /csp-report` to the header; `POST /csp-report` returned **204** and appended
+  `{"at":"2026-12-07T17:02:29.811Z","report":{"csp-report":{...}}}` to `csp-reports.jsonl`.
+  The file was deleted after the test so the next step starts clean.
+* Servers were stopped with SIGTERM after each curl (shell reported exit 143 for the kill, not a
+  server failure).
+
+### Additional checks
+
+| Check | Command | Result |
+|---|---|---|
+| Typecheck | `bun run typecheck` (`tsc --noEmit`) | exit 0 |
+| No inline script in HTML | `grep -o '<script[^>]*>' dist/index.html \| grep -vc 'src='` | 1 script tag total, `0` without `src`: only `<script type="module" crossorigin src="/assets/index-B3XGi_cw.js">`; `grep -c '<style' dist/index.html` = 0 |
+| No inline event handlers | `grep -cE ' on[a-z]+=' dist/index.html` | 0 |
+| No TS/CSS/HTML language-service worker | `find dist -name '*ts.worker*' -o -name '*css.worker*' -o -name '*html.worker*'` | 0 files (syntax-only language definitions) |
+| Fonts emitted as files | `find dist -name '*.ttf'` | `assets/codicon-MIjLT6Vj.ttf`; CSS references `url(/assets/codicon-MIjLT6Vj.ttf)` |
+| Sample CRLF survives `?raw` | inspect main chunk at the sample literal | first line break is char codes `92,114,10` = `\r` escape + LF (value CRLF); **193** `\r` escapes in the 193-line sample |
+| Vietnamese text survives | string search in main chunk | `Trạng thái của một tác vụ` present |
+| Browser runtime / CSP violations | — | **NOT RUN** (next step's scope) |
+
+## CSP variants (`csp-variants.txt`, verbatim)
+
+```
+V0: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'
+V1: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'
+V2: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'
+```
+
+Two deliberate choices:
+
+1. **V1/V2 replace directive values instead of appending duplicates.** The brief describes V1 as
+   "V0 + `style-src 'self' 'unsafe-inline'`…". A literal concatenation would emit two `style-src`
+   directives in one policy; browsers ignore every directive after the first, so `'unsafe-inline'`
+   would silently not apply. Same for `img-src`/`font-src`/`worker-src` in V2. The file therefore
+   rewrites the values in place and is still exactly the intended policy.
+2. **V0's `connect-src ipc: http://ipc.localhost` was replaced by `'self'`** per the brief, because
+   this PoC is served over HTTP and makes no Tauri IPC calls. The real app should keep the `ipc:`
+   entries (optionally plus `'self'` if it fetches same-origin resources).
+
+## Surprises / findings
+
+1. **0.58 has a new granular entry-point layout.** `monaco-editor/editor` is the API-only ESM entry
+   (`esm/vs/editor.js`), features are `monaco-editor/features/<name>/register`, languages are
+   `monaco-editor/languages/definitions/<id>/register`. The `esm/vs/...` files still exist inside the
+   package, but the package's `exports` map makes the subpath form the public entry.
+2. **JSON is the odd one out**: there is no `languages/definitions/json`; only
+   `languages/features/json` (language service + worker). Importing it works, but its lazy mode
+   chunk imports `internal/common/workers.js`, which side-effect-imports **every** editor
+   contribution. Result: a **785.7 kB JS + 40.7 kB CSS lazy chunk** (plus the 470 kB JSON worker)
+   for one language. It is *not* fetched at startup (the `jsonMode` dynamic import only runs when a
+   model with language `json` is created), so the startup page is unaffected — but opening a JSON
+   editor would also register all the contributions this build otherwise excluded.
+3. **No `eval` / `new Function` anywhere in the built output** — Monaco 0.58 + React 19 production
+   output is CSP-friendly for scripts; `'unsafe-eval'` is not needed.
+4. **`style-src 'unsafe-inline'` is unavoidable** for Monaco: it injects `<style>` elements at
+   runtime (no nonce option, no constructable stylesheets) and sets at least one `style` attribute
+   in the diff editor. V0 will block those (menus/find/hover/diff decorations), even though the
+   base editor CSS is an external file.
+5. **Two `data:` images are baked into Monaco CSS regardless of `assetsInlineLimit: 0`**: a 4×4 PNG
+   in `colorPicker.css` (ends up in the main CSS) and an SVG in the JSON-mode CSS. They only matter
+   if those widgets render; V1 has no `img-src data:` and may show violations for them.
+6. **Stray 544-byte `assets/editorWebWorkerMain-J2ryhYi2.js`**: `editorWorkerService.js` references
+   `new URL('../../common/services/editorWebWorkerMain.js', import.meta.url)`, so Vite copies the
+   file as an asset without bundling it; its relative imports do not exist in `dist`. It is never
+   requested because `MonacoEnvironment.getWorker` always returns a worker instance. Listed here so
+   nobody loads it by accident; it can be deleted by a post-build step.
+7. **Vite 8 is Rolldown-based** (the size warning suggests `build.rolldownOptions.output.codeSplitting`).
+   Build is fast (~1.2 s) and `worker.format: "es"` is honoured.
+8. **Bundle floor is high**: even with only six features and four syntax-only languages, the main
+   chunk is **3.34 MiB / 909 kB gzip** (editor core + standalone services + diff editor). Total
+   `dist` JS is 4.90 MiB including the JSON machinery.
+9. **`typescript@7.0.2`** is what `bun add typescript` resolves to today (native `tsc`); it
+   type-checks the app and `vite.config.ts` cleanly.
+10. **`blob:` appears once** in Monaco's worker factory only as a `startsWith('blob:')` guard; this
+    build never creates blob workers, so V2's `worker-src blob:` is not needed by anything we
+    shipped. `worker-src 'self'` in V1 is also technically redundant (workers fall back to
+    `script-src 'self'` under V0), but explicit is clearer.
+
+## Recommendation for WindAgent V2
+
+* **Target CSP: V1** — add `style-src 'self' 'unsafe-inline'`, `font-src 'self'`,
+  `worker-src 'self'` to the current policy and keep `script-src 'self'` (no `'unsafe-eval'`, no
+  `'unsafe-inline'` for scripts, no `blob:` needed). Expect V0 to break Monaco's runtime style
+  injection, not its base stylesheet. Use V2 only if the Chromium step shows `data:` image
+  violations you actually care about (color picker / JSON schema widget); this page does not open
+  those widgets.
+* **Keep the ESM setup**: 0.58.0 pinned, `monaco-editor/editor` + per-feature/per-language
+  registrations, `?worker` imports, `worker.format: "es"`, `assetsInlineLimit: 0`. Do not import
+  `languages/features/typescript` (the TS worker) — the syntax-only definition gives TypeScript
+  highlighting without it.
+* **Decide on JSON explicitly.** If WindAgent needs JSON validation, keep it and budget the lazy
+  785.7 kB JS + 40.7 kB CSS + 470 kB worker, knowing it lazy-registers all editor contributions the
+  first time a JSON model appears. If it does not, drop `languages/features/json` and the JSON
+  worker: that removes ~1.3 MB from `dist` and keeps the feature set truly minimal.
+* **Serve from the Tauri protocol, not `/`.** The build uses Vite's default `base: "/"`, so assets
+  resolve to `/assets/…` (the PoC server serves at root). Set `base` for the Tauri custom protocol
+  when integrating, or the asset URLs will not resolve.
+* **Add `--report`-style collection in staging** to catch runtime violations; `report-uri` works in
+  Chromium/WebView2 but is deprecated, so consider `report-to` + `Reporting-Endpoints` for the
+  long-term path.
+* **Sanity budget**: ~3.5 MB JS (909 kB gzip) main chunk is the realistic floor for this feature set;
+  if startup weight matters, the win is dropping features/languages (and the JSON feature), not
+  route-level splitting — Monaco is one module graph.
+* **Do not chase a nonce-only style CSP**: Monaco 0.58 exposes no nonce hook for its injected
+  `<style>` elements. `'unsafe-inline'` for styles is the pragmatic minimum.
+
+## Not run / known limits
+
+* No browser run, no CSP-violation capture, no runtime `getEOL()` verification (next step owns it).
+* The D3 counts are static regex counts over minified code; they identify injection *sites*, not how
+  many `<style>` elements a session creates.
+* `bun install` and the build required network access to the npm registry; it succeeded.

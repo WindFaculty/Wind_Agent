@@ -11,3 +11,6 @@
 /dist/documentation/
 /.winddoc/
 /tools/winddoc/packages/*/dist/
+
+# Playwright MCP artifacts
+.playwright-mcp/

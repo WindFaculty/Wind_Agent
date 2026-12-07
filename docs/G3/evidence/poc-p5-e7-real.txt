@@ -1,0 +1,24 @@
+PoC P5 - E7: real provider calls (OpenAI Chat Completions, stream: true)
+Date: 2026-12-08. Runner: Claude (orchestrator) with owner approval.
+Binary: spikes/g3/p5-stream (release), reqwest 0.12.28 + rustls.
+Keys: read from the owner's local key file by a subprocess and piped to `set-key` (never printed);
+stored as generic credentials WindAgentV2.Dev/nvidia (70 bytes) and WindAgentV2.Dev/openrouter (73 bytes).
+All output passed through a redaction filter for nvapi-/sk-or- prefixes; nothing was redacted.
+
+Run 1 - prompt "Chào bằng năm từ tiếng Việt."
+  nvidia     https://integrate.api.nvidia.com/v1  minimaxai/minimax-m3.1-flash
+             output "Chào bạn, bạn khỏe chứ?"  [finish stop]  no usage chunk   exit 0  wall 25.5 s
+  openrouter https://openrouter.ai/api/v1         recursive/flint-v1.1:free
+             output "Xin chào và chào bạn."    [finish stop] x2  usage prompt=10 completion=763 total=773  exit 0  wall 44.4 s
+
+Run 2 - prompt "Đếm từ 1 đến 20, mỗi số một dòng." (time to first stdout byte measured by a wrapper)
+  nvidia      exit 0  first byte 2.10 s  total 2.34 s  20 numbers + [finish stop]
+  openrouter  exit 0  first byte 6.59 s  total 9.13 s  [finish stop] x2, usage prompt=17 completion=147 total=164
+
+Findings
+  - TLS (rustls), auth from Credential Manager, SSE parsing and finish handling work against both real providers.
+  - NVIDIA sends no usage in stream mode without stream_options.include_usage.
+  - OpenRouter sends the finish reason twice (once with the last delta, once with the usage chunk).
+  - OpenRouter completion tokens (763 for a five-word answer) far exceed visible text: hidden reasoning tokens.
+    The adapter currently drops reasoning delta fields; first visible byte can come after a long reasoning phase
+    (run 1 wall times 25-44 s for a short answer).

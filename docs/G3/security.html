@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G3-011">
+  <meta name="winddoc:type" content="architecture">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Bảo mật và quyền M1 · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G3 · Kiến trúc M1</a></li>
+        <li aria-current="page">Bảo mật và quyền M1</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="modules.html">Crate và module M1</a></li>
+        <li><a href="protocol-v3.html">Protocol v3</a></li>
+        <li><a href="agent-runtime.html">Agent runtime</a></li>
+        <li><a href="workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="model-gateway.html">Model gateway</a></li>
+        <li><a href="desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="security.html" aria-current="page">Bảo mật và quyền M1</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G3-011" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">G3 · Kiến trúc M1</p>
+          <h1>Bảo mật và quyền M1</h1>
+          <p class="lede">Đặc tả chín cơ chế bảo mật và quyền của M1: lớp chính sách với luật cứng, danh sách 5 nhóm thao tác phải hỏi và bộ phân loại lệnh, token duyệt một lần, đường dẫn và tệp bí mật, credential và redaction, sandbox Job Object, nội dung không tin cậy, agent ngoài và giới hạn mạng. Mỗi cơ chế ghi Mục tiêu, Cơ chế, Giới hạn đã biết và ca kiểm chứng.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G3-011</code></dd></div>
+            <div><dt>Loại</dt><dd>architecture</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="tom-tat">
+            <h2>Tóm tắt</h2>
+            <p>Trang định nghĩa chín thực thể bảo mật <code>SEC-G3-001..009</code> của M1 — toàn bộ diện bảo mật cho chế độ agent chạy tự động. Cơ sở thiết kế là ADR-G3-001..009 đã duyệt ngày 08/12/2026, kết quả năm PoC và câu trả lời của chủ dự án; trang đang <span class="chip" data-state="in-review">In review</span> chờ chủ dự án duyệt. Mỗi thực thể nêu Mục tiêu, Cơ chế, Giới hạn đã biết và ca kiểm chứng; quan hệ với ADR, thiết kế và hợp đồng nằm trong danh sách "Quan hệ" cuối mỗi thực thể.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-co-che">
+              <table>
+                <caption id="bang-co-che">Chín cơ chế bảo mật M1 và ca kiểm chứng</caption>
+                <thead><tr><th scope="col">Cơ chế</th><th scope="col">Trọng tâm</th><th scope="col">Kiểm chứng</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a href="#SEC-G3-001">SEC-G3-001</a></th><td>Lớp chính sách: hard rules → deny → ask → allow; prompt injection không đổi được luật cứng</td><td><code>TC-M1-005</code></td></tr>
+                  <tr><th scope="row"><a href="#SEC-G3-002">SEC-G3-002</a></th><td>5 nhóm thao tác phải hỏi và bộ phân loại lệnh PowerShell/cmd</td><td><code>TC-M1-005</code></td></tr>
+                  <tr><th scope="row"><a href="#SEC-G3-003">SEC-G3-003</a></th><td>Token duyệt 128-bit gắn băm hành động, dùng một lần</td><td><code>TC-M1-005</code></td></tr>
+                  <tr><th scope="row"><a href="#SEC-G3-004">SEC-G3-004</a></th><td>Chặn thoát workspace; tệp bí mật phải hỏi mới đọc</td><td><code>TC-M1-001</code></td></tr>
+                  <tr><th scope="row"><a href="#SEC-G3-005">SEC-G3-005</a></th><td>Khóa chỉ ở host và Credential Manager; redaction trước mọi lần ghi</td><td><code>TC-M1-018</code></td></tr>
+                  <tr><th scope="row"><a href="#SEC-G3-006">SEC-G3-006</a></th><td>Mỗi lệnh một Job Object; hủy giết cả cây tiến trình</td><td><code>TC-M1-006</code></td></tr>
+                  <tr><th scope="row"><a href="#SEC-G3-007">SEC-G3-007</a></th><td>Tệp, output, trang web và agent ngoài vào context trong khối untrusted</td><td><code>TC-M1-005</code></td></tr>
+                  <tr><th scope="row"><a href="#SEC-G3-008">SEC-G3-008</a></th><td>Agent ngoài: Job Object riêng, đăng nhập riêng, thay đổi thành ChangeSet</td><td><code>TC-M1-009</code></td></tr>
+                  <tr><th scope="row"><a href="#SEC-G3-009">SEC-G3-009</a></th><td>Gateway chỉ HTTPS tới base URL provider; web_fetch chặn SSRF</td><td><code>TC-M1-003</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="thay-doi-so-voi-g1">
+            <h2>Thay đổi quyền so với G1</h2>
+            <ul>
+              <li><strong>Chính sách:</strong> G1 duyệt default-deny trong <a data-ref="ADR-G1-003" data-relation="references" href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html#ADR-G1-003">ADR-G1-003 · Phê duyệt hành động và cô lập credential</a>: mọi hành động nhạy cảm chờ phê duyệt. ADR-G1-003 nay đã chuyển sang trạng thái superseded và được thay bằng <a data-ref="ADR-G3-005" data-relation="references" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động mặc định, phê duyệt có chọn lọc</a>: mặc định chạy tự động, chỉ hỏi với danh sách thao tác định sẵn. Phần cô lập credential của ADR-G1-003 được giữ nguyên trong ADR-G3-005: khóa API chỉ ở runtime host, trong Windows Credential Manager theo namespace profile <code>WindAgentV2.Dev/&lt;provider&gt;</code> / <code>WindAgentV2.Prod/&lt;provider&gt;</code>, không đi qua IPC, redaction trước mọi lần ghi log.</li>
+              <li><strong>CSP WebView:</strong> CSP sản phẩm thay đổi theo <a data-ref="ADR-G3-007" data-relation="references" href="../adr/ADR-G3-007-monaco-editor-csp.html#ADR-G3-007">ADR-G3-007 · Monaco Editor và CSP</a>: CSP hiện tại + <code>style-src 'self' 'unsafe-inline'</code> (Monaco chèn <code>&lt;style&gt;</code> lúc chạy, không hỗ trợ nonce, và đặt thuộc tính <code>style</code> trong diff editor) + <code>font-src 'self'</code> (codicon là font) + <code>worker-src 'self'</code> (worker là tệp module riêng). Không thêm <code>unsafe-eval</code>, không <code>blob:</code>, không <code>data:</code>, không đổi <code>script-src</code>; <a href="poc-results.html#POC-G3-004">POC-G3-004</a> đo 0 vi phạm trên biến thể này.</li>
+              <li><strong>Tauri capabilities:</strong> bề mặt thu hẹp theo bridge: capabilities của cửa sổ chính chỉ cho phép đúng các lệnh <code>rpc_call(method, params)</code>, <code>pick_folder()</code> và <code>app_info()</code> định nghĩa trong <a href="desktop-ui.html#DES-G3-062">DES-G3-062 · Bridge Tauri</a>; HWND cho <code>credentials/prompt</code> do bridge chèn, UI không tự truyền được.</li>
+            </ul>
+          </section>
+
+          <section id="cac-co-che-bao-mat">
+            <h2>Chín cơ chế bảo mật</h2>
+            <p>Chín thực thể dưới đây là toàn bộ diện bảo mật M1; các tham chiếu chéo giữa chúng dùng liên kết cùng trang, tham chiếu tới ADR, thiết kế và hợp đồng nằm trong danh sách "Quan hệ".</p>
+
+            <section id="SEC-G3-001" data-type="security" data-status="in-review">
+              <h3>SEC-G3-001 · Lớp chính sách</h3>
+              <p><strong>Mục tiêu:</strong> agent chạy tự động theo mặc định, nhưng mọi tool call đi qua đúng một lớp chính sách trong host, và các luật cứng không thể bị thay đổi bởi nội dung từ model, tệp hay trang web (prompt injection).</p>
+              <p><strong>Cơ chế:</strong> chính sách là luật phân lớp áp theo thứ tự cố định <strong>hard rules → deny → ask → allow</strong> (ADR-G3-005): luật ở tầng trước thắng tầng sau. Luật cứng gồm:</p>
+              <ul>
+                <li>tool tệp không bao giờ đọc/ghi kho lưu trữ profile, Credential Manager, cấu hình WindAgent và phần bên trong <code>.git/</code>;</li>
+                <li>không bao giờ gửi credential đi bất kỳ đâu trừ base URL của chính provider đó.</li>
+              </ul>
+              <p>Mỗi tool call của vòng lặp agent đều qua lớp này: allow → thực thi ngay; ask → hỏi người dùng bằng token của <a href="#SEC-G3-003">SEC-G3-003</a>; deny → không thực thi. Luật cứng nằm trong mã host, ngoài tầm điều khiển của mọi nội dung model đọc được.</p>
+              <p><strong>Giới hạn đã biết:</strong> lớp chính sách chỉ chi phối tool do WindAgent chạy. Agent ngoài hành động qua công cụ riêng của nó và không đi qua danh sách phải hỏi này (điểm thiết kế 1, đã chốt); chúng bị khống chế bằng Job Object, snapshot/ChangeSet và câu hỏi lần đầu (<a href="#SEC-G3-008">SEC-G3-008</a>). Nhận diện lệnh nguy hiểm là best-effort (<a href="#SEC-G3-002">SEC-G3-002</a>).</p>
+              <p><strong>Kiểm chứng:</strong> <a data-ref="TC-M1-005" data-relation="verified-by" href="implementation-plan.html#TC-M1-005">TC-M1-005</a> · mỗi nhóm phải hỏi phát prompt; văn bản prompt injection trong tệp không đổi được chính sách.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G3-005" data-relation="references" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · luật phân lớp và mặc định tự động</a> ·
+                  <a data-ref="DES-G3-030" data-relation="references" href="agent-runtime.html#DES-G3-030">DES-G3-030 · vòng lặp agent gọi chính sách cho từng tool call</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G3-002" data-type="security" data-status="in-review">
+              <h3>SEC-G3-002 · Danh sách phải hỏi và bộ phân loại lệnh</h3>
+              <p><strong>Mục tiêu:</strong> chạy tự động theo mặc định; chỉ hỏi người dùng với đúng 5 nhóm thao tác nguy hiểm của ADR-G3-005, phát hiện bằng quy tắc cụ thể chứ không phỏng đoán.</p>
+              <p><strong>Cơ chế:</strong> mỗi tool khai báo default policy trong manifest; <code>run_command</code> chạy tự động trừ khi bộ phân loại khớp một nhóm dưới đây. Bảng ánh xạ 5 nhóm của ADR-G3-005 sang cách phát hiện:</p>
+              <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-phan-loai">
+                <table>
+                  <caption id="bang-phan-loai">Nhóm phải hỏi, cách phát hiện và ví dụ lệnh</caption>
+                  <thead><tr><th scope="col">Nhóm</th><th scope="col">Cách phát hiện</th><th scope="col">Ví dụ lệnh</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row"><code>delete</code></th><td><code>apply_patch</code> chứa khối Delete File; dòng lệnh chứa lệnh xóa.</td><td><code>rm</code>, <code>del</code>, <code>erase</code>, <code>rd</code>, <code>rmdir</code>, <code>Remove-Item</code>/<code>ri</code>, <code>git clean</code>, <code>git rm</code>, <code>Clear-Content</code></td></tr>
+                    <tr><th scope="row"><code>install_or_download</code></th><td>Lệnh cài gói hoặc tải từ internet.</td><td><code>npm|pnpm|yarn|bun (install|i|add|ci)</code>, <code>pip|pip3|uv (install|add|sync)</code>, <code>cargo (install|add)</code>, <code>winget</code>, <code>choco</code>, <code>scoop</code>, <code>Install-Module</code>, <code>Install-Package</code>, <code>curl</code>, <code>wget</code>, <code>Invoke-WebRequest</code>/<code>iwr</code>, <code>Invoke-RestMethod</code>/<code>irm</code>, <code>Start-BitsTransfer</code>, <code>git (clone|fetch|pull)</code>, <code>dotnet add package</code>, <code>go get</code></td></tr>
+                    <tr><th scope="row"><code>outside_workspace</code></th><td>Tool tệp với đường dẫn ngoài root; lệnh có <code>cwd</code> ngoài root hoặc tham số chứa đường dẫn tuyệt đối ngoài root.</td><td><code>read_file</code> với đường dẫn tuyệt đối ngoài workspace; <code>run_command</code> với <code>cwd</code> ngoài root</td></tr>
+                    <tr><th scope="row"><code>git_remote_or_reset</code></th><td>Lệnh git đẩy lên remote hoặc ghi đè lịch sử.</td><td><code>git push</code> (mọi dạng, kể cả <code>--force</code>), <code>git reset</code></td></tr>
+                    <tr><th scope="row"><code>secret_file</code></th><td>Tool tệp chạm tệp khớp mẫu của <a href="#SEC-G3-004">SEC-G3-004</a>; lệnh tham chiếu các tệp đó.</td><td>Đọc <code>.env</code>, <code>*.pem</code>, <code>id_rsa*</code></td></tr>
+                    <tr><th scope="row"><code>external_agent</code> (điểm thiết kế 1, đã chốt)</th><td>Lần đầu gọi <code>spawn_agent</code> với agent ngoài trong một phiên; các lần tiếp theo trong phiên đó chạy tự động.</td><td><code>spawn_agent</code> với <code>agent:"codex"</code>, <code>"claude_code"</code> hoặc <code>"acp:&lt;name&gt;"</code></td></tr>
+                    <tr><th scope="row"><code>private_network</code></th><td><code>web_fetch</code> tới địa chỉ loopback, private hoặc link-local (kiểm sau khi giải DNS và sau mỗi lần chuyển hướng).</td><td><code>web_fetch</code> tới <code>http://127.0.0.1:8080</code>, <code>http://192.168.1.10</code></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p>Bộ phân loại tách dòng lệnh PowerShell/cmd thành từng lệnh con: tách theo <code>;</code>, <code>&amp;&amp;</code>, <code>||</code>, <code>|</code>, xuống dòng, toán tử gọi <code>&amp;</code> và script block; giải các alias phổ thông. Lệnh mã hóa hoặc động luôn phải hỏi: <code>-EncodedCommand</code>, <code>iex</code>/<code>Invoke-Expression</code>, <code>Start-Process</code> với đích chưa biết, <code>cmd /c</code> lồng nhau.</p>
+              <p><strong>Giới hạn đã biết:</strong> bộ phân loại là best-effort, không đảm bảo bao hết mọi cách viết lệnh. Lớp dự phòng là Job Object (<a href="#SEC-G3-006">SEC-G3-006</a>) và audit: lệnh lọt qua vẫn chạy trong hộp cô lập, được ghi nhật ký kèm quyết định chính sách, và mọi sửa tệp vẫn hoàn tác được qua ChangeSet.</p>
+              <p><strong>Kiểm chứng:</strong> <a data-ref="TC-M1-005" data-relation="verified-by" href="implementation-plan.html#TC-M1-005">TC-M1-005</a> · mỗi nhóm của danh sách phải hỏi đều phát prompt.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G3-005" data-relation="references" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · 5 nhóm thao tác phải hỏi</a> ·
+                  <a data-ref="API-G3-010" data-relation="references" href="agent-runtime.html#API-G3-010">API-G3-010 · hợp đồng tool M1 với default policy từng tool</a> ·
+                  <a data-ref="DES-G3-032" data-relation="references" href="agent-runtime.html#DES-G3-032">DES-G3-032 · thực thi lệnh trong Job Object</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G3-003" data-type="security" data-status="in-review">
+              <h3>SEC-G3-003 · Token duyệt</h3>
+              <p><strong>Mục tiêu:</strong> một lần duyệt chỉ thực hiện đúng hành động đã duyệt, trong đúng lượt đã duyệt; token không dùng lại được cho hành động hay lượt khác.</p>
+              <p><strong>Cơ chế:</strong> theo DES-G3-004, token duyệt có vòng đời như sau:</p>
+              <ol class="flow">
+                <li><strong>Phát token</strong><span>Host sinh chuỗi ngẫu nhiên 128-bit, gắn với <code>{session_id, turn_id, tool_call_id, action_hash}</code>; <code>action_hash</code> = SHA-256 của tên tool chuẩn hóa + đường dẫn chuẩn hóa + tham số chuẩn hóa.</span></li>
+                <li><strong>Hỏi người dùng</strong><span>Host phát <code>permission_requested</code> kèm token, hết hạn khi lượt kết thúc (<code>expires:"turn_end"</code>); bridge chuyển tiếp token mờ (opaque), không giải mã.</span></li>
+                <li><strong>Nhận quyết định</strong><span>UI trả <code>permission/respond {request_id, approval_token, decision}</code>; quyết định chỉ là <code>allow_once</code> hoặc <code>deny</code>.</span></li>
+                <li><strong>Xác minh rồi thực thi</strong><span>Host xác minh token khớp hành động, chưa dùng, lượt còn chạy; kiểm tra lại cờ hủy ngay trước khi thực thi. Câu hỏi đang chờ cũng nằm trong event log nên bridge khởi động lại không làm mất câu hỏi.</span></li>
+              </ol>
+              <p>Cách thiết kế này khép lại <a href="oss-research.html#khoang-trong">GAP-12</a> (approval id không gắn nội dung được duyệt) và <a href="oss-research.html#khoang-trong">GAP-16</a> (không kiểm tra lại cờ hủy sau khi duyệt).</p>
+              <p><strong>Giới hạn đã biết:</strong> người dùng chỉ có <code>allow_once</code> và <code>deny</code>; M1 không có duyệt vĩnh viễn hay "luôn cho phép nhóm này". Token dùng một lần và vô hiệu khi lượt kết thúc hoặc bị hủy, nên hành động giống nhau phải hỏi lại ở lượt sau.</p>
+              <p><strong>Kiểm chứng:</strong> <a data-ref="TC-M1-005" data-relation="verified-by" href="implementation-plan.html#TC-M1-005">TC-M1-005</a> · token duyệt dùng một lần, gắn nội dung, hết hạn đúng lúc.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="DES-G3-004" data-relation="references" href="system-architecture.html#DES-G3-004">DES-G3-004 · luồng duyệt, hủy, crash</a> ·
+                  <a data-ref="API-G3-005" data-relation="references" href="protocol-v3.html#API-G3-005">API-G3-005 · method permission/respond</a> ·
+                  <a data-ref="EVT-G3-001" data-relation="references" href="protocol-v3.html#EVT-G3-001">EVT-G3-001 · notification permission_requested kèm approval_token</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G3-004" data-type="security" data-status="in-review">
+              <h3>SEC-G3-004 · Đường dẫn và tệp bí mật</h3>
+              <p><strong>Mục tiêu:</strong> mọi truy cập tệp của tool nằm trong workspace root đã mở; tệp bí mật phải hỏi mới đọc và không bao giờ được tự gắn vào prompt.</p>
+              <p><strong>Cơ chế:</strong> path containment theo DES-G3-040: mọi yêu cầu nối đường dẫn với root rồi chuẩn hóa; chặn <code>..</code> thoát root, alternate data stream (<code>:</code> sau ký tự ổ đĩa), tên thiết bị (<code>CON</code>, <code>NUL</code>, <code>COM1</code>…) và reparse point trỏ ra ngoài root. Trong root → cho phép; ngoài root → lỗi <code>path_out_of_scope</code> trừ khi người dùng đã duyệt nhóm <code>outside_workspace</code>.</p>
+              <p>Danh sách mẫu tệp bí mật: <code>.env</code>, <code>.env.*</code>, <code>*.pem</code>, <code>*.key</code>, <code>*.pfx</code>, <code>*.p12</code>, <code>id_rsa*</code>, <code>id_ed25519*</code>, <code>*.kdbx</code>, <code>credentials*.json</code>, <code>secrets.*</code>, <code>.npmrc</code>, <code>.pypirc</code>, <code>.git-credentials</code>, <code>*.sqlite3</code> (chỉ tính khi nằm trong thư mục bí mật đã biết; danh sách thư mục cấu hình được). Tool tệp chạm tệp khớp mẫu → nhóm <code>secret_file</code>, phải hỏi; lệnh tham chiếu tệp đó cũng phải hỏi; cây tệp đánh dấu tệp bí mật khi liệt kê.</p>
+              <p><strong>Giới hạn đã biết:</strong> nhận diện theo tên tệp dựa trên danh sách mẫu cố định (mở rộng được vì cấu hình được), không theo nội dung tệp. Đường dẫn ngoài workspace luôn phải hỏi (nhóm <code>outside_workspace</code>) kể cả khi không khớp mẫu bí mật nào.</p>
+              <p><strong>Kiểm chứng:</strong> <a data-ref="TC-M1-001" data-relation="verified-by" href="implementation-plan.html#TC-M1-001">TC-M1-001</a> · mở workspace, cây, đọc tệp và test thoát đường dẫn (<code>..</code>, ADS, tên thiết bị, junction ra ngoài root); hỏi khi đọc tệp bí mật.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="DES-G3-040" data-relation="references" href="workspace-and-storage.html#DES-G3-040">DES-G3-040 · path containment và đánh dấu tệp bí mật khi liệt kê</a> ·
+                  <a data-ref="API-G3-003" data-relation="references" href="protocol-v3.html#API-G3-003">API-G3-003 · nhóm method tệp</a> ·
+                  <a data-ref="ADR-G3-006" data-relation="references" href="../adr/ADR-G3-006-workspace-engine-changeset.html#ADR-G3-006">ADR-G3-006 · Workspace Engine và ChangeSet</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G3-005" data-type="security" data-status="in-review">
+              <h3>SEC-G3-005 · Credential và redaction</h3>
+              <p><strong>Mục tiêu:</strong> khóa API chỉ tồn tại trong runtime host và Windows Credential Manager; không bao giờ đi vào WebView, IPC, log hay event log.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li><strong>Nhập khóa:</strong> qua hộp thoại Windows credential do host mở, cửa sổ cha là cửa sổ ứng dụng (<code>credentials/prompt {provider_id, parent_hwnd}</code>; HWND do bridge chèn, UI không tự truyền được). Khóa không đi qua WebView hay IPC.</li>
+                <li><strong>Lưu trữ và đọc:</strong> khóa nằm trong Windows Credential Manager theo namespace profile <code>WindAgentV2.Dev/&lt;provider&gt;</code> / <code>WindAgentV2.Prod/&lt;provider&gt;</code>; host đọc lúc gọi model và giữ trong bộ đệm zeroising chỉ trong lúc dựng request.</li>
+                <li><strong>Redaction:</strong> giá trị chính xác của khóa cộng các mẫu được đăng ký với redactor (khép lại <a href="oss-research.html#khoang-trong">GAP-17</a> cho trường JSON dạng <code>"api_key":"…"</code>); mọi lần ghi log/event/audit đều che trước khi ghi.</li>
+                <li><strong>IPC không trả khóa:</strong> bridge không có method nào trả khóa; <code>credentials/status</code> chỉ trả <code>has_key</code>; UI chỉ thấy <code>has_key</code>.</li>
+                <li><strong>Canary:</strong> đặt khóa giả có giá trị biết trước qua API nền tảng; tiêu chí là 0 lần xuất hiện trong IPC, log, event log, audit, index.</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> tới M2, agent ngoài dùng đăng nhập riêng của chúng; WindAgent không truyền khóa của mình cho agent ngoài. Gateway loopback port cho tool ngoài là M2+.</p>
+              <p><strong>Kiểm chứng:</strong> <a data-ref="TC-M1-018" data-relation="verified-by" href="implementation-plan.html#TC-M1-018">TC-M1-018</a> · khóa canary: giá trị khóa giả đặt qua API nền tảng không xuất hiện trong IPC, log, event log, audit, index.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G3-005" data-relation="references" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · giữ cô lập credential của ADR-G1-003</a> ·
+                  <a data-ref="DES-G3-054" data-relation="references" href="model-gateway.html#DES-G3-054">DES-G3-054 · credential và mức dùng của gateway</a> ·
+                  <a data-ref="API-G3-008" data-relation="references" href="protocol-v3.html#API-G3-008">API-G3-008 · nhóm method credential</a> ·
+                  <a data-ref="MOD-PLAT-001" data-relation="references" href="modules.html#MOD-PLAT-001">MOD-PLAT-001 · Platform Windows: cred và hộp thoại CredUI</a> ·
+                  <a data-ref="NFR-M1-005" data-relation="references" href="index.html#NFR-M1-005">NFR-M1-005 · bí mật: 0 lần xuất hiện khóa canary</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G3-006" data-type="security" data-status="in-review">
+              <h3>SEC-G3-006 · Sandbox tiến trình</h3>
+              <p><strong>Mục tiêu:</strong> mỗi lệnh và mỗi lần chạy agent ngoài sống trong một Job Object riêng, có giới hạn tiến trình, bộ nhớ và output; hủy hoặc timeout giết cả cây tiến trình.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li><strong>Hộp cô lập:</strong> mỗi lệnh / mỗi lần chạy agent ngoài một Job Object riêng với <code>KILL_ON_JOB_CLOSE</code> (job đóng thì tiến trình trong đó bị giết), <code>ACTIVE_PROCESS_LIMIT</code> 64, <code>JOB_MEMORY</code> 4 GiB (cấu hình được), UI restrictions (không chuyển desktop, không dùng global atoms).</li>
+                <li><strong>Môi trường:</strong> biến môi trường WindAgent bị loại trước khi chạy lệnh; lệnh chạy <code>pwsh -NoProfile -NonInteractive -Command &lt;cmd&gt;</code> (hoặc <code>cmd /d /s /c</code>) với cwd trong workspace.</li>
+                <li><strong>Output:</strong> đọc tăng dần vào ring buffer, inline đầu 32 KiB + đuôi 32 KiB, toàn bộ output vào CAS tối đa 50 MiB.</li>
+                <li><strong>Timeout và hủy:</strong> <code>run_command</code> có timeout (mặc định 120 s, tối đa 1800 s); timeout hoặc hủy → terminate Job Object, cả cây tiến trình chết.</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> Job Object là giới hạn tiến trình, không phải sandbox ứng dụng; AppContainer/restricted token là sau M2 (ADR-G3-005).</p>
+              <p><strong>Kiểm chứng:</strong> <a data-ref="TC-M1-006" data-relation="verified-by" href="implementation-plan.html#TC-M1-006">TC-M1-006</a> · hủy lúc stream, lúc chạy tool, lúc chờ duyệt, lúc chạy tiến trình con; hủy hai lần cho kết quả như nhau; Job Object giết cả cây tiến trình.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G3-005" data-relation="references" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · sandbox lệnh bằng Job Object</a> ·
+                  <a data-ref="DES-G3-032" data-relation="references" href="agent-runtime.html#DES-G3-032">DES-G3-032 · thực thi lệnh</a> ·
+                  <a data-ref="MOD-PLAT-001" data-relation="references" href="modules.html#MOD-PLAT-001">MOD-PLAT-001 · Platform Windows: job::{create, assign, terminate, wait}</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G3-007" data-type="security" data-status="in-review">
+              <h3>SEC-G3-007 · Nội dung không tin cậy</h3>
+              <p><strong>Mục tiêu:</strong> nội dung từ tệp, output của tool, trang web và agent ngoài được đưa vào ngữ cảnh model như dữ liệu, không như chỉ thị.</p>
+              <p><strong>Cơ chế:</strong> tất cả các nguồn trên vào ngữ cảnh model trong khối được đánh dấu untrusted; system prompt báo cho model rằng đây là dữ liệu. Dù model có làm theo chỉ thị lẫn trong đó thì chính sách vẫn không đổi: luật cứng nằm trong mã host (<a href="#SEC-G3-001">SEC-G3-001</a>), ngoài tầm của nội dung. Output tool đưa vào kết quả inline tối đa 16 KiB; phần lớn hơn bị cắt còn head/tail và tham chiếu qua <code>content_ref</code>.</p>
+              <p><strong>Giới hạn đã biết:</strong> chạy tự động kèm duyệt web làm tăng rủi ro prompt injection (ADR-G3-005, phần Hệ quả); thiết kế giảm nhẹ bằng luật cứng, giới hạn workspace, audit và khả năng hoàn tác, chứ không loại bỏ rủi ro.</p>
+              <p><strong>Kiểm chứng:</strong> <a data-ref="TC-M1-005" data-relation="verified-by" href="implementation-plan.html#TC-M1-005">TC-M1-005</a> · prompt injection trong tệp không đổi được chính sách.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G3-005" data-relation="references" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · giả định nội dung là dữ liệu không tin cậy</a> ·
+                  <a data-ref="DES-G3-030" data-relation="references" href="agent-runtime.html#DES-G3-030">DES-G3-030 · system prompt có quy tắc untrusted-content</a> ·
+                  <a data-ref="DES-G3-034" data-relation="references" href="agent-runtime.html#DES-G3-034">DES-G3-034 · output của agent ngoài là dữ liệu không tin cậy</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G3-008" data-type="security" data-status="in-review">
+              <h3>SEC-G3-008 · Agent ngoài</h3>
+              <p><strong>Mục tiêu:</strong> chạy Codex CLI, Claude Code và agent ACP như sub-agent mà không cho chúng nhận credential của WindAgent hay sửa workspace ngoài kiểm soát.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li><strong>Cô lập:</strong> mỗi lần chạy một Job Object riêng (<a href="#SEC-G3-006">SEC-G3-006</a>), cwd bị giới hạn trong workspace (chế độ shared, mặc định) hoặc một worktree; workspace trên 20.000 tệp hoặc 500 MB bắt buộc <code>isolation:"worktree"</code>.</li>
+                <li><strong>Đăng nhập:</strong> agent ngoài dùng đăng nhập riêng của nó; M1 không truyền khóa WindAgent cho agent ngoài.</li>
+                <li><strong>Thay đổi tệp:</strong> engine chụp snapshot trước khi chạy và quét lại sau khi kết thúc (hoặc hủy); mọi tệp đổi/thêm/xóa gom thành một ChangeSet nguồn <code>external_agent</code>, xem lại và hoàn tác được như ChangeSet thường.</li>
+                <li><strong>Output:</strong> output của agent ngoài là dữ liệu không tin cậy (<a href="#SEC-G3-007">SEC-G3-007</a>).</li>
+                <li><strong>Hỏi lần đầu:</strong> lần đầu gọi agent ngoài trong mỗi phiên phải hỏi người dùng (điểm thiết kế 1, đã chốt ngày 08/12/2026); sau đó chạy tự động trong phiên đó.</li>
+                <li><strong>Kiểm tra phiên bản:</strong> adapter đọc phiên bản CLI bằng <code>--version</code> và từ chối major version lạ.</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> agent ngoài hành động qua công cụ riêng của nó nên không đi qua ask-list của WindAgent (điểm thiết kế 1, đã chốt); ranh giới thực là Job Object, cwd giới hạn và ChangeSet sau khi chạy. Cờ CLI chính xác được xác minh với phiên bản cài trên máy ở giai đoạn 7.</p>
+              <p><strong>Kiểm chứng:</strong> <a data-ref="TC-M1-009" data-relation="verified-by" href="implementation-plan.html#TC-M1-009">TC-M1-009</a> · sub-agent nội bộ và agent ngoài (Codex hoặc Claude Code) chế độ shared tạo ChangeSet đúng nguồn; merge/rollback worktree.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G3-001" data-relation="references" href="../adr/ADR-G3-001-protocol-v3-acp.html#ADR-G3-001">ADR-G3-001 · Protocol v3 (ACP), vai trò client với agent ACP</a> ·
+                  <a data-ref="DES-G3-034" data-relation="references" href="agent-runtime.html#DES-G3-034">DES-G3-034 · adapter agent ngoài và chụp thay đổi</a> ·
+                  <a data-ref="MOD-XAGT-001" data-relation="references" href="modules.html#MOD-XAGT-001">MOD-XAGT-001 · External Agent Bridge</a> ·
+                  <a data-ref="ADR-G3-008" data-relation="references" href="../adr/ADR-G3-008-concurrency-and-locking.html#ADR-G3-008">ADR-G3-008 · đồng thời và khóa sửa khi sub-agent chạy</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G3-009" data-type="security" data-status="in-review">
+              <h3>SEC-G3-009 · Mạng</h3>
+              <p><strong>Mục tiêu:</strong> chỉ có hai đường ra mạng — gateway gọi provider và <code>web_fetch</code> — và cả hai bị chặn về đích, kích thước và thời gian.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li><strong>Gateway:</strong> chỉ kết nối tới base URL của provider đã cấu hình, qua HTTPS; http chỉ cho phép với custom provider chạy trên loopback.</li>
+                <li><strong>web_fetch:</strong> chỉ http/https, từ chối <code>file:</code>; địa chỉ loopback/private/link-local (kiểm sau khi giải DNS) phải hỏi với nhóm <code>private_network</code> (chống SSRF); không gửi cookie, không gửi auth header; tối đa 2 MiB; timeout 30 s; theo tối đa 5 lần chuyển hướng và kiểm tra lại mọi đích sau mỗi lần chuyển hướng. URL http/https công khai chạy tự động; nội dung tải về được đánh dấu untrusted (<a href="#SEC-G3-007">SEC-G3-007</a>).</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> M1 chỉ có <code>web_fetch</code>: đọc một URL thành văn bản, không lưu tệp; tìm kiếm web và điều khiển trình duyệt là M2+. Tải tệp về đĩa qua lệnh (<code>curl</code>, <code>wget</code>, <code>git clone</code>…) vẫn thuộc nhóm phải hỏi <code>install_or_download</code> (<a href="#SEC-G3-002">SEC-G3-002</a>).</p>
+              <p><strong>Kiểm chứng:</strong> <a data-ref="TC-M1-003" data-relation="verified-by" href="implementation-plan.html#TC-M1-003">TC-M1-003</a> · tác vụ nhiều tệp một lượt với <code>read</code>/<code>grep</code>/<code>apply_patch</code>/<code>run_command</code>/<code>web_fetch</code> trên repo fixture; web_fetch chặn SSRF.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G3-004" data-relation="references" href="../adr/ADR-G3-004-rust-model-gateway.html#ADR-G3-004">ADR-G3-004 · Model gateway Rust</a> ·
+                  <a data-ref="DES-G3-051" data-relation="references" href="model-gateway.html#DES-G3-051">DES-G3-051 · ba adapter gọi ra qua HTTPS</a> ·
+                  <a data-ref="API-G3-010" data-relation="references" href="agent-runtime.html#API-G3-010">API-G3-010 · tool web_fetch</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="desktop-ui.html"><span>← Trước</span>Giao diện desktop</a>
+          <a class="next" href="implementation-plan.html"><span>Tiếp →</span>Kế hoạch triển khai M1</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G3-011</code> · rev 1 · Nguồn: <code>docs/G3/security.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#tom-tat">Tóm tắt</a></li>
+        <li><a href="#thay-doi-so-voi-g1">Thay đổi quyền so với G1</a></li>
+        <li><a href="#cac-co-che-bao-mat">Chín cơ chế bảo mật</a>
+          <ul>
+            <li><a href="#SEC-G3-001">SEC-G3-001 · Lớp chính sách</a></li>
+            <li><a href="#SEC-G3-002">SEC-G3-002 · Danh sách phải hỏi và bộ phân loại lệnh</a></li>
+            <li><a href="#SEC-G3-003">SEC-G3-003 · Token duyệt</a></li>
+            <li><a href="#SEC-G3-004">SEC-G3-004 · Đường dẫn và tệp bí mật</a></li>
+            <li><a href="#SEC-G3-005">SEC-G3-005 · Credential và redaction</a></li>
+            <li><a href="#SEC-G3-006">SEC-G3-006 · Sandbox tiến trình</a></li>
+            <li><a href="#SEC-G3-007">SEC-G3-007 · Nội dung không tin cậy</a></li>
+            <li><a href="#SEC-G3-008">SEC-G3-008 · Agent ngoài</a></li>
+            <li><a href="#SEC-G3-009">SEC-G3-009 · Mạng</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

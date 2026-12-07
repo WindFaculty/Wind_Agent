@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-031">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR-G3-001 · Protocol v3 theo từ vựng ACP · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Quyết định kiến trúc</a></li>
+        <li aria-current="page">G3-001 · Protocol v3 (ACP)</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Sổ ADR</a></li>
+        <li><a href="ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="ADR-G3-001-protocol-v3-acp.html" aria-current="page">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ADR-031" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G3 Architecture Decision Record</p>
+          <h1>ADR-G3-001 · Protocol v3 theo từ vựng ACP</h1>
+          <p class="lede">Nâng hợp đồng Bridge ↔ Host lên protocol v3: thêm phiên hội thoại, lượt, stream, tool call, phê duyệt và sub-agent theo từ vựng ACP trên nền framing độ dài hiện có, thực thi version/capability đã thương lượng, truyền nội dung lớn theo đoạn; bridge vẫn là cổng kiểm quyền.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ADR-031</code></dd></div>
+            <div><dt>Loại</dt><dd>adr</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ADR-G3-001" data-type="adr" data-status="approved">
+            <h2>Trạng thái và định danh quyết định</h2>
+            <dl class="metadata">
+              <div><dt>Decision ID</dt><dd><code>ADR-G3-001</code> (Document <code>DOC-ADR-031</code>)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Đã duyệt</span> · chủ dự án, 08/12/2026 (hướng quyết định chốt 07/12/2026)</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-PROTO-001</code>, <code>MOD-HOST-001</code>, <code>MOD-SHELL-001</code></dd></div>
+            </dl>
+
+            <h3 id="context">Bối cảnh</h3>
+            <p>IPC v2 theo ADR-G1-001 chỉ có thực thể Task; M1 cần phiên hội thoại, lượt, stream, tool call, approval và sub-agent — các khái niệm chưa có trong hợp đồng hiện tại. Trên đường IPC, nghiên cứu nền ghi nhận bốn khoảng trống: <code>seq_no</code> chỉ có ở một loại sự kiện và version/capability thương lượng không được thực thi (GAP-09/14); <code>FrameTransport</code> của ADR-G1-001 không được dùng (GAP-21); DTO lệch bảng API-IPC-001 (GAP-26).</p>
+            <p>ACP (agent-client-protocol, giấy phép Apache-2.0) được Zed, Goose và Jan dùng, đang thành chuẩn chung cho giao tiếp editor ↔ agent, với từ vựng <code>session/update</code>, <code>tool_call</code>, <code>request_permission</code>, <code>StopReason</code>. Bản ACP v2 bỏ quyền đọc/ghi tệp và terminal phía client, khớp ranh giới tin cậy của WindAgent nơi WebView không giữ quyền hệ thống.</p>
+
+            <h3 id="assumptions">Giả định</h3>
+            <ul>
+              <li>Framing độ dài của WindAgent an toàn hơn framing ngắt dòng của ACP: không dự án nào trong khảo sát dùng framing độ dài, nên nền vận chuyển hiện được giữ làm phần mang protocol v3.</li>
+              <li>WebView không cần quyền đọc/ghi tệp hay terminal; mọi quyền hệ thống vẫn nằm sau bridge ở Runtime Host theo ranh giới tin cậy đã duyệt ở G1.</li>
+              <li>Trong phạm vi quyết định này, WindAgent chỉ cần một client desktop nối qua stdio.</li>
+            </ul>
+
+            <h3 id="alternatives">Phương án đã cân nhắc &amp; tiêu chí đánh giá</h3>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="adrg3-1-alt">
+              <table>
+                <caption id="adrg3-1-alt">So sánh phương án hợp đồng Bridge ↔ Host cho M1</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Phương án</th>
+                    <th scope="col">Nội dung</th>
+                    <th scope="col">Đánh giá</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">A · Protocol v3 theo từ vựng ACP (chọn)</th>
+                    <td>Thêm session, turn, <code>session/update</code>, <code>tool_call</code>, <code>request_permission</code>, <code>StopReason</code> lên framing độ dài và JSON-RPC 2.0 hiện có.</td>
+                    <td>Giữ nền vận chuyển đã kiểm chứng cùng cách kiểm trần khung hiện có; mượn từ vựng đang thành chuẩn chung (Zed, Goose, Jan dùng) và khớp ranh giới tin cậy của WindAgent.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">B · Tự mở rộng DTO v2 (loại)</th>
+                    <td>Bổ sung trường và loại sự kiện vào DTO v2 tại chỗ.</td>
+                    <td>DTO hiện tại đã lệch bảng API-IPC-001 (GAP-26); mở rộng tiếp giữ nguyên rủi ro lệch hợp đồng và bỏ qua từ vựng đã được kiểm chứng bên ngoài.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">C · Dùng ACP nguyên bản (loại)</th>
+                    <td>Thay toàn bộ hợp đồng Bridge ↔ Host bằng JSON-RPC ngắt dòng như ACP.</td>
+                    <td>Phải bỏ framing độ dài có trần đã duyệt ở G0/G1 để đổi sang framing ngắt dòng; thay đổi tầng vận chuyển lớn hơn mức cần cho mục tiêu M1.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 id="decision">Quyết định</h3>
+            <ol>
+              <li><strong>Giữ nền vận chuyển hiện có:</strong> framing độ dài 4 byte <code>u32</code> little-endian + JSON-RPC 2.0, trần khung theo thương lượng, giữ <code>deny_unknown_fields</code>.</li>
+              <li><strong>Thêm protocol v3 theo từ vựng ACP:</strong> khái niệm session, turn; notification <code>session/update</code> có <code>seq</code> tăng dần theo session; <code>tool_call</code>; <code>request_permission</code>; <code>StopReason</code>. Bridge vẫn là cổng kiểm quyền; WebView không có quyền tệp/terminal.</li>
+              <li><strong>Thực thi version và capability:</strong> kết quả thương lượng version/capability phải được thực thi; request ra ngoài capability đã thương lượng bị từ chối.</li>
+              <li><strong>Truyền nội dung lớn theo đoạn:</strong> nội dung lớn hơn trần khung (tệp, diff) truyền theo đoạn có thứ tự.</li>
+              <li><strong>Vai trò client ACP:</strong> WindAgent có thêm vai trò client ACP để điều khiển agent bên ngoài (Codex, Claude Code…) làm sub-agent; agent ngoài thuộc vùng không tin cậy (DES-ARCH-001).</li>
+            </ol>
+
+            <h3 id="consequences">Hệ quả</h3>
+            <ul>
+              <li>Phải viết lại DTO trong <code>crates/protocol</code> và cập nhật bảng API-IPC-001/API-PROTO-001 ở G3.</li>
+              <li>Protocol v1/v2 chỉ còn giữ cho tương thích probe.</li>
+            </ul>
+
+            <h3 id="affected-ids">ID bị ảnh hưởng</h3>
+            <ul>
+              <li><a data-ref="MOD-PROTO-001" data-relation="references" href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001 · Protocol &amp; Versioned Contracts</a> · <a data-ref="MOD-HOST-001" data-relation="references" href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001 · Runtime Host &amp; Process Lifecycle</a> · <a data-ref="MOD-SHELL-001" data-relation="references" href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001 · Desktop Shell &amp; Rust Bridge</a></li>
+              <li><a data-ref="API-IPC-001" data-relation="references" href="../G1/contracts-and-ipc.html#API-IPC-001">API-IPC-001 · Hợp đồng Tauri UI ↔ Rust Bridge</a> · <a data-ref="API-PROTO-001" data-relation="references" href="../G1/contracts-and-ipc.html#API-PROTO-001">API-PROTO-001 · Hợp đồng Framing &amp; Protocol v1→v2 (Rust Bridge ↔ Host)</a></li>
+              <li><a data-ref="DES-ARCH-001" data-relation="references" href="../G1/system-architecture.html#DES-ARCH-001">DES-ARCH-001 · Bối cảnh hệ thống &amp; 4 ranh giới tin cậy</a> · <a data-ref="ADR-G1-001" data-relation="references" href="ADR-G1-001-ipc-transport-and-lifecycle.html#ADR-G1-001">ADR-G1-001 · IPC v2 và vòng đời Runtime Host</a></li>
+            </ul>
+
+            <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
+            <p>Xem xét lại quyết định này nếu ACP v2 thay đổi lớn trước khi ổn định, hoặc nếu WindAgent cần client khác ngoài desktop.</p>
+
+            <h3 id="evidence">Bằng chứng &amp; nghiên cứu</h3>
+            <ul>
+              <li><a data-ref="RSR-G3-001" data-relation="justified-by" href="../G3/oss-research.html#RSR-G3-001">RSR-G3-001 · Khảo sát 11 dự án coding agent mã nguồn mở</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="ADR-G1-003-policy-approval-and-credential-boundary.html"><span>← Trước</span>G1-003 · Phê duyệt và credential</a>
+          <a class="next" href="ADR-G3-002-session-turn-item.html"><span>Tiếp →</span>G3-002 · Session, Turn, Item</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ADR-031</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G3-001-protocol-v3-acp.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ADR-G3-001">Trạng thái và định danh quyết định</a>
+          <ul>
+            <li><a href="#context">Bối cảnh</a></li>
+            <li><a href="#assumptions">Giả định</a></li>
+            <li><a href="#alternatives">Phương án đã cân nhắc &amp; tiêu chí đánh giá</a></li>
+            <li><a href="#decision">Quyết định</a></li>
+            <li><a href="#consequences">Hệ quả</a></li>
+            <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+            <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
+            <li><a href="#evidence">Bằng chứng &amp; nghiên cứu</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

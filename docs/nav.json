@@ -51,6 +51,29 @@
       ]
     },
     {
+      "title": "Sản phẩm",
+      "pages": [
+        { "path": "docs/product/agent-workbench.html", "title": "Ứng dụng lập trình đa model" }
+      ]
+    },
+    {
+      "title": "G3 · Kiến trúc M1",
+      "pages": [
+        { "path": "docs/G3/index.html", "title": "Tổng quan kiến trúc M1" },
+        { "path": "docs/G3/system-architecture.html", "title": "Kiến trúc hệ thống M1" },
+        { "path": "docs/G3/modules.html", "title": "Crate và module M1" },
+        { "path": "docs/G3/protocol-v3.html", "title": "Protocol v3" },
+        { "path": "docs/G3/agent-runtime.html", "title": "Agent runtime" },
+        { "path": "docs/G3/workspace-and-storage.html", "title": "Workspace Engine và lưu trữ" },
+        { "path": "docs/G3/model-gateway.html", "title": "Model gateway" },
+        { "path": "docs/G3/desktop-ui.html", "title": "Giao diện desktop" },
+        { "path": "docs/G3/security.html", "title": "Bảo mật và quyền M1" },
+        { "path": "docs/G3/implementation-plan.html", "title": "Kế hoạch triển khai M1" },
+        { "path": "docs/G3/oss-research.html", "title": "Nghiên cứu OSS và câu hỏi" },
+        { "path": "docs/G3/poc-results.html", "title": "Kết quả PoC" }
+      ]
+    },
+    {
       "title": "Quyết định kiến trúc",
       "pages": [
         { "path": "docs/adr/index.html", "title": "Sổ ADR" },
@@ -70,7 +93,16 @@
         { "path": "docs/adr/ADR-DOC-010-generated-diagrams.html", "title": "DOC-010 · Sơ đồ sinh tự động" },
         { "path": "docs/adr/ADR-G1-001-ipc-transport-and-lifecycle.html", "title": "G1-001 · IPC v2" },
         { "path": "docs/adr/ADR-G1-002-cancellation-and-state-ownership.html", "title": "G1-002 · Hủy và trạng thái" },
-        { "path": "docs/adr/ADR-G1-003-policy-approval-and-credential-boundary.html", "title": "G1-003 · Phê duyệt và credential" }
+        { "path": "docs/adr/ADR-G1-003-policy-approval-and-credential-boundary.html", "title": "G1-003 · Phê duyệt và credential" },
+        { "path": "docs/adr/ADR-G3-001-protocol-v3-acp.html", "title": "G3-001 · Protocol v3 (ACP)" },
+        { "path": "docs/adr/ADR-G3-002-session-turn-item.html", "title": "G3-002 · Session, Turn, Item" },
+        { "path": "docs/adr/ADR-G3-003-event-log-sqlite.html", "title": "G3-003 · Nhật ký và chỉ mục" },
+        { "path": "docs/adr/ADR-G3-004-rust-model-gateway.html", "title": "G3-004 · Model gateway Rust" },
+        { "path": "docs/adr/ADR-G3-005-auto-permission-policy.html", "title": "G3-005 · Quyền tự động" },
+        { "path": "docs/adr/ADR-G3-006-workspace-engine-changeset.html", "title": "G3-006 · Workspace Engine" },
+        { "path": "docs/adr/ADR-G3-007-monaco-editor-csp.html", "title": "G3-007 · Monaco và CSP" },
+        { "path": "docs/adr/ADR-G3-008-concurrency-and-locking.html", "title": "G3-008 · Đồng thời và khóa sửa" },
+        { "path": "docs/adr/ADR-G3-009-schema-and-ts-types.html", "title": "G3-009 · Schema và kiểu TS" }
       ]
     },
     {

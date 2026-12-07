@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="winddoc:id" content="DOC-G1-000">
   <meta name="winddoc:type" content="planning">
-  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:status" content="approved">
   <meta name="winddoc:owner" content="project-owner">
-  <meta name="winddoc:revision" content="1">
+  <meta name="winddoc:revision" content="2">
   <title>WindAgent G1 · Kiến trúc hệ thống &amp; Phân rã Module · Tài liệu WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -66,6 +66,25 @@
       <ul>
         <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
       </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="../adr/index.html">Sổ ADR</a></li>
@@ -86,6 +105,15 @@
         <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
         <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
         <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
       </ul>
       <h2>WindDoc</h2>
       <ul>
@@ -114,7 +142,7 @@
     </nav>
     <!-- /winddoc:sync nav -->
     <main id="content" class="main" tabindex="-1">
-      <article id="DOC-G1-000" data-type="document" data-status="draft">
+      <article id="DOC-G1-000" data-type="document" data-status="approved">
         <header class="page-head">
           <p class="kicker">WindAgent V2 · Gate G1 · System Architecture &amp; Module Decomposition</p>
           <h1>Hồ sơ G1 — Kiến trúc hệ thống &amp; Phân rã Module</h1>
@@ -123,9 +151,9 @@
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-G1-000</code></dd></div>
             <div><dt>Loại</dt><dd>planning</dd></div>
-            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
             <div><dt>Owner</dt><dd>project-owner</dd></div>
-            <div><dt>Revision</dt><dd>1</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
@@ -133,13 +161,13 @@
           <dl class="metadata">
             <div><dt>Document ID</dt><dd><code>DOC-G1-000</code></dd></div>
             <div><dt>Nền móng đầu vào</dt><dd><a href="../G0/gate.html">G0 PASS (12/12 AT)</a> + WindDoc D1</dd></div>
-            <div><dt>Trạng thái</dt><dd><span class="status">Draft</span> · Chờ Khoa phê duyệt</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Đã duyệt</span> · Khoa, 07/12/2026</dd></div>
           </dl>
           
           <section id="pham-vi-g1">
             <h2>Phạm vi &amp; ranh giới G1</h2>
             <ul>
-              <li><strong>Trong phạm vi G1:</strong> Chuẩn hóa kiến trúc hệ thống, 4 ranh giới tin cậy, đồ thị phụ thuộc DAG của 7 module, hợp đồng IPC/sự kiện, yêu cầu đo được (<code>REQ-SYS-001..007</code>, <code>NFR-SYS-001..004</code>), bất biến bảo mật (<code>SEC-SYS-001..004</code>), kế hoạch 7 test case G2 và 3 ADR nháp <code>ADR-G1-001..003</code>.</li>
+              <li><strong>Trong phạm vi G1:</strong> Chuẩn hóa kiến trúc hệ thống, 4 ranh giới tin cậy, đồ thị phụ thuộc DAG của 7 module, hợp đồng IPC/sự kiện, yêu cầu đo được (<code>REQ-SYS-001..007</code>, <code>NFR-SYS-001..004</code>), bất biến bảo mật (<code>SEC-SYS-001..004</code>), kế hoạch 7 test case G2 và 3 ADR đã duyệt <code>ADR-G1-001..003</code>.</li>
               <li><strong>Ngoài phạm vi G1:</strong> Chưa sửa mã nguồn <code>apps/desktop/</code> hay <code>crates/</code>, chưa tạo thêm Cargo crate rỗng, chưa chạy PoC runtime cho Model Gateway hoặc Credential Store (lập lịch sang bước khởi đầu G2 theo DoR).</li>
             </ul>
           </section>
@@ -180,18 +208,18 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr><th scope="row">Kiến trúc, Charter 7 module, Hợp đồng &amp; Yêu cầu</th><td><span class="status">Hoàn tất (Draft)</span></td><td>Đủ <code>DES-ARCH</code>, 7 <code>MOD-*</code> (DAG không chu trình), 3 <code>API-*</code>, 4 <code>EVT-*</code>, 7 <code>REQ</code> + 4 <code>NFR</code> + 4 <code>SEC</code>.</td></tr>
-                  <tr><th scope="row">3 ADR G1 (<code>ADR-G1-001..003</code>)</th><td><span class="status">Hoàn tất (Draft)</span></td><td>Gắn đầy đủ nghiên cứu <code>RSR-G1-001..004</code> và danh sách ID bị ảnh hưởng.</td></tr>
-                  <tr><th scope="row">Kiểm định cấu trúc &amp; truy vết bằng WindDoc D1</th><td><span class="status">PASS (0 lỗi)</span></td><td>21 tài liệu, 101 thực thể, 361 cạnh (DAG không chu trình), 11/11 yêu cầu G1 có test case <code>planned</code>, 0 fake PASS.</td></tr>
-                  <tr><th scope="row">Phê duyệt của chủ dự án Khoa (<code>approved</code>)</th><td>Chờ phê duyệt</td><td>Điều kiện bắt buộc để chốt baseline G1 và bắt đầu triển khai vertical slice ở G2.</td></tr>
-                  <tr><th scope="row">Chạy 7 test case G2 (<code>TC-G1-001..007</code>)</th><td>Planned · Chưa chạy</td><td>Thực thi khi triển khai từng module tại G2.</td></tr>
+                  <tr><th scope="row">Kiến trúc, Charter 7 module, Hợp đồng &amp; Yêu cầu</th><td><span class="status">Đã duyệt</span></td><td>Đủ <code>DES-ARCH</code>, 7 <code>MOD-*</code> (DAG không chu trình), 3 <code>API-*</code>, 4 <code>EVT-*</code>, 7 <code>REQ</code> + 4 <code>NFR</code> + 4 <code>SEC</code>.</td></tr>
+                  <tr><th scope="row">3 ADR G1 (<code>ADR-G1-001..003</code>)</th><td><span class="status">Đã duyệt</span></td><td>Gắn đầy đủ nghiên cứu <code>RSR-G1-001..004</code> và danh sách ID bị ảnh hưởng.</td></tr>
+                  <tr><th scope="row">Kiểm định cấu trúc &amp; truy vết bằng WindDoc D1</th><td><span class="status">PASS (0 lỗi)</span></td><td>Kết quả lịch sử tại D1 ngày 06/12/2026. Lần chạy mức C có bằng chứng theo từng ca tại <a href="../G2/implementation-report.html#nghiem-thu-c">hồ sơ G2</a>.</td></tr>
+                  <tr><th scope="row">Phê duyệt của chủ dự án Khoa (<code>approved</code>)</th><td>Khoa duyệt ngày 07/12/2026</td><td>Quyết định áp dụng cho DOC-G1-000..004 cùng ADR-G1-001..003. Vertical slice G2 đã tồn tại trước quyết định này.</td></tr>
+                  <tr><th scope="row">Chạy 7 test case G2 (<code>TC-G1-001..007</code>)</th><td><a href="../G2/implementation-report.html#nghiem-thu-c">Hồ sơ mức C</a></td><td>Kết quả chạy lại được ghi theo từng ca và revision.</td></tr>
                 </tbody>
               </table>
             </div>
           </section>
           
           <section id="ket-qua-winddoc-g1">
-            <h2>Kiểm định bằng WindDoc D1 &amp; Chrome E2E</h2>
+            <h2>Kiểm định ban đầu ngày 06/12/2026 bằng WindDoc D1 và Chrome E2E</h2>
             <p>Xác minh trên worktree tại revision <code>268851f</code> ngày 06/12/2026 (ICT).</p>
             <ul>
               <li><strong>WindDoc Engine (<code>winddoc validate</code> &amp; <code>dogfood-repo.test.ts</code>):</strong> <strong>PASS</strong> — 21 tài liệu, 101 thực thể, 361 cạnh, <code>0</code> lỗi; <code>winddoc report --scope G1</code> ghi nhận 11 yêu cầu (7 <code>REQ-SYS</code> + 4 <code>NFR-SYS</code>), 11 <code>planned</code>, 0 <code>pass</code>.</li>
@@ -206,7 +234,7 @@
           <a class="prev" href="../G0/gate.html"><span>← Trước</span>Quyết định exit gate</a>
           <a class="next" href="system-architecture.html"><span>Tiếp →</span>Kiến trúc hệ thống</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-G1-000</code> · rev 1 · Nguồn: <code>docs/G1/index.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-G1-000</code> · rev 2 · Nguồn: <code>docs/G1/index.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>
@@ -217,7 +245,7 @@
         <li><a href="#pham-vi-g1">Phạm vi &amp; ranh giới G1</a></li>
         <li><a href="#danh-muc-g1">Danh mục hồ sơ G1</a></li>
         <li><a href="#cong-dor-g2">Điều kiện chuyển tiếp G1 → G2 &amp; Phê duyệt</a></li>
-        <li><a href="#ket-qua-winddoc-g1">Kiểm định bằng WindDoc D1 &amp; Chrome E2E</a></li>
+        <li><a href="#ket-qua-winddoc-g1">Kiểm định ban đầu ngày 06/12/2026 bằng WindDoc D1 và Chrome E2E</a></li>
       </ul>
     </aside>
     <!-- /winddoc:sync toc -->

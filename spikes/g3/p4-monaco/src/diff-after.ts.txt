@@ -1,0 +1,27 @@
+import { createQueue, type Task } from "./queue";
+
+// Phiên bản 2: thêm ưu tiên, đếm thời gian và xử lý lỗi rõ ràng.
+export function run(tasks: Task[], now = () => Date.now()): string[] {
+  const queue = createQueue();
+  const log: string[] = [];
+  const started = now();
+
+  for (const task of tasks) {
+    queue.push(task, task.priority ?? 100);
+    log.push(`Đã xếp: ${task.id} (ưu tiên ${task.priority ?? 100})`);
+  }
+
+  while (queue.size() > 0) {
+    const task = queue.shift();
+    if (!task) break;
+    try {
+      log.push(`Đang chạy: ${task.name}`);
+      queue.complete(task);
+    } catch (error) {
+      log.push(`Lỗi ở ${task.id}: ${String(error)}`);
+    }
+  }
+
+  log.push(`Tổng thời gian: ${now() - started} ms`);
+  return log;
+}

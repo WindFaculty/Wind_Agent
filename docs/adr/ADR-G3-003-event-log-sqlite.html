@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-033">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="2">
+  <title>ADR-G3-003 · Nhật ký sự kiện JSONL và chỉ mục SQLite · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Quyết định kiến trúc</a></li>
+        <li aria-current="page">G3-003 · Nhật ký và chỉ mục</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Sổ ADR</a></li>
+        <li><a href="ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="ADR-G3-003-event-log-sqlite.html" aria-current="page">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ADR-033" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G3 Architecture Decision Record</p>
+          <h1>ADR-G3-003 · Nhật ký sự kiện JSONL và chỉ mục SQLite</h1>
+          <p class="lede">Lưu sự kiện phiên vào nhật ký JSONL chỉ ghi thêm làm nguồn sự thật, dựng danh sách phiên, lượt, tìm kiếm và mức dùng bằng chỉ mục SQLite (rusqlite bundled, WAL) suy nguyên được từ nhật ký; audit là nhật ký riêng không bao giờ bị cắt và state.json toàn cục bị bỏ.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ADR-033</code></dd></div>
+            <div><dt>Loại</dt><dd>adr</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ADR-G3-003" data-type="adr" data-status="approved">
+            <h2>Trạng thái và định danh quyết định</h2>
+            <dl class="metadata">
+              <div><dt>Decision ID</dt><dd><code>ADR-G3-003</code> (Document <code>DOC-ADR-033</code>)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Đã duyệt</span> · chủ dự án, 08/12/2026 (hướng quyết định chốt 07/12/2026)</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-MEM-001</code></dd></div>
+            </dl>
+
+            <h3 id="context">Bối cảnh</h3>
+            <p>Tầng lưu trữ hiện tại ghi <code>state.json</code> lại toàn bộ ở mỗi chuyển trạng thái và mỗi chunk output, trong lúc giữ mutex (GAP-06); <code>events.jsonl</code> và <code>audit.jsonl</code> bị cắt về 0 khi đạt 512 KiB, mất lịch sử và audit (GAP-08); <code>state.json</code> không có schema version nên đổi cấu trúc là host không khởi động được (GAP-25).</p>
+            <p>Hai trường phái đã được kiểm chứng bên ngoài: Codex và Jan dùng JSONL chỉ ghi thêm làm nguồn sự thật cộng SQLite làm chỉ mục; OpenCode dùng bảng event có <code>seq</code> cộng projection trong SQLite. Không dự án nào ghi lại toàn bộ trạng thái như GAP-06.</p>
+
+            <h3 id="assumptions">Giả định</h3>
+            <ul>
+              <li>Runtime Host là tiến trình duy nhất ghi nhật ký và chỉ mục, theo quyền ghi đơn chủ của G1; WebView và tiến trình con không ghi trực tiếp.</li>
+              <li>Dung lượng nhật ký và thời gian dựng lại chỉ mục nằm trong mức chấp nhận được khi đo; vượt mức thì quyết định được xem xét lại.</li>
+            </ul>
+
+            <h3 id="alternatives">Phương án đã cân nhắc &amp; tiêu chí đánh giá</h3>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="adrg3-3-alt">
+              <table>
+                <caption id="adrg3-3-alt">So sánh phương án lưu trữ sự kiện phiên</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Khía cạnh</th>
+                    <th scope="col">Phương án chọn</th>
+                    <th scope="col">Phương án loại bỏ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Kiến trúc lưu trữ</th>
+                    <td>A · Mỗi session một nhật ký JSONL chỉ ghi thêm làm nguồn sự thật; SQLite làm chỉ mục và projection (cách Codex, Jan).</td>
+                    <td>B · Chỉ SQLite (bảng event có <code>seq</code> + projection như OpenCode). C · Giữ tệp JSON trạng thái như hiện tại (GAP-06, GAP-08, GAP-25).</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Thư viện SQLite</th>
+                    <td><code>rusqlite</code> bundled.</td>
+                    <td><code>sqlx</code>.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 id="decision">Quyết định</h3>
+            <ol>
+              <li><strong>Nhật ký JSONL chỉ ghi thêm:</strong> mỗi session một nhật ký, ghi theo lô; mỗi lô kết thúc bằng một dòng <code>sync</code> (cách của Jan) để phát hiện lô ghi dở sau crash; có schema version trên mỗi bản ghi.</li>
+              <li><strong>SQLite làm chỉ mục và projection:</strong> dùng <code>rusqlite</code> bundled với WAL cho danh sách phiên, lượt, tìm kiếm, mức dùng; chỉ mục dựng lại được hoàn toàn từ nhật ký.</li>
+              <li><strong>Audit riêng và không bị cắt:</strong> audit là nhật ký riêng, không bao giờ bị cắt; dữ liệu đã che bí mật trước khi ghi.</li>
+              <li><strong>Vị trí lưu:</strong> mặc định AppData theo profile Dev/Prod; tùy chọn lưu theo workspace trong thư mục làm việc, đặt trong thư mục riêng kèm quy tắc bỏ qua của Git và cảnh báo khi commit.</li>
+              <li><strong>Giữ không giới hạn:</strong> lịch sử giữ không giới hạn, có lệnh xóa phiên; dữ liệu G2 không chuyển đổi.</li>
+              <li><strong>Một writer duy nhất:</strong> Runtime Host là writer duy nhật ký và chỉ mục (DES-ARCH-001, ADR-G1-002).</li>
+            </ol>
+
+            <p><strong>Bổ sung sau PoC</strong> (chủ dự án chốt ngày 08/12/2026, căn cứ <a href="../G3/poc-results.html#POC-G3-001">POC-G3-001</a>):</p>
+            <ol>
+              <li><strong>Kích thước lô:</strong> ghi một lô khi đủ 64 sự kiện hoặc sau 250 ms kể từ sự kiện đầu của lô, điều kiện nào đến trước; crash mất tối đa một lô chưa ghi.</li>
+              <li><strong>Kiểm tra dòng <code>sync</code>:</strong> đọc nhật ký phải khớp <code>count</code> và <code>last_seq</code> của dòng <code>sync</code> với các sự kiện trong lô, và <code>seq</code> phải tăng liên tục; lệch thì dừng ở lô đúng cuối cùng và ghi cảnh báo.</li>
+              <li><strong>Dựng lại chỉ mục ở nền:</strong> chỉ dựng lại khi thiếu DB hoặc phiên bản schema chỉ mục khác; chạy ở nền có tiến độ, không chặn mở ứng dụng (đo được ~4 s cho 100K sự kiện).</li>
+              <li><strong>Checkpoint WAL:</strong> checkpoint khi rảnh và khi đóng ứng dụng để giới hạn kích thước tệp <code>-wal</code>; vẫn giữ WAL để reader không bị chặn.</li>
+            </ol>
+
+            <h3 id="consequences">Hệ quả</h3>
+            <ul>
+              <li>Bỏ <code>state.json</code> toàn cục.</li>
+              <li>Cần PoC build <code>rusqlite</code> bundled trên MSVC.</li>
+              <li>Cần test khôi phục khi phát hiện lô ghi dở sau crash.</li>
+            </ul>
+
+            <h3 id="affected-ids">ID bị ảnh hưởng</h3>
+            <ul>
+              <li><a data-ref="MOD-MEM-001" data-relation="references" href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001 · Session, Memory &amp; Storage</a></li>
+              <li><a data-ref="REQ-SYS-003" data-relation="references" href="../G1/security-and-requirements.html#REQ-SYS-003">REQ-SYS-003 · Sở hữu trạng thái đơn chủ &amp; phục hồi crash</a> · <a data-ref="REQ-SYS-006" data-relation="references" href="../G1/security-and-requirements.html#REQ-SYS-006">REQ-SYS-006 · Lưu trữ phiên bền vững theo Profile</a> · <a data-ref="NFR-SYS-002" data-relation="references" href="../G1/security-and-requirements.html#NFR-SYS-002">NFR-SYS-002 · Không rò rỉ bí mật qua WebView, IPC hay Log</a></li>
+              <li><a data-ref="ADR-G1-002" data-relation="references" href="ADR-G1-002-cancellation-and-state-ownership.html#ADR-G1-002">ADR-G1-002 · Trạng thái đơn chủ và hủy hợp tác</a></li>
+              <li><a data-ref="ADR-G3-002" data-relation="references" href="ADR-G3-002-session-turn-item.html#ADR-G3-002">ADR-G3-002 · Mô hình Session, Turn, Item và tóm tắt ngữ cảnh</a></li>
+            </ul>
+
+            <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
+            <p>Xem xét lại quyết định này nếu dung lượng nhật ký hoặc thời gian dựng lại chỉ mục vượt mức chấp nhận được khi đo.</p>
+
+            <h3 id="evidence">Bằng chứng &amp; nghiên cứu</h3>
+            <ul>
+              <li><a data-ref="RSR-G3-001" data-relation="justified-by" href="../G3/oss-research.html#RSR-G3-001">RSR-G3-001 · Khảo sát 11 dự án coding agent mã nguồn mở</a></li>
+              <li><a data-ref="POC-G3-001" data-relation="justified-by" href="../G3/poc-results.html#POC-G3-001">POC-G3-001 · Nhật ký JSONL theo lô và chỉ mục SQLite dựng lại được</a> (đạt; chi tiết và đề xuất sửa ADR ở <a href="../G3/poc-results.html#de-xuat">DOC-G3-002</a>)</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="ADR-G3-002-session-turn-item.html"><span>← Trước</span>G3-002 · Session, Turn, Item</a>
+          <a class="next" href="ADR-G3-004-rust-model-gateway.html"><span>Tiếp →</span>G3-004 · Model gateway Rust</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ADR-033</code> · rev 2 · Nguồn: <code>docs/adr/ADR-G3-003-event-log-sqlite.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ADR-G3-003">Trạng thái và định danh quyết định</a>
+          <ul>
+            <li><a href="#context">Bối cảnh</a></li>
+            <li><a href="#assumptions">Giả định</a></li>
+            <li><a href="#alternatives">Phương án đã cân nhắc &amp; tiêu chí đánh giá</a></li>
+            <li><a href="#decision">Quyết định</a></li>
+            <li><a href="#consequences">Hệ quả</a></li>
+            <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+            <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
+            <li><a href="#evidence">Bằng chứng &amp; nghiên cứu</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

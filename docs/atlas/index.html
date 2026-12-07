@@ -66,6 +66,25 @@
       <ul>
         <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
       </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="../adr/index.html">Sổ ADR</a></li>
@@ -86,6 +105,15 @@
         <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
         <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
         <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
       </ul>
       <h2>WindDoc</h2>
       <ul>
@@ -252,7 +280,7 @@
           <!-- winddoc:sync diagram:timeline -->
           <figure class="diagram" data-view="timeline">
             <div class="diagram-canvas" role="region" tabindex="0" aria-label="Sơ đồ: Dự án đang ở đâu">
-              <svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 902 395" width="902" height="395" aria-label="Dự án đang ở đâu">
+              <svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 902 396" width="902" height="396" aria-label="Dự án đang ở đâu">
                 <title>Dự án đang ở đâu</title>
                 <text class="dg-col-title" x="24" y="36">Sản phẩm WindAgent V2</text>
                 <path class="dg-rail" d="M24 58 H530"/>
@@ -260,101 +288,102 @@
                   <a href="../G0/gate.html">
                     <title>G0 · Nền tảng · Xong · tài liệu đã duyệt</title>
                     <circle class="dg-dot" cx="103" cy="58" r="7"/>
-                    <rect x="24" y="74" width="158" height="115" rx="8"/>
+                    <rect x="24" y="74" width="158" height="116" rx="8"/>
                     <text class="dg-title" x="34" y="94">G0 · Nền tảng</text>
                     <text class="dg-tech" x="34" y="108">PASS 05/12/2026</text>
                     <text class="dg-sub" x="34" y="123">Monorepo Bun và Cargo,</text>
                     <text class="dg-sub" x="34" y="138">Tauri, probe qua stdio,</text>
                     <text class="dg-sub" x="34" y="153">installer NSIS.</text>
-                    <rect class="dg-chip" x="34" y="163" width="44.6" height="18" rx="9"/>
-                    <text class="dg-chip-text" x="56.3" y="176" text-anchor="middle">Xong</text>
+                    <rect class="dg-chip" x="34" y="164" width="44.6" height="18" rx="9"/>
+                    <text class="dg-chip-text" x="56.3" y="177" text-anchor="middle">Xong</text>
                   </a>
                 </g>
-                <g class="dg-milestone" data-state="active">
+                <g class="dg-milestone" data-state="done">
                   <a href="../G1/index.html">
-                    <title>G1 · Kiến trúc · Đang làm · tài liệu nháp</title>
+                    <title>G1 · Kiến trúc · Xong · tài liệu đã duyệt</title>
                     <circle class="dg-dot" cx="277" cy="58" r="7"/>
-                    <rect x="198" y="74" width="158" height="115" rx="8"/>
+                    <rect x="198" y="74" width="158" height="116" rx="8"/>
                     <text class="dg-title" x="208" y="94">G1 · Kiến trúc</text>
                     <text class="dg-sub" x="208" y="109">Bốn ranh giới tin cậy, bảy</text>
                     <text class="dg-sub" x="208" y="124">module, IPC v2, ba ADR</text>
-                    <text class="dg-sub" x="208" y="139">chờ duyệt.</text>
-                    <rect class="dg-chip" x="208" y="163" width="67.7" height="18" rx="9"/>
-                    <text class="dg-chip-text" x="241.8" y="176" text-anchor="middle">Đang làm</text>
+                    <text class="dg-sub" x="208" y="139">được duyệt ngày</text>
+                    <text class="dg-sub" x="208" y="154">07/12/2026.</text>
+                    <rect class="dg-chip" x="208" y="164" width="44.6" height="18" rx="9"/>
+                    <text class="dg-chip-text" x="230.3" y="177" text-anchor="middle">Xong</text>
                   </a>
                 </g>
-                <g class="dg-milestone" data-state="active">
+                <g class="dg-milestone" data-state="done">
                   <a href="../G2/implementation-report.html">
-                    <title>G2 · Vertical slice · Đang làm · tài liệu nháp</title>
+                    <title>G2 · Vertical slice · Xong · tài liệu đang duyệt</title>
                     <circle class="dg-dot" cx="451" cy="58" r="7"/>
-                    <rect x="372" y="74" width="158" height="115" rx="8"/>
+                    <rect x="372" y="74" width="158" height="116" rx="8"/>
                     <text class="dg-title" x="382" y="94">G2 · Vertical slice</text>
-                    <text class="dg-sub" x="382" y="109">Bảy module chạy trên ba</text>
-                    <text class="dg-sub" x="382" y="124">crate; báo cáo chờ</text>
-                    <text class="dg-sub" x="382" y="139">nghiệm thu.</text>
-                    <rect class="dg-chip" x="382" y="163" width="67.7" height="18" rx="9"/>
-                    <text class="dg-chip-text" x="415.8" y="176" text-anchor="middle">Đang làm</text>
+                    <text class="dg-sub" x="382" y="109">7/7 ca đạt, kiểm UI và</text>
+                    <text class="dg-sub" x="382" y="124">NSIS trên Windows tại</text>
+                    <text class="dg-sub" x="382" y="139">963cf8b.</text>
+                    <rect class="dg-chip" x="382" y="164" width="44.6" height="18" rx="9"/>
+                    <text class="dg-chip-text" x="404.3" y="177" text-anchor="middle">Xong</text>
                   </a>
                 </g>
-                <text class="dg-col-title" x="24" y="231">Hệ thống tài liệu WindDoc</text>
-                <path class="dg-rail" d="M24 253 H878"/>
+                <text class="dg-col-title" x="24" y="232">Hệ thống tài liệu WindDoc</text>
+                <path class="dg-rail" d="M24 254 H878"/>
                 <g class="dg-milestone" data-state="active">
                   <a href="../winddoc/d0-review.html">
                     <title>D0 · Khóa nghiên cứu · Đang làm · tài liệu nháp</title>
-                    <circle class="dg-dot" cx="103" cy="253" r="7"/>
-                    <rect x="24" y="269" width="158" height="102" rx="8"/>
-                    <text class="dg-title" x="34" y="289">D0 · Khóa nghiên cứu</text>
-                    <text class="dg-sub" x="34" y="304">Source ledger, sáu ADR</text>
-                    <text class="dg-sub" x="34" y="319">tài liệu, PoC.</text>
-                    <rect class="dg-chip" x="34" y="345" width="67.7" height="18" rx="9"/>
-                    <text class="dg-chip-text" x="67.8" y="358" text-anchor="middle">Đang làm</text>
+                    <circle class="dg-dot" cx="103" cy="254" r="7"/>
+                    <rect x="24" y="270" width="158" height="102" rx="8"/>
+                    <text class="dg-title" x="34" y="290">D0 · Khóa nghiên cứu</text>
+                    <text class="dg-sub" x="34" y="305">Source ledger, sáu ADR</text>
+                    <text class="dg-sub" x="34" y="320">tài liệu, PoC.</text>
+                    <rect class="dg-chip" x="34" y="346" width="67.7" height="18" rx="9"/>
+                    <text class="dg-chip-text" x="67.8" y="359" text-anchor="middle">Đang làm</text>
                   </a>
                 </g>
                 <g class="dg-milestone" data-state="active">
                   <a href="../winddoc/d1-review.html">
                     <title>D1 · Lõi biên dịch · Đang làm · tài liệu nháp</title>
-                    <circle class="dg-dot" cx="277" cy="253" r="7"/>
-                    <rect x="198" y="269" width="158" height="102" rx="8"/>
-                    <text class="dg-title" x="208" y="289">D1 · Lõi biên dịch</text>
-                    <text class="dg-sub" x="208" y="304">validate và build; đang</text>
-                    <text class="dg-sub" x="208" y="319">tái kiểm Q01–Q02.</text>
-                    <rect class="dg-chip" x="208" y="345" width="67.7" height="18" rx="9"/>
-                    <text class="dg-chip-text" x="241.8" y="358" text-anchor="middle">Đang làm</text>
+                    <circle class="dg-dot" cx="277" cy="254" r="7"/>
+                    <rect x="198" y="270" width="158" height="102" rx="8"/>
+                    <text class="dg-title" x="208" y="290">D1 · Lõi biên dịch</text>
+                    <text class="dg-sub" x="208" y="305">validate và build; đang</text>
+                    <text class="dg-sub" x="208" y="320">tái kiểm Q01–Q02.</text>
+                    <rect class="dg-chip" x="208" y="346" width="67.7" height="18" rx="9"/>
+                    <text class="dg-chip-text" x="241.8" y="359" text-anchor="middle">Đang làm</text>
                   </a>
                 </g>
                 <g class="dg-milestone" data-state="active">
                   <title>D2 · Nhân tài liệu · Đang làm</title>
-                  <circle class="dg-dot" cx="451" cy="253" r="7"/>
-                  <rect x="372" y="269" width="158" height="102" rx="8"/>
-                  <text class="dg-title" x="382" y="289">D2 · Nhân tài liệu</text>
-                  <text class="dg-sub" x="382" y="304">winddoc sync: khung</text>
-                  <text class="dg-sub" x="382" y="319">trang và sơ đồ tự sinh.</text>
-                  <rect class="dg-chip" x="382" y="345" width="67.7" height="18" rx="9"/>
-                  <text class="dg-chip-text" x="415.8" y="358" text-anchor="middle">Đang làm</text>
+                  <circle class="dg-dot" cx="451" cy="254" r="7"/>
+                  <rect x="372" y="270" width="158" height="102" rx="8"/>
+                  <text class="dg-title" x="382" y="290">D2 · Nhân tài liệu</text>
+                  <text class="dg-sub" x="382" y="305">winddoc sync: khung</text>
+                  <text class="dg-sub" x="382" y="320">trang và sơ đồ tự sinh.</text>
+                  <rect class="dg-chip" x="382" y="346" width="67.7" height="18" rx="9"/>
+                  <text class="dg-chip-text" x="415.8" y="359" text-anchor="middle">Đang làm</text>
                 </g>
                 <g class="dg-milestone" data-state="planned">
                   <a href="../adr/ADR-DOC-007-facts-and-generated-regions.html#ADR-DOC-007">
                     <title>F1 · Sự thật từ mã · Kế hoạch · tài liệu nháp</title>
-                    <circle class="dg-dot" cx="625" cy="253" r="7"/>
-                    <rect x="546" y="269" width="158" height="102" rx="8"/>
-                    <text class="dg-title" x="556" y="289">F1 · Sự thật từ mã</text>
-                    <text class="dg-sub" x="556" y="304">Đọc Cargo và</text>
-                    <text class="dg-sub" x="556" y="319">TypeScript; chờ duyệt</text>
-                    <text class="dg-sub" x="556" y="334">ADR-DOC-007, 008.</text>
-                    <rect class="dg-chip" x="556" y="345" width="67" height="18" rx="9"/>
-                    <text class="dg-chip-text" x="589.5" y="358" text-anchor="middle">Kế hoạch</text>
+                    <circle class="dg-dot" cx="625" cy="254" r="7"/>
+                    <rect x="546" y="270" width="158" height="102" rx="8"/>
+                    <text class="dg-title" x="556" y="290">F1 · Sự thật từ mã</text>
+                    <text class="dg-sub" x="556" y="305">Đọc Cargo và</text>
+                    <text class="dg-sub" x="556" y="320">TypeScript; chờ duyệt</text>
+                    <text class="dg-sub" x="556" y="335">ADR-DOC-007, 008.</text>
+                    <rect class="dg-chip" x="556" y="346" width="67" height="18" rx="9"/>
+                    <text class="dg-chip-text" x="589.5" y="359" text-anchor="middle">Kế hoạch</text>
                   </a>
                 </g>
                 <g class="dg-milestone" data-state="planned">
                   <title>D3–D5 · Đồ thị, AI, drift · Kế hoạch</title>
-                  <circle class="dg-dot" cx="799" cy="253" r="7"/>
-                  <rect x="720" y="269" width="158" height="102" rx="8"/>
-                  <text class="dg-title" x="730" y="289">D3–D5 · Đồ thị, AI,</text>
-                  <text class="dg-title" x="730" y="305">drift</text>
-                  <text class="dg-sub" x="730" y="320">Chỉ làm khi có nhu cầu</text>
-                  <text class="dg-sub" x="730" y="335">thật và bằng chứng.</text>
-                  <rect class="dg-chip" x="730" y="345" width="67" height="18" rx="9"/>
-                  <text class="dg-chip-text" x="763.5" y="358" text-anchor="middle">Kế hoạch</text>
+                  <circle class="dg-dot" cx="799" cy="254" r="7"/>
+                  <rect x="720" y="270" width="158" height="102" rx="8"/>
+                  <text class="dg-title" x="730" y="290">D3–D5 · Đồ thị, AI,</text>
+                  <text class="dg-title" x="730" y="306">drift</text>
+                  <text class="dg-sub" x="730" y="321">Chỉ làm khi có nhu cầu</text>
+                  <text class="dg-sub" x="730" y="336">thật và bằng chứng.</text>
+                  <rect class="dg-chip" x="730" y="346" width="67" height="18" rx="9"/>
+                  <text class="dg-chip-text" x="763.5" y="359" text-anchor="middle">Kế hoạch</text>
                 </g>
               </svg>
             </div>
@@ -364,8 +393,8 @@
               <p><strong>Sản phẩm WindAgent V2</strong></p>
               <ul>
                 <li><a href="../G0/gate.html">G0 · Nền tảng</a> — Xong (PASS 05/12/2026): Monorepo Bun và Cargo, Tauri, probe qua stdio, installer NSIS.</li>
-                <li><a href="../G1/index.html">G1 · Kiến trúc</a> — Đang làm: Bốn ranh giới tin cậy, bảy module, IPC v2, ba ADR chờ duyệt.</li>
-                <li><a href="../G2/implementation-report.html">G2 · Vertical slice</a> — Đang làm: Bảy module chạy trên ba crate; báo cáo chờ nghiệm thu.</li>
+                <li><a href="../G1/index.html">G1 · Kiến trúc</a> — Xong: Bốn ranh giới tin cậy, bảy module, IPC v2, ba ADR được duyệt ngày 07/12/2026.</li>
+                <li><a href="../G2/implementation-report.html">G2 · Vertical slice</a> — Xong: 7/7 ca đạt, kiểm UI và NSIS trên Windows tại 963cf8b.</li>
               </ul>
               <p><strong>Hệ thống tài liệu WindDoc</strong></p>
               <ul>

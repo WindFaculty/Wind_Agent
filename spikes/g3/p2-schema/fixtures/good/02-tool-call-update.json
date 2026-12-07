@@ -1,0 +1,9 @@
+{
+  "session_id": "sess-1",
+  "seq": 2,
+  "update": {
+    "type": "tool_call_update",
+    "tool_call_id": "tc-1",
+    "status": "in_progress"
+  }
+}

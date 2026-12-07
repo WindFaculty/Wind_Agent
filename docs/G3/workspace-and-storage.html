@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G3-008">
+  <meta name="winddoc:type" content="architecture">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Workspace Engine và lưu trữ · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G3 · Kiến trúc M1</a></li>
+        <li aria-current="page">Workspace Engine và lưu trữ</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="modules.html">Crate và module M1</a></li>
+        <li><a href="protocol-v3.html">Protocol v3</a></li>
+        <li><a href="agent-runtime.html">Agent runtime</a></li>
+        <li><a href="workspace-and-storage.html" aria-current="page">Workspace Engine và lưu trữ</a></li>
+        <li><a href="model-gateway.html">Model gateway</a></li>
+        <li><a href="desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G3-008" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">G3 · Kiến trúc M1</p>
+          <h1>Workspace Engine và lưu trữ</h1>
+          <p class="lede">Thiết kế chi tiết tầng workspace và lưu trữ của M1 qua sáu thực thể: Workspace Engine đăng ký workspace, giải quyết đường dẫn, đọc và tìm kiếm (DES-G3-040); ChangeSet biên dịch, commit nguyên tử và phục hồi (DES-G3-041); duyệt và hoàn tác sau khi ghi (DES-G3-042); nhật ký sự kiện JSONL và chỉ mục SQLite (DES-G3-043); audit (DES-G3-044); giữ dữ liệu và dọn dẹp (DES-G3-045). Tất cả đang chờ chủ dự án duyệt.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G3-008</code></dd></div>
+            <div><dt>Loại</dt><dd>architecture</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Trang này đặc tả cách M1 ghi tệp và lưu dữ liệu cho engineer triển khai: mọi sửa tệp của agent đi qua Workspace Engine thành ChangeSet nguyên tử xem lại được, mọi trạng thái phiên ghi thành nhật ký JSONL kèm chỉ mục SQLite và audit. Quyết định nền nằm ở <a href="../adr/ADR-G3-006-workspace-engine-changeset.html#ADR-G3-006">ADR-G3-006</a> (engine và ChangeSet) và <a href="../adr/ADR-G3-003-event-log-sqlite.html#ADR-G3-003">ADR-G3-003</a> (nhật ký và chỉ mục); bước commit nguyên tử đã được kiểm chứng bởi <a href="poc-results.html#POC-G3-003">POC-G3-003</a>.</p>
+
+          <section id="DES-G3-040" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G3-040 · Workspace Engine: đăng ký, đường dẫn, đọc, tìm kiếm</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <ul>
+              <li><strong>Đăng ký workspace:</strong> <code>workspace/open</code> chuẩn hóa root: lấy final path qua handle, dùng đường dẫn dài <code>\\?\</code> bên trong, so sánh không phân biệt hoa/thường. id của workspace = 16 ký tự hex đầu của SHA-256(root viết thường). Có thể mở nhiều workspace cùng lúc.</li>
+              <li><strong>Giải quyết đường dẫn cho mọi request:</strong> nối vào root rồi chuẩn hóa; từ chối thoát <code>..</code>, alternate data stream (<code>:</code> ngay sau ký tự ổ đĩa), tên thiết bị (CON, NUL, COM1…) và reparse point trỏ ra ngoài root. Trong root thì cho phép; ngoài root trả lỗi <code>path_out_of_scope</code>, trừ khi bên gọi kèm approval cho <code>outside_workspace</code>.</li>
+              <li><strong>Đọc tệp:</strong> dò BOM (UTF-8, UTF-16 LE/BE), không có BOM thì kiểm tra UTF-8 hợp lệ; tệp nhị phân/không phải văn bản chỉ trả metadata; mã hóa cũ đọc lossy chỉ đọc kèm cờ đánh dấu; dò kiểu EOL (LF, CRLF, mixed). Token phiên bản là <code>{sha256, size, mtime}</code>; cache LRU khóa theo <code>(path, size, mtime)</code>.</li>
+              <li><strong>Liệt kê và tìm kiếm:</strong> theo ngữ nghĩa crate <code>ignore</code> (<code>.gitignore</code>, <code>.ignore</code>, hidden), luôn bỏ qua <code>.git/</code> và <code>.windagent/</code>; grep chạy bằng regex engine, trần 2 MiB mỗi tệp và trần số kết quả; tệp bí mật được đánh dấu theo <a data-ref="SEC-G3-004" data-relation="references" href="security.html#SEC-G3-004">SEC-G3-004 · Đường dẫn và tệp bí mật</a>.</li>
+              <li><strong>Watcher:</strong> crate <code>notify</code> cho từng workspace, debounce 200 ms; phát <a data-ref="EVT-G3-002" data-relation="references" href="protocol-v3.html#EVT-G3-002">EVT-G3-002 · workspace/update</a> <code>files_changed{source:"external"}</code> cho cây tệp của UI và để đánh dấu các model đang mở là stale. Tính đúng đắn của agent dựa vào token phiên bản, không dựa vào watcher.</li>
+            </ul>
+            <ul class="relations">
+              <li><strong>Quan hệ:</strong></li>
+              <li>governed-by <a data-ref="ADR-G3-006" data-relation="governed-by" href="../adr/ADR-G3-006-workspace-engine-changeset.html#ADR-G3-006">ADR-G3-006 · Workspace Engine và ChangeSet</a></li>
+              <li>implemented-by <a data-ref="MOD-WS-001" data-relation="implemented-by" href="modules.html#MOD-WS-001">MOD-WS-001 · Workspace Engine</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G3-041" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G3-041 · ChangeSet: biên dịch, commit nguyên tử, phục hồi</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>ChangeSet là đơn vị ghi duy nhất: danh sách op có thứ tự <code>[{create|update|delete|rename, path, base_version?, new_bytes}]</code> kèm metadata <code>{id, workspace_id, session_id?, turn_id?, tool_call_id?, source: agent|subagent|external_agent|user|revert}</code>.</p>
+            <ul>
+              <li><strong>Biên dịch:</strong> <code>apply_patch</code>, <code>edit</code> và <code>write_file</code> áp lên văn bản đã giải mã (chuẩn hóa LF), rồi mã hóa lại với encoding, BOM và kiểu EOL gốc; EOL mixed giữ nguyên kết thúc dòng của các dòng không sửa, dòng mới dùng kiểu chiếm ưu thế. Văn bản không phải UTF-8 bị từ chối với lỗi <code>invalid_params</code>.</li>
+              <li><strong>Điều kiện trước:</strong> mọi <code>update</code>/<code>delete</code>/<code>rename</code> mang token phiên bản từ lần đọc cuối của agent; lệch token trả <code>conflict</code>, agent phải đọc lại. Lưu tệp của người dùng mang <code>base_version</code> từ editor.</li>
+            </ul>
+            <p>Quy trình commit dựa trên <a data-ref="POC-G3-003" data-relation="references" href="poc-results.html#POC-G3-003">POC-G3-003 · ChangeSet nguyên tử nhiều tệp trên NTFS</a> cộng các bổ sung của ADR-G3-006:</p>
+            <ol class="steps">
+              <li><strong>Khóa workspace.</strong> Một khóa ChangeSet cho mỗi workspace.</li>
+              <li><strong>Kiểm tra mọi op.</strong> Hash, đường dẫn và sự tồn tại của từng op.</li>
+              <li><strong>Ghi tệp tạm.</strong> Ghi <code>.&lt;name&gt;.wa-tmp-&lt;id&gt;</code> trong thư mục đích rồi <code>sync_all</code>.</li>
+              <li><strong>Chép pre-image vào CAS.</strong> Bản gốc của từng tệp trước khi sửa, lưu trong kho nội dung theo băm.</li>
+              <li><strong>Ghi journal một lần.</strong> Ghi ops, tệp tạm và hash pre-image, fsync ngay sau.</li>
+              <li><strong>Thay tệp đích.</strong> <code>ReplaceFileW</code> cho tệp đã tồn tại; <code>MoveFileExW(WRITE_THROUGH)</code> cho tạo/đổi tên; <code>DeleteFileW</code> cho xóa; mỗi bước nối thêm bản ghi tiến độ vào journal.</li>
+              <li><strong>Đánh dấu committed.</strong></li>
+              <li><strong>Ghi bản ghi audit.</strong></li>
+              <li><strong>Phát sự kiện.</strong></li>
+            </ol>
+            <ul>
+              <li><strong>Lỗi khi commit:</strong> Windows error 32 trả <code>file_locked</code> và hoàn tác toàn bộ ChangeSet. Lỗi bất kỳ khác cũng hoàn tác: so hash hiện tại của tệp với hash pre-image, không bao giờ tin cờ tiến độ trong journal. Sau khi API báo lỗi, đọc lại tệp đích để biết nó đã thực sự được thay hay chưa.</li>
+              <li><strong>Phục hồi khi host khởi động:</strong> chạy trước khi nhận request nào. Với mỗi journal chưa committed/rolled back, hoàn tác theo hash; sau đó, dưới khóa, xóa tệp tạm <code>.wa-tmp-*</code> mồ côi; tiến độ được báo qua <a data-ref="EVT-G3-003" data-relation="references" href="protocol-v3.html#EVT-G3-003">EVT-G3-003 · host/update</a> <code>recovery_progress</code>.</li>
+              <li><strong>Sau commit:</strong> phát <code>files_changed</code> để UI tải lại các model bị ảnh hưởng; nếu không tải lại, vùng ánh xạ bộ nhớ vẫn giữ byte cũ.</li>
+            </ul>
+            <ul class="relations">
+              <li><strong>Quan hệ:</strong></li>
+              <li>governed-by <a data-ref="ADR-G3-006" data-relation="governed-by" href="../adr/ADR-G3-006-workspace-engine-changeset.html#ADR-G3-006">ADR-G3-006 · Workspace Engine và ChangeSet</a></li>
+              <li>depends-on <a data-ref="DES-G3-040" data-relation="depends-on" href="#DES-G3-040">DES-G3-040 · Workspace Engine: đăng ký, đường dẫn, đọc, tìm kiếm</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G3-042" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G3-042 · Duyệt sau khi ghi và hoàn tác</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <ul>
+              <li><strong>Trạng thái ban đầu:</strong> mọi ChangeSet từ agent/subagent/external_agent bắt đầu <code>unreviewed</code>. Duyệt theo tệp và theo hunk; hunk tính bằng Myers line diff trên văn bản đã giải mã, id hunk ổn định = hash của tệp + khoảng dòng cũ + nội dung.</li>
+              <li><strong>Giữ (keep):</strong> đánh dấu đã duyệt, không đổi tệp.</li>
+              <li><strong>Hoàn tác (revert):</strong> dựng ChangeSet ngược (source <code>revert</code>) dựa trên phiên bản tệp hiện tại. Cấp tệp yêu cầu hash hiện tại của tệp bằng hash post-image của ChangeSet, không thì hạ xuống cấp hunk. Cấp hunk chỉ áp hunk ngược khi context của nó còn khớp; không khớp thì trả conflict cho hunk đó. Cấp lượt hoàn tác mọi ChangeSet của lượt theo thứ tự ngược.</li>
+              <li><strong>Thao tác duyệt:</strong> giữ/hoàn tác theo hunk, tệp, ChangeSet hoặc lượt gọi qua <a data-ref="API-G3-006" data-relation="references" href="protocol-v3.html#API-G3-006">API-G3-006 · ChangeSet</a> (<code>changeset/review</code>); conflict hiển thị trong <a data-ref="UI-G3-004" data-relation="references" href="desktop-ui.html#UI-G3-004">UI-G3-004 · Duyệt ChangeSet</a>.</li>
+              <li><strong>Hoàn tác cũng là ChangeSet:</strong> được audit và có thể bị hoàn tác ngược lại.</li>
+              <li><strong>Lưu trạng thái duyệt:</strong> trong chỉ mục và trong event log của session sở hữu nó.</li>
+            </ul>
+            <ul class="relations">
+              <li><strong>Quan hệ:</strong></li>
+              <li>governed-by <a data-ref="ADR-G3-006" data-relation="governed-by" href="../adr/ADR-G3-006-workspace-engine-changeset.html#ADR-G3-006">ADR-G3-006 · Workspace Engine và ChangeSet</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G3-043" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G3-043 · Nhật ký sự kiện và chỉ mục</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Mỗi session có một nhật ký JSONL chỉ ghi thêm; SQLite là chỉ mục dựng lại được từ nhật ký (ADR-G3-003). Dòng sự kiện và dòng <code>sync</code> kết thúc lô có dạng:</p>
+            <figure class="code">
+              <figcaption>JSONL · dòng sự kiện</figcaption>
+              <pre><code>{"v":1,"seq":N,"session_id":"…","turn_id":"…"?,"item_id":"…"?,"type":"…","ts":&lt;unix ms&gt;,"payload":{…}}</code></pre>
+            </figure>
+            <figure class="code">
+              <figcaption>JSONL · dòng sync kết thúc lô</figcaption>
+              <pre><code>{"v":1,"type":"sync","session_id":"…","count":K,"last_seq":N,"ts":…}</code></pre>
+            </figure>
+            <ul>
+              <li><strong>Ghi theo lô:</strong> một <code>write_all</code> + <code>sync_data</code> mỗi lô; lô đóng khi đủ 64 sự kiện hoặc sau 250 ms kể từ sự kiện đầu của lô (ADR-G3-003).</li>
+              <li><strong>Văn bản stream:</strong> các delta <code>agent_message_chunk</code> của một lô được gộp thành một bản ghi <code>item_delta</code>, nên crash mất tối đa 250 ms văn bản; <code>item_completed</code> lưu item đầy đủ.</li>
+              <li><strong>Đọc:</strong> dừng ở dòng sync hợp lệ cuối cùng; kiểm tra <code>count</code>, <code>last_seq</code> và tính liên tục của <code>seq</code>; lệch thì dừng ở lô đúng cuối cùng và cảnh báo.</li>
+              <li><strong>Chỉ mục SQLite:</strong> <code>rusqlite 0.43</code> bundled, chế độ WAL, <code>PRAGMA user_version</code> = phiên bản schema; các bảng dưới đây.</li>
+              <li><strong>Dựng lại và checkpoint:</strong> dựng lại chỉ mục ở nền khi DB thiếu hoặc <code>user_version</code> khác phiên bản schema; checkpoint WAL khi rảnh (60 s) và khi đóng.</li>
+              <li><strong>Dữ liệu G2:</strong> <code>state.json</code> và JSONL cũ không được chuyển đổi.</li>
+            </ul>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-chi-muc">
+              <table>
+                <caption id="bang-chi-muc">Bảng chỉ mục SQLite của M1</caption>
+                <thead><tr><th scope="col">Bảng</th><th scope="col">Cột</th><th scope="col">Công dụng</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>workspaces</code></th><td><code>id, root, name, storage_mode, last_opened</code></td><td>Danh sách workspace đã mở, chế độ lưu phiên (AppData hoặc trong workspace) và thời điểm mở gần nhất.</td></tr>
+                  <tr><th scope="row"><code>sessions</code></th><td>id, workspace_id, kind, parent_session_id, title, model_ref, status, created, updated, last_seq, log_path</td><td>Danh sách phiên.</td></tr>
+                  <tr><th scope="row"><code>turns</code></th><td>id, session_id, parent_turn_id, state, stop_reason, started, ended</td><td>Danh sách lượt.</td></tr>
+                  <tr><th scope="row"><code>items</code></th><td>session_id, seq, turn_id, item_id, type, ts, text_preview</td><td>Item của phiên theo <code>seq</code>.</td></tr>
+                  <tr><th scope="row"><code>items_fts</code></th><td>FTS5 trên text previews</td><td>Tìm kiếm lịch sử phiên.</td></tr>
+                  <tr><th scope="row"><code>changesets</code></th><td>id, workspace_id, session_id, turn_id, source, state, review_state, created</td><td>ChangeSet: nguồn, trạng thái và trạng thái duyệt.</td></tr>
+                  <tr><th scope="row"><code>changeset_files</code></th><td>changeset_id, path, op, pre_hash, post_hash, added, removed, review_state</td><td>Tệp thuộc ChangeSet: thao tác, hash trước/sau, số dòng thêm/bớt, trạng thái duyệt.</td></tr>
+                  <tr><th scope="row"><code>model_calls</code></th><td>call_id, session_id, turn_id, provider_id, model_id, protocol, started, first_byte_ms, ended, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_write_tokens, error</td><td>Mức dùng mỗi lần gọi model.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li><strong>Quan hệ:</strong></li>
+              <li>governed-by <a data-ref="ADR-G3-003" data-relation="governed-by" href="../adr/ADR-G3-003-event-log-sqlite.html#ADR-G3-003">ADR-G3-003 · Nhật ký sự kiện JSONL và chỉ mục SQLite</a></li>
+              <li>implemented-by <a data-ref="MOD-MEM-001" data-relation="implemented-by" href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001 · Session, Memory &amp; Storage</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G3-044" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G3-044 · Audit</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Audit là nhật ký JSONL theo tháng trong <code>audit/</code>, chỉ ghi thêm, không bao giờ bị cắt, và đã được che bí mật (redact) trước khi ghi. Các nhóm bản ghi:</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-audit">
+              <table>
+                <caption id="bang-audit">Nhóm bản ghi audit</caption>
+                <thead><tr><th scope="col">Nhóm</th><th scope="col">Nội dung ghi</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">ChangeSet</th><td>Lượt, model, tool call, các op, hash trước/sau, quyết định chính sách, kết quả.</td></tr>
+                  <tr><th scope="row">Lệnh</th><td>Dòng lệnh, cwd, exit code, thời lượng.</td></tr>
+                  <tr><th scope="row">web_fetch</th><td>URL, status, số byte.</td></tr>
+                  <tr><th scope="row">Quyết định duyệt</th><td>Mọi quyết định quyền.</td></tr>
+                  <tr><th scope="row">Agent ngoài</th><td>Mọi lần chạy external agent.</td></tr>
+                  <tr><th scope="row">Credential</th><td>Mọi thay đổi credential, chỉ ghi provider id.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>UI hiển thị chi tiết audit trên thẻ ChangeSet/tool trong <a data-ref="UI-G3-004" data-relation="references" href="desktop-ui.html#UI-G3-004">UI-G3-004 · Duyệt ChangeSet</a>.</p>
+            <ul class="relations">
+              <li><strong>Quan hệ:</strong></li>
+              <li>governed-by <a data-ref="ADR-G3-003" data-relation="governed-by" href="../adr/ADR-G3-003-event-log-sqlite.html#ADR-G3-003">ADR-G3-003 · Nhật ký sự kiện JSONL và chỉ mục SQLite</a></li>
+              <li>governed-by <a data-ref="ADR-G3-005" data-relation="governed-by" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động mặc định, phê duyệt có chọn lọc và cô lập credential</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G3-045" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G3-045 · Giữ dữ liệu và dọn dẹp</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <ul>
+              <li><strong>Phiên:</strong> giữ không giới hạn cho tới khi người dùng xóa. <code>session/delete</code> xóa nhật ký, các dòng chỉ mục và object CAS không còn được tham chiếu.</li>
+              <li><strong>CAS pre-image:</strong> giữ 30 ngày hoặc tối đa 2 GB mỗi profile, xóa cũ nhất trước; không bao giờ xóa object còn được ChangeSet chưa duyệt tham chiếu.</li>
+              <li><strong>Output tool lớn trong CAS:</strong> đi theo session của nó.</li>
+              <li><strong>Log:</strong> luân phiên 7 tệp × 10 MB.</li>
+            </ul>
+            <ul class="relations">
+              <li><strong>Quan hệ:</strong></li>
+              <li>governed-by <a data-ref="ADR-G3-006" data-relation="governed-by" href="../adr/ADR-G3-006-workspace-engine-changeset.html#ADR-G3-006">ADR-G3-006 · Workspace Engine và ChangeSet</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="agent-runtime.html"><span>← Trước</span>Agent runtime</a>
+          <a class="next" href="model-gateway.html"><span>Tiếp →</span>Model gateway</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G3-008</code> · rev 1 · Nguồn: <code>docs/G3/workspace-and-storage.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#DES-G3-040">DES-G3-040 · Workspace Engine: đăng ký, đường dẫn, đọc, tìm kiếm</a></li>
+        <li><a href="#DES-G3-041">DES-G3-041 · ChangeSet: biên dịch, commit nguyên tử, phục hồi</a></li>
+        <li><a href="#DES-G3-042">DES-G3-042 · Duyệt sau khi ghi và hoàn tác</a></li>
+        <li><a href="#DES-G3-043">DES-G3-043 · Nhật ký sự kiện và chỉ mục</a></li>
+        <li><a href="#DES-G3-044">DES-G3-044 · Audit</a></li>
+        <li><a href="#DES-G3-045">DES-G3-045 · Giữ dữ liệu và dọn dẹp</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

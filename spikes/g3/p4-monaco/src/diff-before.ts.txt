@@ -1,0 +1,20 @@
+import { createQueue, type Task } from "./queue";
+
+// Phiên bản 1: hàng đợi chạy tuần tự, chưa có ưu tiên.
+export function run(tasks: Task[]): string[] {
+  const queue = createQueue();
+  const log: string[] = [];
+
+  for (const task of tasks) {
+    queue.push(task);
+    log.push(`Đã xếp: ${task.id}`);
+  }
+
+  while (queue.size() > 0) {
+    const task = queue.shift();
+    if (!task) break;
+    log.push(`Đang chạy: ${task.name}`);
+  }
+
+  return log;
+}

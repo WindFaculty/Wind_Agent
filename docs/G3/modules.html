@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G3-005">
+  <meta name="winddoc:type" content="architecture">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Crate và module M1 · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G3 · Kiến trúc M1</a></li>
+        <li aria-current="page">Crate và module M1</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="modules.html" aria-current="page">Crate và module M1</a></li>
+        <li><a href="protocol-v3.html">Protocol v3</a></li>
+        <li><a href="agent-runtime.html">Agent runtime</a></li>
+        <li><a href="workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="model-gateway.html">Model gateway</a></li>
+        <li><a href="desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G3-005" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">G3 · Kiến trúc M1</p>
+          <h1>Crate và module M1</h1>
+          <p class="lede">Trang định nghĩa bố cục mã M1: chín thành viên của Rust workspace và gói frontend <code>apps/desktop</code> theo DES-G3-010, thay đổi của bảy module G1 so với charter, và charter của ba module mới — Platform Windows, Workspace Engine, External Agent Bridge. Mọi thực thể trên trang ở trạng thái <code>in-review</code>, chờ chủ dự án duyệt.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G3-005</code></dd></div>
+            <div><dt>Loại</dt><dd>architecture</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+
+          <section id="DES-G3-010" data-type="design" data-status="in-review">
+            <h2>DES-G3-010 · Bố cục crate Rust và gói frontend</h2>
+            <p>Các thành viên của Rust workspace sau M1 dùng edition 2024, rust 1.97, <code>windows-sys</code> 0.61; mọi dependency được ghim trong <code>Cargo.lock</code>:</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-thanh-vien-rust">
+              <table>
+                <caption id="bang-thanh-vien-rust">Chín thành viên Rust workspace sau M1</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Crate (đường dẫn)</th>
+                    <th scope="col">Package</th>
+                    <th scope="col">Module</th>
+                    <th scope="col">Trách nhiệm</th>
+                    <th scope="col">Phụ thuộc</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row"><code>crates/protocol</code></th>
+                    <td><code>windagent-protocol</code></td>
+                    <td><a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></td>
+                    <td>DTO v3 (<code>serde</code> + <code>schemars</code>), codec khung <code>FrameTransport</code>, mã lỗi, bộ capability, binary <code>gen-schema</code></td>
+                    <td>—</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>crates/platform</code></th>
+                    <td><code>windagent-platform</code></td>
+                    <td><a href="#MOD-PLAT-001">MOD-PLAT-001</a></td>
+                    <td>Crate duy nhất chứa <code>unsafe</code>: Credential Manager (đọc/ghi/xóa), hộp thoại CredUI, Job Object, <code>ReplaceFileW</code>/<code>MoveFileExW</code>, chuẩn hóa final path, known folders</td>
+                    <td>—</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>crates/store</code></th>
+                    <td><code>windagent-store</code></td>
+                    <td><a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a></td>
+                    <td>Nhật ký sự kiện JSONL, chỉ mục SQLite (<code>rusqlite 0.43</code> bundled), nhật ký audit, kho CAS, retention/GC, dựng lại chỉ mục</td>
+                    <td>protocol</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>crates/workspace</code></th>
+                    <td><code>windagent-workspace</code></td>
+                    <td><a href="#MOD-WS-001">MOD-WS-001</a></td>
+                    <td>Workspace Engine: registry, giải đường dẫn, API đọc, tìm kiếm, biên dịch/commit/phục hồi ChangeSet, duyệt/hoàn tác, snapshot, watcher</td>
+                    <td>protocol, platform, store</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>crates/policy</code></th>
+                    <td><code>windagent-policy</code></td>
+                    <td><a href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a> (phần policy)</td>
+                    <td>Logic thuần: các lớp luật, bộ phân loại ask-list (đường dẫn, lệnh, tệp bí mật, URL), tạo và kiểm tra token duyệt</td>
+                    <td>protocol</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>crates/gateway</code></th>
+                    <td><code>windagent-gateway</code></td>
+                    <td><a href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a></td>
+                    <td>Kiểu model chuẩn, adapter (Chat Completions, Responses, Messages), bộ phân tích SSE, bộ lập lịch, danh mục model, bản ghi mức dùng</td>
+                    <td>protocol, platform, store</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>crates/agent</code></th>
+                    <td><code>windagent-agent</code></td>
+                    <td><a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a> + <a href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a> (tools) + <a href="#MOD-XAGT-001">MOD-XAGT-001</a></td>
+                    <td>Session/Turn/Item, vòng lặp agent, ngữ cảnh + compaction, tool registry và các tool, sub-agent nội bộ, adapter agent ngoài</td>
+                    <td>protocol, platform, store, workspace, policy, gateway</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>crates/runtime-host</code></th>
+                    <td><code>windagent-runtime-host</code></td>
+                    <td><a href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a></td>
+                    <td>Binary: máy chủ JSON-RPC, router, actor, recovery, shutdown</td>
+                    <td>tất cả crate phía trên</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>apps/desktop/src-tauri</code></th>
+                    <td><code>windagent-desktop</code></td>
+                    <td><a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></td>
+                    <td>Shell + bridge: vòng đời host, allowlist lệnh có kiểu, Channel fan-out, hộp thoại chọn thư mục</td>
+                    <td>protocol, platform</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Frontend <code>apps/desktop</code> (Bun 1.4.5, Vite 8, React 19, TypeScript, Monaco 0.58.0 ESM, zustand 5 cho trạng thái) gồm <code>src/generated/protocol.ts</code> (sinh ra, được commit), <code>src/ipc/</code> (client có kiểu), <code>src/state/</code> (các store), <code>src/features/{workspace,editor,chat,review,models,settings}/</code> và <code>src/i18n/vi.ts</code>.</p>
+            <p>Artefact sinh tự động gồm <code>crates/protocol/schema/protocol.v3.schema.json</code> và <code>apps/desktop/src/generated/protocol.ts</code>; lệnh <code>bun run check</code> chạy kiểm tra lệch (<a data-ref="POC-G3-002" data-relation="references" href="poc-results.html#POC-G3-002">POC-G3-002 · Kiểu Rust → JSON Schema → TypeScript</a>).</p>
+            <p>Đồ thị phụ thuộc là DAG: <code>agent</code> không bao giờ phụ thuộc <code>runtime-host</code>; <code>platform</code> và <code>protocol</code> là hai lá.</p>
+            <figure class="code">
+              <figcaption>Danh sách phụ thuộc giữa các crate M1</figcaption>
+              <pre><code>protocol     (lá)
+platform     (lá)
+store        ← protocol
+policy       ← protocol
+workspace    ← protocol, platform, store
+gateway      ← protocol, platform, store
+agent        ← protocol, platform, store, workspace, policy, gateway
+runtime-host ← protocol, platform, store, workspace, policy, gateway, agent
+desktop      ← protocol, platform  (apps/desktop/src-tauri)</code></pre>
+            </figure>
+            <p>Mã PoC trong <code>spikes/g3/</code> chỉ là mã tham chiếu, không phải thành viên của workspace; trong lúc triển khai, mã được chuyển vào các crate kể trên.</p>
+            <ul class="relations">
+              <li><strong>Quan hệ</strong></li>
+              <li>implemented-by:
+                <a data-ref="MOD-PROTO-001" data-relation="implemented-by" href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001 · Protocol &amp; Versioned Contracts</a>,
+                <a data-ref="MOD-PLAT-001" data-relation="implemented-by" href="#MOD-PLAT-001">MOD-PLAT-001 · Platform Windows</a>,
+                <a data-ref="MOD-MEM-001" data-relation="implemented-by" href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001 · Session, Memory &amp; Storage</a>,
+                <a data-ref="MOD-WS-001" data-relation="implemented-by" href="#MOD-WS-001">MOD-WS-001 · Workspace Engine</a>,
+                <a data-ref="MOD-TOOL-001" data-relation="implemented-by" href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001 · Tools, Policy, Sandbox &amp; Integrations</a>,
+                <a data-ref="MOD-MODEL-001" data-relation="implemented-by" href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001 · Model Gateway</a>,
+                <a data-ref="MOD-EXEC-001" data-relation="implemented-by" href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001 · Goal &amp; Agent Execution Runtime</a>,
+                <a data-ref="MOD-XAGT-001" data-relation="implemented-by" href="#MOD-XAGT-001">MOD-XAGT-001 · External Agent Bridge</a>,
+                <a data-ref="MOD-HOST-001" data-relation="implemented-by" href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001 · Runtime Host &amp; Process Lifecycle</a>,
+                <a data-ref="MOD-SHELL-001" data-relation="implemented-by" href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001 · Desktop Shell &amp; Rust Bridge</a>
+              </li>
+              <li>depends-on: <a data-ref="DES-G3-001" data-relation="depends-on" href="system-architecture.html#DES-G3-001">DES-G3-001 · Bối cảnh và vùng tin cậy M1</a></li>
+              <li>governed-by: <a data-ref="ADR-G3-009" data-relation="governed-by" href="../adr/ADR-G3-009-schema-and-ts-types.html#ADR-G3-009">ADR-G3-009 · Schema hợp đồng và sinh kiểu TypeScript</a></li>
+            </ul>
+          </section>
+
+          <section id="thay-doi-so-voi-charter-g1">
+            <h2>Thay đổi module so với charter G1</h2>
+            <p>Bảng dưới ghi thay đổi của từng module G1 ở M1 so với <a href="../G1/module-charters.html">charter G1</a>; mã GAP-xx là mã khoảng trống được liệt kê ở <a href="oss-research.html#khoang-trong">trang nghiên cứu OSS</a>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-thay-doi-module">
+              <table>
+                <caption id="bang-thay-doi-module">Thay đổi của 7 module G1 ở M1</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Module</th>
+                    <th scope="col">Thay đổi ở M1</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row"><a data-ref="MOD-SHELL-001" data-relation="references" href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001 · Desktop Shell &amp; Rust Bridge</a></th>
+                    <td>Bridge trở thành allowlist có kiểu trên protocol v3; Tauri Channel cho cập nhật; hộp thoại chọn thư mục native; UI theo DES-G3-060..062.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="MOD-PROTO-001" data-relation="references" href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001 · Protocol &amp; Versioned Contracts</a></th>
+                    <td>Protocol v3 (từ vựng ACP) thay v2 cho tính năng mới; v2 chỉ còn dùng cho probe <code>health</code>; sinh schema bằng <code>schemars</code>.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="MOD-HOST-001" data-relation="references" href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001 · Runtime Host &amp; Process Lifecycle</a></th>
+                    <td>Mô hình actor (DES-G3-005), recovery, deadline shutdown 2 s của host / 3 s của bridge.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="MOD-EXEC-001" data-relation="references" href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001 · Goal &amp; Agent Execution Runtime</a></th>
+                    <td>Task → Session/Turn/Item; vòng lặp agent thật; compaction; sub-agent. Directive prompt <code>[tool:…]</code>/<code>[simulate:…]</code> bị bỏ khỏi mã production (<a href="oss-research.html#khoang-trong">GAP-05</a>).</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="MOD-MODEL-001" data-relation="references" href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001 · Model Gateway</a></th>
+                    <td>Viết lại thành gateway với 3 protocol (<a data-ref="ADR-G3-004" data-relation="references" href="../adr/ADR-G3-004-rust-model-gateway.html#ADR-G3-004">ADR-G3-004 · Model gateway Rust thay WindRouter</a>); bỏ kiểu <code>ModelProvider { prompt: String }</code> (<a href="oss-research.html#khoang-trong">GAP-04</a>).</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="MOD-MEM-001" data-relation="references" href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001 · Session, Memory &amp; Storage</a></th>
+                    <td>Bỏ <code>state.json</code> (<a href="oss-research.html#khoang-trong">GAP-06</a>, <a href="oss-research.html#khoang-trong">GAP-25</a>); chuyển sang JSONL + SQLite + audit + CAS (<a data-ref="ADR-G3-003" data-relation="references" href="../adr/ADR-G3-003-event-log-sqlite.html#ADR-G3-003">ADR-G3-003 · Nhật ký sự kiện JSONL và chỉ mục SQLite</a>); không cắt bớt nhật ký (<a href="oss-research.html#khoang-trong">GAP-08</a>).</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="MOD-TOOL-001" data-relation="references" href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001 · Tools, Policy, Sandbox &amp; Integrations</a></th>
+                    <td>Default-deny thay bằng auto + ask-list (<a data-ref="ADR-G3-005" data-relation="references" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động mặc định, phê duyệt có chọn lọc và cô lập credential</a>); tool registry với manifest JSON Schema (<a href="oss-research.html#khoang-trong">GAP-13</a>); policy tách thành crate <code>crates/policy</code>.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="charter-module-moi">
+            <h2>Charter ba module mới</h2>
+            <p>M1 thêm ba module không có ở charter G1: <a href="#MOD-PLAT-001">MOD-PLAT-001</a> (crate <code>platform</code>), <a href="#MOD-WS-001">MOD-WS-001</a> (crate <code>workspace</code>) và <a href="#MOD-XAGT-001">MOD-XAGT-001</a> (trong crate <code>agent</code>).</p>
+
+            <section id="MOD-PLAT-001" data-type="module" data-status="in-review">
+              <h3>MOD-PLAT-001 · Platform Windows</h3>
+              <ul>
+                <li><strong>Trách nhiệm:</strong> Bọc mọi lời gọi Win32 mà M1 cần sau API Rust an toàn: <code>cred::{read, write, delete, exists}</code> (generic credential, target <code>WindAgentV2.&lt;Profile&gt;/&lt;provider&gt;</code>, blob UTF-8, <code>CRED_PERSIST_LOCAL_MACHINE</code>); <code>cred::prompt(provider, parent_hwnd)</code> gọi <code>CredUIPromptForWindowsCredentialsW</code> (chỉ trường mật khẩu) rồi <code>CredWrite</code> — khóa không rời khỏi hàm này trừ khi ghi vào Credential Manager; <code>job::{create(limits), assign, terminate, wait}</code>; <code>fs::{replace_file, move_file_write_through, final_path}</code>.</li>
+                <li><strong>Không thuộc trách nhiệm:</strong> Không ra quyết định chính sách, không gọi mạng, không ghi bí mật vào log.</li>
+                <li><strong>Phụ thuộc &amp; quản trị (Quan hệ):</strong> depends-on: không phụ thuộc module nào (lá của DAG) — governed-by: <a data-ref="ADR-G3-005" data-relation="governed-by" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động mặc định, phê duyệt có chọn lọc và cô lập credential</a>, <a data-ref="SEC-G3-005" data-relation="governed-by" href="security.html#SEC-G3-005">SEC-G3-005 · Credential và redaction</a>, <a data-ref="SEC-G3-006" data-relation="governed-by" href="security.html#SEC-G3-006">SEC-G3-006 · Sandbox tiến trình</a>.</li>
+              </ul>
+            </section>
+
+            <section id="MOD-WS-001" data-type="module" data-status="in-review">
+              <h3>MOD-WS-001 · Workspace Engine</h3>
+              <ul>
+                <li><strong>Trách nhiệm:</strong> Là con đường duy nhất để agent và người dùng đọc, ghi tệp trong một workspace, theo <a data-ref="DES-G3-040" data-relation="references" href="workspace-and-storage.html#DES-G3-040">DES-G3-040</a>, <a data-ref="DES-G3-041" data-relation="references" href="workspace-and-storage.html#DES-G3-041">DES-G3-041</a>, <a data-ref="DES-G3-042" data-relation="references" href="workspace-and-storage.html#DES-G3-042">DES-G3-042</a>.</li>
+                <li><strong>Không thuộc trách nhiệm:</strong> Không ra quyết định chính sách (policy của <a data-ref="MOD-TOOL-001" data-relation="references" href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a> được hỏi qua bên gọi), không gọi model.</li>
+                <li><strong>Phụ thuộc &amp; quản trị (Quan hệ):</strong> depends-on: <a data-ref="MOD-PROTO-001" data-relation="depends-on" href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001 · Protocol &amp; Versioned Contracts</a>, <a data-ref="MOD-PLAT-001" data-relation="depends-on" href="#MOD-PLAT-001">MOD-PLAT-001 · Platform Windows</a>, <a data-ref="MOD-MEM-001" data-relation="depends-on" href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001 · Session, Memory &amp; Storage</a> — governed-by: <a data-ref="ADR-G3-006" data-relation="governed-by" href="../adr/ADR-G3-006-workspace-engine-changeset.html#ADR-G3-006">ADR-G3-006 · Workspace Engine và ChangeSet</a>, <a data-ref="ADR-G3-008" data-relation="governed-by" href="../adr/ADR-G3-008-concurrency-and-locking.html#ADR-G3-008">ADR-G3-008 · Nhiều workspace, sub-agent và khóa sửa</a> — emits: <a data-ref="EVT-G3-002" data-relation="emits" href="protocol-v3.html#EVT-G3-002">EVT-G3-002 · workspace/update</a>.</li>
+              </ul>
+            </section>
+
+            <section id="MOD-XAGT-001" data-type="module" data-status="in-review">
+              <h3>MOD-XAGT-001 · External Agent Bridge</h3>
+              <ul>
+                <li><strong>Trách nhiệm:</strong> Chạy agent lập trình ngoài làm sub-agent: Codex CLI (<code>codex exec --json</code>), Claude Code (<code>claude -p --output-format stream-json</code>), agent ACP tổng quát qua stdio (đóng vai client ACP của ADR-G3-001); ánh xạ sự kiện của chúng thành Item; ghi nhận thay đổi tệp của chúng thành ChangeSet qua snapshot (<a data-ref="DES-G3-034" data-relation="references" href="agent-runtime.html#DES-G3-034">DES-G3-034</a>).</li>
+                <li><strong>Không thuộc trách nhiệm:</strong> Không giữ hay truyền khóa WindAgent ở M1 (agent ngoài dùng đăng nhập riêng); không ghi tệp trực tiếp.</li>
+                <li><strong>Phụ thuộc &amp; quản trị (Quan hệ):</strong> depends-on: <a data-ref="MOD-PLAT-001" data-relation="depends-on" href="#MOD-PLAT-001">MOD-PLAT-001 · Platform Windows</a>, <a data-ref="MOD-WS-001" data-relation="depends-on" href="#MOD-WS-001">MOD-WS-001 · Workspace Engine</a>, <a data-ref="MOD-PROTO-001" data-relation="depends-on" href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001 · Protocol &amp; Versioned Contracts</a> — governed-by: <a data-ref="ADR-G3-001" data-relation="governed-by" href="../adr/ADR-G3-001-protocol-v3-acp.html#ADR-G3-001">ADR-G3-001 · Protocol v3 theo từ vựng ACP</a>, <a data-ref="ADR-G3-008" data-relation="governed-by" href="../adr/ADR-G3-008-concurrency-and-locking.html#ADR-G3-008">ADR-G3-008 · Nhiều workspace, sub-agent và khóa sửa</a>, <a data-ref="SEC-G3-008" data-relation="governed-by" href="security.html#SEC-G3-008">SEC-G3-008 · Agent ngoài</a> — emits: <a data-ref="EVT-G3-001" data-relation="emits" href="protocol-v3.html#EVT-G3-001">EVT-G3-001 · session/update</a>.</li>
+              </ul>
+            </section>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="system-architecture.html"><span>← Trước</span>Kiến trúc hệ thống M1</a>
+          <a class="next" href="protocol-v3.html"><span>Tiếp →</span>Protocol v3</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G3-005</code> · rev 1 · Nguồn: <code>docs/G3/modules.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#DES-G3-010">DES-G3-010 · Bố cục crate Rust và gói frontend</a></li>
+        <li><a href="#thay-doi-so-voi-charter-g1">Thay đổi module so với charter G1</a></li>
+        <li><a href="#charter-module-moi">Charter ba module mới</a>
+          <ul>
+            <li><a href="#MOD-PLAT-001">MOD-PLAT-001 · Platform Windows</a></li>
+            <li><a href="#MOD-WS-001">MOD-WS-001 · Workspace Engine</a></li>
+            <li><a href="#MOD-XAGT-001">MOD-XAGT-001 · External Agent Bridge</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
