@@ -1,0 +1,10 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 18,
+  "update": {
+    "type": "subagent_finished",
+    "child_session_id": "ses-child-1",
+    "status": "completed",
+    "summary_item_id": "itm-5"
+  }
+}

@@ -44,6 +44,7 @@ async function main() {
     case "check":
       await lockedDependencies();
       await run([bun, "run", "typecheck"], desktop);
+      await run([bun, "scripts/check-protocol-drift.ts"]);
       await run([bun, "run", "lint"], desktop);
       await run([bun, "x", "--no-install", "oxlint", "--deny-warnings", join(root, "scripts"), join(root, "tests")], desktop);
       await run(["cargo", "fmt", "--all", "--", "--check"]);

@@ -1,6 +1,8 @@
 pub mod redaction;
 pub mod transport;
+pub mod v3;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL_VERSION: u16 = 1;
@@ -19,7 +21,7 @@ pub const V2_CAPABILITIES: &[&str] = &[
 ];
 pub const NOTIFICATION_METHOD_RUNTIME_EVENT: &str = "runtime_event";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Profile {
     Dev,

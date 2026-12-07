@@ -1,0 +1,11 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 7,
+  "update": {
+    "type": "tool_call_update",
+    "tool_call_id": "tcall-1",
+    "status": "running",
+    "output_preview": "Đang ghi",
+    "content_ref": "blob-1"
+  }
+}

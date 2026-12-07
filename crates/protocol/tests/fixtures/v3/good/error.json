@@ -1,0 +1,18 @@
+{
+  "code": -32005,
+  "message": "Tệp đã thay đổi kể từ phiên bản cơ sở.",
+  "data": {
+    "code": "conflict",
+    "path": "src/login.rs",
+    "expected": {
+      "sha256": "aaaa",
+      "size": 10,
+      "mtime_ms": 100
+    },
+    "actual": {
+      "sha256": "bbbb",
+      "size": 11,
+      "mtime_ms": 200
+    }
+  }
+}

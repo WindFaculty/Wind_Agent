@@ -1,0 +1,9 @@
+{
+  "seq": 3,
+  "update": {
+    "type": "recovery_progress",
+    "phase": "event_log",
+    "done": 1,
+    "total": 2
+  }
+}

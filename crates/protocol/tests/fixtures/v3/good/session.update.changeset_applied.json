@@ -1,0 +1,17 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 10,
+  "update": {
+    "type": "changeset_applied",
+    "changeset_id": "cs-1",
+    "source": "agent",
+    "files": [
+      {
+        "path": "src/login.rs",
+        "status": "modified",
+        "added": 4,
+        "removed": 1
+      }
+    ]
+  }
+}
