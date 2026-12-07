@@ -1,0 +1,24 @@
+//! WindAgent V2 model gateway (MOD-MODEL-001).
+//!
+//! One canonical request/event contract (DES-G3-050), three protocol adapters
+//! (DES-G3-051), retry and circuit-breaker scheduling (DES-G3-052), a merged
+//! provider/model catalogue (DES-G3-053) and usage accounting (DES-G3-054).
+
+pub mod adapters;
+pub mod catalog;
+pub mod credentials;
+pub mod error;
+pub mod providers;
+pub mod scheduler;
+pub mod sse;
+pub mod types;
+
+pub use catalog::{CatalogError, CatalogModel, DEFAULT_CONTEXT_WINDOW, ModelCatalogEntry};
+pub use credentials::{CredentialSource, MemoryCredentials, PlatformCredentials};
+pub use error::{GatewayError, parse_retry_after};
+pub use providers::{DEFAULT_IDLE_TIMEOUT, Provider};
+pub use scheduler::{Gateway, GatewayConfig, NoopUsageSink, UsageRecord, UsageSink};
+pub use types::{
+    FinishReason, Message, ModelEvent, ModelGateway, ModelRequest, Part, ReasoningEffort, Role,
+    ToolChoice, ToolSpec, Usage,
+};

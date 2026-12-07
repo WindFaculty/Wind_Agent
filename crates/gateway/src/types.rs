@@ -1,0 +1,169 @@
+//! Canonical model types (DES-G3-050).
+//!
+//! Every adapter translates from these types to a provider payload and back,
+//! so the agent loop never depends on a provider protocol.
+
+use futures_util::Stream;
+use serde_json::Value;
+use tokio_util::sync::CancellationToken;
+use windagent_protocol::v3::{CallId, ModelRef};
+
+use crate::error::GatewayError;
+
+/// One model call requested by the agent loop.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelRequest {
+    pub call_id: CallId,
+    pub model: ModelRef,
+    pub system: String,
+    pub messages: Vec<Message>,
+    pub tools: Vec<ToolSpec>,
+    pub tool_choice: ToolChoice,
+    pub max_output_tokens: Option<u32>,
+    pub temperature: Option<f32>,
+    pub reasoning_effort: Option<ReasoningEffort>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolChoice {
+    Auto,
+    None,
+    Required,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReasoningEffort {
+    Low,
+    Medium,
+    High,
+}
+
+impl ReasoningEffort {
+    /// Anthropic thinking budget for each canonical effort.
+    #[must_use]
+    pub const fn anthropic_budget_tokens(self) -> u32 {
+        match self {
+            Self::Low => 1024,
+            Self::Medium => 4096,
+            Self::High => 16_384,
+        }
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Message {
+    pub role: Role,
+    pub parts: Vec<Part>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    User,
+    Assistant,
+    Tool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Part {
+    Text(String),
+    /// Thinking is kept for providers that require it back (Anthropic
+    /// signatures); other adapters drop it.
+    Reasoning {
+        text: String,
+        signature: Option<String>,
+    },
+    ToolCall {
+        id: String,
+        name: String,
+        arguments_json: String,
+    },
+    ToolResult {
+        tool_call_id: String,
+        content: String,
+        is_error: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    /// JSON Schema of the tool arguments.
+    pub parameters: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelEvent {
+    Started {
+        provider_request_id: Option<String>,
+        model_actual: Option<String>,
+    },
+    TextDelta(String),
+    /// `signature` carries Anthropic `signature_delta` so the agent can keep
+    /// it on the reasoning part for the next turn.
+    ReasoningDelta {
+        text: String,
+        signature: Option<String>,
+    },
+    ToolCallStart {
+        index: u32,
+        id: String,
+        name: String,
+    },
+    ToolCallArgsDelta {
+        index: u32,
+        delta: String,
+    },
+    Usage(Usage),
+    Finish {
+        reason: FinishReason,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub input: u64,
+    pub output: u64,
+    pub reasoning: Option<u64>,
+    pub cache_read: Option<u64>,
+    pub cache_write: Option<u64>,
+}
+
+impl Usage {
+    /// Keeps the largest value seen per field; providers may split usage
+    /// across several events (Anthropic `message_start` + `message_delta`).
+    pub fn merge(&mut self, other: &Self) {
+        self.input = self.input.max(other.input);
+        self.output = self.output.max(other.output);
+        self.reasoning = self.reasoning.max(other.reasoning);
+        self.cache_read = self.cache_read.max(other.cache_read);
+        self.cache_write = self.cache_write.max(other.cache_write);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FinishReason {
+    Stop,
+    Length,
+    ToolCalls,
+    ContentFilter,
+    Other,
+}
+
+/// The single contract every model call goes through.
+pub trait ModelGateway {
+    fn stream(
+        &self,
+        req: ModelRequest,
+        cancel: CancellationToken,
+    ) -> impl Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static;
+}
