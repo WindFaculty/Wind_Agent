@@ -1,0 +1,4 @@
+packages:
+  - "packages/*"
+minimumReleaseAgeExclude:
+  - html-validate@11.26.0

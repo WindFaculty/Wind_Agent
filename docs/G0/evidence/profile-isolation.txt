@@ -1,0 +1,7 @@
+Windows 11 x64 build 26300 | revision e2e1216abd33aab685a5f81fbdebba58a2f5b28a
+Production smoke: Dev log SHA-256 unchanged (fe97fb9f2d712fdfdb898438d5448c5612bf824719a91aee6a79cd4352ced44d); Production log changed (028077f1c30fabd15bde844761aa9408320c1274c5a3987f0b074e8438f7ec18 -> b002f80481f3c8ac5fa839e1dd99f9a8deb35b51a67c01d23b0074ce2c30eec3).
+$ bun scripts/g0.ts smoke -ObservePid "14300" -Profile dev
+> powershell.exe -NoProfile -File scripts/smoke.ps1 -ObservePid 14300 -Profile dev
+{"app_pid":14300,"ui":["WindAgent","WindAgent - Web content","WindAgent","WindAgent","Version / build","Version / build","0.1.0 / debug","Profile","Profile","dev","Rust bridge","Rust bridge","READY","Runtime probe","Runtime probe","READY","Probe version","Probe version","0.1.0","Handshake","Handshake","17 ms","Check health"]}
+Dev rerun: Production log SHA-256 unchanged (b002f80481f3c8ac5fa839e1dd99f9a8deb35b51a67c01d23b0074ce2c30eec3); Dev log changed (30cb735977e4f01cc7a42a59cd101ed40b51fc5257f099ccf29426c2bf2b518c).
+All six distinct markers (config/data/log x Dev/Production) unchanged by hash. WebView2 profile folders distinct.

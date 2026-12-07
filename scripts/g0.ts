@@ -1,0 +1,81 @@
+import { copyFile, mkdir, readFile } from "node:fs/promises";
+import { resolve, join } from "node:path";
+import { dev } from "./dev";
+
+const root = resolve(import.meta.dir, "..");
+const desktop = join(root, "apps", "desktop");
+const bun = process.execPath;
+const target = "x86_64-pc-windows-msvc";
+const env = { ...process.env };
+delete env.TAURI_CONFIG;
+delete env.CARGO_TARGET_DIR;
+
+export async function run(command: string[], cwd = root) {
+  console.log(`> ${command.map((part) => part === bun ? "bun" : part).join(" ")}`);
+  const child = Bun.spawn(command, { cwd, env, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+  if (await child.exited !== 0) throw new Error(`Command failed: ${command[0]} ${command[1]}`);
+}
+
+async function frontend() {
+  await run([bun, "run", "build"], desktop);
+}
+
+async function lockedDependencies() {
+  await run([bun, "install", "--frozen-lockfile"]);
+  await run(["cargo", "fetch", "--locked", "--target", target]);
+}
+
+async function main() {
+  const [action, ...options] = Bun.argv.slice(2);
+  if (process.platform !== "win32" || process.arch !== "x64") throw new Error("G0 requires Windows x64.");
+  const version = (await Bun.file(join(root, "package.json")).json()).packageManager;
+  if (version !== `bun@${Bun.version}`) throw new Error(`Use ${version}.`);
+
+  switch (action) {
+    case "bootstrap":
+      await run(["powershell.exe", "-NoProfile", "-File", "scripts/environment.ps1"]);
+      await lockedDependencies();
+      break;
+    case "dev": {
+      const config = await readFile(join(desktop, "src-tauri", "tauri.dev.conf.json"), "utf8");
+      await dev(root, desktop, bun, { ...env, TAURI_CONFIG: config });
+      break;
+    }
+    case "check":
+      await lockedDependencies();
+      await run([bun, "run", "typecheck"], desktop);
+      await run([bun, "run", "lint"], desktop);
+      await run([bun, "x", "--no-install", "oxlint", "--deny-warnings", join(root, "scripts"), join(root, "tests")], desktop);
+      await run(["cargo", "fmt", "--all", "--", "--check"]);
+      await frontend();
+      await run(["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]);
+      break;
+    case "test":
+      await run([bun, "test", "apps/desktop/src", "tests/security.test.ts"]);
+      await frontend();
+      await run(["cargo", "test", "--workspace", "--locked", "--", "--nocapture"]);
+      break;
+    case "build": {
+      await frontend();
+      await run(["cargo", "build", "--locked", "--release", "--target", target, "-p", "windagent-runtime-host"]);
+      const binaries = join(desktop, "src-tauri", "binaries");
+      await mkdir(binaries, { recursive: true });
+      await copyFile(
+        join(root, "target", target, "release", "windagent-runtime-host.exe"),
+        join(binaries, `windagent-runtime-host-${target}.exe`),
+      );
+      await run([bun, "x", "--no-install", "tauri", "build", "--ci", "--target", target, "--config", "src-tauri/tauri.production.conf.json", "--", "--locked"], desktop);
+      break;
+    }
+    case "smoke":
+      await run(["powershell.exe", "-NoProfile", "-File", "scripts/smoke.ps1", ...options]);
+      break;
+    default:
+      throw new Error("Expected bootstrap, dev, check, test, build or smoke.");
+  }
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

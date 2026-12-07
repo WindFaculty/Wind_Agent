@@ -1,0 +1,15 @@
+Windows 11 x64 build 26300 | revision e2e1216abd33aab685a5f81fbdebba58a2f5b28a
+Production Desktop copies, each launched beside its own isolated probe fixture.
+$ bun scripts/g0.ts smoke -ObservePid "34236" -ExpectedError PROBE_MISSING
+> powershell.exe -NoProfile -File scripts/smoke.ps1 -ObservePid 34236 -ExpectedError PROBE_MISSING
+{"app_pid":34236,"ui":["WindAgent","WindAgent - Web content","WindAgent","WindAgent","Version / build","Version / build","0.1.0 / release","Profile","Profile","production","Rust bridge","Rust bridge","READY","Runtime probe","Runtime probe","DEGRADED","Probe version","Probe version","—","Handshake","Handshake","—","Error","Error","PROBE_MISSING","Correlation ID","Correlation ID","f47a829c-954c-42e0-8bff-02996d562308","Check health"]}
+missing: degraded UI, normal close, 0.86s including UI Automation and close.
+$ bun scripts/g0.ts smoke -ObservePid "5596" -ExpectedError PROBE_TIMEOUT
+> powershell.exe -NoProfile -File scripts/smoke.ps1 -ObservePid 5596 -ExpectedError PROBE_TIMEOUT
+{"app_pid":5596,"ui":["WindAgent","WindAgent - Web content","WindAgent","WindAgent","Version / build","Version / build","0.1.0 / release","Profile","Profile","production","Rust bridge","Rust bridge","READY","Runtime probe","Runtime probe","DEGRADED","Probe version","Probe version","—","Handshake","Handshake","—","Error","Error","PROBE_TIMEOUT","Correlation ID","Correlation ID","01ec55a1-e79c-4493-9b8a-2fae4b750d61","Check health"]}
+timeout: degraded UI, normal close, 4.98s including UI Automation and close.
+$ bun scripts/g0.ts smoke -ObservePid "38684" -ExpectedError INVALID_RESPONSE
+> powershell.exe -NoProfile -File scripts/smoke.ps1 -ObservePid 38684 -ExpectedError INVALID_RESPONSE
+{"app_pid":38684,"ui":["WindAgent","WindAgent - Web content","WindAgent","WindAgent","Version / build","Version / build","0.1.0 / release","Profile","Profile","production","Rust bridge","Rust bridge","READY","Runtime probe","Runtime probe","DEGRADED","Probe version","Probe version","—","Handshake","Handshake","—","Error","Error","INVALID_RESPONSE","Correlation ID","Correlation ID","dd921163-3916-4bb8-9d09-49a8308ea6bb","Check health"]}
+malformed: degraded UI, normal close, 1.33s including UI Automation and close.
+No Desktop or probe process remained after the fault cases.

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "1.0.0",
+  "rootDir": "../..",
+  "include": [
+    "docs/winddoc/**/*.html",
+    "docs/G1/**/*.html",
+    "docs/G2/**/*.html",
+    "docs/adr/ADR-DOC-*.html",
+    "docs/adr/ADR-G1-*.html"
+  ],
+  "exclude": [
+    "docs/templates/**",
+    "docs/demos/**",
+    "dist/**",
+    ".winddoc/**",
+    "tools/**",
+    "node_modules/**"
+  ],
+  "outDir": "../../dist/documentation",
+  "strictLifecycle": false,
+  "previewFiles": [
+    "README.html",
+    "docs/agent-workflow.html",
+    "docs/style-guide.html",
+    "docs/templates/tai-lieu.html",
+    "docs/winddoc/evidence/d1-review.json",
+    "docs/winddoc/evidence/poc-lychee.txt"
+  ]
+}

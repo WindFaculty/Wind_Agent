@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-WD-000">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>WindDoc · D0 Research Lock Hub · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true">W</span> <a href="../../README.html">WindAgent V2</a></span>
+      <span class="approval">Approved · Đã duyệt 06/12/2026</span>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Mục lục">
+      <p class="sidebar-title">Mục lục</p>
+      <ul>
+        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
+        <li><a href="#pham-vi-d0">Phạm vi D0 &amp; ranh giới</a></li>
+        <li><a href="#moi-truong-may">Môi trường thực tế (06/12/2026)</a></li>
+        <li><a href="#danh-muc-ban-giao">Danh mục bàn giao D0</a></li>
+        <li><a href="#gate-phe-duyet">Điều kiện exit D0 &amp; phê duyệt</a></li>
+        <li><a href="#ket-qua-kiem-thu">Kết quả kiểm thử &amp; xác minh</a></li>
+      </ul>
+    </nav>
+    <main id="noi-dung" tabindex="-1">
+      <header class="hero">
+        <p class="eyebrow">WindDoc · Milestone D0 · Research Lock</p>
+        <h1>WindDoc D0 — Hồ sơ kiểm định nguồn, khóa ứng viên &amp; ADR</h1>
+        <p>Tổng hợp toàn bộ sản phẩm bàn giao của mốc D0 theo <a href="../../WindDoc-Master-Plan.html">WindDoc-Master-Plan.html</a>: kiểm định 20 repository R01–R16, khóa ứng viên npm kèm SHA-512, 6 ADR nháp, kế hoạch 9 PoC và thiết kế bộ fixture D1–D5.</p>
+      </header>
+      <article id="DOC-WD-000" class="sample doc-body" data-type="document" data-status="approved">
+        <dl class="metadata">
+          <div><dt>Document ID</dt><dd><code>DOC-WD-000</code></dd></div>
+          <div><dt>Mốc kế hoạch</dt><dd>D0 · Research Lock</dd></div>
+          <div><dt>Trạng thái</dt><dd><span class="status">Approved</span> · Đã duyệt 06/12/2026 (mở khóa D1)</dd></div>
+        </dl>
+
+        <section id="pham-vi-d0">
+          <h2>Phạm vi D0 &amp; ranh giới</h2>
+          <ul>
+            <li><strong>Trong phạm vi D0:</strong> Kiểm định trực tiếp mã nguồn, giấy phép, commit/tag của R01–R16; đối chiếu phiên bản npm và tính tương thích Windows 11 / Node thực tế; soạn 6 ADR nháp <code>ADR-DOC-001..006</code>; lập kế hoạch PoC tái lập và thiết kế fixture dương/âm/hiệu năng; gắn liên kết truy cập đầy đủ từ <a href="../../README.html">README.html</a>.</li>
+            <li><strong>Ngoài phạm vi D0 (giữ nguyên không đụng chạm):</strong> Không tạo <code>tools/winddoc/</code> hay cài đặt package npm/pnpm; không sửa code G0 Desktop (<code>apps/</code>, <code>crates/</code>, <code>package.json</code>, <code>bun.lock</code>, <code>Cargo.lock</code>); không tự động chuyển trạng thái bất kỳ ADR/spec nào thành <code>approved</code>.</li>
+          </ul>
+        </section>
+
+        <section id="moi-truong-may">
+          <h2>Môi trường thực tế đã kiểm tra (06/12/2026)</h2>
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="d0-env-cap">
+            <table>
+              <caption id="d0-env-cap">Thông số môi trường đo trên máy phát triển ngày 06/12/2026</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Thành phần</th>
+                  <th scope="col">Phiên bản xác minh</th>
+                  <th scope="col">Ghi chú áp dụng cho D1</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Node.js</th><td><code>v24.19.0</code></td><td>Khớp toàn bộ ràng buộc <code>engines.node</code> của gói P0 (cập nhật thay mốc Node 22 cũ ở <code>WD-05</code>).</td></tr>
+                <tr><th scope="row">npm / corepack</th><td><code>11.17.0</code> / <code>0.35.0</code></td><td>Dùng <code>corepack</code> cấp <code>pnpm@12.26.0</code> cho <code>tools/winddoc</code> khi mở D1.</td></tr>
+                <tr><th scope="row">pnpm (global PATH)</th><td>Chưa cài trên PATH</td><td>Tách khỏi <code>bun@1.4.5</code> (đang nằm ở <code>.tools\node_modules\bun\bin</code> cho G0).</td></tr>
+                <tr><th scope="row">Git / GitHub CLI</th><td><code>2.55.0.windows.2</code> / <code>gh 2.96.0</code></td><td>Revision repo tại thời điểm kiểm tra: <code>268851f</code> (nhánh <code>chore/agent-workflow</code>).</td></tr>
+                <tr><th scope="row">RTK CLI</th><td><code>rtk 0.45.0</code></td><td>Áp dụng tiền tố <code>rtk</code> cho lệnh shell theo quy trình agent.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="danh-muc-ban-giao" class="directory">
+          <h2>Danh mục sản phẩm bàn giao D0</h2>
+          <div class="index-grid">
+            <div>
+              <h3>Hồ sơ nghiên cứu D0 (HTML)</h3>
+              <ul>
+                <li><a href="../../WindDoc-Master-Plan.html">WindDoc Master Plan (WD-00..WD-13)</a></li>
+                <li><a data-ref="DOC-WD-001" data-relation="references" href="source-ledger.html#DOC-WD-001">Source Ledger R01–R16 (20 repo)</a></li>
+                <li><a data-ref="DOC-WD-002" data-relation="references" href="candidate-lock.html#DOC-WD-002">Candidate Stack &amp; Toolchain Lock</a></li>
+                <li><a data-ref="DOC-WD-003" data-relation="references" href="poc-and-fixtures.html#DOC-WD-003">Kế hoạch PoC &amp; Thiết kế Fixture</a></li>
+                <li><a data-ref="DOC-WD-004" data-relation="references" href="d0-review.html#DOC-WD-004">Đánh giá hoàn thành D0 (d0-review)</a></li>
+                <li><a data-ref="DOC-WD-006" data-relation="references" href="d1-report.html#DOC-WD-006">Báo cáo triển khai &amp; kiểm thử D1</a></li>
+              </ul>
+            </div>
+            <div>
+              <h3>6 ADR đã duyệt (06/12/2026)</h3>
+              <ul>
+                <li><a data-ref="ADR-DOC-001" data-relation="references" href="../adr/ADR-DOC-001-html-canonical.html#ADR-DOC-001">ADR-DOC-001 · HTML làm nguồn chuẩn tắc</a></li>
+                <li><a data-ref="ADR-DOC-002" data-relation="references" href="../adr/ADR-DOC-002-id-and-relations.html#ADR-DOC-002">ADR-DOC-002 · Định danh &amp; 13 quan hệ</a></li>
+                <li><a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003 · 3 package &amp; compiler IR</a></li>
+                <li><a data-ref="ADR-DOC-004" data-relation="references" href="../adr/ADR-DOC-004-local-first-artifacts.html#ADR-DOC-004">ADR-DOC-004 · Artifact tĩnh local-first</a></li>
+                <li><a data-ref="ADR-DOC-005" data-relation="references" href="../adr/ADR-DOC-005-readonly-context-mcp.html#ADR-DOC-005">ADR-DOC-005 · CLI trước, MCP ở D4</a></li>
+                <li><a data-ref="ADR-DOC-006" data-relation="references" href="../adr/ADR-DOC-006-quality-gates-lifecycle.html#ADR-DOC-006">ADR-DOC-006 · Quality gates Q01–Q08</a></li>
+              </ul>
+            </div>
+          </div>
+          <p>Bằng chứng dữ liệu gốc: <a href="evidence/r01-r16-github-audit.json">r01-r16-github-audit.json</a> · <a href="evidence/r01-r16-manifests.json">r01-r16-manifests.json</a> · <a href="evidence/npm-candidates-audit.json">npm-candidates-audit.json</a> · <a href="evidence/d0-audit-commands.txt">d0-audit-commands.txt</a>.</p>
+        </section>
+
+        <section id="gate-phe-duyet">
+          <h2>Điều kiện exit D0 &amp; cổng phê duyệt</h2>
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="d0-gate-cap">
+            <table>
+              <caption id="d0-gate-cap">Trạng thái tách bạch giữa hoàn tất kỹ thuật, PoC và phê duyệt của chủ dự án</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Hạng mục</th>
+                  <th scope="col">Trạng thái</th>
+                  <th scope="col">Ghi chú</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Kiểm định R01–R16 + SHA/License + Evidence JSON</th><td><span class="status">Hoàn tất</span></td><td>20 repo + 26 npm query đã lưu đầy đủ; rà xong giấy phép <code>W3C</code>, <code>Apache-2.0</code>, <code>CC-BY-SA-4.0</code>, <code>MPL-2.0</code>.</td></tr>
+                <tr><th scope="row">Khóa ứng viên P0/P1 &amp; thiết kế PoC/Fixture</th><td><span class="status">Hoàn tất</span></td><td>Chốt Node <code>24.19.0</code>, <code>pnpm@12.26.0</code>, <code>typescript@5.9.3</code>, 9 PoC và 14 fixture âm tính.</td></tr>
+                <tr><th scope="row">Soạn 6 ADR (<code>ADR-DOC-001..006</code>)</th><td><span class="status">Approved</span></td><td>Đủ 9 mục chuẩn theo <code>WD-12</code>; đã phê duyệt ngày 06/12/2026.</td></tr>
+                <tr><th scope="row">Thực thi PoC runtime (<code>POC-DOC-001..009</code>)</th><td>Đã chạy trên Windows</td><td>Đã kiểm phần hiện có của 9 PoC và phát hiện lỗi ở POC-002, POC-004. <a href="poc-results.html">Xem kết quả</a>.</td></tr>
+                <tr><th scope="row">Phê duyệt của chủ dự án Khoa (<code>approved</code>)</th><td><span class="status">Approved</span></td><td>Đã phê duyệt ngày 06/12/2026 — mở khóa D1 (<code>WD-T02..WD-T08</code>).</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="ket-qua-kiem-thu">
+          <h2>Kết quả kiểm thử &amp; xác minh</h2>
+          <p>Xác minh trên worktree tại revision <code>268851f</code> (nhánh <code>chore/agent-workflow</code>) ngày 06/12/2026 (ICT).</p>
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="d0-test-cap">
+            <table>
+              <caption id="d0-test-cap">Kết quả các nhóm kiểm thử áp dụng cho D0</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Nhóm kiểm thử</th>
+                  <th scope="col">Trạng thái</th>
+                  <th scope="col">Lệnh / Thao tác &amp; kết quả thực tế</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Functional (Tĩnh &amp; Schema)</th>
+                  <td><span class="status">PASS</span></td>
+                  <td><code>rtk proxy node verify-d0.mjs</code> và <code>rtk git diff --check</code>: 0 lỗi; 20 repo (40-char SHA), 20 manifest, 26 truy vấn npm, 31 trang HTML truy cập được từ <code>README.html</code>, 10 Document ID và 53 Entity ID hợp lệ không trùng lặp, mọi <code>data-ref</code> và fragment hợp lệ, 0 thẻ <code>&lt;script&gt;</code> / URL không an toàn.</td>
+                </tr>
+                <tr>
+                  <th scope="row">End-to-End (Chrome offline)</th>
+                  <td><span class="status">PASS</span></td>
+                  <td>Mở <code>README.html</code> qua <code>file://</code> và click liên hoàn sang <code>docs/winddoc/index.html</code>, <code>source-ledger.html</code> (cuộn mục lục <code>#SRC-DOC-016</code>), <code>candidate-lock.html</code>, <code>poc-and-fixtures.html</code>, <code>ADR-DOC-001</code>, <code>ADR-DOC-003</code> và quay lại <code>README.html</code>. Kiểm tra <code>docs.css</code> (<code>[200]</code>), desktop <code>1440×900</code> và mobile <code>390×844</code> (0 tràn ngang trang, <code>.table-frame</code> cuộn nội bộ), 0 lỗi console, 0 request lỗi.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Unit</th>
+                  <td>Không áp dụng</td>
+                  <td>Mốc D0 chỉ gồm hồ sơ HTML nghiên cứu, bằng chứng JSON và ADR nháp; chưa viết mã nguồn TypeScript cho <code>tools/winddoc/</code>.</td>
+                </tr>
+                <tr>
+                  <th scope="row">PoC runtime (<code>POC-DOC-001..009</code>)</th>
+                  <td>Đã chạy trên Windows</td>
+                  <td><a href="poc-results.html">Báo cáo kết quả, log và phạm vi đã kiểm</a>.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </article>
+      <footer class="review-footer"><a href="#noi-dung">Về đầu trang</a> · <a href="../../README.html">Trang chủ tài liệu</a></footer>
+    </main>
+  </div>
+</body>
+</html>

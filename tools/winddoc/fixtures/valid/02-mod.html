@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="winddoc:id" content="DOC-MOD-001">
+  <meta name="winddoc:type" content="module-spec">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="agent-runtime">
+  <meta name="winddoc:revision" content="1">
+  <title>Đặc tả Module Agent &amp; Gateway (Fixture)</title>
+</head>
+<body><main>
+  <h1>Đặc tả Module Agent &amp; Gateway</h1>
+  <section id="MOD-AGT-001" data-type="module" data-status="approved">
+    <h2>Module Agent Runtime</h2>
+    <p>Điều phối thực thi và lắng nghe sự kiện mô hình.</p>
+    <a data-ref="MOD-GW-001" data-relation="depends-on">Phụ thuộc Gateway</a>
+    <a data-ref="EVT-AGT-001" data-relation="emits">Phát sự kiện yêu cầu</a>
+    <a data-ref="EVT-GW-001" data-relation="consumes">Nhận sự kiện phản hồi</a>
+    <a data-ref="ADR-AGT-001" data-relation="governed-by">ADR quản trị</a>
+  </section>
+  <section id="MOD-GW-001" data-type="module" data-status="approved">
+    <h2>Module Model Gateway</h2>
+    <p>Quản lý adapter nhà cung cấp mô hình.</p>
+    <a data-ref="EVT-GW-001" data-relation="emits">Phát sự kiện phản hồi</a>
+    <a data-ref="EVT-AGT-001" data-relation="consumes">Nhận sự kiện yêu cầu</a>
+  </section>
+  <section id="EVT-AGT-001" data-type="event" data-status="approved">
+    <h2>Sự kiện ModelCallRequested</h2>
+    <p>Sự kiện phát từ Agent Runtime tới Gateway.</p>
+  </section>
+  <section id="EVT-GW-001" data-type="event" data-status="approved">
+    <h2>Sự kiện ModelCallCompleted</h2>
+    <p>Sự kiện trả kết quả từ Gateway về Agent Runtime.</p>
+  </section>
+</main></body>
+</html>

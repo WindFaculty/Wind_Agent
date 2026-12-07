@@ -1,1 +1,0 @@
-{"default":{"identifier":"default","description":"Core permissions for the WindAgent window. App commands are not permission-gated; this grants the core defaults the renderer uses (window/event/path).","local":true,"windows":["main"],"permissions":["core:default"]}}

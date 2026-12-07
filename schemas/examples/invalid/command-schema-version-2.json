@@ -1,9 +1,0 @@
-{
-  "command_id": "cmd_version_2",
-  "kind": "turn.submit",
-  "schema_version": 2,
-  "correlation_id": "corr_version_2",
-  "idempotency_key": "idem_version_2",
-  "principal": { "principal_id": "prn_dev", "kind": "local_user" },
-  "payload": { "session_id": "ses_01J8Z5C9K2" }
-}

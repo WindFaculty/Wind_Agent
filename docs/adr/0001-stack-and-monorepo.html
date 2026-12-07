@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ADR 0001 · Stack và monorepo · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">W</span><a href="../../README.html">WindAgent V2</a></div>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Mục lục">
+      <p class="sidebar-title">Mục lục</p>
+      <ul>
+        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
+      </ul>
+    </nav>
+    <main id="noi-dung" tabindex="-1">
+      <header class="hero"><h1>ADR 0001 · Stack và monorepo</h1></header>
+      <article class="sample doc-body">
+<p><strong>Ngày 05/12/2026 · Áp dụng cho G0</strong></p>
+
+
+<p>Tạo Git repo mới bên cạnh checkout cũ. Cargo workspace có Desktop, protocol và runtime-host. Bun workspace có React UI. Pin Rust stable 1.97.1, Bun 1.4.5 và hai lockfile. Chọn Tauri 2.13.0, React 19.3.1 và Vite 8.4.1 sau khi chạy compile thực tế trên MSVC và build frontend bằng Bun.</p>
+
+
+<p>Dev chạy Vite trên loopback, dùng watcher của Windows cho nguồn Rust và đóng/mở lại bản Desktop khi rebuild. Frontend HMR do Vite quản lý. Thay đổi cấu hình dev yêu cầu khởi động lại lệnh dev. Repo và các lệnh hoạt động độc lập với công cụ coding agent.</p>
+
+
+
+      </article>
+    </main>
+  </div>
+</body>
+</html>

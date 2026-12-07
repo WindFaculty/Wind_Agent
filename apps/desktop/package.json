@@ -1,0 +1,26 @@
+{
+  "name": "@windagent/desktop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --bun vite",
+    "build": "bun --bun vite build",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --deny-warnings src vite.config.ts"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "@types/bun": "1.3.14",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.3.1",
+    "oxlint": "1.96.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.1"
+  }
+}

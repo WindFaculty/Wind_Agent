@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G2-001">
+  <meta name="winddoc:type" content="testing">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>WindAgent G2 · Báo cáo triển khai &amp; kiểm thử Vertical Slice · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true">W</span> <a href="../../README.html">WindAgent V2</a></span>
+      <span class="approval">Draft · Báo cáo G2 Vertical Slice</span>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Mục lục">
+      <p class="sidebar-title">Mục lục</p>
+      <ul>
+        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
+        <li><a href="../G1/index.html">Hồ sơ G1</a></li>
+        <li><a href="#tong-quan-g2">Tổng quan 7 module G2</a></li>
+        <li><a href="#tep-thay-doi">Tệp triển khai chính</a></li>
+        <li><a href="#ket-qua-tc-g1">Kết quả TC-G1-001..007</a></li>
+        <li><a href="#quality-gates">Quality gates &amp; Hồi quy G0</a></li>
+        <li><a href="#gioi-han-g2">Giới hạn &amp; phần chưa chạy</a></li>
+      </ul>
+    </nav>
+    <main id="noi-dung" tabindex="-1">
+      <header class="hero">
+        <p class="eyebrow">WindAgent V2 · Gate G2 · Vertical Slice Implementation &amp; Verification</p>
+        <h1>Báo cáo triển khai &amp; kiểm thử G2 Vertical Slice</h1>
+        <p>Triển khai trọn bộ vertical slice G2 xuyên suốt 7 module logic trong 3 Cargo workspace crate (<code>crates/protocol</code>, <code>crates/runtime-host</code>, <code>apps/desktop/src-tauri</code>) cùng giao diện React 19 (<code>apps/desktop/src</code>) và thực thi toàn bộ 7 ca kiểm thử <code>TC-G1-001..007</code> trên Windows 11 x64.</p>
+      </header>
+      <article id="DOC-G2-001" class="sample doc-body" data-type="document" data-status="draft">
+        <dl class="metadata">
+          <div><dt>Document ID</dt><dd><code>DOC-G2-001</code></dd></div>
+          <div><dt>Revision nguồn</dt><dd><code>268851f</code> + worktree cục bộ</dd></div>
+          <div><dt>Trạng thái hồ sơ G1</dt><dd>Giữ nguyên <code>draft</code> theo quyết định chủ dự án</dd></div>
+        </dl>
+
+        <section id="tong-quan-g2">
+          <h2>Tổng quan triển khai 7 module</h2>
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="g2-mod-cap">
+            <table>
+              <caption id="g2-mod-cap">Hiện thực hóa 7 module kiến trúc trong giai đoạn G2</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Module</th>
+                  <th scope="col">Thành phần đã triển khai</th>
+                  <th scope="col">Vị trí mã nguồn</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><code>MOD-PROTO-001</code></th>
+                  <td>Hợp đồng Protocol v1/v2 (<code>1 MiB</code> trần frame thương lượng), <code>#[serde(deny_unknown_fields)]</code>, <code>FrameTransport</code> trait + <code>StdioFrameTransport</code>, thông báo 1 chiều <code>Notification</code>, bộ lọc <code>redaction</code> cho API key / Bearer / PEM.</td>
+                  <td><code>crates/protocol/src/{lib,transport,redaction}.rs</code></td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>MOD-HOST-001</code></th>
+                  <td>Vòng lặp stdio bất đồng bộ 2 chiều, đàm phán v1/v2, từ chối khung quá cỡ &amp; trường lạ không làm sập Host, xử lý <code>shutdown</code> và đối soát crash recovery khi khởi động.</td>
+                  <td><code>crates/runtime-host/src/{host,main,win32}.rs</code></td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>MOD-MEM-001</code></th>
+                  <td>Kho phiên đơn chủ (<code>SessionStore</code>) ghi nguyên tử <code>state.json</code>, nhật ký JSONL đã lọc đỏ <code>events.jsonl</code> / <code>audit.jsonl</code>, đăng ký workspace và tách biệt đường dẫn Dev/Production.</td>
+                  <td><code>crates/runtime-host/src/memory.rs</code></td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>MOD-MODEL-001</code></th>
+                  <td><code>ModelGateway</code> với trần token/retry backoff, hủy hợp tác tức thì, <code>LocalDeterministicProvider</code> offline, tích hợp <code>WindowsCredentialManagerStore</code> và <code>DpapiVault</code> theo namespace profile.</td>
+                  <td><code>crates/runtime-host/src/{model,win32}.rs</code></td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>MOD-TOOL-001</code></th>
+                  <td>Policy mặc định từ chối (<code>default-deny</code>), chuẩn hóa đường dẫn chống <code>../</code> và NTFS junction escape, token phê duyệt một lần <code>ApprovalManager</code> (<code>EVT-TOOL-001</code>) và sandbox tiến trình con qua Windows Job Object.</td>
+                  <td><code>crates/runtime-host/src/tool.rs</code></td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>MOD-EXEC-001</code></th>
+                  <td>Máy trạng thái <code>Queued → Running → CancelRequested → CancelAcknowledged → Cancelled | FailedCleanup | Completed | Failed | Interrupted</code>, khử trùng lặp theo <code>clientRequestId</code> và hủy lũy đẳng.</td>
+                  <td><code>crates/runtime-host/src/exec.rs</code></td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>MOD-SHELL-001</code></th>
+                  <td>Bridge Tauri 5 command tối thiểu (<code>get_app_info</code>, <code>health_check</code>, <code>start_task</code>, <code>cancel_task</code>, <code>submit_approval</code>), quyền <code>core:event:allow-listen</code>/<code>allow-unlisten</code>, Job Object <code>KILL_ON_JOB_CLOSE</code>, log redaction và UI React 19 theo dõi stream + phê duyệt.</td>
+                  <td><code>apps/desktop/src-tauri/src/</code> &amp; <code>apps/desktop/src/</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="tep-thay-doi">
+          <h2>Danh sách tệp thay đổi &amp; bổ sung chính</h2>
+          <ul>
+            <li><strong>Workspace &amp; Script:</strong> <code>Cargo.toml</code>, <code>crates/runtime-host/Cargo.toml</code>, <code>apps/desktop/src-tauri/Cargo.toml</code>, <code>scripts/g0.ts</code>.</li>
+            <li><strong>Protocol &amp; Runtime Host:</strong> <code>crates/protocol/src/{lib,transport,redaction}.rs</code>, <code>crates/runtime-host/src/{lib,main,win32,memory,model,tool,exec,host}.rs</code>, <code>crates/runtime-host/tests/{stdio,g2_vertical_slice}.rs</code>.</li>
+            <li><strong>Desktop Bridge &amp; UI:</strong> <code>apps/desktop/src-tauri/src/{main,probe,profile,logging}.rs</code>, <code>apps/desktop/src-tauri/build.rs</code>, <code>apps/desktop/src-tauri/capabilities/main-health.json</code>, <code>apps/desktop/src-tauri/tauri.conf.json</code>, <code>apps/desktop/src-tauri/tests/{probe_faults,g2_lifecycle}.rs</code>, <code>apps/desktop/src/{App.tsx,contract.ts,contract.test.ts,style.css}</code>, <code>tests/security.test.ts</code>.</li>
+          </ul>
+        </section>
+
+        <section id="ket-qua-tc-g1">
+          <h2>Kết quả chạy 7 ca kiểm thử G2 (<code>TC-G1-001..007</code>)</h2>
+          <p>Toàn bộ 7 ca được thực thi trực tiếp qua <code>bun run test</code> (bao gồm <code>cargo test --workspace --locked -- --nocapture</code> và <code>bun test</code>) trên Windows 11 x64 sau lần chỉnh sửa cuối.</p>
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="g2-tc-cap">
+            <table>
+              <caption id="g2-tc-cap">Kết quả thực thi từng test case theo kế hoạch G1</caption>
+              <thead>
+                <tr>
+                  <th scope="col">ID</th>
+                  <th scope="col">Tên ca kiểm thử thực tế &amp; phạm vi kiểm chứng</th>
+                  <th scope="col">Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><a data-ref="TC-G1-001" data-relation="references" href="../G1/security-and-requirements.html#TC-G1-001">TC-G1-001</a></th>
+                  <td><code>tc_g1_001_protocol_v1_v2_negotiation_rejects_oversized_and_unknown_fields_without_crash</code> &amp; <code>tc_g1_001_bridge_v2_end_to_end_task_and_approval_events</code>: đàm phán v1/v2, từ chối khung quá <code>1 MiB</code> &amp; trường lạ vẫn giữ Host sống, trả <code>VERSION_MISMATCH</code> khi lệch phiên bản, đồng bộ luồng qua bridge v2.</td>
+                  <td><span class="status">PASS</span></td>
+                </tr>
+                <tr>
+                  <th scope="row"><a data-ref="TC-G1-002" data-relation="references" href="../G1/security-and-requirements.html#TC-G1-002">TC-G1-002</a></th>
+                  <td><code>tests/security.test.ts</code> + <code>logging::tests::log_redacts_secrets_before_writing</code>: xác nhận <code>withGlobalTauri: false</code>, tắt DevTools, CSP không có <code>unsafe-inline</code>, capability chỉ gồm 5 command + <code>listen/unlisten</code> (cấm <code>emit</code>/<code>shell</code>/<code>fs</code>) và 0 secret lọt ra <code>windagent.jsonl</code>.</td>
+                  <td><span class="status">PASS</span></td>
+                </tr>
+                <tr>
+                  <th scope="row"><a data-ref="TC-G1-003" data-relation="references" href="../G1/security-and-requirements.html#TC-G1-003">TC-G1-003</a></th>
+                  <td><code>tc_g1_003_crash_recovery_marks_inflight_running_task_as_interrupted</code>: ngắt đột ngột tiến trình <code>windagent-runtime-host.exe</code> khi tác vụ đang <code>Running</code>; khởi động lại xác nhận <code>recovered_interrupted_tasks == 1</code> và trạng thái chuyển về <code>Interrupted</code> (<code>PROBE_DISCONNECTED</code>).</td>
+                  <td><span class="status">PASS</span></td>
+                </tr>
+                <tr>
+                  <th scope="row"><a data-ref="TC-G1-004" data-relation="references" href="../G1/security-and-requirements.html#TC-G1-004">TC-G1-004</a></th>
+                  <td><code>tc_g1_004_cooperative_idempotent_cancellation_queued_model_child_process</code> &amp; <code>tc_g1_004_ten_cycle_job_object_zero_orphan_processes</code>: hủy ở trạng thái <code>Queued</code>, đang stream model, đang chạy tiến trình con trong Job Object, hủy lặp 3 lần lũy đẳng và 10 chu kỳ mở/đóng/drop với 0 tiến trình mồ côi.</td>
+                  <td><span class="status">PASS</span></td>
+                </tr>
+                <tr>
+                  <th scope="row"><a data-ref="TC-G1-005" data-relation="references" href="../G1/security-and-requirements.html#TC-G1-005">TC-G1-005</a></th>
+                  <td><code>tc_g1_005_model_gateway_budget_retry_cancel_redaction_and_windows_dpapi_credman</code>: retry có backoff, trần ngân sách <code>BUDGET_EXCEEDED</code>, lọc đỏ secret trong <code>EVT-MODEL-001</code>, lưu/đọc thật trên Windows Credential Manager tách prefix Dev/Prod và bảo vệ/giải mã DPAPI cô lập entropy theo profile.</td>
+                  <td><span class="status">PASS</span></td>
+                </tr>
+                <tr>
+                  <th scope="row"><a data-ref="TC-G1-006" data-relation="references" href="../G1/security-and-requirements.html#TC-G1-006">TC-G1-006</a></th>
+                  <td><code>tc_g1_006_dev_and_production_profile_storage_isolation_preserves_hashes</code>: chạy ghi tác vụ xen kẽ giữa <code>io.windagent.v2.dev</code> và <code>io.windagent.v2</code>, xác nhận byte-for-byte <code>state.json</code> và <code>workspaces.json</code> của profile còn lại không đổi.</td>
+                  <td><span class="status">PASS</span></td>
+                </tr>
+                <tr>
+                  <th scope="row"><a data-ref="TC-G1-007" data-relation="references" href="../G1/security-and-requirements.html#TC-G1-007">TC-G1-007</a></th>
+                  <td><code>tc_g1_007_tool_default_deny_traversal_junction_escape_and_onetime_approval</code>: từ chối công cụ lạ (<code>POLICY_DENIED</code>) kể cả Dev Mode, chặn <code>../</code>, đường dẫn tuyệt đối ngoài workspace và NTFS junction thật tạo bằng <code>mklink /J</code> (<code>PATH_OUT_OF_SCOPE</code>), từ chối token giả/tái sử dụng và gắn nhãn <code>untrusted</code> đã lọc đỏ.</td>
+                  <td><span class="status">PASS</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="quality-gates">
+          <h2>Quality gates &amp; Hồi quy G0</h2>
+          <ul>
+            <li><strong><code>bun run check</code>:</strong> <strong>PASS</strong> — <code>bun install --frozen-lockfile</code>, <code>cargo fetch --locked --target x86_64-pc-windows-msvc</code>, <code>tsc --noEmit</code>, <code>oxlint --deny-warnings</code> (0 cảnh báo / 0 lỗi), <code>cargo fmt --all -- --check</code>, <code>vite build</code> và <code>cargo clippy --workspace --all-targets --locked -- -D warnings</code>.</li>
+            <li><strong><code>bun run test</code>:</strong> <strong>PASS</strong> — <code>bun test</code> (4/4 test across 2 files, 33 assertions) + <code>windagent_protocol</code> (4/4) + <code>windagent_runtime_host</code> (<code>stdio</code> 2/2, <code>g2_vertical_slice</code> 6/6) + <code>windagent_desktop</code> (unit 2/2, <code>probe_faults</code> 8/8 G0 regressions, <code>g2_lifecycle</code> 2/2).</li>
+            <li><strong><code>corepack pnpm run winddoc -- validate --format json</code> &amp; <code>corepack pnpm run test</code>:</strong> Kiểm tra toàn bộ corpus bao gồm tài liệu G2.</li>
+          </ul>
+        </section>
+
+        <section id="gioi-han-g2">
+          <h2>Giới hạn ghi nhận &amp; phần chưa chạy</h2>
+          <ul>
+            <li><strong>Trạng thái hồ sơ G1:</strong> Toàn bộ <code>DOC-G1-000..004</code> và <code>ADR-G1-001..003</code> vẫn giữ trạng thái <code>draft</code> chờ chủ dự án phê duyệt chính thức.</li>
+            <li><strong>Model Provider ngoài:</strong> <code>MOD-MODEL-001</code> sử dụng <code>ModelProvider</code> trait và adapter <code>LocalDeterministicProvider</code> offline cho vertical slice; adapter HTTP tới nhà cung cấp cloud thực tế chưa triển khai trong phạm vi này (<code>Chưa chạy</code>).</li>
+            <li><strong>Đóng gói &amp; smoke NSIS (<code>bun run build</code> / <code>bun run smoke</code>):</strong> <code>Chưa chạy</code> trong lượt triển khai này; mới xác minh biên dịch frontend + toàn bộ binary/integration test qua <code>bun run check</code> và <code>bun run test</code>.</li>
+          </ul>
+        </section>
+      </article>
+      <footer class="review-footer"><a href="#noi-dung">Về đầu trang</a> · <a href="../../README.html">Trang chủ tài liệu</a></footer>
+    </main>
+  </div>
+</body>
+</html>

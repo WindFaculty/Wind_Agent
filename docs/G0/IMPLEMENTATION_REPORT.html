@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>G0 · Báo cáo triển khai · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">W</span><a href="../../README.html">WindAgent V2</a></div>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Mục lục">
+      <p class="sidebar-title">Mục lục</p>
+      <ul>
+        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
+      </ul>
+    </nav>
+    <main id="noi-dung" tabindex="-1">
+      <header class="hero"><h1>G0 · Báo cáo triển khai</h1></header>
+      <article class="sample doc-body">
+<p>WindAgent V2 nằm trong Git repo mới tại <code>D:\code_ca_nhan\WindAgent</code>. Hai workspace cùng quản lý ba crate Rust và frontend React. Repo dùng lịch sử commit cục bộ. Mã nguồn không phụ thuộc launcher hay quy trình của WindAgent cũ.</p>
+
+
+<div class="table-frame" role="region" tabindex="0" aria-labelledby="bang-1">
+<table>
+<caption id="bang-1">Hạng mục đã bàn giao</caption>
+<thead>
+<tr>
+<th scope="col">Hạng mục</th>
+<th scope="col">Bàn giao</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">G0-01–02</th>
+<td>Audit máy Windows, toolchain ghim, Cargo/Bun lockfiles, README và AGENTS</td>
+</tr>
+<tr>
+<th scope="row">G0-03–05</th>
+<td>Cửa sổ trạng thái, Dev HMR, app identifier và đường dẫn riêng, DTO v1 với kiểm tra contract đầu nhận</td>
+</tr>
+<tr>
+<th scope="row">G0-06–07</th>
+<td>Sidecar chạy thật, handshake/health/shutdown, lỗi có deadline, correlation ID và log giới hạn 256 KiB. Hai command Tauri với quyền tối thiểu</td>
+</tr>
+<tr>
+<th scope="row">G0-08–09</th>
+<td>Giao diện CLI ở root, quality gate và Windows UI Automation smoke, installer NSIS x64 current-user</td>
+</tr>
+<tr>
+<th scope="row">G0-10</th>
+<td>Báo cáo theo AT, bằng chứng Windows, hash installer, ADR và danh mục module ứng viên</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<p>G0 đã chọn Bun cục bộ vì PATH đầu phiên chưa có Bun. Chọn tên installer <strong>WindAgent V2</strong> để tách đăng ký cài đặt. Các kiểm tra chạy cục bộ. NSIS smoke gỡ bản cài thử sau khi chạy xong và giữ lại log của profile Production.</p>
+
+
+<div class="table-frame" role="region" tabindex="0" aria-labelledby="bang-2">
+<table>
+<caption id="bang-2">Giới hạn và việc chuyển tiếp</caption>
+<thead>
+<tr>
+<th scope="col">Giới hạn</th>
+<th scope="col">Ảnh hưởng và việc chuyển tiếp</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">WebView2 Evergreen là prerequisite</th>
+<td>Cần có runtime trên máy chạy. Xem lại cách cung cấp WebView2 khi lập kế hoạch phân phối</td>
+</tr>
+<tr>
+<th scope="row">Bản NSIS thử nghiệm chưa ký</th>
+<td>Cần thiết lập chứng thư và xác minh chữ ký trước khi phân phối bản phát hành</td>
+</tr>
+<tr>
+<th scope="row">Cold start ở mức tiến trình trên một máy Windows 11</th>
+<td>Mở rộng ma trận sang reboot, máy thứ hai và Windows 10 nếu yêu cầu hỗ trợ</td>
+</tr>
+<tr>
+<th scope="row">Repo cục bộ</th>
+<td>Chạy quality gate tại máy kiểm thử. Có thể đưa các lệnh gốc vào runner Windows khi thiết lập hosted CI</td>
+</tr>
+<tr>
+<th scope="row">Stdio phụ thuộc vòng đời Desktop</th>
+<td>Đánh giá runtime chạy nền, ranh giới IPC và phục hồi ở G1</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<p>Xem <a href="TEST_REPORT.html">kết quả từng tiêu chí</a>, <a href="G0-GATE.html">quyết định gate</a> và <a href="../module-catalog.html">danh mục G1</a>.</p>
+
+
+
+      </article>
+    </main>
+  </div>
+</body>
+</html>

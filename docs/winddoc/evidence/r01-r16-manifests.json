@@ -1,0 +1,518 @@
+[
+    {
+        "id":  "R01",
+        "repo":  "speced/respec",
+        "manifest":  {
+                         "name":  "respec",
+                         "version":  "37.8.1",
+                         "type":  "module",
+                         "license":  "W3C",
+                         "engines":  {
+                                         "node":  "\u003e=26"
+                                     },
+                         "main":  "./tools/respecDocWriter.js",
+                         "exports":  "no",
+                         "packageManager":  "pnpm@12.10.0",
+                         "deps":  [
+                                      "finalhandler",
+                                      "marked",
+                                      "puppeteer",
+                                      "sade",
+                                      "serve-static"
+                                  ],
+                         "testScript":  "pnpm test:unit \u0026\u0026 pnpm test:integration"
+                     },
+        "subPath":  "src",
+        "subEntries":  "README.md, aom, core, dini, jsconfig.json, respec.js, styles, type-helper.d.ts, ui, w3c"
+    },
+    {
+        "id":  "R02",
+        "repo":  "w3c/reffy",
+        "manifest":  {
+                         "name":  "reffy",
+                         "version":  "21.3.5",
+                         "type":  "module",
+                         "license":  "MIT",
+                         "engines":  {
+                                         "node":  "\u003e=22.19.0"
+                                     },
+                         "main":  "index.js",
+                         "exports":  "no",
+                         "packageManager":  null,
+                         "deps":  [
+                                      "ajv",
+                                      "ajv-formats",
+                                      "commander",
+                                      "fetch-filecache-for-crawling",
+                                      "puppeteer",
+                                      "semver",
+                                      "web-specs",
+                                      "webidl2"
+                                  ],
+                         "testScript":  "node --test"
+                     },
+        "subPath":  "src",
+        "subEntries":  "browserlib, cli, lib, postprocessing, specs"
+    },
+    {
+        "id":  "R03",
+        "repo":  "w3c/webref",
+        "manifest":  {
+                         "name":  "webref",
+                         "version":  "0.0.1",
+                         "type":  "module",
+                         "license":  "MIT",
+                         "engines":  {
+                                         "node":  "\u003e=20"
+                                     },
+                         "main":  null,
+                         "exports":  "no",
+                         "packageManager":  null,
+                         "deps":  {
+
+                                  },
+                         "testScript":  "node --test --test-reporter=spec"
+                     },
+        "subPath":  "tools",
+        "subEntries":  "add-css-longhands.js, amend-css-syntaxes.js, amend-event-data.js, apply-patches.js, bump-packages-minor.js, clean-abandoned-files.js, clean-dropped-specs-files.js, clean-patches.js, commit-curated.js, create-patch.js, css-json-to-ttl.js, drop-css-property-duplicates.js, merge-cddl.js, octokit.js, prepare-curated.js, prepare-packages.js, prepare-release.js, release-autopackages.js, release-package.js, utils.js"
+    },
+    {
+        "id":  "R04",
+        "repo":  "jackyzha0/quartz",
+        "manifest":  {
+                         "name":  "@jackyzha0/quartz",
+                         "version":  "5.5.0",
+                         "type":  "module",
+                         "license":  "MIT",
+                         "engines":  {
+                                         "npm":  "\u003e=10.9.2",
+                                         "node":  "\u003e=22.22"
+                                     },
+                         "main":  null,
+                         "exports":  "no",
+                         "packageManager":  null,
+                         "deps":  [
+                                      "@clack/prompts",
+                                      "@floating-ui/dom",
+                                      "@myriaddreamin/rehype-typst",
+                                      "@napi-rs/simple-git",
+                                      "@quartz-community/alias-redirects",
+                                      "@quartz-community/article-title",
+                                      "@quartz-community/backlinks",
+                                      "@quartz-community/bases-page",
+                                      "@quartz-community/breadcrumbs",
+                                      "@quartz-community/canvas-page",
+                                      "@quartz-community/citations",
+                                      "@quartz-community/cname",
+                                      "@quartz-community/comments",
+                                      "@quartz-community/content-meta",
+                                      "@quartz-community/content-page",
+                                      "@quartz-community/created-modified-date",
+                                      "@quartz-community/darkmode",
+                                      "@quartz-community/description",
+                                      "@quartz-community/encrypted-pages",
+                                      "@quartz-community/explicit-publish",
+                                      "@quartz-community/explorer",
+                                      "@quartz-community/favicon",
+                                      "@quartz-community/folder-page",
+                                      "@quartz-community/footer",
+                                      "@quartz-community/github-flavored-markdown",
+                                      "@quartz-community/graph",
+                                      "@quartz-community/hard-line-breaks",
+                                      "@quartz-community/latex",
+                                      "@quartz-community/note-properties",
+                                      "@quartz-community/obsidian-flavored-markdown",
+                                      "@quartz-community/og-image",
+                                      "@quartz-community/ox-hugo",
+                                      "@quartz-community/page-title",
+                                      "@quartz-community/reader-mode",
+                                      "@quartz-community/recent-notes",
+                                      "@quartz-community/roam",
+                                      "@quartz-community/search",
+                                      "@quartz-community/short-permalinks",
+                                      "@quartz-community/spacer",
+                                      "@quartz-community/stacked-pages",
+                                      "@quartz-community/syntax-highlighting",
+                                      "@quartz-community/table-of-contents",
+                                      "@quartz-community/tag-list",
+                                      "@quartz-community/tag-page",
+                                      "@quartz-community/unlisted-pages",
+                                      "@quartz-themes/core",
+                                      "ansi-truncate",
+                                      "async-mutex",
+                                      "chokidar",
+                                      "esbuild-sass-plugin",
+                                      "globby",
+                                      "gray-matter",
+                                      "hast-util-from-html",
+                                      "hast-util-to-html",
+                                      "hast-util-to-jsx-runtime",
+                                      "is-absolute-url",
+                                      "isomorphic-git",
+                                      "js-yaml",
+                                      "lightningcss",
+                                      "micromorph",
+                                      "minimatch",
+                                      "preact",
+                                      "preact-render-to-string",
+                                      "pretty-bytes",
+                                      "pretty-time",
+                                      "remark-frontmatter",
+                                      "remark-parse",
+                                      "remark-rehype",
+                                      "rfdc",
+                                      "semver",
+                                      "serve-handler",
+                                      "sharp",
+                                      "source-map-support",
+                                      "to-vfile",
+                                      "toml",
+                                      "unified",
+                                      "unist-util-visit",
+                                      "vfile",
+                                      "workerpool",
+                                      "ws",
+                                      "yaml",
+                                      "yargs"
+                                  ],
+                         "testScript":  "tsx --test"
+                     },
+        "subPath":  "quartz",
+        "subEntries":  "bootstrap-cli.mjs, bootstrap-worker.mjs, build.ts, cfg.ts, cli, components, i18n, plugins, processors, static, styles, util, worker.ts"
+    },
+    {
+        "id":  "R05",
+        "repo":  "strictdoc-project/strictdoc",
+        "manifest":  "#\n# @relation(SDOC-SRS-8, scope=file)\n#\n\n[build-system]\nrequires = [\"hatchling\"]\nbuild-backend = \"hatchling.build\"\n\n[tool.hatch.version]\npath = \"strictdoc/__init__.py\"\n\n[tool.hatch.build]\nexclude = [\n    # Without this, the folder is still included to the output tar.gz because it has a Markdown file.\n    \"/developer\",\n    \"/submodules\",\n]\n\n[tool.hatch.build.targets.sdist]\ninclude = [\n    \"/strictdoc/\",\n    \"LICENSE\",\n    \"NOTICE\",\n    \"README.md\",\n    \"pyproject.toml\"\n]\n\n[tool.hatch.build.targets.wheel]\ninclude = [\n    \"/strictdoc/\",\n]\n\n[project]\nname = \"strictdoc\"\ndynamic = [\"version\"]",
+        "subPath":  "strictdoc",
+        "subEntries":  "__init__.py, api, backend, cli, core, export, features, formats, helpers, html, server"
+    },
+    {
+        "id":  "R06",
+        "repo":  "docmd-io/docmd",
+        "manifest":  {
+                         "name":  "@docmd/monorepo",
+                         "version":  "0.10.2",
+                         "type":  null,
+                         "license":  "MIT",
+                         "engines":  {
+                                         "node":  "\u003e=20.0.0"
+                                     },
+                         "main":  null,
+                         "exports":  "no",
+                         "packageManager":  "pnpm@10.33.2",
+                         "deps":  {
+
+                                  },
+                         "testScript":  ""
+                     },
+        "subPath":  "packages",
+        "subEntries":  "api, core, deployer, engines, legacy, live, parser, plugins, templates, themes, tui, ui, utils"
+    },
+    {
+        "id":  "R07",
+        "repo":  "mintlify/docs",
+        "manifest":  {
+                         "name":  null,
+                         "version":  null,
+                         "type":  null,
+                         "license":  null,
+                         "engines":  null,
+                         "main":  null,
+                         "exports":  "no",
+                         "packageManager":  null,
+                         "deps":  [
+                                      "@paper-design/shaders-react",
+                                      "react",
+                                      "react-dom",
+                                      "react-is",
+                                      "recharts"
+                                  ],
+                         "testScript":  ""
+                     },
+        "subPath":  "ai",
+        "subEntries":  "admin-mcp-editing.mdx, admin-mcp-tools.mdx, agent-ready-content.mdx, bring-your-own-model.mdx, contextual-menu.mdx, llmstxt.mdx, markdown-export.mdx, mintlify-mcp.mdx, model-context-protocol.mdx, skillmd.mdx"
+    },
+    {
+        "id":  "R08",
+        "repo":  "arc42/arc42-template",
+        "manifest":  null,
+        "subPath":  "EN",
+        "subEntries":  "adoc, arc42-template.adoc, images, translation, version.properties"
+    },
+    {
+        "id":  "R09",
+        "repo":  "evildmp/diataxis-documentation-framework",
+        "manifest":  null,
+        "subPath":  "source",
+        "subEntries":  "application.rst, colophon.rst, compass.rst, conf.py, explanation.rst, foundations.rst, how-to-guides.rst, how-to-use-diataxis.rst, images, index.rst, map.rst, news.rst, quality.rst, reference-explanation.rst, reference.rst, start-here.rst, theory.rst, translation.rst, tutorials-how-to.rst, tutorials.rst"
+    },
+    {
+        "id":  "R10a",
+        "repo":  "w3c/spec-prod",
+        "manifest":  {
+                         "name":  null,
+                         "version":  null,
+                         "type":  "module",
+                         "license":  null,
+                         "engines":  {
+                                         "node":  "^26"
+                                     },
+                         "main":  null,
+                         "exports":  "no",
+                         "packageManager":  "pnpm@12.16.1",
+                         "deps":  [
+                                      "@actions/core",
+                                      "finalhandler",
+                                      "puppeteer",
+                                      "serve-static",
+                                      "subresources",
+                                      "yaml"
+                                  ],
+                         "testScript":  ""
+                     },
+        "subPath":  "src",
+        "subEntries":  "build.ts, constants.ts, deploy-gh-pages.ts, deploy-w3c-echidna.ts, prepare-build.ts, prepare-deploy.ts, prepare-validate.ts, prepare.ts, setup.ts, utils.ts, validate-input-markup.ts, validate-links.ts, validate-markup.ts, validate-pubrules.ts, validate-webidl.ts"
+    },
+    {
+        "id":  "R10b",
+        "repo":  "specinfra/pr-preview",
+        "manifest":  {
+                         "name":  "pr-preview",
+                         "version":  "0.3.0",
+                         "type":  null,
+                         "license":  "Apache-2.0",
+                         "engines":  {
+                                         "node":  "\u003e=20.0.0 \u003c24.0.0"
+                                     },
+                         "main":  "index.js",
+                         "exports":  "no",
+                         "packageManager":  null,
+                         "deps":  [
+                                      "@snyk/express-x-hub",
+                                      "aws-sdk",
+                                      "body-parser",
+                                      "dateformat",
+                                      "emu-algify",
+                                      "entities",
+                                      "express",
+                                      "jsonwebtoken",
+                                      "mkdirp-promise",
+                                      "mustache",
+                                      "pino",
+                                      "pino-pretty",
+                                      "request",
+                                      "simple-github",
+                                      "strip-ansi",
+                                      "tv4",
+                                      "urlencode",
+                                      "webidl-grammar-post-processor"
+                                  ],
+                         "testScript":  "mocha -u tdd ./test/**.js ./test/**/*.js"
+                     },
+        "subPath":  "lib",
+        "subEntries":  "GH_API.json, app.js, auth.js, cache.js, controller.js, fetch-url.js, github-api.js, logger.js, mix.js, mixins, models, post-processor.js, scan-includes.js, services.js, startup-queue.js, utils, views, wattsi-client.js"
+    },
+    {
+        "id":  "R11a",
+        "repo":  "rehypejs/rehype",
+        "manifest":  {
+                         "name":  "rehype",
+                         "version":  null,
+                         "type":  "module",
+                         "license":  "MIT",
+                         "engines":  null,
+                         "main":  null,
+                         "exports":  "no",
+                         "packageManager":  null,
+                         "deps":  {
+
+                                  },
+                         "testScript":  "npm run build \u0026\u0026 npm run format \u0026\u0026 npm run test-coverage"
+                     },
+        "subPath":  "packages",
+        "subEntries":  "rehype-cli, rehype-parse, rehype-stringify, rehype"
+    },
+    {
+        "id":  "R11b",
+        "repo":  "unifiedjs/unified",
+        "manifest":  {
+                         "name":  "unified",
+                         "version":  "11.0.5",
+                         "type":  "module",
+                         "license":  "MIT",
+                         "engines":  null,
+                         "main":  null,
+                         "exports":  "yes",
+                         "packageManager":  null,
+                         "deps":  [
+                                      "@types/unist",
+                                      "bail",
+                                      "devlop",
+                                      "extend",
+                                      "is-plain-obj",
+                                      "trough",
+                                      "vfile"
+                                  ],
+                         "testScript":  "npm run build \u0026\u0026 npm run format \u0026\u0026 npm run test-coverage"
+                     },
+        "subPath":  "lib",
+        "subEntries":  "callable-instance.js, index.js"
+    },
+    {
+        "id":  "R11c",
+        "repo":  "inikulin/parse5",
+        "manifest":  {
+                         "name":  "parse5-build-scripts",
+                         "version":  null,
+                         "type":  "module",
+                         "license":  null,
+                         "engines":  null,
+                         "main":  null,
+                         "exports":  "no",
+                         "packageManager":  null,
+                         "deps":  {
+
+                                  },
+                         "testScript":  "npm run lint \u0026\u0026 npm run unit-tests"
+                     },
+        "subPath":  "packages",
+        "subEntries":  "parse5-html-rewriting-stream, parse5-htmlparser2-tree-adapter, parse5-parser-stream, parse5-plain-text-conversion-stream, parse5-sax-parser, parse5"
+    },
+    {
+        "id":  "R12",
+        "repo":  "vitejs/vite",
+        "manifest":  {
+                         "name":  "@vitejs/vite-monorepo",
+                         "version":  null,
+                         "type":  "module",
+                         "license":  null,
+                         "engines":  {
+                                         "node":  "^20.19.0 || \u003e=22.12.0"
+                                     },
+                         "main":  null,
+                         "exports":  "no",
+                         "packageManager":  "pnpm@12.23.0",
+                         "deps":  {
+
+                                  },
+                         "testScript":  "pnpm test-unit \u0026\u0026 pnpm test-e2e"
+                     },
+        "subPath":  "packages",
+        "subEntries":  "create-vite, plugin-legacy, vite"
+    },
+    {
+        "id":  "R13",
+        "repo":  "Pagefind/pagefind",
+        "manifest":  "[workspace]\n\nmembers = [\"pagefind\", \"pagefind_stem\"]\nexclude = [\"pagefind_web\"]\nresolver = \"2\"\n\n[profile.release]\nopt-level = \"s\"\nlto = true\nstrip = true",
+        "subPath":  "pagefind/src",
+        "subEntries":  "fossick, fragments, index, lib.rs, logging.rs, main.rs, options.rs, output, playground.rs, runner.rs, serve.rs, service, utils.rs"
+    },
+    {
+        "id":  "R14",
+        "repo":  "graphology/graphology",
+        "manifest":  {
+                         "name":  "root",
+                         "version":  null,
+                         "type":  null,
+                         "license":  null,
+                         "engines":  null,
+                         "main":  null,
+                         "exports":  "no",
+                         "packageManager":  null,
+                         "deps":  [
+                                      "graphology",
+                                      "graphology-assertions",
+                                      "graphology-bipartite",
+                                      "graphology-canvas",
+                                      "graphology-communities-leiden",
+                                      "graphology-communities-louvain",
+                                      "graphology-components",
+                                      "graphology-cores",
+                                      "graphology-dag",
+                                      "graphology-generators",
+                                      "graphology-gexf",
+                                      "graphology-graphml",
+                                      "graphology-indices",
+                                      "graphology-layout",
+                                      "graphology-layout-force",
+                                      "graphology-layout-forceatlas2",
+                                      "graphology-layout-noverlap",
+                                      "graphology-library",
+                                      "graphology-metrics",
+                                      "graphology-minivan",
+                                      "graphology-operators",
+                                      "graphology-shortest-path",
+                                      "graphology-similarity",
+                                      "graphology-simple-path",
+                                      "graphology-sparsification",
+                                      "graphology-svg",
+                                      "graphology-traversal",
+                                      "graphology-types",
+                                      "graphology-utils"
+                                  ],
+                         "testScript":  "lerna run test"
+                     },
+        "subPath":  "src",
+        "subEntries":  "assertions, bipartite, canvas, communities-leiden, communities-louvain, components, cores, dag, generators, gexf, graphml, graphology, indices, layout-force, layout-forceatlas2, layout-noverlap, layout, library, metrics, minivan"
+    },
+    {
+        "id":  "R15",
+        "repo":  "modelcontextprotocol/typescript-sdk",
+        "manifest":  {
+                         "name":  "@modelcontextprotocol/sdk",
+                         "version":  "2.0.0-alpha.0",
+                         "type":  "module",
+                         "license":  "Apache-2.0",
+                         "engines":  {
+                                         "node":  "\u003e=20"
+                                     },
+                         "main":  null,
+                         "exports":  "no",
+                         "packageManager":  "pnpm@10.26.1",
+                         "deps":  {
+
+                                  },
+                         "testScript":  ""
+                     },
+        "subPath":  "packages",
+        "subEntries":  "client, codemod, core-internal, core, middleware, server-legacy, server"
+    },
+    {
+        "id":  "R16a",
+        "repo":  "lycheeverse/lychee",
+        "manifest":  "[workspace]\nmembers = [\"lychee-bin\", \"lychee-lib\", \"examples/*\", \"benches\", \"test-utils\"]\nresolver = \"2\"\n\n[workspace.package]\nversion = \"0.24.2\"",
+        "subPath":  "lychee-lib/src",
+        "subEntries":  "archive, async_lib, basic_auth, chain, checker, client.rs, collector.rs, extract, filter, lib.rs, quirks, ratelimit, remap.rs, retry.rs, types, utils"
+    },
+    {
+        "id":  "R16b",
+        "repo":  "html-validate/html-validate",
+        "manifest":  {
+                         "name":  "html-validate",
+                         "version":  "11.26.0",
+                         "type":  "commonjs",
+                         "license":  "MIT",
+                         "engines":  {
+                                         "node":  "^22.22.0 || \u003e= 24.8.0"
+                                     },
+                         "main":  "dist/cjs/index.js",
+                         "exports":  "yes",
+                         "packageManager":  null,
+                         "deps":  [
+                                      "@html-validate/stylish",
+                                      "@html-validate/w3c-data",
+                                      "@sidvind/better-ajv-errors",
+                                      "ajv",
+                                      "deepmerge",
+                                      "ignore",
+                                      "kleur",
+                                      "prompts",
+                                      "semver"
+                                  ],
+                         "testScript":  "jest --ci \u0026\u0026 vitest run"
+                     },
+        "subPath":  "src",
+        "subEntries":  "__mocks__, __snapshots__, autofix, browser.ts, cli, common.ts, config, context, dom, elements, engine, error-descriptor.ts, error-fixer.ts, error, event, flat-config, formatters, generated, html5.ts, htmlvalidate.browser.ts"
+    }
+]

@@ -1,149 +1,17 @@
 [workspace]
-resolver = "2"
-members = [
-    "core/kernel/wind-kernel",
-    "agent/wind-agent",
-    "services/router/wind-model",
-    "runtime/execution/wind-tooling",
-    "agent/session/wind-session",
-    "agent/context/wind-context",
-    "features/coding/wind-code-intelligence",
-    "features/local-decision/wind-decision",
-    "agent/memory/wind-memory",
-    "agent/skills/wind-skills",
-    "agent/evolution/wind-evolution",
-    "evaluation/wind-evaluation",
-    "runtime/security/wind-security",
-    "infrastructure/platform/wind-platform",
-    "infrastructure/adapters/wind-adapters",
-    "runtime/wind-runtime",
-    "core/protocol/wind-protocol",
-    "tests/support/wind-fixtures",
-    "runtime/workspace/wind-workspace",
-    "tests/architecture/crates/wind-architecture-tests",
-    "services/router/wind-router",
-    "apps/cli",
-    "apps/host",
-    "apps/supervisor",
-    "apps/desktop",
-    "apps/desktop-app",
-    "integrations/sdk/wind-integration-sdk",
-    "integrations/host/wind-integration-host",
-    "integrations/mcp/wind-integration-mcp",
-    "features/browser/wind-integration-browser",
-    "features/desktop-control/wind-integration-desktop",
-    "features/coding/wind-integration-vscode",
-    "features/recording/wind-capture",
-    "features/film/unity/wind-integration-unity",
-    "features/film/unreal/wind-integration-unreal",
-    "features/research/wind-integration-research",
-    "features/film/meshy/wind-integration-meshy",
-    "features/film/blender/wind-integration-blender",
-    "features/film/resolve/wind-integration-resolve",
-]
+members = ["apps/desktop/src-tauri", "crates/protocol", "crates/runtime-host"]
+resolver = "3"
 
 [workspace.package]
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 rust-version = "1.97"
-license = "LicenseRef-Proprietary"
 publish = false
 
 [workspace.dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.145"
-thiserror = "2.0.17"
-time = { version = "0.3.44", features = ["serde", "parsing", "formatting", "macros"] }
-toml = "0.8.23"
-tracing = "0.1.41"
-tracing-subscriber = { version = "0.3.20", features = ["json", "fmt", "env-filter"] }
-clap = { version = "4.5.51", features = ["derive"] }
-tempfile = "3.17.1"
-rusqlite = { version = "0.31.0", features = ["bundled"] }
-sha2 = "0.10"
-libc = "0.2"
-reqwest = { version = "0.13", default-features = false, features = [
-    "json",
-    "rustls",
-    "stream",
-    "charset",
-    "system-proxy",
-] }
-tokio = { version = "1.53", features = ["rt", "net", "time", "sync", "macros"] }
-tokio-stream = "0.1"
-axum = { version = "0.8", default-features = false, features = [
-    "json",
-    "http1",
-    "tokio",
-    "query",
-] }
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
-tree-sitter = "0.24"
-tree-sitter-python = "0.23"
-tree-sitter-rust = "0.23"
-windows-sys = { version = "0.59", features = [
-    "Win32_Foundation",
-    "Win32_Security",
-    "Win32_Security_Authorization",
-    "Win32_Security_Credentials",
-    "Win32_Security_Isolation",
-    "Win32_Storage_FileSystem",
-    "Win32_System_Diagnostics_ToolHelp",
-    "Win32_System_JobObjects",
-    "Win32_System_Threading",
-    "Win32_System_IO",
-    "Win32_System_Pipes",
-    "Win32_System_RemoteDesktop",
-    "Win32_System_Registry",
-    "Win32_System_Console",
-    "Win32_System_Com",
-] }
-
-wind-kernel = { path = "core/kernel/wind-kernel" }
-wind-agent = { path = "agent/wind-agent" }
-wind-model = { path = "services/router/wind-model" }
-wind-tooling = { path = "runtime/execution/wind-tooling" }
-wind-session = { path = "agent/session/wind-session" }
-wind-context = { path = "agent/context/wind-context" }
-wind-code-intelligence = { path = "features/coding/wind-code-intelligence" }
-wind-decision = { path = "features/local-decision/wind-decision" }
-wind-memory = { path = "agent/memory/wind-memory" }
-wind-skills = { path = "agent/skills/wind-skills" }
-wind-evolution = { path = "agent/evolution/wind-evolution" }
-wind-evaluation = { path = "evaluation/wind-evaluation" }
-wind-security = { path = "runtime/security/wind-security" }
-wind-platform = { path = "infrastructure/platform/wind-platform" }
-wind-adapters = { path = "infrastructure/adapters/wind-adapters" }
-wind-runtime = { path = "runtime/wind-runtime" }
-wind-protocol = { path = "core/protocol/wind-protocol" }
-wind-fixtures = { path = "tests/support/wind-fixtures" }
-wind-workspace = { path = "runtime/workspace/wind-workspace" }
-wind-cli = { path = "apps/cli" }
-wind-router = { path = "services/router/wind-router" }
-wind-host = { path = "apps/host" }
-wind-supervisor = { path = "apps/supervisor" }
-wind-desktop = { path = "apps/desktop" }
-wind-desktop-app = { path = "apps/desktop-app" }
-wind-integration-sdk = { path = "integrations/sdk/wind-integration-sdk" }
-wind-integration-host = { path = "integrations/host/wind-integration-host" }
-wind-integration-mcp = { path = "integrations/mcp/wind-integration-mcp" }
-wind-integration-browser = { path = "features/browser/wind-integration-browser" }
-wind-integration-desktop = { path = "features/desktop-control/wind-integration-desktop" }
-wind-integration-vscode = { path = "features/coding/wind-integration-vscode" }
-wind-capture = { path = "features/recording/wind-capture" }
-wind-integration-unity = { path = "features/film/unity/wind-integration-unity" }
-wind-integration-unreal = { path = "features/film/unreal/wind-integration-unreal" }
-wind-integration-research = { path = "features/research/wind-integration-research" }
-wind-integration-meshy = { path = "features/film/meshy/wind-integration-meshy" }
-wind-integration-blender = { path = "features/film/blender/wind-integration-blender" }
-wind-integration-resolve = { path = "features/film/resolve/wind-integration-resolve" }
-
-[profile.dev]
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
-debug = false
-
-[profile.release]
-lto = "thin"
-codegen-units = 1
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt", "rt-multi-thread", "sync", "time"] }
+uuid = { version = "1", features = ["v4"] }
+windagent-protocol = { path = "crates/protocol" }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Threading"] }

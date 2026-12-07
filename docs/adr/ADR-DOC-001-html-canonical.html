@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-001">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR-DOC-001 · HTML làm nguồn chuẩn tắc (SSOT) · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true">W</span> <a href="../../README.html">WindAgent V2</a></span>
+      <span class="approval">Approved · Đã duyệt 06/12/2026</span>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Mục lục">
+      <p class="sidebar-title">Mục lục</p>
+      <ul>
+        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
+        <li><a href="../winddoc/index.html">WindDoc D0 Hub</a></li>
+        <li><a href="#ADR-DOC-001">ADR-DOC-001</a></li>
+        <li><a href="#context">Bối cảnh</a></li>
+        <li><a href="#assumptions">Giả định</a></li>
+        <li><a href="#alternatives">Phương án &amp; tiêu chí</a></li>
+        <li><a href="#decision">Quyết định</a></li>
+        <li><a href="#consequences">Hệ quả &amp; ràng buộc pháp lý</a></li>
+        <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+        <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
+        <li><a href="#evidence">Bằng chứng</a></li>
+      </ul>
+    </nav>
+    <main id="noi-dung" tabindex="-1">
+      <header class="hero">
+        <p class="eyebrow">WindDoc · D0 Architecture Decision Record</p>
+        <h1>ADR-DOC-001 · HTML làm nguồn chuẩn tắc (SSOT)</h1>
+        <p>Mọi tài liệu chuẩn tắc của WindAgent và WindDoc chỉ có một nguồn chân lý là HTML semantic; các biểu diễn JSON, portal, graph và context cho AI đều được biên dịch từ nguồn này.</p>
+      </header>
+      <article class="sample doc-body">
+        <section id="ADR-DOC-001" data-type="adr" data-status="approved">
+          <h2>Trạng thái và định danh quyết định</h2>
+          <dl class="metadata">
+            <div><dt>Decision ID</dt><dd><code>ADR-DOC-001</code> (Document <code>DOC-ADR-001</code>)</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="status">Approved</span> · Chủ dự án Khoa đã duyệt ngày 06/12/2026</dd></div>
+            <div><dt>Phạm vi áp dụng</dt><dd>D0 Research Lock → D1+ WindDoc &amp; WindAgent Corpus</dd></div>
+          </dl>
+
+          <h3 id="context">Bối cảnh</h3>
+          <p>Kho WindAgent V2 đã chuyển toàn bộ hồ sơ G0 và quy trình sang HTML tĩnh offline (xem <a href="../demos/style-tai-lieu.html">demo chuyển đổi HTML</a>). Trong hệ sinh thái công cụ tài liệu, hầu hết SSG phổ biến như Quartz hoặc docmd mặc định Markdown/MDX làm nguồn, còn StrictDoc dùng định dạng riêng <code>.sdoc</code>. Nếu duy trì đồng thời Markdown và HTML viết tay cho cùng một đặc tả, hai nguồn sẽ lệch nhau theo thời gian và làm mất tính xác định của truy vết.</p>
+
+          <h3 id="assumptions">Giả định</h3>
+          <ul>
+            <li>Tác giả và coding agent có thể chỉnh sửa trực tiếp HTML semantic theo bộ mẫu chuẩn và quy chuẩn ở <a href="../style-guide.html">style-guide.html</a>.</li>
+            <li>Trình duyệt desktop hiện đại và trình phân tích HTML5 (<code>parse5</code> / <code>rehype-parse</code>) đọc cùng một cây DOM chuẩn WHATWG với văn bản tiếng Việt UTF-8.</li>
+            <li><code>AGENTS.md</code> và <code>README.md</code> (nếu tồn tại theo yêu cầu công cụ) chỉ là stub điều hướng tối thiểu, không mang nội dung đặc tả thứ hai.</li>
+          </ul>
+
+          <h3 id="alternatives">Phương án đã cân nhắc &amp; tiêu chí đánh giá</h3>
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="adr1-alt-cap">
+            <table>
+              <caption id="adr1-alt-cap">So sánh các phương án nguồn chuẩn tắc</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Phương án</th>
+                  <th scope="col">Ưu điểm</th>
+                  <th scope="col">Nhược điểm / rủi ro</th>
+                  <th scope="col">Kết luận</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">A · HTML semantic làm SSOT duy nhất (chọn)</th>
+                  <td>Đọc trực tiếp qua <code>file://</code> ngay cả khi tắt JS; đồng nhất với hồ sơ G0 hiện có; giữ trọn vị trí dòng/cột nguồn qua HAST/parse5.</td>
+                  <td>Tốn công hơn Markdown khi viết tay nếu thiếu template và snippet kiểm tra.</td>
+                  <td>Chọn (Adapt từ R01 ReSpec + R11 rehype).</td>
+                </tr>
+                <tr>
+                  <th scope="row">B · Markdown / MDX SSG (Quartz, docmd)</th>
+                  <td>Cú pháp viết nhanh, hệ plugin phong phú.</td>
+                  <td>Trái nguyên tắc HTML-native đã chốt ở G0; MDX trộn biểu thức JS gây rủi ro thực thi/bảo mật và không mở trực tiếp từ <code>file://</code>.</td>
+                  <td>Loại làm nguồn; chỉ học kiến trúc index/output.</td>
+                </tr>
+                <tr>
+                  <th scope="row">C · DSL riêng (.sdoc kiểu StrictDoc)</th>
+                  <td>Schema requirement chặt ngay từ parser.</td>
+                  <td>Đòi hỏi toolchain Python/custom syntax; không đọc trực tiếp bằng trình duyệt khi chưa compile.</td>
+                  <td>Loại cú pháp; chỉ học mô hình typed edge và coverage.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3 id="decision">Quyết định</h3>
+          <ol>
+            <li><strong>100% tài liệu chuẩn tắc là HTML tĩnh:</strong> Mọi đặc tả yêu cầu, research, kiến trúc, module, contract, bảo mật, test case, runbook và ADR đều được soạn và lưu trữ bằng HTML semantic UTF-8.</li>
+            <li><strong>Một chiều sinh dẫn xuất:</strong> Registry JSON, đồ thị quan hệ, chỉ mục tìm kiếm, context snapshot cho AI và các trang portal tĩnh đều là artifact sinh từ compiler; tuyệt đối không chỉnh tay output trong <code>dist/</code> hoặc duy trì bản Markdown song song.</li>
+            <li><strong>Cấm thực thi script từ tài liệu nguồn:</strong> Nội dung nguồn HTML được coi là dữ liệu không tin cậy (untrusted input); compiler không nạp script ReSpec qua CDN và không thực thi JS nhúng trong tài liệu nguồn.</li>
+            <li><strong>Ràng buộc bản quyền mẫu R08/R09 (CC-BY-SA-4.0):</strong> Chỉ tham khảo cấu trúc khái niệm của arc42 và Diátaxis để tự viết template HTML nguyên bản; nghiêm cấm sao chép hoặc dịch nguyên văn văn bản mẫu của hai nguồn này vào corpus WindAgent.</li>
+          </ol>
+
+          <h3 id="consequences">Hệ quả &amp; ràng buộc</h3>
+          <ul>
+            <li><strong>Tích cực:</strong> Không có độ lệch giữa tài liệu đọc offline trên trình duyệt và đầu vào compiler; bảo toàn 100% tài liệu HTML G0 hiện hữu.</li>
+            <li><strong>Chi phí phải chịu:</strong> Cần cung cấp bộ mẫu HTML copy-paste sạch ở <code>docs/templates/</code> và source lint báo vị trí dòng/cột rõ ràng ở D1.</li>
+            <li><strong>Nghĩa vụ pháp lý:</strong> R01 (<code>W3C</code> license) và R08/R09 (<code>CC-BY-SA-4.0</code>) bị giới hạn ở mức học ý tưởng kiến trúc (zero code/prose copy), tránh lây nhiễm điều khoản ShareAlike hay nghĩa vụ notice phức tạp.</li>
+          </ul>
+
+          <h3 id="affected-ids">ID và tài liệu bị ảnh hưởng</h3>
+          <ul>
+            <li><a data-ref="DOC-WD-000" data-relation="references" href="../winddoc/index.html#DOC-WD-000">DOC-WD-000 (WindDoc D0 Hub)</a></li>
+            <li><a data-ref="ADR-DOC-002" data-relation="references" href="ADR-DOC-002-id-and-relations.html#ADR-DOC-002">ADR-DOC-002 (Định danh và quan hệ)</a></li>
+            <li><a data-ref="ADR-DOC-003" data-relation="references" href="ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003 (Workspace 3 package &amp; IR)</a></li>
+            <li><a data-ref="POC-DOC-001" data-relation="references" href="../winddoc/poc-and-fixtures.html#POC-DOC-001">POC-DOC-001 (Round-trip parser HAST/parse5)</a></li>
+          </ul>
+
+          <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
+          <p>Xem xét lại nếu <a data-ref="POC-DOC-001" data-relation="references" href="../winddoc/poc-and-fixtures.html#POC-DOC-001">POC-DOC-001</a> chứng minh tác giả/agent gặp tỷ lệ lỗi cú pháp HTML vượt ngưỡng chấp nhận ngay cả khi có template và linter, hoặc nếu yêu cầu biên tập bảng lớn cần một định dạng nhập phụ trợ có chuyển đổi một lần sang HTML (không duy trì song song). Khi chưa được chủ dự án phê duyệt, toàn bộ hồ sơ vẫn ở trạng thái <code>draft</code>.</p>
+
+          <h3 id="evidence">Bằng chứng liên quan</h3>
+          <ul>
+            <li><a data-ref="SRC-DOC-001" data-relation="justified-by" href="../winddoc/source-ledger.html#SRC-DOC-001">SRC-DOC-001 · speced/respec</a> (<code>v37.8.1</code>, W3C License, Node <code>&gt;=26</code>)</li>
+            <li><a data-ref="SRC-DOC-008" data-relation="justified-by" href="../winddoc/source-ledger.html#SRC-DOC-008">SRC-DOC-008 · arc42/arc42-template</a> (<code>2026.11.28</code>, <code>CC-BY-SA-4.0</code>)</li>
+            <li><a data-ref="SRC-DOC-009" data-relation="justified-by" href="../winddoc/source-ledger.html#SRC-DOC-009">SRC-DOC-009 · diataxis-documentation-framework</a> (<code>CC-BY-SA-4.0</code>)</li>
+            <li><a data-ref="SRC-DOC-012" data-relation="justified-by" href="../winddoc/source-ledger.html#SRC-DOC-012">SRC-DOC-012 · rehypejs/rehype</a> (<code>13.0.0</code>, MIT)</li>
+          </ul>
+        </section>
+      </article>
+      <footer class="review-footer"><a href="#noi-dung">Về đầu trang</a> · <a href="../winddoc/index.html">WindDoc D0 Hub</a></footer>
+    </main>
+  </div>
+</body>
+</html>

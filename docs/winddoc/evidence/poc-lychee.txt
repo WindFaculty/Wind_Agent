@@ -1,0 +1,5 @@
+﻿Release lychee-v0.24.2 sha256 32975d1493ee1a975d6bb41e4fb56fe419cb442ded628bb772ba2e614acfacad
+Arguments ['--offline', '--no-progress', '--root-dir', 'C:\\Users\\Admin\\AppData\\Local\\Temp\\winddoc-poc-DgeB38\\corpus\\dist', 'C:\\Users\\Admin\\AppData\\Local\\Temp\\winddoc-poc-DgeB38\\corpus\\dist\\**\\*.html'] Exit 0
+🔍 59 Total (in 130ms) 🔗 39 Unique ✅ 59 OK 🚫 0 Errors
+
+ 

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WindDocConfig",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "rootDir", "include", "exclude", "outDir"],
+  "properties": {
+    "schemaVersion": { "type": "string", "minLength": 1 },
+    "rootDir": { "type": "string", "minLength": 1 },
+    "include": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "exclude": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "outDir": { "type": "string", "minLength": 1 },
+    "strictLifecycle": { "type": "boolean" },
+    "allowedTypes": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "maxBytesPerDoc": { "type": "integer", "minimum": 1024 },
+    "previewFiles": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

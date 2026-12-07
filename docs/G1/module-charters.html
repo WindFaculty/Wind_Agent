@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G1-002">
+  <meta name="winddoc:type" content="module-spec">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>WindAgent G1 · Hồ sơ Charter 7 Module &amp; Research Briefs · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true">W</span> <a href="../../README.html">WindAgent V2</a></span>
+      <span class="approval">Draft · Chờ Khoa phê duyệt</span>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Mục lục">
+      <p class="sidebar-title">Mục lục</p>
+      <ul>
+        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
+        <li><a href="index.html">Hồ sơ G1</a></li>
+        <li><a href="#charter-modules">Charter 7 Module</a>
+          <ul>
+            <li><a href="#MOD-SHELL-001">MOD-SHELL-001 · Shell</a></li>
+            <li><a href="#MOD-PROTO-001">MOD-PROTO-001 · Protocol</a></li>
+            <li><a href="#MOD-HOST-001">MOD-HOST-001 · Runtime Host</a></li>
+            <li><a href="#MOD-EXEC-001">MOD-EXEC-001 · Execution</a></li>
+            <li><a href="#MOD-MODEL-001">MOD-MODEL-001 · Model Gateway</a></li>
+            <li><a href="#MOD-MEM-001">MOD-MEM-001 · Memory &amp; Storage</a></li>
+            <li><a href="#MOD-TOOL-001">MOD-TOOL-001 · Tools &amp; Policy</a></li>
+          </ul>
+        </li>
+        <li><a href="#research-g1">4 Research Briefs G1</a></li>
+      </ul>
+    </nav>
+    <main id="noi-dung" tabindex="-1">
+      <header class="hero">
+        <p class="eyebrow">WindAgent V2 · G1 Module Decomposition</p>
+        <h1>Charter 7 Module &amp; Câu hỏi nghiên cứu G1</h1>
+        <p>Xác định ranh giới trách nhiệm, phần không thuộc trách nhiệm, sở hữu trạng thái, đồ thị phụ thuộc và điều kiện DoR trước khi triển khai mã ở G2 cho toàn bộ 7 module.</p>
+      </header>
+      <article id="DOC-G1-002" class="sample doc-body" data-type="document" data-status="draft">
+        <dl class="metadata">
+          <div><dt>Document ID</dt><dd><code>DOC-G1-002</code></dd></div>
+          <div><dt>Số lượng module</dt><dd>7 modules + 4 research briefs</dd></div>
+          <div><dt>Trạng thái</dt><dd><span class="status">Draft</span> · Chờ Khoa phê duyệt</dd></div>
+        </dl>
+
+        <section id="charter-modules">
+          <h2>Charter từng module</h2>
+
+          <section id="MOD-SHELL-001" data-type="module" data-status="draft">
+            <h3>MOD-SHELL-001 · Desktop Shell &amp; Rust Bridge</h3>
+            <ul>
+              <li><strong>Trách nhiệm:</strong> Lưu trữ cửa sổ Tauri/WebView2 trên Windows 11, quản lý capability theo bề mặt, kiểm tra đầu vào Tauri command, khởi động/giám sát sidecar và phát event xuống React UI.</li>
+              <li><strong>Không thuộc trách nhiệm:</strong> Không chứa vòng lặp lập kế hoạch agent, không gọi trực tiếp API nhà cung cấp mô hình, không giữ khóa API và không đọc/ghi trực tiếp kho dữ liệu phiên.</li>
+              <li><strong>Đầu mối hiện có ở G0:</strong> <code>apps/desktop/src/</code> và <code>apps/desktop/src-tauri/</code> (đã có vertical slice health/profile chạy thật).</li>
+              <li><strong>Phụ thuộc &amp; quản trị:</strong>
+                <a data-ref="MOD-PROTO-001" data-relation="depends-on" href="#MOD-PROTO-001">MOD-PROTO-001</a> ·
+                <a data-ref="MOD-HOST-001" data-relation="depends-on" href="#MOD-HOST-001">MOD-HOST-001</a> ·
+                Nhận <a data-ref="EVT-EXEC-001" data-relation="consumes" href="contracts-and-ipc.html#EVT-EXEC-001">EVT-EXEC-001</a>,
+                <a data-ref="EVT-EXEC-002" data-relation="consumes" href="contracts-and-ipc.html#EVT-EXEC-002">EVT-EXEC-002</a>,
+                <a data-ref="EVT-TOOL-001" data-relation="consumes" href="contracts-and-ipc.html#EVT-TOOL-001">EVT-TOOL-001</a>,
+                <a data-ref="EVT-MODEL-001" data-relation="consumes" href="contracts-and-ipc.html#EVT-MODEL-001">EVT-MODEL-001</a> ·
+                <a data-ref="ADR-G1-002" data-relation="governed-by" href="../adr/ADR-G1-002-cancellation-and-state-ownership.html#ADR-G1-002">ADR-G1-002</a> ·
+                <a data-ref="ADR-G1-003" data-relation="governed-by" href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html#ADR-G1-003">ADR-G1-003</a> ·
+                <a data-ref="SEC-SYS-001" data-relation="governed-by" href="security-and-requirements.html#SEC-SYS-001">SEC-SYS-001</a>.
+              </li>
+            </ul>
+          </section>
+
+          <section id="MOD-PROTO-001" data-type="module" data-status="draft">
+            <h3>MOD-PROTO-001 · Protocol &amp; Versioned Contracts</h3>
+            <ul>
+              <li><strong>Trách nhiệm:</strong> Định nghĩa kiểu DTO chuẩn hóa (<code>serde</code>), quy tắc framing độ dài, đàm phán phiên bản v1/v2, cấu trúc lỗi có mã và trait trừu tượng hóa kênh vận chuyển.</li>
+              <li><strong>Không thuộc trách nhiệm:</strong> Không khởi tạo tiến trình, không thực hiện I/O hệ thống tệp hay mạng.</li>
+              <li><strong>Đầu mối hiện có ở G0:</strong> <code>crates/protocol/src/lib.rs</code> (<code>PROTOCOL_VERSION = 1</code>, <code>MAX_FRAME_BYTES = 4096</code>).</li>
+              <li><strong>Phụ thuộc &amp; quản trị:</strong> Không phụ thuộc module nào (lá DAG) · <a data-ref="ADR-G1-001" data-relation="governed-by" href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html#ADR-G1-001">ADR-G1-001</a>.</li>
+            </ul>
+          </section>
+
+          <section id="MOD-HOST-001" data-type="module" data-status="draft">
+            <h3>MOD-HOST-001 · Runtime Host &amp; Process Lifecycle</h3>
+            <ul>
+              <li><strong>Trách nhiệm:</strong> Điểm vào tiến trình sidecar <code>windagent-runtime-host</code>, đọc/ghi khung JSON-RPC, phân tuyến request tới <code>MOD-EXEC-001</code>, xử lý tín hiệu <code>shutdown</code> có deadline và bảo đảm dọn tiến trình con qua Job Object.</li>
+              <li><strong>Không thuộc trách nhiệm:</strong> Không sở hữu logic prompt/routing của mô hình và không chứa giao diện người dùng.</li>
+              <li><strong>Đầu mối hiện có ở G0:</strong> <code>crates/runtime-host/</code> (probe health đã thực thi trên Windows).</li>
+              <li><strong>Phụ thuộc &amp; quản trị:</strong>
+                <a data-ref="MOD-PROTO-001" data-relation="depends-on" href="#MOD-PROTO-001">MOD-PROTO-001</a> ·
+                <a data-ref="MOD-EXEC-001" data-relation="depends-on" href="#MOD-EXEC-001">MOD-EXEC-001</a> ·
+                <a data-ref="ADR-G1-001" data-relation="governed-by" href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html#ADR-G1-001">ADR-G1-001</a> ·
+                <a data-ref="ADR-G1-002" data-relation="governed-by" href="../adr/ADR-G1-002-cancellation-and-state-ownership.html#ADR-G1-002">ADR-G1-002</a>.
+              </li>
+            </ul>
+          </section>
+
+          <section id="MOD-EXEC-001" data-type="module" data-status="draft">
+            <h3>MOD-EXEC-001 · Goal &amp; Agent Execution Runtime</h3>
+            <ul>
+              <li><strong>Trách nhiệm:</strong> Quản lý vòng đời mục tiêu/tác vụ (<code>Queued → Running → CancelRequested → CancelAcknowledged → Cancelled | Completed | Failed | Interrupted</code>), kiểm tra tính lũy đẳng theo <code>task_id</code>, điều phối gọi mô hình/công cụ và đối soát trạng thái khi phục hồi crash.</li>
+              <li><strong>Không thuộc trách nhiệm:</strong> Không tự cài đặt giao thức HTTP riêng tới từng provider và không tự quyết định bỏ qua phê duyệt của người dùng.</li>
+              <li><strong>Đầu mối hiện có ở G0:</strong> Ứng viên (chưa có mã trong G0; chỉ triển khai ở G2 sau DoR).</li>
+              <li><strong>Phụ thuộc &amp; quản trị:</strong>
+                <a data-ref="MOD-PROTO-001" data-relation="depends-on" href="#MOD-PROTO-001">MOD-PROTO-001</a> ·
+                <a data-ref="MOD-MODEL-001" data-relation="depends-on" href="#MOD-MODEL-001">MOD-MODEL-001</a> ·
+                <a data-ref="MOD-MEM-001" data-relation="depends-on" href="#MOD-MEM-001">MOD-MEM-001</a> ·
+                <a data-ref="MOD-TOOL-001" data-relation="depends-on" href="#MOD-TOOL-001">MOD-TOOL-001</a> ·
+                Phát <a data-ref="EVT-EXEC-001" data-relation="emits" href="contracts-and-ipc.html#EVT-EXEC-001">EVT-EXEC-001</a>,
+                <a data-ref="EVT-EXEC-002" data-relation="emits" href="contracts-and-ipc.html#EVT-EXEC-002">EVT-EXEC-002</a> ·
+                Nhận <a data-ref="EVT-MODEL-001" data-relation="consumes" href="contracts-and-ipc.html#EVT-MODEL-001">EVT-MODEL-001</a>,
+                <a data-ref="EVT-TOOL-001" data-relation="consumes" href="contracts-and-ipc.html#EVT-TOOL-001">EVT-TOOL-001</a> ·
+                <a data-ref="ADR-G1-002" data-relation="governed-by" href="../adr/ADR-G1-002-cancellation-and-state-ownership.html#ADR-G1-002">ADR-G1-002</a>.
+              </li>
+            </ul>
+          </section>
+
+          <section id="MOD-MODEL-001" data-type="module" data-status="draft">
+            <h3>MOD-MODEL-001 · Model Gateway</h3>
+            <ul>
+              <li><strong>Trách nhiệm:</strong> Adapter gọi mô hình AI qua giao thức chuẩn hóa, kiểm soát ngân sách token/chi phí, áp dụng retry có giới hạn và hỗ trợ abort ngay theo cancellation token; đọc API key trực tiếp từ OS credential store theo profile.</li>
+              <li><strong>Không thuộc trách nhiệm:</strong> Không lưu trạng thái phiên dài hạn và không trả credential thô qua IPC hoặc log.</li>
+              <li><strong>Phụ thuộc &amp; quản trị:</strong>
+                <a data-ref="MOD-PROTO-001" data-relation="depends-on" href="#MOD-PROTO-001">MOD-PROTO-001</a> ·
+                Phát <a data-ref="EVT-MODEL-001" data-relation="emits" href="contracts-and-ipc.html#EVT-MODEL-001">EVT-MODEL-001</a> ·
+                <a data-ref="ADR-G1-003" data-relation="governed-by" href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html#ADR-G1-003">ADR-G1-003</a> ·
+                <a data-ref="SEC-SYS-002" data-relation="governed-by" href="security-and-requirements.html#SEC-SYS-002">SEC-SYS-002</a>.
+              </li>
+            </ul>
+          </section>
+
+          <section id="MOD-MEM-001" data-type="module" data-status="draft">
+            <h3>MOD-MEM-001 · Session, Memory &amp; Storage</h3>
+            <ul>
+              <li><strong>Trách nhiệm:</strong> Kho lưu trữ đơn chủ cho phiên làm việc, nhật ký sự kiện tác vụ, chỉ mục ngữ cảnh và nhật ký audit theo profile <code>io.windagent.v2(.dev)</code>; bảo đảm schema migration an toàn và chính sách retention/redaction.</li>
+              <li><strong>Không thuộc trách nhiệm:</strong> Không thực thi lệnh ngoài và không lưu plaintext API key cùng bảng với dữ liệu phiên có thể xuất ra ngoài.</li>
+              <li><strong>Phụ thuộc &amp; quản trị:</strong>
+                <a data-ref="MOD-PROTO-001" data-relation="depends-on" href="#MOD-PROTO-001">MOD-PROTO-001</a> ·
+                <a data-ref="ADR-G1-002" data-relation="governed-by" href="../adr/ADR-G1-002-cancellation-and-state-ownership.html#ADR-G1-002">ADR-G1-002</a> ·
+                <a data-ref="SEC-SYS-002" data-relation="governed-by" href="security-and-requirements.html#SEC-SYS-002">SEC-SYS-002</a>.
+              </li>
+            </ul>
+          </section>
+
+          <section id="MOD-TOOL-001" data-type="module" data-status="draft">
+            <h3>MOD-TOOL-001 · Tools, Policy, Sandbox &amp; Integrations</h3>
+            <ul>
+              <li><strong>Trách nhiệm:</strong> Đánh giá chính sách mặc định từ chối (default-deny), canonicalize đường dẫn chống symlink escape/path traversal, yêu cầu token phê duyệt người dùng trước tác động nhạy cảm, chạy adapter công cụ trong thời hạn timeout và gắn nhãn dữ liệu đầu ra là untrusted.</li>
+              <li><strong>Không thuộc trách nhiệm:</strong> Không tự duyệt chính sách thay người dùng và không mở kênh bypass trong Dev Mode.</li>
+              <li><strong>Phụ thuộc &amp; quản trị:</strong>
+                <a data-ref="MOD-PROTO-001" data-relation="depends-on" href="#MOD-PROTO-001">MOD-PROTO-001</a> ·
+                <a data-ref="MOD-MEM-001" data-relation="depends-on" href="#MOD-MEM-001">MOD-MEM-001</a> ·
+                Phát <a data-ref="EVT-TOOL-001" data-relation="emits" href="contracts-and-ipc.html#EVT-TOOL-001">EVT-TOOL-001</a> ·
+                <a data-ref="ADR-G1-003" data-relation="governed-by" href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html#ADR-G1-003">ADR-G1-003</a> ·
+                <a data-ref="SEC-SYS-003" data-relation="governed-by" href="security-and-requirements.html#SEC-SYS-003">SEC-SYS-003</a> ·
+                <a data-ref="SEC-SYS-004" data-relation="governed-by" href="security-and-requirements.html#SEC-SYS-004">SEC-SYS-004</a>.
+              </li>
+            </ul>
+          </section>
+        </section>
+
+        <section id="research-g1">
+          <h2>4 Research Briefs G1 làm cơ sở quyết định</h2>
+
+          <section id="RSR-G1-001" data-type="research" data-status="draft">
+            <h3>RSR-G1-001 · Vận chuyển IPC &amp; vòng đời tiến trình trên Windows 11</h3>
+            <p>Đối chiếu giữ stdio length-prefixed kèm Windows Job Object với chuyển ngay sang Named Pipes và daemon độc lập. Kết luận chọn giữ sidecar stdio v2 + transport trait cho G2 tại <a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">ADR-G1-001</a>.</p>
+          </section>
+
+          <section id="RSR-G1-002" data-type="research" data-status="draft">
+            <h3>RSR-G1-002 · Ngữ nghĩa hủy hợp tác, lũy đẳng &amp; phục hồi crash</h3>
+            <p>Xác định ranh giới giữa gửi yêu cầu hủy, xác nhận hủy từ worker, grace period thu hồi tiến trình con và hòa giải bản ghi dở dang khi khởi động lại. Tổng hợp thành <a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">ADR-G1-002</a>.</p>
+          </section>
+
+          <section id="RSR-G1-003" data-type="research" data-status="draft">
+            <h3>RSR-G1-003 · Cô lập credential trên Windows (DPAPI / Credential Manager)</h3>
+            <p>Nghiên cứu phương thức lưu API key theo user/profile phía Rust Runtime Host, tách hoàn toàn khỏi WebView state và lọc redaction trước khi ghi file JSONL. Tổng hợp thành <a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">ADR-G1-003</a>.</p>
+          </section>
+
+          <section id="RSR-G1-004" data-type="research" data-status="draft">
+            <h3>RSR-G1-004 · Sandbox công cụ default-deny, Approval UX &amp; Path Containment</h3>
+            <p>Xác định quy trình canonicalize realpath chống symlink/junction escape trên Windows NTFS, cấu trúc approval token và gắn nhãn untrusted output. Tổng hợp thành <a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">ADR-G1-003</a>.</p>
+          </section>
+        </section>
+      </article>
+      <footer class="review-footer"><a href="#noi-dung">Về đầu trang</a> · <a href="index.html">Hồ sơ G1</a></footer>
+    </main>
+  </div>
+</body>
+</html>

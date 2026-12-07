@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WindAgent V2 · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="docs/assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">W</span><a href="README.html">WindAgent V2</a></div>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Mục lục">
+      <p class="sidebar-title">Mục lục</p>
+      <ul>
+        <li><a href="#danh-muc-tai-lieu">Danh mục tài liệu</a></li>
+        <li><a href="#chuan-bi-va-chay">Chuẩn bị và chạy</a></li>
+        <li><a href="#kiem-tra-va-dong-goi">Kiểm tra và đóng gói</a></li>
+        <li><a href="#duong-dan-profile">Đường dẫn profile</a></li>
+        <li><a href="#tra-loi-runtime-probe">Tra lỗi runtime probe</a></li>
+      </ul>
+    </nav>
+    <main id="noi-dung" tabindex="-1">
+      <header class="hero"><h1>WindAgent V2</h1></header>
+      <article class="sample doc-body">
+<p>WindAgent V2 G0 là ứng dụng Tauri tối giản trên Windows x64. Cửa sổ hiển thị profile, phiên bản, trạng thái Rust bridge và kết quả handshake với runtime probe đi kèm.</p>
+
+
+<section class="document-index"><h2 id="danh-muc-tai-lieu">Danh mục tài liệu</h2>
+<div class="index-grid">
+<div>
+<h3>Hồ sơ G0</h3>
+<ul>
+<li><a href="docs/G0/PLAN.html">Kế hoạch G0</a></li>
+<li><a href="docs/G0/ENVIRONMENT.html">Môi trường kiểm thử</a></li>
+<li><a href="docs/G0/TEST_PLAN.html">Kế hoạch kiểm thử</a></li>
+<li><a href="docs/G0/TEST_REPORT.html">Kết quả kiểm thử</a></li>
+<li><a href="docs/G0/IMPLEMENTATION_REPORT.html">Báo cáo triển khai</a></li>
+<li><a href="docs/G0/G0-GATE.html">Quyết định exit gate</a></li>
+</ul>
+</div>
+<div>
+<h3>Kiến trúc và ADR</h3>
+<ul>
+<li><a href="docs/module-catalog.html">Danh mục module</a></li>
+<li><a href="docs/adr/0001-stack-and-monorepo.html">Stack và monorepo</a></li>
+<li><a href="docs/adr/0002-profile-isolation.html">Profile và đường dẫn Windows</a></li>
+<li><a href="docs/adr/0003-ipc-sidecar.html">Probe và hợp đồng IPC</a></li>
+<li><a href="docs/adr/0004-packaging.html">Installer NSIS thử nghiệm</a></li>
+<li><a href="docs/adr/ADR-DOC-001-html-canonical.html">ADR-DOC-001 · HTML làm nguồn chuẩn tắc (Approved)</a></li>
+<li><a href="docs/adr/ADR-DOC-002-id-and-relations.html">ADR-DOC-002 · Định danh &amp; 13 quan hệ (Approved)</a></li>
+<li><a href="docs/adr/ADR-DOC-003-workspace-and-ir.html">ADR-DOC-003 · 3 package &amp; compiler IR (Approved)</a></li>
+<li><a href="docs/adr/ADR-DOC-004-local-first-artifacts.html">ADR-DOC-004 · Artifact tĩnh local-first (Approved)</a></li>
+<li><a href="docs/adr/ADR-DOC-005-readonly-context-mcp.html">ADR-DOC-005 · CLI trước, MCP ở D4 (Approved)</a></li>
+<li><a href="docs/adr/ADR-DOC-006-quality-gates-lifecycle.html">ADR-DOC-006 · Quality gates Q01–Q08 (Approved)</a></li>
+<li><a href="docs/adr/ADR-G1-001-ipc-transport-and-lifecycle.html">ADR-G1-001 · Sidecar stdio v2 &amp; Job Object (Draft)</a></li>
+<li><a href="docs/adr/ADR-G1-002-cancellation-and-state-ownership.html">ADR-G1-002 · Single-writer &amp; Hủy hợp tác (Draft)</a></li>
+<li><a href="docs/adr/ADR-G1-003-policy-approval-and-credential-boundary.html">ADR-G1-003 · Phê duyệt &amp; Cô lập Credential (Draft)</a></li>
+</ul>
+</div>
+<div>
+<h3>Quy trình và mẫu</h3>
+<ul>
+<li><a href="docs/agent-workflow.html">Quy trình agent</a></li>
+<li><a href="docs/style-guide.html">Quy chuẩn tài liệu HTML</a></li>
+<li><a href="docs/templates/tai-lieu.html">Mẫu HTML</a></li>
+</ul>
+</div>
+<div>
+<h3>Demo và phê duyệt</h3>
+<ul>
+<li><a href="docs/demos/tao-nhanh-git-local.html">Tạo nhánh Git local</a></li>
+<li><a href="docs/demos/commit-quy-trinh-agent.html">Commit quy trình agent</a></li>
+<li><a href="docs/demos/style-tai-lieu.html">Chuyển toàn bộ tài liệu sang HTML</a></li>
+<li><a href="docs/demos/ket-noi-github.html">Kết nối WindAgent với GitHub</a></li>
+</ul>
+</div>
+<div>
+<h3>WindDoc · D0 &amp; D1</h3>
+<ul>
+<li><a href="WindDoc-Master-Plan.html">WindDoc Master Plan (WD-00..WD-13)</a></li>
+<li><a href="docs/winddoc/index.html">WindDoc D0 Hub</a></li>
+<li><a href="docs/winddoc/d0-review.html">Đánh giá mức hoàn thành D0 · 06/12/2026</a></li>
+<li><a href="docs/winddoc/d1-report.html">Báo cáo triển khai &amp; kiểm thử D1</a></li>
+<li><a href="docs/winddoc/d1-review.html">Đánh giá nghiệm thu D1 · 07/12/2026</a></li>
+<li><a href="docs/winddoc/source-ledger.html">Source Ledger R01–R16 (20 repo)</a></li>
+<li><a href="docs/winddoc/candidate-lock.html">Candidate Stack &amp; Toolchain Lock</a></li>
+<li><a href="docs/winddoc/poc-and-fixtures.html">Kế hoạch PoC &amp; Thiết kế Fixture</a></li>
+</ul>
+</div>
+<div>
+<h3>Hồ sơ G1 · Kiến trúc &amp; Module</h3>
+<ul>
+<li><a href="docs/G1/index.html">Hồ sơ G1 (Tổng quan &amp; Gate)</a></li>
+<li><a href="docs/G1/system-architecture.html">Kiến trúc hệ thống &amp; 4 ranh giới</a></li>
+<li><a href="docs/G1/module-charters.html">Charter 7 Module &amp; Research Briefs</a></li>
+<li><a href="docs/G1/contracts-and-ipc.html">Hợp đồng IPC, Protocol &amp; Sự kiện</a></li>
+<li><a href="docs/G1/security-and-requirements.html">Yêu cầu, NFR, Bảo mật &amp; Planned Tests</a></li>
+</ul>
+</div>
+<div>
+<h3>Hồ sơ G2 · Vertical Slice</h3>
+<ul>
+<li><a href="docs/G2/IMPLEMENTATION_REPORT.html">Báo cáo triển khai &amp; kiểm thử G2 (TC-G1-001..007)</a></li>
+</ul>
+</div>
+</div>
+<p><a href="WindAgent-G0-Project-Foundation-Plan.html">Lối vào kế hoạch G0 từ thư mục gốc</a></p></section>
+
+<h2 id="chuan-bi-va-chay">Chuẩn bị và chạy</h2>
+
+
+<p>Cần Windows 11 x64, Git, Rustup với Rust MSVC 1.97.1, Visual Studio C++ x64, Windows SDK, WebView2 Evergreen Runtime và Bun 1.4.5 trên PATH của shell. Đọc <a href="docs/G0/ENVIRONMENT.html">hồ sơ môi trường</a> để đối chiếu các bản đã xác minh. Các lệnh dùng PowerShell và chạy từ root.</p>
+
+
+<pre><code class="language-powershell">bun run bootstrap
+bun run dev
+</code></pre>
+
+
+<p><code>bootstrap</code> kiểm tra prerequisite và đồng bộ dependency từ hai lockfile. Nếu máy có Node/npm và cần dùng Bun cục bộ, có thể chuẩn bị Bun trong thư mục bị Git bỏ qua rồi bổ sung PATH cho phiên PowerShell:</p>
+
+
+<pre><code class="language-powershell">npm.cmd install --prefix .tools --no-save --package-lock=false --no-audit --no-fund bun@1.4.5
+$env:Path = "$(Join-Path $PWD '.tools\node_modules\bun\bin');$env:Path"
+</code></pre>
+
+
+<p><code>dev</code> mở cửa sổ sau khi Vite lắng nghe tại <code>127.0.0.1:1420</code> và Cargo build xong Desktop cùng probe. Sửa React/CSS áp dụng qua HMR. Thay đổi nguồn hoặc manifest Rust tự build lại và mở lại cửa sổ. Đóng cửa sổ hoặc nhấn Ctrl+C để dừng phiên Dev. Nếu build Rust lỗi, sửa và lưu lại để thử tiếp.</p>
+
+
+<h2 id="kiem-tra-va-dong-goi">Kiểm tra và đóng gói</h2>
+
+
+<pre><code class="language-powershell">bun run check
+bun run test
+bun run build
+</code></pre>
+
+
+<p><code>check</code> kiểm tra lockfile, TypeScript, lint, Rust fmt và Clippy. <code>test</code> chạy contract frontend, chính sách Tauri, probe thật và các ca lỗi giao tiếp. <code>build</code> tạo installer x64 trong <code>target/x86_64-pc-windows-msvc/release/bundle/nsis/</code>.</p>
+
+
+<p>Bản thử nghiệm NSIS cài theo người dùng hiện tại. Máy chạy cần sẵn WebView2 Evergreen x64. Mở <strong>WindAgent V2</strong> từ Start Menu hoặc chạy <code>windagent-desktop.exe</code> tại thư mục cài đặt. Frontend và probe đi kèm tự khởi động. Gỡ qua <strong>Settings → Apps → Installed apps</strong> hoặc <code>uninstall.exe</code>, với mặc định giữ lại dữ liệu profile.</p>
+
+
+<p>Đóng phiên Dev trước khi smoke. Lệnh dưới đây cài thử vào thư mục riêng, kiểm tra UI, vòng đời probe và gỡ bản thử nghiệm. Chạy trong desktop session Windows tương tác và dùng tài khoản chưa cài WindAgent V2.</p>
+
+
+<pre><code class="language-powershell">$installer = Get-ChildItem target/x86_64-pc-windows-msvc/release/bundle/nsis/*_x64-setup.exe
+bun run smoke -Installer $installer.FullName
+</code></pre>
+
+
+<h2 id="duong-dan-profile">Đường dẫn profile</h2>
+
+
+<div class="table-frame" role="region" tabindex="0" aria-labelledby="bang-1">
+<table>
+<caption id="bang-1">Vị trí dữ liệu theo profile</caption>
+<thead>
+<tr>
+<th scope="col">Dữ liệu</th>
+<th scope="col">Dev</th>
+<th scope="col">Production</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">Config</th>
+<td><code>%APPDATA%\io.windagent.v2.dev\config</code></td>
+<td><code>%APPDATA%\io.windagent.v2\config</code></td>
+</tr>
+<tr>
+<th scope="row">Data</th>
+<td><code>%LOCALAPPDATA%\io.windagent.v2.dev\data</code></td>
+<td><code>%LOCALAPPDATA%\io.windagent.v2\data</code></td>
+</tr>
+<tr>
+<th scope="row">Log</th>
+<td><code>%LOCALAPPDATA%\io.windagent.v2.dev\logs\windagent.jsonl</code></td>
+<td><code>%LOCALAPPDATA%\io.windagent.v2\logs\windagent.jsonl</code></td>
+</tr>
+<tr>
+<th scope="row">WebView2</th>
+<td><code>%LOCALAPPDATA%\io.windagent.v2.dev\EBWebView</code></td>
+<td><code>%LOCALAPPDATA%\io.windagent.v2\EBWebView</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="tra-loi-runtime-probe">Tra lỗi runtime probe</h2>
+
+<p class="troubleshooting">Với <code>PROBE_MISSING</code>, kiểm tra <code>windagent-runtime-host.exe</code> nằm cạnh binary Desktop. Với <code>VERSION_MISMATCH</code>, build lại cả hai binary từ cùng checkout hoặc cài lại cùng một bản installer. Với <code>PROBE_TIMEOUT</code> hay <code>PROBE_DISCONNECTED</code>, nhấn <strong>Check health</strong> để khởi động lại probe nếu cần và tra correlation ID trong log của profile tương ứng.</p>
+
+
+<p>Xem <a href="docs/G0/TEST_PLAN.html">kế hoạch kiểm thử</a>, <a href="docs/G0/TEST_REPORT.html">kết quả</a>, <a href="docs/G0/G0-GATE.html">quyết định G0</a> và <a href="docs/module-catalog.html">danh mục ứng viên G1</a>.</p>
+
+
+
+      </article>
+    </main>
+  </div>
+</body>
+</html>

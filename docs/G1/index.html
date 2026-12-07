@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G1-000">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>WindAgent G1 · Kiến trúc hệ thống &amp; Phân rã Module · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true">W</span> <a href="../../README.html">WindAgent V2</a></span>
+      <span class="approval">Draft · Chờ Khoa phê duyệt</span>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Mục lục">
+      <p class="sidebar-title">Mục lục</p>
+      <ul>
+        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
+        <li><a href="#pham-vi-g1">Phạm vi &amp; mục tiêu G1</a></li>
+        <li><a href="#danh-muc-g1">Danh mục hồ sơ G1</a></li>
+        <li><a href="#cong-dor-g2">Điều kiện G1 → G2 &amp; Phê duyệt</a></li>
+        <li><a href="#ket-qua-winddoc-g1">Kiểm định bằng WindDoc D1</a></li>
+      </ul>
+    </nav>
+    <main id="noi-dung" tabindex="-1">
+      <header class="hero">
+        <p class="eyebrow">WindAgent V2 · Gate G1 · System Architecture &amp; Module Decomposition</p>
+        <h1>Hồ sơ G1 — Kiến trúc hệ thống &amp; Phân rã Module</h1>
+        <p>Xác định kiến trúc tổng thể, ranh giới tin cậy, charter 7 module, hợp đồng IPC v1→v2, yêu cầu chức năng/phi chức năng, bất biến bảo mật và 3 ADR nền tảng trước khi viết mã nghiệp vụ ở G2.</p>
+      </header>
+      <article id="DOC-G1-000" class="sample doc-body" data-type="document" data-status="draft">
+        <dl class="metadata">
+          <div><dt>Document ID</dt><dd><code>DOC-G1-000</code></dd></div>
+          <div><dt>Nền móng đầu vào</dt><dd><a href="../G0/G0-GATE.html">G0 PASS (12/12 AT)</a> + WindDoc D1</dd></div>
+          <div><dt>Trạng thái</dt><dd><span class="status">Draft</span> · Chờ Khoa phê duyệt</dd></div>
+        </dl>
+
+        <section id="pham-vi-g1">
+          <h2>Phạm vi &amp; ranh giới G1</h2>
+          <ul>
+            <li><strong>Trong phạm vi G1:</strong> Chuẩn hóa kiến trúc hệ thống, 4 ranh giới tin cậy, đồ thị phụ thuộc DAG của 7 module, hợp đồng IPC/sự kiện, yêu cầu đo được (<code>REQ-SYS-001..007</code>, <code>NFR-SYS-001..004</code>), bất biến bảo mật (<code>SEC-SYS-001..004</code>), kế hoạch 7 test case G2 và 3 ADR nháp <code>ADR-G1-001..003</code>.</li>
+            <li><strong>Ngoài phạm vi G1:</strong> Chưa sửa mã nguồn <code>apps/desktop/</code> hay <code>crates/</code>, chưa tạo thêm Cargo crate rỗng, chưa chạy PoC runtime cho Model Gateway hoặc Credential Store (lập lịch sang bước khởi đầu G2 theo DoR).</li>
+          </ul>
+        </section>
+
+        <section id="danh-muc-g1" class="directory">
+          <h2>Danh mục hồ sơ G1</h2>
+          <div class="index-grid">
+            <div>
+              <h3>Đặc tả kiến trúc &amp; hợp đồng (<code>docs/G1/</code>)</h3>
+              <ul>
+                <li><a data-ref="DOC-G1-001" data-relation="references" href="system-architecture.html#DOC-G1-001">Kiến trúc hệ thống &amp; 4 ranh giới tin cậy</a></li>
+                <li><a data-ref="DOC-G1-002" data-relation="references" href="module-charters.html#DOC-G1-002">Charter 7 Module &amp; 4 Research Briefs</a></li>
+                <li><a data-ref="DOC-G1-003" data-relation="references" href="contracts-and-ipc.html#DOC-G1-003">Hợp đồng IPC, Protocol v1→v2 &amp; Sự kiện</a></li>
+                <li><a data-ref="DOC-G1-004" data-relation="references" href="security-and-requirements.html#DOC-G1-004">Yêu cầu, NFR, Bảo mật &amp; Planned Tests</a></li>
+              </ul>
+            </div>
+            <div>
+              <h3>3 ADR kiến trúc G1 (<code>docs/adr/</code>)</h3>
+              <ul>
+                <li><a data-ref="ADR-G1-001" data-relation="references" href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html#ADR-G1-001">ADR-G1-001 · Sidecar stdio v2 + Job Object</a></li>
+                <li><a data-ref="ADR-G1-002" data-relation="references" href="../adr/ADR-G1-002-cancellation-and-state-ownership.html#ADR-G1-002">ADR-G1-002 · Single-writer &amp; Hủy hợp tác</a></li>
+                <li><a data-ref="ADR-G1-003" data-relation="references" href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html#ADR-G1-003">ADR-G1-003 · Phê duyệt &amp; Cô lập Credential</a></li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section id="cong-dor-g2">
+          <h2>Điều kiện chuyển tiếp G1 → G2 &amp; Phê duyệt</h2>
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="g1-gate-cap">
+            <table>
+              <caption id="g1-gate-cap">Trạng thái nghiệm thu hồ sơ G1 và bước mở khóa G2</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Hạng mục</th>
+                  <th scope="col">Trạng thái</th>
+                  <th scope="col">Ghi chú</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Kiến trúc, Charter 7 module, Hợp đồng &amp; Yêu cầu</th><td><span class="status">Hoàn tất (Draft)</span></td><td>Đủ <code>DES-ARCH</code>, 7 <code>MOD-*</code> (DAG không chu trình), 3 <code>API-*</code>, 4 <code>EVT-*</code>, 7 <code>REQ</code> + 4 <code>NFR</code> + 4 <code>SEC</code>.</td></tr>
+                <tr><th scope="row">3 ADR G1 (<code>ADR-G1-001..003</code>)</th><td><span class="status">Hoàn tất (Draft)</span></td><td>Gắn đầy đủ nghiên cứu <code>RSR-G1-001..004</code> và danh sách ID bị ảnh hưởng.</td></tr>
+                <tr><th scope="row">Kiểm định cấu trúc &amp; truy vết bằng WindDoc D1</th><td><span class="status">PASS (0 lỗi)</span></td><td>21 tài liệu, 101 thực thể, 361 cạnh (DAG không chu trình), 11/11 yêu cầu G1 có test case <code>planned</code>, 0 fake PASS.</td></tr>
+                <tr><th scope="row">Phê duyệt của chủ dự án Khoa (<code>approved</code>)</th><td>Chờ phê duyệt</td><td>Điều kiện bắt buộc để chốt baseline G1 và bắt đầu triển khai vertical slice ở G2.</td></tr>
+                <tr><th scope="row">Chạy 7 test case G2 (<code>TC-G1-001..007</code>)</th><td>Planned · Chưa chạy</td><td>Thực thi khi triển khai từng module tại G2.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="ket-qua-winddoc-g1">
+          <h2>Kiểm định bằng WindDoc D1 &amp; Chrome E2E</h2>
+          <p>Xác minh trên worktree tại revision <code>268851f</code> ngày 06/12/2026 (ICT).</p>
+          <ul>
+            <li><strong>WindDoc Engine (<code>winddoc validate</code> &amp; <code>dogfood-repo.test.ts</code>):</strong> <strong>PASS</strong> — 21 tài liệu, 101 thực thể, 361 cạnh, <code>0</code> lỗi; <code>winddoc report --scope G1</code> ghi nhận 11 yêu cầu (7 <code>REQ-SYS</code> + 4 <code>NFR-SYS</code>), 11 <code>planned</code>, 0 <code>pass</code>.</li>
+            <li><strong>Deterministic Build (<code>winddoc build --clean</code>):</strong> <strong>PASS</strong> — hai lần clean build cho cùng <code>buildHash</code> trên 35 artifact (tại <code>dist/documentation/</code>).</li>
+            <li><strong>Vitest Suite (<code>pnpm run test</code>):</strong> <strong>PASS</strong> — 8/8 file, 30/30 ca kiểm thử đạt.</li>
+            <li><strong>Chrome E2E offline (<code>file:///</code>):</strong> <strong>PASS</strong> — kiểm tra 14 lượt truy cập qua các trang nguồn G1, <code>d1-report.html</code> và cổng <code>dist/documentation/</code> (<code>index.html</code>, <code>registry.html</code> lọc <code>MOD-EXEC-001</code>, <code>trace.html</code> 11 dòng <code>planned</code>, <code>quality.html</code>) ở <code>1440×900</code> và <code>390×844</code>: <code>0</code> tràn ngang trang, <code>0</code> lỗi console, <code>0</code> request lỗi.</li>
+          </ul>
+        </section>
+      </article>
+      <footer class="review-footer"><a href="#noi-dung">Về đầu trang</a> · <a href="../../README.html">Trang chủ tài liệu</a></footer>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,134 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod logging;
+mod probe;
+mod profile;
+
+use probe::RuntimeProbe;
+use profile::ProfilePaths;
+use std::{io, sync::Arc, time::Duration};
+use tauri::{Emitter, Manager, RunEvent, State};
+use windagent_protocol::{
+    AppInfo, CancelAck, CancelTaskRequest, ErrorCode, Health, PROTOCOL_VERSION, ProbeStatus,
+    Profile, StartTaskRequest, SubmitApprovalRequest, SubmitApprovalResult, TaskHandle,
+};
+
+#[tauri::command]
+fn get_app_info(profile: State<'_, ProfilePaths>) -> AppInfo {
+    AppInfo {
+        contract_version: PROTOCOL_VERSION,
+        version: env!("CARGO_PKG_VERSION"),
+        build: if tauri::is_dev() { "debug" } else { "release" },
+        profile: profile.profile,
+        bridge: ProbeStatus::Ready,
+    }
+}
+
+#[tauri::command]
+async fn health_check(probe: State<'_, Arc<RuntimeProbe>>) -> Result<Health, ()> {
+    Ok(probe.health().await)
+}
+
+#[tauri::command]
+async fn start_task(
+    req: StartTaskRequest,
+    probe: State<'_, Arc<RuntimeProbe>>,
+) -> Result<TaskHandle, String> {
+    req.validate().map_err(|code| code.as_str().to_string())?;
+    probe
+        .start_task(req)
+        .await
+        .map_err(|code| code.as_str().to_string())
+}
+
+#[tauri::command]
+async fn cancel_task(
+    req: CancelTaskRequest,
+    probe: State<'_, Arc<RuntimeProbe>>,
+) -> Result<CancelAck, String> {
+    let tid = req.task_id.trim();
+    if tid.is_empty() || tid.len() > 128 || req.task_id.contains('\0') {
+        return Err(ErrorCode::InvalidResponse.as_str().to_string());
+    }
+    probe
+        .cancel_task(req)
+        .await
+        .map_err(|code| code.as_str().to_string())
+}
+
+#[tauri::command]
+async fn submit_approval(
+    req: SubmitApprovalRequest,
+    probe: State<'_, Arc<RuntimeProbe>>,
+) -> Result<SubmitApprovalResult, String> {
+    let aid = req.approval_id.trim();
+    if aid.is_empty() || aid.len() > 128 || req.approval_id.contains('\0') {
+        return Err(ErrorCode::InvalidResponse.as_str().to_string());
+    }
+    probe
+        .submit_approval(req)
+        .await
+        .map_err(|code| code.as_str().to_string())
+}
+
+fn main() {
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            let paths = ProfilePaths::initialize(app.handle())?;
+            logging::initialize(&paths.log_dir, paths.profile == Profile::Dev)?;
+            tracing::info!(
+                event = "app_started",
+                profile = ?paths.profile,
+                app_pid = std::process::id(),
+                correlation_id = %uuid::Uuid::new_v4()
+            );
+            let executable = std::env::current_exe()?
+                .parent()
+                .ok_or_else(|| io::Error::other("Desktop executable has no parent directory"))?
+                .join("windagent-runtime-host.exe");
+
+            let profile_arg = match paths.profile {
+                Profile::Dev => "dev",
+                Profile::Production => "production",
+            };
+            let launch_args = vec![
+                "--profile".to_string(),
+                profile_arg.to_string(),
+                "--config-dir".to_string(),
+                paths.config_dir.to_string_lossy().into_owned(),
+                "--data-dir".to_string(),
+                paths.data_dir.to_string_lossy().into_owned(),
+                "--log-dir".to_string(),
+                paths.log_dir.to_string_lossy().into_owned(),
+            ];
+            let app_handle = app.handle().clone();
+            let sink: probe::EventSink = Arc::new(move |event| {
+                let _ = app_handle.emit("windagent://runtime-event", &event);
+            });
+            let probe = Arc::new(RuntimeProbe::new_v2(
+                executable,
+                Duration::from_secs(2),
+                launch_args,
+                Some(sink),
+            ));
+            app.manage(paths);
+            app.manage(Arc::clone(&probe));
+            tauri::async_runtime::spawn(async move { probe.health().await });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_app_info,
+            health_check,
+            start_task,
+            cancel_task,
+            submit_approval
+        ])
+        .build(tauri::generate_context!())
+        .expect("WindAgent could not initialize");
+
+    app.run(|handle, event| {
+        if matches!(event, RunEvent::Exit) {
+            tauri::async_runtime::block_on(handle.state::<Arc<RuntimeProbe>>().stop());
+        }
+    });
+}

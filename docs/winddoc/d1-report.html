@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-WD-006">
+  <meta name="winddoc:type" content="testing">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="winddoc-core">
+  <meta name="winddoc:revision" content="1">
+  <title>WindDoc D1 · Báo cáo triển khai &amp; kiểm thử Core Vertical Slice · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true">W</span> <a href="../../README.html">WindAgent V2</a></span>
+      <span class="approval">Draft · Báo cáo nghiệm thu D1</span>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Mục lục">
+      <p class="sidebar-title">Mục lục</p>
+      <ul>
+        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
+        <li><a href="index.html">WindDoc D0 Hub</a></li>
+        <li><a href="#tong-quan-d1">Tổng quan triển khai D1</a></li>
+        <li><a href="#lenh-tai-lap">Lệnh tái lập từ workspace</a></li>
+        <li><a href="#ket-qua-poc-test">Kết quả PoC, Vitest &amp; CLI</a></li>
+        <li><a href="#e2e-portal">Kiểm tra E2E Chrome Portal</a></li>
+        <li><a href="#gioi-han-d1">Giới hạn &amp; bước tiếp theo</a></li>
+      </ul>
+    </nav>
+    <main id="noi-dung" tabindex="-1">
+      <header class="hero">
+        <p class="eyebrow">WindDoc · Milestone D1 · Core Vertical Slice</p>
+        <h1>Báo cáo triển khai &amp; kiểm thử WindDoc D1</h1>
+        <p>Ghi nhận bằng chứng triển khai <code>tools/winddoc/</code> (<code>core</code>, <code>cli</code>, <code>portal</code>), bộ fixture dương/âm/rename, CI Windows+Linux và kết quả chạy kiểm thử thực tế ngày 06/12/2026 (ICT).</p>
+      </header>
+      <article id="DOC-WD-006" class="sample doc-body" data-type="document" data-status="draft">
+        <dl class="metadata">
+          <div><dt>Document ID</dt><dd><code>DOC-WD-006</code></dd></div>
+          <div><dt>Revision nguồn</dt><dd><code>268851f</code> (nhánh <code>chore/agent-workflow</code>)</dd></div>
+          <div><dt>Trạng thái</dt><dd>Báo cáo triển khai ngày 06/12/2026 · <a href="d1-review.html">Đánh giá và tái kiểm D1</a></dd></div>
+        </dl>
+
+        <section id="tong-quan-d1">
+          <h2>Tổng quan triển khai D1 (<code>WD-T02..WD-T08</code>)</h2>
+          <ul>
+            <li><strong>Toolchain &amp; Workspace (<code>WD-T02</code>):</strong> Cài cục bộ <code>pnpm@12.26.0</code> tại <code>.tools\pnpm</code> (tách khỏi <code>bun@1.4.5</code> của G0), tạo <code>tools/winddoc/</code> gồm 3 package (<code>@winddoc/core</code>, <code>@winddoc/cli</code>, <code>@winddoc/portal</code>) với lockfile <code>tools/winddoc/pnpm-lock.yaml</code> và các bản ghim P0 chính xác (<code>typescript@5.9.3</code>, <code>vitest@5.1.2</code>, <code>html-validate@11.26.0</code>, <code>@types/node@24.19.4</code>, <code>vite@8.4.1</code>, <code>unified@11.0.5</code>, <code>rehype-parse@9.0.1</code>, <code>rehype-stringify@10.0.1</code>, <code>parse5@8.1.1</code>, <code>unist-util-visit@5.2.0</code>, <code>@types/hast@3.0.5</code>, <code>ajv@8.20.0</code>).</li>
+            <li><strong>Core Compiler (<code>WD-T03..T06</code>):</strong> Triển khai đủ <code>discover</code>, <code>parse</code> (HAST + vị trí nguồn + lỗi cú pháp parse5), <code>extract</code>, <code>registry</code> (Ajv 2020-12 strict schema), <code>resolve</code> (13 quan hệ + inverse + alias/redirect), <code>validate</code> (Q01–Q03, cycle DAG vs event cycle, bảo mật XSS/URL/secret/path traversal), <code>trace</code>, <code>render</code> (staging nguyên tử + giữ last-good + manifest xác định) và <code>context</code> (ID-only lookup, bounded impact, token-capped context).</li>
+            <li><strong>CLI, Portal &amp; CI (<code>WD-T07..T08</code>):</strong> Hoàn thiện CLI (<code>doctor</code>, <code>validate</code>, <code>build</code>, <code>serve</code> chỉ bind loopback, <code>get</code>, <code>impact</code>, <code>context</code>, <code>report</code>) với mã thoát <code>0/1/2/3</code>; giao diện portal offline JS-off readable + script lọc IIFE chạy được trên <code>file:///</code>; workflow <a href="../../.github/workflows/docs-ci.yml">.github/workflows/docs-ci.yml</a> cho Windows + Linux.</li>
+          </ul>
+          <p>Tham chiếu thiết kế gốc: <a data-ref="DOC-WD-002" data-relation="references" href="candidate-lock.html#DOC-WD-002">Candidate Lock</a> · <a data-ref="DOC-WD-003" data-relation="references" href="poc-and-fixtures.html#DOC-WD-003">PoC &amp; Fixtures</a> · <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a>.</p>
+        </section>
+
+        <section id="lenh-tai-lap">
+          <h2>Lệnh tái lập từ thư mục <code>tools/winddoc/</code></h2>
+          <pre><code>$env:Path = "$(Join-Path (Resolve-Path ..\..) '.tools\pnpm\node_modules\.bin');$env:Path"
+pnpm install --frozen-lockfile
+pnpm run build:packages
+pnpm run typecheck
+pnpm run test
+pnpm --silent run winddoc -- doctor --format json
+pnpm --silent run winddoc -- validate --format json
+pnpm --silent run winddoc -- build --clean --format json</code></pre>
+        </section>
+
+        <section id="ket-qua-poc-test">
+          <h2>Kết quả PoC, Vitest &amp; CLI</h2>
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="d1-test-cap">
+            <table>
+              <caption id="d1-test-cap">Kết quả thực thi kiểm thử và PoC mốc D1 (06/12/2026)</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Hạng mục / Nhóm</th>
+                  <th scope="col">Kết quả</th>
+                  <th scope="col">Chi tiết đo được</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Frozen install &amp; Typecheck</th><td><span class="status">PASS</span></td><td><code>pnpm install --frozen-lockfile</code> (pass), <code>pnpm run build:packages</code> (<code>core</code>, <code>cli</code>, <code>portal</code> Vite 8.4.1 IIFE 0.48 kB), <code>pnpm run typecheck</code> (0 lỗi).</td></tr>
+                <tr><th scope="row">Vitest Unit + Integration (8 files / 30 tests)</th><td><span class="status">PASS (30/30)</span></td><td><code>parse-extract</code> (<a data-ref="POC-DOC-001" data-relation="references" href="poc-and-fixtures.html#POC-DOC-001">POC-DOC-001</a>, 2/2), <code>registry-schema</code> (<a data-ref="POC-DOC-002" data-relation="references" href="poc-and-fixtures.html#POC-DOC-002">POC-DOC-002</a>, 2/2: 6 docs / 24 entities), <code>resolver-cycles</code> (<a data-ref="POC-DOC-003" data-relation="references" href="poc-and-fixtures.html#POC-DOC-003">POC-DOC-003</a>, 2/2: alias, rename sang <code>modules/agent-runtime.html</code>, event cycle), <code>trace-context</code> (2/2: planned/pass/stale &amp; context cap), <code>negative-fixtures</code> (17/17: đủ <code>TC-DOC-001..014</code> + inline event + size cap + OS junction escape), <code>build-determinism</code> (2/2: double clean build + <code>html-validate:recommended</code> + last-good preservation), <code>dogfood-repo</code> (1/1), <code>cli</code> (2/2: exit codes <code>0/1/2</code>).</td></tr>
+                <tr><th scope="row">Double Clean Build trên corpus thật</th><td><span class="status">PASS</span></td><td>Hai lần chạy <code>winddoc build --clean</code> trước khi bổ sung G1 cho cùng <code>buildHash</code>: <code>454037e83081196b0f12fac30ed410e7af4a7b0c09b5d47fefa384a46347f5c3</code> trên 25 artifact.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="e2e-portal">
+          <h2>Kiểm tra E2E Chrome Portal (<code>dist/documentation/</code>)</h2>
+          <ul>
+            <li><strong>Kết quả sau bản vá IIFE:</strong> Mở trực tiếp qua <code>file:///</code> tại <code>1440×900</code> và <code>390×844</code> cho <code>index.html</code>, <code>registry.html</code>, <code>trace.html</code>, <code>quality.html</code> và trang ADR biên dịch: <code>0</code> lỗi console, <code>0</code> request lỗi, <code>0</code> tràn ngang trang trên mobile.</li>
+            <li><strong>Bộ lọc <code>#registry-filter</code>:</strong> Tải <code>assets/portal.js</code> thành công (<code>200</code>), lọc 53 → 1 dòng khi gõ <code>ADR-DOC-003</code> và khôi phục 53 dòng khi xóa ô tìm kiếm.</li>
+          </ul>
+        </section>
+
+        <section id="gioi-han-d1">
+          <h2>Giới hạn ghi nhận &amp; bước tiếp theo</h2>
+          <ul>
+            <li><strong>Phạm vi chưa chạy ở D1:</strong> Các tính năng P1 thuộc D3–D4 (Pagefind, Graphology/Sigma, MCP stdio) và chạy thực tế workflow CI trên runner GitHub Actions <code>ubuntu-latest</code> chưa thực hiện cục bộ; <code>POC-DOC-004..009</code> giữ trạng thái theo lịch D2–D4.</li>
+            <li><strong>Chuyển tiếp:</strong> Dùng WindDoc Engine vừa kiểm chứng ở D1 để biên dịch và kiểm định toàn bộ hồ sơ kiến trúc WindAgent G1.</li>
+          </ul>
+        </section>
+      </article>
+      <footer class="review-footer"><a href="#noi-dung">Về đầu trang</a> · <a href="index.html">WindDoc D0 Hub</a></footer>
+    </main>
+  </div>
+</body>
+</html>

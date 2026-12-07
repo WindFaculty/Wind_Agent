@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ADR 0004 · Installer NSIS thử nghiệm · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">W</span><a href="../../README.html">WindAgent V2</a></div>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Mục lục">
+      <p class="sidebar-title">Mục lục</p>
+      <ul>
+        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
+      </ul>
+    </nav>
+    <main id="noi-dung" tabindex="-1">
+      <header class="hero"><h1>ADR 0004 · Installer NSIS thử nghiệm</h1></header>
+      <article class="sample doc-body">
+<p><strong>Ngày 05/12/2026 · Áp dụng cho G0</strong></p>
+
+
+<p>Dùng NSIS x64 current-user với product name <strong>WindAgent V2</strong>, tách đăng ký cài đặt với tên WindAgent cũ. Tauri CLI đóng gói UI tĩnh và sidecar theo target suffix. Bản chạy đặt probe cạnh Desktop. Windows test cần sẵn WebView2 Evergreen, installer cấu hình <code>skip</code>.</p>
+
+
+<p>Bản cài thử nghiệm dùng nội bộ và chưa ký Authenticode. Giữ lại dữ liệu profile khi uninstall theo mặc định. Lưu SHA-256 và log smoke để truy về đúng installer đã chạy. <a href="https://v2.tauri.app/distribute/windows-installer/">Tauri Windows Installer</a> · <a href="https://v2.tauri.app/develop/sidecar/">Tauri Sidecars</a></p>
+
+
+
+      </article>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,5 +1,0 @@
-{
-  "jsonrpc": "2.0",
-  "id": "req-bad",
-  "error": { "code": -32601, "message": "METHOD_NOT_FOUND" }
-}

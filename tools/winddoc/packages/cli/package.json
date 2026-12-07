@@ -1,0 +1,15 @@
+{
+  "name": "@winddoc/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "winddoc": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -b tsconfig.json"
+  },
+  "dependencies": {
+    "@winddoc/core": "workspace:*"
+  }
+}

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-012">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR-G1-002 · Sở hữu trạng thái đơn chủ và cơ chế hủy hợp tác · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true">W</span> <a href="../../README.html">WindAgent V2</a></span>
+      <span class="approval">Draft · Chờ Khoa phê duyệt</span>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Mục lục">
+      <p class="sidebar-title">Mục lục</p>
+      <ul>
+        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
+        <li><a href="../G1/index.html">Hồ sơ G1</a></li>
+        <li><a href="#ADR-G1-002">ADR-G1-002</a></li>
+        <li><a href="#context">Bối cảnh</a></li>
+        <li><a href="#assumptions">Giả định</a></li>
+        <li><a href="#alternatives">Phương án &amp; tiêu chí</a></li>
+        <li><a href="#decision">Quyết định</a></li>
+        <li><a href="#consequences">Hệ quả</a></li>
+        <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+        <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
+        <li><a href="#evidence">Bằng chứng &amp; nghiên cứu</a></li>
+      </ul>
+    </nav>
+    <main id="noi-dung" tabindex="-1">
+      <header class="hero">
+        <p class="eyebrow">WindAgent · G1 Architecture Decision Record</p>
+        <h1>ADR-G1-002 · Sở hữu trạng thái đơn chủ và cơ chế hủy hợp tác</h1>
+        <p>Runtime Host là chủ sở hữu ghi duy nhất cho vòng đời phiên/tác vụ; giao diện Desktop chỉ gửi ý định và hiển thị ảnh chiếu; mọi lệnh hủy mang tính hợp tác, lũy đẳng và có trạng thái kết thúc xác định.</p>
+      </header>
+      <article class="sample doc-body">
+        <section id="ADR-G1-002" data-type="adr" data-status="draft">
+          <h2>Trạng thái và định danh quyết định</h2>
+          <dl class="metadata">
+            <div><dt>Decision ID</dt><dd><code>ADR-G1-002</code> (Document <code>DOC-ADR-012</code>)</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="status">Draft</span> · Chờ Khoa phê duyệt</dd></div>
+            <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-EXEC-001</code>, <code>MOD-MEM-001</code>, <code>MOD-SHELL-001</code></dd></div>
+          </dl>
+
+          <h3 id="context">Bối cảnh</h3>
+          <p>Trong một ứng dụng agent desktop, cả giao diện React, bridge Rust và tiến trình thực thi đều có thể phát sinh sự kiện bất đồng bộ (người dùng bấm Stop, nhà cung cấp mô hình trả stream, lệnh con bị timeout hoặc app gặp sự cố mất kết nối). Nếu giao diện tự sửa trạng thái cục bộ hoặc cả UI lẫn Host cùng ghi vào kho lưu trữ phiên, trạng thái sẽ bị chia rẽ (split-brain), gây tình trạng giao diện báo đã dừng nhưng tiến trình con hoặc yêu cầu gọi API vẫn chạy ngầm.</p>
+
+          <h3 id="assumptions">Giả định</h3>
+          <ul>
+            <li>Chỉ một tiến trình Runtime Host kết nối vào kho dữ liệu phiên của một profile (Dev hoặc Production) tại cùng một thời điểm.</li>
+            <li>Mọi yêu cầu tác vụ và lệnh hủy đều mang mã định danh duy nhất (<code>task_id</code>, <code>request_id</code>) để kiểm soát trùng lặp.</li>
+          </ul>
+
+          <h3 id="alternatives">Phương án đã cân nhắc &amp; tiêu chí đánh giá</h3>
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="adrg1-2-alt">
+            <table>
+              <caption id="adrg1-2-alt">So sánh mô hình sở hữu trạng thái và hủy tác vụ</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Phương án</th>
+                  <th scope="col">Nhất quán trạng thái</th>
+                  <th scope="col">Khả năng hủy &amp; phục hồi</th>
+                  <th scope="col">Kết luận</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">A · Single-writer trong Runtime Host + Cooperative Idempotent Cancellation (chọn)</th>
+                  <td>Cao: UI chỉ hiển thị ảnh chiếu từ Host qua <code>EVT-EXEC-001</code>/<code>EVT-EXEC-002</code>.</td>
+                  <td>Tách rõ yêu cầu hủy, xác nhận hủy và kết quả đầu cuối; thu hồi tiến trình con theo ngưỡng thời gian; dọn tác vụ dở khi khởi động lại.</td>
+                  <td>Chọn.</td>
+                </tr>
+                <tr>
+                  <th scope="row">B · Optimistic UI state + Kill tiến trình Host ngay lập tức khi bấm Hủy</th>
+                  <td>Thấp: dễ mất nhật ký sự kiện và hỏng tính toàn vẹn lưu trữ phiên.</td>
+                  <td>Không kịp đóng kết nối mạng hay lưu kết quả dở dang có kiểm soát.</td>
+                  <td>Loại (chỉ dùng force-kill làm lớp dự phòng khi vượt timeout dọn dẹp).</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3 id="decision">Quyết định</h3>
+          <ol>
+            <li><strong>Single-writer state ownership:</strong> <code>MOD-EXEC-001</code> và <code>MOD-MEM-001</code> bên trong Runtime Host sở hữu duy nhất quyền chuyển trạng thái tác vụ và ghi bền vững vào profile storage. <code>MOD-SHELL-001</code> chỉ gửi intent và render snapshot/event nhận được.</li>
+            <li><strong>Máy trạng thái hủy hợp tác &amp; lũy đẳng:</strong> Tác vụ đi qua các trạng thái xác định: <code>Queued → Running → CancelRequested → CancelAcknowledged → Cancelled | FailedCleanup</code> (hoặc kết thúc tự nhiên <code>Completed | Failed</code>). Gửi lệnh hủy lặp lại cho cùng <code>task_id</code> (kể cả khi đã ở trạng thái kết thúc) phải trả về kết quả hợp lệ không gây lỗi và không tạo chuyển đổi ngược.</li>
+            <li><strong>Lan truyền tín hiệu &amp; thu hồi có hạn định:</strong> <code>CancelRequested</code> phát đồng thời cancellation token tới luồng gọi mô hình (<code>MOD-MODEL-001</code>) và yêu cầu dừng cây tiến trình con (<code>MOD-TOOL-001</code>); nếu tiến trình con không thoát trong grace period sẽ cưỡng bức thu hồi qua Windows Job Object/tree kill và ghi nhận <code>FailedCleanup</code> nếu thất bại.</li>
+            <li><strong>Đối soát khi phục hồi crash:</strong> Khi Runtime Host khởi động lại trên một kho dữ liệu đang có bản ghi ở trạng thái <code>Running</code>/<code>CancelRequested</code> từ phiên trước (không còn tiến trình sống), hệ thống tự động đánh dấu kết thúc là <code>Interrupted</code> kèm lý do crash recovery trước khi nhận tác vụ mới.</li>
+          </ol>
+
+          <h3 id="consequences">Hệ quả</h3>
+          <ul>
+            <li>Loại bỏ trạng thái "UI báo dừng nhưng agent vẫn chạy" và bảo toàn lịch sử phiên trước mọi lần nhấn hủy lặp hoặc mất kết nối.</li>
+            <li>Đòi hỏi mọi adapter công cụ và adapter mô hình ở G2 phải nhận cancellation token làm tham số bắt buộc.</li>
+          </ul>
+
+          <h3 id="affected-ids">ID bị ảnh hưởng</h3>
+          <ul>
+            <li><a data-ref="DES-ARCH-003" data-relation="references" href="../G1/system-architecture.html#DES-ARCH-003">DES-ARCH-003 (Các luồng runtime cốt lõi)</a></li>
+            <li><a data-ref="MOD-EXEC-001" data-relation="references" href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a> · <a data-ref="MOD-MEM-001" data-relation="references" href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a></li>
+            <li><a data-ref="EVT-EXEC-001" data-relation="references" href="../G1/contracts-and-ipc.html#EVT-EXEC-001">EVT-EXEC-001</a> · <a data-ref="EVT-EXEC-002" data-relation="references" href="../G1/contracts-and-ipc.html#EVT-EXEC-002">EVT-EXEC-002</a></li>
+            <li><a data-ref="REQ-SYS-003" data-relation="references" href="../G1/security-and-requirements.html#REQ-SYS-003">REQ-SYS-003</a> · <a data-ref="REQ-SYS-004" data-relation="references" href="../G1/security-and-requirements.html#REQ-SYS-004">REQ-SYS-004</a></li>
+          </ul>
+
+          <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
+          <p>Xem xét lại thông số grace period thu hồi tiến trình sau khi chạy thử PoC hủy trên Windows 11 ở G2. Không rollback về mô hình multi-writer từ UI.</p>
+
+          <h3 id="evidence">Bằng chứng &amp; nghiên cứu</h3>
+          <ul>
+            <li><a data-ref="RSR-G1-002" data-relation="justified-by" href="../G1/module-charters.html#RSR-G1-002">RSR-G1-002 · Nghiên cứu ngữ nghĩa hủy hợp tác, lũy đẳng &amp; phục hồi crash</a></li>
+          </ul>
+        </section>
+      </article>
+      <footer class="review-footer"><a href="#noi-dung">Về đầu trang</a> · <a href="../G1/index.html">Hồ sơ G1</a></footer>
+    </main>
+  </div>
+</body>
+</html>

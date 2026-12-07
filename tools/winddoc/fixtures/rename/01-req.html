@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="winddoc:id" content="DOC-REQ-001">
+  <meta name="winddoc:type" content="requirement">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="agent-runtime">
+  <meta name="winddoc:revision" content="1">
+  <title>Yêu cầu Agent Runtime (Fixture)</title>
+</head>
+<body><main>
+  <h1>Yêu cầu Agent Runtime</h1>
+  <section id="REQ-AGT-001" data-type="requirement" data-status="approved" data-aliases="REQ-AGT-000">
+    <h2>Quản lý vòng đời phiên tác vụ</h2>
+    <p>Yêu cầu gốc: mọi phiên đều có trạng thái đầu cuối rõ ràng.</p>
+    <a data-ref="MOD-AGT-001" data-relation="allocated-to">Agent Runtime</a>
+    <a data-ref="UI-AGT-001" data-relation="specified-by">Giao diện trạng thái</a>
+    <a data-ref="TC-AGT-001" data-relation="verified-by">Kiểm thử vòng đời</a>
+  </section>
+  <section id="REQ-AGT-002" data-type="requirement" data-status="draft">
+    <h2>Hủy tác vụ đang chạy</h2>
+    <p>Runtime nhận lệnh hủy và báo kết quả cuối.</p>
+    <a data-ref="REQ-AGT-001" data-relation="refines">Yêu cầu cha</a>
+    <a data-ref="DES-AGT-001" data-relation="specified-by">Thiết kế hủy</a>
+    <a data-ref="TC-AGT-002" data-relation="verified-by">Kịch bản hủy</a>
+  </section>
+  <section id="REQ-AGT-003" data-type="requirement" data-status="deprecated">
+    <h2>Cơ chế định tuyến cũ</h2>
+    <p>Đã thay thế bởi yêu cầu vòng đời mới.</p>
+    <a data-ref="REQ-AGT-000" data-relation="superseded-by">Yêu cầu thay thế qua alias</a>
+    <a data-ref="MOD-GW-001" data-relation="allocated-to">Model Gateway</a>
+    <a data-ref="API-AGT-001" data-relation="specified-by">Hợp đồng API</a>
+  </section>
+  <section id="NFR-AGT-001" data-type="nfr" data-status="draft">
+    <h2>Thời gian phản hồi lệnh hủy</h2>
+    <p>Đo độ trễ xác nhận hủy trên Windows 11.</p>
+    <a data-ref="REQ-AGT-001" data-relation="refines">Yêu cầu vòng đời</a>
+  </section>
+</main></body>
+</html>

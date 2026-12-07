@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ADR 0003 · Probe và hợp đồng IPC · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">W</span><a href="../../README.html">WindAgent V2</a></div>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Mục lục">
+      <p class="sidebar-title">Mục lục</p>
+      <ul>
+        <li><a href="../../README.html">Trang chủ tài liệu</a></li>
+      </ul>
+    </nav>
+    <main id="noi-dung" tabindex="-1">
+      <header class="hero"><h1>ADR 0003 · Probe và hợp đồng IPC</h1></header>
+      <article class="sample doc-body">
+<p><strong>Ngày 05/12/2026 · Thử nghiệm G0</strong></p>
+
+
+<p>Hai command <code>get_app_info</code> và <code>health_check</code> trả DTO contract version 1. Rust chạy probe executable liền kề và dùng request/reply theo tập con JSON-RPC 2.0 qua stdio. Frame có độ dài u32 little-endian và JSON UTF-8 tối đa 4096 byte. Chỉ có handshake, health và shutdown. Desktop kiểm tra correlation frame, protocol version, phiên bản probe và trạng thái, giới hạn 2 giây cho handshake kèm health. Lỗi làm hủy pipe và tiến trình để lần kiểm tra sau tạo probe mới.</p>
+
+
+<p>Đóng cửa sổ gửi shutdown có deadline. Nếu Desktop bị dừng đột ngột, stdin đóng để probe thoát. Log JSONL tối đa 256 KiB, chứa event, PID, version, thời gian handshake, correlation ID và mã lỗi theo sự kiện. Writer chỉ nhận event của ứng dụng. Stdio được chọn cho một tiến trình do Desktop sở hữu. Named Pipes và runtime nền cần đánh giá ở G1 nếu có yêu cầu vòng đời độc lập.</p>
+
+
+
+      </article>
+    </main>
+  </div>
+</body>
+</html>

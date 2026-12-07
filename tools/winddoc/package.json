@@ -1,0 +1,22 @@
+{
+  "name": "winddoc-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=24.19.0 <25"
+  },
+  "scripts": {
+    "build:packages": "pnpm --filter @winddoc/core build && pnpm --filter @winddoc/cli build && pnpm --filter @winddoc/portal build",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -b --dry",
+    "test": "vitest run",
+    "winddoc": "node packages/cli/dist/index.js",
+    "ci": "pnpm run build:packages && pnpm run typecheck && pnpm run test"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "html-validate": "11.26.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

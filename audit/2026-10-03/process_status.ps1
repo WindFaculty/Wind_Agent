@@ -1,1 +1,0 @@
-Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'cargo*' -or $_.ProcessName -like 'p21_acceptance*' -or $_.ProcessName -like 'rustc*' } | Select-Object Id, ProcessName, CPU, StartTime | Format-Table -AutoSize

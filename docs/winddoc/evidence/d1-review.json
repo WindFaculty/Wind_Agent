@@ -1,0 +1,268 @@
+{
+  "control": {
+    "processExit": 0,
+    "valid": true,
+    "exitCode": 0,
+    "errorCount": 0,
+    "warningCount": 0,
+    "documents": 6,
+    "entities": 24,
+    "edges": 51,
+    "diagnostics": []
+  },
+  "metadata": {
+    "processExit": 0,
+    "valid": true,
+    "exitCode": 0,
+    "errorCount": 0,
+    "warningCount": 0,
+    "documents": 6,
+    "entities": 24,
+    "edges": 51,
+    "diagnostics": []
+  },
+  "uidEntityBeforeDocument": {
+    "processExit": 0,
+    "valid": true,
+    "exitCode": 0,
+    "errorCount": 0,
+    "warningCount": 0,
+    "documents": 6,
+    "entities": 25,
+    "edges": 52,
+    "diagnostics": []
+  },
+  "duplicateEdge": {
+    "processExit": 0,
+    "valid": true,
+    "exitCode": 0,
+    "preservedLastGood": false,
+    "diagnostics": [
+      {
+        "code": "WD_DUPLICATE_EDGE",
+        "severity": "warning",
+        "gate": "Q02",
+        "message": "Duplicate authored edge TASK-GOV-001 -[references]-> DEF-GOV-001",
+        "file": "00-gov.html",
+        "line": 17,
+        "column": 75
+      }
+    ],
+    "buildHash": "39848265f5f1c891edc135dbff84e4c0b5e49d6e6b9f884ed63eb1b4673ad66c",
+    "copiesInRegistry": 2
+  },
+  "documentDeepLink": {
+    "processExit": 0,
+    "valid": true,
+    "exitCode": 0,
+    "preservedLastGood": false,
+    "diagnostics": [],
+    "buildHash": "234576804907366ad6bb4683cb403975341a48a6260a374507de5d6407cbbd96",
+    "href": "01-req.html#DOC-REQ-001",
+    "targetAnchorCount": 0
+  },
+  "corpus": {
+    "processExit": 0,
+    "valid": true,
+    "exitCode": 0,
+    "errorCount": 0,
+    "warningCount": 10,
+    "documents": 21,
+    "entities": 101,
+    "edges": 361,
+    "diagnosticCodes": {
+      "WD_DUPLICATE_EDGE": 10
+    },
+    "examples": [
+      {
+        "code": "WD_DUPLICATE_EDGE",
+        "severity": "warning",
+        "gate": "Q02",
+        "message": "Duplicate authored edge ADR-DOC-001 -[references]-> POC-DOC-001",
+        "file": "docs/adr/ADR-DOC-001-html-canonical.html",
+        "line": 123,
+        "column": 30
+      },
+      {
+        "code": "WD_DUPLICATE_EDGE",
+        "severity": "warning",
+        "gate": "Q02",
+        "message": "Duplicate authored edge ADR-DOC-003 -[references]-> POC-DOC-001",
+        "file": "docs/adr/ADR-DOC-003-workspace-and-ir.html",
+        "line": 128,
+        "column": 18
+      }
+    ],
+    "builds": [
+      "146202b6c2e37e9512be4fa43958a8169b5c6e097bad08d6339b93adca819bd6",
+      "146202b6c2e37e9512be4fa43958a8169b5c6e097bad08d6339b93adca819bd6"
+    ],
+    "filesOnDisk": 35,
+    "offlineLinks": {
+      "occurrences": 77,
+      "examples": [
+        [
+          "docs/adr/ADR-DOC-001-html-canonical.html",
+          "../../README.html",
+          "missing file"
+        ],
+        [
+          "docs/adr/ADR-DOC-001-html-canonical.html",
+          "../../README.html",
+          "missing file"
+        ],
+        [
+          "docs/adr/ADR-DOC-001-html-canonical.html",
+          "../demos/style-tai-lieu.html",
+          "missing file"
+        ],
+        [
+          "docs/adr/ADR-DOC-001-html-canonical.html",
+          "../style-guide.html",
+          "missing file"
+        ],
+        [
+          "docs/adr/ADR-DOC-002-id-and-relations.html",
+          "../../README.html",
+          "missing file"
+        ],
+        [
+          "docs/adr/ADR-DOC-002-id-and-relations.html",
+          "../../README.html",
+          "missing file"
+        ]
+      ],
+      "missingFile": 77,
+      "missingFragment": 0
+    }
+  },
+  "serve": {
+    "/": 200,
+    "registry.html": 200,
+    "docs/winddoc/d1-report.html": 200,
+    "README.html": 404
+  },
+  "sourceInputs": {
+    ".github/workflows/docs-ci.yml": "816091426a3898934f6d8ec8c9aac9eb876f4a34f92711e50f46046432b977d0",
+    "docs/adr/0001-stack-and-monorepo.html": "3849a327311bfed030fe8c2307005a8c01d0560bec0495a7b6e1e642f042703e",
+    "docs/adr/0002-profile-isolation.html": "c9b4a4b23c19d4e1ce0047a401b98155af2f79183199e13e52f80a622d7c3f61",
+    "docs/adr/0003-ipc-sidecar.html": "952da71d37068ccd2a127e0e7f6b12e168fad82f1c72befad2178df55d21f9c3",
+    "docs/adr/0004-packaging.html": "3f515a924043f84c7925188a47df40659745c2cd2e2e443ba12bdeba277bf4c7",
+    "docs/adr/ADR-DOC-001-html-canonical.html": "8d5651b67d62ad2c7d3c108d72fab1e524e1f226af88158d08ed43d22aef0f24",
+    "docs/adr/ADR-DOC-002-id-and-relations.html": "4845ff8792d2f007e977a27f6a1ce137ffcb8c18c1732bce448114fe1579f107",
+    "docs/adr/ADR-DOC-003-workspace-and-ir.html": "469f50b670093ed01405ef03bf955e4c5557fe0d4a141a843be93d16dca6cf85",
+    "docs/adr/ADR-DOC-004-local-first-artifacts.html": "83ac64d2da3e5d641c10f48ba819e8d6ec1d054b7eabe621cedc4c802427495a",
+    "docs/adr/ADR-DOC-005-readonly-context-mcp.html": "e7183256a6ff449ae6e58816b1cc77a8ed9c78126c3f7a8259af6c6d3fd6c19d",
+    "docs/adr/ADR-DOC-006-quality-gates-lifecycle.html": "5aa7e341d6c2914c745c18f63b65d132e7fab42ea1daa427cd37a42497548883",
+    "docs/adr/ADR-G1-001-ipc-transport-and-lifecycle.html": "4d08bd6aaa55fff5a0b25e48136014079e9b46429751162945c7ebad0bccdada",
+    "docs/adr/ADR-G1-002-cancellation-and-state-ownership.html": "39fd8fd02b9c0094b25eb8eeb3c5833afb9ff86dfe9296d082b7124cbc11cacf",
+    "docs/adr/ADR-G1-003-policy-approval-and-credential-boundary.html": "734e90064c1e7e8bbe95f5d8a9ea53c56292cefa52e5d6da5833771e603b11f5",
+    "docs/G1/contracts-and-ipc.html": "45705f1b1dd991cbaaedb4b4afadd2e0481afefcb96b510d52604ba2a6b65fa9",
+    "docs/G1/index.html": "b9fefe21b1907fb20537224c791b372360381700af680f635b5c5311dcfa990f",
+    "docs/G1/module-charters.html": "52a276585f2bbc587d42daf24e6d924e278e0a2461c39142718cd8442f3bca29",
+    "docs/G1/security-and-requirements.html": "417b015c8141690aa39d1a8bcae1bfeb990122e3af09717714b5870ce41b2c2c",
+    "docs/G1/system-architecture.html": "a9c7cbb65f705eaeab974195bde0ea4d2e0a0e99a272ae3fb8b8ca6fb9c898ef",
+    "docs/winddoc/candidate-lock.html": "92064cd181ff671092e48a290867113fdd39d34e1c4e3f54251a1fd44bdbfbc3",
+    "docs/winddoc/d0-review.html": "0c87858f4922ff8a1bb1b0db45cd019dc9acc8708124922a3d53b2d974d07774",
+    "docs/winddoc/d1-report.html": "a78c9dd29aeb68b33b94eadd443d34ba78900e1fe7c7893d8b2a01a728b5bbdc",
+    "docs/winddoc/index.html": "5647a629923ae333da791199d04f7af16d182e9451e447c3d489be271b19d54f",
+    "docs/winddoc/poc-and-fixtures.html": "c0c51f9118ef0b16c5f50df35a5b58a791e7e2f21afa36357bbd0f4818aaaba8",
+    "docs/winddoc/poc-results.html": "3b604e9b7defb46218f4a6ce1c52c503f6b0d64b7bdad4fd2d2601100267127e",
+    "docs/winddoc/source-ledger.html": "b52da0aceb1144994de3527afb2da4ea3f60af12511760068a3b5e0da76b1340",
+    "tools/winddoc/fixtures/invalid/01-missing-meta.html": "6bc8c1ba60949474bc9056336ad790a52d9de06666e5ee00b60e9166a319ae3d",
+    "tools/winddoc/fixtures/invalid/02-duplicate-uid.html": "278de83bc63840e354e7b18d5557e4fc472ce1224d72ac3fbf2a79c6ac2e90af",
+    "tools/winddoc/fixtures/invalid/03-bad-uid-format.html": "f39e19f2cf223f4952aff1ae9880915a3cafc0bee5d9bf5ba2dc8826bda16247",
+    "tools/winddoc/fixtures/invalid/04-unresolved-ref.html": "6ac5d9266e0254e24126f49aa8066fee23e3e3b6411527a930541cc743b0a5c6",
+    "tools/winddoc/fixtures/invalid/05-invalid-relation-kind.html": "c5da04623fc9bb2a14df5fd4340253f310f74c6dfb1be6dea658c21c6ba5d778",
+    "tools/winddoc/fixtures/invalid/06-dependency-cycle.html": "5dd1e9777960b444e5d45ce24c0f38b1e32511840481215415cf8a8219fa5439",
+    "tools/winddoc/fixtures/invalid/07-broken-fragment.html": "bfe84f3f72fd30889b1d27341127926da7b91cdf0ad914f5c14a789cb04faa94",
+    "tools/winddoc/fixtures/invalid/08-approved-draft-target.html": "76809f8ca1b1b41eb1410f73406e65e3d4296258a26d452a0b6642191bc9a751",
+    "tools/winddoc/fixtures/invalid/09-source-script-xss.html": "be1f973d7f63f26e5e8026ea07eaa9860d7f03593624655b0574b3d9b7faaaed",
+    "tools/winddoc/fixtures/invalid/10-unsafe-url-scheme.html": "6af1583a014fabab3473e7acb773521bc5e13fd16a1a912bd5e723b081f4756f",
+    "tools/winddoc/fixtures/invalid/11-external-asset-fetch.html": "22ba393c19a68a3d5a38de9537057715eb6288d751d8e26c9503be9e35e1b993",
+    "tools/winddoc/fixtures/invalid/12-secret-pattern.html": "f0f06bab20be86899dee5fd9e9abd19b79def8e2d564c8c151de137fbc6f15bf",
+    "tools/winddoc/fixtures/invalid/13-malicious-svg-oversized.html": "7a3433875a8b1dd9467c9b20b0ce047a8b5978a536ea25d2512d61f1854e7a96",
+    "tools/winddoc/fixtures/invalid/14-path-traversal-symlink.html": "56c5c408b18277bd4af0f8e92c65134d93e593b6aaf4c90325836c61f91e1b56",
+    "tools/winddoc/fixtures/rename/00-gov.html": "628d0e75f25adebeb9670acf638fd04d55a7b97949ab0b4ee30d6e9809e18224",
+    "tools/winddoc/fixtures/rename/01-req.html": "f480d3e7f771ecb92de9f3aeb58d27de9f97bdf299d8c15304a867d570e0e6ef",
+    "tools/winddoc/fixtures/rename/03-des.html": "819c1869ad7424669db43c19a193677227107ad2feab9a0628f17bd6446cee4e",
+    "tools/winddoc/fixtures/rename/04-adr.html": "83270a458017ffc4ebe2d17d36624d67623f09ba322daf00b49b2cfe372aeb31",
+    "tools/winddoc/fixtures/rename/05-test.html": "3df1a5dd9f1fc5fd59eae44ecd89b38135f1b74db22b405985d368cd1e9bd80f",
+    "tools/winddoc/fixtures/rename/modules/agent-runtime.html": "4643ec0c519ea870471dc3f741d98e5b47153b7890c0963a1502d47bfeb966b8",
+    "tools/winddoc/fixtures/rename/winddoc.config.json": "3ffdf9ce7e86c248542452bf9d27212c02282fcc4259ddedefd25818a5595cc0",
+    "tools/winddoc/fixtures/valid/00-gov.html": "628d0e75f25adebeb9670acf638fd04d55a7b97949ab0b4ee30d6e9809e18224",
+    "tools/winddoc/fixtures/valid/01-req.html": "f480d3e7f771ecb92de9f3aeb58d27de9f97bdf299d8c15304a867d570e0e6ef",
+    "tools/winddoc/fixtures/valid/02-mod.html": "4643ec0c519ea870471dc3f741d98e5b47153b7890c0963a1502d47bfeb966b8",
+    "tools/winddoc/fixtures/valid/03-des.html": "819c1869ad7424669db43c19a193677227107ad2feab9a0628f17bd6446cee4e",
+    "tools/winddoc/fixtures/valid/04-adr.html": "83270a458017ffc4ebe2d17d36624d67623f09ba322daf00b49b2cfe372aeb31",
+    "tools/winddoc/fixtures/valid/05-test.html": "3df1a5dd9f1fc5fd59eae44ecd89b38135f1b74db22b405985d368cd1e9bd80f",
+    "tools/winddoc/fixtures/valid/winddoc.config.json": "3ffdf9ce7e86c248542452bf9d27212c02282fcc4259ddedefd25818a5595cc0",
+    "tools/winddoc/package.json": "6c139e691d4d498752c6520b0c63c8fc5826143c692bfb8df4cb13b8cb050c69",
+    "tools/winddoc/packages/cli/package.json": "bc30ad8e20e4dde5d4fd9c6201ac397d91b379d7fc747bcafaa5ff5ca13c3b01",
+    "tools/winddoc/packages/cli/src/index.ts": "e9dd64af5e044ae257c4302ba04a0a9ae004d2e203d7cbcd5e46c069ab6b944e",
+    "tools/winddoc/packages/cli/tsconfig.json": "55ee55f85d0e9ccaab6e8ad344f17f2e608003f20d831673c830be5195e0b494",
+    "tools/winddoc/packages/core/package.json": "2493e60e284b7e543068adc7e78df35663609d82e8b3f316d2e6e9f49075f471",
+    "tools/winddoc/packages/core/schemas/ir-snapshot.schema.json": "be269b833fe660103fa56427df4c0a53aa3c50bbc916dc9988eae9308e90cd9e",
+    "tools/winddoc/packages/core/schemas/winddoc-config.schema.json": "588c68d8119a171b1679c2ca53ea1e64b264b2d58b05cfb7b403f1d971c67eb3",
+    "tools/winddoc/packages/core/src/constants.ts": "8d880976a96f0b357433493b30022dc9a8040fe39f8365cbd9361a36ab40b55b",
+    "tools/winddoc/packages/core/src/context/index.ts": "4ede5e622b018511b4036f3105db6b899ed3d0d4846bd82869a0d344cd047652",
+    "tools/winddoc/packages/core/src/discover/index.ts": "6330354b7861094c68a0f8a572116e8e45d29241fee8e77f100bcd2e0c14002e",
+    "tools/winddoc/packages/core/src/extract/index.ts": "cd8a42b90b4726d8d107829ccff974017e71705863438a9ba3630f59c84d1b54",
+    "tools/winddoc/packages/core/src/index.ts": "26e1b2ffda27c7753cd04deb565377d90902d778cb300fe3801ff8bfe77bdb75",
+    "tools/winddoc/packages/core/src/parse/index.ts": "6ac45416c2c1a8789b8cac2750a374cec8a2534f9d7192d78ae941c348ff17b4",
+    "tools/winddoc/packages/core/src/pipeline.ts": "5006036d5ed1a0dd5256bef1092010f710b306722a4f8606b4fe485d5c091ad7",
+    "tools/winddoc/packages/core/src/registry/index.ts": "ea31755c1e70dafb267e5be69879780dbb8277ac17df2c518e7183ffa05d55c7",
+    "tools/winddoc/packages/core/src/render/index.ts": "b85e6c55a13bf241c7a8b6c40c815606ae8f3aae0d8d862eac9540ccf672be49",
+    "tools/winddoc/packages/core/src/resolve/index.ts": "66959ea93a4e668ecc25ee329eb217443a1494260884fa24f034ff4a3484cea0",
+    "tools/winddoc/packages/core/src/trace/index.ts": "a2c0c6c0fe86eea1be4305776ff2757632228954c6ae3290e1757680164145e6",
+    "tools/winddoc/packages/core/src/types.ts": "a8cbcda623b01a88a6a643ef5cdfe59f6d8f1a7cd42757caab0c4159ce6adc73",
+    "tools/winddoc/packages/core/src/validate/index.ts": "566333621b4595618c9139d0df5a930f55a09d7954129d3207ab0891e0ad94a0",
+    "tools/winddoc/packages/core/tsconfig.json": "abb2f5bc85daa4b34f727c354ee264f9b85a678fb9975c55126ecc3595555d30",
+    "tools/winddoc/packages/portal/package.json": "8610e7265e0f93be1433fafe282732c498b431549fb73a4a41c6f2f227c70e9c",
+    "tools/winddoc/packages/portal/src/client.ts": "ffb1f2ad8793796162c2fd35f9e8fa8cc5460282384acb9119509f06dd3bec5e",
+    "tools/winddoc/packages/portal/src/index.ts": "6b04d1ffc3de0472bf97d972401ceb869e9f57b8cd126f3564c340b00ba898b3",
+    "tools/winddoc/packages/portal/styles/portal.css": "a36a0eb9960844c1d047766daa707f3235429dbca753a29a9fe9f0a0c9c923e0",
+    "tools/winddoc/packages/portal/tsconfig.json": "38c3947fa825c779aff709b897182a0421e4f2722f78f4809ef9397783097c76",
+    "tools/winddoc/packages/portal/vite.config.ts": "d08f4efffb64d6179c34a9cc806d97e2b6f679bed2addc82d3465249f2fb0f40",
+    "tools/winddoc/pnpm-lock.yaml": "eac74b2ceb751326211ce846fc2d1544c24eef0481647e0af81aa4943c37c0b6",
+    "tools/winddoc/pnpm-workspace.yaml": "7ba155e37d2b0c7787e876ad27194da03a07b96c07ab1c7bb08f5453f600d37a",
+    "tools/winddoc/tests/integration/build-determinism.test.ts": "76435515ad224754db3e683971bb932152b81f3252d3cf447b5f6eb033e7de66",
+    "tools/winddoc/tests/integration/cli.test.ts": "4bd258df4065fe316fa083b15bc3023ccdf5a180fbae0ae85ace9ea9f80f5d1e",
+    "tools/winddoc/tests/integration/dogfood-repo.test.ts": "7971862bf61ce7996aba31fb5f59cd07060c571ea3eba55daec837f295985e97",
+    "tools/winddoc/tests/integration/negative-fixtures.test.ts": "9150712bc70c1887853352d8ef3c49eb327f9deba799766c9f2896ec504b7978",
+    "tools/winddoc/tests/unit/parse-extract.test.ts": "e2ca95e7c484dac862c5a69f58d4daabc03297bd5fb043bc8483cae52d5af081",
+    "tools/winddoc/tests/unit/registry-schema.test.ts": "6b38034081d3b54baafe7ac8e68a908c2d97dee5fe8f7aa132d14ec1c7fe2a62",
+    "tools/winddoc/tests/unit/resolver-cycles.test.ts": "0226bf3f33b66832a7579a17fbe3b467389f0960cccf7da0f50dadb27b141509",
+    "tools/winddoc/tests/unit/trace-context.test.ts": "36afdd085ce7b37b5d6e1bf8cb262f11b0ca0481f6bdf5863b592667108518e6",
+    "tools/winddoc/tsconfig.base.json": "5ef3b4d3ba67d4264df61eb018fb2a0748a1d893694f52e8acbb0f0cd5f2c71e",
+    "tools/winddoc/tsconfig.json": "f94edf13ade5f4ad01dceeb18235a010cd4abe174f4a6504601a0af772f773e6",
+    "tools/winddoc/vitest.config.ts": "38b72e6149ee5603abaf878502820e729ab207641ec8d7739d47edf98e6b908e",
+    "tools/winddoc/winddoc.config.json": "21dd72485e0b3520fa6dcf969f1e57eff28d7e3742f75df2fc19cf3fa0b3a47a",
+    "WindDoc-Master-Plan.html": "6d8ea4a1fed516d080822198e07787c08849d17ab330c8b15363da90e7a8f83d"
+  },
+  "head": "268851fb3d0dc59505c338379c070c1f9e25d380",
+  "dateICT": "2026-12-07",
+  "environment": {
+    "platform": "Windows x64",
+    "node": "24.19.0",
+    "pnpm": "12.26.0"
+  },
+  "browserOfflineJavaScriptDisabled": [
+    {
+      "width": 1440,
+      "contentWidth": 1440,
+      "fragment": "#tai-hien",
+      "css": true,
+      "printHeading": true,
+      "compiledReader": true
+    },
+    {
+      "width": 390,
+      "contentWidth": 390,
+      "fragment": "#tai-hien",
+      "css": true,
+      "printHeading": true,
+      "compiledReader": true
+    }
+  ]
+}

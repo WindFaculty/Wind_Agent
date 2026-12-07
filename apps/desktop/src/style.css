@@ -1,0 +1,51 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; background: Canvas; color: CanvasText; }
+main { max-width: 52rem; margin: 2rem auto; padding: 0 1.5rem 2.5rem; }
+h1 { font-size: 1.8rem; margin-block: 0 1.25rem; }
+h2 { font-size: 1.15rem; margin-block: 0 1rem; }
+dl {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) minmax(0, 2fr);
+  gap: .8rem 1rem;
+  border-block: 1px solid color-mix(in srgb, CanvasText 22%, transparent);
+  padding-block: 1.25rem;
+  font-size: .95rem;
+}
+dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.status { font-weight: 650; }
+.status[data-status="READY"] { color: light-dark(#17633a, #83e0a7); }
+.status[data-status="DEGRADED"] { color: light-dark(#973b18, #ffb091); }
+button { margin-top: .5rem; padding: .55rem 1rem; font: inherit; cursor: pointer; }
+.task-panel {
+  margin-top: 1.75rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid color-mix(in srgb, CanvasText 22%, transparent);
+}
+.field-row { display: grid; gap: .35rem; margin-bottom: .75rem; }
+.field-row label { font-size: .88rem; font-weight: 600; }
+.field-row input,
+.field-row textarea {
+  font: inherit;
+  padding: .5rem .65rem;
+  border: 1px solid color-mix(in srgb, CanvasText 28%, transparent);
+  border-radius: .35rem;
+  background: Canvas;
+  color: CanvasText;
+}
+.actions { display: flex; gap: .65rem; flex-wrap: wrap; }
+.error-banner { color: light-dark(#973b18, #ffb091); font-weight: 600; }
+.approval-card {
+  margin-top: .75rem;
+  padding: .85rem 1rem;
+  border: 1px solid light-dark(#b45309, #fbbf24);
+  border-radius: .45rem;
+}
+.stream-output {
+  margin-top: .75rem;
+  padding: .85rem 1rem;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  border-radius: .45rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: .88rem;
+}

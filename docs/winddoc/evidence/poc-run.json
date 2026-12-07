@@ -1,0 +1,248 @@
+﻿{
+  "revision": "268851fb3d0dc59505c338379c070c1f9e25d380",
+  "platform": "win32",
+  "arch": "x64",
+  "node": "v24.19.0",
+  "fixtureDirectory": "C:\\Users\\Admin\\AppData\\Local\\Temp\\winddoc-poc-PA15ed",
+  "results": [
+    {
+      "poc": "001",
+      "name": "Vietnamese, coordinates and semantic round trip on six files",
+      "result": "PASS",
+      "observed": "6/6 coordinates matched line 6, column 1"
+    },
+    {
+      "poc": "001",
+      "name": "direct parse5 agrees with HAST section locations and detects malformed syntax",
+      "result": "PASS",
+      "observed": {
+        "directSectionPositions": 6,
+        "parseError": "eof-in-tag"
+      }
+    },
+    {
+      "poc": "001",
+      "name": "invalid-html",
+      "result": "PASS",
+      "observed": [
+        {
+          "code": "WD_HTML_PARSE_EOF_IN_TAG",
+          "line": 7,
+          "column": 22
+        }
+      ]
+    },
+    {
+      "poc": "002",
+      "name": "missing-owner",
+      "result": "PASS",
+      "observed": [
+        {
+          "code": "WD_META_MISSING_OWNER",
+          "line": 1,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "poc": "002",
+      "name": "unexpected-authoring-field",
+      "result": "FAIL",
+      "observed": "{\n  \"valid\": true,\n  \"exitCode\": 0,\n  \"errorCount\": 0,\n  \"warningCount\": 0,\n  \"documents\": 1,\n  \"entities\": 0,\n  \"edges\": 0,\n  \"diagnostics\": []\n}\n\nfatal: not a git repository (or any of the parent directories): .git\nWINDDOC_MAX_RSS_KIB=76996\n\n\n0 !== 1\n"
+    },
+    {
+      "poc": "002",
+      "name": "two clean CLI builds produce matching registry and manifest",
+      "result": "PASS",
+      "observed": {
+        "registry.json": "997c6d6655932d58d85af922a908dba97741cb119c29d2186e0d5ad10362650b",
+        "manifest.json": "f5c4ff6f343178a38a687596cdcfdde9ee8c4799ed596a9192c993f4157893b0"
+      }
+    },
+    {
+      "poc": "003",
+      "name": "rename preserves UID and updates generated href, alias and backlinks",
+      "result": "PASS",
+      "observed": {
+        "redirects": [
+          {
+            "alias": "DEF-POC-999",
+            "targetId": "DEF-POC-104",
+            "targetPath": "docs/moved.html",
+            "targetAnchor": "DEF-POC-104"
+          }
+        ],
+        "backlinkCount": 1
+      }
+    },
+    {
+      "poc": "003",
+      "name": "duplicate",
+      "result": "PASS",
+      "observed": [
+        {
+          "code": "WD_DUPLICATE_ENTITY_UID",
+          "line": 6,
+          "column": 121
+        }
+      ]
+    },
+    {
+      "poc": "003",
+      "name": "bad-id",
+      "result": "PASS",
+      "observed": [
+        {
+          "code": "WD_BAD_ENTITY_UID",
+          "line": 6,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "poc": "003",
+      "name": "unresolved",
+      "result": "PASS",
+      "observed": [
+        {
+          "code": "WD_UNRESOLVED_REF",
+          "line": 6,
+          "column": 90
+        }
+      ]
+    },
+    {
+      "poc": "003",
+      "name": "bad-relation",
+      "result": "PASS",
+      "observed": [
+        {
+          "code": "WD_INVALID_RELATION_TARGET",
+          "line": 6,
+          "column": 90
+        }
+      ]
+    },
+    {
+      "poc": "003",
+      "name": "cycle",
+      "result": "PASS",
+      "observed": [
+        {
+          "code": "WD_DEPENDENCY_CYCLE",
+          "line": 6,
+          "column": 261
+        }
+      ]
+    },
+    {
+      "poc": "004",
+      "name": "CLI summary and core trace distinguish planned, pass, skipped and stale evidence",
+      "result": "FAIL",
+      "observed": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n    pass: 'pass',\n    planned: 'planned',\n    skipped: 'planned',\n+   staleCommit: 'pass',\n-   staleCommit: 'stale',\n    staleHash: 'stale'\n  }\n"
+    },
+    {
+      "poc": "008",
+      "name": "CLI context includes approved provenance, tracks unknown UID and obeys budget",
+      "result": "PASS",
+      "observed": {
+        "requestedIds": [
+          "DEF-POC-201",
+          "DEF-POC-202",
+          "DEF-POC-999"
+        ],
+        "approvedOnly": true,
+        "maxTokens": 50,
+        "usedTokens": 7,
+        "truncated": false,
+        "sections": [
+          {
+            "id": "DEF-POC-201",
+            "kind": "def",
+            "docId": "DOC-POC-200",
+            "title": "DEF-POC-201",
+            "status": "approved",
+            "revision": 1,
+            "hash": "0fb386277d8914cfb598381b030af26c544be752cb59b98b9c9b9e3cf2fe80d6",
+            "path": "docs/context.html",
+            "anchor": "DEF-POC-201",
+            "estimatedTokens": 7,
+            "text": "DEF-POC-201Tiếng Việt có dấu"
+          }
+        ],
+        "omittedIds": [
+          "DEF-POC-202"
+        ],
+        "unresolvedIds": [
+          "DEF-POC-999"
+        ],
+        "peakRssKiB": 76900
+      }
+    },
+    {
+      "poc": "009",
+      "name": "Windows clean build on 500 documents, 5000 entities and 15000 authored edges",
+      "result": "PASS",
+      "observed": {
+        "durationsMs": [
+          2953,
+          3044,
+          3470
+        ],
+        "peakRssKiB": [
+          230712,
+          285172,
+          298996
+        ],
+        "manifestSha256": "0fbfd047234e82ced13622b12ba7a8feda6d78c25dbe369cf3f5b042586f8542"
+      }
+    },
+    {
+      "poc": "007",
+      "name": "core exact UID lookup finds all 30 expected records",
+      "result": "PASS",
+      "observed": {
+        "hits": 30,
+        "queries": 30,
+        "interface": "core getByUid"
+      }
+    },
+    {
+      "poc": "006",
+      "name": "core directed impact agrees with known predecessors at depth 1 and caps output",
+      "result": "PASS",
+      "observed": {
+        "affected": [
+          "DEF-PERF-5097",
+          "DEF-PERF-5098",
+          "DEF-PERF-5099"
+        ],
+        "truncatedAt": 2
+      }
+    },
+    {
+      "poc": "009",
+      "name": "broken-fragment",
+      "result": "PASS",
+      "observed": [
+        {
+          "code": "WD_BROKEN_FRAGMENT",
+          "line": 6,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "poc": "009",
+      "name": "draft-design",
+      "result": "PASS",
+      "observed": [
+        {
+          "code": "WD_APPROVED_DEPENDS_ON_DRAFT",
+          "line": 6,
+          "column": 90
+        }
+      ]
+    }
+  ]
+}
