@@ -8,11 +8,7 @@ import type {
 } from "../generated/protocol";
 import type { HostClient } from "../ipc/host";
 
-/**
- * Unreviewed ChangeSets per workspace plus the last fetched details. The
- * protocol's `changeset/list` filter field is `status`; the M1 brief calls it
- * "review_state", so the host is expected to accept "unreviewed" here.
- */
+/** Unreviewed ChangeSets per workspace plus the last fetched details. */
 export interface ReviewStoreState {
   summaries: Record<string, ChangeSetSummary[]>;
   details: Record<string, ChangesetGetResult>;
@@ -45,7 +41,7 @@ export const useReviewStore = create<ReviewStoreState>()((set, get) => ({
     try {
       const result = await host.call("changeset/list", {
         workspace_id: workspaceId,
-        status: "unreviewed",
+        review_state: "unreviewed",
       });
       set((state) => ({
         summaries: { ...state.summaries, [workspaceId]: result.changesets },
@@ -88,10 +84,18 @@ export const useReviewStore = create<ReviewStoreState>()((set, get) => ({
   async review(host, workspaceId, params) {
     const result = await host.call("changeset/review", params);
     const key = params.changeset_id ?? params.turn_id ?? workspaceId;
-    set((state) => ({
-      conflicts: { ...state.conflicts, [key]: result.conflicts },
-    }));
-    await get().refresh(host, workspaceId);
+    set((state) => {
+      const current = state.summaries[workspaceId] ?? [];
+      const merged = new Map(current.map((summary) => [summary.changeset_id, summary]));
+      for (const summary of result.changesets) {
+        if (summary.review_state === "unreviewed") merged.set(summary.changeset_id, summary);
+        else merged.delete(summary.changeset_id);
+      }
+      return {
+        summaries: { ...state.summaries, [workspaceId]: [...merged.values()] },
+        conflicts: { ...state.conflicts, [key]: result.conflicts },
+      };
+    });
     if (params.changeset_id) await get().get(host, params.changeset_id);
     return result;
   },

@@ -1,5 +1,6 @@
 import type { ModelRef } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
+import { activeHost } from "../../state/runtime";
 import { useCatalogStore } from "../../state/catalogStore";
 import { useSettingsStore } from "../../state/settingsStore";
 
@@ -16,15 +17,22 @@ export function parseModelKey(value: string): ModelRef | null {
 
 export function ModelSelectors() {
   const models = useCatalogStore((state) => state.models);
-  const defaultModel = useSettingsStore((state) => state.defaultModel);
-  const summaryModel = useSettingsStore((state) => state.summaryModel);
-  const update = useSettingsStore((state) => state.update);
+  const settings = useSettingsStore((state) => state.settings);
+  const save = useSettingsStore((state) => state.save);
 
-  const defaultValue = defaultModel
-    ? modelKey(defaultModel)
+  const defaultValue = settings.default_model
+    ? modelKey(settings.default_model)
     : models[0]
       ? modelKey(models[0])
       : "";
+
+  function update(patch: { default_model?: ModelRef; summary_model?: ModelRef | undefined }) {
+    try {
+      void save(activeHost(), { ...settings, ...patch });
+    } catch {
+      // Runtime host is not ready; the next settings screen mount reloads.
+    }
+  }
 
   return (
     <div className="model-selectors">
@@ -32,7 +40,10 @@ export function ModelSelectors() {
         <span>{vi.settings.defaultModel}</span>
         <select
           value={defaultValue}
-          onChange={(event) => update({ defaultModel: parseModelKey(event.target.value) })}
+          onChange={(event) => {
+            const model = parseModelKey(event.target.value);
+            if (model) update({ default_model: model });
+          }}
           disabled={models.length === 0}
         >
           {models.length === 0 ? <option value="">{vi.chat.noModel}</option> : null}
@@ -46,13 +57,15 @@ export function ModelSelectors() {
       <label>
         <span>{vi.settings.summaryModel}</span>
         <select
-          value={summaryModel ? modelKey(summaryModel) : ""}
-          onChange={(event) =>
-            update({
-              summaryModel:
-                event.target.value === "" ? null : parseModelKey(event.target.value),
-            })
-          }
+          value={settings.summary_model ? modelKey(settings.summary_model) : ""}
+          onChange={(event) => {
+            if (event.target.value === "") {
+              update({ summary_model: undefined });
+              return;
+            }
+            const model = parseModelKey(event.target.value);
+            if (model) update({ summary_model: model });
+          }}
           disabled={models.length === 0}
         >
           <option value="">{vi.settings.summaryModelCurrent}</option>

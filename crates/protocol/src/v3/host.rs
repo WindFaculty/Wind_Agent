@@ -24,6 +24,7 @@ pub const CAPABILITIES: &[&str] = &[
     "models",
     "credentials",
     "usage",
+    "settings",
     "agents",
     "blob",
 ];
@@ -104,4 +105,5 @@ pub struct HostStatusResult {
     pub recovery: RecoveryProgress,
     pub index: IndexState,
     pub version: String,
+    pub profile: Profile,
 }

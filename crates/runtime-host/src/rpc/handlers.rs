@@ -71,7 +71,7 @@ async fn shutdown(ctx: Arc<HostContext>, params: Value) -> Result<Value, ErrorCo
     Ok(json!({}))
 }
 
-async fn host_status(_ctx: Arc<HostContext>, params: Value) -> Result<Value, ErrorCode> {
+async fn host_status(ctx: Arc<HostContext>, params: Value) -> Result<Value, ErrorCode> {
     let _: HostStatusParams =
         serde_json::from_value(params).map_err(|_| ErrorCode::InvalidParams)?;
     let result = HostStatusResult {
@@ -85,6 +85,7 @@ async fn host_status(_ctx: Arc<HostContext>, params: Value) -> Result<Value, Err
             progress: SafeU64::new(0),
         },
         version: env!("CARGO_PKG_VERSION").to_string(),
+        profile: ctx.profile(),
     };
     serde_json::to_value(result).map_err(|_| ErrorCode::Internal)
 }

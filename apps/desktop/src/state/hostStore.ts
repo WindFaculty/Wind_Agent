@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { HostStatusResult, HostUpdate, RecoveryProgress } from "../generated/protocol";
+import type { HostStatusResult, HostUpdate, Profile, RecoveryProgress } from "../generated/protocol";
 
 export type HostPhase = "starting" | "ready" | "disconnected";
 
@@ -7,6 +7,7 @@ export interface HostStoreState {
   phase: HostPhase;
   mode?: "tauri" | "mock";
   version?: string;
+  profile?: Profile;
   recovery?: RecoveryProgress;
   index?: { state: string; progress: number };
   nextSeq: number;
@@ -40,6 +41,7 @@ export const useHostStore = create<HostStoreState>()((set) => ({
     set({
       phase: "ready",
       version: status.version,
+      profile: status.profile,
       recovery: status.recovery,
       index: { state: status.index.state, progress: status.index.progress },
       error: undefined,

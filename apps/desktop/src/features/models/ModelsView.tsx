@@ -10,6 +10,7 @@ import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
 import { useCatalogStore } from "../../state/catalogStore";
 import { useHostStore } from "../../state/hostStore";
+import { useSettingsStore } from "../../state/settingsStore";
 import { ModelSelectors } from "../settings/ModelSelectors";
 import { UsageView } from "./UsageView";
 import {
@@ -18,7 +19,6 @@ import {
   type ProviderFormValues,
 } from "./providers";
 
-const BUILTIN_PROVIDERS = new Set(["nvidia", "openrouter", "openai", "anthropic"]);
 const WAIT_TIMEOUT_MS = 300_000;
 
 const PROTOCOL_OPTIONS: { value: Protocol; label: string }[] = [
@@ -59,6 +59,7 @@ export function ModelsView() {
   const catalogRevision = useHostStore((state) => state.catalogRevision);
   const credentialRevision = useHostStore((state) => state.credentialRevision);
   const setCatalog = useCatalogStore((state) => state.setModels);
+  const loadSettings = useSettingsStore((state) => state.load);
   const [tab, setTab] = useState<"providers" | "usage">("providers");
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [credentials, setCredentials] = useState<CredentialStatus[]>([]);
@@ -100,6 +101,14 @@ export function ModelsView() {
   useEffect(() => {
     void load();
   }, [load, catalogRevision, credentialRevision]);
+
+  useEffect(() => {
+    try {
+      void loadSettings(activeHost());
+    } catch {
+      // Runtime loads settings at startup; this is only a refresh.
+    }
+  }, [loadSettings]);
 
   const keyStatus = new Map(credentials.map((entry) => [entry.provider_id, entry.has_key]));
 
@@ -143,12 +152,11 @@ export function ModelsView() {
     setRefreshing(providerId);
     setRefreshMessage(null);
     try {
-      await activeHost().call("models/refresh", { provider_id: providerId });
+      const refreshed = await activeHost().call("models/refresh", { provider_id: providerId });
       const result = await activeHost().call("models/list", {});
       setModels(result.models);
       setCatalog(result.models);
-      const count = result.models.filter((model) => model.provider_id === providerId).length;
-      setRefreshMessage(vi.models.refreshed(count));
+      setRefreshMessage(vi.models.refreshed(Number(refreshed.models)));
     } catch {
       setRefreshMessage(vi.models.refreshFailed);
     } finally {
@@ -252,7 +260,7 @@ export function ModelsView() {
             ) : (
               <ul className="provider-list">
                 {providers.map((provider) => {
-                  const builtIn = BUILTIN_PROVIDERS.has(provider.id);
+                  const builtIn = provider.builtin;
                   const hasKey = keyStatus.get(provider.id) ?? false;
                   return (
                     <li key={provider.id} className="provider-card">

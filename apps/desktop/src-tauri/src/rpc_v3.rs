@@ -33,9 +33,10 @@ use windagent_protocol::{
         ProvidersListParams, ProvidersRemoveParams, ProvidersUpsertParams, SESSION_UPDATE,
         SHUTDOWN, SafeU64, SessionCancelParams, SessionCompactParams, SessionDeleteParams,
         SessionListParams, SessionLoadParams, SessionNewParams, SessionPromptParams,
-        SessionRenameParams, SessionResumeParams, SessionSetModelParams, UsageSummaryParams,
-        WORKSPACE_UPDATE, WorkspaceCloseParams, WorkspaceListParams, WorkspaceOpenParams,
-        WorkspaceSetStorageParams, read_frame, write_frame,
+        SessionRenameParams, SessionResumeParams, SessionSetModelParams, SettingsGetParams,
+        SettingsUpdateParams, UsageSummaryParams, WORKSPACE_UPDATE, WorkspaceCloseParams,
+        WorkspaceListParams, WorkspaceOpenParams, WorkspaceSetStorageParams, read_frame,
+        write_frame,
     },
 };
 
@@ -178,6 +179,8 @@ pub fn prepare_params(
         ClientMethod::CredentialsDelete => typed_params::<CredentialsDeleteParams>(params),
         ClientMethod::CredentialsStatus => typed_params::<CredentialsStatusParams>(params),
         ClientMethod::UsageSummary => typed_params::<UsageSummaryParams>(params),
+        ClientMethod::SettingsGet => typed_params::<SettingsGetParams>(params),
+        ClientMethod::SettingsUpdate => typed_params::<SettingsUpdateParams>(params),
         ClientMethod::AgentsList => {
             typed_params::<windagent_protocol::v3::AgentsListParams>(params)
         }

@@ -276,6 +276,16 @@ pub enum ReviewScope {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+pub enum ReviewState {
+    Unreviewed,
+    Kept,
+    Reverted,
+    Partial,
+    Conflict,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum AuthKind {
     Bearer,
     #[serde(rename = "x-api-key")]

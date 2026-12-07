@@ -62,11 +62,13 @@ export function aggregateUsage(
       output_tokens: 0,
       reasoning_tokens: 0,
       cache_tokens: 0,
+      calls: 0,
     };
     group.input_tokens += record.input;
     group.output_tokens += record.output;
     group.reasoning_tokens += record.reasoning;
     group.cache_tokens += record.cache;
+    group.calls += 1;
     groups.set(key, group);
   }
   const result = [...groups.values()];

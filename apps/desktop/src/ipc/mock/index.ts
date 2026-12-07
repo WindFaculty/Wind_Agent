@@ -8,21 +8,25 @@ import type {
   FsReadResult,
   FsTreeEntry,
   FsTreeResult,
+  HostSettings,
   HostUpdate,
   ModelCatalogEntry,
   ModelRef,
   ProviderInfo,
+  ReviewConflict,
+  ReviewState,
   SessionItem,
   SessionLoadResult,
   SessionSummary,
   SessionUpdate,
+  TurnState,
   VersionToken,
 } from "../../generated/protocol";
 import { RpcCallError, type Method, type MethodTypes, type UpdateEnvelope } from "../client";
 import type { HostClient } from "../host";
 import {
-  allHunksReviewed,
   buildDemoChangesets,
+  recomputeReviewState,
   summaryOf,
   type MockChangeSet,
   type MockChangeSetFile,
@@ -87,6 +91,8 @@ interface MockState {
   sessions: Map<string, MockSession>;
   streams: Map<string, MockStream>;
   changesets: Map<string, MockChangeSet>;
+  blobs: Map<string, string>;
+  settings: HostSettings;
   providers: ProviderInfo[];
   credentials: Record<string, boolean>;
   pendingPermissions: Map<string, PendingPermission>;
@@ -180,6 +186,7 @@ const BUILTIN_PROVIDERS: ProviderInfo[] = [
     protocol: "openai_chat",
     base_url: "https://integrate.api.nvidia.com/v1",
     auth: "bearer",
+    builtin: true,
   },
   {
     id: "openrouter",
@@ -187,6 +194,7 @@ const BUILTIN_PROVIDERS: ProviderInfo[] = [
     protocol: "openai_chat",
     base_url: "https://openrouter.ai/api/v1",
     auth: "bearer",
+    builtin: true,
   },
   {
     id: "openai",
@@ -194,6 +202,7 @@ const BUILTIN_PROVIDERS: ProviderInfo[] = [
     protocol: "openai_responses",
     base_url: "https://api.openai.com/v1",
     auth: "bearer",
+    builtin: true,
   },
   {
     id: "anthropic",
@@ -201,6 +210,7 @@ const BUILTIN_PROVIDERS: ProviderInfo[] = [
     protocol: "anthropic_messages",
     base_url: "https://api.anthropic.com/v1",
     auth: "x-api-key",
+    builtin: true,
   },
 ];
 
@@ -210,6 +220,7 @@ const CUSTOM_PROVIDER: ProviderInfo = {
   protocol: "openai_chat",
   base_url: "http://127.0.0.1:11434/v1",
   auth: "bearer",
+  builtin: false,
 };
 
 function checksum(content: string): string {
@@ -306,16 +317,51 @@ function appendEvent(session: MockSession, update: SessionUpdate): void {
   session.events.push({ seq, update });
 }
 
-function sumWorkspace(state: MockState, workspace: MockWorkspace): SessionSummary[] {
-  return [...state.sessions.values()]
+function lastTurnState(session: MockSession): TurnState | undefined {
+  for (let index = session.events.length - 1; index >= 0; index -= 1) {
+    const update = session.events[index]?.update;
+    if (update?.type === "turn_completed") return update.state;
+  }
+  return undefined;
+}
+
+function sessionMatchesQuery(session: MockSession, query: string): boolean {
+  const needle = query.toLowerCase();
+  if (session.sessionId.toLowerCase().includes(needle)) return true;
+  if (session.title?.toLowerCase().includes(needle)) return true;
+  return session.events.some((item) => {
+    if (item.update.type === "user_message") {
+      return item.update.content.some(
+        (block) => block.type === "text" && block.text.toLowerCase().includes(needle),
+      );
+    }
+    if (item.update.type === "agent_message_chunk") {
+      return item.update.text.toLowerCase().includes(needle);
+    }
+    return false;
+  });
+}
+
+function sumWorkspace(
+  state: MockState,
+  workspace: MockWorkspace,
+  query?: string,
+  limit?: number,
+): SessionSummary[] {
+  const sessions = [...state.sessions.values()]
     .filter((session) => session.workspaceId === workspace.workspaceId)
-    .sort((left, right) => right.updatedMs - left.updatedMs)
-    .map((session) => ({
-      session_id: session.sessionId,
-      workspace_id: session.workspaceId,
-      ...(session.title === undefined ? {} : { title: session.title }),
-      updated_ms: session.updatedMs,
-    }));
+    .filter((session) => (query && query.length > 0 ? sessionMatchesQuery(session, query) : true))
+    .sort((left, right) => right.updatedMs - left.updatedMs);
+  const limited = limit === undefined ? sessions : sessions.slice(0, limit);
+  return limited.map((session) => ({
+    session_id: session.sessionId,
+    workspace_id: session.workspaceId,
+    ...(session.title === undefined ? {} : { title: session.title }),
+    updated_ms: session.updatedMs,
+    ...(lastTurnState(session) === undefined
+      ? {}
+      : { last_turn_state: lastTurnState(session) }),
+  }));
 }
 
 function workspaceSummary(workspace: MockWorkspace) {
@@ -761,7 +807,15 @@ function publicFile(file: MockChangeSetFile): ChangeSetFile {
       new_start: hunk.new_start,
       new_lines: hunk.new_lines,
       preview: hunk.preview,
+      review_state: hunk.reviewState,
     })),
+    review_state: file.reviewState,
+    added: file.added,
+    removed: file.removed,
+    ...(file.oldPath === undefined ? {} : { old_path: file.oldPath }),
+    ...(file.preRef === undefined ? {} : { pre_content_ref: file.preRef }),
+    ...(file.postRef === undefined ? {} : { post_content_ref: file.postRef }),
+    binary: file.binary,
   };
 }
 
@@ -769,7 +823,9 @@ function changesetConflict(
   state: MockState,
   workspace: MockWorkspace,
   file: MockChangeSetFile,
-) {
+  reason: string,
+  hunk?: MockHunk,
+): ReviewConflict {
   const current = workspace.files.get(file.path);
   return {
     path: file.path,
@@ -779,6 +835,8 @@ function changesetConflict(
       size: 0,
       mtime_ms: state.clock,
     },
+    ...(hunk === undefined ? {} : { hunk_id: hunk.hunk_id }),
+    reason,
   };
 }
 
@@ -819,8 +877,9 @@ function revertFileContent(
   return true;
 }
 
-function markFileReviewed(file: MockChangeSetFile): void {
-  for (const hunk of file.hunks) hunk.reviewed = true;
+function markFileState(file: MockChangeSetFile, state: ReviewState): void {
+  for (const hunk of file.hunks) hunk.reviewState = state;
+  file.reviewState = state;
 }
 
 function reviewOne(
@@ -831,11 +890,11 @@ function reviewOne(
 ): {
   reverted: string[];
   touched: Set<string>;
-  conflicts: { path: string; expected: VersionToken; actual: VersionToken }[];
+  conflicts: ReviewConflict[];
 } {
   const reverted: string[] = [];
   const touched = new Set<string>();
-  const conflicts: { path: string; expected: VersionToken; actual: VersionToken }[] = [];
+  const conflicts: ReviewConflict[] = [];
   const targetFiles =
     params.scope === "file"
       ? changeset.files.filter((file) => params.targets.includes(file.path))
@@ -849,39 +908,61 @@ function reviewOne(
       const hunk = file?.hunks.find((candidate) => candidate.hunk_id === target);
       if (!file || !hunk) continue;
       if (params.action === "keep") {
-        hunk.reviewed = true;
+        hunk.reviewState = "kept";
         continue;
       }
       if (hunk.conflict || !revertHunk(state, workspace, file, hunk)) {
-        conflicts.push(changesetConflict(state, workspace, file));
+        hunk.reviewState = "conflict";
+        conflicts.push(
+          changesetConflict(
+            state,
+            workspace,
+            file,
+            "Hunk không còn khớp ngữ cảnh hiện tại.",
+            hunk,
+          ),
+        );
         continue;
       }
-      hunk.reviewed = true;
+      hunk.reviewState = "reverted";
       reverted.push(target);
       touched.add(file.path);
     }
   } else {
     for (const file of targetFiles) {
       if (params.action === "keep") {
-        markFileReviewed(file);
+        markFileState(file, "kept");
         continue;
       }
-      const conflicting = file.hunks.find((hunk) => hunk.conflict && !hunk.reviewed);
+      const conflicting = file.hunks.find(
+        (hunk) => hunk.conflict && hunk.reviewState === "unreviewed",
+      );
       if (conflicting) {
-        conflicts.push(changesetConflict(state, workspace, file));
+        conflicting.reviewState = "conflict";
+        conflicts.push(
+          changesetConflict(
+            state,
+            workspace,
+            file,
+            "Hunk không còn khớp ngữ cảnh hiện tại.",
+            conflicting,
+          ),
+        );
         continue;
       }
       if (!revertFileContent(state, workspace, file)) {
-        conflicts.push(changesetConflict(state, workspace, file));
+        conflicts.push(
+          changesetConflict(state, workspace, file, "Không thể hoàn tác tệp này."),
+        );
         continue;
       }
-      markFileReviewed(file);
+      markFileState(file, "reverted");
       reverted.push(file.path);
       touched.add(file.path);
     }
   }
 
-  changeset.status = allHunksReviewed(changeset) ? "reviewed" : "unreviewed";
+  recomputeReviewState(changeset);
   return { reverted, touched, conflicts };
 }
 
@@ -891,6 +972,19 @@ export function createMockHost(): HostClient {
     sessions: new Map(),
     streams: new Map(),
     changesets: new Map(),
+    blobs: new Map(),
+    settings: {
+      default_model: MODEL_REF,
+      summary_model: MODEL_REF,
+      max_steps: 200,
+      command_timeout_s: 120,
+      worktree_check_command: "bun run check",
+      external_agents: [
+        { agent: "codex", enabled: true },
+        { agent: "claude_code", enabled: false },
+      ],
+      acp_agents: [],
+    },
     providers: [...BUILTIN_PROVIDERS, { ...CUSTOM_PROVIDER }],
     credentials: {
       nvidia: true,
@@ -916,7 +1010,15 @@ export function createMockHost(): HostClient {
   demo.openedMs = Date.now() - 60_000;
   demo.isOpen = true;
   const demoChangesets = buildDemoChangesets(demo.workspaceId);
-  for (const changeset of demoChangesets) state.changesets.set(changeset.changesetId, changeset);
+  for (const changeset of demoChangesets) {
+    changeset.modelRef = MODEL_REF;
+    changeset.toolCallId = `toolcall-${changeset.turnId ?? "demo"}`;
+    state.changesets.set(changeset.changesetId, changeset);
+    for (const file of changeset.files) {
+      if (file.preRef) state.blobs.set(file.preRef, file.preContent);
+      if (file.postRef) state.blobs.set(file.postRef, file.postContent);
+    }
+  }
   applyDemoWorkspace(state, demo, demoChangesets);
   seedDemoSessions(state, demo, demoChangesets);
 
@@ -943,6 +1045,10 @@ export function createMockHost(): HostClient {
       .filter((changeset) => {
         if (params.workspace_id && changeset.workspaceId !== params.workspace_id) return false;
         if (params.session_id && changeset.sessionId !== params.session_id) return false;
+        if (params.turn_id && changeset.turnId !== params.turn_id) return false;
+        if (params.review_state !== undefined && changeset.reviewState !== params.review_state) {
+          return false;
+        }
         if (params.status !== undefined && changeset.status !== params.status) return false;
         return true;
       })
@@ -957,6 +1063,7 @@ export function createMockHost(): HostClient {
   } = {
     "host/status": () => ({
       version: "0.1.0-mock",
+      profile: "dev",
       recovery: { phase: "idle", done: 0, total: 0 },
       index: { state: "ready", progress: 100 },
     }),
@@ -1050,20 +1157,43 @@ export function createMockHost(): HostClient {
 
     "session/list": (params) => {
       const workspace = workspaceById(params.workspace_id);
-      return { sessions: sumWorkspace(state, workspace) };
+      const limit =
+        params.limit === undefined ? undefined : Math.max(1, Number(params.limit));
+      return {
+        sessions: sumWorkspace(state, workspace, params.query, limit),
+      };
     },
 
     "session/load": (params): SessionLoadResult => {
       const session = sessionById(params.session_id);
-      const limit = Math.max(1, Number(params.limit));
-      const after = Number(params.after_seq ?? 0);
-      const remaining = session.events.filter((item) => item.seq > after);
-      const items = remaining.slice(0, limit);
+      const limit = Math.min(500, Math.max(1, Number(params.limit ?? 500)));
+      if (params.after_seq !== undefined) {
+        const after = Number(params.after_seq);
+        const remaining = session.events.filter((item) => item.seq > after);
+        const items = remaining.slice(0, limit);
+        return {
+          items,
+          ...(remaining.length > limit && items.length > 0
+            ? { next_after_seq: items[items.length - 1]?.seq }
+            : {}),
+          has_more_before:
+            items.length > 0 &&
+            session.events.some((item) => item.seq < (items[0]?.seq ?? 0)),
+        };
+      }
+      if (params.before_seq !== undefined) {
+        const before = Number(params.before_seq);
+        const candidates = session.events.filter((item) => item.seq < before);
+        const items = candidates.slice(Math.max(0, candidates.length - limit));
+        return {
+          items,
+          has_more_before: candidates.length > items.length,
+        };
+      }
+      const items = session.events.slice(Math.max(0, session.events.length - limit));
       return {
         items,
-        ...(remaining.length > limit && items.length > 0
-          ? { next_after_seq: items[items.length - 1]?.seq }
-          : {}),
+        has_more_before: session.events.length > items.length,
       };
     },
 
@@ -1227,7 +1357,19 @@ export function createMockHost(): HostClient {
       const files = params.path
         ? changeset.files.filter((file) => file.path === params.path)
         : changeset.files;
-      return { changeset_id: changeset.changesetId, files: files.map(publicFile) };
+      return {
+        changeset_id: changeset.changesetId,
+        workspace_id: changeset.workspaceId,
+        ...(changeset.sessionId === undefined ? {} : { session_id: changeset.sessionId }),
+        ...(changeset.turnId === undefined ? {} : { turn_id: changeset.turnId }),
+        ...(changeset.toolCallId === undefined ? {} : { tool_call_id: changeset.toolCallId }),
+        source: changeset.source,
+        status: changeset.status,
+        review_state: changeset.reviewState,
+        created_ms: changeset.createdMs,
+        ...(changeset.modelRef === undefined ? {} : { model_ref: changeset.modelRef }),
+        files: files.map(publicFile),
+      };
     },
 
     "changeset/review": (params) => {
@@ -1251,7 +1393,7 @@ export function createMockHost(): HostClient {
       if (!workspaceId) throw mockError("ChangeSet không tồn tại", { code: "not_found" });
       const workspace = workspaceById(workspaceId);
       const reverted: string[] = [];
-      const conflicts: { path: string; expected: VersionToken; actual: VersionToken }[] = [];
+      const conflicts: ReviewConflict[] = [];
       const touched = new Set<string>();
       for (const changeset of targets) {
         const result = reviewOne(state, workspace, changeset, params);
@@ -1272,7 +1414,11 @@ export function createMockHost(): HostClient {
           changeset_id: changeset.changesetId,
         });
       }
-      return { reverted, conflicts };
+      return {
+        reverted,
+        conflicts,
+        changesets: targets.map(summaryOf),
+      };
     },
 
     "models/list": () => ({
@@ -1287,14 +1433,18 @@ export function createMockHost(): HostClient {
         const provider = state.providers.find((entry) => entry.id === params.provider_id);
         if (!provider) throw mockError("Provider không tồn tại", { code: "not_found" });
       }
+      const count = MODELS.filter(
+        (model) => params.provider_id === undefined || model.provider_id === params.provider_id,
+      ).length;
       emitHostUpdate(state, { type: "catalog_changed" });
-      return {};
+      return { models: count };
     },
 
     "providers/list": () => ({ providers: state.providers.map((provider) => ({ ...provider })) }),
 
     "providers/upsert": (params) => {
-      if (BUILTIN_PROVIDERS.some((provider) => provider.id === params.id)) {
+      const existing = state.providers.find((provider) => provider.id === params.id);
+      if (existing?.builtin) {
         throw mockError("Không thể sửa provider có sẵn", { code: "invalid_params" });
       }
       const provider: ProviderInfo = {
@@ -1303,6 +1453,7 @@ export function createMockHost(): HostClient {
         protocol: params.protocol,
         base_url: params.base_url,
         auth: params.auth,
+        builtin: false,
       };
       const index = state.providers.findIndex((entry) => entry.id === params.id);
       if (index === -1) state.providers.push(provider);
@@ -1312,7 +1463,7 @@ export function createMockHost(): HostClient {
     },
 
     "providers/remove": (params) => {
-      if (BUILTIN_PROVIDERS.some((provider) => provider.id === params.id)) {
+      if (state.providers.find((provider) => provider.id === params.id)?.builtin) {
         throw mockError("Không thể xóa provider có sẵn", { code: "invalid_params" });
       }
       state.providers = state.providers.filter((provider) => provider.id !== params.id);
@@ -1354,14 +1505,48 @@ export function createMockHost(): HostClient {
       groups: aggregateUsage(state.usage, Number(params.from), Number(params.to), params.group_by),
     }),
 
-    "agents/list": (): AgentInfo[] => [
-      { name: "codex", command: "codex", version: "0.48.2" },
-      { name: "claude_code", command: "claude", version: "2.0.14" },
-    ],
+    "settings/get": () => ({ settings: structuredClone(state.settings) }),
+
+    "settings/update": (params) => {
+      if (params.settings.max_steps < 1) {
+        throw mockError("max_steps phải lớn hơn 0", { code: "invalid_params" });
+      }
+      if (
+        params.settings.command_timeout_s < 1 ||
+        params.settings.command_timeout_s > 1800
+      ) {
+        throw mockError("command_timeout_s phải từ 1 đến 1800", { code: "invalid_params" });
+      }
+      state.settings = structuredClone(params.settings);
+      return { settings: structuredClone(state.settings) };
+    },
+
+    "agents/list": (): AgentInfo[] => {
+      const agents = [
+        { name: "codex", command: "codex", version: "0.48.2" },
+        { name: "claude_code", command: "claude", version: "2.0.14" },
+      ];
+      return agents.map((agent) => ({
+        ...agent,
+        enabled:
+          state.settings.external_agents.find((entry) => entry.agent === agent.name)
+            ?.enabled ?? true,
+      }));
+    },
 
     "blob/read": (params) => {
-      if (params.ref.length === 0) throw mockError("Blob không tồn tại", { code: "not_found" });
-      return { content: "", total_len: 0 };
+      const blob = state.blobs.get(params.ref);
+      if (blob === undefined) {
+        throw mockError("Blob không tồn tại", { code: "not_found" });
+      }
+      const bytes = new TextEncoder().encode(blob);
+      const offset = Math.max(0, Number(params.offset));
+      const len = Math.max(0, Number(params.len));
+      const slice = bytes.slice(offset, offset + len);
+      return {
+        content: new TextDecoder().decode(slice),
+        total_len: bytes.length,
+      };
     },
   };
 

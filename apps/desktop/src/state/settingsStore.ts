@@ -1,116 +1,65 @@
 import { create } from "zustand";
-import type { ModelRef } from "../generated/protocol";
+import type { HostSettings } from "../generated/protocol";
+import type { HostClient } from "../ipc/host";
 
-export interface SettingsValues {
-  defaultModel: ModelRef | null;
-  summaryModel: ModelRef | null;
-  maxSteps: number;
-  commandTimeoutSeconds: number;
-  worktreeCheckCommand: string;
-  language: "vi";
-}
-
-export const DEFAULT_SETTINGS: SettingsValues = {
-  defaultModel: null,
-  summaryModel: null,
-  maxSteps: 200,
-  commandTimeoutSeconds: 120,
-  worktreeCheckCommand: "",
-  language: "vi",
+export const DEFAULT_HOST_SETTINGS: HostSettings = {
+  max_steps: 200,
+  command_timeout_s: 120,
+  external_agents: [],
+  acp_agents: [],
 };
 
-const STORAGE_KEY = "windagent.settings.v1";
 const MAX_COMMAND_TIMEOUT_SECONDS = 1800;
 
 export function clampCommandTimeout(value: number): number {
-  if (!Number.isFinite(value)) return DEFAULT_SETTINGS.commandTimeoutSeconds;
+  if (!Number.isFinite(value)) return DEFAULT_HOST_SETTINGS.command_timeout_s;
   return Math.min(MAX_COMMAND_TIMEOUT_SECONDS, Math.max(1, Math.round(value)));
 }
 
 export function clampMaxSteps(value: number): number {
-  if (!Number.isFinite(value)) return DEFAULT_SETTINGS.maxSteps;
+  if (!Number.isFinite(value)) return DEFAULT_HOST_SETTINGS.max_steps;
   return Math.max(1, Math.round(value));
 }
 
-function isModelRef(value: unknown): value is ModelRef {
-  if (typeof value !== "object" || value === null) return false;
-  const record = value as Record<string, unknown>;
-  return typeof record.provider_id === "string" && typeof record.model_id === "string";
+export interface SettingsStoreState {
+  settings: HostSettings;
+  loaded: boolean;
+  saving: boolean;
+  error?: string;
+  load(host: HostClient, force?: boolean): Promise<void>;
+  save(host: HostClient, settings: HostSettings): Promise<void>;
 }
 
-function readStored(): SettingsValues {
-  if (typeof localStorage === "undefined") return { ...DEFAULT_SETTINGS };
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return { ...DEFAULT_SETTINGS };
-    const record = parsed as Record<string, unknown>;
-    return {
-      defaultModel: isModelRef(record.defaultModel) ? record.defaultModel : null,
-      summaryModel: isModelRef(record.summaryModel) ? record.summaryModel : null,
-      maxSteps:
-        typeof record.maxSteps === "number" ? clampMaxSteps(record.maxSteps) : DEFAULT_SETTINGS.maxSteps,
-      commandTimeoutSeconds:
-        typeof record.commandTimeoutSeconds === "number"
-          ? clampCommandTimeout(record.commandTimeoutSeconds)
-          : DEFAULT_SETTINGS.commandTimeoutSeconds,
-      worktreeCheckCommand:
-        typeof record.worktreeCheckCommand === "string" ? record.worktreeCheckCommand : "",
-      language: "vi",
-    };
-  } catch {
-    return { ...DEFAULT_SETTINGS };
-  }
-}
+export const useSettingsStore = create<SettingsStoreState>()((set, get) => ({
+  settings: { ...DEFAULT_HOST_SETTINGS },
+  loaded: false,
+  saving: false,
 
-export interface SettingsStoreState extends SettingsValues {
-  update(patch: Partial<SettingsValues>): void;
-  reset(): void;
-}
-
-function persist(state: SettingsValues): void {
-  if (typeof localStorage === "undefined") return;
-  try {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        defaultModel: state.defaultModel,
-        summaryModel: state.summaryModel,
-        maxSteps: state.maxSteps,
-        commandTimeoutSeconds: state.commandTimeoutSeconds,
-        worktreeCheckCommand: state.worktreeCheckCommand,
-        language: state.language,
-      }),
-    );
-  } catch {
-    // Storage can be unavailable (private mode); settings stay in memory.
-  }
-}
-
-export const useSettingsStore = create<SettingsStoreState>()((set) => ({
-  ...readStored(),
-
-  update(patch) {
-    set((state) => {
-      const next: SettingsStoreState = {
-        ...state,
-        ...patch,
-        maxSteps: patch.maxSteps === undefined ? state.maxSteps : clampMaxSteps(patch.maxSteps),
-        commandTimeoutSeconds:
-          patch.commandTimeoutSeconds === undefined
-            ? state.commandTimeoutSeconds
-            : clampCommandTimeout(patch.commandTimeoutSeconds),
-        language: "vi",
-      };
-      persist(next);
-      return next;
-    });
+  async load(host, force = false) {
+    if (get().loaded && !force) return;
+    try {
+      const result = await host.call("settings/get", {});
+      set({ settings: result.settings, loaded: true, error: undefined });
+    } catch (error) {
+      set({
+        loaded: true,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   },
 
-  reset() {
-    const next = { ...DEFAULT_SETTINGS };
-    persist(next);
-    set(next);
+  async save(host, settings) {
+    const previous = get().settings;
+    set({ settings, saving: true, error: undefined });
+    try {
+      const result = await host.call("settings/update", { settings });
+      set({ settings: result.settings, saving: false, loaded: true });
+    } catch (error) {
+      set({
+        settings: previous,
+        saving: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   },
 }));

@@ -228,8 +228,8 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   const todo = useSessionStore((state) =>
     sessionId ? state.sessions[sessionId]?.todo : undefined,
   );
-  const hasMore = useSessionStore((state) =>
-    sessionId ? state.sessions[sessionId]?.hasMore : false,
+  const hasMoreBefore = useSessionStore((state) =>
+    sessionId ? state.sessions[sessionId]?.hasMoreBefore : false,
   );
   const loadingMore = useSessionStore((state) =>
     sessionId ? state.sessions[sessionId]?.loadingMore : false,
@@ -250,7 +250,7 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
         <>
           <div className="chat-scroll">
             {loadError ? <p className="error-text">{vi.session.loadFailed}</p> : null}
-            {hasMore ? (
+            {hasMoreBefore ? (
               <button
                 type="button"
                 className="ghost small load-more"

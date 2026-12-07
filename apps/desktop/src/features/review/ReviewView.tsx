@@ -8,19 +8,13 @@ import type {
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
 import { useReviewStore } from "../../state/reviewStore";
-import { useSessionStore } from "../../state/sessionStore";
 import { useUiStore } from "../../state/uiStore";
 import { FileDiff } from "./FileDiff";
 import { visibleWindow } from "./diff";
+import { reviewStateLabel } from "./stateLabels";
 
 const ROW_HEIGHT = 360;
 const EMPTY_SUMMARIES: ChangeSetSummary[] = [];
-
-function statusLabel(status: string): string {
-  if (status === "unreviewed") return vi.review.statusUnreviewed;
-  if (status === "reviewed") return vi.review.statusReviewed;
-  return status;
-}
 
 function sourceLabel(source: string): string {
   switch (source) {
@@ -51,10 +45,8 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
   const error = useReviewStore((state) => state.error[workspaceId]);
   const target = useUiStore((state) => state.reviewTarget);
   const [selected, setSelected] = useState<string | null>(target?.changesetId ?? null);
-  const [knownSummary, setKnownSummary] = useState<ChangeSetSummary | null>(null);
   const [sideBySide, setSideBySide] = useState(true);
   const [conflicts, setConflicts] = useState<ReviewConflict[]>([]);
-  const [conflictingHunks, setConflictingHunks] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -90,19 +82,16 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
 
   useEffect(() => {
     if (!selected) return;
-    const summary = summaries.find((entry) => entry.changeset_id === selected);
-    if (summary) setKnownSummary(summary);
     if (useReviewStore.getState().details[selected]) return;
     try {
       void useReviewStore.getState().get(activeHost(), selected).catch(() => {});
     } catch {
       // Ignored until the host is ready.
     }
-  }, [selected, summaries]);
+  }, [selected]);
 
   useEffect(() => {
     setConflicts([]);
-    setConflictingHunks(new Set());
     setMessage(null);
     setScrollTop(0);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
@@ -134,29 +123,12 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
     return [...map.entries()];
   }, [summaries]);
 
-  const sessionId = target?.sessionId;
-  const session = useSessionStore((state) =>
-    sessionId ? state.sessions[sessionId] : undefined,
-  );
-  const auditTurn = knownSummary?.turn_id
-    ? session?.turns.find((turn) => turn.turnId === knownSummary.turn_id)
-    : undefined;
-  const auditModel =
-    auditTurn?.modelRef ??
-    auditTurn?.calls.find((call) => call.modelId.length > 0);
-  const auditModelLabel = auditModel
-    ? "provider_id" in auditModel
-      ? vi.chat.callBadge(auditModel.provider_id, auditModel.model_id)
-      : vi.chat.callBadge(auditModel.providerId, auditModel.modelId)
-    : vi.review.auditUnavailable;
-
   async function review(params: ChangesetReviewParams) {
     setBusy(true);
     setMessage(null);
     try {
       const result = await useReviewStore.getState().review(activeHost(), workspaceId, params);
       setConflicts(result.conflicts);
-      setConflictingHunks(params.scope === "hunk" ? new Set(params.targets) : new Set());
       setMessage(result.conflicts.length > 0 ? vi.review.conflictList : vi.review.actionDone);
     } catch {
       setMessage(vi.review.reviewFailed);
@@ -243,7 +215,13 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
                       >
                         <span className="review-item-id">{summary.changeset_id}</span>
                         <span className="muted">{sourceLabel(summary.source)}</span>
-                        <span className="badge">{statusLabel(summary.status)}</span>
+                        <span className={`badge review-state-${summary.review_state}`}>
+                          {reviewStateLabel(summary.review_state)}
+                        </span>
+                        <span className="muted">
+                          {vi.review.files(Number(summary.files))} ·{" "}
+                          {vi.review.fileStats(Number(summary.added), Number(summary.removed))}
+                        </span>
                       </button>
                     </li>
                   ))}
@@ -262,8 +240,8 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
                 <div>
                   <h2>{selected}</h2>
                   <p className="muted">
-                    {knownSummary
-                      ? `${sourceLabel(knownSummary.source)} · ${formatTime(knownSummary.created_ms)}`
+                    {detail
+                      ? `${sourceLabel(detail.source)} · ${formatTime(detail.created_ms)}`
                       : null}
                   </p>
                 </div>
@@ -298,19 +276,33 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
                 <h3>{vi.review.auditTitle}</h3>
                 <dl>
                   <dt>{vi.review.auditSource}</dt>
-                  <dd>{knownSummary ? sourceLabel(knownSummary.source) : vi.review.auditUnavailable}</dd>
+                  <dd>{detail ? sourceLabel(detail.source) : vi.review.auditUnavailable}</dd>
                   <dt>{vi.review.auditSession}</dt>
-                  <dd>{sessionId ?? vi.review.auditUnavailable}</dd>
+                  <dd>{detail?.session_id ?? vi.review.auditUnavailable}</dd>
                   <dt>{vi.review.auditTurn}</dt>
-                  <dd>{knownSummary?.turn_id ?? vi.review.auditUnavailable}</dd>
+                  <dd>{detail?.turn_id ?? vi.review.auditUnavailable}</dd>
                   <dt>{vi.review.auditToolCall}</dt>
-                  <dd>{vi.review.auditUnavailable}</dd>
+                  <dd>{detail?.tool_call_id ?? vi.review.auditUnavailable}</dd>
                   <dt>{vi.review.auditCreated}</dt>
-                  <dd>{knownSummary ? formatTime(knownSummary.created_ms) : vi.review.auditUnavailable}</dd>
+                  <dd>
+                    {detail ? formatTime(detail.created_ms) : vi.review.auditUnavailable}
+                  </dd>
                   <dt>{vi.review.auditModel}</dt>
-                  <dd>{auditModelLabel}</dd>
+                  <dd>
+                    {detail?.model_ref
+                      ? vi.chat.callBadge(detail.model_ref.provider_id, detail.model_ref.model_id)
+                      : vi.review.auditUnavailable}
+                  </dd>
                   <dt>{vi.review.auditStatus}</dt>
-                  <dd>{knownSummary ? statusLabel(knownSummary.status) : vi.review.auditUnavailable}</dd>
+                  <dd>{detail ? detail.status : vi.review.auditUnavailable}</dd>
+                  <dt>{vi.review.auditReviewState}</dt>
+                  <dd>
+                    {detail
+                      ? reviewStateLabel(detail.review_state)
+                      : vi.review.auditUnavailable}
+                  </dd>
+                  <dt>{vi.review.auditWorkspace}</dt>
+                  <dd>{detail?.workspace_id ?? vi.review.auditUnavailable}</dd>
                 </dl>
               </section>
 
@@ -319,8 +311,8 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
                   <strong>{vi.review.conflictList}</strong>
                   <ul className="conflict-list">
                     {conflicts.map((conflict, index) => (
-                      <li key={`${conflict.path}-${index}`}>
-                        {vi.review.conflictReason(conflict.path)}
+                      <li key={`${conflict.path}-${conflict.hunk_id ?? index}`}>
+                        {conflict.path}: {conflict.reason}
                       </li>
                     ))}
                   </ul>
@@ -354,8 +346,7 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
                           workspaceId={workspaceId}
                           file={file}
                           sideBySide={sideBySide}
-                          conflict={conflicts.find((item) => item.path === file.path)}
-                          conflictingHunks={conflictingHunks}
+                          conflicts={conflicts}
                           busy={busy}
                           onKeepFile={() =>
                             void review({

@@ -15,6 +15,7 @@ pub mod models;
 pub mod notification;
 pub mod permission;
 pub mod session;
+pub mod settings;
 pub mod usage;
 pub mod workspace;
 
@@ -29,6 +30,7 @@ pub use models::*;
 pub use notification::*;
 pub use permission::*;
 pub use session::*;
+pub use settings::*;
 pub use usage::*;
 pub use workspace::*;
 
@@ -107,6 +109,10 @@ pub enum ClientMethod {
     CredentialsStatus,
     #[serde(rename = "usage/summary")]
     UsageSummary,
+    #[serde(rename = "settings/get")]
+    SettingsGet,
+    #[serde(rename = "settings/update")]
+    SettingsUpdate,
     #[serde(rename = "agents/list")]
     AgentsList,
     #[serde(rename = "blob/read")]
@@ -152,6 +158,8 @@ impl ClientMethod {
             Self::CredentialsDelete => CREDENTIALS_DELETE,
             Self::CredentialsStatus => CREDENTIALS_STATUS,
             Self::UsageSummary => USAGE_SUMMARY,
+            Self::SettingsGet => SETTINGS_GET,
+            Self::SettingsUpdate => SETTINGS_UPDATE,
             Self::AgentsList => AGENTS_LIST,
             Self::BlobRead => BLOB_READ,
         }
@@ -203,6 +211,7 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::CredentialsDelete
         | ClientMethod::CredentialsStatus => "credentials",
         ClientMethod::UsageSummary => "usage",
+        ClientMethod::SettingsGet | ClientMethod::SettingsUpdate => "settings",
         ClientMethod::AgentsList => "agents",
         ClientMethod::BlobRead => "blob",
     }
@@ -250,6 +259,8 @@ mod tests {
             ClientMethod::CredentialsDelete,
             ClientMethod::CredentialsStatus,
             ClientMethod::UsageSummary,
+            ClientMethod::SettingsGet,
+            ClientMethod::SettingsUpdate,
             ClientMethod::AgentsList,
             ClientMethod::BlobRead,
         ];
@@ -268,6 +279,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 37);
+        assert_eq!(names.len(), 39);
     }
 }

@@ -1,18 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { SessionSummary, StorageMode } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
-import { activeHost, selectSession, setWorkspaceStorage } from "../../state/runtime";
+import { selectSession, setWorkspaceStorage } from "../../state/runtime";
 import { useUiStore } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import {
   deleteHistorySession,
-  refreshSessionList,
   renameHistorySession,
   resumeSession,
-  scanInterruptedSessions,
+  searchSessions,
 } from "./historyActions";
-
-const EMPTY_SESSIONS: SessionSummary[] = [];
 
 function formatTime(ms: number): string {
   return new Date(Number(ms)).toLocaleString("vi-VN");
@@ -20,12 +17,8 @@ function formatTime(ms: number): string {
 
 export function HistoryView({ workspaceId }: { workspaceId: string }) {
   const workspace = useWorkspaceStore((state) => state.workspaces[workspaceId]);
-  const sessions = useWorkspaceStore(
-    (state) => state.workspaces[workspaceId]?.sessions ?? EMPTY_SESSIONS,
-  );
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [search, setSearch] = useState("");
-  const [interrupted, setInterrupted] = useState<Record<string, string>>({});
-  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -35,40 +28,13 @@ export function HistoryView({ workspaceId }: { workspaceId: string }) {
   const [storageMessage, setStorageMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    void refreshSessionList(workspaceId).catch(() => setError(vi.history.loadFailed));
-  }, [workspaceId]);
-
-  const sessionKey = sessions.map((session) => session.session_id).join("\n");
-  useEffect(() => {
-    const ids = sessionKey.length === 0 ? [] : sessionKey.split("\n");
-    if (ids.length === 0) {
-      setInterrupted({});
-      return;
-    }
-    let live = true;
-    setScanning(true);
-    void scanInterruptedSessions(activeHost(), ids)
-      .then((result) => {
-        if (live) setInterrupted(result);
-      })
-      .catch(() => {
-        if (live) setError(vi.history.scanFailed);
-      })
-      .finally(() => {
-        if (live) setScanning(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [sessionKey]);
-
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (query.length === 0) return sessions;
-    return sessions.filter((session) =>
-      (session.title ?? vi.workspace.sessionFallback).toLowerCase().includes(query),
-    );
-  }, [sessions, search]);
+    const timer = setTimeout(() => {
+      void searchSessions(workspaceId, search)
+        .then((result) => setSessions(result))
+        .catch(() => setError(vi.history.loadFailed));
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [workspaceId, search]);
 
   async function open(session: SessionSummary) {
     setBusyId(session.session_id);
@@ -84,12 +50,10 @@ export function HistoryView({ workspaceId }: { workspaceId: string }) {
   }
 
   async function resume(session: SessionSummary) {
-    const interruptedTurnId = interrupted[session.session_id];
-    if (!interruptedTurnId) return;
     setBusyId(session.session_id);
     setError(null);
     try {
-      await resumeSession(workspaceId, session.session_id, interruptedTurnId);
+      await resumeSession(workspaceId, session.session_id);
     } catch {
       setError(vi.history.resumeFailed);
     } finally {
@@ -102,6 +66,12 @@ export function HistoryView({ workspaceId }: { workspaceId: string }) {
     setError(null);
     try {
       await renameHistorySession(workspaceId, session.session_id, renameDraft);
+      const title = renameDraft.trim();
+      setSessions((current) =>
+        current.map((entry) =>
+          entry.session_id === session.session_id ? { ...entry, title } : entry,
+        ),
+      );
       setRenamingId(null);
     } catch {
       setError(vi.history.renameFailed);
@@ -116,6 +86,9 @@ export function HistoryView({ workspaceId }: { workspaceId: string }) {
     setError(null);
     try {
       await deleteHistorySession(workspaceId, session.session_id);
+      setSessions((current) =>
+        current.filter((entry) => entry.session_id !== session.session_id),
+      );
     } catch {
       setError(vi.history.deleteFailed);
     } finally {
@@ -173,18 +146,14 @@ export function HistoryView({ workspaceId }: { workspaceId: string }) {
           onChange={(event) => setSearch(event.target.value)}
         />
       </label>
-      <p className="muted hint">{vi.history.searchGap}</p>
-      {scanning ? <p className="muted">{vi.common.loading}</p> : null}
-      <p className="muted hint">{vi.history.interruptedGap}</p>
-
-      {filtered.length === 0 ? (
+      {sessions.length === 0 ? (
         <p className="empty-state">
-          {sessions.length === 0 ? vi.history.noSessions : vi.history.noResults}
+          {search.trim().length === 0 ? vi.history.noSessions : vi.history.noResults}
         </p>
       ) : (
         <ul className="history-list">
-          {filtered.map((session) => {
-            const isInterrupted = interrupted[session.session_id] !== undefined;
+          {sessions.map((session) => {
+            const isInterrupted = session.last_turn_state === "interrupted";
             return (
               <li key={session.session_id} className="history-row">
                 <div className="history-main">

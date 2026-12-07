@@ -1,10 +1,36 @@
 {
   "$defs": {
+    "AcpAgentConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "command",
+        "args"
+      ],
+      "type": "object"
+    },
     "AgentInfo": {
       "additionalProperties": false,
       "properties": {
         "command": {
           "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
         },
         "name": {
           "type": "string"
@@ -15,7 +41,8 @@
       },
       "required": [
         "name",
-        "command"
+        "command",
+        "enabled"
       ],
       "type": "object"
     },
@@ -75,14 +102,35 @@
     "ChangeSetFile": {
       "additionalProperties": false,
       "properties": {
+        "added": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "binary": {
+          "type": "boolean"
+        },
         "hunks": {
           "items": {
             "$ref": "#/$defs/Hunk"
           },
           "type": "array"
         },
+        "old_path": {
+          "type": "string"
+        },
         "path": {
           "type": "string"
+        },
+        "post_content_ref": {
+          "type": "string"
+        },
+        "pre_content_ref": {
+          "type": "string"
+        },
+        "removed": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
         },
         "status": {
           "$ref": "#/$defs/FileChangeStatus"
@@ -91,7 +139,11 @@
       "required": [
         "path",
         "status",
-        "hunks"
+        "hunks",
+        "review_state",
+        "added",
+        "removed",
+        "binary"
       ],
       "type": "object"
     },
@@ -122,11 +174,26 @@
     "ChangeSetSummary": {
       "additionalProperties": false,
       "properties": {
+        "added": {
+          "$ref": "#/$defs/SafeU64"
+        },
         "changeset_id": {
           "type": "string"
         },
         "created_ms": {
           "$ref": "#/$defs/SafeU64"
+        },
+        "files": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "removed": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        },
+        "session_id": {
+          "type": "string"
         },
         "source": {
           "$ref": "#/$defs/ChangeSource"
@@ -134,14 +201,25 @@
         "status": {
           "type": "string"
         },
+        "tool_call_id": {
+          "type": "string"
+        },
         "turn_id": {
+          "type": "string"
+        },
+        "workspace_id": {
           "type": "string"
         }
       },
       "required": [
         "changeset_id",
+        "workspace_id",
         "source",
         "status",
+        "review_state",
+        "files",
+        "added",
+        "removed",
         "created_ms"
       ],
       "type": "object"
@@ -177,15 +255,47 @@
         "changeset_id": {
           "type": "string"
         },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
         "files": {
           "items": {
             "$ref": "#/$defs/ChangeSetFile"
           },
           "type": "array"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ChangeSource"
+        },
+        "status": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
         }
       },
       "required": [
         "changeset_id",
+        "workspace_id",
+        "source",
+        "status",
+        "review_state",
+        "created_ms",
         "files"
       ],
       "type": "object"
@@ -193,10 +303,16 @@
     "ChangesetListParams": {
       "additionalProperties": false,
       "properties": {
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        },
         "session_id": {
           "type": "string"
         },
         "status": {
+          "type": "string"
+        },
+        "turn_id": {
           "type": "string"
         },
         "workspace_id": {
@@ -252,6 +368,12 @@
     "ChangesetReviewResult": {
       "additionalProperties": false,
       "properties": {
+        "changesets": {
+          "items": {
+            "$ref": "#/$defs/ChangeSetSummary"
+          },
+          "type": "array"
+        },
         "conflicts": {
           "items": {
             "$ref": "#/$defs/ReviewConflict"
@@ -267,7 +389,8 @@
       },
       "required": [
         "reverted",
-        "conflicts"
+        "conflicts",
+        "changesets"
       ],
       "type": "object"
     },
@@ -690,6 +813,22 @@
         }
       ]
     },
+    "ExternalAgentSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agent",
+        "enabled"
+      ],
+      "type": "object"
+    },
     "FileChangeStatus": {
       "enum": [
         "added",
@@ -948,6 +1087,45 @@
       ],
       "type": "object"
     },
+    "HostSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "acp_agents": {
+          "items": {
+            "$ref": "#/$defs/AcpAgentConfig"
+          },
+          "type": "array"
+        },
+        "command_timeout_s": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "default_model": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "external_agents": {
+          "items": {
+            "$ref": "#/$defs/ExternalAgentSetting"
+          },
+          "type": "array"
+        },
+        "max_steps": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "summary_model": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "worktree_check_command": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "max_steps",
+        "command_timeout_s",
+        "external_agents",
+        "acp_agents"
+      ],
+      "type": "object"
+    },
     "HostStatusParams": {
       "additionalProperties": false,
       "type": "object"
@@ -957,6 +1135,9 @@
       "properties": {
         "index": {
           "$ref": "#/$defs/IndexState"
+        },
+        "profile": {
+          "$ref": "#/$defs/Profile"
         },
         "recovery": {
           "$ref": "#/$defs/RecoveryProgress"
@@ -968,7 +1149,8 @@
       "required": [
         "recovery",
         "index",
-        "version"
+        "version",
+        "profile"
       ],
       "type": "object"
     },
@@ -1109,6 +1291,9 @@
         },
         "preview": {
           "type": "string"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
         }
       },
       "required": [
@@ -1117,7 +1302,8 @@
         "old_lines",
         "new_start",
         "new_lines",
-        "preview"
+        "preview",
+        "review_state"
       ],
       "type": "object"
     },
@@ -1305,6 +1491,14 @@
     },
     "ModelsRefreshResult": {
       "additionalProperties": false,
+      "properties": {
+        "models": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "models"
+      ],
       "type": "object"
     },
     "PermissionCategory": {
@@ -1387,6 +1581,9 @@
         "base_url": {
           "type": "string"
         },
+        "builtin": {
+          "type": "boolean"
+        },
         "id": {
           "type": "string"
         },
@@ -1402,7 +1599,8 @@
         "name",
         "protocol",
         "base_url",
-        "auth"
+        "auth",
+        "builtin"
       ],
       "type": "object"
     },
@@ -1509,14 +1707,19 @@
         "expected": {
           "$ref": "#/$defs/VersionToken"
         },
+        "hunk_id": {
+          "type": "string"
+        },
         "path": {
+          "type": "string"
+        },
+        "reason": {
           "type": "string"
         }
       },
       "required": [
         "path",
-        "expected",
-        "actual"
+        "reason"
       ],
       "type": "object"
     },
@@ -1525,6 +1728,16 @@
         "all",
         "file",
         "hunk"
+      ],
+      "type": "string"
+    },
+    "ReviewState": {
+      "enum": [
+        "unreviewed",
+        "kept",
+        "reverted",
+        "partial",
+        "conflict"
       ],
       "type": "string"
     },
@@ -1629,6 +1842,12 @@
         "cursor": {
           "type": "string"
         },
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "query": {
+          "type": "string"
+        },
         "workspace_id": {
           "type": "string"
         }
@@ -1662,6 +1881,9 @@
         "after_seq": {
           "$ref": "#/$defs/SafeU64"
         },
+        "before_seq": {
+          "$ref": "#/$defs/SafeU64"
+        },
         "limit": {
           "$ref": "#/$defs/SafeU64"
         },
@@ -1670,14 +1892,16 @@
         }
       },
       "required": [
-        "session_id",
-        "limit"
+        "session_id"
       ],
       "type": "object"
     },
     "SessionLoadResult": {
       "additionalProperties": false,
       "properties": {
+        "has_more_before": {
+          "type": "boolean"
+        },
         "items": {
           "items": {
             "$ref": "#/$defs/SessionItem"
@@ -1689,7 +1913,8 @@
         }
       },
       "required": [
-        "items"
+        "items",
+        "has_more_before"
       ],
       "type": "object"
     },
@@ -1833,6 +2058,9 @@
     "SessionSummary": {
       "additionalProperties": false,
       "properties": {
+        "last_turn_state": {
+          "$ref": "#/$defs/TurnState"
+        },
         "session_id": {
           "type": "string"
         },
@@ -2369,6 +2597,46 @@
       ],
       "type": "object"
     },
+    "SettingsGetParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "SettingsGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/HostSettings"
+        }
+      },
+      "required": [
+        "settings"
+      ],
+      "type": "object"
+    },
+    "SettingsUpdateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/HostSettings"
+        }
+      },
+      "required": [
+        "settings"
+      ],
+      "type": "object"
+    },
+    "SettingsUpdateResult": {
+      "additionalProperties": false,
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/HostSettings"
+        }
+      },
+      "required": [
+        "settings"
+      ],
+      "type": "object"
+    },
     "ShutdownParams": {
       "additionalProperties": false,
       "type": "object"
@@ -2473,6 +2741,9 @@
         "cache_tokens": {
           "$ref": "#/$defs/SafeU64"
         },
+        "calls": {
+          "$ref": "#/$defs/SafeU64"
+        },
         "input_tokens": {
           "$ref": "#/$defs/SafeU64"
         },
@@ -2491,7 +2762,8 @@
         "input_tokens",
         "output_tokens",
         "reasoning_tokens",
-        "cache_tokens"
+        "cache_tokens",
+        "calls"
       ],
       "type": "object"
     },

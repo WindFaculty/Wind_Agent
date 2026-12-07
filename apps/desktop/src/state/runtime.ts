@@ -32,6 +32,15 @@ export function sessionLoader(host: HostClient, sessionId: string) {
     });
 }
 
+export function historyLoader(host: HostClient, sessionId: string) {
+  return async (beforeSeq?: number): Promise<SessionLoadResult> =>
+    host.call("session/load", {
+      session_id: sessionId,
+      limit: 500,
+      ...(beforeSeq === undefined ? {} : { before_seq: beforeSeq }),
+    });
+}
+
 async function hydrateWorkspace(host: HostClient, workspaceId: string): Promise<void> {
   const store = useWorkspaceStore.getState();
   store.setTreeLoading(workspaceId, "", true);
@@ -91,6 +100,7 @@ export async function startRuntime(): Promise<void> {
     host.subscribe((envelope) => handleEnvelope(host, envelope));
     const status = await host.call("host/status", {});
     hostStore.applyStatus(status);
+    await useSettingsStore.getState().load(host);
     const [workspaces, models] = await Promise.all([
       host.call("workspace/list", {}),
       host.call("models/list", {}),
@@ -139,7 +149,7 @@ export async function ensureTree(workspaceId: string, path: string): Promise<voi
 }
 
 function defaultModel(): ModelRef | null {
-  const preferred = useSettingsStore.getState().defaultModel;
+  const preferred = useSettingsStore.getState().settings.default_model;
   if (preferred) return preferred;
   const model = useCatalogStore.getState().models[0];
   return model ? { provider_id: model.provider_id, model_id: model.model_id } : null;
@@ -173,7 +183,7 @@ export async function selectSession(workspaceId: string, sessionId: string): Pro
   const host = activeHost();
   await useSessionStore
     .getState()
-    .loadHistory(sessionId, sessionLoader(host, sessionId));
+    .loadHistory(sessionId, historyLoader(host, sessionId));
 }
 
 export async function sendPrompt(
@@ -216,7 +226,7 @@ export async function setSessionModel(sessionId: string, modelRef: ModelRef): Pr
 export async function loadMoreHistory(sessionId: string): Promise<void> {
   await useSessionStore
     .getState()
-    .loadMore(sessionId, sessionLoader(activeHost(), sessionId));
+    .loadMore(sessionId, historyLoader(activeHost(), sessionId));
 }
 
 export async function setWorkspaceStorage(

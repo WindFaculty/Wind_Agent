@@ -120,7 +120,7 @@ export function UsageView() {
                     <td>{formatNumber(Number(group.output_tokens))}</td>
                     <td>{formatNumber(Number(group.reasoning_tokens))}</td>
                     <td>{formatNumber(Number(group.cache_tokens))}</td>
-                    <td title={vi.usage.callsGap}>{vi.usage.callsUnavailable}</td>
+                    <td>{formatNumber(Number(group.calls))}</td>
                     <td className="usage-total">
                       <span>{formatNumber(total)}</span>
                       <span
@@ -136,7 +136,6 @@ export function UsageView() {
               })}
             </tbody>
           </table>
-          <p className="muted usage-gap">{vi.usage.callsGap}</p>
         </>
       )}
     </section>

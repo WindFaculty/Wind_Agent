@@ -1,0 +1,28 @@
+{
+  "settings": {
+    "default_model": {
+      "provider_id": "nvidia",
+      "model_id": "minimaxai/minimax-m3.1-flash"
+    },
+    "summary_model": {
+      "provider_id": "openrouter",
+      "model_id": "recursive/flint-v1.1:free"
+    },
+    "max_steps": 200,
+    "command_timeout_s": 120,
+    "worktree_check_command": "bun run check",
+    "external_agents": [
+      {
+        "agent": "codex",
+        "enabled": true
+      }
+    ],
+    "acp_agents": [
+      {
+        "name": "local-acp",
+        "command": "acp-server",
+        "args": ["--stdio"]
+      }
+    ]
+  }
+}

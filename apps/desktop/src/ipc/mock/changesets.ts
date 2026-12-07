@@ -1,4 +1,9 @@
-import type { ChangeSource, FileChangeStatus } from "../../generated/protocol";
+import type {
+  ChangeSource,
+  FileChangeStatus,
+  ModelRef,
+  ReviewState,
+} from "../../generated/protocol";
 import { FIXTURE_FILES } from "./fixtures";
 
 export interface MockHunk {
@@ -9,7 +14,7 @@ export interface MockHunk {
   new_lines: number;
   preview: string;
   conflict: boolean;
-  reviewed: boolean;
+  reviewState: ReviewState;
   oldLines: string[];
   newLines: string[];
 }
@@ -21,6 +26,11 @@ export interface MockChangeSetFile {
   removed: number;
   preContent: string;
   postContent: string;
+  reviewState: ReviewState;
+  oldPath?: string;
+  preRef?: string;
+  postRef?: string;
+  binary: boolean;
   hunks: MockHunk[];
 }
 
@@ -29,9 +39,12 @@ export interface MockChangeSet {
   workspaceId: string;
   sessionId?: string;
   turnId?: string;
+  toolCallId?: string;
+  modelRef?: ModelRef;
   source: ChangeSource;
   createdMs: number;
   status: string;
+  reviewState: ReviewState;
   files: MockChangeSetFile[];
 }
 
@@ -126,7 +139,7 @@ function buildFile(
         .map((op) => `${op.kind === "delete" ? "-" : "+"}${op.text}`)
         .join("\n"),
       conflict: conflictIndexes.has(hunkIndex),
-      reviewed: false,
+      reviewState: "unreviewed",
       oldLines,
       newLines,
     });
@@ -155,7 +168,23 @@ function buildFile(
   }
   flush();
 
-  return { path, status, added, removed, preContent, postContent, hunks };
+  return {
+    path,
+    status,
+    added,
+    removed,
+    preContent,
+    postContent,
+    reviewState: "unreviewed",
+    ...(status === "added"
+      ? {}
+      : { preRef: `cas-${changesetId}-${fileIndex}-pre` }),
+    ...(status === "deleted"
+      ? {}
+      : { postRef: `cas-${changesetId}-${fileIndex}-post` }),
+    binary: false,
+    hunks,
+  };
 }
 
 function fixtureContent(path: string): string {
@@ -195,7 +224,8 @@ export function buildDemoChangesets(workspaceId: string): MockChangeSet[] {
       turnId: "turn-demo-1",
       source: "agent",
       createdMs: now - 3_600_000,
-      status: "unreviewed",
+      status: "applied",
+      reviewState: "unreviewed",
       files: [
         buildFile("cs-demo-1", 0, "src/main.ts", "modified", baseMain, mainPost, new Set()),
         buildFile("cs-demo-1", 1, "src/app.ts", "modified", baseApp, appPost, new Set()),
@@ -208,7 +238,8 @@ export function buildDemoChangesets(workspaceId: string): MockChangeSet[] {
       turnId: "turn-demo-2",
       source: "agent",
       createdMs: now - 1_800_000,
-      status: "unreviewed",
+      status: "applied",
+      reviewState: "unreviewed",
       files: [
         buildFile("cs-demo-2", 0, "src/queue.ts", "modified", baseQueue, queuePost, new Set([0])),
         buildFile(
@@ -226,16 +257,37 @@ export function buildDemoChangesets(workspaceId: string): MockChangeSet[] {
   ];
 }
 
-export function allHunksReviewed(changeset: MockChangeSet): boolean {
-  return changeset.files.every((file) => file.hunks.every((hunk) => hunk.reviewed));
+export function aggregateReviewState(states: ReviewState[]): ReviewState {
+  if (states.length === 0) return "unreviewed";
+  if (states.some((state) => state === "conflict")) return "conflict";
+  if (states.every((state) => state === "kept")) return "kept";
+  if (states.every((state) => state === "reverted")) return "reverted";
+  if (states.every((state) => state === "unreviewed")) return "unreviewed";
+  return "partial";
+}
+
+export function recomputeReviewState(changeset: MockChangeSet): void {
+  for (const file of changeset.files) {
+    file.reviewState = aggregateReviewState(file.hunks.map((hunk) => hunk.reviewState));
+  }
+  changeset.reviewState = aggregateReviewState(
+    changeset.files.map((file) => file.reviewState),
+  );
 }
 
 export function summaryOf(changeset: MockChangeSet) {
   return {
     changeset_id: changeset.changesetId,
-    created_ms: changeset.createdMs,
+    workspace_id: changeset.workspaceId,
+    ...(changeset.sessionId === undefined ? {} : { session_id: changeset.sessionId }),
+    ...(changeset.turnId === undefined ? {} : { turn_id: changeset.turnId }),
+    ...(changeset.toolCallId === undefined ? {} : { tool_call_id: changeset.toolCallId }),
     source: changeset.source,
     status: changeset.status,
-    ...(changeset.turnId === undefined ? {} : { turn_id: changeset.turnId }),
+    review_state: changeset.reviewState,
+    files: changeset.files.length,
+    added: changeset.files.reduce((total, file) => total + file.added, 0),
+    removed: changeset.files.reduce((total, file) => total + file.removed, 0),
+    created_ms: changeset.createdMs,
   };
 }

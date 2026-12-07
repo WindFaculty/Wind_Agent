@@ -746,6 +746,12 @@ button.small { padding: 0.2rem 0.5rem; font-size: 0.82rem; }
 .hunk-actions { display: inline-flex; gap: 0.15rem; }
 .badge-conflict { color: var(--danger); border-color: currentColor; }
 .badge-interrupted { color: var(--warn-border); border-color: currentColor; }
+.review-state-kept { color: light-dark(#17633a, #83e0a7); border-color: currentColor; }
+.review-state-reverted { color: var(--accent); border-color: currentColor; }
+.review-state-partial { color: var(--warn-border); border-color: currentColor; }
+.review-state-conflict { color: var(--danger); border-color: currentColor; }
+.review-state-unreviewed { color: var(--text-muted); }
+.hunk-conflict-reason { flex-basis: 100%; font-size: 0.74rem; }
 
 /* Providers and catalog */
 .model-selectors { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.6rem; }
@@ -829,6 +835,16 @@ button.small { padding: 0.2rem 0.5rem; font-size: 0.82rem; }
   font-size: 0.84rem;
 }
 .agent-main { display: flex; flex-direction: column; gap: 0.05rem; }
+.settings-save-row { display: flex; align-items: center; gap: 0.6rem; }
+.acp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.acp-row { display: grid; grid-template-columns: minmax(7rem, 0.8fr) minmax(9rem, 1fr) minmax(10rem, 1.3fr) max-content; gap: 0.35rem; align-items: center; }
+.acp-row input {
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: var(--panel-alt);
+  padding: 0.35rem 0.45rem;
+  min-width: 0;
+}
 
 @media (max-width: 1000px) {
   .workspace-body { grid-template-columns: 13rem minmax(0, 1fr) minmax(18rem, 1fr); }
