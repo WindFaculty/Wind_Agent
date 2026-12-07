@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import type {
+  ChangeSetFileChange,
+  ChangeSource,
   ContentBlock,
   ModelRef,
   SessionLoadResult,
@@ -12,6 +14,19 @@ import type {
 } from "../generated/protocol";
 
 export type PermissionRequested = Extract<SessionUpdate, { type: "permission_requested" }>;
+
+export interface PendingPermission {
+  request: PermissionRequested;
+  turnId?: string;
+}
+
+export interface AppliedChangeSet {
+  changesetId: string;
+  turnId?: string;
+  source: ChangeSource;
+  files: ChangeSetFileChange[];
+  seq: number;
+}
 
 export interface ModelCallState {
   callId: string;
@@ -72,7 +87,10 @@ export interface SessionRecord {
   modelRef?: ModelRef;
   todo: TodoItem[];
   compacting: { tokensBefore: number } | null;
-  permissions: Record<string, PermissionRequested>;
+  permissions: Record<string, PendingPermission>;
+  changesets: AppliedChangeSet[];
+  hasMore: boolean;
+  loadingMore: boolean;
   loadError?: string;
 }
 
@@ -83,6 +101,8 @@ export interface SessionStoreState {
   markLoaded(sessionId: string, modelRef?: ModelRef): void;
   ingest(sessionId: string, seq: number, update: SessionUpdate, load?: SessionLoader): void;
   loadHistory(sessionId: string, load: SessionLoader): Promise<void>;
+  loadMore(sessionId: string, load: SessionLoader): Promise<void>;
+  forget(sessionId: string): void;
   flushStreaming(sessionId?: string): void;
 }
 
@@ -99,6 +119,9 @@ function emptySession(sessionId: string): SessionRecord {
     todo: [],
     compacting: null,
     permissions: {},
+    changesets: [],
+    hasMore: false,
+    loadingMore: false,
   };
 }
 
@@ -110,6 +133,7 @@ function cloneSession(session: SessionRecord): SessionRecord {
     items: { ...session.items },
     todo: [...session.todo],
     permissions: { ...session.permissions },
+    changesets: [...session.changesets],
   };
 }
 
@@ -327,10 +351,24 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
       session.todo = update.items;
       return;
     case "permission_requested":
-      session.permissions[update.request_id] = update;
+      session.permissions[update.request_id] = {
+        request: update,
+        ...(session.currentTurnId === undefined ? {} : { turnId: session.currentTurnId }),
+      };
       return;
     case "permission_resolved": {
       delete session.permissions[update.request_id];
+      return;
+    }
+    case "changeset_applied": {
+      if (session.changesets.some((entry) => entry.changesetId === update.changeset_id)) return;
+      session.changesets.push({
+        changesetId: update.changeset_id,
+        ...(session.currentTurnId === undefined ? {} : { turnId: session.currentTurnId }),
+        source: update.source,
+        files: update.files,
+        seq,
+      });
       return;
     }
     case "turn_completed": {
@@ -354,12 +392,17 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
           error: update.error,
         });
       }
+      // Permission approvals are single use and expire with the turn.
+      for (const [requestId, pending] of Object.entries(session.permissions)) {
+        if (pending.turnId === undefined || pending.turnId === update.turn_id) {
+          delete session.permissions[requestId];
+        }
+      }
       if (session.currentTurnId === update.turn_id) session.currentTurnId = undefined;
       return;
     }
     default:
-      // changeset_applied, sub-agent cards and item kinds beyond F5 are kept
-      // for later phases; the event still advances the sequence.
+      // Sub-agent cards and future update kinds still advance the sequence.
       return;
   }
 }
@@ -528,21 +571,19 @@ export function createSessionStore() {
           draft.loading = true;
         });
         try {
-          for (;;) {
-            const current = get().sessions[sessionId];
-            if (!current) return;
-            const page = await load(current.nextSeq - 1);
-            for (const item of page.items) {
-              const latest = get().sessions[sessionId];
-              if (!latest) return;
-              if (item.seq < latest.nextSeq) continue;
-              advance(sessionId, item.seq, item.update);
-            }
-            if (!page.next_after_seq) break;
+          const current = get().sessions[sessionId];
+          if (!current) return;
+          const page = await load(current.nextSeq - 1);
+          for (const item of page.items) {
+            const latest = get().sessions[sessionId];
+            if (!latest) return;
+            if (item.seq < latest.nextSeq) continue;
+            advance(sessionId, item.seq, item.update);
           }
           mutate(sessionId, (draft) => {
             draft.loading = false;
             draft.loaded = true;
+            draft.hasMore = page.next_after_seq !== undefined;
           });
         } catch (error) {
           mutate(sessionId, (draft) => {
@@ -550,6 +591,42 @@ export function createSessionStore() {
             draft.loadError = error instanceof Error ? error.message : String(error);
           });
         }
+      },
+
+      async loadMore(sessionId, load) {
+        const session = get().sessions[sessionId];
+        if (!session?.hasMore || session.loadingMore) return;
+        mutate(sessionId, (draft) => {
+          draft.loadingMore = true;
+        });
+        try {
+          const current = get().sessions[sessionId];
+          if (!current) return;
+          const page = await load(current.nextSeq - 1);
+          for (const item of page.items) {
+            const latest = get().sessions[sessionId];
+            if (!latest) return;
+            if (item.seq < latest.nextSeq) continue;
+            advance(sessionId, item.seq, item.update);
+          }
+          mutate(sessionId, (draft) => {
+            draft.loadingMore = false;
+            draft.hasMore = page.next_after_seq !== undefined;
+          });
+        } catch (error) {
+          mutate(sessionId, (draft) => {
+            draft.loadingMore = false;
+            draft.loadError = error instanceof Error ? error.message : String(error);
+          });
+        }
+      },
+
+      forget(sessionId) {
+        set((state) => {
+          const sessions = { ...state.sessions };
+          delete sessions[sessionId];
+          return { sessions };
+        });
       },
 
       flushStreaming(sessionId) {
@@ -601,4 +678,24 @@ export function lastUserContent(session: SessionRecord, turnId: string): Content
     if (item?.kind === "user" && item.content) return item.content;
   }
   return null;
+}
+
+export function latestUsage(session: SessionRecord | undefined): TokenUsage | undefined {
+  if (!session) return undefined;
+  for (let turnIndex = session.turns.length - 1; turnIndex >= 0; turnIndex -= 1) {
+    const turn = session.turns[turnIndex];
+    if (!turn) continue;
+    for (let callIndex = turn.calls.length - 1; callIndex >= 0; callIndex -= 1) {
+      const call = turn.calls[callIndex];
+      if (call?.usage) return call.usage;
+    }
+  }
+  return undefined;
+}
+
+export function changesetsForTurn(
+  changesets: readonly AppliedChangeSet[] | undefined,
+  turnId: string,
+): AppliedChangeSet[] {
+  return changesets?.filter((entry) => entry.turnId === turnId) ?? [];
 }

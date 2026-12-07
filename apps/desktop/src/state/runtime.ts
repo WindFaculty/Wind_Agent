@@ -1,10 +1,18 @@
-import type { ContentBlock, ModelRef, SessionLoadResult, SessionSummary } from "../generated/protocol";
+import type {
+  ContentBlock,
+  ModelRef,
+  SessionLoadResult,
+  SessionSummary,
+  StorageMode,
+} from "../generated/protocol";
 import type { HostClient } from "../ipc/host";
 import { getHost } from "../ipc/host";
 import { vi } from "../i18n/vi";
 import { useCatalogStore } from "./catalogStore";
 import { useHostStore } from "./hostStore";
+import { useReviewStore } from "./reviewStore";
 import { lastUserContent, useSessionStore } from "./sessionStore";
+import { useSettingsStore } from "./settingsStore";
 import { useWorkspaceStore } from "./workspaceStore";
 
 let client: HostClient | null = null;
@@ -47,11 +55,20 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
   if (envelope.method === "session/update") {
     const { session_id, seq, update } = envelope.params;
     useSessionStore.getState().ingest(session_id, seq, update, sessionLoader(host, session_id));
+    if (update.type === "changeset_applied") {
+      for (const workspaceId of Object.keys(useWorkspaceStore.getState().workspaces)) {
+        void useReviewStore.getState().refresh(host, workspaceId).catch(() => {});
+      }
+    }
     return;
   }
   if (envelope.method === "workspace/update") {
     const { workspace_id, seq, update } = envelope.params;
     useWorkspaceStore.getState().applyUpdate(workspace_id, seq, update);
+    if (update.type === "review_changed") {
+      void useReviewStore.getState().refresh(host, workspace_id).catch(() => {});
+      void useReviewStore.getState().get(host, update.changeset_id).catch(() => {});
+    }
     return;
   }
   const update = envelope.params.update;
@@ -94,6 +111,7 @@ export async function openWorkspace(path: string): Promise<string> {
   const result = await host.call("workspace/open", { path });
   useWorkspaceStore.getState().upsert({ ...result, is_open: true });
   await hydrateWorkspace(host, result.workspace_id);
+  void useReviewStore.getState().refresh(host, result.workspace_id).catch(() => {});
   return result.workspace_id;
 }
 
@@ -121,6 +139,8 @@ export async function ensureTree(workspaceId: string, path: string): Promise<voi
 }
 
 function defaultModel(): ModelRef | null {
+  const preferred = useSettingsStore.getState().defaultModel;
+  if (preferred) return preferred;
   const model = useCatalogStore.getState().models[0];
   return model ? { provider_id: model.provider_id, model_id: model.model_id } : null;
 }
@@ -191,4 +211,18 @@ export async function setSessionModel(sessionId: string, modelRef: ModelRef): Pr
   await activeHost().call("session/set_model", { session_id: sessionId, model_ref: modelRef });
   const session = useSessionStore.getState().sessions[sessionId];
   if (session) useSessionStore.getState().markLoaded(sessionId, modelRef);
+}
+
+export async function loadMoreHistory(sessionId: string): Promise<void> {
+  await useSessionStore
+    .getState()
+    .loadMore(sessionId, sessionLoader(activeHost(), sessionId));
+}
+
+export async function setWorkspaceStorage(
+  workspaceId: string,
+  mode: StorageMode,
+): Promise<void> {
+  await activeHost().call("workspace/set_storage", { workspace_id: workspaceId, mode });
+  useWorkspaceStore.getState().setStorageMode(workspaceId, mode);
 }

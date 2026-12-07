@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type {
+  ChangeSource,
   FsTreeEntry,
   SessionSummary,
   StorageMode,
@@ -29,6 +30,19 @@ export interface ExternalChange {
   token: number;
 }
 
+export interface FilesChanged {
+  workspaceId: string;
+  paths: string[];
+  source: ChangeSource;
+  token: number;
+}
+
+export interface ReviewChanged {
+  workspaceId: string;
+  changesetId: string;
+  token: number;
+}
+
 export interface WorkspaceStoreState {
   workspaces: Record<string, WorkspaceEntry>;
   order: string[];
@@ -36,7 +50,11 @@ export interface WorkspaceStoreState {
   activeWorkspaceId?: string;
   activeSessionByWorkspace: Record<string, string | undefined>;
   lastExternal?: ExternalChange;
+  lastFilesChanged?: FilesChanged;
+  lastReviewChanged?: ReviewChanged;
   externalToken: number;
+  filesToken: number;
+  reviewToken: number;
 
   setRecent(workspaces: WorkspaceSummary[]): void;
   upsert(workspace: WorkspaceSummary): void;
@@ -49,6 +67,9 @@ export interface WorkspaceStoreState {
   setExpanded(workspaceId: string, path: string, expanded: boolean): void;
   setSessions(workspaceId: string, sessions: SessionSummary[]): void;
   upsertSession(workspaceId: string, session: SessionSummary): void;
+  renameSession(workspaceId: string, sessionId: string, title: string): void;
+  removeSession(workspaceId: string, sessionId: string): void;
+  setStorageMode(workspaceId: string, mode: StorageMode): void;
   applyUpdate(workspaceId: string, seq: number, update: WorkspaceUpdate): void;
 }
 
@@ -85,6 +106,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
   recent: [],
   activeSessionByWorkspace: {},
   externalToken: 0,
+  filesToken: 0,
+  reviewToken: 0,
 
   setRecent(workspaces) {
     set((state) => {
@@ -263,6 +286,61 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
     });
   },
 
+  renameSession(workspaceId, sessionId, title) {
+    set((state) => {
+      const workspace = state.workspaces[workspaceId];
+      if (!workspace) return {};
+      return {
+        workspaces: {
+          ...state.workspaces,
+          [workspaceId]: {
+            ...workspace,
+            sessions: workspace.sessions.map((session) =>
+              session.session_id === sessionId ? { ...session, title } : session,
+            ),
+          },
+        },
+      };
+    });
+  },
+
+  removeSession(workspaceId, sessionId) {
+    set((state) => {
+      const workspace = state.workspaces[workspaceId];
+      if (!workspace) return {};
+      const activeSessionByWorkspace = { ...state.activeSessionByWorkspace };
+      if (activeSessionByWorkspace[workspaceId] === sessionId) {
+        activeSessionByWorkspace[workspaceId] = undefined;
+      }
+      return {
+        workspaces: {
+          ...state.workspaces,
+          [workspaceId]: {
+            ...workspace,
+            sessions: workspace.sessions.filter((session) => session.session_id !== sessionId),
+          },
+        },
+        activeSessionByWorkspace,
+      };
+    });
+  },
+
+  setStorageMode(workspaceId, mode) {
+    set((state) => {
+      const workspace = state.workspaces[workspaceId];
+      if (!workspace || workspace.storageMode === mode) return {};
+      return {
+        workspaces: {
+          ...state.workspaces,
+          [workspaceId]: { ...workspace, storageMode: mode },
+        },
+        recent: state.recent.map((item) =>
+          item.workspace_id === workspaceId ? { ...item, storage_mode: mode } : item,
+        ),
+      };
+    });
+  },
+
   applyUpdate(workspaceId, seq, update) {
     const workspace = get().workspaces[workspaceId];
     if (!workspace || seq < workspace.nextSeq) return;
@@ -286,10 +364,31 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
           token: state.externalToken + 1,
         };
       }
+      let lastFilesChanged = state.lastFilesChanged;
+      if (update.type === "files_changed") {
+        lastFilesChanged = {
+          workspaceId,
+          paths: update.paths,
+          source: update.source,
+          token: state.filesToken + 1,
+        };
+      }
+      let lastReviewChanged = state.lastReviewChanged;
+      if (update.type === "review_changed") {
+        lastReviewChanged = {
+          workspaceId,
+          changesetId: update.changeset_id,
+          token: state.reviewToken + 1,
+        };
+      }
       return {
         workspaces: { ...state.workspaces, [workspaceId]: next },
         lastExternal,
         externalToken: lastExternal ? lastExternal.token : state.externalToken,
+        lastFilesChanged,
+        filesToken: lastFilesChanged ? lastFilesChanged.token : state.filesToken,
+        lastReviewChanged,
+        reviewToken: lastReviewChanged ? lastReviewChanged.token : state.reviewToken,
       };
     });
   },

@@ -3,8 +3,8 @@ import { vi } from "../i18n/vi";
 import { useHostStore } from "../state/hostStore";
 import { startRuntime } from "../state/runtime";
 import { useWorkspaceStore } from "../state/workspaceStore";
+import { AppShell } from "./AppShell";
 import { StartScreen } from "./StartScreen";
-import { WorkspaceView } from "./WorkspaceView";
 
 export default function App() {
   const phase = useHostStore((state) => state.phase);
@@ -34,5 +34,5 @@ export default function App() {
     );
   }
 
-  return hasWorkspace ? <WorkspaceView /> : <StartScreen />;
+  return hasWorkspace ? <AppShell /> : <StartScreen />;
 }

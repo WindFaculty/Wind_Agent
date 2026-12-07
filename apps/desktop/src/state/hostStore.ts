@@ -10,6 +10,9 @@ export interface HostStoreState {
   recovery?: RecoveryProgress;
   index?: { state: string; progress: number };
   nextSeq: number;
+  catalogRevision: number;
+  credentialRevision: number;
+  usageRevision: number;
   error?: string;
   setPhase(phase: HostPhase): void;
   setMode(mode: "tauri" | "mock"): void;
@@ -21,6 +24,9 @@ export interface HostStoreState {
 export const useHostStore = create<HostStoreState>()((set) => ({
   phase: "starting",
   nextSeq: 1,
+  catalogRevision: 0,
+  credentialRevision: 0,
+  usageRevision: 0,
 
   setPhase(phase) {
     set({ phase });
@@ -54,6 +60,15 @@ export const useHostStore = create<HostStoreState>()((set) => ({
           nextSeq: seq + 1,
           index: { state: update.state, progress: update.progress },
         };
+      }
+      if (update.type === "catalog_changed") {
+        return { nextSeq: seq + 1, catalogRevision: state.catalogRevision + 1 };
+      }
+      if (update.type === "credential_changed") {
+        return { nextSeq: seq + 1, credentialRevision: state.credentialRevision + 1 };
+      }
+      if (update.type === "usage_recorded") {
+        return { nextSeq: seq + 1, usageRevision: state.usageRevision + 1 };
       }
       return { nextSeq: seq + 1 };
     });
