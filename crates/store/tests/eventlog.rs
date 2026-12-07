@@ -159,9 +159,10 @@ async fn batch_writer_flushes_at_the_configured_size() {
     assert!(!path.exists(), "one event stays buffered");
     writer.push(created(&session, 2)).unwrap();
 
-    assert!(wait_for_file(&path).await, "size trigger did not flush");
-    let read = read_log(&path).unwrap();
-    assert_eq!(read.events.len(), 2);
+    assert!(
+        wait_for_events(&path, 2).await,
+        "size trigger did not flush"
+    );
     writer.close().await.unwrap();
 }
 
@@ -174,9 +175,10 @@ async fn batch_writer_flushes_250_ms_after_the_first_event() {
     let session = SessionId::from("s1");
     writer.push(created(&session, 1)).unwrap();
 
-    assert!(wait_for_file(&path).await, "time trigger did not flush");
-    let read = read_log(&path).unwrap();
-    assert_eq!(read.events.len(), 1);
+    assert!(
+        wait_for_events(&path, 1).await,
+        "time trigger did not flush"
+    );
     writer.close().await.unwrap();
 }
 
@@ -208,9 +210,12 @@ async fn batch_writer_coalesces_streaming_text_and_keeps_the_session_seq() {
     }
 }
 
-async fn wait_for_file(path: &Path) -> bool {
+/// Waits until a complete batch with `count` events is readable. The file can
+/// exist (opened for append) before the batch write lands, so polling for the
+/// file alone races with the writer.
+async fn wait_for_events(path: &Path, count: usize) -> bool {
     for _ in 0..300 {
-        if path.exists() {
+        if read_log(path).is_ok_and(|read| read.events.len() == count) {
             return true;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
