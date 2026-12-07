@@ -1,6 +1,6 @@
 #![cfg(windows)]
 
-use std::{thread, time::Duration};
+use std::{ffi::OsString, io::Read, thread, time::Duration};
 
 use windagent_platform::job::{self, CommandSpec, Job, JobLimits};
 
@@ -17,6 +17,59 @@ fn sandbox_limits() -> JobLimits {
 fn job_accepts_process_memory_and_ui_limits() {
     let job = Job::create(sandbox_limits()).expect("create sandboxed job");
     assert_eq!(job.active_processes().expect("query"), 0);
+}
+
+fn read_to_string(mut file: std::fs::File) -> String {
+    let mut output = String::new();
+    file.read_to_string(&mut output).expect("read pipe");
+    output
+}
+
+#[test]
+fn piped_spawn_captures_stdout_stderr_and_uses_the_given_environment() {
+    let job = Job::create(sandbox_limits()).expect("create sandboxed job");
+    let cmd = std::env::var_os("COMSPEC").unwrap_or_else(|| r"C:\Windows\System32\cmd.exe".into());
+    let spec = CommandSpec::new(cmd).raw_args(
+        r#"/d /s /c "echo out & echo err 1>&2 & if defined ONLY_VAR (echo VAR:%ONLY_VAR%) & if defined SystemRoot (echo SR-DEFINED) else (echo SR-UNDEFINED)""#,
+    );
+    let environment = [(OsString::from("ONLY_VAR"), OsString::from("visible-value"))];
+    let mut child = job::spawn_in_job_piped(&spec, &job, Some(&environment)).expect("spawn piped");
+    let stdout = read_to_string(child.take_stdout().expect("stdout"));
+    let stderr = read_to_string(child.take_stderr().expect("stderr"));
+    assert!(stdout.contains("out"), "{stdout}");
+    assert!(stdout.contains("VAR:visible-value"), "{stdout}");
+    assert!(stdout.contains("SR-UNDEFINED"), "{stdout}");
+    assert!(stderr.contains("err"), "{stderr}");
+
+    let mut exit = None;
+    for _ in 0..200 {
+        exit = child.try_wait().expect("try_wait");
+        if exit.is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(exit, Some(0));
+}
+
+#[test]
+fn piped_child_is_killed_with_the_job() {
+    let job = Job::create(sandbox_limits()).expect("create sandboxed job");
+    let cmd = std::env::var_os("COMSPEC").unwrap_or_else(|| r"C:\Windows\System32\cmd.exe".into());
+    let spec = CommandSpec::new(cmd).raw_args(r#"/d /s /c "ping -n 30 127.0.0.1""#);
+    let child = job::spawn_in_job_piped(&spec, &job, None).expect("spawn piped");
+    assert!(job::is_process_alive(child.pid), "child did not start");
+    job.terminate(1).expect("terminate job");
+    for _ in 0..100 {
+        if !job::is_process_alive(child.pid) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        !job::is_process_alive(child.pid),
+        "piped child survived the job"
+    );
 }
 
 #[test]
