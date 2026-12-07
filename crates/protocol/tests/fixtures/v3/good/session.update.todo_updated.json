@@ -1,0 +1,17 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 16,
+  "update": {
+    "type": "todo_updated",
+    "items": [
+      {
+        "text": "Đọc mã",
+        "done": true
+      },
+      {
+        "text": "Chạy test",
+        "done": false
+      }
+    ]
+  }
+}

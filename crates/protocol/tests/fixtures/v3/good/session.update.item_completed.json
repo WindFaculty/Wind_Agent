@@ -1,0 +1,9 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 5,
+  "update": {
+    "type": "item_completed",
+    "item_id": "itm-2",
+    "kind": "agent_message"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "protocol_version": 3,
+  "max_frame_bytes": 1048576,
+  "capabilities": [
+    "workspace",
+    "fs",
+    "session",
+    "permission",
+    "changeset",
+    "models",
+    "credentials",
+    "usage",
+    "agents",
+    "blob"
+  ],
+  "host_info": {
+    "name": "windagent-runtime-host",
+    "version": "0.1.0"
+  },
+  "profile": "dev"
+}

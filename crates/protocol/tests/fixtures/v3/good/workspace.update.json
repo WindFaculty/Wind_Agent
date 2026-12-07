@@ -1,0 +1,9 @@
+{
+  "workspace_id": "ws-1",
+  "seq": 2,
+  "update": {
+    "type": "lock_changed",
+    "locked": true,
+    "by_turn_id": "turn-1"
+  }
+}

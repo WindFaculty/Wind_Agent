@@ -1,0 +1,10 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 9,
+  "update": {
+    "type": "permission_resolved",
+    "request_id": "req-1",
+    "decision": "deny",
+    "by": "cancel"
+  }
+}

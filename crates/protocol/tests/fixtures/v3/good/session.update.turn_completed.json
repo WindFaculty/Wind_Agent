@@ -1,0 +1,10 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 19,
+  "update": {
+    "type": "turn_completed",
+    "turn_id": "turn-1",
+    "state": "completed",
+    "stop_reason": "end_turn"
+  }
+}

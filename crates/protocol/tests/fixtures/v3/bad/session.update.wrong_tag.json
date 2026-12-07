@@ -1,0 +1,8 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 1,
+  "update": {
+    "type": "not_a_real_update",
+    "turn_id": "turn-1"
+  }
+}

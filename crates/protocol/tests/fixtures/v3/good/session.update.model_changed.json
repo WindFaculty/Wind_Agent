@@ -1,0 +1,12 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 13,
+  "update": {
+    "type": "model_changed",
+    "model_ref": {
+      "provider_id": "nvidia",
+      "model_id": "another-model"
+    },
+    "effective": "next_call"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 11,
+  "update": {
+    "type": "model_call_started",
+    "call_id": "call-1",
+    "provider_id": "nvidia",
+    "model_id": "minimaxai/minimax-m3.1-flash",
+    "protocol": "anthropic_messages"
+  }
+}
