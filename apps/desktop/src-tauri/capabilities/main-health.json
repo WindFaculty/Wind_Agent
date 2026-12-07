@@ -11,6 +11,7 @@
     "allow-submit-approval",
     "allow-rpc-call",
     "allow-subscribe-updates",
+    "allow-pick-folder",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

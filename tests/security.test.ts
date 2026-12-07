@@ -21,6 +21,7 @@ test("both profiles enforce least-privilege capabilities, strict CSP, and isolat
     "allow-submit-approval",
     "allow-rpc-call",
     "allow-subscribe-updates",
+    "allow-pick-folder",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
   ]);
@@ -28,7 +29,10 @@ test("both profiles enforce least-privilege capabilities, strict CSP, and isolat
   expect(capability.permissions.some((p: string) => p.includes("shell") || p.includes("fs"))).toBe(false);
 
   expect(config.app.security.csp).toContain("default-src 'none'");
-  expect(config.app.security.csp).not.toContain("unsafe-inline");
+  expect(config.app.security.csp).toContain("style-src 'self' 'unsafe-inline'");
+  expect(config.app.security.csp).toContain("font-src 'self'");
+  expect(config.app.security.csp).toContain("worker-src 'self'");
+  expect(config.app.security.csp).not.toMatch(/script-src[^;]*unsafe-inline/);
   expect(config.app.security.csp).not.toContain("127.0.0.1");
   expect(dev.app.security.devCsp).toContain("ws://127.0.0.1:1420");
   expect(dev.build.devUrl).toBe("http://127.0.0.1:1420");

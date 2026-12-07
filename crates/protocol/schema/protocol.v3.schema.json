@@ -825,6 +825,10 @@
     "FsTreeEntry": {
       "additionalProperties": false,
       "properties": {
+        "is_ignored": {
+          "description": "Matched by .gitignore/.ignore rules or hidden; shown dimmed in the tree.",
+          "type": "boolean"
+        },
         "is_secret": {
           "type": "boolean"
         },
@@ -838,7 +842,8 @@
       "required": [
         "path",
         "kind",
-        "is_secret"
+        "is_secret",
+        "is_ignored"
       ],
       "type": "object"
     },
@@ -1241,8 +1246,6 @@
         "model_id",
         "display_name",
         "protocol",
-        "context_window",
-        "max_output_tokens",
         "supports_tools",
         "supports_reasoning",
         "has_key"

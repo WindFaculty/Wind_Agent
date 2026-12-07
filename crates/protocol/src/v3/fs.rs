@@ -37,6 +37,8 @@ pub struct FsTreeEntry {
     pub path: String,
     pub kind: TreeEntryKind,
     pub is_secret: bool,
+    /// Matched by .gitignore/.ignore rules or hidden; shown dimmed in the tree.
+    pub is_ignored: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

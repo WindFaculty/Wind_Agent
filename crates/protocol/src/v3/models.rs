@@ -18,8 +18,19 @@ pub struct ModelCatalogEntry {
     pub model_id: ModelId,
     pub display_name: String,
     pub protocol: Protocol,
-    pub context_window: SafeU64,
-    pub max_output_tokens: SafeU64,
+    /// Absent when unknown (thresholds then assume 128K until the user sets it).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub context_window: Option<SafeU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub max_output_tokens: Option<SafeU64>,
     pub supports_tools: bool,
     pub supports_reasoning: bool,
     pub has_key: bool,
