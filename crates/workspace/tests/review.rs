@@ -345,3 +345,33 @@ async fn review_rejects_unknown_targets() {
         "{error:?}"
     );
 }
+
+#[tokio::test]
+async fn persisted_review_state_can_be_replayed_into_the_engine() {
+    let fixture = fixture();
+    fixture.write("a.txt", "one\n");
+    let id = commit_text(&fixture, "a.txt", "two\n").await;
+
+    assert!(
+        fixture
+            .workspace
+            .apply_review_state(&id, None, None, "kept")
+    );
+    let stored = fixture.workspace.changeset(&id).expect("stored");
+    assert_eq!(stored.state, ReviewState::Kept);
+
+    let hunk = hunk_ids(&fixture, &id, "a.txt").remove(0);
+    assert!(
+        fixture
+            .workspace
+            .apply_review_state(&id, Some("a.txt"), Some(&hunk), "reverted")
+    );
+    let stored = fixture.workspace.changeset(&id).expect("stored");
+    assert_eq!(stored.files[0].hunks[0].state, ReviewState::Reverted);
+    assert!(!fixture.workspace.apply_review_state(
+        &ChangeSetId::from("missing"),
+        None,
+        None,
+        "kept"
+    ));
+}

@@ -149,6 +149,58 @@ impl Workspace {
         self.review_store().list().into_iter().cloned().collect()
     }
 
+    /// Replays one persisted `changeset_review` record (F4b). Returns false when
+    /// the ChangeSet is unknown to this engine.
+    pub fn apply_review_state(
+        &self,
+        changeset_id: &ChangeSetId,
+        path: Option<&str>,
+        hunk_id: Option<&HunkId>,
+        review_state: &str,
+    ) -> bool {
+        let Some(state) = parse_review_state(review_state) else {
+            return false;
+        };
+        let mut store = self.review_store_mut();
+        let Some(stored) = store.changesets.get_mut(changeset_id) else {
+            return false;
+        };
+        let Some(file) = stored
+            .files
+            .iter_mut()
+            .find(|file| path.is_none_or(|value| same_path(value, &file.path)))
+        else {
+            return false;
+        };
+        match hunk_id {
+            Some(hunk_id) => {
+                let Some(hunk) = file.hunks.iter_mut().find(|hunk| hunk.hunk_id == *hunk_id) else {
+                    return false;
+                };
+                hunk.state = state;
+                recalc_file(file);
+            }
+            None => {
+                file.state = state;
+                match state {
+                    ReviewState::Kept | ReviewState::Reverted => {
+                        for hunk in &mut file.hunks {
+                            hunk.state = state;
+                        }
+                    }
+                    ReviewState::Unreviewed => {
+                        for hunk in &mut file.hunks {
+                            hunk.state = ReviewState::Unreviewed;
+                        }
+                    }
+                    ReviewState::Conflict => {}
+                }
+            }
+        }
+        recalc_changeset(stored);
+        true
+    }
+
     fn keep(&self, request: &ReviewRequest) -> Result<ChangesetReviewResult, WorkspaceError> {
         let ids = self.review_target_ids(request)?;
         if ids.is_empty() {
@@ -826,6 +878,17 @@ fn recalc_changeset(stored: &mut StoredChangeSet) {
         return;
     }
     stored.state = ReviewState::Unreviewed;
+}
+
+/// Parses the string stored in `changeset_review` events.
+fn parse_review_state(value: &str) -> Option<ReviewState> {
+    match value {
+        "unreviewed" => Some(ReviewState::Unreviewed),
+        "kept" => Some(ReviewState::Kept),
+        "reverted" => Some(ReviewState::Reverted),
+        "conflict" => Some(ReviewState::Conflict),
+        _ => None,
+    }
 }
 
 fn expected_token(op: &ChangeSetOp) -> VersionToken {

@@ -215,3 +215,51 @@ fn create_requires_a_free_path_and_an_existing_parent() {
         .unwrap_err();
     assert!(matches!(error, WorkspaceError::InvalidParams(_)));
 }
+
+#[test]
+fn apply_patch_checked_rejects_a_file_changed_since_the_read() {
+    use std::collections::HashMap;
+
+    let fixture = fixture();
+    fixture.write("a.txt", "one\n");
+    let read = fixture.read_text("a.txt");
+    let mut known = HashMap::new();
+    known.insert("a.txt".to_string(), read.version);
+
+    // An external edit that still matches the patch context: the checked
+    // variant must report a conflict instead of applying it.
+    fixture.write("a.txt", "two\n");
+    let patch = "\
+*** Begin Patch
+*** Update File: a.txt
+@@
+-two
++three
+*** End Patch
+";
+    let error = ChangeSetDraft::new(fixture.workspace.clone())
+        .apply_patch_checked(patch, &known)
+        .unwrap_err();
+    assert!(
+        matches!(error, WorkspaceError::Conflict { .. }),
+        "{error:?}"
+    );
+    assert_eq!(fixture.text("a.txt"), "two\n");
+
+    // A file never read in this session keeps the context-match semantics.
+    fixture.write("b.txt", "b\n");
+    let patch_b = "\
+*** Begin Patch
+*** Update File: b.txt
+@@
+-b
++B
+*** End Patch
+";
+    let changeset = ChangeSetDraft::new(fixture.workspace.clone())
+        .apply_patch_checked(patch_b, &known)
+        .expect("never-read files are not version-checked")
+        .build()
+        .expect("build");
+    let _ = changeset;
+}

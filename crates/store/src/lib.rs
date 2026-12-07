@@ -37,16 +37,27 @@
 //! - `session_renamed{title}`
 //! - `session_deleted{}`
 //! - `turn_started{turn_id, parent_turn_id?, model_ref}`
-//! - `turn_completed{turn_id, state, stop_reason?}`
+//! - `turn_completed{turn_id, state, stop_reason?, error?}`
 //! - `turn_state{turn_id, state}`
-//! - `user_message{item_id, text_preview}`
-//! - `item_completed{item_id, kind, text_preview?}`
-//! - `item_delta{item_id, text}` (log only; the index keeps completed items)
+//! - `user_message{item_id, text_preview, content?}`
+//! - `item_completed{item_id, kind, text_preview?, item?}`
+//! - `item_delta{item_id, text, kind?}` (log only; the index keeps completed items)
+//! - `tool_call{item_id, tool_call_id, tool, title, kind, args_preview}`
+//! - `tool_call_update{tool_call_id, status, output_preview?, content_ref?}`
+//! - `permission_requested{request_id, tool_call_id, category, summary, paths,
+//!   command?, approval_token, expires}`
+//! - `permission_resolved{request_id, decision, by}`
 //! - `changeset_recorded{changeset_id, workspace_id, turn_id?, source, files}`
 //! - `changeset_review{changeset_id, path?, hunk_id?, review_state}`
+//! - `model_call_started{call_id, provider_id, model_id, protocol}`
 //! - `model_call_finished{call_id, turn_id, provider_id, model_id, protocol,
 //!   started, first_byte_ms?, ended, input_tokens?, output_tokens?,
-//!   reasoning_tokens?, cache_read_tokens?, cache_write_tokens?, error?}`
+//!   reasoning_tokens?, cache_read_tokens?, cache_write_tokens?, stop_reason?,
+//!   error?}`
+//! - `model_changed{model_ref}`
+//! - `compaction_started{tokens_before}`
+//! - `compaction{item_id, summary, covers_until_seq, tokens_before, tokens_after}`
+//! - `todo_updated{items}`
 //!
 //! # Index
 //!
@@ -64,7 +75,9 @@ pub mod retention;
 pub use audit::{AuditKind, AuditLog, AuditRecord};
 pub use cas::{ObjectMeta, ObjectStore, Sha256Hex};
 pub use eventlog::{
-    BatchWriter, EventRecord, ItemDelta, LogRead, RawEvent, SessionKind, StoredEvent, append_batch,
+    BatchWriter, Compaction, CompactionStarted, EventRecord, ItemCompleted, ItemDelta, LogRead,
+    ModelCallStarted, ModelChanged, PermissionRequested, PermissionResolved, RawEvent, SessionKind,
+    StoredEvent, TodoUpdated, ToolCallRecorded, ToolCallUpdated, UserMessage, append_batch,
     coalesce_item_deltas, now_ms, read_log, repair_tail,
 };
 pub use index::{

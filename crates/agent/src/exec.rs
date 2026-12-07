@@ -21,6 +21,8 @@ use tokio_util::sync::CancellationToken;
 use windagent_platform::job::{self, CommandSpec, Job, JobLimits};
 use windagent_protocol::v3::ContentRef;
 
+pub use windagent_policy::Shell;
+
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(1800);
 pub const ACTIVE_PROCESS_LIMIT: u32 = 64;
@@ -32,12 +34,6 @@ pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shell {
-    Pwsh,
-    Cmd,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellFlavor {
@@ -103,7 +99,7 @@ pub struct OutputPreview {
 
 /// Storage for the full output (up to [`SINK_MAX_BYTES`]). The store crate
 /// implements this over the CAS once it exists.
-pub trait OutputSink {
+pub trait OutputSink: Send + Sync {
     fn put_large(&self, bytes: &[u8]) -> Result<ContentRef, ExecError>;
 }
 

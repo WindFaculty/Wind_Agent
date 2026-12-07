@@ -1,0 +1,877 @@
+//! The agent loop (DES-G3-030): model call, streaming, tools and policy.
+
+use std::collections::BTreeMap;
+use std::pin::pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use serde_json::Value;
+use tokio_util::sync::CancellationToken;
+use windagent_gateway::{FinishReason, ModelEvent, ModelGateway, ModelRequest, ToolChoice, Usage};
+use windagent_policy::{Decision, action_hash, evaluate};
+use windagent_protocol::v3::{
+    CallId, PermissionCategory, PermissionDecision, PermissionResolvedBy, SafeU64, SessionUpdate,
+    ToolKind, ToolStatus, TurnId, TurnState,
+};
+use windagent_workspace::paths::PathError;
+
+use crate::context;
+use crate::session::{
+    Item, PersistedToolCall, ReasoningData, Session, SessionError, new_call_id, new_item_id,
+    new_request_id,
+};
+use crate::tools::{ToolContext, ToolOutcome, head_tail, truncate_bytes};
+use crate::turn::TurnOutcome;
+
+const MAX_PARALLEL_READS: usize = 4;
+const INLINE_TOOL_LIMIT: usize = 16 * 1024;
+const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Report persisted as `model_call_finished`.
+#[derive(Debug, Clone)]
+pub struct ModelCallReport {
+    pub usage: Option<Usage>,
+    pub stop_reason: String,
+    pub error: Option<String>,
+    pub started: i64,
+    pub ended: i64,
+    pub first_byte_ms: Option<u64>,
+}
+
+enum LoopEnd {
+    Completed,
+    Cancelled,
+    Failed(String),
+}
+
+enum DriveWait {
+    Done(Result<LoopEnd, SessionError>),
+    CleanupTimedOut,
+}
+
+struct AssembledCall {
+    index: u32,
+    id: String,
+    name: String,
+    arguments: String,
+}
+
+struct StreamEnd {
+    tool_calls: Vec<PersistedToolCall>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToolBatchEnd {
+    Continue,
+    Cancelled,
+}
+
+struct CallRuntime {
+    call: PersistedToolCall,
+    tool: Option<Arc<dyn crate::tools::Tool>>,
+    args: Value,
+}
+
+struct ToolRunResult {
+    call: PersistedToolCall,
+    tool_name: String,
+    outcome: ToolOutcome,
+}
+
+impl Session {
+    /// Runs one turn to its terminal state. The gateway is shared so the loop
+    /// can start a background summary without blocking.
+    pub async fn run_turn<G>(
+        self: &Arc<Self>,
+        turn_id: &TurnId,
+        gateway: Arc<G>,
+    ) -> Result<TurnOutcome, SessionError>
+    where
+        G: ModelGateway + Send + Sync + 'static,
+    {
+        let cancel = self.turn_cancel_token(turn_id)?;
+        let wait = {
+            let drive = self.drive_turn(turn_id, gateway, &cancel);
+            tokio::pin!(drive);
+            tokio::select! {
+                result = &mut drive => DriveWait::Done(result),
+                () = cancel.cancelled() => {
+                    // Watchdog: a tool that ignores cancellation must not keep
+                    // the turn open forever. Dropping the loop kills command
+                    // Job Objects through their job handle.
+                    match tokio::time::timeout(CLEANUP_TIMEOUT, &mut drive).await {
+                        Ok(result) => DriveWait::Done(result),
+                        Err(_) => DriveWait::CleanupTimedOut,
+                    }
+                }
+            }
+        };
+        match wait {
+            DriveWait::CleanupTimedOut => {
+                self.finish_turn(
+                    turn_id,
+                    TurnState::FailedCleanup,
+                    "cancelled",
+                    Some("dọn dẹp quá 5 giây".to_string()),
+                )
+                .await
+            }
+            DriveWait::Done(_result) if cancel.is_cancelled() => {
+                self.close_cancelled(turn_id).await
+            }
+            DriveWait::Done(Ok(LoopEnd::Completed)) => {
+                self.finish_turn(turn_id, TurnState::Completed, "end_turn", None)
+                    .await
+            }
+            DriveWait::Done(Ok(LoopEnd::Cancelled)) => self.close_cancelled(turn_id).await,
+            DriveWait::Done(Ok(LoopEnd::Failed(message))) => {
+                self.finish_turn(turn_id, TurnState::Failed, "error", Some(message))
+                    .await
+            }
+            DriveWait::Done(Err(error)) => {
+                let message = error.to_string();
+                self.finish_turn(turn_id, TurnState::Failed, "error", Some(message))
+                    .await
+            }
+        }
+    }
+
+    async fn close_cancelled(&self, turn_id: &TurnId) -> Result<TurnOutcome, SessionError> {
+        self.acknowledge_cancel(turn_id).await?;
+        let finish = self.finish_turn(turn_id, TurnState::Cancelled, "cancelled", None);
+        match tokio::time::timeout(CLEANUP_TIMEOUT, finish).await {
+            Ok(result) => result,
+            Err(_) => {
+                self.finish_turn(
+                    turn_id,
+                    TurnState::FailedCleanup,
+                    "cancelled",
+                    Some("dọn dẹp quá 5 giây".to_string()),
+                )
+                .await
+            }
+        }
+    }
+
+    async fn drive_turn<G>(
+        self: &Arc<Self>,
+        turn_id: &TurnId,
+        gateway: Arc<G>,
+        cancel: &CancellationToken,
+    ) -> Result<LoopEnd, SessionError>
+    where
+        G: ModelGateway + Send + Sync + 'static,
+    {
+        let mut step = 1usize;
+        loop {
+            if cancel.is_cancelled() {
+                return Ok(LoopEnd::Cancelled);
+            }
+            if step > self.max_steps() {
+                return Ok(LoopEnd::Failed(format!(
+                    "Đã vượt quá số bước tối đa ({}).",
+                    self.max_steps()
+                )));
+            }
+            let tokens = self.estimated_tokens()?;
+            let thresholds = self.thresholds();
+            if tokens >= thresholds.prepare && tokens < thresholds.compact {
+                self.spawn_prepare(gateway.clone(), cancel.child_token());
+            }
+            if tokens >= thresholds.compact {
+                self.compact_if_needed(gateway.clone(), turn_id, false, cancel.child_token())
+                    .await?;
+                if cancel.is_cancelled() {
+                    return Ok(LoopEnd::Cancelled);
+                }
+            }
+
+            let model = self.model_ref()?;
+            let protocol = self.protocol()?;
+            let compaction = self.compaction()?;
+            let items = self.items()?;
+            let system = context::build_system(self.workspace(), compaction.as_ref(), "");
+            let messages = context::build_messages(self.workspace(), &items, compaction.as_ref());
+            let tools = self.tool_specs()?;
+            let call_id = new_call_id();
+            self.emit_model_call_started(&call_id, &model, protocol, turn_id)
+                .await?;
+            let request = ModelRequest {
+                call_id: call_id.clone(),
+                model: model.clone(),
+                system,
+                messages,
+                tools,
+                tool_choice: ToolChoice::Auto,
+                max_output_tokens: None,
+                temperature: None,
+                reasoning_effort: None,
+            };
+            let stream = self
+                .stream_model_call(
+                    gateway.as_ref(),
+                    &call_id,
+                    &model,
+                    protocol,
+                    request,
+                    turn_id,
+                    cancel,
+                )
+                .await?;
+            match stream {
+                Err(message) => return Ok(LoopEnd::Failed(message)),
+                Ok(StreamEnd { tool_calls }) => {
+                    if cancel.is_cancelled() {
+                        return Ok(LoopEnd::Cancelled);
+                    }
+                    if tool_calls.is_empty() {
+                        return Ok(LoopEnd::Completed);
+                    }
+                    match self
+                        .execute_tool_calls(turn_id, &tool_calls, cancel)
+                        .await?
+                    {
+                        ToolBatchEnd::Continue => {}
+                        ToolBatchEnd::Cancelled => return Ok(LoopEnd::Cancelled),
+                    }
+                }
+            }
+            step += 1;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn stream_model_call<G>(
+        self: &Arc<Self>,
+        gateway: &G,
+        call_id: &CallId,
+        model: &windagent_protocol::v3::ModelRef,
+        protocol: windagent_protocol::v3::Protocol,
+        request: ModelRequest,
+        turn_id: &TurnId,
+        cancel: &CancellationToken,
+    ) -> Result<Result<StreamEnd, String>, SessionError>
+    where
+        G: ModelGateway + Send + Sync + 'static,
+    {
+        let started = windagent_store::now_ms();
+        let mut first_byte_ms = None;
+        let assistant_item_id = new_item_id();
+        let mut text = String::new();
+        let mut reasoning = String::new();
+        let mut signature = None;
+        let mut calls: BTreeMap<u32, AssembledCall> = BTreeMap::new();
+        let mut usage: Option<Usage> = None;
+        let mut stop_reason = "stop".to_string();
+        let mut stream = pin!(gateway.stream(request, cancel.child_token()));
+        loop {
+            tokio::select! {
+                item = stream.next() => match item {
+                    None => break,
+                    Some(Ok(event)) => match event {
+                        ModelEvent::Started { .. } => {
+                            if first_byte_ms.is_none() {
+                                first_byte_ms = Some(
+                                    u64::try_from(windagent_store::now_ms() - started).unwrap_or(0),
+                                );
+                            }
+                        }
+                        ModelEvent::TextDelta(delta) => {
+                            text.push_str(&delta);
+                            self.emit_internal(
+                                SessionUpdate::AgentMessageChunk {
+                                    item_id: assistant_item_id.clone(),
+                                    text: delta,
+                                },
+                                Some(turn_id),
+                            )
+                            .await?;
+                        }
+                        ModelEvent::ReasoningDelta { text: delta, signature: sig } => {
+                            reasoning.push_str(&delta);
+                            if sig.is_some() {
+                                signature = sig;
+                            }
+                            self.emit_internal(
+                                SessionUpdate::AgentReasoningChunk {
+                                    item_id: assistant_item_id.clone(),
+                                    text: delta,
+                                },
+                                Some(turn_id),
+                            )
+                            .await?;
+                        }
+                        ModelEvent::ToolCallStart { index, id, name } => {
+                            let entry = calls.entry(index).or_insert_with(|| AssembledCall {
+                                index,
+                                id: String::new(),
+                                name: String::new(),
+                                arguments: String::new(),
+                            });
+                            if !id.is_empty() {
+                                entry.id = id;
+                            }
+                            if !name.is_empty() {
+                                entry.name = name;
+                            }
+                        }
+                        ModelEvent::ToolCallArgsDelta { index, delta } => {
+                            let entry = calls.entry(index).or_insert_with(|| AssembledCall {
+                                index,
+                                id: String::new(),
+                                name: String::new(),
+                                arguments: String::new(),
+                            });
+                            entry.arguments.push_str(&delta);
+                        }
+                        ModelEvent::Usage(seen) => {
+                            let current = usage.get_or_insert_with(Usage::default);
+                            current.merge(&seen);
+                        }
+                        ModelEvent::Finish { reason } => {
+                            stop_reason = finish_reason(reason).to_string();
+                        }
+                    },
+                    Some(Err(error)) => {
+                        let message = format!("Provider trả lỗi: {error}");
+                        self.complete_item(Item::Error {
+                            item_id: new_item_id(),
+                            turn_id: turn_id.clone(),
+                            message: message.clone(),
+                        })
+                        .await?;
+                        self.persist_model_call_finished(
+                            call_id,
+                            model,
+                            protocol,
+                            &ModelCallReport {
+                                usage,
+                                stop_reason: "error".to_string(),
+                                error: Some(message.clone()),
+                                started,
+                                ended: windagent_store::now_ms(),
+                                first_byte_ms,
+                            },
+                            turn_id,
+                        )
+                        .await?;
+                        return Ok(Err(message));
+                    }
+                },
+                () = cancel.cancelled() => break,
+            }
+        }
+
+        let persisted: Vec<PersistedToolCall> = calls
+            .into_values()
+            .filter(|call| !call.name.is_empty())
+            .map(|call| PersistedToolCall {
+                tool_call_id: windagent_protocol::v3::ToolCallId::from(if call.id.is_empty() {
+                    format!("call-{}", call.index)
+                } else {
+                    call.id
+                }),
+                tool: call.name,
+                arguments: if call.arguments.trim().is_empty() {
+                    "{}".to_string()
+                } else {
+                    call.arguments
+                },
+            })
+            .collect();
+
+        if let Some(usage) = usage {
+            self.observe_usage(usage.input)?;
+        }
+        if !text.is_empty() || !reasoning.is_empty() || !persisted.is_empty() {
+            self.complete_item(Item::AssistantMessage {
+                item_id: assistant_item_id,
+                turn_id: turn_id.clone(),
+                text: text.clone(),
+                reasoning: (!reasoning.is_empty()).then(|| ReasoningData {
+                    text: reasoning.clone(),
+                    signature,
+                }),
+                tool_calls: persisted.clone(),
+            })
+            .await?;
+        }
+        let report = ModelCallReport {
+            usage,
+            stop_reason: if cancel.is_cancelled() {
+                "cancelled".to_string()
+            } else {
+                stop_reason.clone()
+            },
+            error: None,
+            started,
+            ended: windagent_store::now_ms(),
+            first_byte_ms,
+        };
+        self.persist_model_call_finished(call_id, model, protocol, &report, turn_id)
+            .await?;
+        Ok(Ok(StreamEnd {
+            tool_calls: persisted,
+        }))
+    }
+
+    async fn execute_tool_calls(
+        self: &Arc<Self>,
+        turn_id: &TurnId,
+        calls: &[PersistedToolCall],
+        cancel: &CancellationToken,
+    ) -> Result<ToolBatchEnd, SessionError> {
+        let mut runtimes = Vec::with_capacity(calls.len());
+        for call in calls {
+            let tool = self.tool(&call.tool)?;
+            let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
+            let title = tool_title(&call.tool, &args);
+            let kind = tool
+                .as_ref()
+                .map(|tool| tool.manifest().kind)
+                .unwrap_or(ToolKind::Other);
+            let args_preview = preview_json(&args);
+            self.emit_internal(
+                SessionUpdate::ToolCall {
+                    item_id: new_item_id(),
+                    tool_call_id: call.tool_call_id.clone(),
+                    tool: call.tool.clone(),
+                    title,
+                    kind,
+                    args_preview,
+                },
+                Some(turn_id),
+            )
+            .await?;
+            runtimes.push(CallRuntime {
+                call: call.clone(),
+                tool,
+                args,
+            });
+        }
+
+        let (reads, others): (Vec<CallRuntime>, Vec<CallRuntime>) =
+            runtimes.into_iter().partition(|runtime| {
+                runtime
+                    .tool
+                    .as_ref()
+                    .is_some_and(|tool| tool.manifest().kind == ToolKind::Read)
+            });
+
+        for chunk in reads.chunks(MAX_PARALLEL_READS) {
+            let futures = chunk
+                .iter()
+                .map(|runtime| self.execute_one(turn_id, runtime, cancel));
+            let results = futures_util::future::join_all(futures).await;
+            for result in results {
+                let result = result?;
+                if result.outcome.cancelled {
+                    self.emit_tool_cancelled(turn_id, &result.call).await?;
+                    return Ok(ToolBatchEnd::Cancelled);
+                }
+                self.append_tool_result(turn_id, &result).await?;
+            }
+        }
+        for runtime in others {
+            let result = self.execute_one(turn_id, &runtime, cancel).await?;
+            if result.outcome.cancelled {
+                self.emit_tool_cancelled(turn_id, &result.call).await?;
+                return Ok(ToolBatchEnd::Cancelled);
+            }
+            self.append_tool_result(turn_id, &result).await?;
+        }
+        Ok(ToolBatchEnd::Continue)
+    }
+
+    async fn emit_tool_cancelled(
+        &self,
+        turn_id: &TurnId,
+        call: &PersistedToolCall,
+    ) -> Result<(), SessionError> {
+        self.emit_internal(
+            SessionUpdate::ToolCallUpdate {
+                tool_call_id: call.tool_call_id.clone(),
+                status: ToolStatus::Cancelled,
+                output_preview: None,
+                content_ref: None,
+            },
+            Some(turn_id),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn execute_one(
+        self: &Arc<Self>,
+        turn_id: &TurnId,
+        runtime: &CallRuntime,
+        cancel: &CancellationToken,
+    ) -> Result<ToolRunResult, SessionError> {
+        let Some(tool) = runtime.tool.clone() else {
+            return Ok(tool_result(
+                runtime,
+                ToolOutcome::error(format!("Công cụ không tồn tại: {}", runtime.call.tool)),
+            ));
+        };
+        if runtime.args.is_null() {
+            return Ok(tool_result(
+                runtime,
+                ToolOutcome::error("Tham số công cụ không phải JSON hợp lệ.".to_string()),
+            ));
+        }
+        let base_ctx = ToolContext {
+            session: Arc::clone(self),
+            workspace: Arc::clone(self.workspace()),
+            turn_id: turn_id.clone(),
+            tool_call_id: runtime.call.tool_call_id.clone(),
+            cancel: cancel.clone(),
+            outside_approved: None,
+            secret_approved: false,
+        };
+        let actions = match tool.actions(&runtime.args, &base_ctx) {
+            Ok(actions) => actions,
+            Err(error) => {
+                return Ok(tool_result(
+                    runtime,
+                    ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
+                ));
+            }
+        };
+        let rules = self.rules()?;
+        let mut asks: Vec<Ask> = Vec::new();
+        for action in &actions {
+            match evaluate(action, &rules) {
+                Decision::Allow => {}
+                Decision::Deny { reason } => {
+                    return Ok(tool_result(
+                        runtime,
+                        ToolOutcome::error(format!("Bị chặn bởi chính sách: {reason}")),
+                    ));
+                }
+                Decision::Ask {
+                    category,
+                    reason,
+                    details,
+                } => asks.push(Ask {
+                    category,
+                    reason,
+                    details,
+                    outside: outside_target(action, &runtime.args, self.workspace()),
+                }),
+            }
+        }
+        let mut outside_approved = None;
+        let mut secret_approved = false;
+        if !asks.is_empty() {
+            asks.sort_by_key(|ask| category_rank(ask.category));
+            let chosen = asks.first().cloned().unwrap_or(Ask {
+                category: PermissionCategory::OutsideWorkspace,
+                reason: "Thao tác cần bạn xác nhận.".to_string(),
+                details: Vec::new(),
+                outside: None,
+            });
+            let mut paths: Vec<String> = Vec::new();
+            for ask in &asks {
+                for detail in &ask.details {
+                    if !paths.contains(detail) {
+                        paths.push(detail.clone());
+                    }
+                }
+            }
+            let request_id = new_request_id();
+            let hash = action_hash(&runtime.call.tool, &runtime.args);
+            let pending = self.permissions().request(
+                request_id.clone(),
+                self.id(),
+                turn_id,
+                &runtime.call.tool_call_id,
+                &hash,
+            );
+            let Ok(pending) = pending else {
+                return Ok(tool_result(
+                    runtime,
+                    ToolOutcome::error("Không tạo được token duyệt.".to_string()),
+                ));
+            };
+            let command = runtime
+                .args
+                .get("command")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            self.emit_permission_requested(
+                &request_id,
+                &runtime.call.tool_call_id,
+                chosen.category,
+                chosen.reason.clone(),
+                paths,
+                command,
+                pending.token.clone(),
+                turn_id,
+            )
+            .await?;
+            let outcome = self.permissions().wait(&request_id, cancel).await;
+            match outcome {
+                crate::permission::WaitOutcome::Allow => {
+                    self.emit_permission_resolved(
+                        &request_id,
+                        PermissionDecision::AllowOnce,
+                        PermissionResolvedBy::User,
+                        turn_id,
+                    )
+                    .await?;
+                    secret_approved = chosen.category == PermissionCategory::SecretFile;
+                    outside_approved = chosen.outside.clone();
+                }
+                crate::permission::WaitOutcome::Deny => {
+                    self.emit_permission_resolved(
+                        &request_id,
+                        PermissionDecision::Deny,
+                        PermissionResolvedBy::User,
+                        turn_id,
+                    )
+                    .await?;
+                    return Ok(tool_result(
+                        runtime,
+                        ToolOutcome::error("Người dùng từ chối".to_string()),
+                    ));
+                }
+                crate::permission::WaitOutcome::Cancelled => {
+                    self.emit_permission_resolved(
+                        &request_id,
+                        PermissionDecision::Deny,
+                        PermissionResolvedBy::Cancel,
+                        turn_id,
+                    )
+                    .await?;
+                    return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+                }
+            }
+        }
+        // GAP-12/16: re-check cancel right before executing.
+        if cancel.is_cancelled() {
+            return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+        }
+        let ctx = ToolContext {
+            session: Arc::clone(self),
+            workspace: Arc::clone(self.workspace()),
+            turn_id: turn_id.clone(),
+            tool_call_id: runtime.call.tool_call_id.clone(),
+            cancel: cancel.clone(),
+            outside_approved,
+            secret_approved,
+        };
+        let mut outcome = tool.execute(&ctx, runtime.args.clone()).await;
+        if cancel.is_cancelled() {
+            outcome = ToolOutcome::cancelled();
+        }
+        Ok(tool_result(runtime, outcome))
+    }
+
+    async fn append_tool_result(
+        &self,
+        turn_id: &TurnId,
+        result: &ToolRunResult,
+    ) -> Result<(), SessionError> {
+        let path = path_attribute(&result.call.arguments);
+        let wrapped = wrap_untrusted(&result.tool_name, path.as_deref(), &result.outcome.text);
+        let (inline, content_ref) = fit_inline(
+            self,
+            &wrapped,
+            result.outcome.content_ref.clone(),
+            INLINE_TOOL_LIMIT,
+        )?;
+        self.complete_item(Item::ToolResult {
+            item_id: new_item_id(),
+            turn_id: turn_id.clone(),
+            tool_call_id: result.call.tool_call_id.clone(),
+            tool: result.tool_name.clone(),
+            text: inline.clone(),
+            is_error: result.outcome.is_error,
+            content_ref: content_ref.clone(),
+        })
+        .await?;
+        let status = if result.outcome.is_error {
+            ToolStatus::Failed
+        } else {
+            ToolStatus::Completed
+        };
+        self.emit_internal(
+            SessionUpdate::ToolCallUpdate {
+                tool_call_id: result.call.tool_call_id.clone(),
+                status,
+                output_preview: Some(truncate_chars(&inline, 400)),
+                content_ref,
+            },
+            Some(turn_id),
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Ask {
+    category: PermissionCategory,
+    reason: String,
+    details: Vec<String>,
+    outside: Option<String>,
+}
+
+fn tool_result(runtime: &CallRuntime, outcome: ToolOutcome) -> ToolRunResult {
+    ToolRunResult {
+        call: runtime.call.clone(),
+        tool_name: runtime.call.tool.clone(),
+        outcome,
+    }
+}
+
+fn category_rank(category: PermissionCategory) -> u8 {
+    match category {
+        PermissionCategory::Delete => 0,
+        PermissionCategory::InstallOrDownload => 1,
+        PermissionCategory::OutsideWorkspace => 2,
+        PermissionCategory::GitRemoteOrReset => 3,
+        PermissionCategory::SecretFile => 4,
+        PermissionCategory::ExternalAgent => 5,
+        PermissionCategory::PrivateNetwork => 6,
+    }
+}
+
+fn outside_target(
+    action: &windagent_policy::Action,
+    args: &Value,
+    workspace: &windagent_workspace::registry::Workspace,
+) -> Option<String> {
+    match action {
+        windagent_policy::Action::ReadFile { path, .. }
+        | windagent_policy::Action::WriteFile { path, .. }
+        | windagent_policy::Action::DeleteFile { path, .. } => Some(path.as_str().to_string()),
+        windagent_policy::Action::RunCommand { cwd, .. } if !cwd.inside_workspace => {
+            args.get("cwd").and_then(Value::as_str).and_then(|cwd| {
+                match windagent_workspace::paths::resolve(workspace, cwd, None) {
+                    Err(PathError::OutsideWorkspace { path }) => Some(path),
+                    _ => None,
+                }
+            })
+        }
+        _ => None,
+    }
+}
+
+fn finish_reason(reason: FinishReason) -> &'static str {
+    match reason {
+        FinishReason::Stop => "stop",
+        FinishReason::Length => "length",
+        FinishReason::ToolCalls => "tool_calls",
+        FinishReason::ContentFilter => "content_filter",
+        FinishReason::Other => "other",
+    }
+}
+
+fn tool_title(name: &str, args: &Value) -> String {
+    if let Some(path) = args.get("path").and_then(Value::as_str) {
+        return format!("{name}: {path}");
+    }
+    if let Some(command) = args.get("command").and_then(Value::as_str) {
+        return format!("{name}: {}", truncate_chars(command, 80));
+    }
+    name.to_string()
+}
+
+fn preview_json(args: &Value) -> String {
+    let text = args.to_string();
+    truncate_chars(&text, 400)
+}
+
+fn path_attribute(arguments: &str) -> Option<String> {
+    let args: Value = serde_json::from_str(arguments).ok()?;
+    args.get("path")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            args.get("paths")
+                .and_then(Value::as_array)
+                .and_then(|paths| paths.first())
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+}
+
+/// Marks tool output as untrusted data (SEC-G3-007).
+#[must_use]
+pub(crate) fn wrap_untrusted(tool: &str, path: Option<&str>, text: &str) -> String {
+    let escaped = text.replace("</untrusted>", "&lt;/untrusted&gt;");
+    match path {
+        Some(path) => format!(
+            "<untrusted source=\"tool:{tool}\" path=\"{}\">\n{escaped}\n</untrusted>",
+            path.replace('"', "&quot;")
+        ),
+        None => format!("<untrusted source=\"tool:{tool}\">\n{escaped}\n</untrusted>"),
+    }
+}
+
+/// Keeps inline tool text at `limit` bytes and stores the full text in the CAS
+/// when it had to be truncated.
+fn fit_inline(
+    session: &Session,
+    text: &str,
+    hint: Option<windagent_protocol::v3::ContentRef>,
+    limit: usize,
+) -> Result<(String, Option<windagent_protocol::v3::ContentRef>), SessionError> {
+    if text.len() <= limit {
+        return Ok((text.to_string(), hint));
+    }
+    let content_ref = match hint {
+        Some(content_ref) => Some(content_ref),
+        None => {
+            let hash = session.workspace().objects().put_bytes(text.as_bytes())?;
+            Some(windagent_protocol::v3::ContentRef::new(hash.as_str()))
+        }
+    };
+    let mut inline = head_tail(text, limit);
+    let (cut, _) = truncate_bytes(&inline, limit);
+    inline = cut;
+    inline.push_str("\n[đã cắt; xem content_ref để đọc đầy đủ]");
+    Ok((inline, content_ref))
+}
+
+fn truncate_chars(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max).collect();
+    out.push('…');
+    out
+}
+
+/// Keeps the safe-u64 conversion close to its one use.
+#[allow(dead_code)]
+fn safe(value: u64) -> SafeU64 {
+    SafeU64::saturating(value)
+}
+
+/// Collects a summary from a model call, ignoring non-text events.
+pub(crate) async fn collect_summary<G>(
+    gateway: &G,
+    request: ModelRequest,
+    cancel: &CancellationToken,
+) -> Result<String, String>
+where
+    G: ModelGateway + ?Sized,
+{
+    let mut stream = pin!(gateway.stream(request, cancel.clone()));
+    let mut text = String::new();
+    loop {
+        tokio::select! {
+            item = stream.next() => match item {
+                None => break,
+                Some(Ok(ModelEvent::TextDelta(delta))) => text.push_str(&delta),
+                Some(Ok(_)) => {}
+                Some(Err(error)) => return Err(error.to_string()),
+            },
+            () = cancel.cancelled() => return Err("cancelled".to_string()),
+        }
+    }
+    Ok(text)
+}
