@@ -41,6 +41,39 @@ impl RecoveryReport {
     }
 }
 
+/// Deletes terminal (committed or rolled-back) journals older than
+/// `max_age_days`. Called once per host start (F4c).
+pub fn cleanup_terminal_journals(
+    profile: &ProfileRoot,
+    max_age_days: u64,
+) -> Result<u64, WorkspaceError> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
+        .unwrap_or(0);
+    let max_age_ms = max_age_days.saturating_mul(86_400_000);
+    let mut removed = 0u64;
+    for path in journal::list_journals(profile)? {
+        let Ok(parsed) = journal::read_journal(&path) else {
+            continue;
+        };
+        if !parsed.is_terminal() {
+            continue;
+        }
+        if now.saturating_sub(parsed.header.created_ms) < max_age_ms {
+            continue;
+        }
+        match fs::remove_file(&path) {
+            Ok(()) => removed += 1,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(WorkspaceError::io("delete journal", path, error));
+            }
+        }
+    }
+    Ok(removed)
+}
+
 /// Rolls back every unfinished journal under `profile` and removes orphan temps
 /// below the workspace roots recorded in those journals.
 ///

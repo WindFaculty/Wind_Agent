@@ -2,6 +2,7 @@ use crate::{
     exec::{EventEmitter, ExecutionEngine},
     memory::{HostPaths, SessionStore},
     model::{LocalDeterministicProvider, ModelBudget, ModelGateway, ModelProvider},
+    state::HostState,
     tool::{ApprovalManager, ToolExecutor},
     win32::CredentialStore,
 };
@@ -22,6 +23,7 @@ use windagent_protocol::{
 pub struct HostRuntime {
     pub engine: Arc<ExecutionEngine>,
     pub recovered_interrupted_tasks: usize,
+    v3: std::sync::OnceLock<Arc<HostState>>,
 }
 
 impl HostRuntime {
@@ -48,6 +50,7 @@ impl HostRuntime {
         Ok(Self {
             engine,
             recovered_interrupted_tasks,
+            v3: std::sync::OnceLock::new(),
         })
     }
 
@@ -61,6 +64,16 @@ impl HostRuntime {
             Arc::new(LocalDeterministicProvider),
             ModelBudget::default(),
         )
+    }
+
+    /// Builds (once) the protocol v3 host state that owns the real services.
+    pub fn v3_state(&self) -> io::Result<Arc<HostState>> {
+        if let Some(state) = self.v3.get() {
+            return Ok(Arc::clone(state));
+        }
+        let state = HostState::new(self.engine.store().paths().clone())?;
+        let _ = self.v3.set(Arc::clone(&state));
+        Ok(self.v3.get().map(Arc::clone).unwrap_or(state))
     }
 }
 
@@ -78,7 +91,8 @@ pub async fn serve_stdio(runtime: Arc<HostRuntime>) -> io::Result<()> {
     let input = std::io::Cursor::new(buffered).chain(input);
 
     if is_v3_start(&first) {
-        crate::rpc::serve(input, tokio::io::stdout(), runtime).await
+        let state = runtime.v3_state()?;
+        crate::rpc::serve(input, tokio::io::stdout(), runtime, state).await
     } else {
         serve_async(input, tokio::io::stdout(), runtime).await
     }

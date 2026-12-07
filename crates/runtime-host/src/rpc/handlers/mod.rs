@@ -1,0 +1,241 @@
+//! Protocol v3 handler registration and lifecycle methods (API-G3-001).
+//!
+//! Every capability group is registered when it is implemented. Later phases
+//! extend [`router`] with their own handlers.
+
+mod changeset;
+mod files;
+mod misc;
+mod session;
+mod workspace;
+
+use std::sync::Arc;
+
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value;
+use windagent_protocol::v3::{
+    CAPABILITIES, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HEALTH, HOST_STATUS, HealthParams,
+    HealthResult, HostInfo, HostStatusParams, HostStatusResult, IMPLICIT_CAPABILITY, INITIALIZE,
+    IndexState, InitializeParams, InitializeResult, PROTOCOL_VERSION_V3, RecoveryProgress,
+    SHUTDOWN, SafeU64, ShutdownParams,
+};
+
+use super::{HostContext, Router};
+use crate::state::HostState;
+
+pub(crate) type HandlerResult = Result<Value, ErrorCode>;
+
+pub(crate) fn router() -> (Router, Vec<String>) {
+    let mut router = Router::default();
+    router.register(INITIALIZE, IMPLICIT_CAPABILITY, |ctx, params| {
+        Box::pin(initialize(ctx, params))
+    });
+    // v2 `health` stays accepted before `initialize` for the probe path.
+    router.register(HEALTH, IMPLICIT_CAPABILITY, |ctx, params| {
+        Box::pin(health(ctx, params))
+    });
+    router.register(SHUTDOWN, IMPLICIT_CAPABILITY, |ctx, params| {
+        Box::pin(shutdown(ctx, params))
+    });
+    router.register(HOST_STATUS, IMPLICIT_CAPABILITY, |ctx, params| {
+        Box::pin(host_status(ctx, params))
+    });
+
+    register_group(&mut router, workspace::register);
+    register_group(&mut router, files::register);
+    register_group(&mut router, session::register);
+    register_group(&mut router, session::register_permission);
+    register_group(&mut router, changeset::register);
+    register_group(&mut router, misc::register_models);
+    register_group(&mut router, misc::register_credentials);
+    register_group(&mut router, misc::register_usage);
+    register_group(&mut router, misc::register_settings);
+    register_group(&mut router, misc::register_agents);
+    register_group(&mut router, misc::register_blob);
+
+    #[cfg(feature = "g2-test-directives")]
+    router.register(
+        "debug/emit_host_updates",
+        IMPLICIT_CAPABILITY,
+        |ctx, params| Box::pin(emit_host_updates(ctx, params)),
+    );
+    #[cfg(debug_assertions)]
+    router.register(
+        "debug/set_test_credential",
+        IMPLICIT_CAPABILITY,
+        |ctx, params| Box::pin(set_test_credential(ctx, params)),
+    );
+
+    let capabilities = router.available_capabilities();
+    debug_assert!(
+        capabilities
+            .iter()
+            .all(|capability| CAPABILITIES.contains(&capability.as_str()))
+    );
+    (router, capabilities)
+}
+
+fn register_group(router: &mut Router, register: fn(&mut Router)) {
+    register(router);
+}
+
+async fn initialize(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: InitializeParams = parse(params)?;
+    if !params.protocol_versions.contains(&PROTOCOL_VERSION_V3) {
+        return Err(ErrorCode::VersionMismatch);
+    }
+
+    let capabilities = ctx.negotiate(&params.requested_capabilities)?;
+    ctx.state().start_recovery();
+    let result = InitializeResult {
+        protocol_version: PROTOCOL_VERSION_V3,
+        max_frame_bytes: DEFAULT_MAX_FRAME_BYTES,
+        capabilities,
+        host_info: HostInfo {
+            name: "windagent-runtime-host".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+        },
+        profile: ctx.profile(),
+    };
+    to_value(result)
+}
+
+async fn health(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: HealthParams = parse(params)?;
+    to_value(HealthResult {})
+}
+
+async fn shutdown(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: ShutdownParams = parse(params)?;
+    // Runs the host hook: cancel turns, flush logs and audit, checkpoint WAL.
+    ctx.begin_shutdown().await;
+    Ok(serde_json::json!({}))
+}
+
+async fn host_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: HostStatusParams = parse(params)?;
+    let state = ctx.state();
+    let recovery = state.recovery_view();
+    let (index_state, progress) = state.index.state();
+    let result = HostStatusResult {
+        recovery: RecoveryProgress {
+            phase: recovery.phase,
+            done: SafeU64::saturating(recovery.done),
+            total: SafeU64::saturating(recovery.total),
+        },
+        index: IndexState {
+            state: index_state,
+            progress: SafeU64::saturating(progress),
+        },
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        profile: ctx.profile(),
+    };
+    to_value(result)
+}
+
+/// Test-only producer used by the v3 integration test to exercise notification
+/// ordering. Compiled only for the crate's own tests, never for release builds.
+#[cfg(feature = "g2-test-directives")]
+async fn emit_host_updates(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct EmitParams {
+        count: u32,
+    }
+
+    let params: EmitParams = parse(params)?;
+    let count = params.count.min(10_000);
+    let mut tasks = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let notifier = ctx.notifier().clone();
+        tasks.push(tokio::spawn(async move {
+            notifier
+                .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
+                .await;
+        }));
+    }
+    for task in tasks {
+        let _ = task.await;
+    }
+    Ok(serde_json::json!({}))
+}
+
+/// Debug-only hook used by the end-to-end tests to inject a provider key into
+/// the in-process credential source instead of opening the Windows dialog.
+/// Functional only when `WINDAGENT_TEST_CREDENTIALS=memory` is set.
+#[cfg(debug_assertions)]
+async fn set_test_credential(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct SetCredentialParams {
+        provider_id: windagent_protocol::v3::ProviderId,
+        value: String,
+    }
+
+    let params: SetCredentialParams = parse(params)?;
+    let state = ctx.state();
+    let Some(memory) = state.test_credentials.as_ref() else {
+        return Err(ErrorCode::NotFound);
+    };
+    memory.insert(&params.provider_id, &params.value);
+    crate::state::register_key(&params.value);
+    if let Some(notifier) = state.notifier() {
+        notifier
+            .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
+                provider_id: params.provider_id,
+                has_key: true,
+            })
+            .await;
+    }
+    Ok(serde_json::json!({}))
+}
+
+// ---------------------------------------------------------------------------
+// Shared helpers used by the handler modules.
+// ---------------------------------------------------------------------------
+
+pub(crate) fn parse<T: DeserializeOwned>(params: Value) -> Result<T, ErrorCode> {
+    serde_json::from_value(params).map_err(|_| ErrorCode::InvalidParams)
+}
+
+pub(crate) fn to_value<T: Serialize>(value: T) -> HandlerResult {
+    serde_json::to_value(value).map_err(|_| ErrorCode::Internal)
+}
+
+pub(crate) fn safe(value: u64) -> SafeU64 {
+    SafeU64::saturating(value)
+}
+
+/// Returns the open workspace actor, waiting for journal recovery.
+pub(crate) async fn require_workspace(
+    state: &Arc<HostState>,
+    id: &windagent_protocol::v3::WorkspaceId,
+) -> Result<Arc<crate::actors::WorkspaceActor>, ErrorCode> {
+    state.wait_journals().await;
+    state.ensure_workspace(id).await
+}
+
+/// Returns the loaded session actor, loading it from the index when needed.
+pub(crate) async fn require_session(
+    state: &Arc<HostState>,
+    id: &windagent_protocol::v3::SessionId,
+) -> Result<Arc<crate::actors::SessionActor>, ErrorCode> {
+    state.wait_journals().await;
+    state.ensure_session(id).await
+}
+
+pub(crate) fn validate_model(
+    state: &HostState,
+    reference: &windagent_protocol::v3::ModelRef,
+) -> Result<windagent_gateway::ModelCatalogEntry, ErrorCode> {
+    crate::state::catalog_entry(state, reference).ok_or(ErrorCode::NotFound)
+}
+
+/// Maps a gateway catalog error to the protocol code.
+pub(crate) fn catalog_error(error: windagent_gateway::CatalogError) -> ErrorCode {
+    match error {
+        windagent_gateway::CatalogError::Provider(error) => error.error_code(),
+        windagent_gateway::CatalogError::Invalid(_) => ErrorCode::InvalidParams,
+        windagent_gateway::CatalogError::Io(_) => ErrorCode::Internal,
+    }
+}

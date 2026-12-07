@@ -160,7 +160,7 @@ fn redact_record(mut record: AuditRecord) -> AuditRecord {
     record
 }
 
-fn redact_value(value: &mut Value) {
+pub(crate) fn redact_value(value: &mut Value) {
     match value {
         Value::String(text) => {
             let (clean, _) = redact_secrets(text);

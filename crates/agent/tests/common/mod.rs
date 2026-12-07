@@ -72,6 +72,7 @@ pub async fn new_session(fixture: &Fixture, model: &str) -> (Arc<Session>, Arc<M
         sink: sink.clone(),
         workspace_sink: Arc::new(windagent_agent::MemoryWorkspaceSink::new()),
         log_path: Some(fixture.log_path.clone()),
+        log_dir: None,
         context_window: Some(128_000),
         max_steps: None,
         summary_model: None,

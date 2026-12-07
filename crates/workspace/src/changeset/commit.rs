@@ -334,6 +334,14 @@ impl Workspace {
                 remove_temps(&steps);
                 return Err(error.into());
             }
+            // The post-image is stored too so `changeset/get` can serve
+            // `post_content_ref` through `blob/read` (F6b/F4c).
+            if let Some(bytes) = &step.new_bytes
+                && let Err(error) = self.objects().put_bytes(bytes)
+            {
+                remove_temps(&steps);
+                return Err(error.into());
+            }
         }
         Ok(steps)
     }

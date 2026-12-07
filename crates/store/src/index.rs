@@ -213,6 +213,7 @@ pub struct UsageRow {
     pub output_tokens: u64,
     pub reasoning_tokens: u64,
     pub cache_tokens: u64,
+    pub calls: u64,
 }
 
 /// One file in a change set, as stored by the projection.
@@ -233,6 +234,7 @@ enum WriterCommand {
     UpsertWorkspace(WorkspaceInfo, Sender<Result<()>>),
     DeleteSession(SessionId, Sender<Result<Option<PathBuf>>>),
     Flush(Sender<Result<()>>),
+    Checkpoint(Sender<Result<()>>),
     Close(Sender<Result<()>>),
 }
 
@@ -299,6 +301,16 @@ impl IndexWriter {
         let (ack, received) = mpsc::channel();
         self.tx
             .send(WriterCommand::Flush(ack))
+            .map_err(|_| self.closed_error())?;
+        received.recv().map_err(|_| self.closed_error())?
+    }
+
+    /// Flushes the WAL into the main database file.
+    pub fn checkpoint(&self) -> Result<()> {
+        self.check_failure()?;
+        let (ack, received) = mpsc::channel();
+        self.tx
+            .send(WriterCommand::Checkpoint(ack))
             .map_err(|_| self.closed_error())?;
         received.recv().map_err(|_| self.closed_error())?
     }
@@ -422,6 +434,9 @@ fn run_writer(
                 WriterCommand::Flush(ack) => {
                     let _ = ack.send(Ok(()));
                 }
+                WriterCommand::Checkpoint(ack) => {
+                    let _ = ack.send(checkpoint(&conn));
+                }
                 WriterCommand::Close(ack) => {
                     let result = checkpoint(&conn);
                     let _ = ack.send(result);
@@ -448,6 +463,9 @@ fn reject(command: WriterCommand, message: &str) {
             let _ = ack.send(Err(StoreError::Background(message.to_string())));
         }
         WriterCommand::Flush(ack) | WriterCommand::Close(ack) => {
+            let _ = ack.send(Err(StoreError::Background(message.to_string())));
+        }
+        WriterCommand::Checkpoint(ack) => {
             let _ = ack.send(Err(StoreError::Background(message.to_string())));
         }
     }
@@ -885,6 +903,31 @@ impl IndexReader {
         collect(rows)
     }
 
+    /// Sessions of one workspace whose item previews match an FTS query.
+    pub fn sessions_matching(
+        &self,
+        workspace_id: &WorkspaceId,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<SessionRow>> {
+        let fts = fts_query(query);
+        if fts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let mut statement = self.conn.prepare(
+            "SELECT DISTINCT s.id, s.workspace_id, s.kind, s.parent_session_id, s.title, \
+             s.model_ref, s.status, s.created, s.updated, s.last_seq, s.log_path \
+             FROM items_fts JOIN items AS i ON i.rowid = items_fts.rowid \
+             JOIN sessions AS s ON s.id = i.session_id \
+             WHERE items_fts MATCH ?1 AND s.workspace_id = ?2 \
+             ORDER BY s.updated DESC, s.id LIMIT ?3",
+        )?;
+        let rows =
+            statement.query_map(params![fts, workspace_id.as_str(), limit], session_from_row)?;
+        collect(rows)
+    }
+
     pub fn session(&self, session_id: &SessionId) -> Result<Option<SessionRow>> {
         Ok(self
             .conn
@@ -970,18 +1013,40 @@ impl IndexReader {
             "SELECT id, workspace_id, session_id, turn_id, source, state, review_state, created \
              FROM changesets WHERE review_state = ?1 ORDER BY created DESC, id",
         )?;
-        let rows = statement.query_map([review_state], |row| {
-            Ok(ChangeSetRow {
-                id: ChangeSetId::from(row.get::<_, String>(0)?),
-                workspace_id: WorkspaceId::from(row.get::<_, String>(1)?),
-                session_id: row.get::<_, Option<String>>(2)?.map(SessionId::from),
-                turn_id: row.get::<_, Option<String>>(3)?.map(TurnId::from),
-                source: row.get(4)?,
-                state: row.get(5)?,
-                review_state: row.get(6)?,
-                created: row.get(7)?,
-            })
-        })?;
+        let rows = statement.query_map([review_state], change_set_from_row)?;
+        collect(rows)
+    }
+
+    pub fn changeset(&self, changeset_id: &ChangeSetId) -> Result<Option<ChangeSetRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, workspace_id, session_id, turn_id, source, state, review_state, created \
+                 FROM changesets WHERE id = ?1",
+                [changeset_id.as_str()],
+                change_set_from_row,
+            )
+            .optional()?)
+    }
+
+    pub fn changesets_for_turn(&self, turn_id: &TurnId) -> Result<Vec<ChangeSetRow>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, workspace_id, session_id, turn_id, source, state, review_state, created \
+             FROM changesets WHERE turn_id = ?1 ORDER BY created DESC, id",
+        )?;
+        let rows = statement.query_map([turn_id.as_str()], change_set_from_row)?;
+        collect(rows)
+    }
+
+    pub fn changesets_for_workspace(
+        &self,
+        workspace_id: &WorkspaceId,
+    ) -> Result<Vec<ChangeSetRow>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, workspace_id, session_id, turn_id, source, state, review_state, created \
+             FROM changesets WHERE workspace_id = ?1 ORDER BY created, id",
+        )?;
+        let rows = statement.query_map([workspace_id.as_str()], change_set_from_row)?;
         collect(rows)
     }
 
@@ -1020,7 +1085,8 @@ impl IndexReader {
             "SELECT {key_expression} AS key, \
              COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), \
              COALESCE(SUM(reasoning_tokens), 0), \
-             COALESCE(SUM(cache_read_tokens), 0) + COALESCE(SUM(cache_write_tokens), 0) \
+             COALESCE(SUM(cache_read_tokens), 0) + COALESCE(SUM(cache_write_tokens), 0), \
+             COUNT(*) \
              FROM model_calls WHERE started >= ?1 AND started < ?2 GROUP BY key ORDER BY key"
         );
         let mut statement = self.conn.prepare(&sql)?;
@@ -1031,6 +1097,7 @@ impl IndexReader {
                 output_tokens: row.get::<_, i64>(2)?.max(0) as u64,
                 reasoning_tokens: row.get::<_, i64>(3)?.max(0) as u64,
                 cache_tokens: row.get::<_, i64>(4)?.max(0) as u64,
+                calls: row.get::<_, i64>(5)?.max(0) as u64,
             })
         })?;
         collect(rows)
@@ -1052,6 +1119,19 @@ impl IndexReader {
         })?;
         collect(rows)
     }
+}
+
+fn change_set_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChangeSetRow> {
+    Ok(ChangeSetRow {
+        id: ChangeSetId::from(row.get::<_, String>(0)?),
+        workspace_id: WorkspaceId::from(row.get::<_, String>(1)?),
+        session_id: row.get::<_, Option<String>>(2)?.map(SessionId::from),
+        turn_id: row.get::<_, Option<String>>(3)?.map(TurnId::from),
+        source: row.get(4)?,
+        state: row.get(5)?,
+        review_state: row.get(6)?,
+        created: row.get(7)?,
+    })
 }
 
 fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRow> {

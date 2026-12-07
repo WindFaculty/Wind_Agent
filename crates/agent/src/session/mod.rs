@@ -7,7 +7,7 @@ pub use item::{Item, PersistedToolCall, ReasoningData};
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -128,6 +128,9 @@ pub struct SessionParams {
     pub sink: Arc<dyn UpdateSink>,
     pub workspace_sink: Arc<dyn WorkspaceSink>,
     pub log_path: Option<PathBuf>,
+    /// Directory that receives `<session_id>.jsonl` when `log_path` is absent.
+    /// Used for workspace-local storage (DES-G3-006).
+    pub log_dir: Option<PathBuf>,
     pub context_window: Option<u64>,
     pub max_steps: Option<usize>,
     pub summary_model: Option<ModelRef>,
@@ -139,6 +142,14 @@ pub struct SessionLoadParams {
     pub workspace: Arc<Workspace>,
     pub sink: Arc<dyn UpdateSink>,
     pub workspace_sink: Arc<dyn WorkspaceSink>,
+}
+
+/// One page of `session/load` results.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnapshotPage {
+    pub items: Vec<SessionItem>,
+    pub next_after_seq: Option<u64>,
+    pub has_more_before: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -212,16 +223,18 @@ pub struct Session {
     rules: Mutex<Rules>,
     tools: Mutex<ToolRegistry>,
     context_window: AtomicU64,
-    max_steps: usize,
+    max_steps: AtomicUsize,
+    command_timeout_s: AtomicU64,
 }
 
 impl Session {
     /// Creates a new session and writes its `session_created` event.
     pub async fn create(params: SessionParams) -> Result<Arc<Self>, SessionError> {
         let id = new_session_id();
-        let log_path = params
-            .log_path
-            .unwrap_or_else(|| params.workspace.profile().session_log(current_year(), &id));
+        let log_path = params.log_path.unwrap_or_else(|| match &params.log_dir {
+            Some(dir) => dir.join(format!("{id}.jsonl")),
+            None => params.workspace.profile().session_log(current_year(), &id),
+        });
         let writer = BatchWriter::open(&log_path)?;
         let title = params.title.unwrap_or_else(|| "Phiên mới".to_string());
         let session = Arc::new(Self {
@@ -254,7 +267,8 @@ impl Session {
                     .context_window
                     .unwrap_or(crate::context::DEFAULT_CONTEXT_WINDOW),
             ),
-            max_steps: params.max_steps.unwrap_or(DEFAULT_MAX_STEPS),
+            max_steps: AtomicUsize::new(params.max_steps.unwrap_or(DEFAULT_MAX_STEPS)),
+            command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
         });
         session
             .emit_only(
@@ -436,7 +450,8 @@ impl Session {
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
-            max_steps: DEFAULT_MAX_STEPS,
+            max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
+            command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
         });
         let interrupted: Vec<TurnId> = session
             .inner()?
@@ -512,7 +527,25 @@ impl Session {
     }
 
     pub fn max_steps(&self) -> usize {
-        self.max_steps
+        self.max_steps.load(Ordering::SeqCst)
+    }
+
+    /// Applies `settings.max_steps` to a loaded session.
+    pub fn set_max_steps(&self, max_steps: usize) {
+        if max_steps > 0 {
+            self.max_steps.store(max_steps, Ordering::SeqCst);
+        }
+    }
+
+    /// Default timeout for `run_command` calls that omit `timeout_s`
+    /// (`settings.command_timeout_s`).
+    pub fn command_timeout_s(&self) -> u64 {
+        self.command_timeout_s.load(Ordering::SeqCst)
+    }
+
+    pub fn set_command_timeout_s(&self, seconds: u64) {
+        self.command_timeout_s
+            .store(seconds.clamp(1, 1800), Ordering::SeqCst);
     }
 
     pub fn thresholds(&self) -> crate::context::Thresholds {
@@ -1269,25 +1302,74 @@ impl Session {
         after_seq: Option<u64>,
         limit: usize,
     ) -> Result<Vec<SessionItem>, SessionError> {
+        Ok(self.snapshot_page(after_seq, None, limit)?.items)
+    }
+
+    /// Paged snapshot supporting both cursors (API-G3-004, F6b):
+    /// `after_seq` pages forward from a known seq; `before_seq` pages backward;
+    /// with neither cursor the newest window is returned.
+    pub fn snapshot_page(
+        &self,
+        after_seq: Option<u64>,
+        before_seq: Option<u64>,
+        limit: usize,
+    ) -> Result<SnapshotPage, SessionError> {
         let read = read_log(&self.log_path)?;
-        let after = after_seq.unwrap_or(0);
         let limit = limit.clamp(1, SNAPSHOT_PAGE_LIMIT);
-        let mut items = Vec::new();
-        for record in read.events {
-            if record.seq <= after {
-                continue;
-            }
-            if let Some(update) = snapshot_update(&record) {
-                items.push(SessionItem {
-                    seq: SafeU64::saturating(record.seq),
-                    update,
-                });
-                if items.len() >= limit {
-                    break;
-                }
-            }
+        let earliest_seq = read.events.first().map(|record| record.seq);
+        let events: Vec<(u64, SessionItem)> = read
+            .events
+            .into_iter()
+            .filter_map(|record| {
+                snapshot_update(&record).map(|update| {
+                    (
+                        record.seq,
+                        SessionItem {
+                            seq: SafeU64::saturating(record.seq),
+                            update,
+                        },
+                    )
+                })
+            })
+            .collect();
+
+        if let Some(after) = after_seq {
+            let remaining: Vec<(u64, SessionItem)> =
+                events.into_iter().filter(|(seq, _)| *seq > after).collect();
+            let total = remaining.len();
+            let items: Vec<SessionItem> = remaining
+                .into_iter()
+                .take(limit)
+                .map(|(_, item)| item)
+                .collect();
+            let next_after_seq = (total > items.len() && !items.is_empty())
+                .then(|| items.last().map(|item| item.seq.get()))
+                .flatten();
+            let has_more_before = items
+                .first()
+                .and_then(|first| earliest_seq.map(|earliest| earliest < first.seq.get()))
+                .unwrap_or(false);
+            return Ok(SnapshotPage {
+                items,
+                next_after_seq,
+                has_more_before,
+            });
         }
-        Ok(items)
+
+        let before = before_seq;
+        let candidates: Vec<SessionItem> = events
+            .into_iter()
+            .filter(|(seq, _)| before.is_none_or(|before| *seq < before))
+            .map(|(_, item)| item)
+            .collect();
+        let total = candidates.len();
+        let start = total.saturating_sub(limit);
+        let items: Vec<SessionItem> = candidates.into_iter().skip(start).collect();
+        Ok(SnapshotPage {
+            has_more_before: start > 0,
+            items,
+            next_after_seq: None,
+        })
     }
 
     pub async fn flush(&self) -> Result<(), SessionError> {
@@ -1872,6 +1954,25 @@ impl Session {
             Some(turn_id),
         )
         .await?;
+        if let Some(audit) = self.workspace.audit() {
+            let decision = match decision {
+                PermissionDecision::AllowOnce => "allow_once",
+                PermissionDecision::Deny => "deny",
+            };
+            let by = match by {
+                PermissionResolvedBy::User => "user",
+                PermissionResolvedBy::Cancel => "cancel",
+            };
+            let _ = audit.append(windagent_store::AuditRecord::new(
+                windagent_store::AuditKind::Permission,
+                serde_json::json!({
+                    "request_id": request_id.as_str(),
+                    "turn_id": turn_id.as_str(),
+                    "decision": decision,
+                    "by": by,
+                }),
+            ));
+        }
         Ok(())
     }
 

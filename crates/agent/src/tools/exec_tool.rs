@@ -96,9 +96,18 @@ impl Tool for RunCommand {
                 Ok(cwd) => cwd,
                 Err(error) => return ToolOutcome::error(error.to_string()),
             };
+            let cwd_display = cwd.to_string_lossy().into_owned();
+            let command_line = params.command.clone();
             let mut spec = RunSpec::new(params.command, shell, cwd);
-            if let Some(seconds) = params.timeout_s {
-                spec.timeout = std::time::Duration::from_secs(seconds.clamp(1, 1800));
+            match params.timeout_s {
+                Some(seconds) => {
+                    spec.timeout = std::time::Duration::from_secs(seconds.clamp(1, 1800))
+                }
+                None => {
+                    spec.timeout = std::time::Duration::from_secs(
+                        ctx.session.command_timeout_s().clamp(1, 1800),
+                    )
+                }
             }
 
             let (progress_tx, mut progress_rx) =
@@ -125,6 +134,34 @@ impl Tool for RunCommand {
             })
             .await;
             let _ = emitter.await;
+
+            if let Some(audit) = ctx.workspace.audit() {
+                let (exit_code, status) = match &result {
+                    Ok(result) => (
+                        result.exit_code,
+                        match result.status {
+                            RunStatus::Exited { .. } => "exited",
+                            RunStatus::TimedOut => "timed_out",
+                            RunStatus::Cancelled => "cancelled",
+                        },
+                    ),
+                    Err(_) => (None, "spawn_failed"),
+                };
+                let duration_ms = result
+                    .as_ref()
+                    .map(|result| u64::try_from(result.duration.as_millis()).unwrap_or(u64::MAX))
+                    .unwrap_or(0);
+                let _ = audit.append(windagent_store::AuditRecord::new(
+                    windagent_store::AuditKind::Command,
+                    serde_json::json!({
+                        "command": command_line,
+                        "cwd": cwd_display,
+                        "exit_code": exit_code,
+                        "duration_ms": duration_ms,
+                        "status": status,
+                    }),
+                ));
+            }
 
             match result {
                 Ok(result) => {

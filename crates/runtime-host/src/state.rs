@@ -1,0 +1,1100 @@
+//! Host-wide state: profile layout, settings, index, audit, catalog and
+//! background recovery (DES-G3-002/006, F4c).
+//!
+//! One [`HostState`] is built per v3 connection and owns every long-lived
+//! service. `HostRuntime` keeps the G2 engine for the legacy v2 probe; both
+//! share the same profile layout.
+
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::{self, Write as _},
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tokio::sync::{Notify, mpsc};
+use tokio_util::sync::CancellationToken;
+use windagent_gateway::{
+    Gateway, GatewayConfig, MemoryCredentials, PlatformCredentials,
+    catalog::ModelCatalogEntry,
+    credentials::CredentialSource,
+    providers::is_secure_base_url,
+    scheduler::{UsageRecord, UsageSink},
+};
+use windagent_protocol::{
+    Profile,
+    redaction::{redact_secrets, register_secret},
+    v3::{
+        CallId, ErrorCode, HostSettings, ModelRef, ProviderId, SafeU64, SessionId, StorageMode,
+        WorkspaceId,
+    },
+};
+use windagent_store::{
+    AuditLog, ObjectStore, ProfileRoot, Sha256Hex,
+    index::{IndexReader, IndexWriter, needs_rebuild, rebuild},
+    retention,
+};
+use windagent_workspace::{Workspace, WorkspaceRegistry, changeset::cleanup_terminal_journals};
+
+use crate::{
+    actors::{SessionActor, WorkspaceActor},
+    memory::HostPaths,
+};
+
+/// Period before terminal journals are deleted (F2 note: 7 days).
+pub const JOURNAL_RETENTION_DAYS: u64 = 7;
+/// Upper bound for `settings.max_steps`.
+pub const MAX_STEPS_LIMIT: u64 = 10_000;
+/// Upper bound for `settings.command_timeout_s`.
+pub const COMMAND_TIMEOUT_LIMIT_S: u64 = 1800;
+const MAX_HOST_LOG_BYTES: u64 = 10 * 1024 * 1024;
+const HOST_LOG_BACKUPS: usize = 6;
+const SETTINGS_FILE: &str = "settings.json";
+const WORKSPACES_FILE: &str = "workspaces.json";
+
+/// One workspace as persisted in `config/workspaces.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceRecord {
+    pub workspace_id: WorkspaceId,
+    pub root: String,
+    pub name: String,
+    pub storage_mode: StorageMode,
+    pub last_opened: i64,
+}
+
+/// Redacted rotating host log (`logs/host-<date>.log`, 7 × 10 MB).
+pub struct HostLog {
+    directory: PathBuf,
+    state: Mutex<LogState>,
+}
+
+#[derive(Default)]
+struct LogState {
+    file: Option<fs::File>,
+    name: String,
+    size: u64,
+}
+
+impl HostLog {
+    pub fn new(directory: PathBuf) -> Self {
+        Self {
+            directory,
+            state: Mutex::new(LogState::default()),
+        }
+    }
+
+    /// Appends one redacted JSON line. Logging never fails the caller.
+    pub fn log(&self, event: &str, fields: serde_json::Value) {
+        let mut entry = json!({ "ts": windagent_store::now_ms(), "event": event });
+        if let (Some(target), Some(source)) = (entry.as_object_mut(), fields.as_object()) {
+            for (key, value) in source {
+                target.insert(key.clone(), value.clone());
+            }
+        }
+        let Ok(serialized) = serde_json::to_string(&entry) else {
+            return;
+        };
+        let (redacted, _) = redact_secrets(&serialized);
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        let today = date_stamp();
+        if state.file.is_none() || state.name != today {
+            drop(state.file.take());
+            let mut size = state.size;
+            let file = open_log_file(&self.directory, &today, &mut size);
+            state.size = size;
+            state.file = file;
+            state.name = today;
+        }
+        if state.size >= MAX_HOST_LOG_BYTES {
+            drop(state.file.take());
+            rotate_logs(&self.directory, &state.name);
+            let mut size = state.size;
+            let file = open_log_file(&self.directory, &state.name, &mut size);
+            state.size = size;
+            state.file = file;
+        }
+        let Some(file) = state.file.as_mut() else {
+            return;
+        };
+        if writeln_line(file, &redacted).is_ok() {
+            state.size = state
+                .size
+                .saturating_add(redacted.len() as u64)
+                .saturating_add(1);
+        }
+    }
+}
+
+fn writeln_line(file: &mut fs::File, line: &str) -> io::Result<()> {
+    file.write_all(line.as_bytes())?;
+    file.write_all(b"\n")?;
+    file.flush()
+}
+
+/// UTC `YYYY-MM-DD` from days since the Unix epoch.
+fn date_stamp() -> String {
+    let days = windagent_store::now_ms().max(0) as u64 / 86_400_000;
+    civil_date(days)
+}
+
+fn civil_date(days_since_epoch: u64) -> String {
+    // Howard Hinnant's civil_from_days.
+    let z = days_since_epoch as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+fn open_log_file(directory: &Path, name: &str, size: &mut u64) -> Option<fs::File> {
+    fs::create_dir_all(directory).ok()?;
+    let path = directory.join(format!("host-{name}.log"));
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .ok()?;
+    *size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+    Some(file)
+}
+
+fn rotate_logs(directory: &Path, name: &str) {
+    let base = format!("host-{name}");
+    let _ = fs::remove_file(directory.join(format!("{base}.{HOST_LOG_BACKUPS}.log")));
+    for index in (1..HOST_LOG_BACKUPS).rev() {
+        let from = directory.join(format!("{base}.{index}.log"));
+        let to = directory.join(format!("{base}.{}.log", index + 1));
+        if from.exists() {
+            let _ = fs::rename(from, to);
+        }
+    }
+    let current = directory.join(format!("{base}.log"));
+    let _ = fs::rename(current, directory.join(format!("{base}.1.log")));
+}
+
+enum IndexStatus {
+    Pending,
+    Ready(Arc<IndexAccess>),
+    Failed(String),
+}
+
+/// One open index writer plus the path readers should open.
+pub struct IndexAccess {
+    pub writer: Arc<IndexWriter>,
+    pub path: PathBuf,
+}
+
+/// Lazily available index. Recovery opens it after a rebuild; handlers wait.
+pub struct IndexHandle {
+    status: RwLock<IndexStatus>,
+    notify: Notify,
+    state: RwLock<String>,
+    progress: AtomicU64,
+}
+
+impl Default for IndexHandle {
+    fn default() -> Self {
+        Self {
+            status: RwLock::new(IndexStatus::Pending),
+            notify: Notify::new(),
+            state: RwLock::new("unknown".to_string()),
+            progress: AtomicU64::new(0),
+        }
+    }
+}
+
+impl IndexHandle {
+    pub fn set_ready(&self, access: Arc<IndexAccess>) {
+        if let Ok(mut status) = self.status.write() {
+            *status = IndexStatus::Ready(access);
+        }
+        self.set_state("ready", 100);
+        self.notify.notify_waiters();
+    }
+
+    pub fn set_failed(&self, reason: String) {
+        if let Ok(mut status) = self.status.write() {
+            *status = IndexStatus::Failed(reason);
+        }
+        self.set_state("error", 0);
+        self.notify.notify_waiters();
+    }
+
+    pub fn set_state(&self, state: &str, progress: u64) {
+        if let Ok(mut current) = self.state.write() {
+            *current = state.to_string();
+        }
+        self.progress.store(progress, Ordering::SeqCst);
+    }
+
+    pub fn state(&self) -> (String, u64) {
+        (
+            self.state
+                .read()
+                .map(|state| state.clone())
+                .unwrap_or_else(|_| "unknown".to_string()),
+            self.progress.load(Ordering::SeqCst),
+        )
+    }
+
+    /// Returns the ready index, waiting for a background rebuild when needed.
+    pub async fn access(&self) -> Result<Arc<IndexAccess>, ErrorCode> {
+        loop {
+            {
+                let status = self.status.read().map_err(|_| ErrorCode::Internal)?;
+                match &*status {
+                    IndexStatus::Ready(access) => return Ok(Arc::clone(access)),
+                    IndexStatus::Failed(reason) => {
+                        eprintln!("windagent-runtime-host: index unavailable: {reason}");
+                        return Err(ErrorCode::Internal);
+                    }
+                    IndexStatus::Pending => {}
+                }
+            }
+            self.notify.notified().await;
+        }
+    }
+
+    pub async fn try_access(&self) -> Option<Arc<IndexAccess>> {
+        match &*self.status.read().ok()? {
+            IndexStatus::Ready(access) => Some(Arc::clone(access)),
+            _ => None,
+        }
+    }
+
+    pub async fn reader<T, F>(&self, query: F) -> Result<T, ErrorCode>
+    where
+        T: Send + 'static,
+        F: FnOnce(&IndexReader) -> Result<T, windagent_store::StoreError> + Send + 'static,
+    {
+        let access = self.access().await?;
+        let path = access.path.clone();
+        tokio::task::spawn_blocking(move || {
+            let reader = IndexReader::open(&path).map_err(|error| {
+                eprintln!("windagent-runtime-host: cannot open index reader: {error}");
+                ErrorCode::Internal
+            })?;
+            query(&reader).map_err(|error| {
+                eprintln!("windagent-runtime-host: index query failed: {error}");
+                ErrorCode::Internal
+            })
+        })
+        .await
+        .map_err(|_| ErrorCode::Internal)?
+    }
+}
+
+/// Current recovery progress reported by `host/status`.
+#[derive(Debug, Clone)]
+pub struct RecoveryView {
+    pub phase: String,
+    pub done: u64,
+    pub total: u64,
+}
+
+impl Default for RecoveryView {
+    fn default() -> Self {
+        Self {
+            phase: "idle".to_string(),
+            done: 0,
+            total: 0,
+        }
+    }
+}
+
+/// Gateway usage records are routed back to the owning session so the indexer
+/// wakes promptly; the agent loop already persists the event itself.
+struct HostUsageSink {
+    tx: mpsc::UnboundedSender<UsageRecord>,
+}
+
+impl UsageSink for HostUsageSink {
+    fn record(&self, record: UsageRecord) {
+        let _ = self.tx.send(record);
+    }
+}
+
+/// The host side of one v3 connection.
+pub struct HostState {
+    pub profile: Profile,
+    pub paths: HostPaths,
+    pub profile_root: ProfileRoot,
+    pub objects: ObjectStore,
+    pub audit: Arc<AuditLog>,
+    pub gateway: Arc<Gateway>,
+    pub credentials: Arc<dyn CredentialSource>,
+    pub test_credentials: Option<Arc<MemoryCredentials>>,
+    pub registry: Arc<WorkspaceRegistry>,
+    pub registry_records: RwLock<Vec<WorkspaceRecord>>,
+    pub workspaces: RwLock<HashMap<WorkspaceId, Arc<WorkspaceActor>>>,
+    pub sessions: RwLock<HashMap<SessionId, Arc<SessionActor>>>,
+    pub settings: RwLock<HostSettings>,
+    pub settings_lock: tokio::sync::Mutex<()>,
+    pub index: Arc<IndexHandle>,
+    pub log: Arc<HostLog>,
+    pub shutdown: CancellationToken,
+    notifier: RwLock<Option<crate::rpc::Notifier>>,
+    journals_ready: tokio::sync::watch::Sender<bool>,
+    recovery: RwLock<RecoveryView>,
+    recovery_started: AtomicBool,
+    /// `call_id → session_id`, filled from `model_call_started` notifications.
+    pub usage_calls: Arc<Mutex<HashMap<CallId, SessionId>>>,
+}
+
+impl HostState {
+    pub fn new(paths: HostPaths) -> io::Result<Arc<Self>> {
+        let profile_root = ProfileRoot::new(
+            paths
+                .config_dir
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| paths.config_dir.clone()),
+        );
+        for directory in [
+            profile_root.config_dir(),
+            profile_root.catalog_dir(),
+            profile_root.logs_dir(),
+            profile_root.audit_dir(),
+        ] {
+            fs::create_dir_all(&directory)?;
+        }
+        let settings = load_settings(&profile_root);
+        let records = load_workspace_records(&profile_root);
+        let audit = Arc::new(
+            AuditLog::open(profile_root.clone())
+                .map_err(|error| io::Error::other(error.to_string()))?,
+        );
+        let objects = ObjectStore::new(&profile_root);
+        let test_credentials =
+            test_credentials_enabled().then(|| Arc::new(MemoryCredentials::new()));
+        let credentials: Arc<dyn CredentialSource> = match &test_credentials {
+            Some(memory) => Arc::clone(memory) as Arc<dyn CredentialSource>,
+            None => Arc::new(PlatformCredentials::new(paths.profile)),
+        };
+        let (usage_tx, mut usage_rx) = mpsc::unbounded_channel();
+        let gateway = Gateway::new(
+            GatewayConfig::new(
+                profile_root.catalog_dir().join("models.user.json"),
+                paths.profile,
+            ),
+            Arc::clone(&credentials),
+            Arc::new(HostUsageSink { tx: usage_tx }),
+        )
+        .map_err(|error| io::Error::other(error.to_string()))?;
+        let usage_calls = Arc::new(Mutex::new(HashMap::new()));
+        let state = Arc::new(Self {
+            profile: paths.profile,
+            paths,
+            profile_root: profile_root.clone(),
+            objects,
+            audit: Arc::clone(&audit),
+            gateway: Arc::new(gateway),
+            credentials,
+            test_credentials,
+            registry: Arc::new(WorkspaceRegistry::with_audit(
+                profile_root.clone(),
+                Arc::clone(&audit),
+            )),
+            registry_records: RwLock::new(records),
+            workspaces: RwLock::new(HashMap::new()),
+            sessions: RwLock::new(HashMap::new()),
+            settings: RwLock::new(settings),
+            settings_lock: tokio::sync::Mutex::new(()),
+            index: Arc::new(IndexHandle::default()),
+            log: Arc::new(HostLog::new(profile_root.logs_dir())),
+            shutdown: CancellationToken::new(),
+            notifier: RwLock::new(None),
+            journals_ready: tokio::sync::watch::channel(false).0,
+            recovery: RwLock::new(RecoveryView::default()),
+            recovery_started: AtomicBool::new(false),
+            usage_calls: Arc::clone(&usage_calls),
+        });
+        state.open_index_if_ready();
+        let routing_state = Arc::clone(&state);
+        let routing_calls = Arc::clone(&usage_calls);
+        tokio::spawn(async move {
+            while let Some(record) = usage_rx.recv().await {
+                let session = routing_calls
+                    .lock()
+                    .ok()
+                    .and_then(|calls| calls.get(&record.call_id).cloned());
+                let Some(session_id) = session else { continue };
+                if let Some(actor) = routing_state.session(&session_id) {
+                    actor.notify_index();
+                }
+                let call_id = record.call_id.clone();
+                if let Some(notifier) = routing_state.notifier() {
+                    notifier
+                        .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded { call_id })
+                        .await;
+                }
+            }
+        });
+        state.log.log(
+            "host_started",
+            json!({ "profile": format!("{:?}", state.profile) }),
+        );
+        Ok(state)
+    }
+
+    fn open_index_if_ready(&self) {
+        let index_path = self.profile_root.index_path();
+        let needs = needs_rebuild(&index_path).unwrap_or(true);
+        if needs {
+            self.index.set_state("rebuilding", 0);
+            return;
+        }
+        match IndexWriter::open(&index_path) {
+            Ok(writer) => self.index.set_ready(Arc::new(IndexAccess {
+                writer: Arc::new(writer),
+                path: index_path,
+            })),
+            Err(error) => {
+                eprintln!("windagent-runtime-host: cannot open index: {error}");
+                self.index.set_state("rebuilding", 0);
+            }
+        }
+    }
+
+    pub fn notifier(&self) -> Option<crate::rpc::Notifier> {
+        self.notifier.read().ok().and_then(|slot| slot.clone())
+    }
+
+    pub fn attach_notifier(&self, notifier: crate::rpc::Notifier) {
+        if let Ok(mut slot) = self.notifier.write() {
+            *slot = Some(notifier);
+        }
+    }
+
+    pub fn settings_snapshot(&self) -> HostSettings {
+        self.settings
+            .read()
+            .map(|settings| settings.clone())
+            .unwrap_or_else(|_| default_settings())
+    }
+
+    pub fn recovery_view(&self) -> RecoveryView {
+        self.recovery
+            .read()
+            .map(|view| view.clone())
+            .unwrap_or_default()
+    }
+
+    fn set_recovery(&self, phase: &str, done: u64, total: u64) {
+        if let Ok(mut view) = self.recovery.write() {
+            *view = RecoveryView {
+                phase: phase.to_string(),
+                done,
+                total,
+            };
+        }
+    }
+
+    pub fn workspace(&self, id: &WorkspaceId) -> Option<Arc<WorkspaceActor>> {
+        self.workspaces
+            .read()
+            .ok()
+            .and_then(|workspaces| workspaces.get(id).cloned())
+    }
+
+    pub fn session(&self, id: &SessionId) -> Option<Arc<SessionActor>> {
+        self.sessions
+            .read()
+            .ok()
+            .and_then(|sessions| sessions.get(id).cloned())
+    }
+
+    pub fn register_session(&self, actor: Arc<SessionActor>) {
+        if let Ok(mut sessions) = self.sessions.write() {
+            sessions.insert(actor.session.id().clone(), actor);
+        }
+    }
+
+    pub fn unregister_session(&self, id: &SessionId) {
+        if let Ok(mut sessions) = self.sessions.write() {
+            sessions.remove(id);
+        }
+    }
+
+    pub fn records(&self) -> Vec<WorkspaceRecord> {
+        self.registry_records
+            .read()
+            .map(|records| records.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn record(&self, id: &WorkspaceId) -> Option<WorkspaceRecord> {
+        self.records()
+            .into_iter()
+            .find(|record| &record.workspace_id == id)
+    }
+
+    pub fn set_storage_mode(&self, id: &WorkspaceId, mode: StorageMode) -> io::Result<()> {
+        let mut records = self
+            .registry_records
+            .write()
+            .map_err(|_| io::Error::other("workspace registry is poisoned"))?;
+        if let Some(record) = records.iter_mut().find(|record| &record.workspace_id == id) {
+            record.storage_mode = mode;
+        }
+        save_workspace_records(&self.profile_root, &records)
+    }
+
+    /// Upserts a workspace in `config/workspaces.json` and (when ready) the
+    /// index.
+    pub async fn upsert_workspace_record(&self, record: WorkspaceRecord) -> io::Result<()> {
+        {
+            let mut records = self
+                .registry_records
+                .write()
+                .map_err(|_| io::Error::other("workspace registry is poisoned"))?;
+            match records
+                .iter_mut()
+                .find(|existing| existing.workspace_id == record.workspace_id)
+            {
+                Some(existing) => *existing = record.clone(),
+                None => records.push(record.clone()),
+            }
+            save_workspace_records(&self.profile_root, &records)?;
+        }
+        if let Some(access) = self.index.try_access().await {
+            let info = windagent_store::WorkspaceInfo {
+                id: record.workspace_id.clone(),
+                root: record.root.clone(),
+                name: record.name.clone(),
+                storage_mode: record.storage_mode,
+                last_opened: record.last_opened,
+            };
+            access
+                .writer
+                .upsert_workspace(info)
+                .map_err(io::Error::other)?;
+        }
+        Ok(())
+    }
+
+    pub fn open_workspace_from_registry(
+        &self,
+        id: &WorkspaceId,
+    ) -> Result<Arc<Workspace>, windagent_workspace::WorkspaceError> {
+        let record = self
+            .record(id)
+            .ok_or_else(|| windagent_workspace::WorkspaceError::NotFound(id.to_string()))?;
+        self.registry.open(record.root)
+    }
+
+    pub async fn ensure_workspace(
+        self: &Arc<Self>,
+        id: &WorkspaceId,
+    ) -> Result<Arc<WorkspaceActor>, ErrorCode> {
+        if let Some(actor) = self.workspace(id) {
+            return Ok(actor);
+        }
+        let record = self.record(id).ok_or(ErrorCode::NotFound)?;
+        let workspace = self
+            .registry
+            .open(&record.root)
+            .map_err(|error| error.error_code())?;
+        let actor = WorkspaceActor::open(Arc::clone(self), workspace, record.storage_mode).await?;
+        let mut workspaces = self.workspaces.write().map_err(|_| ErrorCode::Internal)?;
+        Ok(Arc::clone(workspaces.entry(id.clone()).or_insert(actor)))
+    }
+
+    pub async fn ensure_session(
+        self: &Arc<Self>,
+        id: &SessionId,
+    ) -> Result<Arc<SessionActor>, ErrorCode> {
+        if let Some(actor) = self.session(id) {
+            return Ok(actor);
+        }
+        let row = {
+            let id = id.clone();
+            self.index
+                .reader(move |reader| reader.session(&id))
+                .await?
+                .ok_or(ErrorCode::NotFound)?
+        };
+        let workspace = self.ensure_workspace(&row.workspace_id).await?;
+        let actor = SessionActor::load(Arc::clone(self), workspace, row).await?;
+        let actor = {
+            let mut sessions = self.sessions.write().map_err(|_| ErrorCode::Internal)?;
+            match sessions.get(id) {
+                Some(existing) => return Ok(Arc::clone(existing)),
+                None => {
+                    sessions.insert(id.clone(), Arc::clone(&actor));
+                    actor
+                }
+            }
+        };
+        actor.start_indexer();
+        Ok(actor)
+    }
+
+    pub async fn wait_journals(&self) {
+        let mut receiver = self.journals_ready.subscribe();
+        if *receiver.borrow() {
+            return;
+        }
+        let wait = async {
+            while !*receiver.borrow() {
+                if receiver.changed().await.is_err() {
+                    return;
+                }
+            }
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(120), wait).await;
+    }
+
+    /// Starts the one startup recovery pass. Idempotent.
+    pub fn start_recovery(self: &Arc<Self>) {
+        if self
+            .recovery_started
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return;
+        }
+        let state = Arc::clone(self);
+        tokio::spawn(async move { state.run_recovery().await });
+    }
+
+    async fn notify_host_update(&self, update: windagent_protocol::v3::HostUpdate) {
+        if let Some(notifier) = self.notifier() {
+            notifier.notify_host(update).await;
+        }
+    }
+
+    async fn notify_recovery(&self, phase: &str, done: u64, total: u64) {
+        self.set_recovery(phase, done, total);
+        self.notify_host_update(windagent_protocol::v3::HostUpdate::RecoveryProgress {
+            phase: phase.to_string(),
+            done: SafeU64::saturating(done),
+            total: SafeU64::saturating(total),
+        })
+        .await;
+    }
+
+    async fn run_recovery(self: Arc<Self>) {
+        self.log.log("recovery_started", json!({}));
+        // (a) ChangeSet journals before any workspace request.
+        self.notify_recovery("journals", 0, 0).await;
+        let profile_root = self.profile_root.clone();
+        let report =
+            tokio::task::spawn_blocking(move || windagent_workspace::recover_all(&profile_root))
+                .await;
+        match report {
+            Ok(Ok(report)) => {
+                if !report.errors.is_empty() {
+                    self.log.log(
+                        "recovery_journal_errors",
+                        json!({ "errors": report.errors }),
+                    );
+                }
+                self.notify_recovery("journals", report.journals, report.journals)
+                    .await;
+            }
+            Ok(Err(error)) => {
+                self.log.log(
+                    "recovery_journals_failed",
+                    json!({ "error": error.to_string() }),
+                );
+            }
+            Err(error) => {
+                self.log.log(
+                    "recovery_journals_failed",
+                    json!({ "error": error.to_string() }),
+                );
+            }
+        }
+        let profile_root = self.profile_root.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            cleanup_terminal_journals(&profile_root, JOURNAL_RETENTION_DAYS)
+        })
+        .await;
+        self.journals_ready.send_replace(true);
+
+        // (b) index check and background rebuild.
+        let index_path = self.profile_root.index_path();
+        let needs = needs_rebuild(&index_path).unwrap_or(true);
+        let log_dirs = self.log_dirs();
+        if needs {
+            self.index.set_state("rebuilding", 0);
+            self.notify_host_update(windagent_protocol::v3::HostUpdate::IndexRebuild {
+                state: "running".to_string(),
+                progress: SafeU64::new(0),
+            })
+            .await;
+            let (progress_tx, mut progress_rx) =
+                mpsc::unbounded_channel::<windagent_store::index::RebuildProgress>();
+            let forward_state = Arc::clone(&self);
+            let forward = tokio::spawn(async move {
+                while let Some(progress) = progress_rx.recv().await {
+                    let percent = if progress.total == 0 {
+                        0
+                    } else {
+                        progress
+                            .done
+                            .saturating_mul(100)
+                            .checked_div(progress.total)
+                            .unwrap_or(0)
+                            .min(100) as u64
+                    };
+                    forward_state.index.set_state("rebuilding", percent);
+                    forward_state
+                        .notify_host_update(windagent_protocol::v3::HostUpdate::IndexRebuild {
+                            state: "running".to_string(),
+                            progress: SafeU64::saturating(percent),
+                        })
+                        .await;
+                }
+            });
+            let rebuild_path = index_path.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                let job = rebuild(&rebuild_path, &log_dirs, move |progress| {
+                    let _ = progress_tx.send(progress);
+                })?;
+                job.wait()
+            })
+            .await;
+            let _ = forward.await;
+            match result {
+                Ok(Ok(())) => match IndexWriter::open(&index_path) {
+                    Ok(writer) => self.index.set_ready(Arc::new(IndexAccess {
+                        writer: Arc::new(writer),
+                        path: index_path.clone(),
+                    })),
+                    Err(error) => self.index.set_failed(error.to_string()),
+                },
+                Ok(Err(error)) => {
+                    self.log.log(
+                        "index_rebuild_failed",
+                        json!({ "error": error.to_string() }),
+                    );
+                    self.index.set_failed(error.to_string());
+                }
+                Err(error) => {
+                    self.log.log(
+                        "index_rebuild_failed",
+                        json!({ "error": error.to_string() }),
+                    );
+                    self.index.set_failed(error.to_string());
+                }
+            }
+        } else if self.index.try_access().await.is_none() {
+            match IndexWriter::open(&index_path) {
+                Ok(writer) => self.index.set_ready(Arc::new(IndexAccess {
+                    writer: Arc::new(writer),
+                    path: index_path.clone(),
+                })),
+                Err(error) => self.index.set_failed(error.to_string()),
+            }
+        }
+        if let Some(access) = self.index.try_access().await {
+            // A rebuild is a pure log projection; the workspace registry is
+            // host metadata and must be restored afterwards.
+            for record in self.records() {
+                let info = windagent_store::WorkspaceInfo {
+                    id: record.workspace_id.clone(),
+                    root: record.root.clone(),
+                    name: record.name.clone(),
+                    storage_mode: record.storage_mode,
+                    last_opened: record.last_opened,
+                };
+                if let Err(error) = access.writer.upsert_workspace(info) {
+                    self.log.log(
+                        "workspace_upsert_failed",
+                        json!({ "error": error.to_string() }),
+                    );
+                }
+            }
+            let _ = access.writer.flush();
+        }
+        self.notify_host_update(windagent_protocol::v3::HostUpdate::IndexRebuild {
+            state: "ready".to_string(),
+            progress: SafeU64::new(100),
+        })
+        .await;
+
+        // (d) CAS garbage collection, pinned by unreviewed ChangeSets.
+        self.collect_garbage().await;
+        self.notify_recovery("done", 0, 0).await;
+        self.log.log("recovery_done", json!({}));
+    }
+
+    fn log_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs = vec![self.profile_root.sessions_dir()];
+        for record in self.records() {
+            if record.storage_mode == StorageMode::Workspace {
+                dirs.push(ProfileRoot::workspace_local(Path::new(&record.root)).sessions_dir());
+            }
+        }
+        dirs
+    }
+
+    async fn collect_garbage(&self) {
+        let Some(index) = self.index.try_access().await else {
+            return;
+        };
+        let path = index.path.clone();
+        let objects = self.objects.clone();
+        let pinned = tokio::task::spawn_blocking(move || {
+            let reader = IndexReader::open(&path).ok()?;
+            let mut pinned = HashSet::new();
+            for workspace in reader.workspaces().ok()? {
+                for changeset in reader.changesets_for_workspace(&workspace.id).ok()? {
+                    if matches!(changeset.review_state.as_str(), "kept" | "reverted") {
+                        continue;
+                    }
+                    for file in reader.changeset_files(&changeset.id).ok()? {
+                        for hash in [file.pre_hash, file.post_hash].into_iter().flatten() {
+                            if let Ok(hash) = Sha256Hex::parse(&hash) {
+                                pinned.insert(hash);
+                            }
+                        }
+                    }
+                }
+            }
+            Some(pinned)
+        })
+        .await
+        .ok()
+        .flatten();
+        let Some(pinned) = pinned else {
+            return;
+        };
+        let _ = tokio::task::spawn_blocking(move || {
+            retention::gc(
+                &objects,
+                &pinned,
+                retention::DEFAULT_MAX_AGE_DAYS,
+                retention::DEFAULT_MAX_BYTES,
+            )
+        })
+        .await;
+    }
+
+    /// Cancels running turns, flushes logs and audit and checkpoints SQLite.
+    pub async fn shutdown(&self) {
+        self.log.log("shutdown_started", json!({}));
+        self.shutdown.cancel();
+        let sessions: Vec<Arc<SessionActor>> = self
+            .sessions
+            .read()
+            .map(|sessions| sessions.values().cloned().collect())
+            .unwrap_or_default();
+        let mut cancels = Vec::new();
+        for session in &sessions {
+            cancels.push(session.cancel_running());
+        }
+        let _ = tokio::time::timeout(
+            Duration::from_secs(1),
+            futures_util::future::join_all(cancels),
+        )
+        .await;
+        let mut flushes = Vec::new();
+        for session in &sessions {
+            // Project whatever the turn wrote before the log writer closes.
+            let _ = tokio::time::timeout(Duration::from_millis(100), session.index_now()).await;
+            flushes.push(session.flush());
+        }
+        let _ = tokio::time::timeout(
+            Duration::from_millis(500),
+            futures_util::future::join_all(flushes),
+        )
+        .await;
+        let _ = tokio::time::timeout(Duration::from_millis(200), self.audit.flush()).await;
+        if let Some(access) = self.index.try_access().await {
+            let _ = access.writer.flush();
+            let _ = access.writer.checkpoint();
+        }
+        self.log.log("shutdown_done", json!({}));
+    }
+}
+
+pub fn test_credentials_enabled() -> bool {
+    cfg!(debug_assertions)
+        && std::env::var("WINDAGENT_TEST_CREDENTIALS")
+            .map(|value| value == "memory")
+            .unwrap_or(false)
+}
+
+pub fn default_settings() -> HostSettings {
+    HostSettings {
+        default_model: None,
+        summary_model: None,
+        max_steps: SafeU64::new(windagent_agent::DEFAULT_MAX_STEPS as u64),
+        command_timeout_s: SafeU64::new(120),
+        worktree_check_command: None,
+        external_agents: Vec::new(),
+        acp_agents: Vec::new(),
+    }
+}
+
+fn settings_path(root: &ProfileRoot) -> PathBuf {
+    root.config_dir().join(SETTINGS_FILE)
+}
+
+fn workspaces_path(root: &ProfileRoot) -> PathBuf {
+    root.config_dir().join(WORKSPACES_FILE)
+}
+
+pub fn load_settings(root: &ProfileRoot) -> HostSettings {
+    let path = settings_path(root);
+    match fs::read_to_string(&path) {
+        Ok(raw) => match serde_json::from_str::<HostSettings>(&raw) {
+            Ok(settings) => settings,
+            Err(error) => {
+                eprintln!(
+                    "windagent-runtime-host: settings file is invalid ({error}); using defaults"
+                );
+                default_settings()
+            }
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => default_settings(),
+        Err(error) => {
+            eprintln!("windagent-runtime-host: cannot read settings: {error}");
+            default_settings()
+        }
+    }
+}
+
+pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
+    if !(1..=MAX_STEPS_LIMIT).contains(&settings.max_steps.get()) {
+        return Err(format!("max_steps phải từ 1 đến {MAX_STEPS_LIMIT}"));
+    }
+    if !(1..=COMMAND_TIMEOUT_LIMIT_S).contains(&settings.command_timeout_s.get()) {
+        return Err(format!(
+            "command_timeout_s phải từ 1 đến {COMMAND_TIMEOUT_LIMIT_S}"
+        ));
+    }
+    for agent in &settings.external_agents {
+        if agent.agent.trim().is_empty() {
+            return Err("external_agents.agent không được rỗng".to_string());
+        }
+    }
+    let mut names = HashSet::new();
+    for agent in &settings.acp_agents {
+        if agent.name.trim().is_empty() || agent.command.trim().is_empty() {
+            return Err("ACP agent cần name và command".to_string());
+        }
+        if !names.insert(agent.name.trim()) {
+            return Err(format!("ACP agent trùng tên: {}", agent.name));
+        }
+    }
+    Ok(())
+}
+
+pub fn save_settings(root: &ProfileRoot, settings: &HostSettings) -> io::Result<()> {
+    fs::create_dir_all(root.config_dir())?;
+    let encoded = serde_json::to_string_pretty(settings).map_err(io::Error::other)?;
+    let path = settings_path(root);
+    let temp = path.with_extension("json.tmp");
+    fs::write(&temp, encoded)?;
+    fs::rename(temp, path)
+}
+
+fn load_workspace_records(root: &ProfileRoot) -> Vec<WorkspaceRecord> {
+    let path = workspaces_path(root);
+    match fs::read_to_string(&path) {
+        Ok(raw) => match serde_json::from_str::<Vec<WorkspaceRecord>>(&raw) {
+            Ok(records) => records,
+            Err(error) => {
+                eprintln!("windagent-runtime-host: workspaces file is invalid: {error}");
+                Vec::new()
+            }
+        },
+        Err(_) => Vec::new(),
+    }
+}
+
+pub fn save_workspace_records(root: &ProfileRoot, records: &[WorkspaceRecord]) -> io::Result<()> {
+    fs::create_dir_all(root.config_dir())?;
+    let encoded = serde_json::to_string_pretty(records).map_err(io::Error::other)?;
+    let path = workspaces_path(root);
+    let temp = path.with_extension("json.tmp");
+    fs::write(&temp, encoded)?;
+    fs::rename(temp, path)
+}
+
+/// Catalog helpers shared by handlers.
+pub fn catalog_entry(state: &HostState, reference: &ModelRef) -> Option<ModelCatalogEntry> {
+    state.gateway.list().into_iter().find(|entry| {
+        entry.provider_id == reference.provider_id && entry.model_id == reference.model_id
+    })
+}
+
+pub fn protocol_of(
+    state: &HostState,
+    reference: &ModelRef,
+) -> Option<windagent_protocol::v3::Protocol> {
+    state
+        .gateway
+        .providers()
+        .into_iter()
+        .find(|provider| provider.id == reference.provider_id)
+        .map(|provider| provider.protocol)
+}
+
+pub fn context_window_of(state: &HostState, reference: &ModelRef) -> u64 {
+    catalog_entry(state, reference)
+        .and_then(|entry| entry.context_window)
+        .unwrap_or(windagent_gateway::DEFAULT_CONTEXT_WINDOW)
+}
+
+/// Registers a key with the redactor right before it can appear in a request.
+pub fn register_key(value: &str) {
+    register_secret(value);
+}
+
+/// Parses `provider/model` from an index row.
+pub fn parse_model_ref(value: &str) -> Option<ModelRef> {
+    let (provider, model) = value.split_once('/')?;
+    Some(ModelRef {
+        provider_id: ProviderId::from(provider),
+        model_id: windagent_protocol::v3::ModelId::from(model),
+    })
+}
+
+/// True when a provider base URL is allowed by SEC-G3-009.
+pub fn secure_base_url(base_url: &str) -> bool {
+    is_secure_base_url(base_url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_dates_are_real_utc_dates() {
+        assert_eq!(civil_date(0), "1970-01-01");
+        assert_eq!(civil_date(19_723), "2024-01-01");
+        assert_eq!(civil_date(20_818), "2026-12-31");
+    }
+
+    #[test]
+    fn settings_validation_accepts_defaults_and_rejects_out_of_range() {
+        let defaults = default_settings();
+        assert!(validate_settings(&defaults).is_ok());
+        let mut too_many_steps = defaults.clone();
+        too_many_steps.max_steps = SafeU64::new(0);
+        assert!(validate_settings(&too_many_steps).is_err());
+        let mut long_timeout = defaults;
+        long_timeout.command_timeout_s = SafeU64::new(1801);
+        assert!(validate_settings(&long_timeout).is_err());
+    }
+}

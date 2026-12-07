@@ -28,7 +28,7 @@ use windagent_protocol::{
     },
 };
 
-use crate::{host::HostRuntime, win32::CancellationToken};
+use crate::{host::HostRuntime, state::HostState, win32::CancellationToken};
 
 /// Bounded queue between request/notification producers and the one task that
 /// owns stdout. Producers await when the queue is full (GAP-10).
@@ -192,9 +192,10 @@ struct ConnectionState {
 
 pub struct HostContext {
     runtime: Arc<HostRuntime>,
+    state: Arc<HostState>,
     sender: FrameSender,
     notifier: Notifier,
-    state: Mutex<ConnectionState>,
+    state_lock: Mutex<ConnectionState>,
     available_capabilities: Vec<String>,
     shutdown: CancellationToken,
     shutdown_hooks: Mutex<Vec<ShutdownHook>>,
@@ -203,18 +204,26 @@ pub struct HostContext {
 impl HostContext {
     pub(crate) fn new(
         runtime: Arc<HostRuntime>,
+        state: Arc<HostState>,
         sender: FrameSender,
         available_capabilities: Vec<String>,
     ) -> Self {
+        let notifier = Notifier::new(sender.clone());
+        state.attach_notifier(notifier.clone());
         Self {
-            notifier: Notifier::new(sender.clone()),
+            notifier,
             runtime,
+            state,
             sender,
-            state: Mutex::new(ConnectionState::default()),
+            state_lock: Mutex::new(ConnectionState::default()),
             available_capabilities,
             shutdown: CancellationToken::new(),
             shutdown_hooks: Mutex::new(Vec::new()),
         }
+    }
+
+    pub fn state(&self) -> &Arc<HostState> {
+        &self.state
     }
 
     #[allow(dead_code)] // consumed by later phases' handlers and recovery.
@@ -287,6 +296,15 @@ impl HostContext {
         {
             eprintln!("windagent-runtime-host: shutdown hooks exceeded 2 s");
         }
+    }
+
+    /// Installs the host-wide shutdown hook (cancel turns, flush logs and
+    /// audit, checkpoint SQLite). Must be called once per connection.
+    pub fn install_host_shutdown_hook(&self) {
+        let state = Arc::clone(&self.state);
+        self.add_shutdown_hook(Box::new(move || {
+            Box::pin(async move { state.shutdown().await })
+        }));
     }
 
     pub(crate) async fn send_result(&self, id: u64, result: Value) {
@@ -367,7 +385,7 @@ impl HostContext {
     }
 
     fn lock_state(&self) -> std::sync::MutexGuard<'_, ConnectionState> {
-        self.state
+        self.state_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }

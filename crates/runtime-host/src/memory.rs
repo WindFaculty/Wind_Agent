@@ -87,7 +87,9 @@ impl HostPaths {
     }
 
     pub fn workspaces_file(&self) -> PathBuf {
-        self.config_dir.join("workspaces.json")
+        // G2 keeps its own registry file so the v3 `config/workspaces.json`
+        // (protocol v3 workspace records) is never read or overwritten here.
+        self.config_dir.join("workspaces.g2.json")
     }
 }
 

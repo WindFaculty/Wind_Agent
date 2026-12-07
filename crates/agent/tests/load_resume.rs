@@ -14,6 +14,36 @@ fn text(content: &str) -> Vec<ContentBlock> {
 }
 
 #[tokio::test]
+async fn snapshot_page_supports_forward_backward_and_newest_windows() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    session
+        .prompt(text("xin chào"), None)
+        .await
+        .expect("prompt");
+    session.flush().await.expect("flush");
+
+    let newest = session.snapshot_page(None, None, 1).expect("newest window");
+    assert_eq!(newest.items.len(), 1);
+    assert!(newest.has_more_before);
+    let newest_seq = newest.items[0].seq.get();
+
+    let first = session
+        .snapshot_page(Some(0), None, 1)
+        .expect("forward page");
+    assert_eq!(first.items[0].seq.get(), 2);
+    let after = session
+        .snapshot_page(Some(first.items[0].seq.get()), None, 1)
+        .expect("next forward page");
+    assert_eq!(after.items[0].seq.get(), 3);
+
+    let before = session
+        .snapshot_page(None, Some(newest_seq), 1)
+        .expect("backward page");
+    assert!(before.items[0].seq.get() < newest_seq);
+}
+
+#[tokio::test]
 async fn load_marks_a_running_turn_interrupted_and_can_resume_without_replay() {
     let fixture = fixture(&[("a.txt", "a\n")]);
     let (session, _sink) = new_session(&fixture, "mock-1").await;
