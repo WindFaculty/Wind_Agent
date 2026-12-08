@@ -229,24 +229,43 @@ export async function listOpenWorkspaces(app: DesktopSession): Promise<Workspace
   return result.workspaces.filter((workspace) => workspace.is_open);
 }
 
+/** Shows the given side view without toggling it closed when it is already active. */
+export async function showSideView(
+  app: DesktopSession,
+  activity: "explorer" | "sessions" | "review" | "browser",
+  selector: string,
+): Promise<void> {
+  if (await app.cdp.exists(selector)) return;
+  await app.cdp.click(`[data-testid="activity-${activity}"]`);
+  await app.cdp.waitForSelector(selector, 30_000);
+}
+
 /** Opens the seeded fixture from the start screen's recent list. */
 export async function openRecentWorkspace(app: DesktopSession): Promise<void> {
   await app.cdp.waitForSelector('[data-testid="start-screen"]', 60_000);
   await app.cdp.waitForSelector('[data-testid="recent-open"]', 30_000);
   await app.cdp.click('[data-testid="recent-open"]');
   await app.cdp.waitForSelector('[data-testid="workspace-view"]', 60_000);
-  await app.cdp.waitForSelector('[data-testid="file-tree"]', 60_000);
+  await showSideView(app, "explorer", '[data-testid="file-tree"]');
 }
 
 /** Creates a session through the UI and returns its id. */
 export async function createSession(app: DesktopSession): Promise<string> {
-  await app.cdp.waitForSelector('[data-testid="new-session"]', 30_000);
-  await app.cdp.click('[data-testid="new-session"]');
-  await app.cdp.waitForSelector(".composer textarea", 30_000);
+  const created = await app.cdp.evaluate<boolean>(`(() => {
+    const button = document.querySelector('[data-testid="new-session"]');
+    if (button instanceof HTMLButtonElement && !button.disabled) {
+      button.click();
+      return true;
+    }
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "n", ctrlKey: true, bubbles: true }));
+    return true;
+  })()`);
+  if (!created) throw new Error("could not start a new session");
+  await app.cdp.waitForSelector('[data-testid="centre-tab-panel"]:not([hidden]) .composer textarea', 30_000);
   return waitFor(
     async () => {
       const id = await app.cdp.evaluate<string>(
-        `document.querySelector('.session-item.is-active')?.getAttribute('data-session-id') ?? ""`,
+        `document.querySelector('[data-testid="app-shell"]')?.getAttribute('data-active-session') ?? ""`,
       );
       return id || null;
     },
@@ -256,10 +275,10 @@ export async function createSession(app: DesktopSession): Promise<string> {
 }
 
 export async function sendPrompt(app: DesktopSession, text: string): Promise<void> {
-  await app.cdp.waitForSelector(".composer textarea", 30_000);
-  await app.cdp.fill(".composer textarea", text);
+  await app.cdp.waitForSelector('[data-testid="centre-tab-panel"]:not([hidden]) .composer textarea', 30_000);
+  await app.cdp.fill('[data-testid="centre-tab-panel"]:not([hidden]) .composer textarea', text);
   const clicked = await app.cdp.evaluate<boolean>(`(() => {
-    const button = document.querySelector(".composer button.primary");
+    const button = document.querySelector('[data-testid="centre-tab-panel"]:not([hidden]) .composer button.primary');
     if (!(button instanceof HTMLButtonElement) || button.disabled) return false;
     button.click();
     return true;
@@ -269,7 +288,7 @@ export async function sendPrompt(app: DesktopSession, text: string): Promise<voi
 
 export async function clickCancel(app: DesktopSession): Promise<void> {
   const clicked = await app.cdp.evaluate<boolean>(`(() => {
-    const button = document.querySelector(".composer button.danger");
+    const button = document.querySelector('[data-testid="centre-tab-panel"]:not([hidden]) .composer button.danger');
     if (!(button instanceof HTMLButtonElement) || button.disabled) return false;
     button.click();
     return true;
@@ -279,7 +298,7 @@ export async function clickCancel(app: DesktopSession): Promise<void> {
 
 export async function lastAssistantText(app: DesktopSession): Promise<string> {
   return app.cdp.evaluate<string>(`(() => {
-    const nodes = Array.from(document.querySelectorAll(".message-assistant"));
+    const nodes = Array.from(document.querySelectorAll('[data-testid="centre-tab-panel"]:not([hidden]) .message-assistant'));
     return nodes.map((node) => node.textContent ?? "").join("\\n---\\n");
   })()`);
 }
@@ -290,7 +309,7 @@ export async function waitAssistantText(
   timeoutMs: number,
 ): Promise<void> {
   await app.cdp.waitForExpression(
-    `Array.from(document.querySelectorAll(".message-assistant")).some((node) => (node.textContent ?? "").includes(${JSON.stringify(needle)}))`,
+    `Array.from(document.querySelectorAll('[data-testid="centre-tab-panel"]:not([hidden]) .message-assistant')).some((node) => (node.textContent ?? "").includes(${JSON.stringify(needle)}))`,
     timeoutMs,
   );
 }

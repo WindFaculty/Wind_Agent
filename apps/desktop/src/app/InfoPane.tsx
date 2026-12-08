@@ -1,0 +1,230 @@
+import type { FileChangeStatus } from "../generated/protocol";
+import { vi } from "../i18n/vi";
+import { useCatalogStore } from "../state/catalogStore";
+import { latestUsage, useSessionStore, type AppliedChangeSet } from "../state/sessionStore";
+import { useUiStore, type InfoTab } from "../state/uiStore";
+import { useWorkspaceStore } from "../state/workspaceStore";
+import { SubagentCard } from "../features/chat/SubagentCard";
+import { TodoList } from "../features/chat/TodoList";
+import { contextUsagePercent } from "../features/workspace/StatusBar";
+
+const STATUS_LETTERS: Record<FileChangeStatus, string> = {
+  added: "A",
+  modified: "M",
+  deleted: "D",
+  renamed: "R",
+};
+
+const TABS: { key: InfoTab; label: string }[] = [
+  { key: "changes", label: vi.info.tabs.changes },
+  { key: "plan", label: vi.info.tabs.plan },
+  { key: "subagents", label: vi.info.tabs.subagents },
+  { key: "browser", label: vi.info.tabs.browser },
+  { key: "context", label: vi.info.tabs.context },
+];
+
+function ChangesPanel({ sessionId, workspaceId }: { sessionId?: string; workspaceId: string }) {
+  const changesets = useSessionStore((state) =>
+    sessionId ? state.sessions[sessionId]?.changesets : undefined,
+  );
+  if (!sessionId) return <p className="muted">{vi.info.noSession}</p>;
+  const list = changesets ?? [];
+  if (list.length === 0) return <p className="muted">{vi.info.noChanges}</p>;
+  const byTurn = new Map<string, AppliedChangeSet[]>();
+  for (const changeset of list) {
+    const key = changeset.turnId ?? "";
+    const entries = byTurn.get(key) ?? [];
+    entries.push(changeset);
+    byTurn.set(key, entries);
+  }
+  return (
+    <div className="info-changes">
+      {[...byTurn.entries()].map(([turnId, entries]) => (
+        <section className="info-change-group" key={turnId || "outside"}>
+          <h4 className="info-section-title">
+            {turnId ? vi.info.turnChanges(turnId) : vi.info.noTurn}
+          </h4>
+          {entries.map((changeset) => (
+            <div className="info-change" key={changeset.changesetId}>
+              <button
+                type="button"
+                className="info-change-header"
+                onClick={() =>
+                  useUiStore.getState().openReview({
+                    workspaceId,
+                    changesetId: changeset.changesetId,
+                    ...(changeset.turnId === undefined ? {} : { turnId: changeset.turnId }),
+                    sessionId,
+                  })
+                }
+              >
+                <span>{vi.info.reviewChangeset}</span>
+                <span className="muted">
+                  {vi.info.files(changeset.files.length)}
+                </span>
+              </button>
+              <ul className="info-change-files">
+                {changeset.files.map((file) => (
+                  <li key={file.path}>
+                    <span className={`file-status file-status-${file.status}`}>
+                      {STATUS_LETTERS[file.status]}
+                    </span>
+                    <span className="file-path" title={file.path}>
+                      {file.path}
+                    </span>
+                    <span className="muted">
+                      +{Number(file.added)} / −{Number(file.removed)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function PlanPanel({ sessionId }: { sessionId?: string }) {
+  const todo = useSessionStore((state) =>
+    sessionId ? state.sessions[sessionId]?.todo : undefined,
+  );
+  if (!todo || todo.length === 0) return <p className="muted">{vi.info.noPlan}</p>;
+  return <TodoList items={todo} />;
+}
+
+function SubagentsPanel({
+  sessionId,
+  workspaceId,
+}: {
+  sessionId?: string;
+  workspaceId: string;
+}) {
+  const items = useSessionStore((state) =>
+    sessionId ? state.sessions[sessionId]?.items : undefined,
+  );
+  const modelRef = useSessionStore((state) =>
+    sessionId ? state.sessions[sessionId]?.modelRef : undefined,
+  );
+  if (!sessionId) return <p className="muted">{vi.info.noSession}</p>;
+  const subagents = Object.values(items ?? {})
+    .filter((item) => item.kind === "subagent" && item.subagent)
+    .sort((left, right) => left.seq - right.seq);
+  if (subagents.length === 0) return <p className="muted">{vi.info.noSubagents}</p>;
+  return (
+    <div className="info-subagents">
+      {subagents.map((item) =>
+        item.subagent ? (
+          <SubagentCard
+            key={item.itemId}
+            subagent={item.subagent}
+            workspaceId={workspaceId}
+            modelRef={modelRef}
+          />
+        ) : null,
+      )}
+    </div>
+  );
+}
+
+function ContextPanel({ sessionId }: { sessionId?: string }) {
+  const session = useSessionStore((state) =>
+    sessionId ? state.sessions[sessionId] : undefined,
+  );
+  const models = useCatalogStore((state) => state.models);
+  if (!sessionId || !session) return <p className="muted">{vi.info.noSession}</p>;
+  const model = session.modelRef;
+  const entry =
+    model === undefined
+      ? undefined
+      : models.find(
+          (candidate) =>
+            candidate.provider_id === model.provider_id &&
+            candidate.model_id === model.model_id,
+        );
+  const usage = latestUsage(session);
+  const percent = contextUsagePercent(usage, entry?.context_window);
+  return (
+    <div className="info-context">
+      <dl className="info-context-grid">
+        <dt>{vi.info.model}</dt>
+        <dd>
+          {model
+            ? vi.chat.callBadge(model.provider_id, model.model_id)
+            : vi.status.noModel}
+        </dd>
+        <dt>{vi.info.contextMeter}</dt>
+        <dd>
+          {percent === null
+            ? vi.info.contextUnknown
+            : vi.info.contextPercent(percent)}
+        </dd>
+      </dl>
+      <div
+        className="context-meter"
+        role="meter"
+        aria-label={vi.info.contextMeter}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent ?? 0}
+      >
+        <span style={{ width: `${Math.min(100, percent ?? 0)}%` }} />
+      </div>
+      {usage ? (
+        <dl className="info-context-grid">
+          <dt>{vi.info.inputTokens}</dt>
+          <dd>{Number(usage.input_tokens).toLocaleString("vi-VN")}</dd>
+          <dt>{vi.info.outputTokens}</dt>
+          <dd>{Number(usage.output_tokens).toLocaleString("vi-VN")}</dd>
+          <dt>{vi.info.reasoningTokens}</dt>
+          <dd>{Number(usage.reasoning_tokens).toLocaleString("vi-VN")}</dd>
+          <dt>{vi.info.cacheTokens}</dt>
+          <dd>{Number(usage.cache_tokens).toLocaleString("vi-VN")}</dd>
+        </dl>
+      ) : (
+        <p className="muted">{vi.info.noUsage}</p>
+      )}
+    </div>
+  );
+}
+
+export function InfoPane({ workspaceId }: { workspaceId: string }) {
+  const tab = useUiStore((state) => state.infoTab);
+  const sessionId = useWorkspaceStore(
+    (state) => state.activeSessionByWorkspace[workspaceId],
+  );
+
+  return (
+    <aside className="info-pane" aria-label={vi.info.ariaLabel} data-testid="info-pane">
+      <div className="info-tabs" role="tablist" aria-label={vi.info.ariaLabel}>
+        {TABS.map((entry) => (
+          <button
+            key={entry.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === entry.key}
+            className={`info-tab${tab === entry.key ? " is-active" : ""}`}
+            data-testid={`info-tab-${entry.key}`}
+            onClick={() => useUiStore.getState().setInfoTab(entry.key)}
+          >
+            {entry.label}
+          </button>
+        ))}
+      </div>
+      <div className="info-content">
+        {tab === "changes" ? (
+          <ChangesPanel workspaceId={workspaceId} sessionId={sessionId} />
+        ) : tab === "plan" ? (
+          <PlanPanel sessionId={sessionId} />
+        ) : tab === "subagents" ? (
+          <SubagentsPanel workspaceId={workspaceId} sessionId={sessionId} />
+        ) : tab === "browser" ? (
+          <p className="muted">{vi.info.noBrowser}</p>
+        ) : (
+          <ContextPanel sessionId={sessionId} />
+        )}
+      </div>
+    </aside>
+  );
+}

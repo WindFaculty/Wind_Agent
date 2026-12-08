@@ -1,20 +1,60 @@
+import { ChevronDown, ChevronRight, File, FileCode, FileJson, FileText, Folder } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { vi } from "../../i18n/vi";
 import { activeHost, ensureTree } from "../../state/runtime";
 import { useEditorStore } from "../../state/editorStore";
+import { useUiStore } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { openFile } from "../editor/editorActions";
 import { flattenTree, type TreeRow } from "./tree";
 
+function fileIcon(row: TreeRow) {
+  if (row.kind === "directory") {
+    return <Folder size={14} aria-hidden="true" />;
+  }
+  const name = row.name.toLowerCase();
+  const extension = name.includes(".") ? name.split(".").pop() : "";
+  if (extension === "json" || extension === "jsonc") {
+    return <FileJson size={14} aria-hidden="true" />;
+  }
+  if (
+    ["ts", "tsx", "js", "jsx", "rs", "py", "sh", "css", "html"].includes(extension ?? "")
+  ) {
+    return <FileCode size={14} aria-hidden="true" />;
+  }
+  if (["md", "txt"].includes(extension ?? "")) {
+    return <FileText size={14} aria-hidden="true" />;
+  }
+  return <File size={14} aria-hidden="true" />;
+}
+
 export function FileTree({ workspaceId }: { workspaceId: string }) {
   const workspace = useWorkspaceStore((state) => state.workspaces[workspaceId]);
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
 
-  const rows = useMemo(
-    () => flattenTree(workspace?.tree ?? {}, workspace?.expanded ?? {}),
-    [workspace?.tree, workspace?.expanded],
-  );
+  const rows = useMemo(() => {
+    const loaded = workspace?.tree ?? {};
+    const expanded = filter.trim().length > 0
+      ? Object.fromEntries(Object.keys(loaded).map((path) => [path, true]))
+      : (workspace?.expanded ?? {});
+    const all = flattenTree(loaded, expanded);
+    const query = filter.trim().toLowerCase();
+    if (query.length === 0) return all;
+    const keep = new Set<string>();
+    for (const row of all) {
+      if (!row.name.toLowerCase().includes(query) && !row.path.toLowerCase().includes(query)) {
+        continue;
+      }
+      keep.add(row.path);
+      const segments = row.path.split("/");
+      for (let index = 1; index < segments.length; index += 1) {
+        keep.add(segments.slice(0, index).join("/"));
+      }
+    }
+    return all.filter((row) => keep.has(row.path));
+  }, [filter, workspace?.tree, workspace?.expanded]);
 
   useEffect(() => {
     if (!workspace || workspace.tree[""] !== undefined || workspace.treeLoading[""]) return;
@@ -41,6 +81,7 @@ export function FileTree({ workspaceId }: { workspaceId: string }) {
     }
     try {
       await openFile(useEditorStore, activeHost(), workspaceId, row.path);
+      useUiStore.getState().openFileTab(workspaceId, row.path);
     } catch {
       useWorkspaceStore
         .getState()
@@ -102,7 +143,15 @@ export function FileTree({ workspaceId }: { workspaceId: string }) {
 
   return (
     <div className="file-tree" data-testid="file-tree">
-      <h3 className="sidebar-heading">{vi.workspace.files}</h3>
+      <label className="tree-filter">
+        <span className="visually-hidden">{vi.workspace.filter}</span>
+        <input
+          type="search"
+          value={filter}
+          placeholder={vi.workspace.filterPlaceholder}
+          onChange={(event) => setFilter(event.target.value)}
+        />
+      </label>
       {workspace.treeError[""] ? (
         <p className="error-text">{vi.workspace.treeError}</p>
       ) : workspace.tree[""] === undefined ? (
@@ -139,7 +188,16 @@ export function FileTree({ workspaceId }: { workspaceId: string }) {
                 title={row.path}
               >
                 <span className="tree-caret" aria-hidden="true">
-                  {row.kind === "directory" ? (expanded ? "▾" : "▸") : "·"}
+                  {row.kind === "directory" ? (
+                    expanded ? (
+                      <ChevronDown size={13} />
+                    ) : (
+                      <ChevronRight size={13} />
+                    )
+                  ) : null}
+                </span>
+                <span className="tree-icon" aria-hidden="true">
+                  {fileIcon(row)}
                 </span>
                 <span className="tree-name">{row.name}</span>
                 {row.isSecret ? <span className="badge badge-secret">{vi.workspace.secret}</span> : null}

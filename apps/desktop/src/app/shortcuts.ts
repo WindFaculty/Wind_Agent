@@ -1,0 +1,39 @@
+export type ShellAction =
+  | "toggle-side"
+  | "toggle-info"
+  | "show-explorer"
+  | "show-sessions"
+  | "show-review"
+  | "focus-composer"
+  | "new-session"
+  | "split-right"
+  | "close-tab";
+
+export interface ShortcutEvent {
+  key: string;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  metaKey?: boolean;
+}
+
+/** Maps a keydown event to a shell action; no DOM means unit tests can pass plain objects. */
+export function shortcutAction(event: ShortcutEvent): ShellAction | null {
+  if (!event.ctrlKey && !event.metaKey) return null;
+  const key = event.key.toLowerCase();
+  if (key === "b") {
+    return event.altKey ? "toggle-info" : event.shiftKey ? null : "toggle-side";
+  }
+  if (event.altKey) return null;
+  if (event.shiftKey) {
+    if (key === "e") return "show-explorer";
+    if (key === "h") return "show-sessions";
+    if (key === "r") return "show-review";
+    return null;
+  }
+  if (key === "l") return "focus-composer";
+  if (key === "n") return "new-session";
+  if (key === "\\" || key === "|") return "split-right";
+  if (key === "w") return "close-tab";
+  return null;
+}

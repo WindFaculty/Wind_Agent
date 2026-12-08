@@ -58,7 +58,9 @@ export function PermissionToast({ workspaceId }: { workspaceId: string }) {
   if (!sessionId || toasts.length === 0) return null;
 
   function focusCard(requestId: string) {
-    useUiStore.getState().setView("workspace");
+    if (!sessionId) return;
+    useUiStore.getState().openSessionTab(workspaceId, sessionId);
+    useWorkspaceStore.getState().setActiveSession(workspaceId, sessionId);
     const focus = (): void => {
       const card = document.getElementById(`permission-${requestId}`);
       card?.scrollIntoView({ block: "center" });
