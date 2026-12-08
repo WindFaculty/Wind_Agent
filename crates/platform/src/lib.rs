@@ -8,5 +8,6 @@ pub mod dpapi;
 pub mod error;
 pub mod fs;
 pub mod job;
+pub mod time;
 
 pub use error::PlatformError;

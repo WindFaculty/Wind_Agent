@@ -217,6 +217,19 @@ pub struct UsageRow {
     pub calls: u64,
 }
 
+/// One day/provider/model bucket, used to compute `usage/summary` costs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageDetailRow {
+    pub day: String,
+    pub provider_id: String,
+    pub model_id: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub reasoning_tokens: u64,
+    pub cache_tokens: u64,
+    pub calls: u64,
+}
+
 /// One file in a change set, as stored by the projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChangeSetFileRow {
@@ -1106,6 +1119,32 @@ impl IndexReader {
                 reasoning_tokens: row.get::<_, i64>(3)?.max(0) as u64,
                 cache_tokens: row.get::<_, i64>(4)?.max(0) as u64,
                 calls: row.get::<_, i64>(5)?.max(0) as u64,
+            })
+        })?;
+        collect(rows)
+    }
+
+    /// Per day/provider/model usage so the host can price each bucket.
+    pub fn usage_cost_rows(&self, from: i64, to: i64) -> Result<Vec<UsageDetailRow>> {
+        let sql = "SELECT strftime('%Y-%m-%d', started / 1000, 'unixepoch'), \
+             provider_id, model_id, \
+             COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), \
+             COALESCE(SUM(reasoning_tokens), 0), \
+             COALESCE(SUM(cache_read_tokens), 0) + COALESCE(SUM(cache_write_tokens), 0), \
+             COUNT(*) \
+             FROM model_calls WHERE started >= ?1 AND started < ?2 \
+             GROUP BY 1, provider_id, model_id ORDER BY 1, provider_id, model_id";
+        let mut statement = self.conn.prepare(sql)?;
+        let rows = statement.query_map(params![from, to], |row| {
+            Ok(UsageDetailRow {
+                day: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                provider_id: row.get(1)?,
+                model_id: row.get(2)?,
+                input_tokens: row.get::<_, i64>(3)?.max(0) as u64,
+                output_tokens: row.get::<_, i64>(4)?.max(0) as u64,
+                reasoning_tokens: row.get::<_, i64>(5)?.max(0) as u64,
+                cache_tokens: row.get::<_, i64>(6)?.max(0) as u64,
+                calls: row.get::<_, i64>(7)?.max(0) as u64,
             })
         })?;
         collect(rows)

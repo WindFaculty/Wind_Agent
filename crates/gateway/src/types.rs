@@ -127,6 +127,13 @@ pub enum ToolKindIr {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelEvent {
+    /// The scheduler replaced the requested model before the first byte.
+    /// Always arrives before `Started`; a reroute after a byte is never emitted.
+    Rerouted {
+        from: ModelRef,
+        to: ModelRef,
+        cause: RerouteCause,
+    },
     Started {
         provider_request_id: Option<String>,
         model_actual: Option<String>,
@@ -172,6 +179,12 @@ impl Usage {
         self.cache_read = self.cache_read.max(other.cache_read);
         self.cache_write = self.cache_write.max(other.cache_write);
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RerouteCause {
+    Failover,
+    BudgetDowngrade,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

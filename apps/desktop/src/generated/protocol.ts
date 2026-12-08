@@ -865,6 +865,11 @@ export interface CredentialsPromptParams {
  * via the `definition` "CredentialsPromptResult".
  */
 export interface CredentialsPromptResult {
+  /**
+   * `doubled_paste` or `bad_format` when the host rejected and deleted the
+   * entered value (SEC-G4-013).
+   */
+  error_code?: string;
   stored: boolean;
 }
 /**

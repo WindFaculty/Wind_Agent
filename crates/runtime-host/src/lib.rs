@@ -1,4 +1,5 @@
 pub mod actors;
+pub mod budget;
 pub mod exec;
 pub mod host;
 pub mod memory;

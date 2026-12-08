@@ -43,6 +43,17 @@ enum LoopEnd {
     Completed,
     Cancelled,
     Failed(String),
+    BudgetExhausted(String),
+}
+
+enum ModelFailure {
+    Error(String),
+    BudgetExhausted(String),
+}
+
+struct StreamModelOutcome {
+    end: StreamEnd,
+    model: windagent_protocol::v3::ModelRef,
 }
 
 enum DriveWait {
@@ -125,6 +136,15 @@ impl Session {
                     .await
             }
             DriveWait::Done(Ok(LoopEnd::Cancelled)) => self.close_cancelled(turn_id).await,
+            DriveWait::Done(Ok(LoopEnd::BudgetExhausted(message))) => {
+                self.finish_turn(
+                    turn_id,
+                    TurnState::Failed,
+                    "budget_exhausted",
+                    Some(message),
+                )
+                .await
+            }
             DriveWait::Done(Ok(LoopEnd::Failed(message))) => {
                 self.finish_turn(turn_id, TurnState::Failed, "error", Some(message))
                     .await
@@ -168,6 +188,7 @@ impl Session {
         G: ModelGateway + Send + Sync + 'static,
     {
         let mut step = 1usize;
+        let mut pinned_model: Option<windagent_protocol::v3::ModelRef> = None;
         loop {
             if cancel.is_cancelled() {
                 return Ok(LoopEnd::Cancelled);
@@ -191,7 +212,10 @@ impl Session {
                 }
             }
 
-            let model = self.model_ref()?;
+            let model = match &pinned_model {
+                Some(model) => model.clone(),
+                None => self.model_ref()?,
+            };
             let protocol = self.protocol()?;
             let compaction = self.compaction()?;
             let items = self.items()?;
@@ -225,8 +249,17 @@ impl Session {
                 )
                 .await?;
             match stream {
-                Err(message) => return Ok(LoopEnd::Failed(message)),
-                Ok(StreamEnd { tool_calls }) => {
+                Err(ModelFailure::Error(message)) => return Ok(LoopEnd::Failed(message)),
+                Err(ModelFailure::BudgetExhausted(message)) => {
+                    return Ok(LoopEnd::BudgetExhausted(message));
+                }
+                Ok(StreamModelOutcome {
+                    end: StreamEnd { tool_calls },
+                    model: actual,
+                }) => {
+                    if actual != model {
+                        pinned_model = Some(actual);
+                    }
                     if cancel.is_cancelled() {
                         return Ok(LoopEnd::Cancelled);
                     }
@@ -256,12 +289,13 @@ impl Session {
         request: ModelRequest,
         turn_id: &TurnId,
         cancel: &CancellationToken,
-    ) -> Result<Result<StreamEnd, String>, SessionError>
+    ) -> Result<Result<StreamModelOutcome, ModelFailure>, SessionError>
     where
         G: ModelGateway + Send + Sync + 'static,
     {
         let started = windagent_store::now_ms();
         let mut first_byte_ms = None;
+        let mut effective_model = model.clone();
         let assistant_item_id = new_item_id();
         let mut text = String::new();
         let mut reasoning = String::new();
@@ -275,6 +309,35 @@ impl Session {
                 item = stream.next() => match item {
                     None => break,
                     Some(Ok(event)) => match event {
+                        ModelEvent::Rerouted { to, cause, .. } => {
+                            let (cause, note) = match cause {
+                                windagent_gateway::RerouteCause::Failover => (
+                                    windagent_protocol::v3::RoutingCause::Failover,
+                                    "Đã chuyển sang model dự phòng do lỗi provider.",
+                                ),
+                                windagent_gateway::RerouteCause::BudgetDowngrade => (
+                                    windagent_protocol::v3::RoutingCause::BudgetDowngrade,
+                                    "Đã chuyển sang model miễn phí hoặc cục bộ vì hết ngân sách.",
+                                ),
+                            };
+                            effective_model = to.clone();
+                            self.emit_internal(
+                                SessionUpdate::RoutingDecided {
+                                    turn_id: turn_id.clone(),
+                                    chosen: to,
+                                    cause,
+                                    tier: None,
+                                    task_type: None,
+                                    source: windagent_protocol::v3::RoutingSource::None,
+                                    classifier: None,
+                                    confidence: None,
+                                    latency_ms: SafeU64::new(0),
+                                    note: Some(note.to_string()),
+                                },
+                                Some(turn_id),
+                            )
+                            .await?;
+                        }
                         ModelEvent::Started { .. } => {
                             if first_byte_ms.is_none() {
                                 first_byte_ms = Some(
@@ -339,7 +402,13 @@ impl Session {
                         }
                     },
                     Some(Err(error)) => {
-                        let message = format!("Provider trả lỗi: {error}");
+                        let budget_exhausted =
+                            matches!(error, windagent_gateway::GatewayError::BudgetExhausted);
+                        let message = if budget_exhausted {
+                            error.to_string()
+                        } else {
+                            format!("Provider trả lỗi: {error}")
+                        };
                         self.complete_item(Item::Error {
                             item_id: new_item_id(),
                             turn_id: turn_id.clone(),
@@ -348,7 +417,7 @@ impl Session {
                         .await?;
                         self.persist_model_call_finished(
                             call_id,
-                            model,
+                            &effective_model,
                             protocol,
                             &ModelCallReport {
                                 usage,
@@ -361,7 +430,11 @@ impl Session {
                             turn_id,
                         )
                         .await?;
-                        return Ok(Err(message));
+                        return Ok(Err(if budget_exhausted {
+                            ModelFailure::BudgetExhausted(message)
+                        } else {
+                            ModelFailure::Error(message)
+                        }));
                     }
                 },
                 () = cancel.cancelled() => break,
@@ -414,10 +487,13 @@ impl Session {
             ended: windagent_store::now_ms(),
             first_byte_ms,
         };
-        self.persist_model_call_finished(call_id, model, protocol, &report, turn_id)
+        self.persist_model_call_finished(call_id, &effective_model, protocol, &report, turn_id)
             .await?;
-        Ok(Ok(StreamEnd {
-            tool_calls: persisted,
+        Ok(Ok(StreamModelOutcome {
+            end: StreamEnd {
+                tool_calls: persisted,
+            },
+            model: effective_model,
         }))
     }
 

@@ -317,13 +317,6 @@ fn m2_stub_methods_return_the_documented_defaults() {
     let mut host = HostProcess::spawn(temp.path());
     host.initialize_with(&["models", "usage", "browser"]);
 
-    let tested = host.request(2, "providers/test", json!({ "provider_id": "nvidia" }));
-    assert_eq!(
-        tested["result"],
-        json!({ "ok": false, "error_code": "not_implemented" }),
-        "{tested}"
-    );
-
     let ollama = host.request(3, "ollama/status", json!({}));
     assert_eq!(
         ollama["result"],

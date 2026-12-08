@@ -393,11 +393,15 @@ impl HostState {
             None => Arc::new(PlatformCredentials::new(paths.profile)),
         };
         let (usage_tx, mut usage_rx) = mpsc::unbounded_channel();
+        let ledger = crate::budget::HostBudgetLedger::open(&profile_root.budget_ledger_path())?;
         let gateway = Gateway::new(
             GatewayConfig::new(
                 profile_root.catalog_dir().join("models.user.json"),
                 paths.profile,
-            ),
+            )
+            .with_ledger(ledger)
+            .with_routing(settings.routing.clone())
+            .with_budgets(settings.budgets.clone()),
             Arc::clone(&credentials),
             Arc::new(HostUsageSink { tx: usage_tx }),
         )
