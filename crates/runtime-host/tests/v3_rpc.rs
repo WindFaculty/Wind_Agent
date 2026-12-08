@@ -394,11 +394,12 @@ fn m2_stub_methods_return_the_documented_defaults() {
         );
     }
 
-    // Operations that land in a later phase answer method-not-found.
+    // ollama/pull is implemented (F4); the test host points Ollama at an
+    // unreachable port, so the pull fails as a provider error.
     let response = host.request(11, "ollama/pull", json!({ "model": "qwen3:4b" }));
     assert_eq!(
-        response.pointer("/error/code").and_then(Value::as_i64),
-        Some(-32601),
+        error_data_code(&response),
+        "provider_error",
         "ollama/pull: {response}"
     );
 
