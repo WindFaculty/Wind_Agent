@@ -166,7 +166,7 @@
         <header class="page-head">
           <p class="kicker">G4 · Kiến trúc M2</p>
           <h1>Tổng quan kiến trúc M2</h1>
-          <p class="lede">Trang mở đầu cho mốc M2: mục tiêu, phạm vi, trạng thái văn bản và quy trình của gate G4. M1 đã hoàn thành; M2 đang ở bước nghiên cứu xong — mười một quyết định còn là đề xuất, chờ ADR và PoC. Yêu cầu M2 (<code>REQ-M2-001..013</code>, <code>NFR-M2-001..007</code>) được định nghĩa ở mục "Yêu cầu M2" của trang này.</p>
+          <p class="lede">Trang mở đầu cho mốc M2: mục tiêu, phạm vi, trạng thái văn bản và quy trình của gate G4. M1 đã hoàn thành; M2 đã triển khai xong F0–F10, F11 đang cập nhật tài liệu G4 khớp mã. Các quyết định thiết kế vẫn ở trạng thái đề xuất/in-review chờ chủ dự án duyệt; trang này không tuyên bố duyệt. Yêu cầu M2 (<code>REQ-M2-001..013</code>, <code>NFR-M2-001..007</code>) được định nghĩa ở mục "Yêu cầu M2" của trang này.</p>
           <!-- winddoc:sync meta -->
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-G4-001</code></dd></div>
@@ -192,9 +192,9 @@
               <li>Failover, circuit breaker và ngân sách: USD, tắt mặc định, hạ cấp sang model miễn phí/cục bộ khi vượt.</li>
               <li>Ollama và model cục bộ trên laptop 8 GB VRAM của chủ dự án.</li>
               <li>Auto model: Decision Brain viết lại bằng Rust, dùng decision model cục bộ với fallback tất định.</li>
-              <li>Web search: một tool với backend Gemini grounding, Exa và trình duyệt; gateway chặn search native cho agent ngoài.</li>
+              <li>Web search: một tool với backend Gemini grounding và Exa (backend trình duyệt chưa hiện thực); gateway chặn search native cho agent ngoài.</li>
               <li>Điều khiển trình duyệt: CDP gốc (chromiumoxide) lái Microsoft Edge với profile WindAgent bền; sub-agent trình duyệt hoặc agent chính lái, cấu hình được.</li>
-              <li>Sandbox cho lệnh chạy: ứng viên restricted token + Job Object, AppContainer quyết bằng PoC.</li>
+              <li>Sandbox cho lệnh chạy: restricted token + Job Object (mặc định); AppContainer bị loại cho M2 (<a data-ref="DES-G4-074" data-relation="references" href="sandbox-m2.html#DES-G4-074">DES-G4-074</a>).</li>
               <li>Làm lại giao diện desktop theo bố cục chủ dự án: activity bar, side view, chat ở giữa, pane thông tin bên phải.</li>
             </ul>
             <h3 id="vet-m1">Vết còn lại của M1</h3>
@@ -454,7 +454,7 @@
                 <h3>NFR-M2-004 · Độ cao thêm khi spawn lệnh sandbox</h3>
                 <span class="chip" data-state="in-review">In review</span>
               </div>
-              <p>Khởi tạo sandbox trước khi lệnh chạy (spawn + cấp quyền) ≤ 150 ms; phần dọn (gỡ ACL) chạy sau khi lệnh kết thúc và không tính vào độ trễ khởi chạy; PoC P1 đo chênh lệch median trong ±2,5 ms mỗi lần spawn.</p>
+              <p>Khởi tạo sandbox trước khi lệnh chạy (spawn + cấp quyền) ≤ 150 ms; quyền ghi workspace là bền nên không có bước dọn ACL sau mỗi lệnh; PoC P1 đo chênh lệch median trong ±2,5 ms mỗi lần spawn. Đo trên bản release: spawn restricted chênh &lt; 0,4 ms so với <code>job_only</code>; cấp quyền workspace lần đầu khoảng 280 ms cho 5.000 tệp (một lần), các lần sau khoảng 0,5 ms.</p>
               <ul class="relations">
                 <li><strong>Quan hệ</strong></li>
                 <li>Đặc tả: <a data-ref="DES-G4-070" data-relation="specified-by" href="sandbox-m2.html#DES-G4-070">DES-G4-070 · Backend restricted token + Job Object</a></li>

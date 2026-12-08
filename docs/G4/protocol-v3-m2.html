@@ -428,6 +428,7 @@
               <span class="chip" data-state="in-review">In review</span>
             </div>
             <p><code>browser/update</code> là notification mới host phát lên UI, <strong>không</strong> ghi vào event log (not persisted): báo trạng thái của run trình duyệt kèm khung hình hiện tại. Khung hình JPEG rộng tối đa 1280 px, tối đa 4 fps, lưu trong blob store với TTL ngắn; desktop đọc qua <code>blob/read</code> rồi hiển thị bằng URL <code>blob:</code>, CSP <code>img-src</code> thêm <code>blob:</code>.</p>
+            <p><code>blob/read</code> nhận <code>{ ref, offset, len, encoding? }</code>: <code>len</code> bị chặn ở 512 KiB mỗi lần đọc; <code>encoding</code> là <code>utf8</code> (mặc định, giải mã lossy) hoặc <code>base64</code> cho dữ liệu nhị phân như khung JPEG; kết quả <code>{ content, total_len, encoding? }</code> trả cả <code>total_len</code> để client đọc nốt.</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-browser-update">
               <table>
                 <caption id="bang-browser-update">Trường của browser/update</caption>
@@ -616,6 +617,7 @@
                 </tbody>
               </table>
             </div>
+            <p>Khi <code>settings.web_search</code> vắng, gateway dùng <code>[gemini_grounding, exa]</code> và 8 kết quả; tham số <code>max_results</code> của tool bị chặn trong khoảng 1..=20, vượt ra ngoài bị kẹp về cận (<code>crates/gateway/src/search.rs</code>).</p>
             <ul class="relations">
               <li>governed-by <a data-ref="ADR-G4-003" data-relation="governed-by" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
               <li>governed-by <a data-ref="ADR-G4-004" data-relation="governed-by" href="../adr/ADR-G4-004-web-search.html#ADR-G4-004">ADR-G4-004 · Web search đa backend</a></li>
