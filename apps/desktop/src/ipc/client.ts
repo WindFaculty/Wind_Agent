@@ -9,6 +9,7 @@ import type {
   BrowserRunResult,
   BrowserStatusParams,
   BrowserStatusResult,
+  BrowserUpdate,
   BudgetsStatusParams,
   BudgetsStatusResult,
   ChangesetGetParams,
@@ -214,7 +215,8 @@ export type UpdateEnvelope =
   | {
       method: "host/update";
       params: HostUpdateNotification | HostDisconnectedNotification;
-    };
+    }
+  | { method: "browser/update"; params: BrowserUpdate };
 
 /**
  * Subscribe to host notifications. Returns an unsubscribe function; the bridge

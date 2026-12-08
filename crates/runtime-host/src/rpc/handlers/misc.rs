@@ -8,7 +8,7 @@ use windagent_gateway::{CredentialSource, Provider};
 use windagent_protocol::v3::{
     AGENTS_LIST, AgentInfo, AgentsListParams, AgentsListResult, AuthKind, BLOB_READ,
     BROWSER_OPEN_PROFILE, BROWSER_RESUME, BROWSER_STATUS, BROWSER_STOP, BROWSER_TAKEOVER,
-    BUDGETS_STATUS, BlobReadParams, BlobReadResult, BrowserOpenProfileParams,
+    BUDGETS_STATUS, BlobEncoding, BlobReadParams, BlobReadResult, BrowserOpenProfileParams,
     BrowserOpenProfileResult, BrowserRunParams, BrowserRunResult, BrowserStatusParams,
     BudgetsStatusParams, BudgetsStatusResult, CREDENTIALS_DELETE, CREDENTIALS_PROMPT,
     CREDENTIALS_STATUS, CredentialStatus, CredentialsDeleteParams, CredentialsDeleteResult,
@@ -789,6 +789,58 @@ fn detect_agent(command: &str) -> Option<(String, Option<String>)> {
         .map(|(_, version)| (command.to_string(), Some(version.raw)))
 }
 
+/// RFC 4648 standard base64 encoder with `=` padding.
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 {
+            u32::from(chunk[1])
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            u32::from(chunk[2])
+        } else {
+            0
+        };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn read_blob_slice(
+    objects: &windagent_store::ObjectStore,
+    hash: &Sha256Hex,
+    offset: u64,
+    len: u64,
+    encoding: Option<BlobEncoding>,
+) -> Result<(String, u64), ErrorCode> {
+    let bytes = objects.get(hash).map_err(|_| ErrorCode::NotFound)?;
+    let total = bytes.len() as u64;
+    let start = offset.min(total) as usize;
+    let end = start.saturating_add(len as usize).min(bytes.len());
+    let slice = &bytes[start..end];
+    let content = match encoding.unwrap_or_default() {
+        BlobEncoding::Utf8 => String::from_utf8_lossy(slice).into_owned(),
+        BlobEncoding::Base64 => encode_base64(slice),
+    };
+    Ok((content, total))
+}
+
 async fn blob_read(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: BlobReadParams = parse(params)?;
     let state = ctx.state();
@@ -796,18 +848,140 @@ async fn blob_read(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let objects = state.objects.clone();
     let offset = params.offset.get();
     let len = params.len.get().min(512 * 1024);
+    let encoding = params.encoding;
     let (content, total) = tokio::task::spawn_blocking(move || {
-        let bytes = objects.get(&hash).map_err(|_| ErrorCode::NotFound)?;
-        let total = bytes.len() as u64;
-        let start = offset.min(total) as usize;
-        let end = start.saturating_add(len as usize).min(bytes.len());
-        let slice = &bytes[start..end];
-        Ok::<_, ErrorCode>((String::from_utf8_lossy(slice).into_owned(), total))
+        read_blob_slice(&objects, &hash, offset, len, encoding)
     })
     .await
     .map_err(|_| ErrorCode::Internal)??;
     to_value(BlobReadResult {
         content,
         total_len: safe(total),
+        encoding,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+    use tempfile::TempDir;
+    use windagent_protocol::v3::{BlobEncoding, BlobReadParams, BlobReadResult, ContentRef};
+    use windagent_store::ObjectStore;
+
+    use super::{encode_base64, read_blob_slice, safe};
+
+    fn decode_base64_test(input: &str) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut buf: u32 = 0;
+        let mut bits: u8 = 0;
+        for byte in input.bytes() {
+            if byte == b'=' {
+                break;
+            }
+            let val = match byte {
+                b'A'..=b'Z' => byte - b'A',
+                b'a'..=b'z' => byte - b'a' + 26,
+                b'0'..=b'9' => byte - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                other => panic!("unexpected base64 byte {other}"),
+            };
+            buf = (buf << 6) | u32::from(val);
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push((buf >> bits) as u8);
+                buf &= (1u32 << bits) - 1;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn encode_base64_matches_rfc4648_vectors() {
+        assert_eq!(encode_base64(b""), "");
+        assert_eq!(encode_base64(b"f"), "Zg==");
+        assert_eq!(encode_base64(b"fo"), "Zm8=");
+        assert_eq!(encode_base64(b"foo"), "Zm9v");
+        assert_eq!(encode_base64(b"foob"), "Zm9vYg==");
+        assert_eq!(encode_base64(b"fooba"), "Zm9vYmE=");
+        assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn blob_read_base64_round_trips_jpeg_bytes_and_preserves_utf8_default() {
+        let dir = TempDir::new().expect("temp dir");
+        let objects = ObjectStore::new(&windagent_store::ProfileRoot::new(dir.path()));
+
+        // JPEG-like binary payload with invalid UTF-8 sequences (0xFF, 0xD8, 0xE0, 0x80..0xFE).
+        let jpeg_like: Vec<u8> = vec![
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01, 0x80, 0x9A,
+            0xFE, 0xFF, 0xD9,
+        ];
+        let hash = objects.put_bytes(&jpeg_like).expect("put blob");
+        let content_ref = ContentRef::new(hash.to_string());
+
+        let base64_params: BlobReadParams = serde_json::from_value(json!({
+            "ref": content_ref,
+            "offset": 0,
+            "len": 4096,
+            "encoding": "base64"
+        }))
+        .expect("parse base64 params");
+        let (content, total) = read_blob_slice(
+            &objects,
+            &hash,
+            base64_params.offset.get(),
+            base64_params.len.get(),
+            base64_params.encoding,
+        )
+        .expect("read base64 blob");
+        let base64_json = serde_json::to_value(BlobReadResult {
+            content,
+            total_len: safe(total),
+            encoding: base64_params.encoding,
+        })
+        .expect("serialize base64 result");
+        let parsed: BlobReadResult = serde_json::from_value(base64_json).expect("parse result");
+        assert_eq!(parsed.encoding, Some(BlobEncoding::Base64));
+        assert_eq!(parsed.total_len.get(), jpeg_like.len() as u64);
+        assert_eq!(decode_base64_test(&parsed.content), jpeg_like);
+
+        // Slice round trip via offset + len.
+        let (slice_content, slice_total) =
+            read_blob_slice(&objects, &hash, 4, 6, Some(BlobEncoding::Base64))
+                .expect("read base64 slice");
+        assert_eq!(slice_total, jpeg_like.len() as u64);
+        assert_eq!(decode_base64_test(&slice_content), &jpeg_like[4..10]);
+
+        // Default (no encoding field) keeps existing utf8 lossy behaviour and omits encoding.
+        let default_params: BlobReadParams = serde_json::from_value(json!({
+            "ref": ContentRef::new(hash.to_string()),
+            "offset": 0,
+            "len": 4096
+        }))
+        .expect("parse default params");
+        assert_eq!(default_params.encoding, None);
+        let (default_content, default_total) = read_blob_slice(
+            &objects,
+            &hash,
+            default_params.offset.get(),
+            default_params.len.get(),
+            default_params.encoding,
+        )
+        .expect("read default blob");
+        let default_val: Value = serde_json::to_value(BlobReadResult {
+            content: default_content,
+            total_len: safe(default_total),
+            encoding: default_params.encoding,
+        })
+        .expect("serialize default result");
+        assert!(default_val.get("encoding").is_none());
+        let default_parsed: BlobReadResult =
+            serde_json::from_value(default_val).expect("parse default");
+        assert_eq!(
+            default_parsed.content,
+            String::from_utf8_lossy(&jpeg_like).into_owned()
+        );
+    }
 }

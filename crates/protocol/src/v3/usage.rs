@@ -89,6 +89,14 @@ impl JsonSchema for AgentsListResult {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BlobEncoding {
+    #[default]
+    Utf8,
+    Base64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BlobReadParams {
@@ -96,6 +104,12 @@ pub struct BlobReadParams {
     pub content_ref: ContentRef,
     pub offset: SafeU64,
     pub len: SafeU64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub encoding: Option<BlobEncoding>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -103,4 +117,10 @@ pub struct BlobReadParams {
 pub struct BlobReadResult {
     pub content: String,
     pub total_len: SafeU64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub encoding: Option<BlobEncoding>,
 }

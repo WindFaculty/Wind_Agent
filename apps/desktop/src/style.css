@@ -1363,3 +1363,74 @@ button.small { padding: 0.2rem 0.5rem; font-size: 0.82rem; }
 @media (max-width: 1000px) {
   .review-layout { grid-template-columns: 16rem minmax(0, 1fr); }
 }
+
+/* M2 F10b: turn routing notes and web citations. */
+.turn-routing-note {
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-border);
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  font-size: var(--font-12);
+  white-space: nowrap;
+}
+
+.tool-search-backend {
+  font-size: var(--font-12);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.web-search-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+}
+.web-search-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: var(--font-12);
+  color: var(--text-muted);
+}
+.web-search-untrusted { color: var(--warn-border); font-weight: 600; }
+.web-citations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+.web-citation {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-12);
+}
+.web-citation-index { font-family: var(--font-mono); color: var(--text-muted); flex: none; }
+.web-citation-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+  text-decoration: none;
+}
+.web-citation-link:hover { text-decoration: underline; }
+.web-citation-domain, .web-citation-date { color: var(--text-muted); white-space: nowrap; }
+.web-citation-copied { color: var(--success); white-space: nowrap; }
+
+.permission-browser-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.permission-browser-details .permission-detail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}

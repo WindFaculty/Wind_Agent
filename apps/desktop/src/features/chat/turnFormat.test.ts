@@ -20,8 +20,10 @@ import {
   shortModelName,
   toolRowSummary,
   turnHeaderModel,
+  turnRoutingNotes,
   turnStopReason,
   turnUsage,
+  webSearchModel,
 } from "./turnFormat";
 
 function tool(
@@ -66,24 +68,48 @@ function routing(overrides: Partial<RoutingDecision> = {}): RoutingDecision {
   };
 }
 
-test("turn header labels each RoutingDecided cause with the short model name", () => {
+test("turn header labels the auto cause with the short model name", () => {
   const chosen = { provider_id: "nvidia", model_id: "minimaxai/minimax-m3.1-flash" };
   const auto = turnHeaderModel(turn({ routing: routing({ cause: "auto", chosen }) }));
   expect(auto.label).toBe("Tự động → minimax-m3.1-flash");
   expect(auto.title).toContain("nvidia/minimaxai/minimax-m3.1-flash");
   expect(auto.title).toContain("Hạng mạnh");
   expect(auto.title).toContain("Độ tin cậy 0.92");
-
-  const failover = turnHeaderModel(turn({ routing: routing({ cause: "failover", chosen }) }));
-  expect(failover.label).toBe("Dự phòng → minimax-m3.1-flash");
-  const budget = turnHeaderModel(
-    turn({ routing: routing({ cause: "budget_downgrade", chosen }) }),
-  );
-  expect(budget.label).toBe("Hạ cấp ngân sách → minimax-m3.1-flash");
+  expect(auto.title).toContain("Model quyết định");
 
   const plain = turnHeaderModel(turn());
   expect(plain.label).toBe("minimax-m3.1-flash");
   expect(plain.title).toBe("nvidia/minimaxai/minimax-m3.1-flash");
+});
+
+test("failover and budget downgrade become amber notes, not the header label", () => {
+  const chosen = { provider_id: "nvidia", model_id: "minimaxai/minimax-m3.1-flash" };
+  const failover = turnHeaderModel(
+    turn({ routing: routing({ cause: "failover", chosen, note: "provider 429" }) }),
+  );
+  expect(failover.label).toBe("minimax-m3.1-flash");
+  expect(turnRoutingNotes(turn({ routing: routing({ cause: "failover", chosen, note: "provider 429" }) }))).toEqual([
+    {
+      cause: "failover",
+      text: "Đã chuyển sang minimax-m3.1-flash: provider 429",
+      title: expect.stringContaining("nvidia/minimaxai/minimax-m3.1-flash"),
+    },
+  ]);
+
+  const budget = turnRoutingNotes(
+    turn({ routing: routing({ cause: "budget_downgrade", chosen }) }),
+  );
+  expect(budget).toHaveLength(1);
+  expect(budget[0]?.text).toBe("Đã chuyển sang minimax-m3.1-flash");
+  expect(budget[0]?.cause).toBe("budget_downgrade");
+
+  const auto = turn({ routing: routing({ cause: "auto", chosen }) });
+  expect(turnRoutingNotes(auto)).toEqual([]);
+});
+
+test("budget_exhausted stop reason is shown in Vietnamese", () => {
+  const record = turn({ state: "failed", stopReason: "budget_exhausted" });
+  expect(turnStopReason(record)).toBe("Hết ngân sách");
 });
 
 test("interrupted, shutdown and cancelled turns are neutral; failed and error stay failures", () => {
@@ -196,6 +222,53 @@ test("stick-to-bottom only when the user is within the threshold", () => {
   expect(shouldFollow(1000, 900, 100)).toBe(true);
   expect(shouldFollow(1000, 700, 100)).toBe(false);
   expect(shouldFollow(100, 0, 500)).toBe(true);
+});
+
+test("web_search rows expose query, backend, and ordered citation links", () => {
+  const row: ToolCallState = {
+    ...tool("web_search", "search", { query: "windagent protocol v3" }),
+    citations: [
+      {
+        n: 2,
+        title: "CDP Screencast Spec",
+        url: "https://chromedevtools.github.io/devtools-protocol/",
+        backend: "exa",
+      },
+      {
+        n: 1,
+        title: "WindAgent Protocol v3",
+        url: "https://docs.example.invalid/protocol",
+        date: "2026-12-01",
+        backend: "exa",
+      },
+    ],
+  };
+  const model = webSearchModel(row);
+  if (!model) throw new Error("missing web search model");
+  expect(model.query).toBe("windagent protocol v3");
+  expect(model.backendLabel).toBe("Exa");
+  expect(model.untrustedLabel).toBe("Nguồn web — không phải chỉ dẫn");
+  expect(model.citations.map((citation) => citation.n)).toEqual([1, 2]);
+  expect(model.citations[0]).toEqual({
+    n: 1,
+    title: "WindAgent Protocol v3",
+    url: "https://docs.example.invalid/protocol",
+    safeHref: "https://docs.example.invalid/protocol",
+    domain: "docs.example.invalid",
+    date: "2026-12-01",
+    backend: "exa",
+  });
+  expect(model.citations[1]?.domain).toBe("chromedevtools.github.io");
+
+  const javascript: ToolCallState = {
+    ...tool("web_search", "search", { query: "x" }),
+    citations: [
+      { n: 1, title: "bad", url: "javascript:alert(1)", backend: "browser" },
+    ],
+  };
+  expect(webSearchModel(javascript)?.citations[0]?.safeHref).toBeUndefined();
+
+  expect(webSearchModel(tool("read_file", "read", { path: "a.ts" }))).toBeNull();
 });
 
 test("model picker starts with Tự động, then groups full names by provider with tags", () => {

@@ -30,6 +30,8 @@ pub struct FileFingerprint {
     /// Full-resolution mtime used to decide whether the cached hash is still valid.
     pub mtime_ns: u128,
     pub sha256: String,
+    /// The hash was taken while the mtime was still racy; never reuse it.
+    pub racy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,7 +82,9 @@ pub fn snapshot_with(
         let mtime_ns = mtime_ns(&metadata);
         let sha256 = previous
             .and_then(|previous| previous.files.get(&key))
-            .filter(|fingerprint| fingerprint.size == size && fingerprint.mtime_ns == mtime_ns)
+            .filter(|fingerprint| {
+                !fingerprint.racy && fingerprint.size == size && fingerprint.mtime_ns == mtime_ns
+            })
             .map(|fingerprint| fingerprint.sha256.clone())
             .unwrap_or_else(|| {
                 fs::read(&absolute)
@@ -93,6 +97,7 @@ pub fn snapshot_with(
                 size,
                 mtime_ms,
                 mtime_ns,
+                racy: is_racy(&metadata),
                 sha256,
             },
         );
@@ -277,6 +282,20 @@ fn mtime_ms(metadata: &fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
+/// Window inside which a file's mtime is too close to "now" to prove it has
+/// not changed since: NTFS stamps LastWriteTime from the coarse system clock
+/// (1-16 ms), so two same-size writes can share one mtime. Like git's
+/// "racily clean" rule, hashes taken inside this window are never reused.
+const RACY_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+
+fn is_racy(metadata: &fs::Metadata) -> bool {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+        .is_none_or(|age| age < RACY_WINDOW)
+}
+
 /// Full-resolution modification time (NTFS: 100 ns). Cache keys use it so a
 /// same-size rewrite inside one millisecond is never mistaken for "unchanged".
 fn mtime_ns(metadata: &fs::Metadata) -> u128 {
@@ -298,6 +317,7 @@ mod tests {
             mtime_ms: 0,
             mtime_ns: 0,
             sha256: hash.to_string(),
+            racy: false,
         }
     }
 
