@@ -4,21 +4,20 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use windagent_gateway::Provider;
+use windagent_gateway::{CredentialSource, Provider};
 use windagent_protocol::v3::{
     AGENTS_LIST, AgentInfo, AgentsListParams, AgentsListResult, AuthKind, BLOB_READ,
     BROWSER_STATUS, BUDGETS_STATUS, BlobReadParams, BlobReadResult, BrowserStatusParams,
-    BrowserStatusResult, BudgetState, BudgetStatus, BudgetsStatusParams, BudgetsStatusResult,
-    CREDENTIALS_DELETE, CREDENTIALS_PROMPT, CREDENTIALS_STATUS, CredentialStatus,
-    CredentialsDeleteParams, CredentialsDeleteResult, CredentialsPromptParams,
-    CredentialsPromptResult, CredentialsStatusParams, CredentialsStatusResult, ErrorCode,
-    MODELS_LIST, MODELS_REFRESH, ModelsListParams, ModelsListResult, ModelsRefreshParams,
-    ModelsRefreshResult, OLLAMA_STATUS, OllamaStatusParams, OllamaStatusResult, PROVIDERS_LIST,
-    PROVIDERS_REMOVE, PROVIDERS_TEST, PROVIDERS_UPSERT, ProviderId, ProviderInfo,
-    ProvidersListParams, ProvidersListResult, ProvidersRemoveParams, ProvidersRemoveResult,
-    ProvidersTestParams, ProvidersTestResult, ProvidersUpsertParams, ProvidersUpsertResult,
-    SETTINGS_GET, SETTINGS_UPDATE, SettingsGetParams, SettingsGetResult, SettingsUpdateParams,
-    SettingsUpdateResult, USAGE_SUMMARY, UsageGroup, UsageGroupBy, UsageSummaryParams,
+    BrowserStatusResult, BudgetsStatusParams, BudgetsStatusResult, CREDENTIALS_DELETE,
+    CREDENTIALS_PROMPT, CREDENTIALS_STATUS, CredentialStatus, CredentialsDeleteParams,
+    CredentialsDeleteResult, CredentialsPromptParams, CredentialsPromptResult,
+    CredentialsStatusParams, CredentialsStatusResult, ErrorCode, MODELS_LIST, MODELS_REFRESH,
+    ModelsListParams, ModelsListResult, ModelsRefreshParams, ModelsRefreshResult, OLLAMA_STATUS,
+    OllamaStatusParams, OllamaStatusResult, PROVIDERS_LIST, PROVIDERS_REMOVE, PROVIDERS_TEST,
+    PROVIDERS_UPSERT, ProviderId, ProviderInfo, ProvidersListParams, ProvidersListResult,
+    ProvidersRemoveParams, ProvidersRemoveResult, ProvidersTestParams, ProvidersUpsertParams,
+    ProvidersUpsertResult, SETTINGS_GET, SETTINGS_UPDATE, SettingsGetParams, SettingsGetResult,
+    SettingsUpdateParams, SettingsUpdateResult, USAGE_SUMMARY, UsageGroup, UsageSummaryParams,
     UsageSummaryResult,
 };
 use windagent_store::{AuditKind, AuditRecord, Sha256Hex};
@@ -118,10 +117,10 @@ async fn models_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             supports_tools: entry.supports_tools,
             supports_reasoning: entry.supports_reasoning,
             has_key: entry.has_key,
-            free: false,
-            local: entry.protocol == windagent_protocol::v3::Protocol::Ollama,
-            price: None,
-            health: None,
+            free: entry.free,
+            local: entry.local,
+            price: entry.price,
+            health: entry.health,
             vram_mib: None,
         })
         .collect();
@@ -227,14 +226,12 @@ async fn providers_remove(ctx: Arc<HostContext>, params: Value) -> HandlerResult
     to_value(ProvidersRemoveResult {})
 }
 
-async fn providers_test(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: ProvidersTestParams = parse(params)?;
-    // Probing lands in the gateway phase; the contract is stable now.
-    to_value(ProvidersTestResult {
-        ok: false,
-        latency_ms: None,
-        error_code: Some("not_implemented".to_string()),
-    })
+async fn providers_test(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: ProvidersTestParams = parse(params)?;
+    if !credential_known(&ctx, &params.provider_id) {
+        return Err(ErrorCode::NotFound);
+    }
+    to_value(ctx.state().gateway.test_provider(&params.provider_id).await)
 }
 
 async fn ollama_status(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -304,40 +301,114 @@ async fn credentials_prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResu
         return Err(ErrorCode::InvalidParams);
     }
     let target = windagent_platform::cred::target(state.profile, params.provider_id.as_str());
-    if state.test_credentials.is_some() {
-        // The Windows dialog cannot run headless; tests inject the key with
-        // the debug-only method instead.
-        return to_value(CredentialsPromptResult { stored: false });
-    }
-    let display = provider_display(&ctx, &params.provider_id);
-    let hwnd = params.parent_hwnd.get();
-    let outcome = tokio::task::spawn_blocking(move || {
-        windagent_platform::cred::prompt(&target, &display, hwnd as isize)
-    })
-    .await
-    .map_err(|_| ErrorCode::Internal)?
-    .map_err(|_| ErrorCode::Internal)?;
-    let stored = matches!(outcome, windagent_platform::cred::PromptOutcome::Stored);
+    let stored = if let Some(memory) = &state.test_credentials {
+        // The Windows dialog cannot run headless; tests seed the raw value with
+        // `debug/set_test_credential` and this path normalises it.
+        memory
+            .read(&params.provider_id)
+            .map_err(|_| ErrorCode::Internal)?
+    } else {
+        let display = provider_display(&ctx, &params.provider_id);
+        let prompt_target = target.clone();
+        let hwnd = params.parent_hwnd.get();
+        let outcome = tokio::task::spawn_blocking(move || {
+            windagent_platform::cred::prompt(&prompt_target, &display, hwnd as isize)
+        })
+        .await
+        .map_err(|_| ErrorCode::Internal)?
+        .map_err(|_| ErrorCode::Internal)?;
+        if outcome != windagent_platform::cred::PromptOutcome::Stored {
+            audit_credential_prompt(state.as_ref(), &params.provider_id, "cancelled", None)?;
+            notify_credential(state.as_ref(), &params.provider_id, false).await;
+            return to_value(CredentialsPromptResult {
+                stored: false,
+                error_code: None,
+            });
+        }
+        windagent_platform::cred::read(&target).map_err(|_| ErrorCode::Internal)?
+    };
+    let Some(raw) = stored else {
+        audit_credential_prompt(state.as_ref(), &params.provider_id, "cancelled", None)?;
+        notify_credential(state.as_ref(), &params.provider_id, false).await;
+        return to_value(CredentialsPromptResult {
+            stored: false,
+            error_code: None,
+        });
+    };
+
+    let result = match windagent_gateway::normalise_key(params.provider_id.as_str(), raw.as_str()) {
+        Ok(trimmed) => {
+            if trimmed != raw.as_str() {
+                if let Some(memory) = &state.test_credentials {
+                    memory.insert(&params.provider_id, &trimmed);
+                } else {
+                    windagent_platform::cred::write(&target, &trimmed)
+                        .map_err(|_| ErrorCode::Internal)?;
+                }
+            }
+            crate::state::register_key(&trimmed);
+            CredentialsPromptResult {
+                stored: true,
+                error_code: None,
+            }
+        }
+        Err(error) => {
+            if let Some(memory) = &state.test_credentials {
+                memory.remove(&params.provider_id);
+            } else {
+                windagent_platform::cred::delete(&target).map_err(|_| ErrorCode::Internal)?;
+            }
+            audit_credential_prompt(
+                state.as_ref(),
+                &params.provider_id,
+                "rejected",
+                Some(error.code()),
+            )?;
+            notify_credential(state.as_ref(), &params.provider_id, false).await;
+            return to_value(CredentialsPromptResult {
+                stored: false,
+                error_code: Some(error.code().to_string()),
+            });
+        }
+    };
+    audit_credential_prompt(state.as_ref(), &params.provider_id, "stored", None)?;
+    notify_credential(state.as_ref(), &params.provider_id, true).await;
+    to_value(result)
+}
+
+fn audit_credential_prompt(
+    state: &crate::state::HostState,
+    provider_id: &ProviderId,
+    result: &str,
+    error_code: Option<&str>,
+) -> Result<(), ErrorCode> {
     state
         .audit
         .append(AuditRecord::new(
             AuditKind::Credential,
             json!({
-                "provider_id": params.provider_id.as_str(),
+                "provider_id": provider_id.as_str(),
                 "action": "prompt",
-                "result": if stored { "stored" } else { "cancelled" },
+                "result": result,
+                "error_code": error_code,
             }),
         ))
-        .map_err(|_| ErrorCode::Internal)?;
+        .map_err(|_| ErrorCode::Internal)
+}
+
+async fn notify_credential(
+    state: &crate::state::HostState,
+    provider_id: &ProviderId,
+    has_key: bool,
+) {
     if let Some(notifier) = state.notifier() {
         notifier
             .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
-                provider_id: params.provider_id,
-                has_key: stored,
+                provider_id: provider_id.clone(),
+                has_key,
             })
             .await;
     }
-    to_value(CredentialsPromptResult { stored })
 }
 
 async fn credentials_delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -403,50 +474,80 @@ async fn usage_summary(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     if params.to.get() < params.from.get() {
         return Err(ErrorCode::InvalidParams);
     }
-    let group_by = match params.group_by {
-        windagent_protocol::v3::UsageGroupBy::Day => UsageGroupBy::Day,
-        windagent_protocol::v3::UsageGroupBy::Provider => UsageGroupBy::Provider,
-        windagent_protocol::v3::UsageGroupBy::Model => UsageGroupBy::Model,
-    };
+    let group_by = params.group_by;
     let from = i64::try_from(params.from.get()).map_err(|_| ErrorCode::InvalidParams)?;
     let to = i64::try_from(params.to.get()).map_err(|_| ErrorCode::InvalidParams)?;
     let rows = state
         .index
-        .reader(move |reader| reader.usage_summary(from, to, group_by))
+        .reader(move |reader| reader.usage_cost_rows(from, to))
         .await?;
-    let groups = rows
+    let mut groups: std::collections::BTreeMap<String, UsageAccumulator> =
+        std::collections::BTreeMap::new();
+    for row in rows {
+        let key = match group_by {
+            windagent_protocol::v3::UsageGroupBy::Day => row.day,
+            windagent_protocol::v3::UsageGroupBy::Provider => row.provider_id.clone(),
+            windagent_protocol::v3::UsageGroupBy::Model => {
+                format!("{}/{}", row.provider_id, row.model_id)
+            }
+        };
+        let cost = state
+            .gateway
+            .model_cost_usd(
+                &ProviderId::from(row.provider_id),
+                &windagent_protocol::v3::ModelId::from(row.model_id),
+                row.input_tokens,
+                row.output_tokens,
+            )
+            .and_then(|value| windagent_gateway::parse_usd_micros(&value));
+        let group = groups.entry(key).or_default();
+        group.input_tokens = group.input_tokens.saturating_add(row.input_tokens);
+        group.output_tokens = group.output_tokens.saturating_add(row.output_tokens);
+        group.reasoning_tokens = group.reasoning_tokens.saturating_add(row.reasoning_tokens);
+        group.cache_tokens = group.cache_tokens.saturating_add(row.cache_tokens);
+        group.calls = group.calls.saturating_add(row.calls);
+        if !group.cost_seen {
+            group.cost_micros = cost;
+            group.cost_seen = true;
+        } else {
+            group.cost_micros = match (group.cost_micros, cost) {
+                (Some(total), Some(cost)) => Some(total.saturating_add(cost)),
+                _ => None,
+            };
+        }
+    }
+    let groups = groups
         .into_iter()
-        .map(|row| UsageGroup {
-            key: row.key,
-            input_tokens: safe(row.input_tokens),
-            output_tokens: safe(row.output_tokens),
-            reasoning_tokens: safe(row.reasoning_tokens),
-            cache_tokens: safe(row.cache_tokens),
-            calls: safe(row.calls),
-            cost_usd: None,
+        .map(|(key, group)| UsageGroup {
+            key,
+            input_tokens: safe(group.input_tokens),
+            output_tokens: safe(group.output_tokens),
+            reasoning_tokens: safe(group.reasoning_tokens),
+            cache_tokens: safe(group.cache_tokens),
+            calls: safe(group.calls),
+            cost_usd: group.cost_micros.map(windagent_gateway::format_usd),
         })
         .collect();
     to_value(UsageSummaryResult { groups })
 }
 
+#[derive(Default)]
+struct UsageAccumulator {
+    input_tokens: u64,
+    output_tokens: u64,
+    reasoning_tokens: u64,
+    cache_tokens: u64,
+    calls: u64,
+    cost_seen: bool,
+    cost_micros: Option<u64>,
+}
+
 async fn budgets_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: BudgetsStatusParams = parse(params)?;
-    let settings = ctx.state().settings_snapshot();
-    let budgets = settings
-        .budgets
-        .iter()
-        .map(|budget| BudgetStatus {
-            id: budget.id.clone(),
-            scope: budget.scope,
-            provider_id: budget.provider_id.clone(),
-            period: budget.period,
-            limit_usd: budget.limit_usd.clone(),
-            spent_usd: "0".to_string(),
-            reserved_usd: "0".to_string(),
-            state: BudgetState::Ok,
-        })
-        .collect();
-    to_value(BudgetsStatusResult { budgets })
+    let state = ctx.state();
+    to_value(BudgetsStatusResult {
+        budgets: state.gateway.budget_status(),
+    })
 }
 
 async fn settings_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -472,6 +573,10 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     }
     crate::state::save_settings(&state.profile_root, &params.settings)
         .map_err(|_| ErrorCode::Internal)?;
+    state.gateway.configure(
+        params.settings.routing.clone(),
+        params.settings.budgets.clone(),
+    );
     if let Ok(mut settings) = state.settings.write() {
         *settings = params.settings.clone();
     }

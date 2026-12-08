@@ -799,6 +799,10 @@
     "CredentialsPromptResult": {
       "additionalProperties": false,
       "properties": {
+        "error_code": {
+          "description": "`doubled_paste` or `bad_format` when the host rejected and deleted the\nentered value (SEC-G4-013).",
+          "type": "string"
+        },
         "stored": {
           "type": "boolean"
         }

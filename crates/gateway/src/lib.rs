@@ -5,6 +5,7 @@
 //! provider/model catalogue (DES-G3-053) and usage accounting (DES-G3-054).
 
 pub mod adapters;
+pub mod budget;
 pub mod catalog;
 pub mod credentials;
 pub mod error;
@@ -14,12 +15,17 @@ pub mod sse;
 pub mod translate;
 pub mod types;
 
+pub use budget::{
+    BudgetLedger, MemoryBudgetLedger, Price, PriceTable, format_usd, parse_usd_micros,
+};
 pub use catalog::{CatalogError, CatalogModel, DEFAULT_CONTEXT_WINDOW, ModelCatalogEntry};
-pub use credentials::{CredentialSource, MemoryCredentials, PlatformCredentials};
+pub use credentials::{
+    CredentialSource, KeyError, MemoryCredentials, PlatformCredentials, normalise_key,
+};
 pub use error::{GatewayError, parse_retry_after};
 pub use providers::{DEFAULT_IDLE_TIMEOUT, Provider};
 pub use scheduler::{Gateway, GatewayConfig, NoopUsageSink, UsageRecord, UsageSink};
 pub use types::{
     FinishReason, ImageSource, Message, ModelEvent, ModelGateway, ModelRequest, Part,
-    ReasoningEffort, Role, ToolChoice, ToolKindIr, ToolSpec, Usage,
+    ReasoningEffort, RerouteCause, Role, ToolChoice, ToolKindIr, ToolSpec, Usage,
 };

@@ -47,6 +47,11 @@ impl ProfileRoot {
         self.root.join("index").join("windagent.sqlite")
     }
 
+    /// `usage/budgets.sqlite`, outside the rebuildable index.
+    pub fn budget_ledger_path(&self) -> PathBuf {
+        self.root.join("usage").join("budgets.sqlite")
+    }
+
     pub fn audit_dir(&self) -> PathBuf {
         self.root.join("audit")
     }

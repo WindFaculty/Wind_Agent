@@ -66,6 +66,7 @@
 //! connections. Rebuilds go to a temporary database and are swapped in.
 
 pub mod audit;
+pub mod budget;
 pub mod cas;
 pub mod eventlog;
 pub mod index;
@@ -73,6 +74,7 @@ pub mod paths;
 pub mod retention;
 
 pub use audit::{AuditKind, AuditLog, AuditRecord};
+pub use budget::BudgetLedger;
 pub use cas::{ObjectMeta, ObjectStore, Sha256Hex};
 pub use eventlog::{
     BatchWriter, Compaction, CompactionStarted, EventRecord, ItemCompleted, ItemDelta, LogRead,
@@ -82,7 +84,8 @@ pub use eventlog::{
 };
 pub use index::{
     ChangeSetRow, IndexReader, IndexWriter, ItemRow, RebuildJob, RebuildProgress, SCHEMA_VERSION,
-    SearchHit, SessionRow, TurnRow, UsageRow, WorkspaceInfo, needs_rebuild, rebuild,
+    SearchHit, SessionRow, TurnRow, UsageDetailRow, UsageRow, WorkspaceInfo, needs_rebuild,
+    rebuild,
 };
 pub use paths::{ProfileRoot, ensure_workspace_gitignore};
 pub use retention::{DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_BYTES, GcReport, delete_session, gc};

@@ -27,6 +27,8 @@ pub enum GatewayError {
     Network(String),
     /// The caller cancelled the call.
     Cancelled,
+    /// Every applicable budget is exhausted and no free/local model fits.
+    BudgetExhausted,
 }
 
 impl GatewayError {
@@ -43,12 +45,13 @@ impl GatewayError {
     }
 
     /// Only provider faults count towards the circuit breaker; a bad key or a
-    /// local cancellation must not open it.
+    /// local cancellation must not open it. 429 counts, 401/402/404 do not.
     #[must_use]
     pub const fn is_provider_failure(&self) -> bool {
         matches!(
             self,
-            Self::Overloaded { .. }
+            Self::RateLimited { .. }
+                | Self::Overloaded { .. }
                 | Self::Server { status: 500..=599 }
                 | Self::Timeout
                 | Self::Network(_)
@@ -71,6 +74,9 @@ impl GatewayError {
                 status: SafeU64::saturating(0),
             },
             Self::Cancelled => ErrorCode::Cancelled,
+            Self::BudgetExhausted => ErrorCode::ProviderError {
+                status: SafeU64::saturating(402),
+            },
         }
     }
 
@@ -89,6 +95,7 @@ impl GatewayError {
     pub fn from_response(status: u16, headers: &HeaderMap, body: &str) -> Self {
         match status {
             401 | 403 => Self::Auth,
+            408 => Self::Timeout,
             429 => Self::RateLimited {
                 retry_after: retry_after(headers).unwrap_or(Duration::from_secs(60)),
             },
@@ -133,6 +140,10 @@ impl std::fmt::Display for GatewayError {
             Self::Timeout => write!(formatter, "model stream idle timeout"),
             Self::Network(message) => write!(formatter, "model network error: {message}"),
             Self::Cancelled => write!(formatter, "model call cancelled"),
+            Self::BudgetExhausted => write!(
+                formatter,
+                "Đã hết ngân sách và không còn model miễn phí hoặc cục bộ phù hợp. Hãy nâng giới hạn hoặc đổi model."
+            ),
         }
     }
 }
@@ -173,6 +184,10 @@ mod tests {
         assert_eq!(
             GatewayError::from_response(401, &empty, ""),
             GatewayError::Auth
+        );
+        assert_eq!(
+            GatewayError::from_response(408, &empty, ""),
+            GatewayError::Timeout
         );
         assert_eq!(
             GatewayError::from_response(429, &empty, ""),
@@ -236,6 +251,19 @@ mod tests {
         );
         assert!(!GatewayError::Auth.is_provider_failure());
         assert!(GatewayError::Server { status: 500 }.is_provider_failure());
+        assert!(
+            GatewayError::RateLimited {
+                retry_after: Duration::from_secs(5)
+            }
+            .is_provider_failure()
+        );
+        assert!(
+            !GatewayError::Client {
+                status: 402,
+                body: String::new()
+            }
+            .is_provider_failure()
+        );
         assert!(GatewayError::Network("reset".into()).is_retryable_before_first_byte());
         assert!(GatewayError::Timeout.is_retryable_before_first_byte());
         assert!(GatewayError::Timeout.is_provider_failure());

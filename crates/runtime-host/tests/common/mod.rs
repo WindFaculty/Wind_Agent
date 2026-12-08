@@ -21,7 +21,7 @@ use axum::{
     Router,
     body::Bytes,
     extract::State,
-    http::{HeaderMap, header},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::post,
 };
@@ -228,7 +228,14 @@ impl Drop for MockProvider {
     }
 }
 
-async fn models_handler() -> Response {
+async fn models_handler(headers: HeaderMap) -> Response {
+    if headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("bad-key"))
+    {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
     axum::Json(json!({
         "data": [{ "id": "mock", "context_length": 128000, "supports_tools": true }]
     }))
@@ -316,6 +323,11 @@ fn text_events(text: &str) -> Vec<Value> {
         json!({
             "id": "mock-text",
             "choices": [{ "delta": {}, "finish_reason": "stop" }],
+        }),
+        json!({
+            "id": "mock-text",
+            "choices": [],
+            "usage": { "prompt_tokens": 3, "completion_tokens": 5, "total_tokens": 8 },
         }),
     ]
 }

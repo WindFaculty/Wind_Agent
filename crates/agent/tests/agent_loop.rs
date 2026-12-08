@@ -6,6 +6,7 @@ use std::time::Duration;
 use common::*;
 use serde_json::json;
 use windagent_agent::SessionError;
+use windagent_gateway::ModelEvent;
 use windagent_protocol::v3::{ContentBlock, SessionUpdate, TurnState};
 
 fn prompt_text(session: &windagent_agent::Session) -> Vec<ContentBlock> {
@@ -114,6 +115,84 @@ async fn one_turn_reads_searches_patches_runs_commands_and_updates_todos() {
     session.flush().await.expect("flush");
     let events = read_jsonl(&fixture.log_path);
     assert!(events.len() > 5);
+}
+
+#[tokio::test]
+async fn rerouted_is_persisted_and_pins_the_new_model_for_the_turn() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    let mut first = tool_calls(&[("read_file", json!({"path": "a.txt"}))]);
+    first.insert(
+        0,
+        ok(ModelEvent::Rerouted {
+            from: model_ref("mock-1"),
+            to: model_ref("mock-2"),
+            cause: windagent_gateway::RerouteCause::Failover,
+        }),
+    );
+    gateway.push(first);
+    gateway.push(text_reply("xong"));
+
+    let turn = session
+        .prompt(prompt_text(&session), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].model.model_id.as_str(), "mock-1");
+    assert_eq!(
+        requests[1].model.model_id.as_str(),
+        "mock-2",
+        "the rerouted model is pinned for the rest of the turn"
+    );
+    assert!(sink.updates().iter().any(|update| matches!(
+        &update.update,
+        SessionUpdate::RoutingDecided { chosen, cause, note, .. }
+            if chosen.model_id.as_str() == "mock-2"
+                && *cause == windagent_protocol::v3::RoutingCause::Failover
+                && note.is_some()
+    )));
+
+    session.flush().await.expect("flush");
+    let events = read_jsonl(&fixture.log_path);
+    assert!(
+        events
+            .iter()
+            .any(|event| event["type"] == "routing_decided"),
+        "RoutingDecided must be persisted: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn budget_exhausted_ends_the_turn_with_the_documented_stop_reason() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    gateway.push(vec![Err(windagent_gateway::GatewayError::BudgetExhausted)]);
+    let turn = session
+        .prompt(prompt_text(&session), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Failed);
+    assert_eq!(outcome.stop_reason, "budget_exhausted");
+    assert!(
+        outcome
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("ngân sách")),
+        "{outcome:?}"
+    );
 }
 
 #[tokio::test]
