@@ -300,7 +300,7 @@ export async function waitAssistantText(
 // ---------------------------------------------------------------------------
 
 function walk(dir: string, out: string[]): void {
-  let entries: ReturnType<typeof readdirSync>;
+  let entries: import("node:fs").Dirent[];
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch {
@@ -395,16 +395,18 @@ export interface TurnOutcome {
 export async function waitForTurnCompleted(
   root: string,
   sessionId: string,
-  afterTurnId: string | null,
-  timeoutMs = 240_000,
+  turnId: string | null,
+  // Reasoning models on free endpoints can take minutes per turn.
+  timeoutMs = 600_000,
 ): Promise<TurnOutcome> {
   return waitFor(
     () => {
       const events = sessionEvents(root, sessionId);
       const starts = events.filter((event) => event.type === "turn_started");
-      const start = [...starts]
-        .reverse()
-        .find((event) => event.turn_id !== afterTurnId);
+      // The given turn, or the newest one when the caller does not know it.
+      const start = turnId
+        ? starts.find((event) => event.turn_id === turnId)
+        : starts.at(-1);
       if (!start?.turn_id) return null;
       const completed = events.find(
         (event) =>
@@ -627,6 +629,10 @@ export function createFixtureRepo(root: string): FixtureRepo {
   );
 
   git(root, ["init", "-b", "main"]);
+  // A repo-local identity so the agent's own `git commit` works on machines
+  // without a global git identity.
+  git(root, ["config", "user.name", "M1 Fixture"]);
+  git(root, ["config", "user.email", "m1-fixture@example.invalid"]);
   git(root, ["add", "-A"]);
   git(root, ["commit", "-m", "fixture baseline"]);
 

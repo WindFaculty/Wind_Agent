@@ -904,8 +904,11 @@ impl HostState {
         for session in &sessions {
             cancels.push(session.interrupt_running());
         }
+        // DES-G3-002: turns get up to ~1.8 s to stop (killing child process
+        // trees included) so they finish as interrupted; the rest of the 2 s
+        // budget flushes logs. The bridge waits 3 s before killing the host.
         let _ = tokio::time::timeout(
-            Duration::from_secs(1),
+            Duration::from_millis(1800),
             futures_util::future::join_all(cancels),
         )
         .await;

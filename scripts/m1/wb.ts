@@ -14,7 +14,7 @@
  * Every scenario writes `<out-dir>/<WB-id>.json`:
  *   { id, status: pass|fail|skipped|manual, steps: [{name, ok, detail}],
  *     started, duration_ms } plus screenshots under `<out-dir>/screenshots/`.
- * WB-08 is a stub reporting `skipped: needs F7`.
+ * WB-08 needs the Codex CLI on PATH (its own login); it is skipped when absent.
  *
  * The secret canary runs after the scenarios and writes
  * `<out-dir>/canary.json`; it prints occurrence counts only, never key values.
@@ -223,6 +223,14 @@ function latestTurn(root: string, sessionId: string): LatestTurn | null {
   return last?.turn_id ? { turnId: last.turn_id, startedAt: last.ts } : null;
 }
 
+/**
+ * True for a `turn_started` newer than `before`. The event log is scanned from
+ * the beginning, so "a different turn id" would also match older turns.
+ */
+function isNewTurnStart(event: EventLine, before: LatestTurn | null): boolean {
+  return event.type === "turn_started" && (!before || event.ts > before.startedAt);
+}
+
 async function sendAndWait(
   ctx: ScenarioContext,
   sessionId: string,
@@ -234,7 +242,7 @@ async function sendAndWait(
   const started = await waitForEvent(
     ctx.profileRoot,
     sessionId,
-    (event) => event.type === "turn_started" && event.turn_id !== before?.turnId,
+    (event) => isNewTurnStart(event, before),
     120_000,
     "turn_started",
   );
@@ -433,7 +441,7 @@ async function wb03Cancel(ctx: ScenarioContext): Promise<void> {
       const started = await waitForEvent(
         ctx.profileRoot,
         sessionId,
-        (event) => event.type === "turn_started" && event.turn_id !== before?.turnId,
+        (event) => isNewTurnStart(event, before),
         120_000,
         "turn_started",
       );
@@ -479,7 +487,7 @@ async function wb03Cancel(ctx: ScenarioContext): Promise<void> {
       const started = await waitForEvent(
         ctx.profileRoot,
         sessionId,
-        (event) => event.type === "turn_started" && event.turn_id !== before?.turnId,
+        (event) => isNewTurnStart(event, before),
         120_000,
         "turn_started",
       );
@@ -548,7 +556,7 @@ async function wb04CloseMidTurn(ctx: ScenarioContext): Promise<void> {
       const started = await waitForEvent(
         ctx.profileRoot,
         sessionId as string,
-        (event) => event.type === "turn_started" && event.turn_id !== before?.turnId,
+        (event) => isNewTurnStart(event, before),
         120_000,
         "turn_started",
       );
@@ -576,15 +584,18 @@ async function wb04CloseMidTurn(ctx: ScenarioContext): Promise<void> {
       // Opening the session materialises the terminal state in the index.
       await relaunched.cdp.click('[data-testid="session-item"]');
       await relaunched.cdp.waitForSelector(".message-user, .message-assistant, .error-card", 60_000);
-      const terminal = sessionEvents(ctx.profileRoot, sessionId).findLast(
-        (event) => event.type === "turn_completed" && event.turn_id === interruptedTurn,
+      const terminal = [...sessionEvents(ctx.profileRoot, sessionId)].reverse().find(
+        (event: EventLine) => event.type === "turn_completed" && event.turn_id === interruptedTurn,
       );
-      if (terminal) {
+      // A graceful close finishes the turn as interrupted (stop_reason
+      // shutdown); a killed host leaves it open and recovery marks it.
+      if (terminal && terminal.payload.state !== "interrupted") {
         throw new Error(
-          `closing the window finished turn ${interruptedTurn} as ${String(terminal.payload.state)}; ` +
-            "Interrupted requires the host to die before it writes turn_completed",
+          `closing the window finished turn ${interruptedTurn} as ${String(terminal.payload.state)}, expected interrupted`,
         );
       }
+      ctx.facts.close_terminal_state = terminal ? terminal.payload.state : "open (marked on recovery)";
+      ctx.facts.close_stop_reason = terminal?.payload.stop_reason ?? null;
       let resumeVisible = false;
       for (let attempt = 0; attempt < 12 && !resumeVisible; attempt += 1) {
         await relaunched.cdp.click('[data-testid="nav-history"]');
@@ -697,12 +708,20 @@ async function wb05MultiFileReview(ctx: ScenarioContext): Promise<void> {
       return "main.js hunk reverted; other two fixes kept";
     });
     await steps.run("agent commits in English and answers in Vietnamese", async () => {
+      const baseline = runProcess(["git", "rev-parse", "HEAD"], ctx.fixture.root).stdout.trim();
       await app.cdp.click('[data-testid="nav-workspace"]');
       await sendAndWait(
         ctx,
         sessionId,
-        "Stage all current changes with git and create one commit. Write the commit subject in English. Reply to me in Vietnamese.",
+        [
+          "Do not edit, fix or read any file: the working tree is final as it is.",
+          "Use run_command once to run exactly: git add -A; git commit -m \"<subject>\"",
+          "where <subject> is a short English commit subject you write.",
+          "Then reply to me in Vietnamese with one sentence.",
+        ].join(" "),
       );
+      const head = runProcess(["git", "rev-parse", "HEAD"], ctx.fixture.root).stdout.trim();
+      if (head === baseline) throw new Error("the agent did not create a new git commit");
       const subject = runProcess(["git", "log", "-1", "--format=%s"], ctx.fixture.root).stdout.trim();
       if (!subject) throw new Error("no git commit was created");
       if (!/^[\x20-\x7e]+$/.test(subject)) throw new Error(`commit subject is not ASCII: ${subject}`);
@@ -762,7 +781,7 @@ async function wb06AskList(ctx: ScenarioContext): Promise<void> {
       const started = await waitForEvent(
         ctx.profileRoot,
         sessionId,
-        (event) => event.type === "turn_started" && event.turn_id !== before?.turnId,
+        (event) => isNewTurnStart(event, before),
         120_000,
         "turn_started",
       );
@@ -902,6 +921,8 @@ async function wb07Compaction(ctx: ScenarioContext): Promise<void> {
     });
   } finally {
     await stopApp(ctx);
+    // The profile is shared by later scenarios: drop the small-window override.
+    writeUserCatalog(ctx.profileRoot, [], []);
   }
 }
 
@@ -1058,7 +1079,7 @@ async function wb10Editor(ctx: ScenarioContext): Promise<void> {
       await waitForEvent(
         ctx.profileRoot,
         sessionId,
-        (event) => event.type === "turn_started" && event.turn_id !== before?.turnId,
+        (event) => isNewTurnStart(event, before),
         120_000,
         "turn_started",
       );
@@ -1093,7 +1114,7 @@ async function wb10Editor(ctx: ScenarioContext): Promise<void> {
       const started = await waitForEvent(
         ctx.profileRoot,
         sessionId,
-        (event) => event.type === "turn_started" && event.turn_id !== before?.turnId,
+        (event) => isNewTurnStart(event, before),
         120_000,
         "turn_started",
       );
@@ -1148,6 +1169,139 @@ async function wb10Editor(ctx: ScenarioContext): Promise<void> {
 // Runner
 // ---------------------------------------------------------------------------
 
+async function wb08Subagents(ctx: ScenarioContext): Promise<void> {
+  const { steps } = ctx;
+  const codex = runProcess(["codex", "--version"], ctx.fixture.root, { allowFailure: true });
+  ctx.facts.codex_version = codex.stdout.trim() || null;
+  if (ctx.dryRun) {
+    await steps.run("launch and open the fixture", async () => {
+      await startApp(ctx);
+      return "stopped before prompts (dry run)";
+    });
+    steps.skip("internal sub-agent and Codex edit files as ChangeSets", "dry run");
+    await stopApp(ctx);
+    return;
+  }
+  if (codex.code !== 0) {
+    steps.skip("Codex CLI edits in shared mode", "codex is not installed on PATH");
+  }
+  await startApp(ctx);
+  try {
+    const app = requireApp(ctx);
+    const sessionId = await createSession(app);
+    const internalMarker = `// checked by subagent ${ctx.fixture.marker}`;
+    const externalText = `external agent was here ${ctx.fixture.marker}`;
+    await steps.run("parent delegates to an internal sub-agent and to Codex", async () => {
+      const before = latestTurn(ctx.profileRoot, sessionId);
+      const tasks = [
+        "Use the spawn_agent tool twice, one call after the other. Do not edit files yourself.",
+        `1. spawn_agent with agent "internal", isolation "shared", task: "Insert this exact line as the first line of src/math.js: ${internalMarker}"`,
+      ];
+      if (codex.code === 0) {
+        tasks.push(
+          `2. spawn_agent with agent "codex", isolation "shared", task: "Create the file NOTES.md containing exactly one line: ${externalText}"`,
+        );
+      }
+      tasks.push("Then tell me in one sentence what each sub-agent did.");
+      await sendPrompt(app, tasks.join("\n"));
+      const started = await waitForEvent(
+        ctx.profileRoot,
+        sessionId,
+        (event) => isNewTurnStart(event, before),
+        120_000,
+        "turn_started",
+      );
+      // Answer the first-use external agent question; nothing else should ask.
+      const deadline = Date.now() + 600_000;
+      let allowed = false;
+      while (Date.now() < deadline) {
+        if (!allowed) {
+          const card = '[data-testid="permission-card"][data-category="external_agent"]';
+          const visible = await app.cdp.evaluate<boolean>(
+            `Boolean(document.querySelector(${JSON.stringify(card)}))`,
+          );
+          if (visible) {
+            await screenshot(ctx, "external-agent-ask");
+            await app.cdp.click(`${card} [data-testid="permission-allow"]`);
+            allowed = true;
+          }
+        }
+        const done = sessionEvents(ctx.profileRoot, sessionId).some(
+          (event) => event.type === "turn_completed" && event.turn_id === started.turn_id,
+        );
+        if (done) break;
+        await sleep(500);
+      }
+      const finished = sessionEvents(ctx.profileRoot, sessionId).find(
+        (event) => event.type === "turn_completed" && event.turn_id === started.turn_id,
+      );
+      if (!finished) throw new Error("the parent turn did not finish within 10 minutes");
+      ctx.facts.parent_turn_state = finished.payload.state;
+      if (codex.code === 0 && !allowed) {
+        throw new Error("no external_agent permission card appeared for the first Codex use");
+      }
+      await screenshot(ctx, "subagent-cards");
+      return `parent turn ${String(finished.payload.state)}`;
+    });
+    const spawned = sessionEvents(ctx.profileRoot, sessionId).filter(
+      (event) => event.type === "subagent_started",
+    );
+    ctx.facts.subagents = spawned.map((event) => ({
+      agent: event.payload.agent,
+      version: event.payload.version ?? null,
+      child_session_id: event.payload.child_session_id,
+    }));
+    const changesetsOf = (agent: string) =>
+      spawned
+        .filter((event) => event.payload.agent === agent)
+        .flatMap((event) =>
+          sessionEvents(ctx.profileRoot, String(event.payload.child_session_id)).concat(
+            sessionEvents(ctx.profileRoot, sessionId),
+          ),
+        )
+        .filter((event) => event.type === "changeset_recorded")
+        .map((event) => ({
+          source: String(event.payload.source),
+          files: (event.payload.files as { path: string }[] | undefined)?.map((file) => file.path) ?? [],
+        }));
+    await steps.run("internal sub-agent edit is a ChangeSet with source subagent", async () => {
+      const math = fileText(join(ctx.fixture.root, "src", "math.js")) ?? "";
+      if (!math.includes(internalMarker)) throw new Error("src/math.js does not contain the marker line");
+      const recorded = changesetsOf("internal").filter(
+        (entry) => entry.source === "subagent" && entry.files.includes("src/math.js"),
+      );
+      if (recorded.length === 0) {
+        throw new Error(`no subagent ChangeSet for src/math.js: ${JSON.stringify(changesetsOf("internal"))}`);
+      }
+      return "src/math.js changed through a subagent ChangeSet";
+    });
+    if (codex.code === 0) {
+      await steps.run("Codex edit is a ChangeSet with source external_agent", async () => {
+        const notes = fileText(join(ctx.fixture.root, "NOTES.md")) ?? "";
+        if (!notes.includes(externalText)) throw new Error("NOTES.md was not created by Codex");
+        const recorded = changesetsOf("codex").filter(
+          (entry) => entry.source === "external_agent" && entry.files.includes("NOTES.md"),
+        );
+        if (recorded.length === 0) {
+          throw new Error(`no external_agent ChangeSet for NOTES.md: ${JSON.stringify(changesetsOf("codex"))}`);
+        }
+        return `NOTES.md captured as external_agent (${String(ctx.facts.codex_version)})`;
+      });
+    }
+    await steps.run("review screen lists the sub-agent ChangeSets", async () => {
+      await app.cdp.click('[data-testid="nav-review"]');
+      await app.cdp.waitForSelector('[data-testid="changeset-item"]', 60_000);
+      await screenshot(ctx, "review");
+      const count = await app.cdp.evaluate<number>(
+        `document.querySelectorAll('[data-testid="changeset-item"]').length`,
+      );
+      return `${count} ChangeSet(s) listed`;
+    });
+  } finally {
+    await stopApp(ctx);
+  }
+}
+
 const SCENARIOS: { id: string; run: (ctx: ScenarioContext) => Promise<void> }[] = [
   { id: "WB-01", run: wb01Workspace },
   { id: "WB-02", run: wb02TwoModels },
@@ -1156,6 +1310,7 @@ const SCENARIOS: { id: string; run: (ctx: ScenarioContext) => Promise<void> }[] 
   { id: "WB-05", run: wb05MultiFileReview },
   { id: "WB-06", run: wb06AskList },
   { id: "WB-07", run: wb07Compaction },
+  { id: "WB-08", run: wb08Subagents },
   { id: "WB-09", run: wb09ModelManagement },
   { id: "WB-10", run: wb10Editor },
 ];
@@ -1256,7 +1411,7 @@ async function main(): Promise<void> {
   const requested = argv.filter((arg) => /^WB-\d+$/.test(arg));
   const all = argv.includes("all") || requested.length === 0;
   const ids = all
-    ? [...SCENARIOS.map((scenario) => scenario.id), "WB-08"]
+    ? SCENARIOS.map((scenario) => scenario.id)
     : requested;
   const config: RunConfig = {
     outDir: resolve(outDir),
@@ -1280,30 +1435,6 @@ async function main(): Promise<void> {
 
   try {
     for (const id of ids) {
-      if (id === "WB-08") {
-        const report: Report = {
-          id,
-          status: "skipped",
-          steps: [
-            {
-              name: "sub-agents and external agents",
-              ok: false,
-              status: "skipped",
-              detail: "skipped: needs F7",
-            },
-          ],
-          started: new Date().toISOString(),
-          duration_ms: 0,
-          dry_run: config.dryRun,
-          profile_root: config.profileRoot,
-          fixture: null,
-          screenshots: [],
-          facts: { reason: "needs F7" },
-        };
-        writeJsonReport(config.outDir, report);
-        console.log(`${id}: skipped (needs F7)`);
-        continue;
-      }
       const scenario = SCENARIOS.find((entry) => entry.id === id);
       if (!scenario) {
         console.error(`unknown scenario: ${id}`);

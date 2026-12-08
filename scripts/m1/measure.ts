@@ -97,7 +97,7 @@ function cargoExample(
 function percentile(sorted: number[], fraction: number): number {
   if (sorted.length === 0) return 0;
   const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(fraction * sorted.length) - 1));
-  return sorted[index];
+  return sorted[index] ?? 0;
 }
 
 async function measureLatency(options: Options): Promise<void> {
@@ -127,7 +127,7 @@ async function measureLatency(options: Options): Promise<void> {
       const stream = new ReadableStream<Uint8Array>({
         async pull(controller) {
           if (index < markers.length) {
-            const marker = markers[index++];
+            const marker = markers[index++] as string;
             if (!sentAt.has(marker)) sentAt.set(marker, Date.now());
             const event = {
               id: "m1lat",
@@ -265,7 +265,7 @@ async function measureLatency(options: Options): Promise<void> {
         marker,
         sent_ms: sentAt.get(marker) as number,
         appeared_ms: appearedAt[marker],
-        latency_ms: appearedAt[marker] - (sentAt.get(marker) as number),
+        latency_ms: (appearedAt[marker] as number) - (sentAt.get(marker) as number),
       }))
       .filter((sample) => sample.latency_ms >= 0 && sample.latency_ms < 60_000);
     const sorted = samples.map((sample) => sample.latency_ms).sort((left, right) => left - right);
@@ -482,11 +482,12 @@ async function measureMemory(options: Options): Promise<void> {
     for (const workspace of [fixtureA, fixtureB]) {
       await rpcOk(app, "workspace/open", { path: workspace });
     }
-    await app.cdp.send("Page.reload", { ignoreCache: true });
+    const session = app;
+    await session.cdp.send("Page.reload", { ignoreCache: true });
     await app.cdp.waitForSelector('[data-testid="app-shell"]', 120_000);
     await waitFor(
       () =>
-        app.cdp
+        session.cdp
           .evaluate<number>(
             `document.querySelectorAll('[data-testid="workspace-tab"]').length`,
           )

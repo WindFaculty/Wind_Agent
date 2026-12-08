@@ -319,6 +319,8 @@ button.small { padding: 0.2rem 0.5rem; font-size: 0.82rem; }
   min-height: 0;
   overflow: auto;
   padding: 0.9rem;
+}
+.chat-content {
   display: flex;
   flex-direction: column;
   gap: 0.9rem;

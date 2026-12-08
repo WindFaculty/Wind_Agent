@@ -86,7 +86,7 @@ interface CdpMessage {
 
 interface TrafficSink {
   write(chunk: string): unknown;
-  flush(): Promise<number>;
+  flush(): number | Promise<number>;
   end(): unknown;
 }
 

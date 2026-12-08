@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ContentBlock } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { loadMoreHistory, retryTurn, selectSession } from "../../state/runtime";
@@ -253,6 +253,44 @@ function TurnView({
   );
 }
 
+/** Distance from the bottom (px) that still counts as "following" the chat. */
+const FOLLOW_THRESHOLD = 48;
+
+/**
+ * Keeps the chat pinned to the newest content while the user is at the
+ * bottom; once they scroll up to read, streaming no longer moves the view.
+ * A ResizeObserver on the content fires once per frame after layout, so
+ * following costs no extra layout pass per streamed chunk (NFR-M1-001).
+ */
+function useFollowBottom(sessionId: string | undefined) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const following = useRef(true);
+
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+    if (!scroller || !content) return;
+    following.current = true;
+    scroller.scrollTop = scroller.scrollHeight;
+    const onScroll = () => {
+      following.current =
+        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_THRESHOLD;
+    };
+    const observer = new ResizeObserver(() => {
+      if (following.current) scroller.scrollTop = scroller.scrollHeight;
+    });
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    observer.observe(content);
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      observer.disconnect();
+    };
+  }, [sessionId]);
+
+  return { scrollRef, contentRef };
+}
+
 export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   const sessionId = useWorkspaceStore(
     (state) => state.activeSessionByWorkspace[workspaceId],
@@ -282,6 +320,7 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   useEffect(() => {
     if (sessionId) void selectSession(workspaceId, sessionId);
   }, [sessionId, workspaceId]);
+  const { scrollRef, contentRef } = useFollowBottom(sessionId);
 
   return (
     <section className="chat-panel" aria-label={vi.chat.ariaLabel}>
@@ -289,7 +328,8 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
         <p className="empty-state">{vi.chat.noSession}</p>
       ) : (
         <>
-          <div className="chat-scroll">
+          <div className="chat-scroll" ref={scrollRef}>
+            <div className="chat-content" ref={contentRef}>
             {loadError ? <p className="error-text">{vi.session.loadFailed}</p> : null}
             {hasMoreBefore ? (
               <button
@@ -314,6 +354,7 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
               ))
             )}
             {compacting ? <div className="compaction-indicator">{vi.chat.compaction}</div> : null}
+            </div>
           </div>
           {todo && todo.length > 0 && streaming ? <TodoList items={todo} /> : null}
           <Composer sessionId={sessionId} workspaceId={workspaceId} />

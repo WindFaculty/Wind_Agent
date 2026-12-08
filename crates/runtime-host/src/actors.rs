@@ -558,7 +558,7 @@ impl SessionActor {
         } else {
             self.session.cancel(Some(&turn_id)).await
         };
-        let deadline = Instant::now() + Duration::from_millis(1500);
+        let deadline = Instant::now() + Duration::from_millis(1750);
         while Instant::now() < deadline {
             match self.session.active_turn() {
                 Ok(Some(current)) if current == turn_id => {
