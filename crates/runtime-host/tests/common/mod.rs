@@ -382,6 +382,16 @@ impl HostProcess {
     }
 
     fn spawn_with_test_credentials(profile: &ProfileFixture, test_credentials: bool) -> Self {
+        Self::spawn_with_env(profile, test_credentials, &[])
+    }
+
+    /// Starts the host with extra environment variables (PATH prepends for fake
+    /// external agents in tests).
+    pub fn spawn_with_env(
+        profile: &ProfileFixture,
+        test_credentials: bool,
+        extra: &[(&str, String)],
+    ) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_windagent-runtime-host"));
         command
             .args([
@@ -395,6 +405,18 @@ impl HostProcess {
             .stderr(Stdio::null());
         if test_credentials {
             command.env("WINDAGENT_TEST_CREDENTIALS", "memory");
+        }
+        for (name, value) in extra {
+            if *name == "PATH" {
+                let mut paths =
+                    std::env::split_paths(std::ffi::OsStr::new(value)).collect::<Vec<_>>();
+                if let Some(existing) = std::env::var_os("PATH") {
+                    paths.extend(std::env::split_paths(&existing));
+                }
+                command.env("PATH", std::env::join_paths(paths).expect("PATH"));
+            } else {
+                command.env(name, value);
+            }
         }
         let mut child = command.spawn().expect("spawn runtime host");
         let mut input = child.stdin.take().expect("host stdin");
@@ -736,4 +758,9 @@ pub fn scan_tree_for(root: &Path, needle: &str) -> Vec<PathBuf> {
         }
     }
     hits
+}
+
+/// Flattened request text for substring assertions.
+pub fn request_text(request: &Value) -> String {
+    request.to_string()
 }

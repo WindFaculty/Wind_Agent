@@ -273,6 +273,13 @@ fn scrubbed_environment() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
     scrubbed_environment_from(std::env::vars_os())
 }
 
+/// Environment for any child process: WindAgent and provider-key variables are
+/// removed (SEC-G3-006, SEC-G3-008).
+#[must_use]
+pub fn scrubbed_environment_vars() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    scrubbed_environment()
+}
+
 /// Run one command. `sink` receives the complete output (up to 50 MiB) once the
 /// command finishes; `progress` receives the latest tail at most every 250 ms.
 pub async fn run_command(

@@ -5,16 +5,16 @@ pub mod item;
 
 pub use item::{Item, PersistedToolCall, ReasoningData};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windagent_gateway::{ModelGateway, ToolSpec};
-use windagent_policy::Rules;
+use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_protocol::v3::{
-    CallId, ChangeSetFileChange, ContentBlock, ErrorCode, HunkId, ItemId, ModelRef,
+    CallId, ChangeSetFileChange, ChangeSource, ContentBlock, ErrorCode, HunkId, ItemId, ModelRef,
     PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy, Protocol,
     RequestId, SafeU64, SessionId, SessionItem, SessionUpdate, SessionUpdateNotification,
     ToolCallId, TurnId, TurnState, VersionToken, WorkspaceUpdate,
@@ -47,6 +47,14 @@ pub const SNAPSHOT_PAGE_LIMIT: usize = 500;
 pub const DEFAULT_MAX_STEPS: usize = 200;
 /// Resume note required by DES-G3-035.
 pub const RESUME_NOTE: &str = "Lượt trước bị gián đoạn; kiểm tra trạng thái tệp trước khi tiếp tục";
+
+/// Result of a per-action policy evaluation (web_fetch hops, ACP fs calls).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ApproveOutcome {
+    Allow,
+    Deny(String),
+    Cancelled,
+}
 
 /// Errors raised by session operations.
 #[derive(Debug)]
@@ -215,6 +223,9 @@ pub struct Session {
     summary_model: Mutex<Option<ModelRef>>,
     protocol: Mutex<Protocol>,
     active: Mutex<Option<ActiveTurn>>,
+    /// Set when the host stops the turn because the app is closing: the turn
+    /// then ends `interrupted` (resumable) instead of `cancelled`.
+    shutting_down: AtomicBool,
     tokens: Mutex<TokenState>,
     versions: Mutex<HashMap<String, VersionToken>>,
     permissions: Arc<PermissionBroker>,
@@ -222,6 +233,8 @@ pub struct Session {
     prepare_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     rules: Mutex<Rules>,
     tools: Mutex<ToolRegistry>,
+    subagent_service: Mutex<Option<Arc<dyn crate::subagent::SubagentService>>>,
+    external_agents_used: Mutex<HashSet<String>>,
     context_window: AtomicU64,
     max_steps: AtomicUsize,
     command_timeout_s: AtomicU64,
@@ -255,6 +268,7 @@ impl Session {
             summary_model: Mutex::new(params.summary_model),
             protocol: Mutex::new(Protocol::OpenaiChat),
             active: Mutex::new(None),
+            shutting_down: AtomicBool::new(false),
             tokens: Mutex::new(TokenState::default()),
             versions: Mutex::new(HashMap::new()),
             permissions: Arc::new(PermissionBroker::new()),
@@ -262,6 +276,8 @@ impl Session {
             prepare_task: Mutex::new(None),
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
+            subagent_service: Mutex::new(None),
+            external_agents_used: Mutex::new(HashSet::new()),
             context_window: AtomicU64::new(
                 params
                     .context_window
@@ -442,6 +458,7 @@ impl Session {
             summary_model: Mutex::new(None),
             protocol: Mutex::new(Protocol::OpenaiChat),
             active: Mutex::new(None),
+            shutting_down: AtomicBool::new(false),
             tokens: Mutex::new(token_state),
             versions: Mutex::new(HashMap::new()),
             permissions: Arc::new(PermissionBroker::new()),
@@ -449,6 +466,8 @@ impl Session {
             prepare_task: Mutex::new(None),
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
+            subagent_service: Mutex::new(None),
+            external_agents_used: Mutex::new(HashSet::new()),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
@@ -566,6 +585,318 @@ impl Session {
         Ok(())
     }
 
+    /// Replaces the tool set (child sessions inherit the parent's tools).
+    pub fn set_tools(&self, registry: ToolRegistry) -> Result<(), SessionError> {
+        *self.lock(&self.tools)? = registry;
+        Ok(())
+    }
+
+    pub fn tool_registry(&self) -> Result<ToolRegistry, SessionError> {
+        Ok(self.lock(&self.tools)?.clone())
+    }
+
+    /// ChangeSet attribution: a sub-agent's edits carry `subagent`.
+    pub fn change_source(&self) -> Result<ChangeSource, SessionError> {
+        Ok(match self.kind()? {
+            windagent_store::eventlog::SessionKind::Subagent => ChangeSource::Subagent,
+            windagent_store::eventlog::SessionKind::Main => ChangeSource::Agent,
+        })
+    }
+
+    pub fn set_subagent_service(
+        &self,
+        service: Arc<dyn crate::subagent::SubagentService>,
+    ) -> Result<(), SessionError> {
+        *self.lock(&self.subagent_service)? = Some(service);
+        Ok(())
+    }
+
+    pub fn subagent_service(
+        &self,
+    ) -> Result<Option<Arc<dyn crate::subagent::SubagentService>>, SessionError> {
+        Ok(self.lock(&self.subagent_service)?.clone())
+    }
+
+    /// First external-agent use in this session (confirmed point 1).
+    pub fn external_agent_used(&self, name: &str) -> bool {
+        self.external_agents_used
+            .lock()
+            .map(|used| used.contains(name))
+            .unwrap_or(false)
+    }
+
+    /// Atomically claims the first use. Returns true when this call must ask.
+    /// Two concurrent `spawn_agent` calls of the same agent ask only once.
+    pub fn claim_external_agent(&self, name: &str) -> bool {
+        self.external_agents_used
+            .lock()
+            .map(|mut used| used.insert(name.to_string()))
+            .unwrap_or(true)
+    }
+
+    /// Releases a claim after the user denied the first use.
+    pub fn release_external_agent(&self, name: &str) {
+        if let Ok(mut used) = self.external_agents_used.lock() {
+            used.remove(name);
+        }
+    }
+
+    pub fn mark_external_agent_used(&self, name: &str) {
+        if let Ok(mut used) = self.external_agents_used.lock() {
+            used.insert(name.to_string());
+        }
+    }
+
+    /// Last assistant message of this session, used as the sub-agent result.
+    pub fn final_assistant_message(&self) -> Result<Option<(ItemId, String)>, SessionError> {
+        let inner = self.inner()?;
+        Ok(inner.items.iter().rev().find_map(|(_, item)| match item {
+            Item::AssistantMessage { item_id, text, .. } => Some((item_id.clone(), text.clone())),
+            _ => None,
+        }))
+    }
+
+    /// Emits `subagent_started` on the parent session (EVT-G3-001).
+    pub async fn emit_subagent_started(
+        &self,
+        child_session_id: &SessionId,
+        agent: &str,
+        task: &str,
+        version: Option<&str>,
+        turn_id: &TurnId,
+    ) -> Result<(), SessionError> {
+        self.emit_internal(
+            SessionUpdate::SubagentStarted {
+                child_session_id: child_session_id.clone(),
+                agent: agent.to_string(),
+                task: task.to_string(),
+                version: version.map(str::to_string),
+            },
+            Some(turn_id),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Emits `subagent_finished` on the parent session.
+    pub async fn emit_subagent_finished(
+        &self,
+        child_session_id: &SessionId,
+        status: &str,
+        summary_item_id: ItemId,
+        turn_id: &TurnId,
+    ) -> Result<(), SessionError> {
+        self.emit_internal(
+            SessionUpdate::SubagentFinished {
+                child_session_id: child_session_id.clone(),
+                status: status.to_string(),
+                summary_item_id,
+            },
+            Some(turn_id),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Emitted by external adapters when their stream starts.
+    pub async fn emit_external_notice(
+        &self,
+        turn_id: &TurnId,
+        text: &str,
+    ) -> Result<(), SessionError> {
+        let item_id = new_item_id();
+        self.emit_internal(
+            SessionUpdate::AgentMessageChunk {
+                item_id: item_id.clone(),
+                text: text.to_string(),
+            },
+            Some(turn_id),
+        )
+        .await?;
+        self.complete_item(Item::AssistantMessage {
+            item_id,
+            turn_id: turn_id.clone(),
+            text: text.to_string(),
+            reasoning: None,
+            tool_calls: Vec::new(),
+        })
+        .await?;
+        Ok(())
+    }
+
+    /// Records one external agent text/reasoning segment as an item.
+    pub async fn emit_external_text(
+        &self,
+        turn_id: &TurnId,
+        text: &str,
+        reasoning: bool,
+    ) -> Result<(), SessionError> {
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        let item_id = new_item_id();
+        let update = if reasoning {
+            SessionUpdate::AgentReasoningChunk {
+                item_id: item_id.clone(),
+                text: text.to_string(),
+            }
+        } else {
+            SessionUpdate::AgentMessageChunk {
+                item_id: item_id.clone(),
+                text: text.to_string(),
+            }
+        };
+        self.emit_internal(update, Some(turn_id)).await?;
+        self.complete_item(Item::AssistantMessage {
+            item_id,
+            turn_id: turn_id.clone(),
+            text: text.to_string(),
+            reasoning: reasoning.then(|| ReasoningData {
+                text: text.to_string(),
+                signature: None,
+            }),
+            tool_calls: Vec::new(),
+        })
+        .await?;
+        Ok(())
+    }
+
+    /// Records one external agent tool call and its latest status.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn emit_external_tool(
+        &self,
+        turn_id: &TurnId,
+        tool_call_id: &ToolCallId,
+        title: &str,
+        kind: windagent_protocol::v3::ToolKind,
+        status: windagent_protocol::v3::ToolStatus,
+        args_preview: &str,
+        output: Option<&str>,
+    ) -> Result<(), SessionError> {
+        self.emit_internal(
+            SessionUpdate::ToolCall {
+                item_id: new_item_id(),
+                tool_call_id: tool_call_id.clone(),
+                tool: title.to_string(),
+                title: title.to_string(),
+                kind,
+                args_preview: args_preview.to_string(),
+            },
+            Some(turn_id),
+        )
+        .await?;
+        self.emit_internal(
+            SessionUpdate::ToolCallUpdate {
+                tool_call_id: tool_call_id.clone(),
+                status,
+                output_preview: output.map(str::to_string),
+                content_ref: None,
+            },
+            Some(turn_id),
+        )
+        .await?;
+        if status == windagent_protocol::v3::ToolStatus::Completed {
+            self.complete_item(Item::ToolResult {
+                item_id: new_item_id(),
+                turn_id: turn_id.clone(),
+                tool_call_id: tool_call_id.clone(),
+                tool: title.to_string(),
+                text: output.unwrap_or_default().to_string(),
+                is_error: false,
+                content_ref: None,
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Asks the user through the approval broker (shared by tools that need an
+    /// ask outside the pre-execution policy pass, e.g. web_fetch redirects and
+    /// ACP permission requests).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn ask_user(
+        &self,
+        tool: &str,
+        args: &serde_json::Value,
+        tool_call_id: &ToolCallId,
+        turn_id: &TurnId,
+        category: PermissionCategory,
+        reason: &str,
+        details: Vec<String>,
+        cancel: &CancellationToken,
+    ) -> Result<crate::permission::WaitOutcome, SessionError> {
+        let request_id = new_request_id();
+        let hash = action_hash(tool, args);
+        let pending = self
+            .permissions()
+            .request(request_id.clone(), self.id(), turn_id, tool_call_id, &hash)
+            .map_err(|_| SessionError::Internal("không tạo được token duyệt".to_string()))?;
+        self.emit_permission_requested(
+            &request_id,
+            tool_call_id,
+            category,
+            reason.to_string(),
+            details,
+            None,
+            pending.token.clone(),
+            turn_id,
+        )
+        .await?;
+        let outcome = self.permissions().wait(&request_id, cancel).await;
+        let (decision, by) = match outcome {
+            crate::permission::WaitOutcome::Allow => {
+                (PermissionDecision::AllowOnce, PermissionResolvedBy::User)
+            }
+            crate::permission::WaitOutcome::Deny => {
+                (PermissionDecision::Deny, PermissionResolvedBy::User)
+            }
+            crate::permission::WaitOutcome::Cancelled => {
+                (PermissionDecision::Deny, PermissionResolvedBy::Cancel)
+            }
+        };
+        self.emit_permission_resolved(&request_id, decision, by, turn_id)
+            .await?;
+        Ok(outcome)
+    }
+
+    /// One policy evaluation over an action; asks when needed. Used by web_fetch
+    /// for redirect hops and by the ACP client for file access.
+    pub(crate) async fn approve_action(
+        &self,
+        tool: &str,
+        args: &serde_json::Value,
+        tool_call_id: &ToolCallId,
+        turn_id: &TurnId,
+        action: &windagent_policy::Action,
+        cancel: &CancellationToken,
+    ) -> Result<ApproveOutcome, SessionError> {
+        match evaluate(action, &self.rules()?) {
+            Decision::Allow => Ok(ApproveOutcome::Allow),
+            Decision::Deny { reason } => Ok(ApproveOutcome::Deny(reason)),
+            Decision::Ask {
+                category,
+                reason,
+                details,
+            } => match self
+                .ask_user(
+                    tool,
+                    args,
+                    tool_call_id,
+                    turn_id,
+                    category,
+                    &reason,
+                    details,
+                    cancel,
+                )
+                .await?
+            {
+                crate::permission::WaitOutcome::Allow => Ok(ApproveOutcome::Allow),
+                crate::permission::WaitOutcome::Deny => Ok(ApproveOutcome::Deny(reason)),
+                crate::permission::WaitOutcome::Cancelled => Ok(ApproveOutcome::Cancelled),
+            },
+        }
+    }
+
     pub fn tool_specs(&self) -> Result<Vec<ToolSpec>, SessionError> {
         Ok(self.lock(&self.tools)?.specs())
     }
@@ -657,6 +988,26 @@ impl Session {
         content: Vec<ContentBlock>,
         model_ref: Option<ModelRef>,
     ) -> Result<TurnId, SessionError> {
+        self.start_turn(content, model_ref, None).await
+    }
+
+    /// Same as [`Self::prompt`] with the parent turn recorded on
+    /// `turn_started` (sub-agent child sessions, DES-G3-033).
+    pub async fn prompt_with_parent(
+        &self,
+        content: Vec<ContentBlock>,
+        model_ref: Option<ModelRef>,
+        parent_turn_id: Option<TurnId>,
+    ) -> Result<TurnId, SessionError> {
+        self.start_turn(content, model_ref, parent_turn_id).await
+    }
+
+    async fn start_turn(
+        &self,
+        content: Vec<ContentBlock>,
+        model_ref: Option<ModelRef>,
+        parent_turn_id: Option<TurnId>,
+    ) -> Result<TurnId, SessionError> {
         let existing = self.active_turn()?;
         if let Some(turn_id) = existing {
             let terminal = self
@@ -699,7 +1050,7 @@ impl Session {
             .emit_internal(
                 SessionUpdate::TurnStarted {
                     turn_id: turn_id.clone(),
-                    parent_turn_id: None,
+                    parent_turn_id: parent_turn_id.clone(),
                     model_ref: model,
                 },
                 Some(&turn_id),
@@ -709,7 +1060,7 @@ impl Session {
             let mut inner = self.inner()?;
             inner.turns.push(TurnRecord {
                 turn_id: turn_id.clone(),
-                parent_turn_id: None,
+                parent_turn_id,
                 state: TurnState::Running,
                 stop_reason: None,
                 model_ref: recorded_model,
@@ -842,6 +1193,21 @@ impl Session {
         Ok(TurnState::CancelRequested)
     }
 
+    /// Stops the running turn because the host is shutting down. The turn
+    /// finishes as `interrupted` so the user can resume it after restart
+    /// (REQ-M1-007, WB-04); a user cancel still finishes as `cancelled`.
+    pub async fn interrupt_for_shutdown(
+        &self,
+        turn_id: Option<&TurnId>,
+    ) -> Result<TurnState, SessionError> {
+        self.shutting_down.store(true, Ordering::SeqCst);
+        self.cancel(turn_id).await
+    }
+
+    pub(crate) fn is_shutting_down(&self) -> bool {
+        self.shutting_down.load(Ordering::SeqCst)
+    }
+
     pub(crate) async fn acknowledge_cancel(&self, turn_id: &TurnId) -> Result<(), SessionError> {
         {
             let mut inner = self.inner()?;
@@ -873,6 +1239,15 @@ impl Session {
             Some(turn) if turn.turn_id == *turn_id => Ok(turn.cancel.clone()),
             _ => Err(SessionError::TurnNotFound(turn_id.clone())),
         }
+    }
+
+    /// Public handle for hosts that run work outside the agent loop (external
+    /// agents): cancels when this turn is cancelled.
+    pub fn cancellation_token(
+        &self,
+        turn_id: &TurnId,
+    ) -> Result<tokio_util::sync::CancellationToken, SessionError> {
+        self.turn_cancel_token(turn_id)
     }
 
     /// Finishes one turn exactly once. Repeated calls return the first outcome.
@@ -1685,12 +2060,57 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
                 "changeset_applied needs a changeset_recorded event".to_string(),
             ));
         }
-        SessionUpdate::SubagentStarted { .. } | SessionUpdate::SubagentFinished { .. } => {
-            return Err(SessionError::Internal(
-                "sub-agent updates are added by phase F7".to_string(),
-            ));
-        }
+        SessionUpdate::SubagentStarted {
+            child_session_id,
+            agent,
+            task,
+            version,
+        } => StoredEvent::Raw(windagent_store::eventlog::RawEvent {
+            type_name: "subagent_started".to_string(),
+            payload: serde_json::json!({
+                "child_session_id": child_session_id,
+                "agent": agent,
+                "task": task,
+                "version": version,
+            }),
+        }),
+        SessionUpdate::SubagentFinished {
+            child_session_id,
+            status,
+            summary_item_id,
+        } => StoredEvent::Raw(windagent_store::eventlog::RawEvent {
+            type_name: "subagent_finished".to_string(),
+            payload: serde_json::json!({
+                "child_session_id": child_session_id,
+                "status": status,
+                "summary_item_id": summary_item_id,
+            }),
+        }),
     })
+}
+
+/// Rebuilds `subagent_*` updates from their raw event payloads.
+fn raw_snapshot_update(payload: &serde_json::Value, type_name: &str) -> Option<SessionUpdate> {
+    match type_name {
+        "subagent_started" => Some(SessionUpdate::SubagentStarted {
+            child_session_id: serde_json::from_value(payload.get("child_session_id")?.clone())
+                .ok()?,
+            agent: payload.get("agent")?.as_str()?.to_string(),
+            task: payload.get("task")?.as_str()?.to_string(),
+            version: payload
+                .get("version")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string),
+        }),
+        "subagent_finished" => Some(SessionUpdate::SubagentFinished {
+            child_session_id: serde_json::from_value(payload.get("child_session_id")?.clone())
+                .ok()?,
+            status: payload.get("status")?.as_str()?.to_string(),
+            summary_item_id: serde_json::from_value(payload.get("summary_item_id")?.clone())
+                .ok()?,
+        }),
+        _ => None,
+    }
 }
 
 fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
@@ -1813,6 +2233,11 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
             stop_reason: payload.stop_reason.clone().unwrap_or_default(),
             error: payload.error.clone(),
         }),
+        StoredEvent::Raw(raw) => record
+            .event
+            .payload()
+            .ok()
+            .and_then(|payload| raw_snapshot_update(&payload, &raw.type_name)),
         _ => None,
     }
 }

@@ -40,7 +40,18 @@ export interface ModelCallState {
   usage?: TokenUsage;
 }
 
-export type ChatItemKind = "user" | "assistant" | "reasoning" | "tool";
+export type ChatItemKind = "user" | "assistant" | "reasoning" | "tool" | "subagent";
+
+export interface SubagentState {
+  childSessionId: string;
+  agent: string;
+  version?: string;
+  task: string;
+  status: string;
+  startedAt: number;
+  finishedAt?: number;
+  summaryItemId?: string;
+}
 
 export interface ToolCallState {
   toolCallId: string;
@@ -61,6 +72,7 @@ export interface ChatItemState {
   content?: ContentBlock[];
   complete: boolean;
   tool?: ToolCallState;
+  subagent?: SubagentState;
 }
 
 export interface TurnRecord {
@@ -425,6 +437,59 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
         files: update.files,
         seq,
       });
+      return;
+    }
+    case "subagent_started": {
+      setItem(session, seq, `subagent-${update.child_session_id}`, () => ({
+        itemId: `subagent-${update.child_session_id}`,
+        seq,
+        kind: "subagent",
+        text: "",
+        complete: false,
+        subagent: {
+          childSessionId: update.child_session_id,
+          agent: update.agent,
+          ...(update.version === undefined ? {} : { version: update.version }),
+          task: update.task,
+          status: "running",
+          startedAt: Date.now(),
+        },
+      }));
+      return;
+    }
+    case "subagent_finished": {
+      const itemId = `subagent-${update.child_session_id}`;
+      const existing = session.items[itemId];
+      if (existing?.subagent) {
+        session.items[itemId] = {
+          ...existing,
+          complete: true,
+          subagent: {
+            ...existing.subagent,
+            status: update.status,
+            finishedAt: Date.now(),
+            summaryItemId: update.summary_item_id,
+          },
+        };
+        return;
+      }
+      // A history page can start after the started event.
+      setItem(session, seq, itemId, () => ({
+        itemId,
+        seq,
+        kind: "subagent",
+        text: "",
+        complete: true,
+        subagent: {
+          childSessionId: update.child_session_id,
+          agent: "internal",
+          task: "",
+          status: update.status,
+          startedAt: Date.now(),
+          finishedAt: Date.now(),
+          summaryItemId: update.summary_item_id,
+        },
+      }));
       return;
     }
     case "turn_completed": {

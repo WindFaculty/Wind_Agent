@@ -428,6 +428,35 @@ button.small { padding: 0.2rem 0.5rem; font-size: 0.82rem; }
 }
 .tool-label { display: block; font-size: 0.72rem; color: var(--text-muted); margin-bottom: 0.15rem; }
 
+.subagent-card {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent, #6b8afd);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.86rem;
+}
+.subagent-card-header { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.subagent-agent { font-weight: 600; }
+.subagent-version { font-size: 0.72rem; color: var(--text-muted); }
+.subagent-status { margin-left: auto; font-size: 0.75rem; border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.4rem; }
+.subagent-status-completed { color: light-dark(#17633a, #83e0a7); }
+.subagent-status-failed { color: var(--danger); }
+.subagent-task { margin: 0; }
+.subagent-meta { margin: 0; font-size: 0.75rem; color: var(--text-muted); }
+.subagent-final-text {
+  margin: 0;
+  padding: 0.4rem;
+  border-radius: 0.35rem;
+  background: var(--bg);
+  overflow: auto;
+  max-height: 7rem;
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+}
+
 .error-card {
   border: 1px solid var(--danger);
   border-radius: 0.55rem;

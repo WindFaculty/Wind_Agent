@@ -314,6 +314,7 @@ export type SessionUpdate =
       child_session_id: string;
       task: string;
       type: "subagent_started";
+      version?: string;
     }
   | {
       child_session_id: string;

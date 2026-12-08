@@ -253,6 +253,7 @@ pub fn session_updates(sink: &MemorySink) -> Vec<SessionUpdateNotification> {
     sink.updates()
 }
 
+#[derive(Clone)]
 pub struct PermissionEvent {
     pub request_id: String,
     pub token: String,

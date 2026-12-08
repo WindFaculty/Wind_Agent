@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 futures-util.workspace = true
+reqwest.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -21,4 +22,5 @@ windagent-store.workspace = true
 windagent-workspace.workspace = true
 
 [dev-dependencies]
+axum.workspace = true
 tempfile.workspace = true

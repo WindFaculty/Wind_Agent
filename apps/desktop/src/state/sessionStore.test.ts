@@ -211,3 +211,34 @@ test("streaming chunks are batched per item until flush", () => {
   store.getState().flushStreaming();
   expect(store.getState().sessions.s1?.items.a1?.text).toBe("2 3 4 5 6 ");
 });
+
+test("subagent card is created once and finished with the child status", () => {
+  const store = createSessionStore();
+  store.getState().ingest("s1", 1, {
+    type: "turn_started",
+    turn_id: "t1",
+    model_ref: MODEL,
+  });
+  store.getState().ingest("s1", 2, {
+    type: "subagent_started",
+    child_session_id: "child-1",
+    agent: "codex",
+    version: "0.48.2",
+    task: "rà soát",
+  });
+  store.getState().ingest("s1", 3, {
+    type: "subagent_finished",
+    child_session_id: "child-1",
+    status: "completed",
+    summary_item_id: "child-msg",
+  });
+
+  const session = store.getState().sessions.s1;
+  const card = session?.items["subagent-child-1"];
+  expect(card?.kind).toBe("subagent");
+  expect(card?.complete).toBe(true);
+  expect(card?.subagent?.version).toBe("0.48.2");
+  expect(card?.subagent?.status).toBe("completed");
+  expect(card?.subagent?.summaryItemId).toBe("child-msg");
+  expect(session?.turns[0]?.itemIds).toEqual(["subagent-child-1"]);
+});

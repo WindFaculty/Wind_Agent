@@ -2512,6 +2512,9 @@
             "type": {
               "const": "subagent_started",
               "type": "string"
+            },
+            "version": {
+              "type": "string"
             }
           },
           "required": [

@@ -128,10 +128,22 @@ fn path_is_within(path: &str, root: &str) -> bool {
 #[must_use]
 pub fn is_protected_path(path: &str, profile_root: &str, workspace_root: &str) -> bool {
     let path = CanonicalPath::new(path);
-    if !profile_root.trim().is_empty() && path.is_within(&CanonicalPath::new(profile_root)) {
+    let profile = CanonicalPath::new(profile_root);
+    let workspace = CanonicalPath::new(workspace_root);
+    // A worktree lives under `<profile>/worktrees/<id>` (ADR-G3-008); its files
+    // are the user's code, not WindAgent state. Everything else in the profile
+    // store stays protected, and `.git` stays protected.
+    let worktrees = CanonicalPath::new(&format!(
+        "{}\\worktrees",
+        profile.as_str().trim_end_matches('\\')
+    ));
+    let workspace_is_worktree = !workspace.as_str().is_empty() && workspace.is_within(&worktrees);
+    if !profile_root.trim().is_empty()
+        && path.is_within(&profile)
+        && !(workspace_is_worktree && path.is_within(&workspace))
+    {
         return true;
     }
-    let workspace = CanonicalPath::new(workspace_root);
     if workspace.as_str().is_empty() || !path.is_within(&workspace) {
         return false;
     }
@@ -268,6 +280,23 @@ mod tests {
             r"C:\Other\.git\HEAD",
             profile,
             workspace
+        ));
+        // A worktree under the profile is user code, except for `.git`.
+        let worktree = r"C:\Users\Admin\AppData\Roaming\WindAgentV2.Dev\worktrees\abc";
+        assert!(!is_protected_path(
+            r"C:\Users\Admin\AppData\Roaming\WindAgentV2.Dev\worktrees\abc\src\main.rs",
+            profile,
+            worktree
+        ));
+        assert!(is_protected_path(
+            r"C:\Users\Admin\AppData\Roaming\WindAgentV2.Dev\worktrees\abc\.git",
+            profile,
+            worktree
+        ));
+        assert!(is_protected_path(
+            r"C:\Users\Admin\AppData\Roaming\WindAgentV2.Dev\config\settings.json",
+            profile,
+            worktree
         ));
     }
 

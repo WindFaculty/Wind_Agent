@@ -313,16 +313,20 @@ mod imp {
 
     impl Drop for OwnedKernelHandle {
         fn drop(&mut self) {
-            // SAFETY: handle is owned by this guard and closed exactly once.
-            unsafe { CloseHandle(self.0) };
+            if !self.0.is_null() {
+                // SAFETY: handle is owned by this guard and closed exactly once.
+                unsafe { CloseHandle(self.0) };
+            }
         }
     }
 
-    /// A spawned process whose stdout/stderr are read by the caller.
+    /// A spawned process whose stdout/stderr (and optionally stdin) are
+    /// connected to the caller.
     pub struct ChildPipes {
         pub pid: u32,
         stdout: Option<File>,
         stderr: Option<File>,
+        stdin: Option<File>,
         process: OwnedKernelHandle,
     }
 
@@ -335,6 +339,12 @@ mod imp {
         /// Take the stderr reader exactly once.
         pub fn take_stderr(&mut self) -> Option<File> {
             self.stderr.take()
+        }
+
+        /// Take the stdin writer exactly once (only for
+        /// [`spawn_in_job_piped_stdin`]).
+        pub fn take_stdin(&mut self) -> Option<File> {
+            self.stdin.take()
         }
 
         /// Exit code once the process has exited, or `None` while it is running.
@@ -475,6 +485,24 @@ mod imp {
         job: &Job,
         environment: Option<&[(OsString, OsString)]>,
     ) -> Result<ChildPipes, PlatformError> {
+        spawn_piped(spec, job, environment, false)
+    }
+
+    /// Same as [`spawn_in_job_piped`] with a writable stdin pipe (ACP stdio).
+    pub fn spawn_in_job_piped_stdin(
+        spec: &CommandSpec,
+        job: &Job,
+        environment: Option<&[(OsString, OsString)]>,
+    ) -> Result<ChildPipes, PlatformError> {
+        spawn_piped(spec, job, environment, true)
+    }
+
+    fn spawn_piped(
+        spec: &CommandSpec,
+        job: &Job,
+        environment: Option<&[(OsString, OsString)]>,
+        stdin_pipe: bool,
+    ) -> Result<ChildPipes, PlatformError> {
         let mut command_line = build_command_line(spec);
         let current_dir = spec.current_dir.as_ref().map(|path| wide_path(path));
 
@@ -508,25 +536,45 @@ mod imp {
             }
         }
 
-        let nul_path = wide_path(Path::new("NUL"));
-        // SAFETY: nul_path is a valid NUL-terminated buffer.
-        let nul = unsafe {
-            CreateFileW(
-                nul_path.as_ptr(),
-                GENERIC_READ,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                &attributes,
-                OPEN_EXISTING,
-                0,
-                ptr::null_mut(),
-            )
+        let stdin = if stdin_pipe {
+            let mut stdin_read: HANDLE = ptr::null_mut();
+            let mut stdin_write: HANDLE = ptr::null_mut();
+            // SAFETY: the out pointers are valid; on success both handles are created.
+            if unsafe { CreatePipe(&raw mut stdin_read, &raw mut stdin_write, &attributes, 0) } == 0
+            {
+                return Err(PlatformError::from_last_error("CreatePipe"));
+            }
+            let stdin_read = OwnedKernelHandle(stdin_read);
+            let stdin_write = OwnedKernelHandle(stdin_write);
+            // SAFETY: stdin_write is a valid pipe handle owned above.
+            if unsafe { SetHandleInformation(stdin_write.0, HANDLE_FLAG_INHERIT, 0) } == 0 {
+                return Err(PlatformError::from_last_error("SetHandleInformation"));
+            }
+            Some((stdin_read, stdin_write))
+        } else {
+            let nul_path = wide_path(Path::new("NUL"));
+            // SAFETY: nul_path is a valid NUL-terminated buffer.
+            let nul = unsafe {
+                CreateFileW(
+                    nul_path.as_ptr(),
+                    GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    &attributes,
+                    OPEN_EXISTING,
+                    0,
+                    ptr::null_mut(),
+                )
+            };
+            if nul == INVALID_HANDLE_VALUE {
+                return Err(PlatformError::from_last_error("CreateFileW"));
+            }
+            Some((OwnedKernelHandle(nul), OwnedKernelHandle(ptr::null_mut())))
         };
-        if nul == INVALID_HANDLE_VALUE {
-            return Err(PlatformError::from_last_error("CreateFileW"));
-        }
-        let nul = OwnedKernelHandle(nul);
+        let Some((stdin_read, stdin_write)) = stdin else {
+            return Err(PlatformError::from_last_error("CreatePipe"));
+        };
 
-        let child_handles: [HANDLE; 3] = [nul.0, stdout_write.0, stderr_write.0];
+        let child_handles: [HANDLE; 3] = [stdin_read.0, stdout_write.0, stderr_write.0];
         let mut attribute_size = 0usize;
         // SAFETY: a null list with a valid size pointer queries the required size.
         unsafe {
@@ -570,7 +618,7 @@ mod imp {
         let mut startup = STARTUPINFOEXW::default();
         startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
         startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-        startup.StartupInfo.hStdInput = nul.0;
+        startup.StartupInfo.hStdInput = stdin_read.0;
         startup.StartupInfo.hStdOutput = stdout_write.0;
         startup.StartupInfo.hStdError = stderr_write.0;
         startup.lpAttributeList = attribute_list;
@@ -623,13 +671,14 @@ mod imp {
         }
         // Close the parent copies of the child-side handles before waiting for EOF.
         drop(thread);
+        drop(stdin_read);
         drop(stdout_write);
         drop(stderr_write);
-        drop(nul);
         Ok(ChildPipes {
             pid: info.dwProcessId,
             stdout: Some(stdout_read.into_file()),
             stderr: Some(stderr_read.into_file()),
+            stdin: stdin_pipe.then(|| stdin_write.into_file()),
             process,
         })
     }
@@ -667,6 +716,7 @@ mod imp {
         pub pid: u32,
         stdout: Option<File>,
         stderr: Option<File>,
+        stdin: Option<File>,
     }
 
     impl ChildPipes {
@@ -676,6 +726,10 @@ mod imp {
 
         pub fn take_stderr(&mut self) -> Option<File> {
             self.stderr.take()
+        }
+
+        pub fn take_stdin(&mut self) -> Option<File> {
+            self.stdin.take()
         }
 
         pub fn try_wait(&mut self) -> Result<Option<u32>, PlatformError> {
@@ -725,9 +779,19 @@ mod imp {
         Err(PlatformError::unsupported("spawn_in_job_piped"))
     }
 
+    pub fn spawn_in_job_piped_stdin(
+        _spec: &CommandSpec,
+        _job: &Job,
+        _environment: Option<&[(OsString, OsString)]>,
+    ) -> Result<ChildPipes, PlatformError> {
+        Err(PlatformError::unsupported("spawn_in_job_piped_stdin"))
+    }
+
     pub fn is_process_alive(_pid: u32) -> bool {
         false
     }
 }
 
-pub use imp::{ChildPipes, Job, is_process_alive, spawn_in_job, spawn_in_job_piped};
+pub use imp::{
+    ChildPipes, Job, is_process_alive, spawn_in_job, spawn_in_job_piped, spawn_in_job_piped_stdin,
+};
