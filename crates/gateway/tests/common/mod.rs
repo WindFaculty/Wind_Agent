@@ -75,6 +75,8 @@ pub async fn start_mock() -> MockServer {
         .route("/msg/{scenario}/v1/messages", post(messages))
         .route("/models/base/models", get(models_openai))
         .route("/models-anthropic/v1/models", get(models_anthropic))
+        .route("/gemini/v1beta/models", get(gemini_models))
+        .route("/exa/search", post(exa_search))
         .with_state(mock.clone());
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -580,6 +582,28 @@ async fn models_anthropic(State(mock): State<Mock>) -> Response {
         "data": [{"id": "claude-mock", "display_name": "Claude Mock"}],
         "has_more": false
     }))
+}
+
+async fn gemini_models(headers: HeaderMap) -> Response {
+    if headers
+        .get("x-goog-api-key")
+        .and_then(|value| value.to_str().ok())
+        .is_none()
+    {
+        return status(status_code(401));
+    }
+    json_response(json!({ "models": [{ "name": "models/test" }] }))
+}
+
+async fn exa_search(headers: HeaderMap) -> Response {
+    if headers
+        .get("x-api-key")
+        .and_then(|value| value.to_str().ok())
+        .is_none()
+    {
+        return status(status_code(401));
+    }
+    json_response(json!({ "results": [] }))
 }
 
 fn status(status: StatusCode) -> Response {

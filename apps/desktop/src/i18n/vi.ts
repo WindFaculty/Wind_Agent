@@ -475,6 +475,8 @@ export const vi = {
     keyDeleted: "Đã xóa khóa.",
     keyStored: "Đã lưu khóa.",
     keyNotStored: "Hộp thoại đã đóng mà không lưu khóa.",
+    credentialDoubled: "Khóa bị dán hai lần — hãy nhập lại",
+    credentialBadFormat: "Khóa không đúng định dạng của provider",
     confirmDeleteKey: "Xóa khóa của provider này?",
     confirmRemoveProvider: "Xóa provider tùy chỉnh này?",
     confirm: "Xác nhận",

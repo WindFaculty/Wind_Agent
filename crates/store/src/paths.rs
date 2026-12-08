@@ -47,6 +47,11 @@ impl ProfileRoot {
         self.root.join("index").join("windagent.sqlite")
     }
 
+    /// `usage/budgets.sqlite`, outside the rebuildable index.
+    pub fn budget_ledger_path(&self) -> PathBuf {
+        self.root.join("usage").join("budgets.sqlite")
+    }
+
     pub fn audit_dir(&self) -> PathBuf {
         self.root.join("audit")
     }
@@ -80,6 +85,20 @@ impl ProfileRoot {
 
     pub fn logs_dir(&self) -> PathBuf {
         self.root.join("logs")
+    }
+
+    /// Persistent Edge user-data-dir owned by WindAgent (`<profile>/browser/edge-profile`).
+    pub fn browser_profile_dir(&self) -> PathBuf {
+        self.root.join("browser").join("edge-profile")
+    }
+
+    /// Directory for browser downloads approved by the user (`<profile>/browser/downloads`).
+    pub fn browser_downloads_dir(&self) -> PathBuf {
+        self.root.join("browser").join("downloads")
+    }
+
+    pub fn cache_dir(&self) -> PathBuf {
+        self.root.join("cache")
     }
 }
 

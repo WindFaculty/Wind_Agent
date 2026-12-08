@@ -44,6 +44,7 @@ pub fn status(error: &GatewayError) -> u16 {
         GatewayError::Timeout => 504,
         GatewayError::Network(_) => 502,
         GatewayError::Cancelled => 499,
+        GatewayError::BudgetExhausted => 402,
     }
 }
 
@@ -93,6 +94,7 @@ fn openai_type(error: &GatewayError) -> &'static str {
         GatewayError::Timeout => "timeout_error",
         GatewayError::Network(_) => "api_error",
         GatewayError::Cancelled => "request_cancelled",
+        GatewayError::BudgetExhausted => "insufficient_quota",
     }
 }
 
@@ -105,6 +107,7 @@ fn anthropic_type(error: &GatewayError) -> &'static str {
         GatewayError::Client { .. } => "invalid_request_error",
         GatewayError::Timeout => "timeout_error",
         GatewayError::Cancelled => "request_cancelled",
+        GatewayError::BudgetExhausted => "billing_error",
     }
 }
 

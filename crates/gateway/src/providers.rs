@@ -114,6 +114,23 @@ impl Provider {
             Protocol::Ollama => format!("{base}/api/tags"),
         }
     }
+
+    /// Minimal authenticated endpoint used by `providers/test`.
+    #[must_use]
+    pub fn probe_url(&self) -> String {
+        match self.protocol {
+            Protocol::Ollama => format!("{}/api/version", self.base_url.trim_end_matches('/')),
+            Protocol::OpenaiChat | Protocol::OpenaiResponses | Protocol::AnthropicMessages => {
+                self.models_url()
+            }
+        }
+    }
+
+    /// Local runtime models cost nothing and are marked `local` in the catalog.
+    #[must_use]
+    pub fn is_local(&self) -> bool {
+        self.protocol == Protocol::Ollama
+    }
 }
 
 /// HTTPS everywhere; plain HTTP only for loopback custom providers.

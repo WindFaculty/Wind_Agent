@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{AuthKind, ModelId, ModelRef, Protocol, ProviderId};
+use windagent_protocol::v3::{
+    AuthKind, ModelHealth, ModelId, ModelPrice, ModelRef, Protocol, ProviderId,
+};
 
 use crate::credentials::CredentialSource;
 use crate::error::GatewayError;
@@ -41,6 +43,24 @@ pub struct CatalogModel {
     pub supports_tools: bool,
     #[serde(default)]
     pub supports_reasoning: bool,
+    /// Per-model price override; absent means "use the bundled price table".
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_price::deserialize"
+    )]
+    pub price: Option<ModelPrice>,
+}
+
+mod optional_price {
+    use serde::{Deserialize, Deserializer};
+    use windagent_protocol::v3::ModelPrice;
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<ModelPrice>, D::Error> {
+        Option::<ModelPrice>::deserialize(deserializer)
+    }
 }
 
 impl CatalogModel {
@@ -62,6 +82,11 @@ pub struct ModelCatalogEntry {
     pub supports_tools: bool,
     pub supports_reasoning: bool,
     pub has_key: bool,
+    pub free: bool,
+    pub local: bool,
+    pub price: Option<ModelPrice>,
+    pub health: Option<ModelHealth>,
+    pub vram_mib: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -229,6 +254,13 @@ impl ModelCatalog {
         self.providers.get(provider_id)
     }
 
+    #[must_use]
+    pub(crate) fn has_user_context_override(&self, reference: &ModelRef) -> bool {
+        self.user_models
+            .get(&(reference.provider_id.clone(), reference.model_id.clone()))
+            .is_some_and(|model| model.context_window.is_some())
+    }
+
     pub fn resolve(&self, reference: &ModelRef) -> Result<ResolvedModel, GatewayError> {
         let provider =
             self.providers
@@ -269,6 +301,13 @@ impl ModelCatalog {
                     supports_tools: model.supports_tools,
                     supports_reasoning: model.supports_reasoning,
                     has_key: provider.auth == AuthKind::None || credentials.exists(provider_id),
+                    free: provider.protocol == Protocol::Ollama
+                        || provider_id.as_str() == "nvidia"
+                        || model.model_id.as_str().ends_with(":free"),
+                    local: provider.protocol == Protocol::Ollama,
+                    price: model.price.clone(),
+                    health: None,
+                    vram_mib: None,
                 })
             })
             .collect()
@@ -330,6 +369,7 @@ impl ModelCatalog {
                     max_output_tokens: None,
                     supports_tools: false,
                     supports_reasoning: false,
+                    price: None,
                 });
             if let Some(context) = model.context_window() {
                 entry.context_window = Some(context);

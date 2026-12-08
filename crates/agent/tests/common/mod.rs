@@ -93,6 +93,8 @@ pub struct ScriptedGateway {
     scripts: Arc<Mutex<VecDeque<Script>>>,
     requests: Arc<Mutex<Vec<ModelRequest>>>,
     cancel_seen: Arc<AtomicBool>,
+    auto_resolutions: Arc<Mutex<VecDeque<Result<windagent_gateway::AutoResolution, GatewayError>>>>,
+    auto_calls: Arc<AtomicUsize>,
 }
 
 impl ScriptedGateway {
@@ -106,6 +108,18 @@ impl ScriptedGateway {
             .lock()
             .expect("scripts")
             .push_back(Script::Events(events));
+    }
+
+    pub fn push_auto(&self, resolution: Result<windagent_gateway::AutoResolution, GatewayError>) {
+        self.auto_resolutions
+            .lock()
+            .expect("auto resolutions")
+            .push_back(resolution);
+    }
+
+    #[must_use]
+    pub fn auto_call_count(&self) -> usize {
+        self.auto_calls.load(Ordering::SeqCst)
     }
 
     pub fn stall(&self) {
@@ -172,6 +186,26 @@ impl ModelGateway for ScriptedGateway {
                 stream
             }
         }
+    }
+
+    fn resolve_auto(
+        &self,
+        _input: windagent_gateway::AutoResolveInput,
+    ) -> impl std::future::Future<Output = Result<windagent_gateway::AutoResolution, GatewayError>> + Send
+    {
+        self.auto_calls.fetch_add(1, Ordering::SeqCst);
+        let result = self
+            .auto_resolutions
+            .lock()
+            .expect("auto resolutions")
+            .pop_front()
+            .unwrap_or_else(|| {
+                Err(GatewayError::Client {
+                    status: 400,
+                    body: "Không có model nào phù hợp cho chế độ tự động (Auto).".to_string(),
+                })
+            });
+        std::future::ready(result)
     }
 }
 

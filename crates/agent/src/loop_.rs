@@ -43,6 +43,17 @@ enum LoopEnd {
     Completed,
     Cancelled,
     Failed(String),
+    BudgetExhausted(String),
+}
+
+enum ModelFailure {
+    Error(String),
+    BudgetExhausted(String),
+}
+
+struct StreamModelOutcome {
+    end: StreamEnd,
+    model: windagent_protocol::v3::ModelRef,
 }
 
 enum DriveWait {
@@ -125,6 +136,15 @@ impl Session {
                     .await
             }
             DriveWait::Done(Ok(LoopEnd::Cancelled)) => self.close_cancelled(turn_id).await,
+            DriveWait::Done(Ok(LoopEnd::BudgetExhausted(message))) => {
+                self.finish_turn(
+                    turn_id,
+                    TurnState::Failed,
+                    "budget_exhausted",
+                    Some(message),
+                )
+                .await
+            }
             DriveWait::Done(Ok(LoopEnd::Failed(message))) => {
                 self.finish_turn(turn_id, TurnState::Failed, "error", Some(message))
                     .await
@@ -168,6 +188,8 @@ impl Session {
         G: ModelGateway + Send + Sync + 'static,
     {
         let mut step = 1usize;
+        let mut pinned_model: Option<windagent_protocol::v3::ModelRef> = None;
+        let mut pinned_protocol: Option<windagent_protocol::v3::Protocol> = None;
         loop {
             if cancel.is_cancelled() {
                 return Ok(LoopEnd::Cancelled);
@@ -191,13 +213,73 @@ impl Session {
                 }
             }
 
-            let model = self.model_ref()?;
-            let protocol = self.protocol()?;
+            let mut model = match &pinned_model {
+                Some(model) => model.clone(),
+                None => self.model_ref()?,
+            };
+            let mut protocol = match pinned_protocol {
+                Some(protocol) => protocol,
+                None => self.protocol()?,
+            };
             let compaction = self.compaction()?;
             let items = self.items()?;
             let system = context::build_system(self.workspace(), compaction.as_ref(), "");
             let messages = context::build_messages(self.workspace(), &items, compaction.as_ref());
             let tools = self.tool_specs()?;
+
+            if model.is_auto() {
+                let auto_input = windagent_gateway::AutoResolveInput {
+                    user_prompt: latest_user_prompt(&items),
+                    context_summary: build_auto_context_summary(&items, compaction.as_ref()),
+                    has_tools: !tools.is_empty(),
+                    estimated_tokens: tokens,
+                };
+                match gateway.resolve_auto(auto_input).await {
+                    Ok(decision) => {
+                        model = decision.chosen.clone();
+                        protocol = decision.protocol;
+                        pinned_model = Some(model.clone());
+                        pinned_protocol = Some(protocol);
+                        self.emit_internal(
+                            SessionUpdate::RoutingDecided {
+                                turn_id: turn_id.clone(),
+                                chosen: decision.chosen,
+                                cause: windagent_protocol::v3::RoutingCause::Auto,
+                                tier: Some(decision.tier),
+                                task_type: Some(decision.task_type),
+                                source: decision.source,
+                                classifier: decision.classifier,
+                                confidence: decision.confidence,
+                                latency_ms: SafeU64::saturating(decision.latency_ms),
+                                note: decision.note,
+                            },
+                            Some(turn_id),
+                        )
+                        .await?;
+                    }
+                    Err(error) => {
+                        let message = match &error {
+                            windagent_gateway::GatewayError::Client { body, .. }
+                                if !body.is_empty() =>
+                            {
+                                body.clone()
+                            }
+                            _ => error.to_string(),
+                        };
+                        self.complete_item(Item::Error {
+                            item_id: new_item_id(),
+                            turn_id: turn_id.clone(),
+                            message: message.clone(),
+                        })
+                        .await?;
+                        if matches!(error, windagent_gateway::GatewayError::BudgetExhausted) {
+                            return Ok(LoopEnd::BudgetExhausted(message));
+                        }
+                        return Ok(LoopEnd::Failed(message));
+                    }
+                }
+            }
+
             let call_id = new_call_id();
             self.emit_model_call_started(&call_id, &model, protocol, turn_id)
                 .await?;
@@ -225,8 +307,17 @@ impl Session {
                 )
                 .await?;
             match stream {
-                Err(message) => return Ok(LoopEnd::Failed(message)),
-                Ok(StreamEnd { tool_calls }) => {
+                Err(ModelFailure::Error(message)) => return Ok(LoopEnd::Failed(message)),
+                Err(ModelFailure::BudgetExhausted(message)) => {
+                    return Ok(LoopEnd::BudgetExhausted(message));
+                }
+                Ok(StreamModelOutcome {
+                    end: StreamEnd { tool_calls },
+                    model: actual,
+                }) => {
+                    if actual != model {
+                        pinned_model = Some(actual);
+                    }
                     if cancel.is_cancelled() {
                         return Ok(LoopEnd::Cancelled);
                     }
@@ -256,12 +347,13 @@ impl Session {
         request: ModelRequest,
         turn_id: &TurnId,
         cancel: &CancellationToken,
-    ) -> Result<Result<StreamEnd, String>, SessionError>
+    ) -> Result<Result<StreamModelOutcome, ModelFailure>, SessionError>
     where
         G: ModelGateway + Send + Sync + 'static,
     {
         let started = windagent_store::now_ms();
         let mut first_byte_ms = None;
+        let mut effective_model = model.clone();
         let assistant_item_id = new_item_id();
         let mut text = String::new();
         let mut reasoning = String::new();
@@ -275,6 +367,35 @@ impl Session {
                 item = stream.next() => match item {
                     None => break,
                     Some(Ok(event)) => match event {
+                        ModelEvent::Rerouted { to, cause, .. } => {
+                            let (cause, note) = match cause {
+                                windagent_gateway::RerouteCause::Failover => (
+                                    windagent_protocol::v3::RoutingCause::Failover,
+                                    "Đã chuyển sang model dự phòng do lỗi provider.",
+                                ),
+                                windagent_gateway::RerouteCause::BudgetDowngrade => (
+                                    windagent_protocol::v3::RoutingCause::BudgetDowngrade,
+                                    "Đã chuyển sang model miễn phí hoặc cục bộ vì hết ngân sách.",
+                                ),
+                            };
+                            effective_model = to.clone();
+                            self.emit_internal(
+                                SessionUpdate::RoutingDecided {
+                                    turn_id: turn_id.clone(),
+                                    chosen: to,
+                                    cause,
+                                    tier: None,
+                                    task_type: None,
+                                    source: windagent_protocol::v3::RoutingSource::None,
+                                    classifier: None,
+                                    confidence: None,
+                                    latency_ms: SafeU64::new(0),
+                                    note: Some(note.to_string()),
+                                },
+                                Some(turn_id),
+                            )
+                            .await?;
+                        }
                         ModelEvent::Started { .. } => {
                             if first_byte_ms.is_none() {
                                 first_byte_ms = Some(
@@ -339,7 +460,13 @@ impl Session {
                         }
                     },
                     Some(Err(error)) => {
-                        let message = format!("Provider trả lỗi: {error}");
+                        let budget_exhausted =
+                            matches!(error, windagent_gateway::GatewayError::BudgetExhausted);
+                        let message = if budget_exhausted {
+                            error.to_string()
+                        } else {
+                            format!("Provider trả lỗi: {error}")
+                        };
                         self.complete_item(Item::Error {
                             item_id: new_item_id(),
                             turn_id: turn_id.clone(),
@@ -348,7 +475,7 @@ impl Session {
                         .await?;
                         self.persist_model_call_finished(
                             call_id,
-                            model,
+                            &effective_model,
                             protocol,
                             &ModelCallReport {
                                 usage,
@@ -361,7 +488,11 @@ impl Session {
                             turn_id,
                         )
                         .await?;
-                        return Ok(Err(message));
+                        return Ok(Err(if budget_exhausted {
+                            ModelFailure::BudgetExhausted(message)
+                        } else {
+                            ModelFailure::Error(message)
+                        }));
                     }
                 },
                 () = cancel.cancelled() => break,
@@ -414,10 +545,13 @@ impl Session {
             ended: windagent_store::now_ms(),
             first_byte_ms,
         };
-        self.persist_model_call_finished(call_id, model, protocol, &report, turn_id)
+        self.persist_model_call_finished(call_id, &effective_model, protocol, &report, turn_id)
             .await?;
-        Ok(Ok(StreamEnd {
-            tool_calls: persisted,
+        Ok(Ok(StreamModelOutcome {
+            end: StreamEnd {
+                tool_calls: persisted,
+            },
+            model: effective_model,
         }))
     }
 
@@ -525,6 +659,7 @@ impl Session {
                 status: ToolStatus::Cancelled,
                 output_preview: None,
                 content_ref: None,
+                citations: None,
             },
             Some(turn_id),
         )
@@ -718,11 +853,12 @@ impl Session {
             result.outcome.untrusted_source.as_deref(),
             result.outcome.untrusted_url.as_deref(),
         );
+        let inline_limit = result.outcome.inline_limit.unwrap_or(INLINE_TOOL_LIMIT);
         let (inline, content_ref) = fit_inline(
             self,
             &wrapped,
             result.outcome.content_ref.clone(),
-            INLINE_TOOL_LIMIT,
+            inline_limit,
         )?;
         self.complete_item(Item::ToolResult {
             item_id: new_item_id(),
@@ -732,6 +868,7 @@ impl Session {
             text: inline.clone(),
             is_error: result.outcome.is_error,
             content_ref: content_ref.clone(),
+            citations: result.outcome.citations.clone(),
         })
         .await?;
         let status = if result.outcome.is_error {
@@ -745,6 +882,7 @@ impl Session {
                 status,
                 output_preview: Some(truncate_chars(&inline, 400)),
                 content_ref,
+                citations: result.outcome.citations.clone(),
             },
             Some(turn_id),
         )
@@ -833,6 +971,9 @@ fn tool_title(name: &str, args: &Value) -> String {
     }
     if let Some(command) = args.get("command").and_then(Value::as_str) {
         return format!("{name}: {}", truncate_chars(command, 80));
+    }
+    if let Some(query) = args.get("query").and_then(Value::as_str) {
+        return format!("{name}: {}", truncate_chars(query, 80));
     }
     name.to_string()
 }
@@ -940,4 +1081,74 @@ where
         }
     }
     Ok(text)
+}
+
+fn latest_user_prompt(items: &[(u64, Item)]) -> String {
+    items
+        .iter()
+        .rev()
+        .find_map(|(_, item)| match item {
+            Item::UserMessage { content, .. } => {
+                let text = content
+                    .iter()
+                    .filter_map(|block| match block {
+                        windagent_protocol::v3::ContentBlock::Text { text } => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                Some(text)
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn build_auto_context_summary(
+    items: &[(u64, Item)],
+    compaction: Option<&crate::context::CompactionRecord>,
+) -> String {
+    let mut summary = String::new();
+    if let Some(compaction) = compaction
+        && !compaction.summary.trim().is_empty()
+    {
+        summary.push_str(compaction.summary.trim());
+    }
+    let last_user_seq = items
+        .iter()
+        .rev()
+        .find_map(|(seq, item)| matches!(item, Item::UserMessage { .. }).then_some(*seq));
+    for (seq, item) in items {
+        if Some(*seq) == last_user_seq {
+            continue;
+        }
+        let line = match item {
+            Item::UserMessage { content, .. } => {
+                let text = content
+                    .iter()
+                    .filter_map(|block| match block {
+                        windagent_protocol::v3::ContentBlock::Text { text } => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                format!("User: {}", truncate_chars(text.trim(), 200))
+            }
+            Item::AssistantMessage { text, .. } if !text.trim().is_empty() => {
+                format!("Assistant: {}", truncate_chars(text.trim(), 200))
+            }
+            _ => continue,
+        };
+        if !summary.is_empty() {
+            summary.push('\n');
+        }
+        summary.push_str(&line);
+        if summary.chars().count() >= windagent_gateway::auto::MAX_CONTEXT_SUMMARY_CHARS {
+            break;
+        }
+    }
+    summary
+        .chars()
+        .take(windagent_gateway::auto::MAX_CONTEXT_SUMMARY_CHARS)
+        .collect()
 }

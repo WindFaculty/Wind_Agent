@@ -5,8 +5,10 @@
 
 pub mod cred;
 pub mod dpapi;
+pub mod edge;
 pub mod error;
 pub mod fs;
 pub mod job;
+pub mod time;
 
 pub use error::PlatformError;

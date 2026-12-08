@@ -225,11 +225,25 @@ pub(crate) async fn require_session(
     state.ensure_session(id).await
 }
 
-pub(crate) fn validate_model(
+pub(crate) async fn validate_model(
     state: &HostState,
     reference: &windagent_protocol::v3::ModelRef,
-) -> Result<windagent_gateway::ModelCatalogEntry, ErrorCode> {
-    crate::state::catalog_entry(state, reference).ok_or(ErrorCode::NotFound)
+) -> Result<(), ErrorCode> {
+    if reference.is_auto() {
+        return Ok(());
+    }
+    if crate::state::catalog_entry(state, reference).is_some() {
+        return Ok(());
+    }
+    if reference.provider_id.as_str() == windagent_gateway::ollama::OLLAMA_PROVIDER_ID {
+        let found = state.gateway.list_async().await.into_iter().any(|entry| {
+            entry.provider_id == reference.provider_id && entry.model_id == reference.model_id
+        });
+        if found {
+            return Ok(());
+        }
+    }
+    Err(ErrorCode::NotFound)
 }
 
 /// Maps a gateway catalog error to the protocol code.

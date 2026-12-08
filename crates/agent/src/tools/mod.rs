@@ -4,15 +4,18 @@
 //! Schema generated from a `deny_unknown_fields` params struct. Execution is
 //! async; policy is evaluated by the agent loop before a tool runs.
 
+pub mod browser;
 mod edit_tools;
 mod exec_tool;
 mod file_tools;
 mod spawn_agent;
 mod todo;
 mod web_fetch;
+mod web_search;
 
 pub(crate) use spawn_agent::external_agent_name;
 pub use web_fetch::{HostResolver, WebFetch};
+pub use web_search::WebSearch;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -25,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 use windagent_gateway::ToolSpec;
 use windagent_policy::{Action, CanonicalPath, PathFacts, is_protected_path, is_secret_path};
 use windagent_protocol::v3::{
-    ContentRef, PermissionCategory, ToolCallId, ToolKind, TurnId, VersionToken,
+    ContentRef, PermissionCategory, SearchCitation, ToolCallId, ToolKind, TurnId, VersionToken,
 };
 use windagent_workspace::error::WorkspaceError;
 use windagent_workspace::paths::{OutsideApproval, PathError, ResolvedPath};
@@ -63,6 +66,10 @@ pub struct ToolOutcome {
     pub untrusted_source: Option<String>,
     /// URL attribute for `<untrusted source="web" url="...">`.
     pub untrusted_url: Option<String>,
+    /// Structured citations returned by search tools.
+    pub citations: Option<Vec<SearchCitation>>,
+    /// Per-outcome inline byte cap override (defaults to `INLINE_TOOL_LIMIT`).
+    pub inline_limit: Option<usize>,
 }
 
 impl ToolOutcome {
@@ -75,6 +82,8 @@ impl ToolOutcome {
             content_ref: None,
             untrusted_source: None,
             untrusted_url: None,
+            citations: None,
+            inline_limit: None,
         }
     }
 
@@ -87,6 +96,8 @@ impl ToolOutcome {
             content_ref: None,
             untrusted_source: None,
             untrusted_url: None,
+            citations: None,
+            inline_limit: None,
         }
     }
 
@@ -99,6 +110,8 @@ impl ToolOutcome {
             content_ref: None,
             untrusted_source: None,
             untrusted_url: None,
+            citations: None,
+            inline_limit: None,
         }
     }
 
@@ -117,6 +130,18 @@ impl ToolOutcome {
     #[must_use]
     pub fn with_untrusted_url(mut self, url: impl Into<String>) -> Self {
         self.untrusted_url = Some(url.into());
+        self
+    }
+
+    #[must_use]
+    pub fn with_citations(mut self, citations: Vec<SearchCitation>) -> Self {
+        self.citations = Some(citations);
+        self
+    }
+
+    #[must_use]
+    pub fn with_inline_limit(mut self, limit: usize) -> Self {
+        self.inline_limit = Some(limit);
         self
     }
 }
@@ -226,6 +251,7 @@ impl ToolRegistry {
         registry.register(Arc::new(edit_tools::WriteFile));
         registry.register(Arc::new(exec_tool::RunCommand));
         registry.register(Arc::new(web_fetch::WebFetch::new()));
+        registry.register(Arc::new(web_search::WebSearch::new()));
         registry.register(Arc::new(spawn_agent::SpawnAgent));
         registry.register(Arc::new(todo::TodoWrite));
         registry
@@ -241,6 +267,16 @@ impl ToolRegistry {
 
     pub fn register(&mut self, tool: Arc<dyn Tool>) {
         self.tools.insert(tool.manifest().name.clone(), tool);
+    }
+
+    pub fn register_browser_tools(&mut self) {
+        browser::register_all(self);
+    }
+
+    pub fn unregister_browser_tools(&mut self) {
+        for name in browser::BROWSER_TOOL_NAMES {
+            self.tools.remove(name);
+        }
     }
 
     #[must_use]
