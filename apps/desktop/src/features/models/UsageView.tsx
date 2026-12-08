@@ -1,36 +1,93 @@
 import { useEffect, useState } from "react";
-import type { UsageGroup, UsageGroupBy } from "../../generated/protocol";
+import type {
+  ProviderInfo,
+  UsageGroup,
+} from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
-import { activeHost } from "../../state/runtime";
+import { useBudgetStore } from "../../state/budgetStore";
 import { useHostStore } from "../../state/hostStore";
+import { activeHost } from "../../state/runtime";
+import { useSettingsStore } from "../../state/settingsStore";
+import {
+  EMPTY_BUDGET_FORM,
+  budgetFormErrorLabel,
+  budgetFromForm,
+  budgetLabel,
+  budgetStateClass,
+  budgetStateLabel,
+  budgetWarnings,
+  validateBudgetForm,
+  type BudgetFormValues,
+} from "./budgets";
+import { formatUsd, usageBarRows, type UsageBarRow } from "./usage";
 
 const RANGES = [7, 30, 90] as const;
-const GROUPS: { key: UsageGroupBy; label: string }[] = [
-  { key: "day", label: vi.usage.day },
-  { key: "provider", label: vi.usage.provider },
-  { key: "model", label: vi.usage.model },
-];
 
-function totalTokens(group: UsageGroup): number {
+function Bars({
+  title,
+  rows,
+  testId,
+}: {
+  title: string;
+  rows: UsageBarRow[];
+  testId: string;
+}) {
   return (
-    Number(group.input_tokens) +
-    Number(group.output_tokens) +
-    Number(group.reasoning_tokens) +
-    Number(group.cache_tokens)
+    <section className="usage-bars" data-testid={testId}>
+      <h3>{title}</h3>
+      {rows.length === 0 ? (
+        <p className="muted">{vi.usage.empty}</p>
+      ) : (
+        <ul className="usage-bar-list">
+          {rows.map((row) => (
+            <li key={row.key} data-testid="usage-bar-row" data-key={row.key}>
+              <span className="usage-bar-key">{row.key}</span>
+              <span className="usage-bar-track">
+                <span
+                  className="usage-bar usage-bar-input"
+                  role="img"
+                  aria-label={vi.usage.barLabel(row.key, row.input)}
+                >
+                  <span style={{ width: `${row.inputPercent}%` }} />
+                </span>
+                <span
+                  className="usage-bar usage-bar-output"
+                  role="img"
+                  aria-label={vi.usage.barLabel(row.key, row.output)}
+                >
+                  <span style={{ width: `${row.outputPercent}%` }} />
+                </span>
+              </span>
+              <span className="usage-bar-values">
+                {vi.usage.inputShort} {row.input.toLocaleString("vi-VN")} · {vi.usage.outputShort}{" "}
+                {row.output.toLocaleString("vi-VN")}
+              </span>
+              <span className="usage-cost" data-testid="usage-cost">
+                {formatUsd(row.costUsd)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
-function formatNumber(value: number): string {
-  return value.toLocaleString("vi-VN");
-}
-
-export function UsageView() {
+export function UsageView({ providers }: { providers: ProviderInfo[] }) {
   const usageRevision = useHostStore((state) => state.usageRevision);
-  const [groupBy, setGroupBy] = useState<UsageGroupBy>("day");
+  const statuses = useBudgetStore((state) => state.statuses);
+  const loadBudgets = useBudgetStore((state) => state.load);
+  const settings = useSettingsStore((state) => state.settings);
+  const saveSettings = useSettingsStore((state) => state.save);
   const [days, setDays] = useState<(typeof RANGES)[number]>(7);
-  const [groups, setGroups] = useState<UsageGroup[]>([]);
+  const [dayGroups, setDayGroups] = useState<UsageGroup[]>([]);
+  const [providerGroups, setProviderGroups] = useState<UsageGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState<BudgetFormValues>(EMPTY_BUDGET_FORM);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [savingBudget, setSavingBudget] = useState(false);
+  const [budgetMessage, setBudgetMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -39,11 +96,14 @@ export function UsageView() {
     const to = Date.now();
     const from = to - days * 24 * 60 * 60 * 1000;
     try {
-      void activeHost()
-        .call("usage/summary", { from, to, group_by: groupBy })
-        .then((result) => {
+      void Promise.all([
+        activeHost().call("usage/summary", { from, to, group_by: "day" }),
+        activeHost().call("usage/summary", { from, to, group_by: "provider" }),
+      ])
+        .then(([dayResult, providerResult]) => {
           if (!live) return;
-          setGroups(result.groups);
+          setDayGroups(dayResult.groups);
+          setProviderGroups(providerResult.groups);
           setLoading(false);
         })
         .catch(() => {
@@ -58,26 +118,62 @@ export function UsageView() {
     return () => {
       live = false;
     };
-  }, [groupBy, days, usageRevision]);
+  }, [days, usageRevision]);
 
-  const max = Math.max(1, ...groups.map(totalTokens));
+  useEffect(() => {
+    try {
+      void loadBudgets(activeHost());
+    } catch {
+      // The runtime host is not ready yet; the next usage update refreshes.
+    }
+  }, [loadBudgets, usageRevision]);
+
+  const warnings = budgetWarnings(statuses);
+
+  async function saveBudgets(next: typeof settings.budgets) {
+    setSavingBudget(true);
+    setBudgetMessage(null);
+    try {
+      await saveSettings(activeHost(), { ...settings, budgets: next });
+      if (useSettingsStore.getState().error === undefined) {
+        await loadBudgets(activeHost());
+        setForm(EMPTY_BUDGET_FORM);
+        setFormError(null);
+      } else {
+        setBudgetMessage(vi.models.budgets.saveFailed);
+      }
+    } catch {
+      setBudgetMessage(vi.models.budgets.saveFailed);
+    } finally {
+      setSavingBudget(false);
+    }
+  }
+
+  async function addBudget() {
+    const errorKey = validateBudgetForm(form);
+    if (errorKey !== null) {
+      setFormError(budgetFormErrorLabel(errorKey));
+      return;
+    }
+    const existing = settings.budgets ?? [];
+    await saveBudgets([...existing, budgetFromForm(form, existing)]);
+  }
+
+  async function removeBudget(id: string) {
+    const existing = settings.budgets ?? [];
+    await saveBudgets(existing.filter((budget) => budget.id !== id));
+  }
+
+  const dayRows = usageBarRows(
+    [...dayGroups].sort((left, right) => left.key.localeCompare(right.key)),
+  ).rows;
+  const providerRows = usageBarRows(
+    [...providerGroups].sort((left, right) => left.key.localeCompare(right.key)),
+  ).rows;
 
   return (
     <section className="usage-view" aria-label={vi.usage.title} data-testid="usage-view">
       <div className="usage-controls">
-        <div className="segmented" role="group" aria-label={vi.usage.groupBy}>
-          {GROUPS.map((group) => (
-            <button
-              key={group.key}
-              type="button"
-              className={`ghost small${groupBy === group.key ? " is-active" : ""}`}
-              aria-pressed={groupBy === group.key}
-              onClick={() => setGroupBy(group.key)}
-            >
-              {group.label}
-            </button>
-          ))}
-        </div>
         <div className="segmented" role="group" aria-label={vi.usage.rangeLabel}>
           {RANGES.map((range) => (
             <button
@@ -94,50 +190,149 @@ export function UsageView() {
       </div>
       {error ? <p className="error-text">{error}</p> : null}
       {loading ? <p className="muted">{vi.usage.loading}</p> : null}
-      {!loading && groups.length === 0 ? (
-        <p className="empty-state">{vi.usage.empty}</p>
-      ) : (
-        <>
-          <table className="usage-table" data-testid="usage-table">
-            <thead>
-              <tr>
-                <th scope="col">{vi.usage.key}</th>
-                <th scope="col">{vi.usage.input}</th>
-                <th scope="col">{vi.usage.output}</th>
-                <th scope="col">{vi.usage.reasoning}</th>
-                <th scope="col">{vi.usage.cache}</th>
-                <th scope="col">{vi.usage.calls}</th>
-                <th scope="col">{vi.usage.total}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {groups.map((group) => {
-                const total = totalTokens(group);
-                return (
-                  <tr key={group.key} data-testid="usage-row" data-key={group.key}>
-                    <th scope="row">{group.key}</th>
-                    <td>{formatNumber(Number(group.input_tokens))}</td>
-                    <td>{formatNumber(Number(group.output_tokens))}</td>
-                    <td>{formatNumber(Number(group.reasoning_tokens))}</td>
-                    <td>{formatNumber(Number(group.cache_tokens))}</td>
-                    <td>{formatNumber(Number(group.calls))}</td>
-                    <td className="usage-total">
-                      <span>{formatNumber(total)}</span>
-                      <span
-                        className="usage-bar"
-                        role="img"
-                        aria-label={vi.usage.barLabel(group.key, total)}
-                      >
-                        <span style={{ width: `${Math.round((total / max) * 100)}%` }} />
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </>
-      )}
+      <Bars title={vi.usage.byDay} rows={dayRows} testId="usage-bars-day" />
+      <Bars title={vi.usage.byProvider} rows={providerRows} testId="usage-bars-provider" />
+
+      <section className="panel budgets-panel" data-testid="budgets-panel">
+        <h2>{vi.models.budgets.title}</h2>
+        <p className="muted">{vi.models.budgets.hint}</p>
+        {warnings.length > 0 ? (
+          <p className="budget-warning-text" data-testid="budget-warnings">
+            {vi.status.budgetWarning(warnings.length)}
+          </p>
+        ) : null}
+        {statuses.length === 0 ? (
+          <p className="muted">{vi.models.budgets.empty}</p>
+        ) : (
+          <ul className="budget-list">
+            {statuses.map((status) => (
+              <li
+                key={status.id}
+                className="budget-row"
+                data-testid="budget-row"
+                data-state={status.state}
+              >
+                <span className={`budget-state budget-${budgetStateClass(status.state)}`}>
+                  {budgetStateLabel(status.state)}
+                </span>
+                <span className="budget-label">
+                  {budgetLabel({
+                    scope: status.scope,
+                    period: status.period,
+                    ...(status.provider_id === undefined
+                      ? {}
+                      : { provider_id: status.provider_id }),
+                  })}
+                </span>
+                <span className="budget-amount" data-testid="budget-spent-limit">
+                  {vi.models.budgets.spent(
+                    formatUsd(status.spent_usd),
+                    formatUsd(status.limit_usd),
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="ghost small danger"
+                  data-testid="budget-remove"
+                  disabled={savingBudget}
+                  onClick={() => void removeBudget(status.id)}
+                >
+                  {vi.models.budgets.remove}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <form
+          className="budget-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void addBudget();
+          }}
+        >
+          <label>
+            <span>{vi.models.budgets.scope}</span>
+            <select
+              value={form.scope}
+              data-testid="budget-scope"
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  scope: event.target.value === "provider" ? "provider" : "total",
+                }))
+              }
+            >
+              <option value="total">{vi.models.budgets.total}</option>
+              <option value="provider">{vi.models.budgets.provider}</option>
+            </select>
+          </label>
+          {form.scope === "provider" ? (
+            <label>
+              <span>{vi.models.budgets.provider}</span>
+              <select
+                value={form.providerId}
+                data-testid="budget-provider"
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, providerId: event.target.value }))
+                }
+              >
+                <option value="">{vi.models.budgets.provider}</option>
+                {providers.map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <label>
+            <span>{vi.models.budgets.period}</span>
+            <select
+              value={form.period}
+              data-testid="budget-period"
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  period: event.target.value === "month" ? "month" : "day",
+                }))
+              }
+            >
+              <option value="day">{vi.models.budgets.periods.day}</option>
+              <option value="month">{vi.models.budgets.periods.month}</option>
+            </select>
+          </label>
+          <label>
+            <span>{vi.models.budgets.limit}</span>
+            <input
+              value={form.limit}
+              data-testid="budget-limit"
+              inputMode="decimal"
+              placeholder="1.50"
+              aria-invalid={formError !== null}
+              onChange={(event) => {
+                setForm((current) => ({ ...current, limit: event.target.value }));
+                setFormError(null);
+              }}
+            />
+          </label>
+          <button
+            type="submit"
+            className="primary"
+            data-testid="budget-add"
+            disabled={savingBudget}
+          >
+            {savingBudget ? vi.models.saving : vi.models.budgets.add}
+          </button>
+        </form>
+        {formError ? (
+          <p className="error-text" data-testid="budget-error">
+            {formError}
+          </p>
+        ) : null}
+        {budgetMessage ? <p className="error-text">{budgetMessage}</p> : null}
+        <p className="muted budget-policy">{vi.models.budgets.overBudget}</p>
+      </section>
     </section>
   );
 }

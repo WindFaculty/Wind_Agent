@@ -3,6 +3,13 @@ import type { HostStatusResult, HostUpdate, Profile, RecoveryProgress } from "..
 
 export type HostPhase = "starting" | "ready" | "disconnected";
 
+export interface OllamaPullState {
+  model: string;
+  completed: number;
+  total: number;
+  status: string;
+}
+
 export interface HostStoreState {
   phase: HostPhase;
   mode?: "tauri" | "mock";
@@ -14,6 +21,7 @@ export interface HostStoreState {
   catalogRevision: number;
   credentialRevision: number;
   usageRevision: number;
+  ollamaPull?: OllamaPullState;
   error?: string;
   setPhase(phase: HostPhase): void;
   setMode(mode: "tauri" | "mock"): void;
@@ -71,6 +79,17 @@ export const useHostStore = create<HostStoreState>()((set) => ({
       }
       if (update.type === "usage_recorded") {
         return { nextSeq: seq + 1, usageRevision: state.usageRevision + 1 };
+      }
+      if (update.type === "ollama_pull") {
+        return {
+          nextSeq: seq + 1,
+          ollamaPull: {
+            model: update.model,
+            completed: update.completed,
+            total: update.total,
+            status: update.status,
+          },
+        };
       }
       return { nextSeq: seq + 1 };
     });

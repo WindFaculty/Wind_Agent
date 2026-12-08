@@ -8,6 +8,7 @@ export interface UsageRecord {
   output: number;
   reasoning: number;
   cache: number;
+  costUsd: number;
 }
 
 const PROVIDERS: { providerId: string; modelId: string }[] = [
@@ -30,6 +31,7 @@ export function buildUsageRecords(now: number): UsageRecord[] {
         output: 240 + seed * 53,
         reasoning: seed * 11,
         cache: seed * 7,
+        costUsd: (900 + seed * 137) * 0.00015 + (240 + seed * 53) * 0.0006,
       });
     });
   }
@@ -63,12 +65,14 @@ export function aggregateUsage(
       reasoning_tokens: 0,
       cache_tokens: 0,
       calls: 0,
+      cost_usd: "0",
     };
     group.input_tokens += record.input;
     group.output_tokens += record.output;
     group.reasoning_tokens += record.reasoning;
     group.cache_tokens += record.cache;
     group.calls += 1;
+    group.cost_usd = (Number(group.cost_usd) + record.costUsd).toFixed(6);
     groups.set(key, group);
   }
   const result = [...groups.values()];

@@ -7,13 +7,12 @@ import { useEditorStore } from "../../state/editorStore";
 import { cancelSession, sendPrompt, setSessionModel } from "../../state/runtime";
 import { latestUsage, useSessionStore } from "../../state/sessionStore";
 import { contextUsagePercent } from "../workspace/StatusBar";
+import { healthDotClass, pickerEntry, pickerGroups } from "../models/picker";
 import {
   AUTO_MODEL,
   autoModelOptionValue,
   healthLabel,
-  modelOptionLabel,
   modelOptionValue,
-  modelPickerGroups,
   parseModelOptionValue,
 } from "./turnFormat";
 
@@ -65,9 +64,11 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
-  const groups = modelPickerGroups(models);
+  const groups = pickerGroups(models);
   const value = modelRef ? modelOptionValue(modelRef) : autoModelOptionValue();
+  const current = pickerEntry(groups, value);
   const entry =
     modelRef === undefined
       ? undefined
@@ -181,31 +182,79 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
         >
           <Paperclip size={15} aria-hidden="true" />
         </button>
-        <select
-          className="model-picker"
-          data-testid="model-picker"
-          aria-label={vi.chat.model}
-          value={value}
-          onChange={(event) => changeModel(event.target.value)}
+        <div
+          className="model-picker-wrap"
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              setPickerOpen(false);
+            }
+          }}
         >
-          {groups.map((group) =>
-            group.auto ? (
-              group.entries.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {modelOptionLabel(option)}
-                </option>
-              ))
-            ) : (
-              <optgroup key={group.key} label={group.providerId}>
-                {group.entries.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {modelOptionLabel(option)}
-                  </option>
-                ))}
-              </optgroup>
-            ),
-          )}
-        </select>
+          <button
+            type="button"
+            className="model-picker"
+            data-testid="model-picker"
+            aria-label={vi.chat.model}
+            aria-haspopup="listbox"
+            aria-expanded={pickerOpen}
+            title={current?.disabledReason ?? current?.label ?? vi.chat.noModel}
+            onClick={() => setPickerOpen((open) => !open)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setPickerOpen(false);
+            }}
+          >
+            {current?.label ?? vi.chat.noModel}
+          </button>
+          {pickerOpen ? (
+            <div
+              className="model-menu"
+              data-testid="model-picker-menu"
+              role="listbox"
+              aria-label={vi.chat.model}
+            >
+              {groups.map((group) => (
+                <div key={group.key} className="model-menu-group">
+                  {group.auto ? null : (
+                    <div className="model-menu-title">{group.label}</div>
+                  )}
+                  {group.entries.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="option"
+                      className="model-option"
+                      data-testid="model-option"
+                      data-auto={option.auto ? "true" : undefined}
+                      data-disabled={option.disabled ? "true" : undefined}
+                      data-health={option.health}
+                      aria-selected={option.value === value}
+                      disabled={option.disabled}
+                      title={option.disabledReason ?? option.label}
+                      onClick={() => {
+                        changeModel(option.value);
+                        setPickerOpen(false);
+                      }}
+                    >
+                      {option.auto ? null : (
+                        <span
+                          className={`health-dot ${healthDotClass(option.health)}`}
+                          data-testid="model-option-health"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="model-option-label">{option.label}</span>
+                      {option.tags.map((tag) => (
+                        <span key={tag} className="badge">
+                          {tag}
+                        </span>
+                      ))}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
         {entry?.health ? (
           <span
             className={`health-dot health-${entry.health.state}`}

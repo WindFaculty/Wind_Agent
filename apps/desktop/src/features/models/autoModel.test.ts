@@ -1,0 +1,123 @@
+import { expect, test } from "bun:test";
+import type { HostSettings, ModelCatalogEntry } from "../../generated/protocol";
+import {
+  DEFAULT_ROUTING,
+  addModel,
+  autoModelForm,
+  classifierOptions,
+  moveModel,
+  parseClassifierValue,
+  removeModel,
+  serializeAutoModel,
+  serializeRouting,
+  validateAutoModelForm,
+} from "./autoModel";
+
+const settings: HostSettings = {
+  max_steps: 200,
+  command_timeout_s: 120,
+  external_agents: [],
+  acp_agents: [],
+  budgets: [],
+  auto_model: {
+    classifier: { backend: "ollama", model: "qwen2.5-coder:7b" },
+    deadline_ms: 400,
+    tiers: {
+      light: [{ provider_id: "openrouter", model_id: "free" }],
+      standard: [],
+      strong: [{ provider_id: "anthropic", model_id: "claude" }],
+    },
+  },
+  routing: {
+    free_first: false,
+    fallback_chain: [{ provider_id: "nvidia", model_id: "m" }],
+    breaker: DEFAULT_ROUTING.breaker,
+  },
+};
+
+function model(overrides: Partial<ModelCatalogEntry>): ModelCatalogEntry {
+  return {
+    provider_id: "openrouter",
+    model_id: "m",
+    display_name: "M",
+    protocol: "openai_chat",
+    supports_tools: true,
+    supports_reasoning: false,
+    has_key: true,
+    ...overrides,
+  };
+}
+
+test("the form mirrors auto_model and routing settings", () => {
+  const form = autoModelForm(settings);
+  expect(form.classifier).toBe("ollama|qwen2.5-coder:7b");
+  expect(form.deadline).toBe("400");
+  expect(form.tiers.strong).toEqual([{ provider_id: "anthropic", model_id: "claude" }]);
+  expect(form.freeFirst).toBe(false);
+  expect(form.fallbackChain).toHaveLength(1);
+});
+
+test("deadline validation follows the host range 50..5000 integers", () => {
+  const form = autoModelForm(settings);
+  expect(validateAutoModelForm({ ...form, deadline: "400" })).toBeNull();
+  expect(validateAutoModelForm({ ...form, deadline: "50" })).toBeNull();
+  expect(validateAutoModelForm({ ...form, deadline: "5000" })).toBeNull();
+  expect(validateAutoModelForm({ ...form, deadline: "49" })).toBe("deadlineInvalid");
+  expect(validateAutoModelForm({ ...form, deadline: "5001" })).toBe("deadlineInvalid");
+  expect(validateAutoModelForm({ ...form, deadline: "400.5" })).toBe("deadlineInvalid");
+  expect(validateAutoModelForm({ ...form, deadline: "" })).toBe("deadlineInvalid");
+});
+
+test("saving serialises classifier, deadline, ordered tiers and routing", () => {
+  const form = autoModelForm(settings);
+  const auto = serializeAutoModel({ ...form, deadline: "750" });
+  expect(auto.deadline_ms).toBe(750);
+  expect(auto.classifier).toEqual({ backend: "ollama", model: "qwen2.5-coder:7b" });
+  expect(auto.tiers.light).toEqual([{ provider_id: "openrouter", model_id: "free" }]);
+
+  const routing = serializeRouting({ ...form, freeFirst: true }, settings.routing);
+  expect(routing.free_first).toBe(true);
+  expect(routing.fallback_chain).toEqual([{ provider_id: "nvidia", model_id: "m" }]);
+  expect(routing.breaker).toBe(DEFAULT_ROUTING.breaker);
+
+  const none = serializeAutoModel({ ...form, classifier: "" });
+  expect(none.classifier).toBeUndefined();
+});
+
+test("classifier parsing keeps only the three decision backends", () => {
+  expect(parseClassifierValue("ollama|qwen")).toEqual({ backend: "ollama", model: "qwen" });
+  expect(parseClassifierValue("openrouter|m")).toEqual({ backend: "openrouter", model: "m" });
+  expect(parseClassifierValue("gemini|gemini-decision-1")).toEqual({
+    backend: "gemini",
+    model: "gemini-decision-1",
+  });
+  expect(parseClassifierValue("")).toBeUndefined();
+  expect(parseClassifierValue("other|m")).toBeUndefined();
+});
+
+test("classifier options group local, openrouter and gemini models", () => {
+  const models = [
+    model({ provider_id: "ollama", model_id: "qwen", display_name: "Qwen", local: true }),
+    model({ provider_id: "openrouter", model_id: "router", display_name: "Router" }),
+    model({ provider_id: "gemini", model_id: "gem", display_name: "Gem" }),
+  ];
+  const groups = classifierOptions(models);
+  expect(groups.map((group) => group.backend)).toEqual(["ollama", "openrouter", "gemini"]);
+  expect(groups[0]?.entries.map((entry) => entry.value)).toContain("ollama|qwen");
+  expect(groups[1]?.entries.map((entry) => entry.value)).toContain(
+    "openrouter|perplexity/pplx-decider-v1.3:free",
+  );
+  expect(groups[2]?.entries.map((entry) => entry.value)).toContain("gemini|gemini-decision-1");
+});
+
+test("tier list helpers add, move and remove without duplicates", () => {
+  const a = { provider_id: "p", model_id: "a" };
+  const b = { provider_id: "p", model_id: "b" };
+  expect(addModel([], a)).toEqual([a]);
+  expect(addModel([a], a)).toEqual([a]);
+  expect(addModel([a], b)).toEqual([a, b]);
+  expect(moveModel([a, b], 0, 1)).toEqual([b, a]);
+  expect(moveModel([a, b], 0, -1)).toEqual([a, b]);
+  expect(moveModel([a, b], 1, 1)).toEqual([a, b]);
+  expect(removeModel([a, b], 0)).toEqual([b]);
+});
