@@ -105,3 +105,48 @@ test("session/cancel stops the stream and completes the turn as cancelled", asyn
     stop_reason: "cancelled",
   });
 });
+
+test("mock host exposes the F1 stubs for budgets, ollama and browser", async () => {
+  const host = createMockHost();
+  const budgets = await host.call("budgets/status", {});
+  expect(budgets).toEqual({ budgets: [] });
+
+  const settings = await host.call("settings/get", {});
+  await host.call("settings/update", {
+    settings: {
+      ...settings.settings,
+      budgets: [
+        {
+          id: "daily",
+          scope: "total",
+          period: "day",
+          limit_usd: "5",
+        },
+      ],
+    },
+  });
+  const withBudget = await host.call("budgets/status", {});
+  expect(withBudget.budgets).toEqual([
+    {
+      id: "daily",
+      scope: "total",
+      period: "day",
+      limit_usd: "5",
+      spent_usd: "0",
+      reserved_usd: "0",
+      state: "ok",
+    },
+  ]);
+
+  expect(await host.call("ollama/status", {})).toEqual({ running: false, loaded: [] });
+  expect(await host.call("providers/test", { provider_id: "nvidia" })).toEqual({
+    ok: false,
+    error_code: "not_implemented",
+  });
+  expect(await host.call("browser/status", {})).toEqual({
+    installed: false,
+    profile_exists: false,
+    running: false,
+    runs: [],
+  });
+});

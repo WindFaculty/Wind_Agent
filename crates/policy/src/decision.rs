@@ -40,6 +40,9 @@ const REASON_GIT: &str = "Lệnh git đẩy từ xa hoặc đặt lại lịch s
 const REASON_SECRET: &str = "Tệp được đánh dấu bí mật.";
 const REASON_EXTERNAL_AGENT: &str = "Lần đầu dùng agent ngoài trong phiên này.";
 const REASON_PRIVATE_NETWORK: &str = "Địa chỉ mạng nội bộ hoặc không công khai.";
+const REASON_BROWSER_SUBMIT: &str = "Gửi biểu mẫu, mua hàng hoặc đăng nội dung cần bạn xác nhận.";
+const REASON_BROWSER_CREDENTIAL: &str = "Nhập mật khẩu hoặc OTP trên trang cần bạn xác nhận.";
+const REASON_BROWSER_DOWNLOAD: &str = "Tải tệp từ trình duyệt cần bạn xác nhận.";
 const REASON_PROTECTED: &str = "Đường dẫn được bảo vệ, không thể truy cập.";
 const REASON_WEB_SCHEME: &str = "Chỉ cho phép tải bằng http hoặc https.";
 
@@ -221,6 +224,9 @@ fn category_rank(category: PermissionCategory) -> u8 {
         PermissionCategory::SecretFile => 4,
         PermissionCategory::ExternalAgent => 5,
         PermissionCategory::PrivateNetwork => 6,
+        PermissionCategory::BrowserSubmit => 7,
+        PermissionCategory::BrowserDownload => 8,
+        PermissionCategory::BrowserCredential => 9,
     }
 }
 
@@ -233,6 +239,9 @@ fn reason_for(category: PermissionCategory) -> &'static str {
         PermissionCategory::SecretFile => REASON_SECRET,
         PermissionCategory::ExternalAgent => REASON_EXTERNAL_AGENT,
         PermissionCategory::PrivateNetwork => REASON_PRIVATE_NETWORK,
+        PermissionCategory::BrowserSubmit => REASON_BROWSER_SUBMIT,
+        PermissionCategory::BrowserDownload => REASON_BROWSER_DOWNLOAD,
+        PermissionCategory::BrowserCredential => REASON_BROWSER_CREDENTIAL,
     }
 }
 

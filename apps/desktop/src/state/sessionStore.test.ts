@@ -242,3 +242,42 @@ test("subagent card is created once and finished with the child status", () => {
   expect(card?.subagent?.summaryItemId).toBe("child-msg");
   expect(session?.turns[0]?.itemIds).toEqual(["subagent-child-1"]);
 });
+
+test("routing_decided lands on its turn and browser_step is appended per session", () => {
+  const store = createSessionStore();
+  store.getState().ingest("s1", 1, {
+    type: "turn_started",
+    turn_id: "t1",
+    model_ref: MODEL,
+  });
+  store.getState().ingest("s1", 2, {
+    type: "routing_decided",
+    turn_id: "t1",
+    chosen: { provider_id: "openrouter", model_id: "flint" },
+    cause: "auto",
+    tier: "standard",
+    source: "deterministic",
+    latency_ms: 12,
+  });
+  store.getState().ingest("s1", 3, {
+    type: "browser_step",
+    tool_call_id: "tc-1",
+    run_id: "run-1",
+    step: 1,
+    action: "click",
+    target: "#submit",
+    url: "https://example.com",
+    ok: true,
+  });
+
+  const session = store.getState().sessions.s1;
+  expect(session?.turns[0]?.routing?.chosen).toEqual({
+    provider_id: "openrouter",
+    model_id: "flint",
+  });
+  expect(session?.turns[0]?.routing?.tier).toBe("standard");
+  expect(session?.browserSteps).toHaveLength(1);
+  expect(session?.browserSteps[0]?.seq).toBe(3);
+  expect(session?.browserSteps[0]?.step.action).toBe("click");
+});
+

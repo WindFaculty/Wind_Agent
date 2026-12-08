@@ -33,6 +33,7 @@ pub(crate) async fn stream(
         builder = match provider.auth {
             AuthKind::Bearer => builder.bearer_auth(key.as_str()),
             AuthKind::XApiKey => builder.header("x-api-key", key.as_str()),
+            AuthKind::None => builder,
         };
     }
     drop(key);

@@ -64,6 +64,14 @@ impl Provider {
                 "https://api.anthropic.com",
                 AuthKind::XApiKey,
             ),
+            // Local runtime; models arrive through discovery in a later phase.
+            Self::builtin(
+                "ollama",
+                "Ollama",
+                Protocol::Ollama,
+                "http://127.0.0.1:11434",
+                AuthKind::None,
+            ),
         ]
     }
 
@@ -103,6 +111,7 @@ impl Provider {
         match self.protocol {
             Protocol::OpenaiChat | Protocol::OpenaiResponses => format!("{base}/models"),
             Protocol::AnthropicMessages => format!("{base}/v1/models"),
+            Protocol::Ollama => format!("{base}/api/tags"),
         }
     }
 }
@@ -159,6 +168,9 @@ mod tests {
             "https://api.anthropic.com/v1/messages"
         );
         assert_eq!(find("anthropic").auth, AuthKind::XApiKey);
+        assert_eq!(find("ollama").protocol, Protocol::Ollama);
+        assert_eq!(find("ollama").base_url, "http://127.0.0.1:11434");
+        assert_eq!(find("ollama").auth, AuthKind::None);
         assert!(providers.iter().all(|provider| provider.include_usage));
     }
 

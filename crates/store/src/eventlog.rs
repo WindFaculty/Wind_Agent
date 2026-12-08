@@ -18,9 +18,9 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use windagent_protocol::v3::{
     CallId, ChangeSetId, ChangeSource, ContentBlock, ContentRef, HunkId, ItemId, ModelId, ModelRef,
-    PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy, Protocol,
-    ProviderId, RequestId, SessionId, TodoItem, ToolCallId, ToolKind, ToolStatus, TurnId,
-    TurnState, WorkspaceId,
+    ModelTier, PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy,
+    Protocol, ProviderId, RequestId, RoutingCause, RoutingSource, SessionId, TodoItem, ToolCallId,
+    ToolKind, ToolStatus, TurnId, TurnState, WorkspaceId,
 };
 
 use crate::{Result, StoreError};
@@ -238,6 +238,39 @@ pub struct TodoUpdated {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoutingDecided {
+    pub turn_id: TurnId,
+    pub chosen: ModelRef,
+    pub cause: RoutingCause,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<ModelTier>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_type: Option<String>,
+    pub source: RoutingSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classifier: Option<ModelRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<String>,
+    pub latency_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BrowserStep {
+    pub tool_call_id: ToolCallId,
+    pub run_id: String,
+    pub step: u64,
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    pub url: String,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChangeSetFileEntry {
     /// New path for a rename, otherwise the changed path.
     pub path: String,
@@ -333,6 +366,8 @@ pub enum StoredEvent {
     CompactionStarted(CompactionStarted),
     Compaction(Compaction),
     TodoUpdated(TodoUpdated),
+    RoutingDecided(RoutingDecided),
+    BrowserStep(BrowserStep),
     Raw(RawEvent),
 }
 
@@ -360,6 +395,8 @@ impl StoredEvent {
             Self::CompactionStarted(_) => "compaction_started",
             Self::Compaction(_) => "compaction",
             Self::TodoUpdated(_) => "todo_updated",
+            Self::RoutingDecided(_) => "routing_decided",
+            Self::BrowserStep(_) => "browser_step",
             Self::Raw(raw) => &raw.type_name,
         }
     }
@@ -411,6 +448,10 @@ impl StoredEvent {
             }
             "compaction" => parse_payload::<Compaction>(&payload).map(Self::Compaction),
             "todo_updated" => parse_payload::<TodoUpdated>(&payload).map(Self::TodoUpdated),
+            "routing_decided" => {
+                parse_payload::<RoutingDecided>(&payload).map(Self::RoutingDecided)
+            }
+            "browser_step" => parse_payload::<BrowserStep>(&payload).map(Self::BrowserStep),
             _ => None,
         };
         parsed.unwrap_or_else(|| {
@@ -444,6 +485,8 @@ impl StoredEvent {
             Self::CompactionStarted(payload) => serde_json::to_value(payload)?,
             Self::Compaction(payload) => serde_json::to_value(payload)?,
             Self::TodoUpdated(payload) => serde_json::to_value(payload)?,
+            Self::RoutingDecided(payload) => serde_json::to_value(payload)?,
+            Self::BrowserStep(payload) => serde_json::to_value(payload)?,
             Self::Raw(raw) => raw.payload.clone(),
         })
     }
@@ -455,6 +498,7 @@ impl StoredEvent {
             Self::TurnState(payload) => Some(&payload.turn_id),
             Self::ChangeSetRecorded(payload) => payload.turn_id.as_ref(),
             Self::ModelCallFinished(payload) => Some(&payload.turn_id),
+            Self::RoutingDecided(payload) => Some(&payload.turn_id),
             _ => None,
         }
     }

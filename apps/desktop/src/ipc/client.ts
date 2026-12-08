@@ -3,6 +3,14 @@ import type {
   AgentsListResult,
   BlobReadParams,
   BlobReadResult,
+  BrowserOpenProfileParams,
+  BrowserOpenProfileResult,
+  BrowserRunParams,
+  BrowserRunResult,
+  BrowserStatusParams,
+  BrowserStatusResult,
+  BudgetsStatusParams,
+  BudgetsStatusResult,
   ChangesetGetParams,
   ChangesetGetResult,
   ChangesetListParams,
@@ -34,12 +42,18 @@ import type {
   ModelsListResult,
   ModelsRefreshParams,
   ModelsRefreshResult,
+  OllamaPullParams,
+  OllamaPullResult,
+  OllamaStatusParams,
+  OllamaStatusResult,
   PermissionRespondParams,
   PermissionRespondResult,
   ProvidersListParams,
   ProvidersListResult,
   ProvidersRemoveParams,
   ProvidersRemoveResult,
+  ProvidersTestParams,
+  ProvidersTestResult,
   ProvidersUpsertParams,
   ProvidersUpsertResult,
   SessionCancelParams,
@@ -153,6 +167,15 @@ export interface MethodTypes {
   "providers/list": { params: ProvidersListParams; result: ProvidersListResult };
   "providers/upsert": { params: ProvidersUpsertParams; result: ProvidersUpsertResult };
   "providers/remove": { params: ProvidersRemoveParams; result: ProvidersRemoveResult };
+  "providers/test": { params: ProvidersTestParams; result: ProvidersTestResult };
+  "ollama/status": { params: OllamaStatusParams; result: OllamaStatusResult };
+  "ollama/pull": { params: OllamaPullParams; result: OllamaPullResult };
+  "budgets/status": { params: BudgetsStatusParams; result: BudgetsStatusResult };
+  "browser/status": { params: BrowserStatusParams; result: BrowserStatusResult };
+  "browser/open_profile": { params: BrowserOpenProfileParams; result: BrowserOpenProfileResult };
+  "browser/takeover": { params: BrowserRunParams; result: BrowserRunResult };
+  "browser/resume": { params: BrowserRunParams; result: BrowserRunResult };
+  "browser/stop": { params: BrowserRunParams; result: BrowserRunResult };
   // The bridge injects `parent_hwnd`; the UI cannot choose it.
   "credentials/prompt": {
     params: Omit<CredentialsPromptParams, "parent_hwnd">;
