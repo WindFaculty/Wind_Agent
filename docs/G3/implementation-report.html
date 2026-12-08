@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G3-013">
+  <meta name="winddoc:type" content="testing">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Báo cáo triển khai M1 · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G3 · Kiến trúc M1</a></li>
+        <li aria-current="page">Báo cáo triển khai M1</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="modules.html">Crate và module M1</a></li>
+        <li><a href="protocol-v3.html">Protocol v3</a></li>
+        <li><a href="agent-runtime.html">Agent runtime</a></li>
+        <li><a href="workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="model-gateway.html">Model gateway</a></li>
+        <li><a href="desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="implementation-report.html" aria-current="page">Báo cáo triển khai M1</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G3-013" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">G3 · Kiến trúc M1</p>
+          <h1>Báo cáo triển khai M1</h1>
+          <p class="lede">M1 đã triển khai trọn chín giai đoạn F0..F8 của <a href="implementation-plan.html">kế hoạch triển khai M1</a> trên nhánh <code>feat/m1</code> và được nghiệm thu trên Windows 11 với hai model thật. Trang ghi kết quả 20 ca kiểm thử <code>TC-M1-001..020</code>, mười kịch bản nghiệm thu <code>WB-01..10</code> kèm ảnh chụp, số đo <code>NFR-M1-001..007</code>, các lỗi tìm thấy và sửa trong lúc nghiệm thu, giới hạn còn lại và các việc đang chờ chủ dự án.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G3-013</code></dd></div>
+            <div><dt>Loại</dt><dd>testing</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <dl class="metadata">
+            <div><dt>Nhánh và ngày nghiệm thu</dt><dd><code>feat/m1</code> (<code>main..feat/m1</code>) · 08/12/2026</dd></div>
+            <div><dt>Máy và model</dt><dd>Windows 11 x64, bản release (<code>bun run build</code>) · NVIDIA <code>minimaxai/minimax-m3.1-flash</code>, OpenRouter <code>recursive/flint-v1.1:free</code>, Codex CLI <code>0.167.0</code></dd></div>
+            <div><dt>Bằng chứng</dt><dd><a href="evidence/m1-tests.txt">m1-tests.txt</a> · <a href="evidence/m1-nfr.txt">m1-nfr.txt</a> · <a href="evidence/m1-wb-acceptance.txt">m1-wb-acceptance.txt</a> · ảnh trong <code>evidence/m1-screenshots/</code></dd></div>
+          </dl>
+
+          <section id="tom-tat">
+            <h2>Tóm tắt</h2>
+            <p>M1 bàn giao agent lập trình tự động thật cho máy Windows 11: hợp đồng <a href="protocol-v3.html">protocol v3</a> giữa UI và runtime host, các crate <code>platform</code>/<code>store</code>/<code>workspace</code>/<code>gateway</code>/<code>policy</code>/<code>agent</code>, vòng lặp agent với tool đọc/tìm/sửa nhiều tệp, <code>run_command</code>, <code>web_fetch</code>, <code>todo_write</code>, <code>spawn_agent</code>, Workspace Engine với ChangeSet nguyên tử và duyệt/hoàn tác theo hunk, model gateway gọi ra ba giao thức với hộp thoại khóa Windows và mức dùng, UI desktop (Monaco, chat stream, duyệt ChangeSet, thẻ hỏi quyền, model/usage, lịch sử/resume, cài đặt), sub-agent nội bộ cùng agent ngoài (Codex CLI, Claude Code, ACP). Các khoảng trống <a href="oss-research.html#khoang-trong">GAP-01..29</a> đã được gán vào giai đoạn theo kế hoạch và toàn bộ các giai đoạn đó đã merge.</p>
+            <p><strong>Kết quả chung:</strong> mười kịch bản nghiệm thu WB-01..10 chạy trên ứng dụng desktop thật với model thật: chín kịch bản đạt; WB-09 đạt ở ba bước tự động (<code>has_key</code> cho hai provider Dev, làm mới danh mục model, màn hình mức dùng hiện 23 lần gọi) nhưng bước đặt khóa qua hộp thoại Windows phải chạy tay và còn chờ chủ dự án. Mọi kiểm tra tự động xanh: <code>bun run check</code> exit 0 (gồm drift check schema/TS), <code>bun run test</code> exit 0 — Cargo 59 nhóm, 295 đạt, 0 hỏng, 4 test bị bỏ qua vì cần khóa thật, CLI thật hoặc đo hiệu năng (ba nhóm tương ứng được chạy riêng và đạt), Bun test 37/0. Bảy yêu cầu phi chức năng <code>NFR-M1-001..007</code> đều trong giới hạn (đo lường ở mục 5). Khóa canary: 0 lần xuất hiện qua năm lượt quét. Chi tiết việc còn chờ chủ dự án ở <a href="#viec-cho-chu-du-an">mục 8</a>.</p>
+          </section>
+
+          <section id="giai-doan-commit">
+            <h2>Giai đoạn và commit</h2>
+            <p>Chín giai đoạn F0..F8 của <a href="implementation-plan.html#cac-giai-doan">kế hoạch</a> được merge làm mười ba merge commit trên <code>feat/m1</code>; bảng dưới ghi từng phần theo lịch sử <code>git log main..feat/m1</code>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-giai-doan-m1">
+              <table>
+                <caption id="bang-giai-doan-m1">Giai đoạn triển khai M1 và commit merge tương ứng</caption>
+                <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Commit</th><th scope="col">Nội dung</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">F0a</th><td><code>07a8813</code></td><td>Merge F0a · hợp đồng protocol v3, JSON Schema và sinh kiểu TypeScript.</td></tr>
+                  <tr><th scope="row">F0b</th><td><code>d0cfc64</code></td><td>Merge F0b · crate <code>windagent-platform</code> cho toàn bộ mã unsafe Win32.</td></tr>
+                  <tr><th scope="row">F0c</th><td><code>f26d59e</code></td><td>Merge F0c · hạ tầng RPC protocol v3 cho runtime host và bridge.</td></tr>
+                  <tr><th scope="row">F1</th><td><code>d030898</code></td><td>Merge F1 · crate <code>windagent-store</code>: event log, chỉ mục SQLite, audit, CAS.</td></tr>
+                  <tr><th scope="row">F2</th><td><code>dfeaf63</code></td><td>Merge F2 · Workspace Engine với ChangeSet nguyên tử và review.</td></tr>
+                  <tr><th scope="row">F3</th><td><code>723aeba</code></td><td>Merge F3 · model gateway với ba adapter chat/responses/messages.</td></tr>
+                  <tr><th scope="row">F4a</th><td><code>20482f2</code></td><td>Merge F4a · crate <code>policy</code> và trình chạy lệnh trong sandbox.</td></tr>
+                  <tr><th scope="row">F4b</th><td><code>fc66378</code></td><td>Merge F4b · agent runtime: session, vòng lặp, tool, policy, compaction.</td></tr>
+                  <tr><th scope="row">F4c</th><td><code>2bad4e0</code></td><td>Merge F4c · nối runtime host với agent, workspace, store và gateway.</td></tr>
+                  <tr><th scope="row">F5</th><td><code>9c071f3</code></td><td>Merge F5 · khung UI desktop v3: workspace, cây tệp, Monaco, chat.</td></tr>
+                  <tr><th scope="row">F6 (+F6b)</th><td><code>f05ae69</code></td><td>Merge F6 · UI duyệt, quyền, model, lịch sử và cài đặt; nhánh worker gồm thêm F6b (<code>a3cc282</code>) đóng nốt khoảng trống protocol cho review/history/settings.</td></tr>
+                  <tr><th scope="row">F7</th><td><code>cad43a8</code></td><td>Merge F7 · sub-agent nội bộ, cô lập worktree, agent ngoài và <code>web_fetch</code>.</td></tr>
+                  <tr><th scope="row">F8a</th><td><code>15e8131</code></td><td>Merge F8a · bộ nghiệm thu và đo lường điều khiển ứng dụng qua CDP.</td></tr>
+                  <tr><th scope="row">Nghiệm thu</th><td><code>621c569</code></td><td>Chạy WB-01..10 và đo NFR với model thật; sửa các lỗi lượt chạy phát hiện (mục 6).</td></tr>
+                  <tr><th scope="row">Tài liệu</th><td><code>80c015e</code></td><td>Merge docs · bản sửa G1 theo M1 (commit <code>ed070f2</code>) và cập nhật các trang G3 khớp hiện trạng mã.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout">
+              <strong>Cách làm việc</strong>
+              <p>Mỗi giai đoạn do một worker OpenCode triển khai trong git worktree riêng; orchestrator (Claude) kiểm chứng kết quả rồi merge vào <code>feat/m1</code>. Worker không commit trực tiếp — lịch sử <code>main..feat/m1</code> chỉ mang một danh tính commit duy nhất.</p>
+            </div>
+          </section>
+
+          <section id="ket-qua-tc">
+            <h2>Kết quả ca kiểm thử <code>TC-M1-001..020</code></h2>
+            <p>Hai mươi ca là tiêu chí thoát của <a href="implementation-plan.html">kế hoạch triển khai M1</a>. Tên test dưới đây đã được đối chiếu bằng <code>grep -rn</code> trong <code>crates/**/tests</code>, <code>crates/**/src</code> và <code>apps/desktop/src/**/*.test.ts</code>; số liệu lấy từ ba tệp bằng chứng. Với 20/20 ca đạt, mọi <code>REQ-M1-001..013</code>, <code>NFR-M1-001..007</code> và <code>SEC-G3-001..009</code> đều có ít nhất một ca kiểm chứng đạt theo bảng quan hệ của kế hoạch.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-ket-qua-tc">
+              <table>
+                <caption id="bang-ket-qua-tc">Kết quả từng ca kiểm thử M1</caption>
+                <thead><tr><th scope="col">Ca</th><th scope="col">Bằng chứng kiểm chứng</th><th scope="col">Kết quả</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-001" data-relation="references" href="implementation-plan.html#TC-M1-001">TC-M1-001</a></th>
+                    <td><code>crates/workspace/tests/open_tree_read.rs</code> (<code>tc_m1_001_path_escapes_are_rejected</code>, <code>tc_m1_001_junction_pointing_outside_is_rejected</code>…), <code>crates/agent/tests/permission.rs</code> (hỏi trước khi đọc tệp bí mật) · <a href="evidence/m1-wb-acceptance.txt">WB-01 trong m1-wb-acceptance.txt</a></td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-002" data-relation="references" href="implementation-plan.html#TC-M1-002">TC-M1-002</a></th>
+                    <td><code>crates/runtime-host/tests/live_e2e.rs</code> (<code>live_models_stream_tool_calls_and_switch_model</code>, khóa Dev thật) · <a href="evidence/m1-wb-acceptance.txt">WB-02 trong m1-wb-acceptance.txt</a></td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-003" data-relation="references" href="implementation-plan.html#TC-M1-003">TC-M1-003</a></th>
+                    <td><code>crates/runtime-host/tests/e2e.rs</code> (<code>tc_m1_003_changeset_round_trip_and_revert</code>), <code>crates/agent/tests/web_fetch.rs</code> · <a href="evidence/m1-wb-acceptance.txt">WB-05 trong m1-wb-acceptance.txt</a></td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-004" data-relation="references" href="implementation-plan.html#TC-M1-004">TC-M1-004</a></th>
+                    <td><code>crates/workspace/tests/review.rs</code> (hoàn tác theo hunk/tệp/lượt, xung đột), <code>apps/desktop/src/features/review/diff.test.ts</code> · <a href="evidence/m1-wb-acceptance.txt">WB-05 trong m1-wb-acceptance.txt</a> (hoàn tác đúng một hunk)</td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-005" data-relation="references" href="implementation-plan.html#TC-M1-005">TC-M1-005</a></th>
+                    <td><code>crates/agent/tests/permission.rs</code> (<code>ask_categories_are_reported_and_tokens_are_single_use</code>, <code>prompt_injection_in_a_file_cannot_change_policy</code>), <code>crates/runtime-host/tests/e2e.rs</code> (<code>tc_m1_005_permission_is_single_use</code>) · <a href="evidence/m1-wb-acceptance.txt">WB-06 trong m1-wb-acceptance.txt</a></td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-006" data-relation="references" href="implementation-plan.html#TC-M1-006">TC-M1-006</a></th>
+                    <td><code>crates/runtime-host/tests/e2e.rs</code> (<code>tc_m1_006_cancel_stream_and_command_tree</code>) · <a href="evidence/m1-wb-acceptance.txt">WB-03 trong m1-wb-acceptance.txt</a> (hủy lượt đang stream hai lần, giết tiến trình con)</td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-007" data-relation="references" href="implementation-plan.html#TC-M1-007">TC-M1-007</a></th>
+                    <td><code>crates/runtime-host/tests/e2e.rs</code> (<code>tc_m1_007_crash_recovery_interrupted_resume_and_journal_rollback</code>) · <a href="evidence/m1-wb-acceptance.txt">WB-04 trong m1-wb-acceptance.txt</a> (đóng cửa sổ giữa lượt kết thúc <code>interrupted</code> với <code>stop_reason</code> <code>shutdown</code>, mở lại và Tiếp tục đúng một lần)</td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-008" data-relation="references" href="implementation-plan.html#TC-M1-008">TC-M1-008</a></th>
+                    <td><code>crates/agent/tests/compaction.rs</code> · <a href="evidence/m1-wb-acceptance.txt">WB-07 trong m1-wb-acceptance.txt</a> (tóm tắt 19.216 → 9.646 token trên cửa sổ 16.000 token)</td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-009" data-relation="references" href="implementation-plan.html#TC-M1-009">TC-M1-009</a></th>
+                    <td><code>crates/runtime-host/tests/agents_e2e.rs</code> (gồm <code>tc_m1_009_real_codex_creates_a_reviewable_changeset</code> chạy Codex thật, <a href="evidence/m1-tests.txt">m1-tests.txt</a>) · <a href="evidence/m1-wb-acceptance.txt">WB-08 trong m1-wb-acceptance.txt</a></td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-010" data-relation="references" href="implementation-plan.html#TC-M1-010">TC-M1-010</a></th>
+                    <td><code>crates/gateway/tests/catalog.rs</code>, <code>crates/platform/tests/cred.rs</code> · <a href="evidence/m1-wb-acceptance.txt">WB-09 trong m1-wb-acceptance.txt</a> (has_key hai provider Dev, làm mới danh mục, usage 23 lần gọi)</td>
+                    <td><span class="chip" data-state="pass">PASS</span> <span class="chip" data-state="not-run">Bước hộp thoại chạy tay</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-011" data-relation="references" href="implementation-plan.html#TC-M1-011">TC-M1-011</a></th>
+                    <td><code>apps/desktop/src/features/editor/editorActions.test.ts</code> (lưu/xung đột với mock host), <code>apps/desktop/src/features/editor/applyChangeSet.test.ts</code> (một ChangeSet là một nhóm undo) · <a href="evidence/m1-wb-acceptance.txt">WB-10 trong m1-wb-acceptance.txt</a></td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-012" data-relation="references" href="implementation-plan.html#TC-M1-012">TC-M1-012</a></th>
+                    <td><code>crates/store/tests/index.rs</code> (<code>rebuild_matches_the_incremental_index_and_sample_queries</code>), <code>crates/runtime-host/tests/e2e.rs</code> (<code>tc_m1_012_workspace_storage_survives_index_rebuild</code>)</td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-013" data-relation="references" href="implementation-plan.html#TC-M1-013">TC-M1-013</a></th>
+                    <td><a href="evidence/m1-wb-acceptance.txt">WB-05 trong m1-wb-acceptance.txt</a>: agent trả lời tiếng Việt, commit message tiếng Anh với subject <code>Fix add, percentOf, and summarize functions</code></td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-014" data-relation="references" href="implementation-plan.html#TC-M1-014">TC-M1-014</a></th>
+                    <td><a href="evidence/m1-nfr.txt">m1-nfr.txt</a>: p95 5 ms, 5 ms, 7 ms trên ba lượt × 200 delta</td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-015" data-relation="references" href="implementation-plan.html#TC-M1-015">TC-M1-015</a></th>
+                    <td><code>crates/store/tests/crash_recovery.rs</code> (<code>a_process_killed_mid_append_leaves_only_complete_batches</code>), <code>crates/workspace/tests/commit.rs</code> (<code>crash_at_each_commit_stage_is_rolled_back_by_recovery</code>); kết quả trong <a href="evidence/m1-tests.txt">m1-tests.txt</a></td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-016" data-relation="references" href="implementation-plan.html#TC-M1-016">TC-M1-016</a></th>
+                    <td><code>crates/workspace/tests/perf.rs</code> (<code>tc_m1_016_tree_grep_and_commit_meet_their_budgets</code>, <code>--release</code>, 10.000 tệp, bốn lượt) trong <a href="evidence/m1-tests.txt">m1-tests.txt</a></td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-017" data-relation="references" href="implementation-plan.html#TC-M1-017">TC-M1-017</a></th>
+                    <td><a href="evidence/m1-nfr.txt">m1-nfr.txt</a>: private bytes tối đa 41 MB, working set tối đa 49,5 MB với 3 workspace mở</td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-018" data-relation="references" href="implementation-plan.html#TC-M1-018">TC-M1-018</a></th>
+                    <td><code>crates/runtime-host/tests/e2e.rs</code> (<code>tc_m1_018_key_never_leaks_to_disk_or_frames</code>) · quét canary trong <a href="evidence/m1-wb-acceptance.txt">m1-wb-acceptance.txt</a> (0 lần xuất hiện, <code>leak_total</code> 0 qua năm lượt)</td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-019" data-relation="references" href="implementation-plan.html#TC-M1-019">TC-M1-019</a></th>
+                    <td><a href="evidence/m1-nfr.txt">m1-nfr.txt</a>: cửa sổ dùng được 364 ms với chỉ mục lớn, dựng lại chạy nền</td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><a data-ref="TC-M1-020" data-relation="references" href="implementation-plan.html#TC-M1-020">TC-M1-020</a></th>
+                    <td><code>bun run check</code> chạy <code>scripts/check-protocol-drift.ts</code> trong CI, exit 0 theo <a href="evidence/m1-tests.txt">m1-tests.txt</a></td>
+                    <td><span class="chip" data-state="pass">PASS</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Trong <code>cargo test --workspace</code> có 4 test bị bỏ qua vì cần khóa thật, CLI thật hoặc đo hiệu năng; bằng chứng ghi riêng kết quả của ba nhóm: <code>live_e2e.rs</code> (TC-M1-002, 17 s), <code>agents_e2e.rs</code> tc_m1_009 (Codex thật, 49 s) và <code>perf.rs</code> (TC-M1-016, bốn lượt <code>--release</code>) — cả ba đạt.</p>
+          </section>
+
+          <section id="nghiem-thu-wb">
+            <h2>Nghiệm thu WB-01..10</h2>
+            <p>Mười kịch bản chạy trên ứng dụng desktop thật (Tauri + WebView2) với hai model thật và Codex CLI 0.167.0, điều khiển qua CDP bằng <code>bun scripts/m1/wb.ts</code>. Bảng và ảnh lấy từ <a href="evidence/m1-wb-acceptance.txt">m1-wb-acceptance.txt</a> và <code>evidence/m1-screenshots/</code>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-wb-m1">
+              <table>
+                <caption id="bang-wb-m1">Kịch bản nghiệm thu WB-01..10 trên Windows 11</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">Kịch bản</th><th scope="col">Kết quả</th><th scope="col">Thời lượng</th><th scope="col">Dữ liệu chính</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">WB-01</th><td>Workspace</td><td><span class="chip" data-state="pass">PASS</span></td><td>58 s</td><td>Mở fixture từ danh sách workspace gần đây, mở tệp từ cây; đường dẫn ngoài workspace bị từ chối với <code>path_out_of_scope</code>.</td></tr>
+                  <tr><th scope="row">WB-02</th><td>Hai model thật và đổi model</td><td><span class="chip" data-state="pass">PASS</span></td><td>9 s</td><td>Lượt đầu gọi <code>nvidia/minimaxai/minimax-m3.1-flash</code>, đổi model áp dụng từ lần gọi kế tiếp sang <code>openrouter/recursive/flint-v1.1:free</code> (lượt chạy lại trên bản build cuối).</td></tr>
+                  <tr><th scope="row">WB-03</th><td>Hủy khi stream và khi chạy tiến trình con</td><td><span class="chip" data-state="pass">PASS</span></td><td>121 s</td><td>Hủy lượt đang stream hai lần cho cùng kết quả; giết tiến trình <code>ping</code> không để lại tiến trình mồ côi; lượt mới khởi động được sau khi hủy.</td></tr>
+                  <tr><th scope="row">WB-04</th><td>Đóng giữa lượt và mở lại tiếp tục</td><td><span class="chip" data-state="pass">PASS</span></td><td>31 s</td><td>Đóng cửa sổ giữa lượt bằng <code>wm_close</code>; mở lại thấy lượt <code>interrupted</code> với <code>stop_reason</code> <code>shutdown</code> và Tiếp tục đúng một lần.</td></tr>
+                  <tr><th scope="row">WB-05</th><td>Tác vụ nhiều tệp, duyệt và hoàn tác một hunk</td><td><span class="chip" data-state="pass">PASS</span></td><td>95 s</td><td>Agent sửa một lỗi cài sẵn trên 3 tệp, <code>node test.js</code> đạt; duyệt hoàn tác đúng một hunk của <code>main.js</code>, hai tệp còn lại giữ nguyên; commit tiếng Anh, trả lời tiếng Việt.</td></tr>
+                  <tr><th scope="row">WB-06</th><td>Ask-list</td><td><span class="chip" data-state="pass">PASS</span></td><td>102 s</td><td>Ba thẻ hỏi đúng nhóm <code>install_or_download</code>, <code>delete</code>, <code>secret_file</code>; từ chối cài đặt, cho phép xóa (áp dụng thành công), từ chối đọc tệp bí mật.</td></tr>
+                  <tr><th scope="row">WB-07</th><td>Tóm tắt ngữ cảnh</td><td><span class="chip" data-state="pass">PASS</span></td><td>266 s</td><td>Phiên dài vượt ngưỡng trên cửa sổ 16.000 token, tóm tắt 19.216 → 9.646 token; lượt kế tiếp hoàn thành đúng.</td></tr>
+                  <tr><th scope="row">WB-08</th><td>Sub-agent và agent ngoài</td><td><span class="chip" data-state="pass">PASS</span></td><td>209 s</td><td>Sub-agent nội bộ sửa <code>src/math.js</code> thành ChangeSet nguồn <code>subagent</code>; Codex CLI 0.167.0 sửa <code>NOTES.md</code> thành ChangeSet nguồn <code>external_agent</code>; màn hình duyệt liệt kê 2 ChangeSet.</td></tr>
+                  <tr><th scope="row">WB-09</th><td>Quản lý model</td><td><span class="chip" data-state="not-run">Manual</span></td><td>5 s</td><td>Hai provider Dev đều <code>has_key</code>; làm mới danh mục model chạy được; màn hình mức dùng hiện 23 lần gọi trong 1 ngày. Bước đặt khóa qua hộp thoại Windows chạy tay (không điều khiển được qua CDP).</td></tr>
+                  <tr><th scope="row">WB-10</th><td>Editor</td><td><span class="chip" data-state="pass">PASS</span></td><td>154 s</td><td>Người dùng sửa và lưu theo base version; editor chỉ đọc khi lượt agent đang chạy; tệp bị sửa từ ngoài giữa lượt được báo là xung đột cho agent.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <figure>
+              <img src="evidence/m1-screenshots/WB-04-interrupted-history.png" alt="Lịch sử phiên sau khi mở lại ứng dụng: lượt bị gián đoạn hiển thị trạng thái interrupted kèm nút Tiếp tục" style="width:100%;max-width:720px;height:auto">
+              <figcaption>WB-04 · lượt bị gián đoạn sau khi đóng cửa sổ giữa lượt, Tiếp tục mở lượt mới nối tiếp.</figcaption>
+            </figure>
+            <figure>
+              <img src="evidence/m1-screenshots/WB-05-reverted-hunk.png" alt="Màn hình duyệt ChangeSet sau khi hoàn tác đúng một hunk của main.js, hai tệp còn lại giữ nguyên phần sửa" style="width:100%;max-width:720px;height:auto">
+              <figcaption>WB-05 · duyệt ChangeSet ba tệp, hoàn tác đúng một hunk.</figcaption>
+            </figure>
+            <figure>
+              <img src="evidence/m1-screenshots/WB-06-ask-list.png" alt="Ba thẻ hỏi quyền với các nhóm install_or_download, delete và secret_file hiện trong bảng chat" style="width:100%;max-width:720px;height:auto">
+              <figcaption>WB-06 · ba thẻ hỏi quyền của ask-list.</figcaption>
+            </figure>
+            <figure>
+              <img src="evidence/m1-screenshots/WB-08-review.png" alt="Màn hình duyệt liệt kê hai ChangeSet do sub-agent nội bộ và Codex tạo ra" style="width:100%;max-width:720px;height:auto">
+              <figcaption>WB-08 · màn hình duyệt liệt kê ChangeSet của sub-agent nội bộ và agent ngoài.</figcaption>
+            </figure>
+            <figure>
+              <img src="evidence/m1-screenshots/WB-10-conflict.png" alt="Bảng chat báo xung đột khi tệp bị sửa từ ngoài trong lúc agent đang chạy" style="width:100%;max-width:720px;height:auto">
+              <figcaption>WB-10 · xung đột do tệp bị sửa từ ngoài trong lúc agent chạy.</figcaption>
+            </figure>
+            <p>Một số kịch bản trong các lượt wb-run1..3 hỏng vì lỗi của bộ nghiệm thu; các lỗi đó được sửa và kịch bản được chạy lại (cột thời lượng ghi lượt đạt, chi tiết ở mục 6). Khóa canary được quét sau mỗi lượt: 371–726 tệp (~38–91 MB) mỗi lượt, 0 lần xuất hiện giá trị khóa NVIDIA/OpenRouter, <code>leak_total</code> 0.</p>
+          </section>
+
+          <section id="yeu-cau-phi-chuc-nang">
+            <h2>Yêu cầu phi chức năng</h2>
+            <p>Số đo dưới đây lấy từ <a href="evidence/m1-nfr.txt">m1-nfr.txt</a> (đo trên bản release) và <a href="evidence/m1-tests.txt">m1-tests.txt</a>; giới hạn lấy từ đặc tả NFR trên <a href="index.html#yeu-cau-phi-chuc-nang">trang tổng quan kiến trúc M1</a>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-nfr-m1">
+              <table>
+                <caption id="bang-nfr-m1">NFR-M1-001..007: giá trị đo và giới hạn</caption>
+                <thead><tr><th scope="col">Yêu cầu</th><th scope="col">Giới hạn</th><th scope="col">Giá trị đo</th><th scope="col">Kết quả</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a data-ref="NFR-M1-001" data-relation="references" href="index.html#NFR-M1-001">NFR-M1-001</a> · Độ trễ stream</th><td>p95 ≤ 100 ms sau khi host nhận delta (máy dev)</td><td>p95 5 ms, 5 ms, 7 ms (ba lượt × 200 delta; max 38–40 ms)</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M1-002" data-relation="references" href="index.html#NFR-M1-002">NFR-M1-002</a> · Độ bền khi crash</th><td>Crash mất tối đa 250 ms sự kiện; không có ChangeSet áp dở dang</td><td>TC-M1-015: tiến trình bị giết giữa lúc ghi lô chỉ để lại lô hoàn chỉnh; crash tại mọi giai đoạn commit được phục hồi rollback toàn bộ</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M1-003" data-relation="references" href="index.html#NFR-M1-003">NFR-M1-003</a> · Hiệu năng workspace</th><td>Repo 10.000 tệp: cây &lt; 500 ms; grep &lt; 2 s; commit 5 tệp &lt; 300 ms</td><td>Cây 51,6–60,5 ms; grep 50,8–64,7 ms; commit 115,0–260,9 ms (bốn lượt <code>--release</code>)</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M1-004" data-relation="references" href="index.html#NFR-M1-004">NFR-M1-004</a> · Bộ nhớ</th><td>Host &lt; 300 MB khi rảnh với 3 workspace mở</td><td>Private bytes tối đa 41 MB; working set tối đa 49,5 MB (30 mẫu sau 30 s rảnh)</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M1-005" data-relation="references" href="index.html#NFR-M1-005">NFR-M1-005</a> · Bí mật không lọt ra ngoài</th><td>0 lần xuất hiện khóa canary trong IPC, log, event log, audit, index</td><td>0 lần xuất hiện (NVIDIA và OpenRouter), <code>leak_total</code> 0 qua năm lượt quét; kèm <code>tc_m1_018_key_never_leaks_to_disk_or_frames</code></td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M1-006" data-relation="references" href="index.html#NFR-M1-006">NFR-M1-006</a> · Khởi động nhanh</th><td>Cửa sổ dùng được &lt; 2 s; dựng lại chỉ mục chạy nền</td><td>Cửa sổ dùng được 364 ms với 1.000 phiên × 200 sự kiện; chỉ mục dựng lại xong sau 3885 ms ở nền, khoảng hở frame tệ nhất 117 ms</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M1-007" data-relation="references" href="index.html#NFR-M1-007">NFR-M1-007</a> · JSON Schema IPC sinh từ Rust</th><td>CI thất bại khi TS/schema bị sửa tay lệch nguồn Rust</td><td>Drift check <code>scripts/check-protocol-drift.ts</code> chạy trong <code>bun run check</code>, exit 0</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="sua-loi-nghiem-thu">
+            <h2>Sửa lỗi phát hiện khi nghiệm thu</h2>
+            <p>Các lỗi dưới đây được tìm ra trong lúc chạy WB và NFR, kèm số liệu từ bằng chứng và thông điệp commit <code>621c569</code>.</p>
+            <ul>
+              <li><strong>Hồi quy độ trễ chat auto-scroll:</strong> bản build trung gian thất bại TC-M1-014 với p95 104–131 ms vì auto-scroll dựng một <code>MutationObserver</code> cho từng thay đổi chữ; thay bằng một <code>ResizeObserver</code> trên khối nội dung (<code>apps/desktop/src/features/chat/ChatPanel.tsx</code>) đưa p95 về 5–7 ms.</li>
+              <li><strong>Shutdown kết thúc lượt đang chạy:</strong> host giờ cho lượt đang chạy tối đa 1,8 s để dừng, nhờ vậy lượt có tiến trình con cần giết vẫn kịp kết thúc <code>interrupted</code> với <code>stop_reason</code> <code>shutdown</code> (tiếp tục được) trong ngân sách thiết kế 2 s.</li>
+              <li><strong>Task của agent ngoài truyền qua stdin:</strong> task không nằm trên dòng lệnh nên các shim <code>.cmd</code> không phân tích lại được; audit ghi task thành mục <code>stdin:</code> kèm cuối.</li>
+              <li><strong>DNS của <code>web_fetch</code> rời khỏi worker async:</strong> tra cứu DNS chuyển sang <code>block_in_place</code> trên runtime đa luồng để câu trả lời DNS chậm không chặn các task khác.</li>
+              <li><strong>Lỗi bộ nghiệm thu:</strong> bộ chờ lượt chọn nhầm lượt cũ; WB-04 kỳ vọng semantics crash sai; WB-05 thiếu git identity cho fixture; WB-07 để lại catalog override cho các kịch bản sau; các script <code>scripts/m1</code> được đưa vào typecheck.</li>
+            </ul>
+          </section>
+
+          <section id="gioi-han-rui-ro">
+            <h2>Giới hạn đã biết và rủi ro</h2>
+            <ul>
+              <li><strong>ChangeSet rename thiếu <code>old_path</code> trong chỉ mục:</strong> engine gán op theo đường dẫn nguồn, đích rename không được phơi ra dưới dạng <code>old_path</code> trong M1 (<code>crates/runtime-host/src/rpc/handlers/changeset.rs</code>); không tool nào của M1 đổi tên tệp nên chưa có tác động.</li>
+              <li><strong>Phiên con worktree không dựng lại được sau khi host khởi động lại:</strong> lịch sử của phiên con chạy trong worktree chưa mở lại được sau khi host khởi động lại; thẻ sub-agent tính thời lượng từ timestamp UI tự ghi khi nhận sự kiện — protocol không mang timestamp nên khi dựng lại lịch sử, thời lượng hiển thị ~0.</li>
+              <li><strong>Phiên bản agent ngoài:</strong> danh sách major cho phép bị cứng theo adapter (Codex 0–1, Claude Code 1–2, <code>crates/agent/src/external/mod.rs</code>); agent ACP không hiện phiên bản trong <code>agents/list</code>.</li>
+              <li><strong>Gateway không thử lại <code>timeout</code> trước byte đầu</strong> (đúng <a data-ref="DES-G3-052" data-relation="references" href="model-gateway.html#DES-G3-052">DES-G3-052</a>: chỉ thử lại <code>rate_limited</code>/<code>overloaded</code>/<code>network</code>/<code>server</code>). Trong lúc nghiệm thu có một lần idle timeout ở endpoint miễn phí NVIDIA; đề xuất cho chủ dự án: cân nhắc đưa <code>timeout</code> trước byte đầu vào nhóm được thử lại.</li>
+              <li><strong>Biên độ hiệu năng commit 5 tệp:</strong> TC-M1-016 dao động 115–261 ms theo độ trễ flush NTFS, đối chiếu ngân sách 300 ms — biên nhỏ nhất trong ba chỉ số.</li>
+              <li><strong>Cửa sổ ngữ cảnh của <code>minimaxai/minimax-m3.1-flash</code>:</strong> danh mục đặt bảo thủ 262.144 token dù model card của NVIDIA ghi 1M (nguồn: <code>https://build.nvidia.com/minimaxai/minimax-m3.1-flash/modelcard</code>).</li>
+              <li><strong>Phép đo bộ nhớ:</strong> hai trong ba workspace được mở qua bridge vì hộp thoại chọn thư mục gốc Windows không điều khiển được qua CDP; kết luận NFR-M1-004 vẫn trong giới hạn với cách mở này.</li>
+            </ul>
+          </section>
+
+          <section id="viec-cho-chu-du-an">
+            <h2>Việc chờ chủ dự án</h2>
+            <ol>
+              <li>Chạy tay bước đặt khóa provider qua hộp thoại Windows của <a href="evidence/m1-wb-acceptance.txt">WB-09</a> (mở Model → provider → Đặt khóa…, dán khóa vào hộp thoại Windows rồi xác nhận) và ghi nhận kết quả.</li>
+              <li>Duyệt các trang G3 — hiện đều ở trạng thái in-review, kể cả trang này.</li>
+              <li>Quyết định vòng đời của hai trang G1 đã nhận bản sửa theo M1 (<a href="../G1/module-charters.html">charter module</a> và <a href="../G1/security-and-requirements.html">yêu cầu và bảo mật G1</a>: revision đã tăng, trạng thái không đổi) và quyết định <a data-ref="REQ-SYS-007" data-relation="references" href="../G1/security-and-requirements.html#REQ-SYS-007">REQ-SYS-007</a>, <a data-ref="SEC-SYS-001" data-relation="references" href="../G1/security-and-requirements.html#SEC-SYS-001">SEC-SYS-001</a>, <a data-ref="SEC-SYS-003" data-relation="references" href="../G1/security-and-requirements.html#SEC-SYS-003">SEC-SYS-003</a> có cần ghi chú tương tự hay không.</li>
+              <li>Merge <code>feat/m1</code> vào <code>main</code>.</li>
+            </ol>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="implementation-plan.html"><span>← Trước</span>Kế hoạch triển khai M1</a>
+          <a class="next" href="oss-research.html"><span>Tiếp →</span>Nghiên cứu OSS và câu hỏi</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G3-013</code> · rev 1 · Nguồn: <code>docs/G3/implementation-report.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#tom-tat">Tóm tắt</a></li>
+        <li><a href="#giai-doan-commit">Giai đoạn và commit</a></li>
+        <li><a href="#ket-qua-tc">Kết quả ca kiểm thử TC-M1-001..020</a></li>
+        <li><a href="#nghiem-thu-wb">Nghiệm thu WB-01..10</a></li>
+        <li><a href="#yeu-cau-phi-chuc-nang">Yêu cầu phi chức năng</a></li>
+        <li><a href="#sua-loi-nghiem-thu">Sửa lỗi phát hiện khi nghiệm thu</a></li>
+        <li><a href="#gioi-han-rui-ro">Giới hạn đã biết và rủi ro</a></li>
+        <li><a href="#viec-cho-chu-du-an">Việc chờ chủ dự án</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
