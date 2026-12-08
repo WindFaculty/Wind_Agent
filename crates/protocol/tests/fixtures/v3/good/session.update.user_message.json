@@ -1,0 +1,14 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 2,
+  "update": {
+    "type": "user_message",
+    "item_id": "itm-1",
+    "content": [
+      {
+        "type": "text",
+        "text": "Xin chào"
+      }
+    ]
+  }
+}

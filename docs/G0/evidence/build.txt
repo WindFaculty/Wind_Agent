@@ -1,0 +1,30 @@
+Windows 11 x64 build 26300 | revision e2e1216abd33aab685a5f81fbdebba58a2f5b28a
+> bun run build
+$ bun scripts/g0.ts build
+> bun run build
+$ bun --bun vite build
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 19 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.39 kB │ gzip:  0.26 kB
+dist/assets/index-Bti_4GRE.css    0.90 kB │ gzip:  0.48 kB
+dist/assets/index-YrOqA6H9.js   221.90 kB │ gzip: 69.50 kB
+
+✓ built in 80ms
+> cargo build --locked --release --target x86_64-pc-windows-msvc -p windagent-runtime-host
+    Finished `release` profile [optimized] target(s) in 0.19s
+> bun x --no-install tauri build --ci --target x86_64-pc-windows-msvc --config src-tauri/tauri.production.conf.json -- --locked
+        Info Looking up installed tauri packages to check mismatched versions...
+   Compiling windagent-desktop v0.1.0 (D:\code_ca_nhan\WindAgent\apps\desktop\src-tauri)
+    Finished `release` profile [optimized] target(s) in 18.20s
+       Built application at: D:\code_ca_nhan\WindAgent\target\x86_64-pc-windows-msvc\release\windagent-desktop.exe
+        Info Patching D:\code_ca_nhan\WindAgent\target\x86_64-pc-windows-msvc\release\windagent-desktop.exe with bundle type information: nsis
+        Info Target: x64
+     Running makensis to produce D:\code_ca_nhan\WindAgent\target\x86_64-pc-windows-msvc\release\bundle\nsis\WindAgent V2_0.1.0_x64-setup.exe
+    Finished 1 bundle at:
+        D:\code_ca_nhan\WindAgent\target\x86_64-pc-windows-msvc\release\bundle\nsis\WindAgent V2_0.1.0_x64-setup.exe (1.98 MiB)
+
+
+Exit code 0

@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G1-004">
+  <meta name="winddoc:type" content="requirement">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="3">
+  <title>WindAgent G1 · Yêu cầu, NFR, Bảo mật &amp; Kiểm thử dự kiến · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G1 · Kiến trúc</a></li>
+        <li aria-current="page">Yêu cầu và bảo mật</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan G1</a></li>
+        <li><a href="system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="module-charters.html">Charter 7 module</a></li>
+        <li><a href="contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="security-and-requirements.html" aria-current="page">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G1-004" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">WindAgent V2 · G1 Requirements &amp; Security Baseline</p>
+          <h1>Yêu cầu hệ thống, NFR, Bảo mật &amp; Kế hoạch kiểm thử G2</h1>
+          <p class="lede">Thiết lập chuỗi truy vết đầy đủ <code>REQ/NFR → MOD → DES/API → TC</code> cho giai đoạn chuyển tiếp G1 → G2. Định nghĩa ca thuộc baseline G1. Kết quả thực thi theo revision nằm trong <a href="../G2/implementation-report.html#nghiem-thu-c">hồ sơ nghiệm thu G2</a>.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G1-004</code></dd></div>
+            <div><dt>Loại</dt><dd>requirement</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>3</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <dl class="metadata">
+            <div><dt>Document ID</dt><dd><code>DOC-G1-004</code></dd></div>
+            <div><dt>Phạm vi</dt><dd>7 REQ + 4 NFR + 4 SEC + 7 Planned TC</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Đã duyệt</span> · Khoa, 07/12/2026</dd></div>
+          </dl>
+          
+          <section id="nhom-req">
+            <h2>Yêu cầu chức năng cốt lõi (<code>REQ-SYS-001..007</code>)</h2>
+          
+            <section id="REQ-SYS-001" data-type="requirement" data-status="approved">
+              <h3>REQ-SYS-001 · Đàm phán giao thức IPC có phiên bản</h3>
+              <p>Desktop Rust bridge và Runtime Host phải đàm phán phiên bản giao thức (v1/v2), danh sách năng lực và kích thước frame tối đa khi handshake trước khi nhận bất kỳ lệnh tác vụ nào.</p>
+              <p>
+                Phân bổ: <a data-ref="MOD-PROTO-001" data-relation="allocated-to" href="module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a>, <a data-ref="MOD-HOST-001" data-relation="allocated-to" href="module-charters.html#MOD-HOST-001">MOD-HOST-001</a> ·
+                Đặc tả: <a data-ref="API-PROTO-001" data-relation="specified-by" href="contracts-and-ipc.html#API-PROTO-001">API-PROTO-001</a> ·
+                Kiểm thử: <a data-ref="TC-G1-001" data-relation="verified-by" href="#TC-G1-001">TC-G1-001</a>.
+              </p>
+            </section>
+          
+            <section id="REQ-SYS-002" data-type="requirement" data-status="approved">
+              <h3>REQ-SYS-002 · Bề mặt Tauri Bridge cô lập theo capability</h3>
+              <p>Mọi tương tác từ React UI xuống hệ thống chỉ được phép đi qua các Tauri command đã liệt kê trong capability, với <code>withGlobalTauri: false</code> và kiểm tra schema đầu vào phía Rust.</p>
+              <p>
+                Phân bổ: <a data-ref="MOD-SHELL-001" data-relation="allocated-to" href="module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a> ·
+                Đặc tả: <a data-ref="API-IPC-001" data-relation="specified-by" href="contracts-and-ipc.html#API-IPC-001">API-IPC-001</a> ·
+                Kiểm thử: <a data-ref="TC-G1-002" data-relation="verified-by" href="#TC-G1-002">TC-G1-002</a>.
+              </p>
+            </section>
+          
+            <section id="REQ-SYS-003" data-type="requirement" data-status="approved">
+              <h3>REQ-SYS-003 · Sở hữu trạng thái đơn chủ &amp; phục hồi crash</h3>
+              <p>Runtime Host giữ quyền ghi duy nhất đối với trạng thái phiên/tác vụ; khi khởi động lại sau sự cố, mọi tác vụ còn treo ở <code>Running</code>/<code>CancelRequested</code> được đối soát về <code>Interrupted</code> trước khi chạy tác vụ mới.</p>
+              <p>
+                Phân bổ: <a data-ref="MOD-EXEC-001" data-relation="allocated-to" href="module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>, <a data-ref="MOD-MEM-001" data-relation="allocated-to" href="module-charters.html#MOD-MEM-001">MOD-MEM-001</a> ·
+                Đặc tả: <a data-ref="DES-ARCH-003" data-relation="specified-by" href="system-architecture.html#DES-ARCH-003">DES-ARCH-003</a> ·
+                Kiểm thử: <a data-ref="TC-G1-003" data-relation="verified-by" href="#TC-G1-003">TC-G1-003</a>.
+              </p>
+            </section>
+          
+            <section id="REQ-SYS-004" data-type="requirement" data-status="approved">
+              <h3>REQ-SYS-004 · Hủy tác vụ hợp tác &amp; lũy đẳng</h3>
+              <p>Lệnh hủy phải hủy đồng thời lời gọi mô hình đang chờ và cây tiến trình con trong thời hạn quy định; gửi lặp lại lệnh hủy trên cùng <code>task_id</code> không gây lỗi hay chuyển trạng thái ngược.</p>
+              <p>
+                Phân bổ: <a data-ref="MOD-EXEC-001" data-relation="allocated-to" href="module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>, <a data-ref="MOD-HOST-001" data-relation="allocated-to" href="module-charters.html#MOD-HOST-001">MOD-HOST-001</a> ·
+                Đặc tả: <a data-ref="DES-ARCH-003" data-relation="specified-by" href="system-architecture.html#DES-ARCH-003">DES-ARCH-003</a> ·
+                Kiểm thử: <a data-ref="TC-G1-004" data-relation="verified-by" href="#TC-G1-004">TC-G1-004</a>.
+              </p>
+            </section>
+          
+            <section id="REQ-SYS-005" data-type="requirement" data-status="approved">
+              <h3>REQ-SYS-005 · Model Gateway giới hạn ngân sách &amp; thử lại</h3>
+              <p>Bộ điều phối gọi mô hình phải áp dụng trần ngân sách token, giới hạn số lần retry với backoff và dừng lập tức khi có tín hiệu hủy.</p>
+              <p>
+                Phân bổ: <a data-ref="MOD-MODEL-001" data-relation="allocated-to" href="module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a> ·
+                Đặc tả: <a data-ref="DES-ARCH-005" data-relation="specified-by" href="system-architecture.html#DES-ARCH-005">DES-ARCH-005</a> ·
+                Kiểm thử: <a data-ref="TC-G1-005" data-relation="verified-by" href="#TC-G1-005">TC-G1-005</a>.
+              </p>
+            </section>
+          
+            <section id="REQ-SYS-006" data-type="requirement" data-status="approved">
+              <h3>REQ-SYS-006 · Lưu trữ phiên bền vững theo Profile</h3>
+              <p>Dữ liệu phiên, lịch sử sự kiện và nhật ký audit phải lưu tách biệt hoàn toàn giữa profile Dev (<code>io.windagent.v2.dev</code>) và Production (<code>io.windagent.v2</code>).</p>
+              <p>
+                Phân bổ: <a data-ref="MOD-MEM-001" data-relation="allocated-to" href="module-charters.html#MOD-MEM-001">MOD-MEM-001</a> ·
+                Đặc tả: <a data-ref="DES-ARCH-004" data-relation="specified-by" href="system-architecture.html#DES-ARCH-004">DES-ARCH-004</a> ·
+                Kiểm thử: <a data-ref="TC-G1-006" data-relation="verified-by" href="#TC-G1-006">TC-G1-006</a>.
+              </p>
+            </section>
+          
+            <section id="REQ-SYS-007" data-type="requirement" data-status="approved">
+              <h3>REQ-SYS-007 · Chính sách thực thi công cụ &amp; phê duyệt con người</h3>
+              <p>Mọi thao tác ghi ngoài workspace, chạy tiến trình hoặc tác động bên ngoài đều qua bước đánh giá policy default-deny và yêu cầu token phê duyệt một lần từ người dùng.</p>
+              <p>
+                Phân bổ: <a data-ref="MOD-TOOL-001" data-relation="allocated-to" href="module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a>, <a data-ref="MOD-SHELL-001" data-relation="allocated-to" href="module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a> ·
+                Đặc tả: <a data-ref="API-TOOL-001" data-relation="specified-by" href="contracts-and-ipc.html#API-TOOL-001">API-TOOL-001</a> ·
+                Kiểm thử: <a data-ref="TC-G1-007" data-relation="verified-by" href="#TC-G1-007">TC-G1-007</a>.
+              </p>
+            </section>
+          </section>
+          
+          <section id="nhom-nfr">
+            <h2>Yêu cầu phi chức năng đo được (<code>NFR-SYS-001..004</code>)</h2>
+          
+            <section id="NFR-SYS-001" data-type="nfr" data-status="approved">
+              <h3>NFR-SYS-001 · Không sót tiến trình con trên Windows 11</h3>
+              <p>Tiêu chí đo: 0 tiến trình <code>windagent-runtime-host.exe</code> hoặc tiến trình con của công cụ còn tồn tại sau khi đóng Desktop hoặc hủy tác vụ qua Job Object (đo qua 10 chu kỳ mở/đóng/hủy).</p>
+              <p>
+                Phân bổ: <a data-ref="MOD-HOST-001" data-relation="allocated-to" href="module-charters.html#MOD-HOST-001">MOD-HOST-001</a> ·
+                Đặc tả: <a data-ref="DES-ARCH-004" data-relation="specified-by" href="system-architecture.html#DES-ARCH-004">DES-ARCH-004</a> ·
+                Kiểm thử: <a data-ref="TC-G1-004" data-relation="verified-by" href="#TC-G1-004">TC-G1-004</a>.
+              </p>
+            </section>
+          
+            <section id="NFR-SYS-002" data-type="nfr" data-status="approved">
+              <h3>NFR-SYS-002 · Không rò rỉ bí mật qua WebView, IPC hay Log</h3>
+              <p>Tiêu chí đo: 0 chuỗi khóa API / Bearer token / private key xuất hiện trong IPC payload trả về WebView, DOM hoặc file <code>windagent.jsonl</code> (giới hạn 256 KiB).</p>
+              <p>
+                Phân bổ: <a data-ref="MOD-MODEL-001" data-relation="allocated-to" href="module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a>, <a data-ref="MOD-SHELL-001" data-relation="allocated-to" href="module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a> ·
+                Đặc tả: <a data-ref="DES-ARCH-001" data-relation="specified-by" href="system-architecture.html#DES-ARCH-001">DES-ARCH-001</a> ·
+                Kiểm thử: <a data-ref="TC-G1-002" data-relation="verified-by" href="#TC-G1-002">TC-G1-002</a>.
+              </p>
+            </section>
+          
+            <section id="NFR-SYS-003" data-type="nfr" data-status="approved">
+              <h3>NFR-SYS-003 · Tách biệt tuyệt đối dữ liệu Dev và Production</h3>
+              <p>Tiêu chí đo: Chạy xen kẽ hai profile không làm thay đổi hash tệp cấu hình, dữ liệu phiên hay credential namespace của profile còn lại.</p>
+              <p>
+                Phân bổ: <a data-ref="MOD-MEM-001" data-relation="allocated-to" href="module-charters.html#MOD-MEM-001">MOD-MEM-001</a>, <a data-ref="MOD-SHELL-001" data-relation="allocated-to" href="module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a> ·
+                Đặc tả: <a data-ref="DES-ARCH-004" data-relation="specified-by" href="system-architecture.html#DES-ARCH-004">DES-ARCH-004</a> ·
+                Kiểm thử: <a data-ref="TC-G1-006" data-relation="verified-by" href="#TC-G1-006">TC-G1-006</a>.
+              </p>
+            </section>
+          
+            <section id="NFR-SYS-004" data-type="nfr" data-status="approved">
+              <h3>NFR-SYS-004 · Tương thích giao thức &amp; giới hạn khung xác định</h3>
+              <p>Tiêu chí đo: 100% khung vượt trần thương lượng hoặc chứa trường lạ đều bị từ chối bằng lỗi cấu trúc mà không làm treo hoặc sập Host/Bridge.</p>
+              <p>
+                Phân bổ: <a data-ref="MOD-PROTO-001" data-relation="allocated-to" href="module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a> ·
+                Đặc tả: <a data-ref="API-PROTO-001" data-relation="specified-by" href="contracts-and-ipc.html#API-PROTO-001">API-PROTO-001</a> ·
+                Kiểm thử: <a data-ref="TC-G1-001" data-relation="verified-by" href="#TC-G1-001">TC-G1-001</a>.
+              </p>
+            </section>
+          </section>
+          
+          <section id="nhom-sec">
+            <h2>Bất biến bảo mật (<code>SEC-SYS-001..004</code>)</h2>
+          
+            <section id="SEC-SYS-001" data-type="security" data-status="approved">
+              <h3>SEC-SYS-001 · Quyền tối thiểu Tauri Capabilities &amp; Strict CSP</h3>
+              <p>Giữ nguyên <code>withGlobalTauri: false</code>, tắt DevTools, CSP <code>default-src 'none'</code> cho Production và không mở shell Tauri từ frontend. Kiểm chứng dự kiến: <a data-ref="TC-G1-002" data-relation="verified-by" href="#TC-G1-002">TC-G1-002</a>.</p>
+            </section>
+          
+            <section id="SEC-SYS-002" data-type="security" data-status="approved">
+              <h3>SEC-SYS-002 · Cô lập Credential phía Host &amp; Redaction</h3>
+              <p>Lưu khóa bí mật qua Windows Credential Store/DPAPI theo namespace profile và lọc đỏ mẫu bí mật trước khi ghi JSONL log. Kiểm chứng dự kiến: <a data-ref="TC-G1-005" data-relation="verified-by" href="#TC-G1-005">TC-G1-005</a>.</p>
+            </section>
+          
+            <section id="SEC-SYS-003" data-type="security" data-status="approved">
+              <h3>SEC-SYS-003 · Phê duyệt con người bắt buộc cho tác động không đảo ngược</h3>
+              <p>Mọi công cụ bậc rủi ro cao đều phát <code>EVT-TOOL-001</code> chờ người dùng xác nhận rõ phạm vi; không auto-approve trong Dev Mode. Kiểm chứng dự kiến: <a data-ref="TC-G1-007" data-relation="verified-by" href="#TC-G1-007">TC-G1-007</a>.</p>
+            </section>
+          
+            <section id="SEC-SYS-004" data-type="security" data-status="approved">
+              <h3>SEC-SYS-004 · Chuẩn hóa đường dẫn &amp; Path Containment</h3>
+              <p>Mọi truy cập tệp của công cụ phải canonicalize realpath và kiểm tra nằm trong workspace root đã cấp phép, chặn symlink/junction thoát root. Kiểm chứng dự kiến: <a data-ref="TC-G1-007" data-relation="verified-by" href="#TC-G1-007">TC-G1-007</a>.</p>
+            </section>
+          </section>
+          
+          <section id="nhom-tc">
+            <h2>Bảy ca kiểm thử G2 và bằng chứng chạy</h2>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="g1-tc-cap">
+              <table>
+                <caption id="g1-tc-cap">Đặc tả ca kiểm thử và bằng chứng tại revision 963cf8b</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">ID</th>
+                    <th scope="col">Kịch bản kiểm chứng dự kiến</th>
+                    <th scope="col">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr id="TC-G1-001" data-type="test-case" data-status="approved"><th scope="row"><code>TC-G1-001</code></th><td>Đàm phán Protocol v1/v2, từ chối khung quá cỡ và trường lạ trên <code>crates/protocol</code> + <code>runtime-host</code>.</td><td><a href="../G2/implementation-report.html#EVD-G2-001" data-ref="EVD-G2-001" data-relation="evidenced-by">Kết quả theo revision</a></td></tr>
+                  <tr id="TC-G1-002" data-type="test-case" data-status="approved"><th scope="row"><code>TC-G1-002</code></th><td>Kiểm tra policy Tauri capability, CSP không cho <code>unsafe-inline</code> và xác minh 0 credential trong IPC/log. <em>Sửa đổi theo M1: kỳ vọng về CSP thay đổi — CSP sản phẩm của M1 nới thêm <code>style-src 'self' 'unsafe-inline'</code> cho Monaco, giữ <code>script-src 'self'</code> và không thêm <code>unsafe-eval</code> theo <a data-ref="ADR-G3-007" data-relation="references" href="../adr/ADR-G3-007-monaco-editor-csp.html#ADR-G3-007">ADR-G3-007</a>; hai phần còn lại của ca (Tauri capability, 0 credential trong IPC/log) không đổi. Văn bản gốc ở trên giữ lại làm lịch sử.</em></td><td><a href="../G2/implementation-report.html#EVD-G2-002" data-ref="EVD-G2-002" data-relation="evidenced-by">Kết quả theo revision</a></td></tr>
+                  <tr id="TC-G1-003" data-type="test-case" data-status="approved"><th scope="row"><code>TC-G1-003</code></th><td>Mô phỏng sập tiến trình Host giữa lúc tác vụ đang chạy và xác minh bản ghi chuyển về <code>Interrupted</code> khi mở lại.</td><td><a href="../G2/implementation-report.html#EVD-G2-003" data-ref="EVD-G2-003" data-relation="evidenced-by">Kết quả theo revision</a></td></tr>
+                  <tr id="TC-G1-004" data-type="test-case" data-status="approved"><th scope="row"><code>TC-G1-004</code></th><td>Hủy trước khi chạy, đang gọi model, đang chạy tiến trình con, hủy lặp 3 lần và đo 0 orphan process qua 10 chu kỳ.</td><td><a href="../G2/implementation-report.html#EVD-G2-004" data-ref="EVD-G2-004" data-relation="evidenced-by">Kết quả theo revision</a></td></tr>
+                  <tr id="TC-G1-005" data-type="test-case" data-status="approved"><th scope="row"><code>TC-G1-005</code></th><td>Kiểm thử Model Gateway adapter: giới hạn token/retry, ngắt ngay khi hủy và lưu credential qua Windows DPAPI/Credential Store.</td><td><a href="../G2/implementation-report.html#EVD-G2-005" data-ref="EVD-G2-005" data-relation="evidenced-by">Kết quả theo revision</a></td></tr>
+                  <tr id="TC-G1-006" data-type="test-case" data-status="approved"><th scope="row"><code>TC-G1-006</code></th><td>Kiểm thử cô lập kho lưu trữ phiên và log giữa profile Dev và Production trên Windows 11.</td><td><a href="../G2/implementation-report.html#EVD-G2-006" data-ref="EVD-G2-006" data-relation="evidenced-by">Kết quả theo revision</a></td></tr>
+                  <tr id="TC-G1-007" data-type="test-case" data-status="approved"><th scope="row"><code>TC-G1-007</code></th><td>Kiểm thử default-deny, chặn <code>../</code> và junction thoát workspace, phát/xác nhận <code>EVT-TOOL-001</code> một lần duy nhất.</td><td><a href="../G2/implementation-report.html#EVD-G2-007" data-ref="EVD-G2-007" data-relation="evidenced-by">Kết quả theo revision</a></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="contracts-and-ipc.html"><span>← Trước</span>Hợp đồng IPC và sự kiện</a>
+          <a class="next" href="../G2/implementation-report.html"><span>Tiếp →</span>Báo cáo triển khai G2</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G1-004</code> · rev 3 · Nguồn: <code>docs/G1/security-and-requirements.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#nhom-req">Yêu cầu chức năng cốt lõi (REQ-SYS-001..007)</a>
+          <ul>
+            <li><a href="#REQ-SYS-001">REQ-SYS-001 · Đàm phán giao thức IPC có phiên bản</a></li>
+            <li><a href="#REQ-SYS-002">REQ-SYS-002 · Bề mặt Tauri Bridge cô lập theo capability</a></li>
+            <li><a href="#REQ-SYS-003">REQ-SYS-003 · Sở hữu trạng thái đơn chủ &amp; phục hồi crash</a></li>
+            <li><a href="#REQ-SYS-004">REQ-SYS-004 · Hủy tác vụ hợp tác &amp; lũy đẳng</a></li>
+            <li><a href="#REQ-SYS-005">REQ-SYS-005 · Model Gateway giới hạn ngân sách &amp; thử lại</a></li>
+            <li><a href="#REQ-SYS-006">REQ-SYS-006 · Lưu trữ phiên bền vững theo Profile</a></li>
+            <li><a href="#REQ-SYS-007">REQ-SYS-007 · Chính sách thực thi công cụ &amp; phê duyệt con người</a></li>
+          </ul>
+        </li>
+        <li><a href="#nhom-nfr">Yêu cầu phi chức năng đo được (NFR-SYS-001..004)</a>
+          <ul>
+            <li><a href="#NFR-SYS-001">NFR-SYS-001 · Không sót tiến trình con trên Windows 11</a></li>
+            <li><a href="#NFR-SYS-002">NFR-SYS-002 · Không rò rỉ bí mật qua WebView, IPC hay Log</a></li>
+            <li><a href="#NFR-SYS-003">NFR-SYS-003 · Tách biệt tuyệt đối dữ liệu Dev và Production</a></li>
+            <li><a href="#NFR-SYS-004">NFR-SYS-004 · Tương thích giao thức &amp; giới hạn khung xác định</a></li>
+          </ul>
+        </li>
+        <li><a href="#nhom-sec">Bất biến bảo mật (SEC-SYS-001..004)</a>
+          <ul>
+            <li><a href="#SEC-SYS-001">SEC-SYS-001 · Quyền tối thiểu Tauri Capabilities &amp; Strict CSP</a></li>
+            <li><a href="#SEC-SYS-002">SEC-SYS-002 · Cô lập Credential phía Host &amp; Redaction</a></li>
+            <li><a href="#SEC-SYS-003">SEC-SYS-003 · Phê duyệt con người bắt buộc cho tác động không đảo ngược</a></li>
+            <li><a href="#SEC-SYS-004">SEC-SYS-004 · Chuẩn hóa đường dẫn &amp; Path Containment</a></li>
+          </ul>
+        </li>
+        <li><a href="#nhom-tc">Bảy ca kiểm thử G2 và bằng chứng chạy</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

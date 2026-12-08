@@ -1,0 +1,10 @@
+﻿rtk : [rtk] /!\ No hook installed — run `rtk init -g` for automatic token savings
+At line:2 char:1
++ rtk proxy powershell -NoProfile -File scripts/g2-desktop-test.ps1 -Ex ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([rtk] /!\ No ho...c token savings:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+PASS start and stream: Completed
+PASS cancel: Cancelled
+PASS explicit approval and file content: Completed (g2-ui-6e87e97833c64e77925dd624fcd5ab60.txt)

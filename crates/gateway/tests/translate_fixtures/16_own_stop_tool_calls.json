@@ -1,0 +1,56 @@
+{
+  "name": "own_stop_reason_tool_calls",
+  "source": "own",
+  "transform": "chat_response_to_messages",
+  "note": "Chat finish_reason tool_calls -> Anthropic tool_use.",
+  "ignore": [
+    "/id",
+    "/model",
+    "/usage",
+    "/stop_sequence"
+  ],
+  "input": {
+    "id": "chatcmpl_tc1",
+    "object": "chat.completion",
+    "created": 1700000000,
+    "model": "chat-test-model",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call_x",
+              "type": "function",
+              "function": {
+                "name": "ping",
+                "arguments": "{}"
+              }
+            }
+          ]
+        },
+        "finish_reason": "tool_calls"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 5,
+      "completion_tokens": 3,
+      "total_tokens": 8
+    }
+  },
+  "expected": {
+    "role": "assistant",
+    "type": "message",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "call_x",
+        "name": "ping",
+        "input": {}
+      }
+    ],
+    "stop_reason": "tool_use"
+  }
+}

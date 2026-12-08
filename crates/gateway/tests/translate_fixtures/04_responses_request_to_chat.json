@@ -1,0 +1,47 @@
+{
+  "name": "responses_request_roundtrip",
+  "source": "windrouter tests/integration/test_resilient_router.py::test_responses_translator_request_and_response_roundtrip (request half)",
+  "transform": "responses_request_to_chat",
+  "note": "Expected body transcribed from WindRouter assertions: model rewritten, max_tokens, stream:false, function_call/output folded into assistant tool_calls + tool message.",
+  "input": {
+    "model": "auto",
+    "instructions": "Be concise.",
+    "input": [
+      {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "2+2?"}]},
+      {"type": "function_call", "call_id": "call_1", "name": "calc", "arguments": "{\"expr\":\"2+2\"}"},
+      {"type": "function_call_output", "call_id": "call_1", "output": "4"}
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "calc",
+        "description": "calculator",
+        "parameters": {"type": "object", "properties": {"expr": {"type": "string"}}}
+      }
+    ],
+    "max_output_tokens": 128
+  },
+  "expected": {
+    "model": "deepseek-r1",
+    "messages": [
+      {"role": "system", "content": "Be concise."},
+      {"role": "user", "content": "2+2?"},
+      {"role": "assistant", "content": null, "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "calc", "arguments": "{\"expr\":\"2+2\"}"}}]},
+      {"role": "tool", "tool_call_id": "call_1", "content": "4"}
+    ],
+    "stream": true,
+    "stream_options": {"include_usage": true},
+    "tool_choice": "auto",
+    "max_tokens": 128,
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "calc",
+          "description": "calculator",
+          "parameters": {"type": "object", "properties": {"expr": {"type": "string"}}}
+        }
+      }
+    ]
+  }
+}

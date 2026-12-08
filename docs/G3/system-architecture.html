@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G3-004">
+  <meta name="winddoc:type" content="architecture">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Kiến trúc hệ thống M1 · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G3 · Kiến trúc M1</a></li>
+        <li aria-current="page">Kiến trúc hệ thống M1</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="system-architecture.html" aria-current="page">Kiến trúc hệ thống M1</a></li>
+        <li><a href="modules.html">Crate và module M1</a></li>
+        <li><a href="protocol-v3.html">Protocol v3</a></li>
+        <li><a href="agent-runtime.html">Agent runtime</a></li>
+        <li><a href="workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="model-gateway.html">Model gateway</a></li>
+        <li><a href="desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G3-004" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">G3 · Kiến trúc M1</p>
+          <h1>Kiến trúc hệ thống M1</h1>
+          <p class="lede">Sáu thiết kế nền của WindAgent M1 trên Windows: vùng tin cậy, tiến trình và vòng đời, luồng một lượt agent, duyệt–hủy–crash, mô hình đồng thời trong host và bố cục dữ liệu trên đĩa. Mỗi thiết kế là một entity <code>DES-G3-…</code> kèm quan hệ tới ADR đã duyệt và các thiết kế chi tiết ở trang sau.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G3-004</code></dd></div>
+            <div><dt>Loại</dt><dd>architecture</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Trang này là phần kiến trúc hệ thống của bộ thiết kế M1, viết cho kỹ sư triển khai. Yêu cầu và ràng buộc đo được (<code>REQ-M1-…</code>, <code>NFR-M1-…</code>) nằm ở trang tổng quan; thiết kế chi tiết của protocol v3, agent runtime, Workspace Engine, model gateway, UI và bảo mật nằm ở các trang thành phần. Sáu entity dưới đây định nghĩa khung chung mà mọi thành phần phải tuân theo.</p>
+
+          <section id="DES-G3-001" data-type="design" data-status="in-review">
+            <h2>DES-G3-001 · Bối cảnh và vùng tin cậy M1</h2>
+            <p>M1 giữ nguyên bốn ranh giới tin cậy đã định trong <a href="../G1/system-architecture.html#DES-ARCH-001">DES-ARCH-001</a> và đặt các thành phần mới của M1 vào đúng ranh giới:</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="vung-tin-cay-caption">
+              <table>
+                <caption id="vung-tin-cay-caption">Bốn vùng tin cậy và thành phần M1 trong từng vùng</caption>
+                <thead><tr><th scope="col">Vùng</th><th scope="col">Thành phần</th><th scope="col">Đặc điểm</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">1 · Ít tin cậy nhất trong ứng dụng</th>
+                    <td>WebView2 UI (React 19 + Monaco)</td>
+                    <td>Không truy cập tệp, tiến trình, mạng hay khóa; chỉ giao tiếp qua Tauri commands/channels.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">2 · Shell và bridge</th>
+                    <td>Desktop shell + Rust bridge (<code>WindAgent.exe</code>)</td>
+                    <td>Xác thực mọi cuộc gọi IPC theo kiểu protocol trước khi chuyển tiếp tới host; sở hữu cửa sổ và hộp thoại chọn tệp gốc của Windows; không giữ khóa, không giữ dữ liệu phiên.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">3 · Thực thi và giữ bí mật</th>
+                    <td>Runtime host sidecar (<code>windagent-runtime-host.exe</code>)</td>
+                    <td>Bên ghi duy nhất của phiên, chỉ mục, audit, kho CAS và tệp workspace; chỉ giữ khóa trong bộ nhớ trong lúc gọi model; chạy vòng lặp agent, gateway, tool và policy.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">4 · Bên ngoài, không tin cậy</th>
+                    <td>Nhà cung cấp model (HTTPS), trang web (<code>web_fetch</code>), tiến trình con của lệnh, agent ngoài (Codex, Claude Code, agent ACP), nội dung tệp workspace</td>
+                    <td>Toàn bộ tương tác với vùng này do host chủ động thực hiện theo policy.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <figure class="code">
+              <figcaption>Sơ đồ · Chuỗi bối cảnh M1; bốn nhánh dưới host là vùng 4, không tin cậy</figcaption>
+              <pre>+--------------------------------------------------------------+
+ WebView2 UI · React 19 + Monaco
+ vùng 1 · ít tin cậy nhất trong ứng dụng; chỉ giao tiếp
+ qua Tauri commands/channels
++------------------------------+-------------------------------+
+                               |
+                        Tauri invoke + Channel
+                               v
++------------------------------+-------------------------------+
+ Desktop shell + Rust bridge · WindAgent.exe
+ vùng 2 · xác thực mọi cuộc gọi IPC; sở hữu cửa sổ
+ và hộp thoại chọn tệp gốc của Windows
++------------------------------+-------------------------------+
+                               |
+                  stdio · JSON-RPC 2.0 · protocol v3
+                  (khung có tiền tố độ dài)
+                               v
++------------------------------+-------------------------------+
+ Runtime host sidecar · windagent-runtime-host.exe
+ vùng 3 · bên ghi duy nhất của phiên, chỉ mục, audit,
+ kho CAS và tệp workspace; chạy vòng lặp agent,
+ gateway, tool và policy
++------------------------------+-------------------------------+
+                               |
+        +-------------+------------------+-----------+
+        |             |                  |           |
+        v             v                  v           v
+  Provider model    Trang web        Job Objects   Thư mục
+  (HTTPS)          (web_fetch)     tiến trình con + workspace
+                                   agent ngoài
+                                   (Codex, Claude Code,
+                                   agent ACP)</pre>
+            </figure>
+            <p>Host còn đọc và ghi kho profile trong AppData (phiên, chỉ mục, audit, kho CAS) và Windows Credential Manager (nơi duy nhất lưu khóa API); hai kho này do host sở hữu, không thuộc vùng 4.</p>
+            <ul class="relations">
+              <li><strong>Quan hệ</strong></li>
+              <li>governed-by <a data-ref="ADR-G3-001" data-relation="governed-by" href="../adr/ADR-G3-001-protocol-v3-acp.html#ADR-G3-001">ADR-G3-001 · Protocol v3 (ACP)</a></li>
+              <li>governed-by <a data-ref="ADR-G3-005" data-relation="governed-by" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động và phê duyệt có chọn lọc</a></li>
+              <li>governed-by <a data-ref="ADR-G3-008" data-relation="governed-by" href="../adr/ADR-G3-008-concurrency-and-locking.html#ADR-G3-008">ADR-G3-008 · Đồng thời và khóa sửa</a></li>
+              <li>references <a data-ref="DES-ARCH-001" data-relation="references" href="../G1/system-architecture.html#DES-ARCH-001">DES-ARCH-001 · Bối cảnh hệ thống và 4 ranh giới tin cậy</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G3-002" data-type="design" data-status="in-review">
+            <h2>DES-G3-002 · Tiến trình và vòng đời</h2>
+            <p>Mỗi thực thể ứng dụng chạy đúng một host sidecar, theo profile Dev hoặc Prod. Shell tạo host bên trong một Job Object có <code>KILL_ON_JOB_CLOSE</code>, nên host luôn chết cùng shell.</p>
+            <p><strong>Khởi động</strong></p>
+            <ol>
+              <li>Cửa sổ shell hiện ngay với trạng thái "đang khởi động".</li>
+              <li>Shell spawn host.</li>
+              <li>Handshake <code>initialize</code> theo protocol v3: thương lượng capabilities và khung lớn nhất (max frame).</li>
+              <li>Host chạy recovery ở nền theo thứ tự: (a) phục hồi journal các ChangeSet chưa xong và dọn journal đã kết thúc — trước khi nhận mọi request workspace; (b) kiểm tra chỉ mục SQLite, dựng lại ở nền khi thiếu hoặc lệch schema, rồi phục hồi bảng <code>workspaces</code> từ bản ghi của host; (c) dọn CAS giới hạn theo DES-G3-045. Khi nạp một phiên, mọi lượt còn <code>Queued</code>/<code>Running</code>/<code>CancelRequested</code> được đóng thành <code>Interrupted</code>; tiến độ báo qua <code>host/update</code>.</li>
+              <li>UI liệt kê workspace và phiên từ chỉ mục.</li>
+            </ol>
+            <p><strong>Tắt ứng dụng</strong></p>
+            <ol>
+              <li>Người dùng đóng UI; bridge gửi <code>shutdown</code> tới host.</li>
+              <li>Host dừng các lượt đang chạy một cách hợp tác: mỗi lượt kết thúc <code>turn_completed {state:"interrupted", stop_reason:"shutdown"}</code> và tiếp tục được bằng <code>session/resume</code> sau khi mở lại — không kết thúc <code>cancelled</code>; hủy do người dùng vẫn kết thúc <code>cancelled</code>. Sau đó host ghi hết lô event-log, checkpoint WAL của SQLite, đóng Job Objects của tiến trình con, rồi thoát.</li>
+              <li>Bridge chờ tối đa 3 s; quá hạn thì terminate Job của host (sửa <a href="oss-research.html#khoang-trong">GAP-22</a>: bridge cũ chỉ chờ 450 ms trong khi host cần tới 2 s).</li>
+            </ol>
+            <p><strong>Host crash</strong></p>
+            <p>Bridge báo <code>host_disconnected</code> và đề nghị khởi động lại; khi host chạy lại, recovery đánh dấu các lượt bị gián đoạn thành <code>Interrupted</code>.</p>
+            <p>Mỗi lệnh và mỗi lần chạy agent ngoài sống trong Job Object riêng (xem <a data-ref="SEC-G3-006" data-relation="references" href="security.html#SEC-G3-006">SEC-G3-006 · Sandbox tiến trình</a>).</p>
+            <ul class="relations">
+              <li><strong>Quan hệ</strong></li>
+              <li>depends-on <a data-ref="DES-G3-001" data-relation="depends-on" href="#DES-G3-001">DES-G3-001 · Bối cảnh và vùng tin cậy M1</a></li>
+              <li>governed-by <a data-ref="ADR-G3-008" data-relation="governed-by" href="../adr/ADR-G3-008-concurrency-and-locking.html#ADR-G3-008">ADR-G3-008 · Đồng thời và khóa sửa</a></li>
+              <li>references <a data-ref="ADR-G1-001" data-relation="references" href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html#ADR-G1-001">ADR-G1-001 · IPC v2</a></li>
+              <li>references <a data-ref="ADR-G1-002" data-relation="references" href="../adr/ADR-G1-002-cancellation-and-state-ownership.html#ADR-G1-002">ADR-G1-002 · Hủy và trạng thái</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G3-003" data-type="design" data-status="in-review">
+            <h2>DES-G3-003 · Luồng một lượt agent</h2>
+            <p>Một lượt agent chạy qua sáu bước sau, từ lúc người dùng gửi tới khi lượt kết thúc:</p>
+            <ol>
+              <li>UI gọi <code>session/prompt {session_id, content[], model_ref?}</code>; bridge xác thực bản tin rồi chuyển tới host.</li>
+              <li>Session actor của host tạo Turn (Queued → Running), ghi sự kiện <code>turn_started</code> và trả về <code>{turn_id}</code>.</li>
+              <li>Mỗi bước vòng lặp: dựng ngữ cảnh → gateway gọi <code>stream()</code> → các delta tới → host phát thông báo <code>session/update</code> (<code>agent_message_chunk</code>, <code>agent_reasoning_chunk</code>, <code>tool_call</code>) kèm <code>seq</code> theo phiên; event log ghi theo lô (≤ 64 sự kiện hoặc 250 ms).</li>
+              <li>Gặp tool call → policy quyết định: được phép → thực thi ngay; phải hỏi → <code>permission_requested</code> kèm approval token → người dùng quyết định trên UI → <code>permission/respond</code> → host kiểm tra token, kiểm tra lại cờ hủy rồi thực thi; bị từ chối → kết quả tool là "người dùng từ chối".</li>
+              <li>Tool sửa tệp → Workspace Engine commit ChangeSet → host phát <code>changeset_applied</code> và <code>workspace/update files_changed</code> → UI cập nhật model của editor bằng <code>pushEditOperations</code> với undo stop.</li>
+              <li>Vòng lặp chạy tới khi model không trả về tool call nào → <code>turn_completed {stop_reason:"end_turn"}</code>; khóa sửa workspace được nhả.</li>
+            </ol>
+            <p>Đường truyền trễ phục vụ <a data-ref="NFR-M1-001" data-relation="references" href="index.html#NFR-M1-001">NFR-M1-001 · Độ trễ stream</a>: provider SSE → adapter → session actor → frame writer (không gộp lô trên đường truyền; gộp lô chỉ áp dụng khi ghi đĩa) → bridge → Tauri Channel → React store.</p>
+            <ul class="relations">
+              <li><strong>Quan hệ</strong></li>
+              <li>depends-on <a data-ref="DES-G3-030" data-relation="depends-on" href="agent-runtime.html#DES-G3-030">DES-G3-030 · Vòng lặp agent</a></li>
+              <li>depends-on <a data-ref="DES-G3-040" data-relation="depends-on" href="workspace-and-storage.html#DES-G3-040">DES-G3-040 · Workspace Engine: đăng ký, đường dẫn, đọc, tìm kiếm</a></li>
+              <li>depends-on <a data-ref="DES-G3-050" data-relation="depends-on" href="model-gateway.html#DES-G3-050">DES-G3-050 · Kiểu chuẩn và trait ModelGateway</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G3-004" data-type="design" data-status="in-review">
+            <h2>DES-G3-004 · Luồng duyệt, hủy, crash</h2>
+            <p><strong>Duyệt thao tác (approval)</strong></p>
+            <ul>
+              <li>Token do host tạo, gắn với bộ <code>{session_id, turn_id, tool_call_id, action_hash}</code>, trong đó <code>action_hash</code> là SHA-256 của tên tool chuẩn hóa + các đường dẫn chuẩn hóa + tham số đã chuẩn hóa.</li>
+              <li>Token chỉ dùng đúng một lần và vô hiệu ngay khi lượt kết thúc hoặc bị hủy.</li>
+              <li>Bridge chuyển tiếp token như một giá trị mờ (opaque), không diễn giải nội dung.</li>
+              <li>Ngay trước khi thực thi, host kiểm tra lại cờ hủy (sửa <a href="oss-research.html#khoang-trong">GAP-12</a>, <a href="oss-research.html#khoang-trong">GAP-16</a>).</li>
+            </ul>
+            <p><strong>Hủy lượt (cancel)</strong></p>
+            <ol>
+              <li>UI gọi <code>session/cancel</code>; lượt chuyển sang <code>CancelRequested</code> và cancel token kích hoạt.</li>
+              <li>Stream model bị bỏ (kết nối đóng); các yêu cầu quyền đang chờ được giải quyết thành cancelled; các Job Object đang chạy bị terminate; không bước mới nào được bắt đầu.</li>
+              <li>Lượt đạt <code>CancelAcknowledged</code> rồi <code>Cancelled</code>, phát <code>turn_completed {stop_reason:"cancelled"}</code>.</li>
+              <li>Hủy lặp lại luôn cho cùng một trạng thái cuối (idempotent, theo <a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html#ADR-G1-002">ADR-G1-002</a>).</li>
+            </ol>
+            <p>Watchdog: nếu việc dọn dẹp vượt 5 s, host báo trạng thái <code>FailedCleanup</code> nhưng lượt vẫn được đóng.</p>
+            <p><strong>Shutdown khác hủy</strong></p>
+            <p>Khi bridge gửi <code>shutdown</code>, host dừng lượt đang chạy hợp tác nhưng lượt kết thúc <code>turn_completed {state:"interrupted", stop_reason:"shutdown"}</code> (tiếp tục được bằng <code>session/resume</code>), không phải <code>cancelled</code>; chỉ hủy do người dùng mới kết thúc <code>cancelled</code>.</p>
+            <p><strong>Crash và phục hồi</strong></p>
+            <p>Khi phiên được nạp lại sau crash, mọi lượt đang <code>Queued</code>, <code>Running</code> hoặc <code>CancelRequested</code> trở thành <code>Interrupted</code> (ghi thêm một sự kiện). Các nhật ký ChangeSet được phục hồi trước bằng rollback theo băm — kỹ thuật đã kiểm chứng trong <a data-ref="POC-G3-003" data-relation="references" href="poc-results.html#POC-G3-003">POC-G3-003 · ChangeSet nguyên tử nhiều tệp trên NTFS</a>.</p>
+            <ul class="relations">
+              <li><strong>Quan hệ</strong></li>
+              <li>depends-on <a data-ref="DES-G3-035" data-relation="depends-on" href="agent-runtime.html#DES-G3-035">DES-G3-035 · Hủy, gián đoạn và tiếp tục</a></li>
+              <li>depends-on <a data-ref="DES-G3-041" data-relation="depends-on" href="workspace-and-storage.html#DES-G3-041">DES-G3-041 · ChangeSet: biên dịch, commit nguyên tử, phục hồi</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G3-005" data-type="design" data-status="in-review">
+            <h2>DES-G3-005 · Mô hình đồng thời trong host</h2>
+            <p>Host chạy trên tokio multi-thread runtime. Mỗi thành phần đồng thời có một trách nhiệm rõ ràng:</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="dong-thoi-caption">
+              <table>
+                <caption id="dong-thoi-caption">Các thành phần đồng thời trong host</caption>
+                <thead><tr><th scope="col">Thành phần</th><th scope="col">Trách nhiệm</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <th scope="row"><code>rpc_reader</code></th>
+                    <td>Giải mã khung vào rồi đẩy method tới router.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>rpc_writer</code></th>
+                    <td>Chủ sở hữu duy nhất của stdout; hàng đợi có giới hạn. Notification không bao giờ bị bỏ ngầm: nếu hàng đợi đầy, bên sản xuất chờ. Khung lớn hơn mức đã thương lượng được chia nhỏ theo thiết kế của API, không bao giờ bị cắt cụt (sửa <a href="oss-research.html#khoang-trong">GAP-10</a>).</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Router</th>
+                    <td>Đưa từng method tới handler tương ứng.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>WorkspaceActor</code> — mỗi workspace đang mở một actor</th>
+                    <td>Sở hữu Workspace Engine của workspace đó, tuần tự hóa các commit ChangeSet, giữ trạng thái khóa sửa.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>SessionActor</code> — mỗi phiên đã nạp một actor</th>
+                    <td>Writer duy nhất của event log phiên đó; sở hữu trạng thái lượt; tối đa một lượt đang chạy mỗi phiên.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Task lượt agent</th>
+                    <td>Một task với <code>CancellationToken</code>; tool call và sub-agent nhận token con.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Luồng ghi SQLite</th>
+                    <td>Một luồng blocking duy nhất, cấp dữ liệu qua channel; truy vấn đọc dùng kết nối chỉ đọc qua <code>spawn_blocking</code> (reader WAL không bao giờ bị chặn, theo <a data-ref="POC-G3-001" data-relation="references" href="poc-results.html#POC-G3-001">POC-G3-001 · Nhật ký JSONL theo lô và chỉ mục SQLite dựng lại được</a>).</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <ul>
+              <li>Nhiều phiên — cùng một workspace hoặc khác workspace — có thể chạy lượt đồng thời; các sửa đổi được WorkspaceActor tuần tự hóa theo workspace, và phiên bản tệp cơ sở cũ bị từ chối (<a href="../adr/ADR-G3-008-concurrency-and-locking.html#ADR-G3-008">ADR-G3-008</a>).</li>
+              <li>Ngân sách bộ nhớ cho <a data-ref="NFR-M1-004" data-relation="references" href="index.html#NFR-M1-004">NFR-M1-004 · Bộ nhớ</a>: nội dung tệp không được cache vượt quá LRU 64 MB mỗi host; lịch sử sự kiện nạp theo trang phiên (500 mục), không nạp toàn bộ.</li>
+            </ul>
+            <ul class="relations">
+              <li><strong>Quan hệ</strong></li>
+              <li>governed-by <a data-ref="ADR-G3-008" data-relation="governed-by" href="../adr/ADR-G3-008-concurrency-and-locking.html#ADR-G3-008">ADR-G3-008 · Đồng thời và khóa sửa</a></li>
+              <li>governed-by <a data-ref="ADR-G1-002" data-relation="governed-by" href="../adr/ADR-G1-002-cancellation-and-state-ownership.html#ADR-G1-002">ADR-G1-002 · Hủy và trạng thái</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G3-006" data-type="design" data-status="in-review">
+            <h2>DES-G3-006 · Bố cục dữ liệu trên đĩa</h2>
+            <p>Gốc profile là <code>%APPDATA%\io.windagent.v2.dev\</code> (Dev) hoặc <code>%APPDATA%\io.windagent.v2\</code> (Prod):</p>
+            <figure class="code">
+              <figcaption>Bố cục · Gốc profile</figcaption>
+              <pre><code>sessions/&lt;yyyy&gt;/&lt;session_id&gt;.jsonl         event log (append-only, ghi theo lô + dòng sync)
+index/windagent.sqlite (+ -wal)              projection (chỉ mục), dựng lại được
+audit/&lt;yyyy-mm&gt;.jsonl                          audit: append-only, không cắt cụt, đã redact
+store/objects/&lt;aa&gt;/&lt;sha256&gt;                  content-addressed store: bản pre-image, tool output lớn
+journal/&lt;workspace_id&gt;/&lt;changeset_id&gt;.wal       nhật ký commit ChangeSet
+catalog/models.user.json                       danh mục đã refresh + provider/model tùy chỉnh
+config/settings.json, config/workspaces.json
+logs/host-&lt;date&gt;.log                           xoay vòng (7 tệp × 10 MB), đã redact</code></pre>
+            </figure>
+            <ul>
+              <li>Chế độ lưu trong workspace: event log phiên nằm ở <code>&lt;workspace&gt;/.windagent/sessions/…</code> cùng tệp <code>&lt;workspace&gt;/.windagent/.gitignore</code> chứa <code>*</code>; index, audit và store vẫn nằm trong AppData.</li>
+              <li>Khóa API chỉ nằm trong Windows Credential Manager với target <code>WindAgentV2.Dev/&lt;provider&gt;</code> (Dev) hoặc <code>WindAgentV2.Prod/&lt;provider&gt;</code> (Prod).</li>
+              <li><strong>Ghi đè profile khi đo và nghiệm thu:</strong> biến môi trường <code>WINDAGENT_PROFILE_ROOT</code> (bắt buộc đường dẫn tuyệt đối; đường dẫn tương đối bị từ chối) dời toàn bộ profile sang <code>&lt;root&gt;/config</code>, <code>&lt;root&gt;/data</code> (kèm dữ liệu WebView2 tại <code>&lt;root&gt;/data/webview2</code>) và <code>&lt;root&gt;/logs</code>, đồng thời khởi động host với <code>--profile-root &lt;root&gt;</code> thay cho ba thư mục per-user; được chấp nhận ở mọi bản build. Riêng bản debug còn hỗ trợ móc credential thử <code>WINDAGENT_TEST_CREDENTIALS=memory</code> kèm phương thức <code>debug/set_test_credential</code> để đo không chạm Credential Manager.</li>
+            </ul>
+            <ul class="relations">
+              <li><strong>Quan hệ</strong></li>
+              <li>depends-on <a data-ref="DES-G3-043" data-relation="depends-on" href="workspace-and-storage.html#DES-G3-043">DES-G3-043 · Nhật ký sự kiện và chỉ mục</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="index.html"><span>← Trước</span>Tổng quan kiến trúc M1</a>
+          <a class="next" href="modules.html"><span>Tiếp →</span>Crate và module M1</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G3-004</code> · rev 1 · Nguồn: <code>docs/G3/system-architecture.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#DES-G3-001">DES-G3-001 · Bối cảnh và vùng tin cậy M1</a></li>
+        <li><a href="#DES-G3-002">DES-G3-002 · Tiến trình và vòng đời</a></li>
+        <li><a href="#DES-G3-003">DES-G3-003 · Luồng một lượt agent</a></li>
+        <li><a href="#DES-G3-004">DES-G3-004 · Luồng duyệt, hủy, crash</a></li>
+        <li><a href="#DES-G3-005">DES-G3-005 · Mô hình đồng thời trong host</a></li>
+        <li><a href="#DES-G3-006">DES-G3-006 · Bố cục dữ liệu trên đĩa</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

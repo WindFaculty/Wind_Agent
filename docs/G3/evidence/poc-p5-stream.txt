@@ -1,0 +1,263 @@
+# RESULT — P5: Rust OpenAI Chat Completions streaming adapter with cancellation
+
+## Goal
+
+Prove, offline, that a Rust (edition 2024) adapter can:
+
+- call OpenAI-compatible `POST /chat/completions` with `stream: true` and parse SSE incrementally;
+- forward text deltas and tool-call argument deltas as they arrive;
+- cancel mid-stream immediately and close the HTTP connection;
+- classify HTTP errors and honour a clamped `Retry-After`;
+- time out on a stalled stream and never retry;
+- round-trip an API key through Windows Credential Manager (generic credential, UTF-8 blob);
+- expose a CLI that stores a key from no-echo stdin and streams with it, without ever printing the key.
+
+## Environment
+
+| Item | Value |
+|---|---|
+| OS | Microsoft Windows [Version 10.0.26300.9974] (Windows 11, x64; `OSVersion` 10.0.26300.0) |
+| rustc | 1.97.1 (8bab26f4f 2026-07-14) |
+| cargo | 1.97.1 (c980f4866 2026-06-30) |
+| Edition | 2024 (`rust-version = "1.97"`) |
+| Bun | 1.4.5 at `D:\code_ca_nhan\Wind_Agent\.tools\node_modules\bun\bin\bun.exe` — available, **unused** (no JS in this PoC) |
+| TLS | rustls 0.23.48 via reqwest; `native-tls`/OpenSSL absent (`cargo tree -i native-tls` → no match) |
+
+Direct dependencies, pinned exactly in `Cargo.toml`:
+
+```
+futures-util = "=0.3.34"
+httpdate = "=1.0.3"
+reqwest = { version = "=0.12.28", default-features = false, features = ["json", "rustls-tls", "stream"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.157"
+tokio = { version = "=1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = "=0.7.20"
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_System_Console"] }
+axum = "=0.8.9"            # dev-dependency, local mock server only
+```
+
+Transitive versions of note from `Cargo.lock`: hyper 1.13.1, hyper-rustls 0.27.10, tokio-rustls 0.26.6, rustls 0.23.48.
+
+## What was built
+
+| File | Purpose |
+|---|---|
+| `Cargo.toml`, `Cargo.lock` | Crate manifest with exact pins; lockfile kept as evidence. |
+| `src/lib.rs` | Public exports. |
+| `src/client.rs` | `ChatClient::stream`, request/event types, SSE event dispatch, cancellation, idle timeout. No retry logic at all. |
+| `src/sse.rs` | Incremental SSE parser: LF/CRLF, `data:` fields, multi-line events, comments/keep-alive, byte-split UTF-8, EOF flush. Unit tests. |
+| `src/error.rs` | `ChatError` classification and `Retry-After` parsing (seconds or HTTP-date, clamped 5–300 s). Unit tests. |
+| `src/cred.rs` | Windows Credential Manager via `windows-sys` 0.61 (`CredReadW`/`CredWriteW`/`CredDeleteW`), target `WindAgentV2.Dev/<provider>`, UTF-8 blob. E6 unit test. |
+| `src/main.rs` | CLI: `set-key <provider>` (no echo), `stream <provider> <base_url> <model> <prompt>` (Ctrl-C cancels). |
+| `tests/common/mod.rs` | Local axum mock SSE server: incremental text, 5-chunk tool call, 401/429/5xx, stall, endless stream, request/disconnect counters. |
+| `tests/acceptance.rs` | E1–E5 plus a CLI end-to-end test (credential → real binary → mock). |
+| `RESULT.md` | This report. |
+
+About 1,200 lines total including tests; no framework or abstraction beyond the modules above.
+
+Behavioural notes:
+
+- The adapter is **single-shot**: it has no retry code anywhere, so it cannot retry after the first byte (or before it). Retry policy belongs to the gateway scheduler around it.
+- A single idle timeout covers connect/first byte and gaps between chunks (default 60 s; tests use 200 ms). It is not a total-duration cap.
+- Cancellation uses `tokio_util::sync::CancellationToken` in a biased `select!`; returning drops the response body, which closes the connection. No further request is made.
+- `Usage` is emitted only if the provider sends a usage object; the PoC does not send `stream_options.include_usage` (kept out of scope).
+- Text content deltas that are empty produce no event. Tool-call deltas are emitted per entry with `index`, optional `id`/`name`, and `arguments_delta`.
+- Missing `Retry-After` on 429 defaults to 60 s (documented in code); present values clamp to 5–300 s.
+
+## Acceptance checks
+
+All checks are offline against the in-process mock (localhost only).
+
+### E1 — text deltas arrive incrementally — PASS
+
+```
+cargo test --test acceptance e1_text_deltas_arrive_incrementally -- --nocapture
+```
+
+Observed (`exit 0`):
+
+```
+E1 first delta at 77.7672ms, last delta at 325.7505ms, stream ended at 524.14ms
+test e1_text_deltas_arrive_incrementally ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.53s
+```
+
+The test asserts five deltas in order, strictly increasing timestamps, the first delta strictly before stream end, and at least 200 ms between the first delta and the end (observed ~446 ms with 60 ms mock chunk spacing) — i.e. the client did not buffer the stream. It also asserts the `Finish { reason: "stop" }` and `Usage` events.
+
+### E2 — tool-call arguments split across 5 chunks reassemble to valid JSON — PASS
+
+```
+cargo test --test acceptance e2_tool_call_arguments_reassemble -- --nocapture
+```
+
+Observed (`exit 0`):
+
+```
+E2 reassembled 59 argument bytes: {"city":"Shanghai","unit":"c","note":"split across chunks"}
+test e2_tool_call_arguments_reassemble ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.25s
+```
+
+The mock sends `id: "call_abc"` and `name: "get_weather"` on the first delta, then five argument fragments; the test reassembles by concatenation, validates with `serde_json`, and checks all three fields (`city`, `unit`, `note`). All five deltas carry `index: 0`.
+
+### E3 — cancellation mid-stream returns within 100 ms, server observes close — PASS
+
+```
+cargo test --test acceptance e3_cancellation_is_fast_and_closes_connection -- --nocapture
+```
+
+Observed (`exit 0`):
+
+```
+E3 cancel returned after 196.4µs; server observed 1 disconnect(s)
+test e3_cancellation_is_fast_and_closes_connection ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.04s
+```
+
+The client consumed one delta from an endless SSE stream, then cancelled. Measured cancel→return: ~0.2 ms (limit 100 ms). The mock's sender observed the channel close and counted one disconnect. Result is `ChatError::Cancelled`.
+
+### E4 — 401/429 classification and `Retry-After` clamping — PASS
+
+```
+cargo test --test acceptance e4_status_classification_and_retry_after_clamp -- --nocapture
+```
+
+Observed (`exit 0`):
+
+```
+E4 all status classes classified as expected
+test e4_status_classification_and_retry_after_clamp ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.02s
+```
+
+Asserted against the mock:
+
+| Response | Observed variant |
+|---|---|
+| 401 | `ChatError::Auth` |
+| 403 | `ChatError::Auth` |
+| 429 + `Retry-After: 7` | `RateLimited(7s)` |
+| 429 + `Retry-After: 1` | `RateLimited(5s)` (clamped up) |
+| 503 (no header) | `Overloaded(None)` |
+| 500 | `Server(500)` |
+| 400 | `Client(400, body)` with body retained |
+
+`Retry-After` as an HTTP-date is covered by unit tests (`error::tests::retry_after_http_date_is_supported`): a date ~120 s ahead yields 115–120 s, a past date clamps to 5 s; `"9999"` clamps to 300 s; garbage yields `None`.
+
+### E5 — stall after first byte → timeout, exactly one request — PASS
+
+```
+cargo test --test acceptance e5_stall_times_out_without_retry -- --nocapture
+```
+
+Observed (`exit 0`):
+
+```
+E5 timed out after 219.4679ms with exactly one server request
+test e5_stall_times_out_without_retry ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.54s
+```
+
+The mock sends one chunk, then holds the connection open for 60 s. With a 200 ms idle timeout the client received one delta, then returned `ChatError::Timeout` after ~219 ms. Request counter was 1 immediately and still 1 after an extra 300 ms — no retry.
+
+### E6 — Credential Manager round trip — PASS
+
+```
+cargo test --lib e6_credential_round_trip
+```
+
+Observed (`exit 0`):
+
+```
+test cred::tests::e6_credential_round_trip ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.03s
+```
+
+The test asserts the target is exactly `WindAgentV2.Dev/poc-test`, writes a Unicode-bearing secret as UTF-8 (`poc-secret-✓-1234`), reads it back identical, deletes it, and confirms `CredError::NotFound` afterwards. `cmdkey /list:WindAgentV2.Dev/poc-test` afterwards shows no entry (no leftovers).
+
+CLI `set-key` was also exercised manually with piped fake input (stdin not a console, so echo suppression is bypassed):
+
+```
+printf '<fake-test-key>\n' | cargo run --quiet -- set-key poc-cli-test
+```
+
+Observed (`exit 0`):
+
+```
+API key for poc-cli-test (input hidden): stored 21 bytes as WindAgentV2.Dev/poc-cli-test
+CMDKEY: ... Target: WindAgentV2.Dev/poc-cli-test  Type: Generic  Local machine persistence
+```
+
+The secret itself was never printed. The throwaway target was removed with `cmdkey /delete:WindAgentV2.Dev/poc-cli-test` (confirmed gone).
+
+Extra CLI end-to-end test (`cli_stream_uses_stored_credential_without_printing_it`): seeds a throwaway credential, runs the built binary against the mock, asserts stdout is exactly the streamed text, stderr contains `[finish stop]`, and neither stream contains the key. Observed:
+
+```
+CLI streamed the mock response without exposing the key
+test result: ok. 1 passed; 0 failed; ...
+```
+
+### E7 — real providers — NOT RUN (by design)
+
+No network calls to NVIDIA or OpenRouter were made and no real key exists in this environment. Exact owner commands:
+
+```powershell
+# NVIDIA NIM
+cargo run --release -- set-key nvidia
+# paste the key at the prompt (input is hidden, Ctrl-C aborts without storing)
+cargo run --release -- stream nvidia https://integrate.api.nvidia.com/v1 minimaxai/minimax-m3.1-flash "Say hello in five words."
+
+# OpenRouter
+cargo run --release -- set-key openrouter
+cargo run --release -- stream openrouter https://openrouter.ai/api/v1 recursive/flint-v1.1:free "Say hello in five words."
+```
+
+Provider names map to `WindAgentV2.Dev/nvidia` and `WindAgentV2.Dev/openrouter`. `stream` appends `/chat/completions` to the given base URL. Press Ctrl-C during a stream to cancel. The key is read from Credential Manager inside the process and is not echoed or logged.
+
+### Build, lint, format, full suite
+
+| Command | Result |
+|---|---|
+| `cargo build --all-targets` | exit 0; `Finished dev profile ... in 51.32s` (cold build) |
+| `cargo build --release` | exit 0; `Finished release profile ... in 31.42s` |
+| `cargo test` | exit 0; 10 unit tests + 6 integration tests passed |
+| `cargo test -- --nocapture` | exit 0; all 16 tests passed |
+| `cargo clippy --all-targets -- -D warnings` | exit 0; no warnings |
+| `cargo fmt --all --check` | exit 0 |
+
+Additional unit coverage: SSE LF/CRLF, comments, multi-line `data:`, per-byte chunk splitting, a UTF-8 code point split across network chunks, and EOF flush; error classification and `Retry-After` seconds/date/clamps.
+
+## Surprises
+
+1. **Unterminated final SSE line.** The first `cargo test` run failed `flushes_unterminated_final_event`: a stream ending with `data: tail` and no newline was dropped. Fixed by processing the pending buffer as a final line before flushing the event at EOF. Worth keeping: compatible providers do not always terminate the last line.
+2. **Incremental parsing is mandatory, not just nice.** `reqwest::Response::bytes_stream()` splits chunks at arbitrary byte boundaries. The parser buffers bytes and only decodes complete lines, which the per-byte UTF-8 unit test exercises.
+3. **Cancellation really is immediate.** Dropping the response closed the TCP connection in well under a millisecond; the mock observed its next body write fail. No pool reuse of an aborted stream.
+4. **Two test-only bugs surfaced and were fixed:** a Rust raw-string delimiter (`r#""c","note":""#`) silently ate a closing quote in the mock's tool-call fragment, and the CLI E2E test deadlocked a single-threaded Tokio test runtime because `Command::output()` blocked the mock server; the latter test now uses `flavor = "multi_thread"`.
+5. **`Retry-After` needs date support in practice**; seconds-only parsing would have been enough for the mock but not for real gateways/CDNs. `httpdate` keeps that small.
+6. **Usage is provider-dependent** in streaming mode; this PoC forwards it if sent but does not request `stream_options.include_usage`.
+
+## Recommendation for WindAgent V2
+
+1. **Adopt this shape for the gateway.** A single-shot `stream(request, cancel, on_event)` returning classified errors is enough; it is ~400 lines of adapter/parser code and behaved correctly in all offline checks.
+2. **Keep retries above the adapter.** Because this adapter never retries, the "never retry after first byte" rule is enforced by construction. Any pre-first-byte retry (429/503) should live in the gateway scheduler, consult the clamped `Retry-After`, and must not wrap `stream()` in a loop.
+3. **Use a per-read idle timeout, not only a total timeout.** It catches both a never-arriving first byte and a mid-stream stall (observed 219 ms against a 200 ms setting). Keep cancellation and timeout as distinct error variants so the UI can differ.
+4. **Cancellation via `CancellationToken` + dropping the response is sufficient.** It returned in ~0.2 ms and the server saw the connection close. Do not attempt graceful protocol shutdown; disconnect is the stop signal for Chat Completions.
+5. **Keep tool-call reassembly keyed by `index`.** Five fragments concatenated to valid JSON; a gateway that surfaces partial arguments before `finish` should keep them opaque until `Finish`.
+6. **Credential Manager works as specified** with `windows-sys` 0.61: generic type, local-machine persistence, UTF-8 blob, no admin rights. The CLI no-echo path is only active on a real console; piped input cannot be hidden (fine for CI/dev). Never log the blob and never put the key in URLs.
+7. **Before shipping, run E7 once with real keys.** The TLS stack compiles (rustls) but all tests use plain HTTP localhost, so certificate/handshake behaviour, real SSE chunking, provider-specific usage chunks and 529-style overloads are unverified. Also confirm NVIDIA/OpenRouter accept the minimal request body (model + messages + stream) without extra fields.
+8. **Scope limits of this PoC:** no tool definitions are sent in requests, no `stream_options`, no retry scheduler, no token accounting beyond passthrough `Usage`, and no Windows Credential Manager delete CLI (test code deletes directly). None of these were needed for the decision under test.
+
+## Deviations
+
+- The brief forbids retrying after the first byte; the adapter implements **no retries at all** (simplest way to guarantee the rule, and E5 asserts a single request).
+- `stream_options.include_usage` is not sent; `Usage` is only forwarded when a provider includes it.
+- No tool definitions are sent in requests (E2 only requires parsing tool-call deltas).
+- No `delete-key` CLI was added (not requested); the credential test deletes its own entry.
+- The mock is a dev-dependency (`axum`) and lives in `tests/common`; scenarios are addressed via base-URL sub-paths because the client appends `/chat/completions`.
+- An extra CLI end-to-end test was added beyond E1–E7 to prove the key path and non-leakage.
+- E7 was not run, as instructed.
+
+## Blockers
+
+None. No real provider call was attempted (E7 is documented only). No commit or push; only crates downloaded from crates.io and localhost traffic during tests.

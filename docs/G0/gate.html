@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G0-006">
+  <meta name="winddoc:type" content="gate">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="2">
+  <title>G0 · Quyết định exit gate · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="plan.html">G0 · Nền tảng</a></li>
+        <li aria-current="page">Quyết định exit gate</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="plan.html">Kế hoạch G0</a></li>
+        <li><a href="environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="gate.html" aria-current="page">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G0-006" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">Gate G0 · Nền tảng</p>
+          <h1>G0 · Quyết định exit gate</h1>
+          <p class="lede">G0 đạt. Bản thử nghiệm Windows 11 x64 dựng, cài, chạy và gỡ được, có bằng chứng cho đủ 12 tiêu chí nghiệm thu.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G0-006</code></dd></div>
+            <div><dt>Loại</dt><dd>gate</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <div class="verdict" data-state="pass">
+            <span class="verdict-mark">PASS</span>
+            <p class="verdict-title">12/12 tiêu chí nghiệm thu đạt · 05/12/2026 (ICT)</p>
+            <p class="verdict-sub">Không còn lỗi blocker, critical hoặc high trong phạm vi G0. G1 được phép bắt đầu.</p>
+          </div>
+
+          <ul class="stats" aria-label="Số liệu chính">
+            <li><b>12/12</b><span>tiêu chí đạt</span></li>
+            <li><b>10</b><span>vòng mở/đóng bản cài</span></li>
+            <li><b>14 ms</b><span>handshake sau cold start</span></li>
+            <li><b>0</b><span>lỗi mức high trở lên</span></li>
+          </ul>
+
+          <section id="ban-nghiem-thu">
+            <h2>Bản được nghiệm thu</h2>
+            <dl class="kv">
+              <dt>Revision</dt>
+              <dd><code>e2e1216abd33aab685a5f81fbdebba58a2f5b28a</code></dd>
+              <dt>Installer</dt>
+              <dd><code>WindAgent V2_0.1.0_x64-setup.exe</code> trong <code>target/x86_64-pc-windows-msvc/release/bundle/nsis/</code></dd>
+              <dt>SHA-256</dt>
+              <dd><code>4c06e45fc47a14cf3650ed501367f3412be15f4edc68f5b3570a16ca0cc8328e</code> · <a href="evidence/installer.sha256">installer.sha256</a></dd>
+              <dt>Môi trường</dt>
+              <dd>Windows 11 x64 build 26300, WebView2 Evergreen có sẵn · <a href="environment.html">hồ sơ môi trường</a></dd>
+            </dl>
+          </section>
+
+          <section id="tieu-chi">
+            <h2>Kết quả theo tiêu chí</h2>
+            <p>Mỗi tiêu chí là một ca kiểm thử định nghĩa trong <a href="test-plan.html">kế hoạch kiểm thử</a>. Thao tác và kết quả thực tế ở <a href="test-report.html">kết quả kiểm thử</a>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="tieu-chi-caption">
+              <table>
+                <caption id="tieu-chi-caption">12 tiêu chí exit gate G0</caption>
+                <thead><tr><th scope="col" class="col-id">Ca</th><th scope="col">Hành vi được xác minh</th><th scope="col">Kết quả</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row" class="col-id"><a data-ref="TC-G0-001" href="test-plan.html#TC-G0-001">AT-01</a></th><td>Bootstrap từ clone sạch theo hai lockfile</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row" class="col-id"><a data-ref="TC-G0-002" href="test-plan.html#TC-G0-002">AT-02</a></th><td>Một lệnh mở Desktop Dev với trạng thái thật từ probe</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row" class="col-id"><a data-ref="TC-G0-003" href="test-plan.html#TC-G0-003">AT-03</a></th><td>HMR React và rebuild probe Rust</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row" class="col-id"><a data-ref="TC-G0-004" href="test-plan.html#TC-G0-004">AT-04</a></th><td>Handshake thật, DTO v1 và framing</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row" class="col-id"><a data-ref="TC-G0-005" href="test-plan.html#TC-G0-005">AT-05</a></th><td>7 loại lỗi giao tiếp trả mã đúng trong deadline</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row" class="col-id"><a data-ref="TC-G0-006" href="test-plan.html#TC-G0-006">AT-06</a></th><td>10 vòng mở/đóng, không rò probe</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row" class="col-id"><a data-ref="TC-G0-007" href="test-plan.html#TC-G0-007">AT-07</a></th><td>Cô lập dữ liệu Dev và Production</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row" class="col-id"><a data-ref="TC-G0-008" href="test-plan.html#TC-G0-008">AT-08</a></th><td>Chính sách bảo mật: 2 command, CSP, DevTools tắt, log cap</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row" class="col-id"><a data-ref="TC-G0-009" href="test-plan.html#TC-G0-009">AT-09</a></th><td><code>check</code> và <code>test</code> thoát 0</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row" class="col-id"><a data-ref="TC-G0-010" href="test-plan.html#TC-G0-010">AT-10</a></th><td>Build NSIS, cài và gỡ current-user</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row" class="col-id"><a data-ref="TC-G0-011" href="test-plan.html#TC-G0-011">AT-11</a></th><td>Cold start bản cài</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row" class="col-id"><a data-ref="TC-G0-012" href="test-plan.html#TC-G0-012">AT-12</a></th><td>Truy vết hồ sơ, revision và hiện vật</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="gioi-han">
+            <h2>Giới hạn của quyết định</h2>
+            <div class="callout warning">
+              <strong>Chưa xác minh</strong>
+              <ul>
+                <li>Windows 10, máy thứ hai và reboot giữa các lượt chạy.</li>
+                <li>Hosted CI cho ứng dụng Desktop.</li>
+                <li>Ký Authenticode; installer hiện chỉ dùng nội bộ.</li>
+                <li>Cài WebView2 tự động; máy chạy cần sẵn WebView2 Evergreen x64.</li>
+              </ul>
+            </div>
+          </section>
+
+          <section id="chuyen-g1">
+            <h2>Chuyển sang G1</h2>
+            <p>G1 bắt đầu từ bốn quyết định G0 và chuẩn hóa kiến trúc 7 module trong <a href="../G1/index.html">hồ sơ G1</a>.</p>
+            <ul class="cards">
+              <li class="card"><h3><a href="../adr/ADR-G0-001-stack-and-monorepo.html">Stack và monorepo</a></h3><p>Tauri 2.13, React 19.3, Vite 8.4, Rust 1.97.1, Bun 1.4.5.</p><div class="card-foot"><span class="uid">ADR-G0-001</span></div></li>
+              <li class="card"><h3><a href="../adr/ADR-G0-002-profile-isolation.html">Cô lập profile</a></h3><p>Hai identifier Dev và Production, resolver Tauri cho mọi đường dẫn.</p><div class="card-foot"><span class="uid">ADR-G0-002</span></div></li>
+              <li class="card"><h3><a href="../adr/ADR-G0-003-ipc-sidecar.html">Probe và IPC v1</a></h3><p>Stdio, frame u32 LE, JSON tối đa 4096 byte, deadline 2 giây.</p><div class="card-foot"><span class="uid">ADR-G0-003</span></div></li>
+              <li class="card"><h3><a href="../adr/ADR-G0-004-packaging.html">Installer NSIS</a></h3><p>Current-user, chưa ký, giữ dữ liệu khi gỡ.</p><div class="card-foot"><span class="uid">ADR-G0-004</span></div></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="implementation-report.html"><span>← Trước</span>Báo cáo triển khai</a>
+          <a class="next" href="../G1/index.html"><span>Tiếp →</span>Tổng quan G1</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G0-006</code> · rev 2 · Nguồn: <code>docs/G0/gate.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ban-nghiem-thu">Bản được nghiệm thu</a></li>
+        <li><a href="#tieu-chi">Kết quả theo tiêu chí</a></li>
+        <li><a href="#gioi-han">Giới hạn của quyết định</a></li>
+        <li><a href="#chuyen-g1">Chuyển sang G1</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

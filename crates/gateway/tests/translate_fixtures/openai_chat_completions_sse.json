@@ -1,0 +1,108 @@
+{
+  "description": "Anonymized OpenAI Chat Completions SSE sequence: role chunk with tool_calls id, argument deltas, finish chunk, usage chunk (stream_options.include_usage), [DONE] sentinel.",
+  "frames": [
+    {
+      "data": {
+        "id": "chatcmpl-test01",
+        "object": "chat.completion.chunk",
+        "model": "gpt-test-model",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "index": 0,
+                  "id": "call_test01",
+                  "type": "function",
+                  "function": {
+                    "name": "get_weather",
+                    "arguments": ""
+                  }
+                }
+              ]
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "data": {
+        "id": "chatcmpl-test01",
+        "object": "chat.completion.chunk",
+        "model": "gpt-test-model",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 0,
+                  "function": {
+                    "arguments": "{\"city\": \"Hano"
+                  }
+                }
+              ]
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "data": {
+        "id": "chatcmpl-test01",
+        "object": "chat.completion.chunk",
+        "model": "gpt-test-model",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 0,
+                  "function": {
+                    "arguments": "i\"}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "data": {
+        "id": "chatcmpl-test01",
+        "object": "chat.completion.chunk",
+        "model": "gpt-test-model",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {},
+            "finish_reason": "tool_calls"
+          }
+        ]
+      }
+    },
+    {
+      "data": {
+        "id": "chatcmpl-test01",
+        "object": "chat.completion.chunk",
+        "model": "gpt-test-model",
+        "choices": [],
+        "usage": {
+          "prompt_tokens": 9,
+          "completion_tokens": 18,
+          "total_tokens": 27
+        }
+      }
+    },
+    {
+      "data": "[DONE]"
+    }
+  ]
+}

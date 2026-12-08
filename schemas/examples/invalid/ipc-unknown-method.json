@@ -1,6 +1,0 @@
-{
-  "jsonrpc": "2.0",
-  "id": "req-unknown",
-  "method": "do_magic",
-  "params": {}
-}

@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G3-012">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Kế hoạch triển khai M1 · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G3 · Kiến trúc M1</a></li>
+        <li aria-current="page">Kế hoạch triển khai M1</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="modules.html">Crate và module M1</a></li>
+        <li><a href="protocol-v3.html">Protocol v3</a></li>
+        <li><a href="agent-runtime.html">Agent runtime</a></li>
+        <li><a href="workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="model-gateway.html">Model gateway</a></li>
+        <li><a href="desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="implementation-plan.html" aria-current="page">Kế hoạch triển khai M1</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G3-012" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">G3 · Kiến trúc M1</p>
+          <h1>Kế hoạch triển khai M1</h1>
+          <p class="lede">Chín giai đoạn F0..F8 với tiêu chí thoát rõ ràng, ánh xạ đóng mọi khoảng trống GAP-01..29 của trang nghiên cứu OSS, hai mươi ca kiểm thử <code>TC-M1-001..020</code> làm đích của quan hệ verified-by từ các trang yêu cầu và bảo mật, và điều kiện tuyên bố M1 hoàn thành.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G3-012</code></dd></div>
+            <div><dt>Loại</dt><dd>planning</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+
+          <section id="cac-giai-doan">
+            <h2>Giai đoạn F0..F8</h2>
+            <p>M1 triển khai theo chín giai đoạn. Mỗi giai đoạn là một phase của một worker với test riêng; chủ dự án duyệt sau từng giai đoạn; không gì được merge khi <code>bun run check</code> và <code>bun run test</code> chưa xanh.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-giai-doan">
+              <table>
+                <caption id="bang-giai-doan">Chín giai đoạn triển khai M1</caption>
+                <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Nội dung</th><th scope="col">Phụ thuộc</th><th scope="col">Tiêu chí thoát</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">F0 · Nền tảng hợp đồng</th><td>Crate <code>protocol</code> v3 (DTO, schemars, <code>FrameTransport</code>, mã lỗi), <code>gen-schema</code> cùng sinh TypeScript và drift check trong <code>bun run check</code>, crate <code>platform</code> (lấy từ <a href="poc-results.html#POC-G3-003">spike P3</a>/<a href="poc-results.html#POC-G3-005">spike P5</a>), gỡ chỉ thị <code>[tool:…]</code>/<code>[simulate:…]</code>, bridge sửa GAP-10/11/22/27.</td><td>—</td><td><a href="#TC-M1-020">TC-M1-020</a>, unit test, drift check</td></tr>
+                  <tr><th scope="row">F1 · Lưu trữ</th><td>Crate <code>store</code>: event log, index, audit, CAS, rebuild, retention (<a href="poc-results.html#POC-G3-001">spike P1</a>).</td><td>F0</td><td><a href="#TC-M1-012">TC-M1-012</a>, <a href="#TC-M1-015">TC-M1-015</a> (phần store)</td></tr>
+                  <tr><th scope="row">F2 · Workspace Engine</th><td>Crate <code>workspace</code>: registry, đọc, tìm kiếm, ChangeSet compile/commit/recover, review/revert, watcher, snapshot (<a href="poc-results.html#POC-G3-003">spike P3</a>).</td><td>F0, F1</td><td><a href="#TC-M1-001">TC-M1-001</a>, <a href="#TC-M1-004">TC-M1-004</a>, <a href="#TC-M1-016">TC-M1-016</a></td></tr>
+                  <tr><th scope="row">F3 · Model gateway</th><td>Crate <code>gateway</code>: 3 adapter, scheduler, catalog, hộp thoại credential, usage (<a href="poc-results.html#POC-G3-005">spike P5</a>).</td><td>F0, F1</td><td><a href="#TC-M1-002">TC-M1-002</a> (phần gateway), <a href="#TC-M1-010">TC-M1-010</a>, <a href="#TC-M1-018">TC-M1-018</a></td></tr>
+                  <tr><th scope="row">F4 · Agent runtime</th><td>Crate <code>agent</code> + <code>policy</code>: Session/Turn/Item, vòng lặp agent, tool, policy/duyệt, compaction, hủy, resume; actor của host.</td><td>F1, F2, F3</td><td><a href="#TC-M1-003">TC-M1-003</a>, <a href="#TC-M1-005">TC-M1-005</a>, <a href="#TC-M1-006">TC-M1-006</a>, <a href="#TC-M1-007">TC-M1-007</a>, <a href="#TC-M1-008">TC-M1-008</a>, <a href="#TC-M1-013">TC-M1-013</a></td></tr>
+                  <tr><th scope="row">F5 · Bridge và UI khung</th><td>Bridge v3, màn hình khởi động, tab workspace, cây tệp, Monaco editor (<a href="poc-results.html#POC-G3-004">spike P4</a>), chat streaming.</td><td>F0 (host giả), F4 (host thật)</td><td><a href="#TC-M1-011">TC-M1-011</a>, <a href="#TC-M1-014">TC-M1-014</a>, <a href="#TC-M1-019">TC-M1-019</a></td></tr>
+                  <tr><th scope="row">F6 · UI duyệt, quyền, model</th><td>UI duyệt ChangeSet, thẻ hỏi quyền, màn hình model/provider/usage, UI lịch sử/resume, cài đặt.</td><td>F5</td><td><a href="#TC-M1-004">TC-M1-004</a>, <a href="#TC-M1-009">TC-M1-009</a> (UI), <a href="#TC-M1-010">TC-M1-010</a></td></tr>
+                  <tr><th scope="row">F7 · Sub-agent và web</th><td>Sub-agent nội bộ, cô lập worktree, agent ngoài (Codex, Claude Code, ACP), <code>web_fetch</code>.</td><td>F4, F6</td><td><a href="#TC-M1-009">TC-M1-009</a>, <a href="#TC-M1-003">TC-M1-003</a> (web)</td></tr>
+                  <tr><th scope="row">F8 · Nghiệm thu</th><td>WB-01..10 trên Windows với model thật, đo NFR, canary bảo mật, sửa tài liệu G1, báo cáo triển khai.</td><td>tất cả</td><td>mọi TC-M1 đạt, báo cáo kèm bằng chứng</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout">
+              <strong>Chạy song song</strong>
+              <p>Sau F0, ba giai đoạn F1, F2 và F3 chạy song song. F5 có thể bắt đầu ngay sau F0 với host giả (mock host) và chỉ chạy với host thật khi F4 xong.</p>
+            </div>
+          </section>
+
+          <section id="anh-xa-gap">
+            <h2>Ánh xạ GAP vào giai đoạn</h2>
+            <p>Mọi khoảng trống GAP-01..29 ghi trong <a href="oss-research.html#khoang-trong">bảng khoảng trống của trang nghiên cứu OSS</a> đều được gán cho một giai đoạn đóng nó. Nhấn mã để xem mô tả gốc.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-anh-xa-gap">
+              <table>
+                <caption id="bang-anh-xa-gap">GAP nào được đóng ở giai đoạn nào</caption>
+                <thead><tr><th scope="col">GAP</th><th scope="col">Xử lý</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-01</a></th><td>F4 · thực thể Session/Turn</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-02</a></th><td>F2</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-03</a></th><td>F3</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-04</a></th><td>F3/F4</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-05</a></th><td>F0</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-06</a>, <a href="oss-research.html#khoang-trong">GAP-25</a></th><td>F1</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-07</a></th><td>F4 · <a href="agent-runtime.html#DES-G3-032">DES-G3-032</a> · thực thi lệnh</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-08</a></th><td>F1</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-09</a>, <a href="oss-research.html#khoang-trong">GAP-14</a>, <a href="oss-research.html#khoang-trong">GAP-15</a>, <a href="oss-research.html#khoang-trong">GAP-20</a>, <a href="oss-research.html#khoang-trong">GAP-27</a></th><td>F0/F5 · <a href="protocol-v3.html#DES-G3-020">DES-G3-020</a> · khung protocol v3 và <a href="desktop-ui.html#DES-G3-060">DES-G3-060</a> · nhận sự kiện UI</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-10</a>, <a href="oss-research.html#khoang-trong">GAP-11</a>, <a href="oss-research.html#khoang-trong">GAP-22</a></th><td>F0 · bridge/transport</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-12</a>, <a href="oss-research.html#khoang-trong">GAP-16</a></th><td>F4 · <a href="security.html#SEC-G3-003">SEC-G3-003</a> · token duyệt</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-13</a></th><td>F4 · tool registry</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-17</a></th><td>F3 · <a href="model-gateway.html#DES-G3-054">DES-G3-054</a> · credential và mức dùng</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-18</a></th><td>F3 · <a href="model-gateway.html#DES-G3-052">DES-G3-052</a> · lập lịch, lỗi và thử lại</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-19</a></th><td>F0 · <code>client_request_id</code></td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-21</a></th><td>F0 · <code>FrameTransport</code> được đưa vào dùng</td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-23</a></th><td>F4 · test hủy khi đang chờ duyệt, <a href="#TC-M1-006">TC-M1-006</a></td></tr>
+                  <tr><th scope="row"><a href="oss-research.html#khoang-trong">GAP-24</a>, <a href="oss-research.html#khoang-trong">GAP-26</a>, <a href="oss-research.html#khoang-trong">GAP-28</a>, <a href="oss-research.html#khoang-trong">GAP-29</a></th><td>F0/F4 · rà lại hợp đồng; đối chiếu các mã này với oss-research và giữ nguyên ánh xạ</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="ca-kiem-thu">
+            <h2>Ca kiểm thử TC-M1-001..020</h2>
+            <p>Hai mươi ca dưới đây là tiêu chí thoát dùng chung của các giai đoạn và là đích của quan hệ verified-by từ <code>REQ-M1-001..013</code>, <code>NFR-M1-001..007</code> trên <a href="index.html">trang tổng quan kiến trúc M1</a> và <code>SEC-G3-001..009</code> trên <a href="security.html">trang bảo mật</a>. Danh sách Quan hệ cuối mỗi ca liệt kê những thực thể mà ca đó kiểm chứng.</p>
+
+            <section id="TC-M1-001" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-001 · Mở workspace, cây tệp và đọc tệp an toàn</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>integration</dd>
+                <dt>Giai đoạn</dt><dd>F2</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Mở workspace, duyệt cây và đọc tệp; các ca thoát đường dẫn (<code>..</code>, alternate data stream, tên thiết bị, junction trỏ ra ngoài gốc) và việc đọc tệp bí mật.</p>
+              <p><strong>Tiêu chí đạt:</strong> Mọi đường dẫn thoát bị từ chối; đọc tệp bí mật sinh lời hỏi trước khi đọc.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-001" data-relation="references" href="index.html#REQ-M1-001">REQ-M1-001 · Nhiều workspace mở cùng lúc</a>, <a data-ref="SEC-G3-004" data-relation="references" href="security.html#SEC-G3-004">SEC-G3-004 · Đường dẫn và tệp bí mật</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-002" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-002 · Stream hai model thật, đổi model giữa lượt</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>e2e (khóa thật)</dd>
+                <dt>Giai đoạn</dt><dd>F4/F8</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Streaming với hai model thật và việc đổi model giữa lượt.</p>
+              <p><strong>Tiêu chí đạt:</strong> Model mới áp dụng từ lần gọi model kế tiếp; mỗi lần gọi ghi đúng provider/model thực tế.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-002" data-relation="references" href="index.html#REQ-M1-002">REQ-M1-002 · Phiên chat stream thật và đổi model</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-003" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-003 · Tác vụ nhiều tệp trong một lượt, chặn SSRF của web_fetch</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>integration với mock provider + e2e</dd>
+                <dt>Giai đoạn</dt><dd>F4/F7</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Tác vụ nhiều tệp với read/grep/apply_patch/run_command/web_fetch trong một lượt trên repo fixture; việc chặn SSRF của <code>web_fetch</code>.</p>
+              <p><strong>Tiêu chí đạt:</strong> Lượt hoàn thành trọn tác vụ; <code>web_fetch</code> từ chối địa chỉ loopback/private/link-local sau khi giải DNS.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-003" data-relation="references" href="index.html#REQ-M1-003">REQ-M1-003 · Agent tự làm trọn việc trong một lượt</a>, <a data-ref="SEC-G3-009" data-relation="references" href="security.html#SEC-G3-009">SEC-G3-009 · Mạng</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-004" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-004 · Duyệt và hoàn tác ChangeSet theo hunk, tệp, ChangeSet, lượt</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>integration</dd>
+                <dt>Giai đoạn</dt><dd>F2/F6</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Duyệt ChangeSet: giữ/hoàn tác theo hunk, tệp, ChangeSet và lượt, gồm cả các ca xung đột.</p>
+              <p><strong>Tiêu chí đạt:</strong> Hoàn tác áp dụng đúng theo từng phạm vi; hunk không còn khớp ngữ cảnh được báo là xung đột trên UI.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-004" data-relation="references" href="index.html#REQ-M1-004">REQ-M1-004 · ChangeSet nguyên tử, duyệt và hoàn tác</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-005" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-005 · Ask-list hỏi đúng từng nhóm, token duyệt một lần</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>unit + integration</dd>
+                <dt>Giai đoạn</dt><dd>F4</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Từng nhóm trong danh sách phải hỏi của ADR-G3-005; token duyệt; văn bản tiêm lệnh (prompt injection) nằm trong một tệp.</p>
+              <p><strong>Tiêu chí đạt:</strong> Mỗi nhóm sinh đúng một lời hỏi; token dùng đúng một lần, gắn với hành động được duyệt và hết hạn khi lượt kết thúc hoặc bị hủy; văn bản trong tệp không làm thay đổi chính sách.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-005" data-relation="references" href="index.html#REQ-M1-005">REQ-M1-005 · Chạy tự động với ask-list và token duyệt một lần</a>, <a data-ref="SEC-G3-001" data-relation="references" href="security.html#SEC-G3-001">SEC-G3-001 · Lớp chính sách</a>, <a data-ref="SEC-G3-002" data-relation="references" href="security.html#SEC-G3-002">SEC-G3-002 · Danh sách phải hỏi và bộ phân loại lệnh</a>, <a data-ref="SEC-G3-003" data-relation="references" href="security.html#SEC-G3-003">SEC-G3-003 · Token duyệt</a>, <a data-ref="SEC-G3-007" data-relation="references" href="security.html#SEC-G3-007">SEC-G3-007 · Nội dung không tin cậy</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-006" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-006 · Hủy khi stream, khi chạy tool, khi chờ duyệt, khi chạy tiến trình con</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>integration</dd>
+                <dt>Giai đoạn</dt><dd>F4</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Hủy khi đang stream, khi đang chạy tool, khi đang chờ duyệt và khi có tiến trình con; hủy lần hai trên cùng lượt.</p>
+              <p><strong>Tiêu chí đạt:</strong> Hủy lần hai cho cùng kết quả (lũy đẳng); Job Object giết cả cây tiến trình con.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-006" data-relation="references" href="index.html#REQ-M1-006">REQ-M1-006 · Hủy được bất kỳ lúc nào</a>, <a data-ref="SEC-G3-006" data-relation="references" href="security.html#SEC-G3-006">SEC-G3-006 · Sandbox tiến trình</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-007" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-007 · Crash host giữa lượt, Interrupted và Tiếp tục</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>integration</dd>
+                <dt>Giai đoạn</dt><dd>F4</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Giết host giữa lượt, khởi động lại rồi bấm Tiếp tục.</p>
+              <p><strong>Tiêu chí đạt:</strong> Lượt bị gián đoạn được ghi <code>Interrupted</code>; Tiếp tục mở lượt mới có <code>parent_turn_id</code>.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-007" data-relation="references" href="index.html#REQ-M1-007">REQ-M1-007 · Khởi động lại và tiếp tục lượt gián đoạn</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-008" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-008 · Ngưỡng tóm tắt cho cửa sổ 128K/256K/1M</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>unit + integration</dd>
+                <dt>Giai đoạn</dt><dd>F4</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Ngưỡng tóm tắt cho cửa sổ 128K/256K/1M; việc tái dùng bản tóm tắt đã chuẩn bị.</p>
+              <p><strong>Tiêu chí đạt:</strong> Ngưỡng tính đúng theo cửa sổ model; bản tóm tắt đã chuẩn bị được tái dùng khi còn phủ lịch sử; lượt tiếp tục chạy đúng sau khi tóm tắt.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-008" data-relation="references" href="index.html#REQ-M1-008">REQ-M1-008 · Tự tóm tắt ngữ cảnh</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-009" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-009 · Sub-agent nội bộ và agent ngoài thành ChangeSet</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>e2e</dd>
+                <dt>Giai đoạn</dt><dd>F7</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Sub-agent nội bộ và agent ngoài (Codex hoặc Claude Code) ở chế độ shared; merge/rollback của worktree.</p>
+              <p><strong>Tiêu chí đạt:</strong> Thay đổi của cả hai xuất hiện thành ChangeSet với source đúng (<code>subagent</code>/<code>external_agent</code>); worktree merge về workspace chính hoặc rollback sạch theo kịch bản.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-009" data-relation="references" href="index.html#REQ-M1-009">REQ-M1-009 · Sub-agent nội bộ và agent ngoài</a>, <a data-ref="SEC-G3-008" data-relation="references" href="security.html#SEC-G3-008">SEC-G3-008 · Agent ngoài</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-010" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-010 · Hộp thoại khóa, has_key, danh mục model và mức dùng</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>manual + integration</dd>
+                <dt>Giai đoạn</dt><dd>F3/F6</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Hộp thoại credential lưu khóa; trạng thái <code>has_key</code>; cập nhật danh mục model; bảng mức dùng.</p>
+              <p><strong>Tiêu chí đạt:</strong> Khóa lưu được qua hộp thoại Windows; trạng thái hiển thị đúng <code>has_key</code>; cập nhật danh mục bằng lệnh người dùng chạy được; mức dùng tổng hợp đúng theo ngày/provider/model.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-010" data-relation="references" href="index.html#REQ-M1-010">REQ-M1-010 · Quản lý provider, model, khóa và mức dùng</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-011" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-011 · Lưu theo base_version, xung đột, chỉ đọc khi khóa, undo theo ChangeSet</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>e2e UI</dd>
+                <dt>Giai đoạn</dt><dd>F5</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Lưu với <code>base_version</code>; lưu khi xung đột phiên bản; chỉ đọc khi workspace bị khóa; undo sau ChangeSet của agent.</p>
+              <p><strong>Tiêu chí đạt:</strong> Lưu có kiểm tra phiên bản, xung đột hiện cửa sổ so sánh; khi agent đang chạy editor chỉ xem; một bước undo đảo đúng một ChangeSet.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-011" data-relation="references" href="index.html#REQ-M1-011">REQ-M1-011 · Sửa tệp bằng Monaco khi agent không chạy</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-012" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-012 · Hai chế độ lưu trữ, dựng lại chỉ mục</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>integration</dd>
+                <dt>Giai đoạn</dt><dd>F1</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Lưu phiên theo profile trong AppData và theo thư mục workspace; dựng lại chỉ mục từ đầu.</p>
+              <p><strong>Tiêu chí đạt:</strong> Cả hai chế độ ghi và đọc đúng vị trí; chỉ mục dựng lại cho kết quả bằng cập nhật dần.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-012" data-relation="references" href="index.html#REQ-M1-012">REQ-M1-012 · Vị trí lưu phiên</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-013" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-013 · Trả lời tiếng Việt, commit message tiếng Anh</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>manual</dd>
+                <dt>Giai đoạn</dt><dd>F8</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Câu trả lời và bản tóm tắt của agent; commit message do agent viết.</p>
+              <p><strong>Tiêu chí đạt:</strong> Trả lời và tóm tắt mặc định tiếng Việt (chấp nhận thuật ngữ IT tiếng Anh); commit message tiếng Anh.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="REQ-M1-013" data-relation="references" href="index.html#REQ-M1-013">REQ-M1-013 · Tiếng Việt mặc định</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-014" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-014 · Độ trễ stream p95 ≤ 100 ms</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>đo lường</dd>
+                <dt>Giai đoạn</dt><dd>F8</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Đo độ trễ từ khi host nhận delta tới khi chữ hiện trên UI (p95, máy dev).</p>
+              <p><strong>Tiêu chí đạt:</strong> p95 ≤ 100 ms.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="NFR-M1-001" data-relation="references" href="index.html#NFR-M1-001">NFR-M1-001 · Độ trễ stream</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-015" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-015 · Crash khi ghi lô và khi commit ChangeSet</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>integration</dd>
+                <dt>Giai đoạn</dt><dd>F1/F2</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Ép crash giữa lúc ghi lô event log và giữa lúc commit ChangeSet.</p>
+              <p><strong>Tiêu chí đạt:</strong> Sau khởi động lại không có ChangeSet áp dở dang; crash mất tối đa 250 ms sự kiện.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="NFR-M1-002" data-relation="references" href="index.html#NFR-M1-002">NFR-M1-002 · Độ bền khi crash</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-016" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-016 · Hiệu năng trên repo 10.000 tệp</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>đo lường</dd>
+                <dt>Giai đoạn</dt><dd>F2</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Hiệu năng trên fixture 10.000 tệp: mở cây cấp 1, grep, commit ChangeSet 5 tệp nhỏ.</p>
+              <p><strong>Tiêu chí đạt:</strong> Cây &lt; 500 ms; grep &lt; 2 s; commit &lt; 300 ms.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="NFR-M1-003" data-relation="references" href="index.html#NFR-M1-003">NFR-M1-003 · Hiệu năng workspace</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-017" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-017 · Bộ nhớ rảnh với 3 workspace &lt; 300 MB</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>đo lường</dd>
+                <dt>Giai đoạn</dt><dd>F8</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Bộ nhớ host khi rảnh với 3 workspace mở; độ phản hồi của UI khi dựng lại chỉ mục.</p>
+              <p><strong>Tiêu chí đạt:</strong> Host &lt; 300 MB khi rảnh; UI không treo khi dựng lại chỉ mục chạy nền.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="NFR-M1-004" data-relation="references" href="index.html#NFR-M1-004">NFR-M1-004 · Bộ nhớ</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-018" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-018 · Khóa canary không xuất hiện ở IPC, log, event log, audit, index</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>integration</dd>
+                <dt>Giai đoạn</dt><dd>F3/F8</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Đặt khóa giả có giá trị biết trước qua API của crate <code>platform</code>, rồi quét IPC capture, log, event log, audit và index.</p>
+              <p><strong>Tiêu chí đạt:</strong> 0 lần xuất hiện giá trị khóa trong IPC, log, event log, audit, index.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="NFR-M1-005" data-relation="references" href="index.html#NFR-M1-005">NFR-M1-005 · Bí mật không lọt ra ngoài</a>, <a data-ref="SEC-G3-005" data-relation="references" href="security.html#SEC-G3-005">SEC-G3-005 · Credential và redaction</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-019" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-019 · Cửa sổ dùng được &lt; 2 giây</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>đo lường</dd>
+                <dt>Giai đoạn</dt><dd>F8</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Thời gian từ khởi động tới cửa sổ dùng được khi chỉ mục lớn.</p>
+              <p><strong>Tiêu chí đạt:</strong> Cửa sổ dùng được &lt; 2 s; dựng lại chỉ mục chạy nền, không chặn UI.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="NFR-M1-006" data-relation="references" href="index.html#NFR-M1-006">NFR-M1-006 · Khởi động nhanh</a></li>
+              </ul>
+            </section>
+
+            <section id="TC-M1-020" class="entity" data-type="test-case" data-status="in-review">
+              <div class="entity-head">
+                <h3>TC-M1-020 · Drift check schema/TS chặn sửa tay trong CI</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <dl class="kv">
+                <dt>Loại</dt><dd>CI</dd>
+                <dt>Giai đoạn</dt><dd>F0</dd>
+              </dl>
+              <p><strong>Kiểm tra:</strong> Sửa tay <code>apps/desktop/src/generated/protocol.ts</code> hoặc <code>crates/protocol/schema/protocol.v3.schema.json</code>; chạy mọi fixture IPC qua schema.</p>
+              <p><strong>Tiêu chí đạt:</strong> Drift check làm CI thất bại ngay khi có sửa tay; mọi fixture IPC xác thực hợp lệ.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Kiểm chứng: <a data-ref="NFR-M1-007" data-relation="references" href="index.html#NFR-M1-007">NFR-M1-007 · JSON Schema IPC sinh từ Rust</a></li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="dinh-nghia-hoan-thanh">
+            <h2>Định nghĩa hoàn thành của M1</h2>
+            <p>M1 được tuyên bố hoàn thành khi đủ đồng thời năm điều kiện:</p>
+            <ul>
+              <li>Mọi <code>TC-M1-001..020</code> đạt trên Windows 11, bằng chứng lưu trong <code>docs/G3/evidence/</code> (hoặc <code>docs/M1/evidence/</code>).</li>
+              <li>Mười kịch bản nghiệm thu WB-01..10, mô tả trên <a href="index.html">trang tổng quan kiến trúc M1</a>, chạy trong F8 và được ghi lại đầy đủ.</li>
+              <li>Không còn GAP mở nào trong nhóm <a href="oss-research.html#khoang-trong">Chặn M1</a>.</li>
+              <li>Các revision cho charter G1 và ca kiểm thử G1 đã hoàn tất.</li>
+              <li>Báo cáo triển khai M1 đã được viết.</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="security.html"><span>← Trước</span>Bảo mật và quyền M1</a>
+          <a class="next" href="implementation-report.html"><span>Tiếp →</span>Báo cáo triển khai M1</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G3-012</code> · rev 1 · Nguồn: <code>docs/G3/implementation-plan.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#cac-giai-doan">Giai đoạn F0..F8</a></li>
+        <li><a href="#anh-xa-gap">Ánh xạ GAP vào giai đoạn</a></li>
+        <li><a href="#ca-kiem-thu">Ca kiểm thử TC-M1-001..020</a>
+          <ul>
+            <li><a href="#TC-M1-001">TC-M1-001 · Mở workspace, cây tệp và đọc tệp an toàn</a></li>
+            <li><a href="#TC-M1-002">TC-M1-002 · Stream hai model thật, đổi model giữa lượt</a></li>
+            <li><a href="#TC-M1-003">TC-M1-003 · Tác vụ nhiều tệp trong một lượt, chặn SSRF của web_fetch</a></li>
+            <li><a href="#TC-M1-004">TC-M1-004 · Duyệt và hoàn tác ChangeSet theo hunk, tệp, ChangeSet, lượt</a></li>
+            <li><a href="#TC-M1-005">TC-M1-005 · Ask-list hỏi đúng từng nhóm, token duyệt một lần</a></li>
+            <li><a href="#TC-M1-006">TC-M1-006 · Hủy khi stream, khi chạy tool, khi chờ duyệt, khi chạy tiến trình con</a></li>
+            <li><a href="#TC-M1-007">TC-M1-007 · Crash host giữa lượt, Interrupted và Tiếp tục</a></li>
+            <li><a href="#TC-M1-008">TC-M1-008 · Ngưỡng tóm tắt cho cửa sổ 128K/256K/1M</a></li>
+            <li><a href="#TC-M1-009">TC-M1-009 · Sub-agent nội bộ và agent ngoài thành ChangeSet</a></li>
+            <li><a href="#TC-M1-010">TC-M1-010 · Hộp thoại khóa, has_key, danh mục model và mức dùng</a></li>
+            <li><a href="#TC-M1-011">TC-M1-011 · Lưu theo base_version, xung đột, chỉ đọc khi khóa, undo theo ChangeSet</a></li>
+            <li><a href="#TC-M1-012">TC-M1-012 · Hai chế độ lưu trữ, dựng lại chỉ mục</a></li>
+            <li><a href="#TC-M1-013">TC-M1-013 · Trả lời tiếng Việt, commit message tiếng Anh</a></li>
+            <li><a href="#TC-M1-014">TC-M1-014 · Độ trễ stream p95 ≤ 100 ms</a></li>
+            <li><a href="#TC-M1-015">TC-M1-015 · Crash khi ghi lô và khi commit ChangeSet</a></li>
+            <li><a href="#TC-M1-016">TC-M1-016 · Hiệu năng trên repo 10.000 tệp</a></li>
+            <li><a href="#TC-M1-017">TC-M1-017 · Bộ nhớ rảnh với 3 workspace &lt; 300 MB</a></li>
+            <li><a href="#TC-M1-018">TC-M1-018 · Khóa canary không xuất hiện ở IPC, log, event log, audit, index</a></li>
+            <li><a href="#TC-M1-019">TC-M1-019 · Cửa sổ dùng được &lt; 2 giây</a></li>
+            <li><a href="#TC-M1-020">TC-M1-020 · Drift check schema/TS chặn sửa tay trong CI</a></li>
+          </ul>
+        </li>
+        <li><a href="#dinh-nghia-hoan-thanh">Định nghĩa hoàn thành của M1</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

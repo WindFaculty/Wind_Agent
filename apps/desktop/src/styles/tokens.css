@@ -1,0 +1,40 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f6f7f9, #17191c);
+  --panel: light-dark(#ffffff, #1f2227);
+  --panel-alt: light-dark(#eef1f4, #25282e);
+  --border: light-dark(#d5dae0, #343a41);
+  --text: light-dark(#1a1d21, #e6e9ee);
+  --text-muted: light-dark(#5f6975, #9aa3ad);
+  --accent: light-dark(#1d4ed8, #7aa2ff);
+  --accent-contrast: light-dark(#ffffff, #0b1220);
+  --danger: light-dark(#b42318, #ff9b90);
+  --warn-bg: light-dark(#fff6e5, #3a2d17);
+  --warn-border: light-dark(#d97706, #f0b45b);
+  --success: light-dark(#17633a, #83e0a7);
+  --radius: 6px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --font-12: 12px;
+  --font-13: 13px;
+  --font-14: 14px;
+  --font-16: 16px;
+  --font-mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  --row-height: 22px;
+  --tab-height: 34px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-density="comfortable"] {
+  --row-height: 28px;
+  --tab-height: 38px;
+}

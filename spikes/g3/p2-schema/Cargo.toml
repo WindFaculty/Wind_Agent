@@ -1,0 +1,16 @@
+[package]
+name = "windagent-protocol"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+
+[dependencies]
+schemars = { version = "=1.2.3", features = ["derive"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.157"
+
+[dev-dependencies]
+jsonschema = { version = "=0.65.0", default-features = false }
+
+# Standalone spike, not part of the root workspace.
+[workspace]

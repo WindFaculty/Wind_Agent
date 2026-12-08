@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-REC-003">
+  <meta name="winddoc:type" content="record">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Chuẩn tài liệu HTML · WindAgent V2 · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="../contributing/agent-workflow.html">Đóng góp</a></li>
+        <li aria-current="page">Chuyển tài liệu sang HTML</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="index.html">Nhật ký công việc</a></li>
+        <li><a href="git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="html-docs-migration.html" aria-current="page">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-REC-003" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">Nhật ký công việc</p>
+          <h1>Chuẩn tài liệu HTML</h1>
+          <p class="lede">Chuyển toàn bộ nội dung tài liệu hiện hành của WindAgent sang HTML. Mở <code>README.html</code> để đọc hướng dẫn và đi đến kế hoạch, hồ sơ G0, ADR, quy trình agent và các bản demo.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-REC-003</code></dd></div>
+            <div><dt>Loại</dt><dd>record</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="san-pham" class="chapter" aria-labelledby="san-pham-title">
+                  <h2 id="san-pham-title">Sản phẩm bàn giao</h2>
+                  <p class="intro">Mỗi tài liệu là một tệp HTML chỉnh sửa trực tiếp trong repo. Các trang dùng chung một CSS và mở được offline. Dùng mục lục để xem bố cục trang chủ và các thành phần trong một trang hướng dẫn.</p>
+          
+                  <section id="trang-chu" class="directory" aria-labelledby="trang-chu-title">
+                    <p class="eyebrow">Bố cục mô phỏng</p>
+                    <h3 id="trang-chu-title">Trang chủ tài liệu · README.html</h3>
+                    <ul>
+                      <li><strong>Chuẩn bị và chạy</strong><code>README.html</code></li>
+                      <li><strong>Hồ sơ G0</strong><code>docs/G0/PLAN.html</code></li>
+                      <li><strong>Kiến trúc và ADR</strong><code>docs/module-catalog.html</code></li>
+                      <li><strong>Quy trình agent</strong><code>docs/agent-workflow.html</code></li>
+                      <li><strong>Viết tài liệu mới</strong><code>docs/style-guide.html</code></li>
+                      <li><strong>Demo và phê duyệt</strong><code>docs/demos/</code></li>
+                    </ul>
+                  </section>
+          
+                  <article class="sample" aria-labelledby="example-title">
+                    <header>
+                      <p class="eyebrow">Ví dụ minh họa từ G0</p>
+                      <h3 id="example-title">Kiểm tra runtime probe</h3>
+                      <p class="intro">Xem Desktop có giao tiếp được với runtime probe và tìm thao tác phù hợp khi UI báo lỗi.</p>
+                    </header>
+          
+                    <section id="thong-tin" aria-labelledby="thong-tin-title">
+                      <h4 id="thong-tin-title">Thông tin cần biết</h4>
+                      <dl class="metadata">
+                        <div><dt>Nền tảng</dt><dd>Windows x64</dd></div>
+                        <div><dt>Profile</dt><dd>Dev / Production</dd></div>
+                        <div><dt>Giao tiếp</dt><dd>stdio · contract v1</dd></div>
+                      </dl>
+                      <div class="callout info">
+                        <strong>Thông tin · Khi Desktop báo lỗi</strong>
+                        <p>Ghi mã lỗi và correlation ID nếu UI hiển thị. Dùng ID để tìm đúng lượt kiểm tra trong log.</p>
+                      </div>
+                      <div class="callout warning">
+                        <strong>Lưu ý · Vị trí log phụ thuộc profile</strong>
+                        <p>Xem giá trị <strong>Profile</strong> trong cửa sổ trước khi chọn đường dẫn log.</p>
+                      </div>
+                    </section>
+          
+                    <section id="luong" aria-labelledby="luong-title">
+                      <h4 id="luong-title">Luồng xử lý</h4>
+                      <ol class="flow" role="list">
+                        <li><strong>Desktop</strong><span>Người dùng nhấn <b>Check health</b>.</span></li>
+                        <li><strong>Rust bridge</strong><span>Nhận <code>health_check</code> và kiểm tra phản hồi.</span></li>
+                        <li><strong>Runtime probe</strong><span>Phản hồi qua stdio. Desktop hiển thị kết quả.</span></li>
+                      </ol>
+                      <ul class="outcomes" aria-label="Kết quả có thể xảy ra">
+                        <li><span class="status">READY</span> Xem phiên bản probe và thời gian handshake.</li>
+                        <li><span class="status status-error">DEGRADED</span> Đọc mã lỗi và tra bảng xử lý.</li>
+                      </ul>
+                    </section>
+          
+                    <section id="xu-ly" aria-labelledby="xu-ly-title">
+                      <h4 id="xu-ly-title">Tra lỗi và chọn cách xử lý</h4>
+                      <div class="table-frame" role="region" tabindex="0" aria-labelledby="probe-table-caption">
+                        <table>
+                          <caption id="probe-table-caption">Các mã lỗi thường gặp được nêu trong README</caption>
+                          <thead><tr><th scope="col">Mã lỗi</th><th scope="col">Việc cần làm</th><th scope="col">Kiểm tra lại</th></tr></thead>
+                          <tbody>
+                            <tr><th scope="row"><code>PROBE_MISSING</code></th><td>Tìm <code>windagent-runtime-host.exe</code> cạnh binary Desktop.</td><td>Kiểm tra lại sau khi có đủ binary.</td></tr>
+                            <tr><th scope="row"><code>VERSION_MISMATCH</code></th><td>Build lại cả hai binary từ cùng checkout hoặc cài lại cùng một installer.</td><td>Kiểm tra trạng thái runtime sau khi mở lại.</td></tr>
+                            <tr><th scope="row"><code>PROBE_TIMEOUT</code><br><code>PROBE_DISCONNECTED</code></th><td>Nhấn <strong>Check health</strong>. Nếu lỗi tiếp diễn, dùng correlation ID để tra log.</td><td>Đọc trạng thái và mã lỗi của lượt mới.</td></tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+          
+                    <section id="thuc-hien" aria-labelledby="thuc-hien-title">
+                      <h4 id="thuc-hien-title">Các bước thực hiện ở Dev</h4>
+                      <ol class="steps">
+                        <li><strong>Mở Desktop từ root repo.</strong> Chạy <code>bun run dev</code> sau khi chuẩn bị môi trường theo README.</li>
+                        <li><strong>Thực hiện kiểm tra.</strong> Xác nhận <strong>Profile</strong> là <code>dev</code> và nhấn <strong>Check health</strong> khi nút khả dụng.</li>
+                        <li><strong>Đọc kết quả.</strong> Nếu UI báo lỗi, tra bảng theo mã hiển thị rồi kiểm tra lại sau khi xử lý.</li>
+                      </ol>
+                      <div class="command">
+                        <figure>
+                          <figcaption>Đầu vào · PowerShell tại root repo</figcaption>
+                          <pre><code>bun run dev</code></pre>
+                        </figure>
+                        <figure>
+                          <figcaption>Đầu ra mô phỏng · Cửa sổ Desktop</figcaption>
+                          <pre><code>Profile        dev
+          Runtime probe  READY
+          Probe version  0.1.0
+          Handshake      12 ms</code></pre>
+                        </figure>
+                      </div>
+                    </section>
+          
+                    <footer class="sources">Nguồn nội dung mẫu · <a href="../index.html">README</a> · <a href="../adr/ADR-G0-003-ipc-sidecar.html">ADR IPC</a> · <a href="../G0/test-report.html">Kết quả kiểm thử G0</a></footer>
+                  </article>
+                </section>
+          
+                <section id="dac-ta" class="chapter" aria-labelledby="dac-ta-title">
+                  <h2 id="dac-ta-title">Đặc tả thực hiện</h2>
+                  <p class="intro">Trước khi chuyển đổi, worktree có 14 tệp Markdown, gồm 13 tệp tài liệu và <code>AGENTS.md</code>. Phạm vi đã duyệt bao gồm nội dung của cả 14 tệp và các liên kết nội bộ. Bản ghi bằng chứng như TXT và SHA-256 tiếp tục được dẫn nguồn ở định dạng gốc.</p>
+          
+                  <ul class="rules">
+                    <li><h3>Bảng biểu</h3><p>Dùng một hàng cho mỗi mã lỗi hoặc tiêu chí. Bảng kết quả đặt trạng thái và liên kết bằng chứng ở các cột riêng. Bảng HTML rộng cuộn trong khung riêng.</p></li>
+                    <li><h3>Khối thông tin</h3><p>Dùng nhãn chữ cho thông tin, lưu ý và lỗi. Dùng định dạng mã cho lệnh, đường dẫn và giá trị kỹ thuật.</p></li>
+                    <li><h3>Luồng xử lý</h3><p>Ghi tên thành phần và hành động theo thứ tự. Nếu có nhánh, ghi điều kiện và kết quả. Đặt diễn giải bằng chữ ngay cạnh sơ đồ.</p></li>
+                    <li><h3>Hướng dẫn thực hiện</h3><p>Nêu điều kiện đầu vào, đánh số theo thứ tự chạy và nêu dấu hiệu thành công hoặc bước tiếp theo khi gặp lỗi.</p></li>
+                  </ul>
+          
+                  <h3>Phạm vi chuyển đổi</h3>
+                  <div class="table-frame" role="region" tabindex="0" aria-labelledby="files-caption">
+                    <table>
+                      <caption id="files-caption">Đường dẫn nguồn và đích đã duyệt</caption>
+                      <thead><tr><th scope="col">Nguồn hiện tại</th><th scope="col">Đích và thay đổi</th></tr></thead>
+                      <tbody>
+                        <tr><th scope="row"><code>README.md</code></th><td><code>README.html</code> là trang chủ và giữ nội dung hướng dẫn vận hành. Thêm mục lục tới các nhóm tài liệu.</td></tr>
+                        <tr><th scope="row"><code>docs/G0/*.md</code> · 6 tệp</th><td>Giữ tên gốc và đổi đuôi sang <code>.html</code> cho <code>PLAN</code>, <code>ENVIRONMENT</code>, <code>TEST_PLAN</code>, <code>TEST_REPORT</code>, <code>IMPLEMENTATION_REPORT</code> và <code>G0-GATE</code>.</td></tr>
+                        <tr><th scope="row"><code>WindAgent-G0-Project-Foundation-Plan.md</code></th><td>Hai bản kế hoạch hiện có trùng SHA-256. Giữ nội dung tại <code>docs/G0/PLAN.html</code>. Trang HTML cùng tên ở root dẫn đến bản chính.</td></tr>
+                        <tr><th scope="row"><code>docs/adr/*.md</code> · 4 tệp<br><code>docs/module-catalog.md</code></th><td>Giữ tên gốc và đổi đuôi sang <code>.html</code>. Dựng lại sơ đồ module bằng HTML và CSS để đọc được offline.</td></tr>
+                        <tr><th scope="row"><code>AGENTS.md</code></th><td>Chuyển toàn bộ nội dung quy trình vào <code>docs/agent-workflow.html</code>. Giữ <code>AGENTS.md</code> làm tệp cấu hình ngắn yêu cầu agent đọc trang đó trước khi làm việc.</td></tr>
+                        <tr><th scope="row"><code>docs/demos/*.html</code> · 3 tệp</th><td>Áp dụng CSS chung. Giữ nội dung phê duyệt, lệnh đã chạy và kết quả lịch sử. Chuyển các liên kết tài liệu đang sử dụng sang HTML.</td></tr>
+                        <tr><th scope="row">Mẫu và quy chuẩn mới</th><td><code>docs/style-guide.html</code>, <code>docs/templates/tai-lieu.html</code> và <code>docs/assets/docs.css</code> quy định cách thêm trang mới, tạo điều hướng và kiểm tra liên kết.</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+          
+                  <h3>Thứ tự thực hiện</h3>
+                  <ol class="steps">
+                    <li>Chụp danh sách và nội dung hiện hành. Ghi nhận các thay đổi Git đã có trước khi chuyển.</li>
+                    <li>Tạo CSS và khung trang. Chuyển nội dung, lệnh, bảng và sơ đồ sang HTML. Nối các trang từ <code>README.html</code> bằng liên kết tương đối.</li>
+                    <li>Đối chiếu từng trang HTML với nguồn rồi bỏ 13 tệp Markdown tài liệu đã chuyển. Rút gọn <code>AGENTS.md</code> để dẫn vào quy trình và áp dụng chuẩn HTML cho tài liệu mới.</li>
+                    <li>Kiểm tra từng liên kết, nội dung G0 và diff trong phạm vi tài liệu. Kiểm tra các trang thực tế qua trình duyệt.</li>
+                  </ol>
+                  <p><strong>Điều kiện nghiệm thu</strong> Từ <code>README.html</code> truy cập được mọi tài liệu hiện hành, quy trình và demo. Các trang mở offline qua <code>file://</code>, dùng CSS chung và có điều hướng bằng bàn phím. Bảng rộng cuộn trong vùng riêng. Toàn bộ nội dung tài liệu ở HTML và <code>AGENTS.md</code> chỉ chứa cấu hình nạp quy trình.</p>
+                </section>
+          
+                <section id="kiem-thu" class="chapter" aria-labelledby="kiem-thu-title">
+                  <h2 id="kiem-thu-title">Kiểm thử</h2>
+                  <p class="intro">Kết quả từng ca và lệnh đã thực hiện nằm ở phần cuối trang.</p>
+          
+                  <article class="test">
+                    <h3>E2E · Mở trang chủ, đọc hồ sơ G0 và quay lại</h3>
+                    <dl>
+                      <dt>Điểm vào</dt><dd><code>README.html</code> mở trực tiếp bằng trình duyệt.</dd>
+                      <dt>Dữ liệu</dt><dd>Hướng dẫn runtime, báo cáo G0 và bằng chứng AT-04, ở viewport 1440 px và 390 px trong chế độ offline.</dd>
+                      <dt>Cách chạy</dt><dd>Từ trang chủ, dùng mục lục để tới phần tra lỗi. Mở báo cáo kiểm thử, chọn bằng chứng cho AT-04 và quay lại trang chủ. Dùng Tab và Enter để điều hướng. Ở 390 px, Tab đến bảng rồi cuộn ngang bằng phím mũi tên.</dd>
+                      <dt>Tiêu chí đạt</dt><dd>Style hiển thị khi offline, focus nhìn thấy, mục lục nhảy đúng đích và mở được bằng chứng. Trang vừa viewport và bảng rộng cuộn trong khung riêng.</dd>
+                    </dl>
+                  </article>
+          
+                  <article class="test">
+                    <h3>Functional · Kiểm tra liên kết và định dạng tài liệu</h3>
+                    <dl>
+                      <dt>Điểm vào</dt><dd>Trang chủ và toàn bộ HTML tài liệu ở root và <code>docs/</code>, gồm mẫu và demo.</dd>
+                      <dt>Dữ liệu</dt><dd>Danh sách chuyển đổi, <code>href</code>, ID mục, đường dẫn CSS, đích bằng chứng và tệp cấu hình agent.</dd>
+                      <dt>Cách chạy</dt><dd>Quét tệp bằng <code>rtk rg --files --hidden</code> theo phạm vi tài liệu. Đọc các liên kết trong HTML, giải đường dẫn tương đối từ thư mục trang nguồn rồi kiểm tra tệp đích và ID. Duyệt các liên kết từ trang chủ để kiểm tra mọi trang nội dung có đường truy cập.</dd>
+                      <dt>Tiêu chí đạt</dt><dd>Mọi đích cục bộ tồn tại, mỗi fragment trỏ đúng một ID, CSS dùng chung và trang chủ đi được đến mọi trang nội dung. Tệp Markdown duy nhất trong phạm vi là cấu hình <code>AGENTS.md</code>.</dd>
+                    </dl>
+                  </article>
+          
+                  <article class="test">
+                    <h3>Unit · Không áp dụng</h3>
+                    <p>Phạm vi gồm Markdown, HTML tĩnh và CSS. Không có hàm hoặc module mới để gọi trực tiếp.</p>
+                  </article>
+          
+                  <article class="test">
+                    <h3>Rà nội dung · Bảo toàn dữ kiện G0</h3>
+                    <dl>
+                      <dt>Điểm vào</dt><dd>Mỗi trang HTML sau chuyển đổi và bản chụp Markdown tương ứng. Kiểm tra trạng thái worktree trước và sau.</dd>
+                      <dt>Dữ liệu</dt><dd>Lệnh, mã lỗi, ID AT-01 đến AT-12, revision, các điều khoản trong quy trình agent, lệnh và phê duyệt lịch sử, SHA-256 và tệp bằng chứng.</dd>
+                      <dt>Cách chạy</dt><dd>Đối chiếu tiêu đề, bảng, đoạn mã và liên kết với bản chụp. Dùng <code>rtk git diff --check</code> và đối chiếu trạng thái tệp ngoài phạm vi với ảnh chụp ban đầu.</dd>
+                      <dt>Tiêu chí đạt</dt><dd>Nội dung kỹ thuật và lịch sử phê duyệt được bảo toàn. Các liên kết đang sử dụng trỏ đến HTML. Trạng thái và nội dung ngoài phạm vi khớp trước khi đổi định dạng.</dd>
+                    </dl>
+                  </article>
+                </section>
+          
+                <section id="ket-qua" class="chapter" aria-labelledby="ket-qua-title">
+                  <h2 id="ket-qua-title">Kết quả thực tế</h2>
+                  <p class="intro">Đối chiếu trên worktree tại revision <code>268851fb3d0dc59505c338379c070c1f9e25d380</code>. Phần chuyển đổi HTML nằm trong các thay đổi cục bộ của worktree.</p>
+          
+                  <article class="test">
+                    <h3>E2E · Đạt ở 1440 px và 390 px</h3>
+                    <p>Chrome 158 mở <code>README.html</code> qua <code>file://</code> ở chế độ offline. Dùng Tab và Enter để đến mục tra lỗi, báo cáo kiểm thử, bằng chứng AT-04 và quay về trang chủ. Ở 390 px, bảng nhận focus và cuộn ngang bằng phím mũi tên. Luồng mẫu xếp dọc.</p>
+                    <div class="command"><figure><figcaption>Lệnh đã chạy</figcaption><pre><code>rtk proxy python -X utf8 "$env:TEMP\windagent-html-268851f\verify-browser.py"</code></pre></figure></div>
+                    <p>Bằng chứng kiểm thử cục bộ · <code>%TEMP%\windagent-html-268851f\browser.json</code>, <code>readme-desktop.png</code> và <code>report-mobile.png</code>.</p>
+                  </article>
+          
+                  <article class="test">
+                    <h3>Functional và rà nội dung · Đạt</h3>
+                    <p>Truy cập được 19 trang HTML từ trang chủ. Toàn bộ liên kết cục bộ, fragment và đường dẫn CSS hợp lệ. Đối chiếu 231 khối nội dung, 12 hàng trong báo cáo G0 và SHA-256 của 10 tệp bằng chứng. Trạng thái Git ngoài phạm vi khớp bản chụp ban đầu.</p>
+                    <div class="command"><figure><figcaption>Lệnh đã chạy</figcaption><pre><code>rtk proxy python -X utf8 "$env:TEMP\windagent-html-268851f\verify-static.py" live</code></pre></figure></div>
+                    <p>Bằng chứng kiểm thử cục bộ · <code>%TEMP%\windagent-html-268851f\static-live.json</code> và <code>baseline.json</code>. Bộ rà tĩnh cũng gọi <code>rtk proxy git diff --check</code> với danh sách đường dẫn của đợt chuyển đổi.</p>
+                  </article>
+          
+                  <p><strong>Unit · Không áp dụng.</strong> Các ca trên xác nhận việc chuyển định dạng và điều hướng tài liệu.</p>
+                </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="commit-agent-workflow.html"><span>← Trước</span>Commit quy trình agent</a>
+          <a class="next" href="github-connection.html"><span>Tiếp →</span>Kết nối GitHub</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-REC-003</code> · rev 1 · Nguồn: <code>docs/records/html-docs-migration.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#san-pham-title">Sản phẩm bàn giao</a>
+          <ul>
+            <li><a href="#trang-chu-title">Trang chủ tài liệu · README.html</a></li>
+            <li><a href="#example-title">Kiểm tra runtime probe</a></li>
+          </ul>
+        </li>
+        <li><a href="#dac-ta-title">Đặc tả thực hiện</a></li>
+        <li><a href="#kiem-thu-title">Kiểm thử</a></li>
+        <li><a href="#ket-qua-title">Kết quả thực tế</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

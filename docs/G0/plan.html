@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G0-001">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>WindAgent V2 — G0: Project Foundation · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li>G0 · Nền tảng</li>
+        <li aria-current="page">Kế hoạch G0</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="plan.html" aria-current="page">Kế hoạch G0</a></li>
+        <li><a href="environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G0-001" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">Gate G0 · Nền tảng</p>
+          <h1>WindAgent V2 — G0: Project Foundation</h1>
+          <p class="lede">Kế hoạch gốc của gate G0: dựng nền tảng Desktop Windows x64 gồm monorepo Bun và Cargo, cô lập profile Dev/Production, runtime probe qua stdio và installer NSIS. Kết quả thực tế xem ở báo cáo triển khai và quyết định exit gate.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G0-001</code></dd></div>
+            <div><dt>Loại</dt><dd>planning</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p><strong>Phiên bản kế hoạch:</strong> 1.0 | <strong>Ngày:</strong> 05/12/2026<br>
+          <strong>Chủ dự án:</strong> Trần Xuân Khoa<br>
+          <strong>Môi trường mục tiêu:</strong> Windows 11 x64 (ưu tiên), Windows 10 nếu xác minh tương thích<br>
+          <strong>Trạng thái:</strong> Đề xuất triển khai, chưa thực hiện hoặc nghiệm thu.</p>
+          
+          
+          <h2 id="1-muc-tieu-va-gioi-han">1. Mục tiêu và giới hạn</h2>
+          
+          
+          <p>Khởi tạo một dự án WindAgent hoàn toàn mới (greenfield), độc lập với WindAgent cũ, Codex và OpenCode. Kết thúc G0 phải có một ứng dụng Desktop tối giản có thể mở trực tiếp từ bản cài đặt và chạy từ mã nguồn bằng một lệnh duy nhất ở chế độ Dev.</p>
+          
+          
+          <p>G0 chỉ tạo nền tảng phát triển, kiểm chứng chuỗi công cụ, ranh giới giao tiếp và quy trình build/test/package. Không xây giao diện sản phẩm, không tích hợp AI, không thiết kế chi tiết toàn bộ kiến trúc nghiệp vụ.</p>
+          
+          
+          <p><strong>Trong phạm vi:</strong> repository; toolchain; Cargo workspace/Bun workspace; Tauri shell; Dev/Production profiles; kiểm tra giao tiếp UI–Rust; thử nghiệm sidecar; cấu hình, đường dẫn dữ liệu, logging tối thiểu; quality gates; installer thử nghiệm; tài liệu.</p>
+          
+          
+          <p><strong>Ngoài phạm vi:</strong> Agent Runtime thật, Goal Engine, Model Gateway, session/memory thật, database nghiệp vụ, sandbox thực thi lệnh, CUA/browser automation, MCP, plugin, Developer Studio hoàn chỉnh, auto-update, tài khoản, cloud và giao diện chat. Các module tương lai chỉ được ghi trong tài liệu, không tạo hàng loạt crate rỗng.</p>
+          
+          
+          <h2 id="2-kien-truc-va-bo-cong-nghe-baseline">2. Kiến trúc và bộ công nghệ baseline</h2>
+          
+          
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="bang-1">
+          <table>
+          <caption id="bang-1">Lựa chọn công nghệ cho G0</caption>
+          <thead>
+          <tr>
+          <th scope="col">Thành phần</th>
+          <th scope="col">Lựa chọn G0</th>
+          </tr>
+          </thead>
+          <tbody>
+          <tr>
+          <th scope="row">Desktop shell</th>
+          <td>Tauri 2.x, WebView2 trên Windows</td>
+          </tr>
+          <tr>
+          <th scope="row">Frontend</th>
+          <td>React 19, TypeScript strict, Vite 8/Rolldown nếu tương thích</td>
+          </tr>
+          <tr>
+          <th scope="row">Tooling frontend</th>
+          <td>Bun, lockfile; dùng Node chỉ trong môi trường dev nếu dependency yêu cầu</td>
+          </tr>
+          <tr>
+          <th scope="row">Backend</th>
+          <td>Rust Edition 2024, stable toolchain, Tokio khi cần async</td>
+          </tr>
+          <tr>
+          <th scope="row">IPC UI–host</th>
+          <td>Tauri commands; DTO có phiên bản và kiểm tra kiểu</td>
+          </tr>
+          <tr>
+          <th scope="row">Runtime probe</th>
+          <td>Binary Rust do desktop tự khởi động, JSON-RPC tối giản qua stdio có framing</td>
+          </tr>
+          <tr>
+          <th scope="row">Logging</th>
+          <td>tracing + log cục bộ có giới hạn dung lượng</td>
+          </tr>
+          <tr>
+          <th scope="row">Tests</th>
+          <td>cargo test, frontend unit test, contract/smoke test trên Windows</td>
+          </tr>
+          <tr>
+          <th scope="row">Packaging</th>
+          <td>Tauri NSIS installer x64 thử nghiệm</td>
+          </tr>
+          <tr>
+          <th scope="row">Version control</th>
+          <td>Git, một monorepo hoàn toàn mới</td>
+          </tr>
+          </tbody>
+          </table>
+          </div>
+          
+          <p>Không mặc định chọn bản nightly, beta hoặc phiên bản mới nhất. Xác minh tương thích trên Windows, ghi phiên bản thực tế vào hồ sơ môi trường và pin bằng lockfile/toolchain. Nếu có xung đột, lựa chọn phiên bản stable tương thích và ghi ADR giải thích.</p>
+          
+          
+          <p><strong>Ranh giới G0:</strong> UI gọi Tauri Rust bridge; bridge quản lý binary runtime-host tối giản. Sidecar chỉ trả thông tin sức khỏe/phiên bản, không có agent loop. Stdio là phương án PoC đơn giản; IPC lâu dài, Named Pipes và background runtime sẽ được quyết định ở G1, không khóa kiến trúc khi chưa nghiên cứu đủ.</p>
+          
+          
+          <h2 id="3-cau-truc-repository-de-xuat">3. Cấu trúc repository đề xuất</h2>
+          
+          
+          <pre><code class="language-text">WindAgent/
+          ├── apps/
+          │   └── desktop/
+          │       ├── src/
+          │       ├── src-tauri/
+          │       │   ├── src/
+          │       │   ├── capabilities/
+          │       │   └── tauri.conf.json
+          │       ├── package.json
+          │       └── vite.config.ts
+          ├── crates/
+          │   ├── protocol/           # DTO/contract G0
+          │   └── runtime-host/       # Health probe, chưa phải agent runtime thật
+          ├── scripts/                # Bootstrap, sidecar, build, smoke
+          ├── tests/                  # Contract, integration, system smoke
+          ├── docs/
+          │   ├── G0/
+          │   ├── adr/
+          │   └── module-catalog.html   # Danh mục ứng viên G1
+          ├── .github/workflows/      # CI Windows nếu dùng GitHub
+          ├── Cargo.toml
+          ├── Cargo.lock
+          ├── rust-toolchain.toml
+          ├── package.json
+          ├── bun.lock
+          ├── .gitignore
+          ├── README.html
+          └── AGENTS.md
+          </code></pre>
+          
+          
+          <p>Đây là cấu trúc mục tiêu tối thiểu, có thể điều chỉnh theo quy ước Tauri sau PoC. Không sao chép repository cũ, không sửa hoặc xóa dữ liệu WindAgent V1. Không tạo remote, push, công bố installer hay cài đặt công cụ hệ thống ngoài quyền đã được cấp.</p>
+          
+          
+          <h2 id="4-work-breakdown-structure">4. Work breakdown structure</h2>
+          
+          
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="bang-2">
+          <table>
+          <caption id="bang-2">Công việc, phụ thuộc và ước tính</caption>
+          <thead>
+          <tr>
+          <th scope="col">ID</th>
+          <th scope="col">Tên công việc</th>
+          <th scope="col">Nội dung và đầu ra</th>
+          <th scope="col">Phụ thuộc</th>
+          <th style="text-align:right" scope="col">Ước tính</th>
+          </tr>
+          </thead>
+          <tbody>
+          <tr>
+          <th scope="row">G0-01</th>
+          <td>Environment audit</td>
+          <td>Kiểm tra Windows, Rust, MSVC, Windows SDK, WebView2, Bun, Git, disk và phiên bản; ENVIRONMENT.html</td>
+          <td>—</td>
+          <td style="text-align:right">1–2h</td>
+          </tr>
+          <tr>
+          <th scope="row">G0-02</th>
+          <td>Greenfield bootstrap</td>
+          <td>Tạo repo mới, Cargo/Bun workspace, lockfile, quy tắc code, README và AGENTS.md</td>
+          <td>01</td>
+          <td style="text-align:right">2–3h</td>
+          </tr>
+          <tr>
+          <th scope="row">G0-03</th>
+          <td>Desktop shell</td>
+          <td>Tạo Tauri+React+TS, dev command, HMR, status screen tối giản</td>
+          <td>02</td>
+          <td style="text-align:right">2–4h</td>
+          </tr>
+          <tr>
+          <th scope="row">G0-04</th>
+          <td>Profiles &amp; paths</td>
+          <td>Tách app identity, đường dẫn cấu hình/dữ liệu/log Dev–Production, chặn trộn profile</td>
+          <td>03</td>
+          <td style="text-align:right">2–3h</td>
+          </tr>
+          <tr>
+          <th scope="row">G0-05</th>
+          <td>IPC contract</td>
+          <td>Command read-only get_app_info/health_check, DTO, timeout, lỗi có cấu trúc, contract test</td>
+          <td>03</td>
+          <td style="text-align:right">2–4h</td>
+          </tr>
+          <tr>
+          <th scope="row">G0-06</th>
+          <td>Runtime host PoC</td>
+          <td>Build/bundle sidecar, auto-start, handshake version, health, timeout, shutdown và cleanup</td>
+          <td>04–05</td>
+          <td style="text-align:right">4–7h</td>
+          </tr>
+          <tr>
+          <th scope="row">G0-07</th>
+          <td>Observability &amp; security baseline</td>
+          <td>Log có correlation ID, redaction, giới hạn log; capabilities tối thiểu, CSP, không mở shell tùy ý</td>
+          <td>04–06</td>
+          <td style="text-align:right">2–4h</td>
+          </tr>
+          <tr>
+          <th scope="row">G0-08</th>
+          <td>Quality gates</td>
+          <td>Script lint/typecheck/test/check; Rust fmt/clippy; kiểm tra dependency/lockfile; CI Windows nếu có</td>
+          <td>02–07</td>
+          <td style="text-align:right">3–5h</td>
+          </tr>
+          <tr>
+          <th scope="row">G0-09</th>
+          <td>Packaging smoke</td>
+          <td>Build NSIS x64, cài thử trên Windows test, chạy khi không có dev server, kiểm tra gỡ cài đặt</td>
+          <td>06–08</td>
+          <td style="text-align:right">3–5h</td>
+          </tr>
+          <tr>
+          <th scope="row">G0-10</th>
+          <td>Final verification</td>
+          <td>Chạy toàn bộ test, ghi evidence, lỗi tồn đọng, ADR, module catalog sơ bộ và G0-GATE.html</td>
+          <td>01–09</td>
+          <td style="text-align:right">2–3h</td>
+          </tr>
+          </tbody>
+          </table>
+          </div>
+          
+          <p><strong>Tổng ước tính:</strong> 23–40 giờ kỹ thuật, giả định máy đã có phần lớn công cụ; chưa tính thời gian xử lý incompatibility hoặc thiếu Windows SDK/WebView2. Đây là ước tính đề xuất, không phải deadline cam kết.</p>
+          
+          
+          <h2 id="5-quy-dinh-dev-mode-va-production">5. Quy định Dev Mode và Production</h2>
+          
+          
+          <p><strong>Dev:</strong> chạy từ repository qua <code>bun run dev</code>; tự build/chuẩn bị probe và mở cửa sổ Tauri, khởi chạy frontend dev server chỉ trên loopback; sửa UI có HMR, thay đổi Rust tự rebuild/restart theo tooling; log debug và lỗi hữu ích.</p>
+          
+          
+          <p><strong>Production:</strong> <code>bun run build</code> tạo ứng dụng đóng gói; mở trực tiếp từ Start Menu/exe sau cài đặt, dùng asset đã bundle, không yêu cầu Bun, Cargo, terminal hay dev server chạy nền; tự khởi động probe. WebView2 là prerequisite hệ thống, cần ghi rõ cơ chế cung cấp/kiểm tra.</p>
+          
+          
+          <p>Tách biệt Dev/Production bằng app identifier hoặc cơ chế profile tương đương được kiểm thử. Không dùng chung data/config/log. Không gửi telemetry ra ngoài mặc định; không chứa API key, secret hoặc mã truy cập trong source, frontend hay log. Production không bật debug-only commands. Dev Mode không được cấp thêm quyền truy cập hệ thống chỉ vì là debug build.</p>
+          
+          
+          <h3 id="lenh-chuan-can-xay-dung">Lệnh chuẩn cần xây dựng</h3>
+          
+          
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="bang-3">
+          <table>
+          <caption id="bang-3">Lệnh dự kiến từ thư mục gốc</caption>
+          <thead>
+          <tr>
+          <th scope="col">Lệnh tại root</th>
+          <th scope="col">Hành vi</th>
+          </tr>
+          </thead>
+          <tbody>
+          <tr>
+          <th scope="row"><code>bun run bootstrap</code></th>
+          <td>Kiểm tra prerequisite và đồng bộ dependency đã pin, không tự cài công cụ hệ thống</td>
+          </tr>
+          <tr>
+          <th scope="row"><code>bun run dev</code></th>
+          <td>Chạy Desktop App ở chế độ Dev, tự chuẩn bị runtime probe</td>
+          </tr>
+          <tr>
+          <th scope="row"><code>bun run check</code></th>
+          <td>Rust fmt check, clippy, TypeScript typecheck, frontend lint</td>
+          </tr>
+          <tr>
+          <th scope="row"><code>bun run test</code></th>
+          <td>Unit + contract test và integration test khả dụng</td>
+          </tr>
+          <tr>
+          <th scope="row"><code>bun run smoke</code></th>
+          <td>Smoke test Desktop/sidecar trên Windows hoặc hướng dẫn kiểm tra thủ công tái lập</td>
+          </tr>
+          <tr>
+          <th scope="row"><code>bun run build</code></th>
+          <td>Build binary và installer production, không publish</td>
+          </tr>
+          </tbody>
+          </table>
+          </div>
+          
+          <p>Các lệnh là hợp đồng triển khai, không phải lệnh đã tồn tại. Không được báo pass chỉ vì script trả exit code 0 nếu chưa thực thi bài kiểm tra thật.</p>
+          
+          
+          <h2 id="6-giao-dien-tam-thoi-va-vertical-slice">6. Giao diện tạm thời và vertical slice</h2>
+          
+          
+          <p>Cửa sổ đơn giản chỉ hiển thị tên WindAgent, version/build, profile, trạng thái Rust bridge và runtime probe (STARTING/READY/DEGRADED/STOPPED), thời gian handshake và mã lỗi nếu có. Có nút kiểm tra health lại. Không xây chat, dashboard, sidebar, thiết kế thương hiệu hoặc Developer Studio.</p>
+          
+          
+          <p>Luồng bắt buộc: mở app → UI gọi Rust bridge → bridge khởi động probe → handshake version → nhận health response → UI hiển thị trạng thái thực → ghi log → thoát app và dọn tiến trình. Khi probe không khởi động, lỗi giao tiếp hoặc version không tương thích, UI phải báo lỗi rõ ràng; không trả trạng thái READY giả.</p>
+          
+          
+          <h2 id="7-acceptance-tests-va-g0-exit-gate">7. Acceptance tests và G0 exit gate</h2>
+          
+          
+          <div class="table-frame" role="region" tabindex="0" aria-labelledby="bang-4">
+          <table>
+          <caption id="bang-4">Tiêu chí nghiệm thu G0</caption>
+          <thead>
+          <tr>
+          <th scope="col">ID</th>
+          <th scope="col">Tiêu chí kiểm chứng</th>
+          <th scope="col">Kết quả bắt buộc</th>
+          </tr>
+          </thead>
+          <tbody>
+          <tr>
+          <th scope="row">AT-01</th>
+          <td>Clone/copy bản sạch, chạy bootstrap theo README</td>
+          <td>Tái lập dependency đã khóa</td>
+          </tr>
+          <tr>
+          <th scope="row">AT-02</th>
+          <td>Chạy một lệnh dev</td>
+          <td>Desktop tự mở, không cần khởi động backend thủ công</td>
+          </tr>
+          <tr>
+          <th scope="row">AT-03</th>
+          <td>Sửa một text UI; sửa Rust probe</td>
+          <td>UI HMR; backend rebuild/restart đúng, không giả lập kết quả</td>
+          </tr>
+          <tr>
+          <th scope="row">AT-04</th>
+          <td>UI–Rust–probe health handshake</td>
+          <td>Trả version và trạng thái thật, DTO hợp lệ</td>
+          </tr>
+          <tr>
+          <th scope="row">AT-05</th>
+          <td>Probe thiếu, timeout, response sai hoặc version lệch</td>
+          <td>Lỗi có cấu trúc, không hang/văng app/READY giả</td>
+          </tr>
+          <tr>
+          <th scope="row">AT-06</th>
+          <td>Mở/đóng app ít nhất 10 lần</td>
+          <td>Không còn probe process ngoài ý muốn, không ghi log lỗi bất thường</td>
+          </tr>
+          <tr>
+          <th scope="row">AT-07</th>
+          <td>Chạy Dev và Production, tạo marker test</td>
+          <td>Không đọc/ghi chéo config/data/log</td>
+          </tr>
+          <tr>
+          <th scope="row">AT-08</th>
+          <td>Kiểm tra Tauri capabilities, CSP, debug commands</td>
+          <td>Quyền tối thiểu, không có arbitrary shell, không lộ secret</td>
+          </tr>
+          <tr>
+          <th scope="row">AT-09</th>
+          <td>Chạy các quality gate từ root</td>
+          <td>Tất cả check/test bắt buộc pass, không bỏ qua lỗi P0/P1</td>
+          </tr>
+          <tr>
+          <th scope="row">AT-10</th>
+          <td>Build, cài và mở installer x64 trên Windows</td>
+          <td>Chạy khi dev server tắt, sidecar đúng phiên bản; uninstall không động vào dữ liệu ngoài phạm vi</td>
+          </tr>
+          <tr>
+          <th scope="row">AT-11</th>
+          <td>Thử lại sau reboot hoặc cold start</td>
+          <td>Khởi động bình thường, không cần thao tác thủ công</td>
+          </tr>
+          <tr>
+          <th scope="row">AT-12</th>
+          <td>Rà soát docs và evidence</td>
+          <td>Có phiên bản toolchain, commit, lệnh, logs, installer hash và kết quả thực tế</td>
+          </tr>
+          </tbody>
+          </table>
+          </div>
+          
+          <p>G0 chỉ <strong>PASS</strong> khi toàn bộ AT-01–AT-12 có bằng chứng, không có lỗi blocker/critical/high chưa xử lý. Mỗi test ghi PASS/FAIL/BLOCKED, ngày, môi trường, commit, câu lệnh hoặc thao tác, expected/actual và evidence. Không được coi test Linux là bằng chứng thay thế cho test app Windows. Nếu thiếu máy Windows hoặc permission cài thử, ghi BLOCKED và giữ G0 chưa nghiệm thu.</p>
+          
+          
+          <h2 id="8-ho-so-ban-giao">8. Hồ sơ bàn giao</h2>
+          
+          
+          <ul>
+          <li>Source code repository mới và lịch sử commit theo nhóm công việc.</li>
+          <li>README hướng dẫn bootstrap, dev, check, test, build, xử lý lỗi và uninstall.</li>
+          <li>docs/G0/ENVIRONMENT.html, IMPLEMENTATION_REPORT.html, TEST_PLAN.html, TEST_REPORT.html, G0-GATE.html.</li>
+          <li>ADR: stack, repository layout, profile isolation, IPC/sidecar PoC, packaging.</li>
+          <li>Danh mục module ứng viên và sơ đồ dependency ở mức cao; chưa phân rã toàn bộ crate.</li>
+          <li>Installer thử nghiệm, SHA-256, log build và bằng chứng smoke (không chứa dữ liệu nhạy cảm).</li>
+          <li>Danh sách giới hạn, rủi ro và việc chuyển sang G1.</li>
+          </ul>
+          
+          
+          <h2 id="9-nguyen-tac-giao-cho-coding-agent">9. Nguyên tắc giao cho coding agent</h2>
+          
+          
+          <ol>
+          <li>Khảo sát môi trường thực tế và xác nhận thư mục dự án mới trước khi sửa.</li>
+          <li>Thực hiện G0-01 đến G0-10 theo dependency; mỗi việc có tiêu chí nghiệm thu, kiểm thử ngay sau khi hoàn thành.</li>
+          <li>Tự xử lý lỗi trong phạm vi được giao; không dừng khi mới tạo scaffold nếu còn bài kiểm tra khả thi.</li>
+          <li>Không tự mở rộng sang G1, không tạo code placeholder cho nhiều module; health probe phải thực sự chạy.</li>
+          <li>Không bỏ qua test, ghi kết quả giả, xóa lỗi để làm xanh CI hoặc thay đổi hệ thống ngoài phạm vi. Nếu blocker thực sự, ghi nguyên nhân, bằng chứng, việc đã thử và phần còn lại.</li>
+          <li>Kết thúc bằng báo cáo thay đổi, kết quả từng acceptance test, hạn chế và quyết định PASS/FAIL/BLOCKED.</li>
+          </ol>
+          
+          
+          <h2 id="10-chuyen-tiep-sang-g1">10. Chuyển tiếp sang G1</h2>
+          
+          
+          <p>Chỉ sau khi G0 đạt exit gate, thực hiện G1: System Architecture &amp; Module Decomposition. Xác định module catalog, boundaries, contract, dependency graph; sau đó lần lượt research → design → PoC → implement → test → tích hợp từng module. Tiếp tục duy trì vertical slice và kiểm thử hồi quy trong suốt dự án.</p>
+          
+          
+          <p><strong>Đích đến G0 không phải một AI Agent có tính năng, mà là một ứng dụng Desktop có nền móng đáng tin cậy để phát triển mọi module sau này.</strong></p>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="../atlas/tools.html"><span>← Trước</span>Bản tương tác và video</a>
+          <a class="next" href="environment.html"><span>Tiếp →</span>Môi trường kiểm thử</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G0-001</code> · rev 1 · Nguồn: <code>docs/G0/plan.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#1-muc-tieu-va-gioi-han">1. Mục tiêu và giới hạn</a></li>
+        <li><a href="#2-kien-truc-va-bo-cong-nghe-baseline">2. Kiến trúc và bộ công nghệ baseline</a></li>
+        <li><a href="#3-cau-truc-repository-de-xuat">3. Cấu trúc repository đề xuất</a></li>
+        <li><a href="#4-work-breakdown-structure">4. Work breakdown structure</a></li>
+        <li><a href="#5-quy-dinh-dev-mode-va-production">5. Quy định Dev Mode và Production</a>
+          <ul>
+            <li><a href="#lenh-chuan-can-xay-dung">Lệnh chuẩn cần xây dựng</a></li>
+          </ul>
+        </li>
+        <li><a href="#6-giao-dien-tam-thoi-va-vertical-slice">6. Giao diện tạm thời và vertical slice</a></li>
+        <li><a href="#7-acceptance-tests-va-g0-exit-gate">7. Acceptance tests và G0 exit gate</a></li>
+        <li><a href="#8-ho-so-ban-giao">8. Hồ sơ bàn giao</a></li>
+        <li><a href="#9-nguyen-tac-giao-cho-coding-agent">9. Nguyên tắc giao cho coding agent</a></li>
+        <li><a href="#10-chuyen-tiep-sang-g1">10. Chuyển tiếp sang G1</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

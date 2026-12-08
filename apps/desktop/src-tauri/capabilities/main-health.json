@@ -1,0 +1,18 @@
+{
+  "identifier": "main-health",
+  "description": "Least-privilege local commands and read-only runtime event subscription for the main window.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": [
+    "allow-get-app-info",
+    "allow-health-check",
+    "allow-start-task",
+    "allow-cancel-task",
+    "allow-submit-approval",
+    "allow-rpc-call",
+    "allow-subscribe-updates",
+    "allow-pick-folder",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

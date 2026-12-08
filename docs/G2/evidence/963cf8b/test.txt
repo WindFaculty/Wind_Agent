@@ -1,0 +1,106 @@
+Revision 963cf8bc2124925dc9cb5a68e4aa09fba9859522
+Command: bun run test 
+$ bun scripts/g0.ts test
+> bun test apps/desktop/src tests/security.test.ts
+bun test v1.4.5 (a7733435c)
+
+tests\security.test.ts:
+(pass) both profiles enforce least-privilege capabilities, strict CSP, and isolation [14.59ms]
+
+apps\desktop\src\contract.test.ts:
+(pass) accepts the versioned bridge response from either profile [0.08ms]
+(pass) requires handshake data for READY and a known code for degradation [0.11ms]
+(pass) validates G2 task handles, approvals, and monotonic runtime event projection [0.19ms]
+
+ 4 pass
+ 0 fail
+ 33 expect() calls
+Ran 4 tests across 2 files. [73.00ms]
+> bun run build
+$ bun --bun vite build
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 20 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.39 kB │ gzip:  0.26 kB
+dist/assets/index-DIASave3.css    1.88 kB │ gzip:  0.73 kB
+dist/assets/index-C3pCIdZS.js   229.16 kB │ gzip: 71.70 kB
+
+✓ built in 78ms
+> cargo test --workspace --locked -- --nocapture
+   Compiling windagent-desktop v0.1.0 (D:\code_ca_nhan\Wind_Agent\apps\desktop\src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.05s
+     Running unittests src\main.rs (target\debug\deps\windagent_desktop-7e01b12e5c3600fa.exe)
+
+running 2 tests
+test logging::tests::log_redacts_secrets_before_writing ... ok
+test logging::tests::log_cursor_resets_at_the_size_limit ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\g2_lifecycle.rs (target\debug\deps\g2_lifecycle-7d779ec33c860dc4.exe)
+
+running 2 tests
+test tc_g1_001_bridge_v2_end_to_end_task_and_approval_events ... ok
+test tc_g1_004_ten_cycle_job_object_zero_orphan_processes ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+
+     Running tests\probe_faults.rs (target\debug\deps\probe_faults-04b58d0628df9ad1.exe)
+PASS missing (3.0427ms)
+PASS timeout (2.0162304s)
+PASS malformed (290.4669ms)
+PASS oversized (272.5727ms)
+PASS mismatched-id (256.0002ms)
+PASS version (291.2257ms)
+PASS disconnected (285.887ms)
+PASS healthy (292.8391ms)
+     Running unittests src\lib.rs (target\debug\deps\windagent_protocol-2ebed56859d21bc1.exe)
+
+running 4 tests
+test redaction::tests::redacts_api_keys_bearer_pem_and_known_secrets ... ok
+test transport::tests::stdio_transport_round_trips_and_rejects_oversized_frames ... ok
+test tests::handshake_v1_and_v2_round_trip_and_deny_unknown_fields ... ok
+test tests::runtime_events_and_wire_messages_enforce_strict_schema ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\windagent_runtime_host-01fd6d0a3707fa6e.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\windagent_runtime_host-2a18c3c5b2716b06.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g2_vertical_slice.rs (target\debug\deps\g2_vertical_slice-a8b4b0218deef91d.exe)
+
+running 6 tests
+test tc_g1_001_protocol_v1_v2_negotiation_rejects_oversized_and_unknown_fields_without_crash ... ok
+
+thread 'tc_g1_005_model_gateway_budget_retry_cancel_redaction_and_windows_dpapi_credman' (26988) panicked at crates\runtime-host\tests\g2_vertical_slice.rs:709:14:
+called `Result::unwrap()` on an `Err` value: BridgeUnavailable
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test tc_g1_005_model_gateway_budget_retry_cancel_redaction_and_windows_dpapi_credman ... FAILED
+test tc_g1_006_dev_and_production_profile_storage_isolation_preserves_hashes ... ok
+test tc_g1_003_crash_recovery_marks_inflight_running_task_as_interrupted ... ok
+test tc_g1_007_tool_default_deny_traversal_junction_escape_and_onetime_approval ... ok
+test tc_g1_004_cooperative_idempotent_cancellation_queued_model_child_process ... ok
+
+failures:
+
+failures:
+    tc_g1_005_model_gateway_budget_retry_cancel_redaction_and_windows_dpapi_credman
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+error: test failed, to rerun pass `-p windagent-runtime-host --test g2_vertical_slice`
+Command failed: cargo test
+error: script "test" exited with code 1
+
+Exit: 1

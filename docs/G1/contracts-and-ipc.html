@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G1-003">
+  <meta name="winddoc:type" content="contract">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="2">
+  <title>WindAgent G1 · Hợp đồng IPC, Protocol v1→v2 &amp; Sự kiện · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G1 · Kiến trúc</a></li>
+        <li aria-current="page">Hợp đồng IPC và sự kiện</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan G1</a></li>
+        <li><a href="system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="module-charters.html">Charter 7 module</a></li>
+        <li><a href="contracts-and-ipc.html" aria-current="page">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G1-003" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">WindAgent V2 · G1 Interface Contracts</p>
+          <h1>Hợp đồng IPC, Protocol v1→v2 &amp; Sự kiện hệ thống</h1>
+          <p class="lede">Mở rộng trực tiếp từ hợp đồng G0 (<code>crates/protocol/src/lib.rs</code>) sang các giao diện điều phối tác vụ, luồng sự kiện và phê duyệt công cụ cho G2.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G1-003</code></dd></div>
+            <div><dt>Loại</dt><dd>contract</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <dl class="metadata">
+            <div><dt>Document ID</dt><dd><code>DOC-G1-003</code></dd></div>
+            <div><dt>Nền tảng G0 hiện hành</dt><dd><code>PROTOCOL_VERSION = 1</code> · Frame <code>4096 B</code></dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Đã duyệt</span> · Khoa, 07/12/2026</dd></div>
+          </dl>
+          
+          <section id="API-IPC-001" data-type="contract" data-status="approved">
+            <h2>API-IPC-001 · Hợp đồng Tauri UI ↔ Rust Bridge</h2>
+            <p><strong>Provider:</strong> <a data-ref="MOD-SHELL-001" data-relation="references" href="module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a> · <strong>Phạm vi:</strong> Tất cả command phải khai báo tường minh trong Tauri capability và từ chối trường lạ khi giải mã JSON.</p>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="ipc-cmd-cap">
+              <table>
+                <caption id="ipc-cmd-cap">Danh mục command Tauri G0 (đang chạy) và G1 (baseline đã duyệt)</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Command</th>
+                    <th scope="col">Mốc</th>
+                    <th scope="col">Đầu vào chính</th>
+                    <th scope="col">Đầu ra / Bất biến</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row"><code>get_app_info</code></th><td>G0 (Active)</td><td>Không có</td><td><code>AppInfo { contractVersion, version, build, profile, bridge }</code></td></tr>
+                  <tr><th scope="row"><code>health_check</code></th><td>G0 (Active)</td><td>Không có</td><td><code>Health { contractVersion, status, probeVersion, handshakeMs, errorCode, correlationId }</code></td></tr>
+                  <tr><th scope="row"><code>start_task</code></th><td>G1</td><td><code>sessionId, goalPrompt, workspaceId, clientRequestId</code></td><td><code>TaskHandle { taskId, state: "Queued" }</code>; kiểm tra độ dài và workspace đã đăng ký.</td></tr>
+                  <tr><th scope="row"><code>cancel_task</code></th><td>G1</td><td><code>taskId, reason?</code></td><td><code>CancelAck { taskId, state }</code>. Hủy lặp lại là lũy đẳng. Ack xác nhận đã nhận yêu cầu; giao diện dùng sự kiện trạng thái cuối để biết khi nào các lệnh của tác vụ đã dừng.</td></tr>
+                  <tr><th scope="row"><code>submit_approval</code></th><td>G1</td><td><code>approvalId, decision: "allow_once"|"deny"</code></td><td>Xác nhận token phê duyệt một lần khớp <code>EVT-TOOL-001</code>; không cho phép UI tự bịa <code>approvalId</code>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          
+          <section id="API-PROTO-001" data-type="contract" data-status="approved">
+            <h2>API-PROTO-001 · Hợp đồng Framing &amp; Protocol v1→v2 (Rust Bridge ↔ Host)</h2>
+            <p><strong>Chủ sở hữu:</strong> <a data-ref="MOD-PROTO-001" data-relation="references" href="module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a> · Kế thừa <code>crates/protocol/src/lib.rs</code> (<code>JSON_RPC = "2.0"</code>, length-prefix 4-byte <code>u32 little-endian</code>):</p>
+            <ul>
+              <li><strong>Đàm phán tương thích ngược:</strong> G0 v1 sử dụng trần <code>MAX_FRAME_BYTES = 4096</code> cho <code>handshake</code>, <code>health</code>, <code>shutdown</code>. Khi nâng cấp v2 ở G2, gói tin <code>handshake</code> khởi đầu vẫn nằm dưới ngưỡng 4096 byte và thương lượng <code>supported_versions: [1, 2]</code>, <code>capabilities[]</code> và <code>negotiated_max_frame_bytes</code> (tối đa <code>1.048.576 byte</code>).</li>
+              <li><strong>Hai chiều trên stdio:</strong> Request/Response mang <code>id: u64</code> + <code>#[serde(deny_unknown_fields)]</code>. Notification một chiều từ Runtime Host lên Bridge bỏ trường <code>id</code> để truyền <code>EVT-*</code> mà không chặn lệnh hủy.</li>
+              <li><strong>Chống quá tải &amp; rò rỉ:</strong> Bridge bác bỏ mọi khung vượt <code>negotiated_max_frame_bytes</code>, áp dụng deadline timeout cho mọi request đồng bộ và đóng pipe + hủy tiến trình nếu giao thức hỏng định dạng.</li>
+            </ul>
+          </section>
+          
+          <section id="API-TOOL-001" data-type="contract" data-status="approved">
+            <h2>API-TOOL-001 · Hợp đồng Capability &amp; Tool Execution Adapter</h2>
+            <p><strong>Provider:</strong> <a data-ref="MOD-TOOL-001" data-relation="references" href="module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a> · Áp dụng cho mọi công cụ đọc/ghi tệp, chạy lệnh có cấu trúc hoặc gọi tích hợp ngoài:</p>
+            <ul>
+              <li><strong>Manifest công cụ:</strong> Mỗi adapter khai báo <code>tool_id</code>, <code>risk_tier</code> (<code>read_scoped | write_scoped | process | external</code>), schema JSON tham số đầu vào và <code>timeout_ms</code> tối đa.</li>
+              <li><strong>Ràng buộc tham số &amp; đường dẫn:</strong> Đường dẫn tệp bắt buộc qua canonicalize realpath và kiểm tra nằm trong workspace root đã cấp phép; từ chối symlink thoát root.</li>
+              <li><strong>Đánh dấu dữ liệu trả về:</strong> Kết quả trả về bị cắt theo giới hạn byte/dòng, gán metadata <code>trust: "untrusted"</code> và lọc redaction trước khi đưa vào prompt hoặc log.</li>
+            </ul>
+          </section>
+          
+          <section id="events-g1">
+            <h2>Danh mục sự kiện (<code>EVT-*</code>)</h2>
+          
+            <section id="EVT-EXEC-001" data-type="event" data-status="approved">
+              <h3>EVT-EXEC-001 · TaskStateChanged (v1)</h3>
+              <p>Phát bởi <code>MOD-EXEC-001</code>, nhận bởi <code>MOD-SHELL-001</code>. Trường: <code>event_id, schema_version, task_id, session_id, seq_no, prev_state, next_state, error_code?, timestamp_utc</code>. Có <code>seq_no</code> đơn điệu theo tác vụ để UI bỏ qua gói tin cũ.</p>
+            </section>
+          
+            <section id="EVT-EXEC-002" data-type="event" data-status="approved">
+              <h3>EVT-EXEC-002 · TaskCancelAcknowledged (v1)</h3>
+              <p>Phát bởi <code>MOD-EXEC-001</code>, nhận bởi <code>MOD-SHELL-001</code>. Trường: <code>event_id, task_id, cancel_state ("CancelRequested"|"CancelAcknowledged"|"Cancelled"|"FailedCleanup"), cleanup_ms</code>.</p>
+            </section>
+          
+            <section id="EVT-TOOL-001" data-type="event" data-status="approved">
+              <h3>EVT-TOOL-001 · ApprovalRequested (v1)</h3>
+              <p>Phát bởi <code>MOD-TOOL-001</code>, nhận bởi <code>MOD-EXEC-001</code> và <code>MOD-SHELL-001</code>. Trường: <code>approval_id, task_id, tool_id, risk_tier, target_summary, scope_paths[], expires_ms</code>. Token phê duyệt chỉ dùng một lần cho đúng <code>approval_id</code>.</p>
+            </section>
+          
+            <section id="EVT-MODEL-001" data-type="event" data-status="approved">
+              <h3>EVT-MODEL-001 · ModelStreamChunk (v1)</h3>
+              <p>Phát bởi <code>MOD-MODEL-001</code>, nhận bởi <code>MOD-EXEC-001</code> và <code>MOD-SHELL-001</code>. Trường: <code>task_id, turn_id, chunk_index, delta_text, usage?, is_final</code>. Không được chứa header xác thực hay API key.</p>
+            </section>
+          </section>
+          
+          <section id="error-catalogue">
+            <h2>Danh mục mã lỗi thống nhất (G0 + G1)</h2>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="err-cat-cap">
+              <table>
+                <caption id="err-cat-cap">Mã lỗi cấu trúc từ <code>crates/protocol</code> G0 và mở rộng G1</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Mã lỗi</th>
+                    <th scope="col">Nguồn</th>
+                    <th scope="col">Ý nghĩa &amp; xử lý</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row"><code>PROBE_MISSING</code> / <code>PROBE_SPAWN_FAILED</code></th><td>G0 <code>ErrorCode</code></td><td>Thiếu hoặc lỗi khởi chạy binary <code>windagent-runtime-host.exe</code>.</td></tr>
+                  <tr><th scope="row"><code>PROBE_TIMEOUT</code> / <code>PROBE_DISCONNECTED</code></th><td>G0 <code>ErrorCode</code></td><td>Quá hạn phản hồi hoặc pipe bị ngắt; bridge dọn tiến trình và cho phép thử lại.</td></tr>
+                  <tr><th scope="row"><code>INVALID_RESPONSE</code> / <code>VERSION_MISMATCH</code></th><td>G0 <code>ErrorCode</code></td><td>Khung JSON-RPC sai cấu trúc hoặc phiên bản protocol không khớp.</td></tr>
+                  <tr><th scope="row"><code>POLICY_DENIED</code> / <code>APPROVAL_REQUIRED</code></th><td>G1</td><td>Bị chặn bởi chính sách default-deny hoặc đang chờ người dùng duyệt qua <code>EVT-TOOL-001</code>.</td></tr>
+                  <tr><th scope="row"><code>PATH_OUT_OF_SCOPE</code> / <code>SECRET_REDACTED</code></th><td>G1</td><td>Đường dẫn vượt ngoài workspace root hoặc phát hiện mẫu bí mật đã bị chặn/redacted.</td></tr>
+                  <tr><th scope="row"><code>BUDGET_EXCEEDED</code> / <code>CLEANUP_TIMEOUT</code></th><td>G1</td><td>Vượt trần token/retry nhà cung cấp hoặc tiến trình con không thoát trong grace period khi hủy.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="module-charters.html"><span>← Trước</span>Charter 7 module</a>
+          <a class="next" href="security-and-requirements.html"><span>Tiếp →</span>Yêu cầu và bảo mật</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G1-003</code> · rev 2 · Nguồn: <code>docs/G1/contracts-and-ipc.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#API-IPC-001">API-IPC-001 · Hợp đồng Tauri UI ↔ Rust Bridge</a></li>
+        <li><a href="#API-PROTO-001">API-PROTO-001 · Hợp đồng Framing &amp; Protocol v1→v2 (Rust Bridge ↔ Host)</a></li>
+        <li><a href="#API-TOOL-001">API-TOOL-001 · Hợp đồng Capability &amp; Tool Execution Adapter</a></li>
+        <li><a href="#events-g1">Danh mục sự kiện (EVT-*)</a>
+          <ul>
+            <li><a href="#EVT-EXEC-001">EVT-EXEC-001 · TaskStateChanged (v1)</a></li>
+            <li><a href="#EVT-EXEC-002">EVT-EXEC-002 · TaskCancelAcknowledged (v1)</a></li>
+            <li><a href="#EVT-TOOL-001">EVT-TOOL-001 · ApprovalRequested (v1)</a></li>
+            <li><a href="#EVT-MODEL-001">EVT-MODEL-001 · ModelStreamChunk (v1)</a></li>
+          </ul>
+        </li>
+        <li><a href="#error-catalogue">Danh mục mã lỗi thống nhất (G0 + G1)</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

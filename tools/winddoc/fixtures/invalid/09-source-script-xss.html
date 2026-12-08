@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="winddoc:id" content="DOC-NEG-009">
+  <meta name="winddoc:type" content="requirement">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="qa">
+  <meta name="winddoc:revision" content="1">
+  <title>Source script XSS</title>
+</head>
+<body><main>
+  <h1>XSS</h1>
+  <p onclick="alert(1)">Inline event</p>
+  <script>console.log('xss')</script>
+</main></body>
+</html>

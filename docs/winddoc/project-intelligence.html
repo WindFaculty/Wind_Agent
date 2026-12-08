@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-WD-008">
+  <meta name="winddoc:type" content="research">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Nghiên cứu Project Intelligence cho tài liệu tự cập nhật · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="master-plan.html">WindDoc</a></li>
+        <li aria-current="page">Nghiên cứu Project Intelligence</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="master-plan.html">Master plan</a></li>
+        <li><a href="project-intelligence.html" aria-current="page">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="index.html">Hồ sơ D0</a></li>
+        <li><a href="source-ledger.html">Source ledger</a></li>
+        <li><a href="candidate-lock.html">Candidate lock</a></li>
+        <li><a href="poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="poc-results.html">Kết quả PoC</a></li>
+        <li><a href="d0-review.html">Đánh giá D0</a></li>
+        <li><a href="d1-report.html">Báo cáo D1</a></li>
+        <li><a href="d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-WD-008" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">WindDoc · Research</p>
+          <h1>Nghiên cứu Project Intelligence cho tài liệu tự cập nhật</h1>
+          <p class="lede">Kiểm chứng các công cụ phân tích dự án trên GitHub và đề xuất cách để tài liệu WindAgent tự cập nhật theo mã, phục vụ chung người và agent.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-WD-008</code></dd></div>
+            <div><dt>Loại</dt><dd>research</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="RSR-DOC-005" data-type="research" data-status="draft">
+            <h2>RSR-DOC-005 · Câu hỏi nghiên cứu và phạm vi</h2>
+            <p><strong>Câu hỏi:</strong> Cần bổ sung gì để tài liệu WindAgent tự cập nhật theo mã nguồn, phát hiện khi lỗi thời, và phục vụ đồng thời chủ dự án (đọc, duyệt) lẫn coding agent (lấy context, đề xuất sửa) trong lúc triển khai thật?</p>
+            <dl class="kv">
+              <dt>Phạm vi</dt><dd>Chỉ hệ thống tài liệu của chính repo WindAgent. Tính năng phân tích dự án của người dùng (Project Intelligence trong sản phẩm) nằm ngoài phạm vi.</dd>
+              <dt>Ràng buộc giữ nguyên</dt><dd>HTML là nguồn chuẩn tắc (<a data-ref="ADR-DOC-001" href="../adr/ADR-DOC-001-html-canonical.html#ADR-DOC-001">ADR-DOC-001</a>), artifact tĩnh local-first, không DB server (<a data-ref="ADR-DOC-004" href="../adr/ADR-DOC-004-local-first-artifacts.html#ADR-DOC-004">ADR-DOC-004</a>), context read-only và người duyệt (<a data-ref="ADR-DOC-005" href="../adr/ADR-DOC-005-readonly-context-mcp.html#ADR-DOC-005">ADR-DOC-005</a>), không embedding RAG làm kênh chính.</dd>
+              <dt>Ngày</dt><dd>07/12/2026</dd>
+              <dt>Mức xác minh</dt><dd>Trang GitHub, README, registry và listing công khai. Chưa clone, chưa ghim SHA, chưa chạy PoC. Mọi dòng <em>Adopt</em> phải qua audit như R01–R16 trước khi thêm dependency.</dd>
+            </dl>
+          </section>
+
+          <section id="nguon">
+            <h2>Kiểm chứng các nguồn được đề xuất</h2>
+            <p>Danh sách đầu vào gồm khoảng 25 repo về code intelligence, knowledge graph và tài liệu tự sinh. Bảng ghi kết quả kiểm chứng và cách WindDoc dùng từng nguồn.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-nguon">
+              <table>
+                <caption id="bang-nguon">Nguồn, giấy phép và quyết định sử dụng</caption>
+                <thead><tr><th scope="col" class="col-id">ID</th><th scope="col">Nguồn</th><th scope="col">Đã kiểm chứng</th><th scope="col">Dùng thế nào</th></tr></thead>
+                <tbody>
+                  <tr id="SRC-DOC-021" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-021</span></td><th scope="row"><a href="https://github.com/FSoft-AI4Code/CodeWiki">FSoft-AI4Code/CodeWiki</a></th><td>MIT, Python, ~1,9k sao, hỗ trợ Rust và TS. Cần LLM để viết tài liệu; đầu ra Markdown.</td><td><span class="chip" data-state="in-review">Pattern</span> Phân rã module theo đồ thị phụ thuộc, tổng hợp từ dưới lên. Không dùng làm nguồn tài liệu.</td></tr>
+                  <tr id="SRC-DOC-022" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-022</span></td><th scope="row"><a href="https://github.com/abhigyanpatwari/GitNexus">abhigyanpatwari/GitNexus</a></th><td>PolyForm Noncommercial 1.0.0.</td><td><span class="chip" data-state="in-review">Pattern</span> Thiết kế công cụ impact/MCP. Không lấy mã.</td></tr>
+                  <tr id="SRC-DOC-023" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-023</span></td><th scope="row"><a href="https://github.com/CodeGraphContext/CodeGraphContext">CodeGraphContext</a></th><td>MIT, Python, ~4,5k sao, tree-sitter. Cần graph DB (Relate, FalkorDB, Kuzu, Neo4j…).</td><td><span class="chip" data-state="in-review">Pattern</span> API công cụ MCP cho truy vấn symbol. Không chạy trong repo vì thêm runtime Python và DB.</td></tr>
+                  <tr id="SRC-DOC-024" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-024</span></td><th scope="row"><a href="https://github.com/duriantaco/gitgrapher">duriantaco/gitgrapher</a></th><td>MIT, Rust, 2 sao, 6 commit.</td><td><span class="chip" data-state="planned">Theo dõi</span> Graph-aware diff, index cục bộ. Quá sớm để phụ thuộc.</td></tr>
+                  <tr id="SRC-DOC-025" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-025</span></td><th scope="row"><a href="https://github.com/kyanosq/groundgraph">kyanosq/groundgraph</a></th><td>MIT OR Apache-2.0, Rust, SQLite, 156 commit, giai đoạn <code>0.x</code>. Nối requirement, docs, test, code; cạnh có bằng chứng; <code>impact</code> theo diff; <code>propose</code> cần người xác nhận.</td><td><span class="chip" data-state="in-review">Pattern chính</span> Mô hình gần WindDoc nhất. Tham khảo cạnh có provenance, impact và quy trình đề xuất.</td></tr>
+                  <tr id="SRC-DOC-026" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-026</span></td><th scope="row"><a href="https://github.com/repowise-dev/repowise">repowise-dev/repowise</a></th><td>AGPL-3.0. Có <code>doc-drift</code>, C4 từ đồ thị phụ thuộc, dead code.</td><td><span class="chip" data-state="in-review">Pattern</span> Ý tưởng drift và C4 sinh từ đồ thị. Không lấy mã.</td></tr>
+                  <tr id="SRC-DOC-027" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-027</span></td><th scope="row"><a href="https://github.com/AsyncFuncAI/deepwiki-open">AsyncFuncAI/deepwiki-open</a></th><td>MIT. Wiki sinh bằng LLM và RAG.</td><td><span class="chip" data-state="fail">Loại</span> Trái ràng buộc HTML chuẩn tắc và exact-ID.</td></tr>
+                  <tr id="SRC-DOC-028" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-028</span></td><th scope="row"><a href="https://github.com/Neko1313/graphlens">Neko1313/graphlens</a></th><td>MIT. Tree-sitter cộng resolver theo ngôn ngữ (rust-analyzer, tsc).</td><td><span class="chip" data-state="in-review">Pattern</span> Kết hợp cú pháp và ngữ nghĩa trong một IR đồ thị.</td></tr>
+                  <tr id="SRC-DOC-029" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-029</span></td><th scope="row"><a href="https://github.com/ashfordeOU/grasp">ashfordeOU/grasp</a></th><td>npm <code>grasp-mcp-server</code>, Kuzu. Số liệu công cụ giữa các listing mâu thuẫn, ít người dùng.</td><td><span class="chip" data-state="fail">Loại</span></td></tr>
+                  <tr id="SRC-DOC-030" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-030</span></td><th scope="row">Semgrep CE</th><td>Engine LGPL-2.1; bộ rule từ 12/2024 theo Semgrep Rules License, không phải nguồn mở.</td><td><span class="chip" data-state="fail">Loại</span> Dùng ast-grep cho luật kiến trúc.</td></tr>
+                  <tr id="SRC-DOC-031" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-031</span></td><th scope="row">cargo metadata · TypeScript compiler API</th><td>Có sẵn trong toolchain đã khóa (Rust 1.97.1, TypeScript strict).</td><td><span class="chip" data-state="done">Adopt F1</span> Nguồn sự thật cho crate, target, dependency, export.</td></tr>
+                  <tr id="SRC-DOC-032" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-032</span></td><th scope="row">rust-analyzer SCIP · tree-sitter</th><td>Giấy phép thoáng theo hiểu biết hiện tại; <strong>chưa audit trong lượt này</strong>.</td><td><span class="chip" data-state="planned">Adopt sau PoC · D5</span> Symbol chính xác cho drift mức hàm.</td></tr>
+                  <tr id="SRC-DOC-033" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-033</span></td><th scope="row">ast-grep</th><td>Chưa audit trong lượt này.</td><td><span class="chip" data-state="planned">Adopt sau PoC</span> Luật cấm import vượt ranh giới module.</td></tr>
+                  <tr id="SRC-DOC-034" data-type="source" data-status="draft"><td class="col-id"><span class="uid">SRC-DOC-034</span></td><th scope="row">cargo-deny</th><td>Chưa audit trong lượt này.</td><td><span class="chip" data-state="planned">Adopt sau PoC</span> License và advisory của dependency thành dữ kiện.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout warning">
+              <strong>Không tìm thấy hoặc chưa kiểm</strong>
+              <p>Repo “Tracers” không tìm thấy. “CodeGraph” trùng tên nhiều dự án khác nhau. CodeFlow, CodeCharta, OpenDeepWiki, Joern, Repomix, code-maat, cargo-modules, cargo-geiger chưa được kiểm trong đợt này. Điểm xếp hạng trong danh sách đầu vào là đánh giá chủ quan, không đo trên WindAgent.</p>
+            </div>
+          </section>
+
+          <section id="khoang-trong">
+            <h2>Khoảng trống của WindDoc hiện tại</h2>
+            <p>WindDoc đã có registry, 13 quan hệ có kiểu, <code>get</code>, <code>context</code>, <code>impact</code>, kiểm định Q01–Q03 và build tất định. Phần thiếu là <strong>đường nối từ mã nguồn vào đồ thị</strong>: chưa có gì đọc mã để biết module nào tồn tại, command nào được đăng ký, test nào chạy, và yêu cầu nào đã có mã hiện thực. Vì vậy tài liệu không tự cập nhật và không tự biết khi đã lỗi thời.</p>
+          </section>
+
+          <section id="kien-truc">
+            <h2>Kiến trúc đề xuất: bốn lớp tri thức</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="lop-caption">
+              <table>
+                <caption id="lop-caption">Bốn lớp và quyền ghi</caption>
+                <thead><tr><th scope="col">Lớp</th><th scope="col">Ai tạo</th><th scope="col">Cập nhật</th><th scope="col">Ví dụ</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Ý định</th><td>Người viết; agent đề xuất</td><td>PR và người duyệt</td><td>REQ, NFR, DES, ADR, MOD, API</td></tr>
+                  <tr><th scope="row">Sự thật</th><td>Công cụ tất định, không LLM</td><td>Tự động mỗi commit</td><td>Crate, module, symbol <code>pub</code>, Tauri command, kiểu IPC, mã lỗi, test, dependency</td></tr>
+                  <tr><th scope="row">Bằng chứng</th><td>Lượt chạy test</td><td>Tự động trong CI</td><td>EVD gắn TC, commit và hash tài liệu</td></tr>
+                  <tr><th scope="row">Đề xuất</th><td>Agent</td><td>Chỉ là diff chờ duyệt</td><td>Bản cập nhật mục mô tả module sau khi mã đổi</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ol class="flow">
+              <li><strong>Mã nguồn</strong><span>Rust, TS, test, annotation <code>@implements</code></span></li>
+              <li><strong>winddoc facts</strong><span>JSON sự thật có provenance</span></li>
+              <li><strong>IR WindDoc</strong><span>Ý định + sự thật + bằng chứng</span></li>
+              <li><strong>Đầu ra</strong><span>Vùng sinh trong HTML, portal, CLI/MCP</span></li>
+            </ol>
+            <p>Nguyên tắc: <strong>công cụ trích sự thật, AI giải thích, kiểm chứng mới xác nhận.</strong> Không bước nào trong công cụ gọi LLM; LLM chỉ xuất hiện trong phiên agent cục bộ và chỉ tạo đề xuất.</p>
+          </section>
+
+          <section id="tu-cap-nhat">
+            <h2>Cơ chế tự cập nhật</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="co-che-caption">
+              <table>
+                <caption id="co-che-caption">Thứ gì tự cập nhật, khi nào</caption>
+                <thead><tr><th scope="col">Cơ chế</th><th scope="col">Kích hoạt</th><th scope="col">Kết quả</th><th scope="col">Mốc</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Vùng sinh khung trang</th><td><code>winddoc sync</code>; CI chạy <code>--check</code></td><td>Danh mục, breadcrumb, metadata, mục lục, trang trước/sau luôn khớp <code>docs/nav.json</code> và heading</td><td><span class="chip" data-state="done">D2 · đã có</span></td></tr>
+                  <tr><th scope="row">Vùng sinh dữ kiện</th><td><code>winddoc facts</code> rồi <code>sync</code></td><td>Bảng API thật của module, command, mã lỗi, độ phủ truy vết</td><td><span class="chip" data-state="planned">F1</span></td></tr>
+                  <tr><th scope="row">Liên kết mã ↔ tài liệu</th><td>Annotation trong mã và test</td><td>Cạnh <code>implemented-by</code>, <code>verified-by</code>, <code>evidenced-by</code> có tệp, dòng, commit</td><td><span class="chip" data-state="planned">F1</span></td></tr>
+                  <tr><th scope="row">Drift và impact</th><td>PR: <code>winddoc impact --diff</code></td><td>Danh sách REQ/DES/TC/trang bị ảnh hưởng, gắn nhãn <em>stale</em>, comment trên PR</td><td><span class="chip" data-state="planned">D3</span></td></tr>
+                  <tr><th scope="row">Đề xuất cập nhật</th><td><code>winddoc propose &lt;ID&gt;</code> trong phiên agent</td><td>Gói bằng chứng; agent viết diff HTML; người duyệt</td><td><span class="chip" data-state="planned">D5</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="dung-chung">
+            <h2>Người và agent dùng chung một lõi</h2>
+            <dl class="kv">
+              <dt>Chủ dự án</dt><dd>Portal tĩnh offline: trạng thái gate, độ phủ, danh sách stale, trang module đặt ý định cạnh sự thật. Duyệt thay đổi qua PR.</dd>
+              <dt>Agent</dt><dd><code>winddoc get|context|impact --format json</code> ngay bây giờ; MCP stdio read-only ở D4. AGENTS.md yêu cầu lấy context theo ID trước khi sửa mã và chạy <code>sync</code>, <code>validate</code> trước khi bàn giao.</dd>
+              <dt>CI</dt><dd><code>sync --check</code>, <code>validate</code>, build tất định trên Windows và Ubuntu. Không có API key, không gọi LLM.</dd>
+            </dl>
+          </section>
+
+          <section id="lo-trinh">
+            <h2>Lộ trình</h2>
+            <ol class="steps">
+              <li><strong>D2 · Khung trang và vùng sinh.</strong> Giao diện v3, <code>docs/nav.json</code>, <code>winddoc sync</code> và <code>--check</code> trong CI. Đã thực hiện cùng tài liệu này.</li>
+              <li><strong>F1 · Lớp sự thật.</strong> <code>winddoc facts</code> đọc <code>cargo metadata</code>, Tauri command, kiểu IPC trong <code>crates/protocol</code>, danh sách test; annotation <code>@implements</code>; báo cáo độ phủ thật. Bắt đầu sau khi <a data-ref="ADR-DOC-007" href="../adr/ADR-DOC-007-facts-and-generated-regions.html#ADR-DOC-007">ADR-DOC-007</a> và <a data-ref="ADR-DOC-008" href="../adr/ADR-DOC-008-code-doc-linking.html#ADR-DOC-008">ADR-DOC-008</a> được duyệt.</li>
+              <li><strong>D3 · Impact theo diff.</strong> Gắn stale, comment PR, tìm kiếm và đồ thị.</li>
+              <li><strong>D4 · MCP read-only.</strong> Theo ADR-DOC-005.</li>
+              <li><strong>D5 · Drift mức symbol và đề xuất.</strong> SCIP sau PoC; <code>propose</code> theo <a data-ref="ADR-DOC-009" href="../adr/ADR-DOC-009-ai-proposals.html#ADR-DOC-009">ADR-DOC-009</a>.</li>
+            </ol>
+          </section>
+
+          <section id="rui-ro">
+            <h2>Rủi ro</h2>
+            <ul>
+              <li><strong>Phân tích tĩnh không thấy hành vi runtime</strong> (macro, dynamic dispatch, async, IPC, Win32). Sự thật chỉ ghi những gì công cụ chứng minh được; hành vi runtime phải đến từ test và bằng chứng.</li>
+              <li><strong>Annotation sai hoặc thiếu.</strong> Validator báo ID không tồn tại; báo cáo độ phủ cho thấy REQ chưa có mã. Annotation không chứng minh mã đúng đặc tả.</li>
+              <li><strong>Phình phạm vi</strong> (RISK-DOC-001). F1 giới hạn ở Rust workspace và Desktop TS; không thêm DB, không thêm runtime ngôn ngữ mới.</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="master-plan.html"><span>← Trước</span>Master plan</a>
+          <a class="next" href="index.html"><span>Tiếp →</span>Hồ sơ D0</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-WD-008</code> · rev 1 · Nguồn: <code>docs/winddoc/project-intelligence.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#RSR-DOC-005">RSR-DOC-005 · Câu hỏi nghiên cứu và phạm vi</a></li>
+        <li><a href="#nguon">Kiểm chứng các nguồn được đề xuất</a></li>
+        <li><a href="#khoang-trong">Khoảng trống của WindDoc hiện tại</a></li>
+        <li><a href="#kien-truc">Kiến trúc đề xuất: bốn lớp tri thức</a></li>
+        <li><a href="#tu-cap-nhat">Cơ chế tự cập nhật</a></li>
+        <li><a href="#dung-chung">Người và agent dùng chung một lõi</a></li>
+        <li><a href="#lo-trinh">Lộ trình</a></li>
+        <li><a href="#rui-ro">Rủi ro</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

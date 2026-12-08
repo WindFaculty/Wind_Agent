@@ -1,0 +1,31 @@
+Windows 11 x64 build 26300 | revision e2e1216abd33aab685a5f81fbdebba58a2f5b28a
+> bun run check
+$ bun scripts/g0.ts check
+> bun install --frozen-lockfile
+bun install v1.4.5 (a7733435c)
+
+Checked 35 installs across 89 packages (no changes) [5.00ms]
+> cargo fetch --locked --target x86_64-pc-windows-msvc
+> bun run typecheck
+$ tsc --noEmit
+> bun run lint
+$ oxlint --deny-warnings src vite.config.ts
+> bun x --no-install oxlint --deny-warnings D:\code_ca_nhan\WindAgent\scripts D:\code_ca_nhan\WindAgent\tests
+> cargo fmt --all -- --check
+> bun run build
+$ bun --bun vite build
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 19 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.39 kB │ gzip:  0.26 kB
+dist/assets/index-Bti_4GRE.css    0.90 kB │ gzip:  0.48 kB
+dist/assets/index-YrOqA6H9.js   221.90 kB │ gzip: 69.50 kB
+
+✓ built in 83ms
+> cargo clippy --workspace --all-targets --locked -- -D warnings
+    Checking windagent-desktop v0.1.0 (D:\code_ca_nhan\WindAgent\apps\desktop\src-tauri)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.61s
+
+Exit code 0

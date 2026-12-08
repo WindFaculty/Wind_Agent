@@ -1,0 +1,22 @@
+{
+  "session_id": "ses-demo-0001",
+  "client_request_id": "6b1f9c2a-7d34-4e88-9c21-5f0a4d9e7f13",
+  "content": [
+    {
+      "type": "text",
+      "text": "Sửa lỗi xác thực trong mô-đun đăng nhập rồi chạy test"
+    },
+    {
+      "type": "file",
+      "path": "src/login.rs",
+      "range": {
+        "start_line": 1,
+        "end_line": 40
+      }
+    }
+  ],
+  "model_ref": {
+    "provider_id": "nvidia",
+    "model_id": "minimaxai/minimax-m3.1-flash"
+  }
+}

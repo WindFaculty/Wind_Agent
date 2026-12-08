@@ -1,0 +1,56 @@
+M1 automated test evidence — feat/m1 after F0..F7, F8a and the acceptance fixes, 2026-12-08
+Commands: bun run check (lockfiles, protocol drift TC-M1-020, TypeScript, oxlint, cargo fmt --check, clippy -D warnings) -> exit 0;
+          bun run test (frontend tests, tests/security.test.ts, cargo test --workspace) -> exit 0
+
+cargo test --workspace: 59 test result groups (unit, integration and doc tests), 295 passed, 0 failed, 4 ignored (ignored = real-key/real-CLI/perf tests run separately below)
+Bun test runs: 37 pass / 0 fail
+
+Separately run ignored tests:
+  crates/runtime-host/tests/live_e2e.rs (TC-M1-002, real Dev keys, NVIDIA minimax-m3.1-flash + OpenRouter flint-v1.1:free, read_file, streaming, mid-session switch): 1 passed (17 s)
+  crates/runtime-host/tests/agents_e2e.rs tc_m1_009 (real Codex CLI 0.167.0, task passed on stdin): 1 passed (49 s)
+  crates/workspace/tests/perf.rs (TC-M1-016, --release, 10,000 files; budgets tree < 500 ms, grep < 2 s, 5-file commit < 300 ms), four runs:
+    TC-M1-016 files=10000 tree_ms=60.5 grep_ms=64.7 commit_5_files_ms=249.2
+    TC-M1-016 files=10000 tree_ms=59.1 grep_ms=56.9 commit_5_files_ms=179.2
+    TC-M1-016 files=10000 tree_ms=51.6 grep_ms=55.8 commit_5_files_ms=115.0
+    TC-M1-016 files=10000 tree_ms=54.4 grep_ms=50.8 commit_5_files_ms=260.9
+  Note: commit time varies with NTFS flush latency (115-261 ms); within budget, with the smallest margin of the three.
+
+Per integration/unit binary (cargo test --workspace; doc-test groups omitted):
+  target/debug/deps/agent_loop-db4475122195c651.exe: ok, 6 passed, 0 failed, 0 ignored
+  target/debug/deps/cancel-16e654495d6fd5f6.exe: ok, 3 passed, 0 failed, 0 ignored
+  target/debug/deps/compaction-a96d2dcd6fa1402b.exe: ok, 4 passed, 0 failed, 0 ignored
+  target/debug/deps/exec_command-a225109c0d55e623.exe: ok, 7 passed, 0 failed, 0 ignored
+  target/debug/deps/external_agents-cd040bfe8b279651.exe: ok, 6 passed, 0 failed, 0 ignored
+  target/debug/deps/load_resume-55d770a330ef4875.exe: ok, 5 passed, 0 failed, 0 ignored
+  target/debug/deps/permission-fb32dca83557627b.exe: ok, 4 passed, 0 failed, 0 ignored
+  target/debug/deps/web_fetch-c8193c774c852f28.exe: ok, 5 passed, 0 failed, 0 ignored
+  target/debug/deps/g2_lifecycle-f19d1dc677f68497.exe: ok, 2 passed, 0 failed, 0 ignored
+  target/debug/deps/catalog-69d503434b1d99f5.exe: ok, 5 passed, 0 failed, 0 ignored
+  target/debug/deps/chat-ebff0e8fb0664780.exe: ok, 13 passed, 0 failed, 0 ignored
+  target/debug/deps/live-3f416934f0148c2b.exe: ok, 0 passed, 0 failed, 1 ignored
+  target/debug/deps/messages-616e00520e17f04c.exe: ok, 5 passed, 0 failed, 0 ignored
+  target/debug/deps/responses-93ee65961486f1f7.exe: ok, 6 passed, 0 failed, 0 ignored
+  target/debug/deps/scheduler-f281ffb6a04a8eec.exe: ok, 2 passed, 0 failed, 0 ignored
+  target/debug/deps/cred-9f38169850b9d71e.exe: ok, 2 passed, 0 failed, 0 ignored
+  target/debug/deps/fs-8a0717f27b857ef6.exe: ok, 4 passed, 0 failed, 0 ignored
+  target/debug/deps/job-2f9c6055b6ca8247.exe: ok, 4 passed, 0 failed, 0 ignored
+  target/debug/deps/v3_contract-7b8557006532f951.exe: ok, 4 passed, 0 failed, 0 ignored
+  target/debug/deps/agents_e2e-d2b4e6b4e3fd0dd0.exe: ok, 8 passed, 0 failed, 1 ignored
+  target/debug/deps/e2e-5863be4ba05a8649.exe: ok, 13 passed, 0 failed, 0 ignored
+  target/debug/deps/g2_vertical_slice-cd4bc79c56da5fe0.exe: ok, 6 passed, 0 failed, 0 ignored
+  target/debug/deps/live_e2e-5e90772676c5ab89.exe: ok, 0 passed, 0 failed, 1 ignored
+  target/debug/deps/stdio-1258d946cccb8ee7.exe: ok, 2 passed, 0 failed, 0 ignored
+  target/debug/deps/v3_rpc-d2c72c02c1ab5e72.exe: ok, 7 passed, 0 failed, 0 ignored
+  target/debug/deps/audit-ca736bd4c2fc4071.exe: ok, 2 passed, 0 failed, 0 ignored
+  target/debug/deps/cas-60b3f30ef579af44.exe: ok, 3 passed, 0 failed, 0 ignored
+  target/debug/deps/crash_recovery-16548f321619e318.exe: ok, 1 passed, 0 failed, 0 ignored
+  target/debug/deps/eventlog-16522bf0ba02f2f0.exe: ok, 10 passed, 0 failed, 0 ignored
+  target/debug/deps/index-d860d7b0375a7bcc.exe: ok, 5 passed, 0 failed, 0 ignored
+  target/debug/deps/retention-01c6efced992bbd5.exe: ok, 2 passed, 0 failed, 0 ignored
+  target/debug/deps/commit-1a6f317e471d0747.exe: ok, 8 passed, 0 failed, 0 ignored
+  target/debug/deps/compile-4682d687e66a479b.exe: ok, 9 passed, 0 failed, 0 ignored
+  target/debug/deps/open_tree_read-0366eddf1edf82d1.exe: ok, 9 passed, 0 failed, 0 ignored
+  target/debug/deps/perf-ea10e49188d0b588.exe: ok, 0 passed, 0 failed, 1 ignored
+  target/debug/deps/review-e924580b9d5b9cc1.exe: ok, 10 passed, 0 failed, 0 ignored
+  target/debug/deps/snapshot-e4c8d3b4aa57c0f3.exe: ok, 1 passed, 0 failed, 0 ignored
+  target/debug/deps/watcher-528039c11207b304.exe: ok, 1 passed, 0 failed, 0 ignored

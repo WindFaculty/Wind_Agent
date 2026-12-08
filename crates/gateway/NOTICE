@@ -1,0 +1,26 @@
+WindAgent V2 gateway — third-party notices
+
+Portions of the protocol translation module are adapted from archgw hermesllm:
+
+  hermesllm
+  Copyright archgw contributors
+  Apache License 2.0
+  Source commit: 72d42fc42bf4ed8f7affe5a7781f25b82dc8fa1d
+
+Adapted pieces (rewritten for the canonical IR; hermesllm is not a dependency):
+
+- Wire-shape subsets of OpenAI Chat Completions, OpenAI Responses and Anthropic
+  Messages requests/responses used by the client decoders and encoders
+  (`crates/gateway/src/translate/{chat,responses,messages}.rs`).
+- `ResponsesInputConverter` input-item handling (function calls, custom tool
+  calls and their outputs) in `translate/responses.rs`.
+- `custom_tool_as_function`, the `{"input": ...}` custom-tool envelope and the
+  `x-custom-format` grammar hint in `translate/apply_patch.rs`.
+- Image source/url conversion between base64 data URLs and provider image parts
+  in `translate/apply_patch.rs`.
+
+Files carrying adapted code start with:
+  Portions adapted from archgw hermesllm (Apache-2.0), commit 72d42fc
+
+The full Apache License 2.0 text is in
+`crates/gateway/third_party/hermesllm-LICENSE`.

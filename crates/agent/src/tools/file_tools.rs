@@ -1,0 +1,473 @@
+//! Read-only tools: read_file, read_many, list_dir, glob, grep.
+
+use futures_util::future::BoxFuture;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::Value;
+use windagent_policy::Action;
+use windagent_protocol::v3::{ToolKind, TreeEntryKind};
+use windagent_workspace::read::ReadResult;
+use windagent_workspace::search::{self, GrepOptions};
+use windagent_workspace::{MAX_TREE_DEPTH, read};
+
+use crate::tools::{
+    DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
+    params_schema,
+};
+
+const MAX_READ_LINES: u64 = 2_000;
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadFileParams {
+    /// Workspace-relative or absolute path.
+    pub path: String,
+    /// 1-based first line; defaults to 1.
+    #[serde(default)]
+    pub start_line: Option<u64>,
+    /// Maximum lines to return (<= 2000).
+    #[serde(default)]
+    pub max_lines: Option<u64>,
+}
+
+pub struct ReadFile;
+
+impl Tool for ReadFile {
+    fn manifest(&self) -> &ToolManifest {
+        static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
+        MANIFEST.get_or_init(|| ToolManifest {
+            name: "read_file".to_string(),
+            description: "Read a text file in the workspace. Returns the file text with its line range. Read a file before editing it.".to_string(),
+            parameters: params_schema::<ReadFileParams>(),
+            kind: ToolKind::Read,
+            default_policy: DefaultPolicy::Auto,
+        })
+    }
+
+    fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
+        let params: ReadFileParams =
+            serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+        Ok(vec![file_action(
+            &ctx.workspace,
+            &params.path,
+            FileActionKind::Read,
+        )?])
+    }
+
+    fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
+        Box::pin(async move {
+            let params: ReadFileParams = match serde_json::from_value(args) {
+                Ok(params) => params,
+                Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
+            };
+            let resolved = match ctx.resolve(&params.path) {
+                Ok(resolved) => resolved,
+                Err(error) => return ToolOutcome::error(error.to_string()),
+            };
+            let max_lines = params.max_lines.map(|max| max.clamp(1, MAX_READ_LINES));
+            let result = read::read_text_range(
+                ctx.workspace.as_ref(),
+                &resolved,
+                params.start_line,
+                max_lines,
+            );
+            match result {
+                Ok(ReadResult::Text(read)) => {
+                    ctx.remember_version(&resolved.display, &read.version);
+                    let mut text = read.text;
+                    if read.truncated {
+                        text.push_str(&format!(
+                            "\n\n[đã cắt: tổng {} dòng, dùng start_line để đọc tiếp]",
+                            read.total_lines
+                        ));
+                    }
+                    ToolOutcome::ok(text)
+                }
+                Ok(ReadResult::Binary(binary)) => {
+                    ctx.remember_version(&resolved.display, &binary.version);
+                    ToolOutcome::error(format!(
+                        "Tệp nhị phân ({} byte), không trả nội dung.",
+                        binary.size.get()
+                    ))
+                }
+                Err(error) => ToolOutcome::error(error.to_string()),
+            }
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadManyParams {
+    /// Up to 20 paths.
+    pub paths: Vec<String>,
+    /// Maximum lines per file (<= 2000).
+    #[serde(default)]
+    pub max_lines_each: Option<u64>,
+}
+
+pub struct ReadMany;
+
+impl Tool for ReadMany {
+    fn manifest(&self) -> &ToolManifest {
+        static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
+        MANIFEST.get_or_init(|| ToolManifest {
+            name: "read_many".to_string(),
+            description:
+                "Read up to 20 text files in one call. Returns each file under a path header."
+                    .to_string(),
+            parameters: params_schema::<ReadManyParams>(),
+            kind: ToolKind::Read,
+            default_policy: DefaultPolicy::Auto,
+        })
+    }
+
+    fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
+        let params: ReadManyParams =
+            serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+        if params.paths.len() > 20 {
+            return Err("read_many accepts at most 20 paths".to_string());
+        }
+        params
+            .paths
+            .iter()
+            .map(|path| file_action(&ctx.workspace, path, FileActionKind::Read))
+            .collect()
+    }
+
+    fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
+        Box::pin(async move {
+            let params: ReadManyParams = match serde_json::from_value(args) {
+                Ok(params) => params,
+                Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
+            };
+            if params.paths.len() > 20 {
+                return ToolOutcome::error("read_many nhận tối đa 20 đường dẫn.");
+            }
+            let max_lines = params
+                .max_lines_each
+                .map(|max| max.clamp(1, MAX_READ_LINES));
+            let mut output = String::new();
+            for path in &params.paths {
+                output.push_str(&format!("== {path} ==\n"));
+                let resolved = match ctx.resolve(path) {
+                    Ok(resolved) => resolved,
+                    Err(error) => {
+                        output.push_str(&format!("[lỗi: {error}]\n\n"));
+                        continue;
+                    }
+                };
+                match read::read_text_range(ctx.workspace.as_ref(), &resolved, None, max_lines) {
+                    Ok(ReadResult::Text(read)) => {
+                        ctx.remember_version(&resolved.display, &read.version);
+                        output.push_str(&read.text);
+                        if !read.text.ends_with('\n') {
+                            output.push('\n');
+                        }
+                    }
+                    Ok(ReadResult::Binary(binary)) => {
+                        output.push_str(&format!("[tệp nhị phân {} byte]\n", binary.size.get()));
+                    }
+                    Err(error) => output.push_str(&format!("[lỗi: {error}]\n")),
+                }
+                output.push('\n');
+            }
+            ToolOutcome::ok(output)
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListDirParams {
+    /// Directory path; defaults to the workspace root.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// Depth below the directory (1 to 3).
+    #[serde(default)]
+    pub depth: Option<u32>,
+}
+
+pub struct ListDir;
+
+impl Tool for ListDir {
+    fn manifest(&self) -> &ToolManifest {
+        static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
+        MANIFEST.get_or_init(|| ToolManifest {
+            name: "list_dir".to_string(),
+            description: "List a directory in the workspace, respecting .gitignore, with an optional depth (<= 3).".to_string(),
+            parameters: params_schema::<ListDirParams>(),
+            kind: ToolKind::Read,
+            default_policy: DefaultPolicy::Auto,
+        })
+    }
+
+    fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
+        let params: ListDirParams =
+            serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+        let path = params.path.unwrap_or_else(|| ".".to_string());
+        Ok(vec![file_action(
+            &ctx.workspace,
+            &path,
+            FileActionKind::Read,
+        )?])
+    }
+
+    fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
+        Box::pin(async move {
+            let params: ListDirParams = match serde_json::from_value(args) {
+                Ok(params) => params,
+                Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
+            };
+            let path = params.path.unwrap_or_else(|| ".".to_string());
+            let resolved = match ctx.resolve(&path) {
+                Ok(resolved) => resolved,
+                Err(error) => return ToolOutcome::error(error.to_string()),
+            };
+            let depth = params.depth.unwrap_or(1).clamp(1, MAX_TREE_DEPTH);
+            match search::list_tree(ctx.workspace.as_ref(), &resolved, depth, false) {
+                Ok(entries) => {
+                    let mut output = String::new();
+                    for entry in entries {
+                        let suffix = if entry.kind == TreeEntryKind::Directory {
+                            "/"
+                        } else {
+                            ""
+                        };
+                        let secret = if entry.secret { " [bí mật]" } else { "" };
+                        output.push_str(&format!("{}{suffix}{secret}\n", entry.path));
+                    }
+                    if output.is_empty() {
+                        output.push_str("(thư mục rỗng)\n");
+                    }
+                    ToolOutcome::ok(output)
+                }
+                Err(error) => ToolOutcome::error(error.to_string()),
+            }
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GlobParams {
+    /// Glob pattern such as `src/**/*.rs`.
+    pub pattern: String,
+    /// Optional directory prefix to search under.
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+pub struct GlobTool;
+
+impl Tool for GlobTool {
+    fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
+        let params: GlobParams = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+        let path = params.path.unwrap_or_else(|| ".".to_string());
+        Ok(vec![file_action(
+            &ctx.workspace,
+            &path,
+            FileActionKind::Read,
+        )?])
+    }
+
+    fn manifest(&self) -> &ToolManifest {
+        static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
+        MANIFEST.get_or_init(|| ToolManifest {
+            name: "glob".to_string(),
+            description: "Find workspace files by glob pattern. Prefer this over run_command for file discovery.".to_string(),
+            parameters: params_schema::<GlobParams>(),
+            kind: ToolKind::Read,
+            default_policy: DefaultPolicy::Auto,
+        })
+    }
+
+    fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
+        Box::pin(async move {
+            let params: GlobParams = match serde_json::from_value(args) {
+                Ok(params) => params,
+                Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
+            };
+            let pattern = match &params.path {
+                Some(path) if !path.is_empty() && path != "." => {
+                    let resolved = match ctx.resolve(path) {
+                        Ok(resolved) => resolved,
+                        Err(error) => return ToolOutcome::error(error.to_string()),
+                    };
+                    format!(
+                        "{}/{}",
+                        resolved.display.trim_end_matches('/'),
+                        params.pattern.trim_start_matches('/')
+                    )
+                }
+                _ => params.pattern.clone(),
+            };
+            match search::glob(ctx.workspace.as_ref(), &pattern) {
+                Ok(matches) => {
+                    if matches.is_empty() {
+                        ToolOutcome::ok("(không có tệp khớp)")
+                    } else {
+                        ToolOutcome::ok(matches.join("\n"))
+                    }
+                }
+                Err(error) => ToolOutcome::error(error.to_string()),
+            }
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrepParams {
+    /// Regular expression.
+    pub pattern: String,
+    /// Optional directory or file prefix to restrict results.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// Optional glob filter.
+    #[serde(default)]
+    pub glob: Option<String>,
+    #[serde(default)]
+    pub ignore_case: Option<bool>,
+    /// Context lines before and after each match (0 to 10).
+    #[serde(default)]
+    pub context_lines: Option<u64>,
+    /// Maximum matches (<= 500).
+    #[serde(default)]
+    pub max_results: Option<u64>,
+}
+
+pub struct GrepTool;
+
+impl Tool for GrepTool {
+    fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
+        let params: GrepParams = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+        let path = params.path.unwrap_or_else(|| ".".to_string());
+        Ok(vec![file_action(
+            &ctx.workspace,
+            &path,
+            FileActionKind::Read,
+        )?])
+    }
+
+    fn manifest(&self) -> &ToolManifest {
+        static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
+        MANIFEST.get_or_init(|| ToolManifest {
+            name: "grep".to_string(),
+            description: "Search file contents with a regular expression. Prefer this over run_command for searching.".to_string(),
+            parameters: params_schema::<GrepParams>(),
+            kind: ToolKind::Read,
+            default_policy: DefaultPolicy::Auto,
+        })
+    }
+
+    fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
+        Box::pin(async move {
+            let params: GrepParams = match serde_json::from_value(args) {
+                Ok(params) => params,
+                Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
+            };
+            let limit = params.max_results.unwrap_or(100).clamp(1, 500) as usize;
+            let prefix = match &params.path {
+                Some(path) if !path.is_empty() && path != "." => match ctx.resolve(path) {
+                    Ok(resolved) => Some(resolved.display),
+                    Err(error) => return ToolOutcome::error(error.to_string()),
+                },
+                _ => None,
+            };
+            let options = GrepOptions {
+                pattern: &params.pattern,
+                glob: params.glob.as_deref(),
+                case_insensitive: params.ignore_case.unwrap_or(false),
+                max_results: limit,
+                include_secret: false,
+            };
+            let (matches, truncated) = match search::grep(ctx.workspace.as_ref(), &options) {
+                Ok(result) => (result.matches, result.truncated),
+                Err(error) => return ToolOutcome::error(error.to_string()),
+            };
+            let filtered: Vec<_> = matches
+                .into_iter()
+                .filter(|item| {
+                    let Some(prefix) = &prefix else {
+                        return true;
+                    };
+                    item.path.eq_ignore_ascii_case(prefix)
+                        || item.path.to_lowercase().starts_with(&format!(
+                            "{}/",
+                            prefix.trim_end_matches('/').to_lowercase()
+                        ))
+                })
+                .take(limit)
+                .collect();
+            let mut output = if params.context_lines.unwrap_or(0) > 0 {
+                render_with_context(ctx, &filtered, params.context_lines.unwrap_or(0) as usize)
+            } else {
+                let mut text = String::new();
+                for item in &filtered {
+                    text.push_str(&format!("{}:{}: {}\n", item.path, item.line, item.preview));
+                }
+                text
+            };
+            if output.is_empty() {
+                return ToolOutcome::ok("(không có kết quả)");
+            }
+            if truncated {
+                output.push_str("[kết quả đã cắt]\n");
+            }
+            ToolOutcome::ok(output)
+        })
+    }
+}
+
+fn render_with_context(
+    ctx: &ToolContext,
+    matches: &[windagent_workspace::GrepMatch],
+    context_lines: usize,
+) -> String {
+    use std::collections::BTreeMap;
+    let context_lines = context_lines.min(10);
+    let mut by_file: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
+    for item in matches {
+        by_file
+            .entry(item.path.as_str())
+            .or_default()
+            .push(item.line);
+    }
+    let mut output = String::new();
+    for (path, lines) in by_file {
+        let Ok(resolved) = ctx.resolve(path) else {
+            continue;
+        };
+        let Ok(ReadResult::Text(read)) =
+            windagent_workspace::read::read_text(ctx.workspace.as_ref(), &resolved)
+        else {
+            continue;
+        };
+        let contents: Vec<String> = read
+            .text
+            .split('\n')
+            .map(|line| line.strip_suffix('\r').unwrap_or(line).to_string())
+            .collect();
+        output.push_str(&format!("== {path} ==\n"));
+        let mut shown: std::collections::HashSet<usize> = std::collections::HashSet::new();
+        for line in lines {
+            let start = line.saturating_sub(context_lines as u64).max(1);
+            let end = line
+                .saturating_add(context_lines as u64)
+                .min(contents.len() as u64);
+            for number in start..=end {
+                if !shown.insert(number as usize) {
+                    continue;
+                }
+                let marker = if number == line { ">" } else { " " };
+                let text = contents
+                    .get(number.saturating_sub(1) as usize)
+                    .map(String::as_str)
+                    .unwrap_or("");
+                output.push_str(&format!("{marker} {number}: {text}\n"));
+            }
+        }
+    }
+    output
+}

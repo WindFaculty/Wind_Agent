@@ -1,9 +1,0 @@
-default_sandbox_profile = "workspace-write"
-process_sandbox_profile = "workspace-write"
-approval_ttl_seconds = 300
-max_model_calls = 8
-max_tool_calls = 12
-max_repair_rounds = 1
-max_wall_ms = 600000
-verification_mode = "manual"
-mutation_gate = "off"

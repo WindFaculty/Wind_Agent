@@ -1,0 +1,335 @@
+import { Columns2, GitPullRequest, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { ChangeSetSummary, Hunk, ReviewConflict } from "../../generated/protocol";
+import { vi } from "../../i18n/vi";
+import { activeHost } from "../../state/runtime";
+import { useReviewStore } from "../../state/reviewStore";
+import { useSessionStore } from "../../state/sessionStore";
+import { useUiStore } from "../../state/uiStore";
+import { relativeTime } from "../workspace/sessionGroups";
+import { FileDiff } from "./FileDiff";
+import { reviewTurnTitle } from "./reviewGroups";
+import { fileStatusLetter, renameLabel, sourceLabel, reviewStateLabel } from "./stateLabels";
+
+const EMPTY_SUMMARIES: ChangeSetSummary[] = [];
+
+function formatTime(ms: number): string {
+  return new Date(Number(ms)).toLocaleString("vi-VN");
+}
+
+export function ReviewView({ workspaceId }: { workspaceId: string }) {
+  const summaries = useReviewStore((state) => state.summaries[workspaceId] ?? EMPTY_SUMMARIES);
+  const loading = useReviewStore((state) => state.loading[workspaceId] ?? false);
+  const error = useReviewStore((state) => state.error[workspaceId]);
+  const target = useUiStore((state) => state.reviewTarget);
+  const [selected, setSelected] = useState<string | null>(target?.changesetId ?? null);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [sideBySide, setSideBySide] = useState(true);
+  const [conflicts, setConflicts] = useState<ReviewConflict[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const detail = useReviewStore((state) => (selected ? state.details[selected] : undefined));
+  const detailLoading = useReviewStore((state) =>
+    selected ? (state.loadingDetails[selected] ?? false) : false,
+  );
+  const summary = summaries.find((candidate) => candidate.changeset_id === selected);
+  const record = useSessionStore((state) =>
+    summary?.session_id ? state.sessions[summary.session_id] : undefined,
+  );
+
+  useEffect(() => {
+    try {
+      void useReviewStore.getState().refresh(activeHost(), workspaceId).catch(() => {});
+    } catch {
+      // Runtime host is not ready yet.
+    }
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (target?.changesetId) setSelected(target.changesetId);
+  }, [target?.changesetId]);
+
+  useEffect(() => {
+    if (summaries.length === 0) return;
+    if (selected && summaries.some((entry) => entry.changeset_id === selected)) return;
+    const preferred =
+      (target?.turnId
+        ? summaries.find((entry) => entry.turn_id === target.turnId)
+        : undefined) ?? summaries[0];
+    if (preferred) setSelected(preferred.changeset_id);
+  }, [summaries, selected, target?.turnId]);
+
+  useEffect(() => {
+    if (!selected) return;
+    if (useReviewStore.getState().details[selected]) return;
+    try {
+      void useReviewStore.getState().get(activeHost(), selected).catch(() => {});
+    } catch {
+      // Ignored until the host is ready.
+    }
+  }, [selected]);
+
+  useEffect(() => {
+    setConflicts([]);
+    setMessage(null);
+    setSelectedPath(null);
+  }, [selected]);
+
+  const files = detail?.files ?? [];
+
+  useEffect(() => {
+    if (files.length === 0) return;
+    if (selectedPath && files.some((file) => file.path === selectedPath)) return;
+    setSelectedPath(files[0]?.path ?? null);
+  }, [files, selectedPath]);
+
+  const file = files.find((candidate) => candidate.path === selectedPath) ?? files[0];
+  const turnId = detail?.turn_id ?? summary?.turn_id;
+  const sessionId = detail?.session_id ?? summary?.session_id;
+  const title = selected ? reviewTurnTitle(record, turnId) : vi.review.title;
+  const meta = selected
+    ? vi.review.fileMeta(
+        relativeTime(Number(detail?.created_ms ?? summary?.created_ms ?? 0), Date.now()),
+        sourceLabel(detail?.source ?? summary?.source ?? "agent"),
+      )
+    : "";
+
+  async function reviewTurn(action: "keep" | "revert") {
+    if (!turnId) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const result = await useReviewStore.getState().review(activeHost(), workspaceId, {
+        turn_id: turnId,
+        scope: "all",
+        targets: [],
+        action,
+      });
+      setConflicts(result.conflicts);
+      setMessage(result.conflicts.length > 0 ? vi.review.conflictList : vi.review.actionDone);
+    } catch {
+      setMessage(vi.review.reviewFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reviewFile(action: "keep" | "revert") {
+    if (!selected || !file) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const result = await useReviewStore.getState().review(activeHost(), workspaceId, {
+        changeset_id: selected,
+        scope: "file",
+        targets: [file.path],
+        action,
+      });
+      setConflicts(result.conflicts);
+      setMessage(result.conflicts.length > 0 ? vi.review.conflictList : vi.review.actionDone);
+    } catch {
+      setMessage(vi.review.reviewFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reviewHunk(action: "keep" | "revert", hunk: Hunk) {
+    if (!selected) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const result = await useReviewStore.getState().review(activeHost(), workspaceId, {
+        changeset_id: selected,
+        scope: "hunk",
+        targets: [hunk.hunk_id],
+        action,
+      });
+      setConflicts(result.conflicts);
+      setMessage(result.conflicts.length > 0 ? vi.review.conflictList : vi.review.actionDone);
+    } catch {
+      setMessage(vi.review.reviewFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="review-view" aria-label={vi.review.ariaLabel} data-testid="review-view">
+      <header className="review-toolbar">
+        <div className="review-title">
+          <h2>
+            <GitPullRequest size={14} aria-hidden="true" /> {title}
+          </h2>
+          <p className="muted">{meta}</p>
+        </div>
+        <div className="review-toolbar-actions">
+          <button
+            type="button"
+            className="ghost small"
+            data-testid="review-refresh"
+            aria-label={vi.review.refresh}
+            title={vi.review.refresh}
+            onClick={() => {
+              try {
+                void useReviewStore.getState().refresh(activeHost(), workspaceId);
+              } catch {
+                // Host not ready.
+              }
+            }}
+          >
+            <RefreshCw size={13} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="ghost small"
+            data-testid="diff-mode"
+            onClick={() => setSideBySide((value) => !value)}
+          >
+            <Columns2 size={13} aria-hidden="true" />
+            {sideBySide ? vi.review.inline : vi.review.sideBySide}
+          </button>
+          <button
+            type="button"
+            className="small"
+            data-testid="review-keep"
+            onClick={() => void reviewTurn("keep")}
+            disabled={busy || !turnId}
+          >
+            {vi.review.keepTurn}
+          </button>
+          <button
+            type="button"
+            className="ghost small danger"
+            data-testid="review-revert"
+            onClick={() => void reviewTurn("revert")}
+            disabled={busy || !turnId}
+          >
+            {vi.review.revertTurn}
+          </button>
+        </div>
+      </header>
+
+      {error ? <p className="error-text review-message">{vi.review.loadFailed}</p> : null}
+      {message ? <p className="muted review-message">{message}</p> : null}
+
+      <div className="review-layout">
+        <aside className="review-files" aria-label={vi.review.filesTitle} data-testid="review-file-list">
+          <h3 className="review-files-title">{vi.review.filesTitle}</h3>
+          {loading && summaries.length === 0 ? (
+            <div className="diff-skeleton" aria-busy="true" data-testid="diff-skeleton">
+              {Array.from({ length: 5 }, (_, index) => (
+                <span key={index} style={{ width: `${60 + index * 8}%` }} />
+              ))}
+            </div>
+          ) : !selected ? (
+            <p className="muted">{vi.review.selectionHint}</p>
+          ) : detailLoading && !detail ? (
+            <div className="diff-skeleton" aria-busy="true" data-testid="diff-skeleton">
+              {Array.from({ length: 6 }, (_, index) => (
+                <span key={index} style={{ width: `${50 + index * 9}%` }} />
+              ))}
+            </div>
+          ) : files.length === 0 ? (
+            <p className="muted">{vi.review.empty}</p>
+          ) : (
+            <ul className="review-file-list">
+              {files.map((candidate) => (
+                <li key={candidate.path}>
+                  <button
+                    type="button"
+                    className={`review-file${file?.path === candidate.path ? " is-active" : ""}`}
+                    data-testid="review-file"
+                    data-path={candidate.path}
+                    onClick={() => setSelectedPath(candidate.path)}
+                  >
+                    <span className={`file-status file-status-${candidate.status}`}>
+                      {fileStatusLetter(candidate.status)}
+                    </span>
+                    <span className="review-file-path" title={renameLabel(candidate) ?? candidate.path}>
+                      {renameLabel(candidate) ?? candidate.path}
+                    </span>
+                    <span className="muted">
+                      {vi.review.fileStats(Number(candidate.added), Number(candidate.removed))}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </aside>
+
+        <main className="review-detail">
+          {conflicts.length > 0 ? (
+            <div className="banner banner-warn" role="alert">
+              <strong>{vi.review.conflictList}</strong>
+              <ul className="conflict-list">
+                {conflicts.map((conflict, index) => (
+                  <li key={`${conflict.path}-${conflict.hunk_id ?? index}`}>
+                    {conflict.path}: {conflict.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {!selected ? (
+            <p className="empty-state">{vi.review.selectionHint}</p>
+          ) : detailLoading && !detail ? (
+            <div className="diff-skeleton diff-skeleton-large" aria-busy="true" data-testid="diff-skeleton">
+              <span />
+              <span style={{ width: "72%" }} />
+              <span style={{ width: "88%" }} />
+              <span style={{ width: "63%" }} />
+              <span style={{ width: "94%" }} />
+              <span style={{ width: "78%" }} />
+            </div>
+          ) : file ? (
+            <FileDiff
+              workspaceId={workspaceId}
+              file={file}
+              sideBySide={sideBySide}
+              conflicts={conflicts}
+              busy={busy}
+              onKeepFile={() => void reviewFile("keep")}
+              onRevertFile={() => void reviewFile("revert")}
+              onKeepHunk={(hunk) => void reviewHunk("keep", hunk)}
+              onRevertHunk={(hunk) => void reviewHunk("revert", hunk)}
+            />
+          ) : (
+            <p className="empty-state">{vi.review.empty}</p>
+          )}
+
+          <details className="audit-panel">
+            <summary>{vi.review.auditTitle}</summary>
+            <dl>
+              <dt>{vi.review.auditSource}</dt>
+              <dd>{detail ? sourceLabel(detail.source) : vi.review.auditUnavailable}</dd>
+              <dt>{vi.review.auditSession}</dt>
+              <dd>{sessionId ?? vi.review.auditUnavailable}</dd>
+              <dt>{vi.review.auditTurn}</dt>
+              <dd>{turnId ?? vi.review.auditUnavailable}</dd>
+              <dt>{vi.review.auditToolCall}</dt>
+              <dd>{detail?.tool_call_id ?? vi.review.auditUnavailable}</dd>
+              <dt>{vi.review.auditCreated}</dt>
+              <dd>{detail ? formatTime(detail.created_ms) : vi.review.auditUnavailable}</dd>
+              <dt>{vi.review.auditModel}</dt>
+              <dd>
+                {detail?.model_ref
+                  ? vi.chat.callBadge(detail.model_ref.provider_id, detail.model_ref.model_id)
+                  : vi.review.auditUnavailable}
+              </dd>
+              <dt>{vi.review.auditStatus}</dt>
+              <dd>{detail ? detail.status : vi.review.auditUnavailable}</dd>
+              <dt>{vi.review.auditReviewState}</dt>
+              <dd>{detail ? reviewStateLabel(detail.review_state) : vi.review.auditUnavailable}</dd>
+              <dt>{vi.review.auditWorkspace}</dt>
+              <dd>{detail?.workspace_id ?? vi.review.auditUnavailable}</dd>
+            </dl>
+          </details>
+        </main>
+      </div>
+    </section>
+  );
+}

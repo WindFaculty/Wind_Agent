@@ -1,0 +1,17 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 8,
+  "update": {
+    "type": "permission_requested",
+    "request_id": "req-1",
+    "tool_call_id": "tcall-2",
+    "category": "private_network",
+    "summary": "Gọi API nội bộ",
+    "paths": [
+      "src/login.rs"
+    ],
+    "command": "curl http://127.0.0.1:8080",
+    "approval_token": "token-1",
+    "expires": "turn_end"
+  }
+}

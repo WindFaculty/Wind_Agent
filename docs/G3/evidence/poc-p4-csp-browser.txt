@@ -1,0 +1,29 @@
+PoC P4 - Monaco 0.58.0 ESM: browser CSP measurement
+Date: 2026-12-08. Runner: Claude (orchestrator), Playwright MCP Chromium.
+Build: scratchpad poc/p4-monaco/dist (vite 8.4.1, monaco-editor 0.58.0, react 19.3.1).
+Servers: bun serve.ts --variant V0|V1|V2 --report --port 8790|8791|8792 (http://127.0.0.1).
+Steps per variant: open page; click "Apply edit (pushEditOperations)"; click "Undo";
+V1 also: right-click in the Rust editor (context view) and screenshot the side-by-side diff editor.
+
+Variant V0 (current WindAgent CSP, connect-src 'self'):
+  console: font blocked = 1 (codicon ttf, default-src fallback), inline style blocked ~1075 console lines,
+           1 non-CSP error (favicon 404).
+  report-uri (Chromium dedupes): font-src x1 (codicon ttf), style-src-elem inline x1, style-src-attr inline x3.
+  document.fonts: codicon = unloaded (icons missing). Editor text, edit and undo still work.
+Variant V1 (V0 + style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self'):
+  console: 0 CSP violations; 1 non-CSP error (favicon 404). report-uri: 0 reports.
+  document.fonts: codicon = loaded. Worker loaded as module file: /assets/editor.worker-*.js.
+  Diff editor renders side by side with Vietnamese text and line decorations.
+Variant V2 (V1 + blob:/data:): console 0 CSP violations; 1 non-CSP error (favicon 404).
+
+Versioning observed (V1):
+  model EOL "\r\n" (CRLF sample kept)
+  edit  versionId=1 alternativeVersionId=1 -> versionId=2 alternativeVersionId=2
+  undo  versionId=2 alternativeVersionId=2 -> versionId=3 alternativeVersionId=1
+  => versionId always increases; alternativeVersionId returns to the saved value after undo (usable for dirty state).
+Note (V0 run): the first click appended 10 edits in one undo group; one Undo reverted all of them and
+alternativeVersionId returned to 1. Edits without pushStackElement between them merge into one undo step.
+
+Conclusion: minimal CSP for Monaco = V1. No 'unsafe-eval', no script-src change, no blob:, no data: needed
+for editor + diff + find/hover/context view. Not measured: color picker / JSON widgets (data: images),
+real Tauri WebView2 with ipc: protocol.

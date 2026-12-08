@@ -1,0 +1,165 @@
+{
+  "$defs": {
+    "ChangeSetId": {
+      "description": "Newtype identifier for a change set.",
+      "type": "string"
+    },
+    "FileChange": {
+      "additionalProperties": false,
+      "description": "One file touched by an applied change set.",
+      "properties": {
+        "added_lines": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "previous_path": {
+          "description": "Renamed-from path, when the file was moved.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "removed_lines": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "added_lines",
+        "removed_lines"
+      ],
+      "type": "object"
+    },
+    "SessionUpdate": {
+      "description": "Update pushed from the runtime host to the UI.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "agent_message_chunk",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "arguments": true,
+            "name": {
+              "type": "string"
+            },
+            "tool_call_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "tool_call",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tool_call_id",
+            "name",
+            "arguments"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "$ref": "#/$defs/ToolStatus"
+            },
+            "tool_call_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "tool_call_update",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tool_call_id",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "change_set_id": {
+              "$ref": "#/$defs/ChangeSetId"
+            },
+            "files": {
+              "items": {
+                "$ref": "#/$defs/FileChange"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "change_set_applied",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "change_set_id",
+            "files"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ToolStatus": {
+      "description": "Lifecycle of a tool call.",
+      "enum": [
+        "pending",
+        "in_progress",
+        "completed",
+        "failed"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://windagent.invalid/protocol.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ordered notification envelope for one session update.",
+  "properties": {
+    "seq": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "session_id": {
+      "type": "string"
+    },
+    "update": {
+      "$ref": "#/$defs/SessionUpdate"
+    }
+  },
+  "required": [
+    "session_id",
+    "seq",
+    "update"
+  ],
+  "schema_version": "1.0.0",
+  "title": "SessionUpdateNotification",
+  "type": "object"
+}

@@ -1,9 +1,0 @@
-{
-  "command_id": "cmd_01J8Z5C9K2",
-  "disposition": "accepted",
-  "committed_version": 13,
-  "event_cursor": { "session_id": "ses_01J8Z5C9K2", "sequence": 41 },
-  "result": { "turn_id": "trn_01J8Z5C9K2" },
-  "error": null,
-  "received_at": "2026-09-11T10:00:00Z"
-}

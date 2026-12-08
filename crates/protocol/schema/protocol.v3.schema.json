@@ -1,0 +1,3905 @@
+{
+  "$defs": {
+    "AcpAgentConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "command",
+        "args"
+      ],
+      "type": "object"
+    },
+    "AgentInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "command",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "AgentsListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AgentsListResult": {
+      "items": {
+        "$ref": "#/$defs/AgentInfo"
+      },
+      "type": "array"
+    },
+    "AuthKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "bearer",
+            "x-api-key"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "No key is read for this provider (local runtime).",
+          "type": "string"
+        }
+      ]
+    },
+    "AutoModelSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "classifier": {
+          "$ref": "#/$defs/DecisionBackendRef"
+        },
+        "deadline_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "tiers": {
+          "$ref": "#/$defs/ModelTiers"
+        }
+      },
+      "required": [
+        "deadline_ms",
+        "tiers"
+      ],
+      "type": "object"
+    },
+    "BlobEncoding": {
+      "enum": [
+        "utf8",
+        "base64"
+      ],
+      "type": "string"
+    },
+    "BlobReadParams": {
+      "additionalProperties": false,
+      "properties": {
+        "encoding": {
+          "$ref": "#/$defs/BlobEncoding"
+        },
+        "len": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "offset": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "ref": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "offset",
+        "len"
+      ],
+      "type": "object"
+    },
+    "BlobReadResult": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "encoding": {
+          "$ref": "#/$defs/BlobEncoding"
+        },
+        "total_len": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "content",
+        "total_len"
+      ],
+      "type": "object"
+    },
+    "BreakerSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "cooldown_s": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "failures": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "window_s": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "failures",
+        "window_s",
+        "cooldown_s"
+      ],
+      "type": "object"
+    },
+    "BrowserOpenProfileParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "BrowserOpenProfileResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "BrowserRunInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/BrowserRunState"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "session_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "BrowserRunParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "BrowserRunResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "BrowserRunState": {
+      "enum": [
+        "running",
+        "waiting_owner",
+        "paused",
+        "closed"
+      ],
+      "type": "string"
+    },
+    "BrowserSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "driver_decision": {
+          "$ref": "#/$defs/DecisionBackendRef"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_steps": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "enabled",
+        "max_steps"
+      ],
+      "type": "object"
+    },
+    "BrowserStatusParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "BrowserStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "edge_path": {
+          "type": "string"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "profile_exists": {
+          "type": "boolean"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/BrowserRunInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "installed",
+        "profile_exists",
+        "running",
+        "runs"
+      ],
+      "type": "object"
+    },
+    "BrowserUpdate": {
+      "additionalProperties": false,
+      "description": "One streamed browser frame for a session; `frame` is a CAS blob id.",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/BrowserRunState"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "run_id",
+        "url",
+        "state"
+      ],
+      "type": "object"
+    },
+    "Budget": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "limit_usd": {
+          "description": "Decimal string, USD.",
+          "type": "string"
+        },
+        "period": {
+          "$ref": "#/$defs/BudgetPeriod"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/BudgetScope"
+        }
+      },
+      "required": [
+        "id",
+        "scope",
+        "period",
+        "limit_usd"
+      ],
+      "type": "object"
+    },
+    "BudgetPeriod": {
+      "enum": [
+        "day",
+        "month"
+      ],
+      "type": "string"
+    },
+    "BudgetScope": {
+      "enum": [
+        "total",
+        "provider"
+      ],
+      "type": "string"
+    },
+    "BudgetState": {
+      "enum": [
+        "ok",
+        "warn",
+        "exceeded"
+      ],
+      "type": "string"
+    },
+    "BudgetStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "limit_usd": {
+          "description": "Decimal strings; the host never rounds money internally.",
+          "type": "string"
+        },
+        "period": {
+          "$ref": "#/$defs/BudgetPeriod"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "reserved_usd": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/BudgetScope"
+        },
+        "spent_usd": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/BudgetState"
+        }
+      },
+      "required": [
+        "id",
+        "scope",
+        "period",
+        "limit_usd",
+        "spent_usd",
+        "reserved_usd",
+        "state"
+      ],
+      "type": "object"
+    },
+    "BudgetsStatusParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "BudgetsStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "budgets": {
+          "items": {
+            "$ref": "#/$defs/BudgetStatus"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "budgets"
+      ],
+      "type": "object"
+    },
+    "ChangeSetFile": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "binary": {
+          "type": "boolean"
+        },
+        "hunks": {
+          "items": {
+            "$ref": "#/$defs/Hunk"
+          },
+          "type": "array"
+        },
+        "old_path": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "post_content_ref": {
+          "type": "string"
+        },
+        "pre_content_ref": {
+          "type": "string"
+        },
+        "removed": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        },
+        "status": {
+          "$ref": "#/$defs/FileChangeStatus"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "hunks",
+        "review_state",
+        "added",
+        "removed",
+        "binary"
+      ],
+      "type": "object"
+    },
+    "ChangeSetFileChange": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "path": {
+          "type": "string"
+        },
+        "removed": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "status": {
+          "$ref": "#/$defs/FileChangeStatus"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "added",
+        "removed"
+      ],
+      "type": "object"
+    },
+    "ChangeSetSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "changeset_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "files": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "removed": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ChangeSource"
+        },
+        "status": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changeset_id",
+        "workspace_id",
+        "source",
+        "status",
+        "review_state",
+        "files",
+        "added",
+        "removed",
+        "created_ms"
+      ],
+      "type": "object"
+    },
+    "ChangeSource": {
+      "enum": [
+        "agent",
+        "subagent",
+        "external_agent",
+        "user",
+        "revert"
+      ],
+      "type": "string"
+    },
+    "ChangesetGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "changeset_id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changeset_id"
+      ],
+      "type": "object"
+    },
+    "ChangesetGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "changeset_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/ChangeSetFile"
+          },
+          "type": "array"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ChangeSource"
+        },
+        "status": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changeset_id",
+        "workspace_id",
+        "source",
+        "status",
+        "review_state",
+        "created_ms",
+        "files"
+      ],
+      "type": "object"
+    },
+    "ChangesetListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ChangesetListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "changesets": {
+          "items": {
+            "$ref": "#/$defs/ChangeSetSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "changesets"
+      ],
+      "type": "object"
+    },
+    "ChangesetReviewParams": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/ReviewAction"
+        },
+        "changeset_id": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/ReviewScope"
+        },
+        "targets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope",
+        "targets",
+        "action"
+      ],
+      "type": "object"
+    },
+    "ChangesetReviewResult": {
+      "additionalProperties": false,
+      "properties": {
+        "changesets": {
+          "items": {
+            "$ref": "#/$defs/ChangeSetSummary"
+          },
+          "type": "array"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/ReviewConflict"
+          },
+          "type": "array"
+        },
+        "reverted": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "reverted",
+        "conflicts",
+        "changesets"
+      ],
+      "type": "object"
+    },
+    "ClientInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "ContentBlock": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "range": {
+              "$ref": "#/$defs/LineRange"
+            },
+            "type": {
+              "const": "file",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CredentialStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "has_key": {
+          "type": "boolean"
+        },
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id",
+        "has_key"
+      ],
+      "type": "object"
+    },
+    "CredentialsDeleteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id"
+      ],
+      "type": "object"
+    },
+    "CredentialsDeleteResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "CredentialsPromptParams": {
+      "additionalProperties": false,
+      "properties": {
+        "parent_hwnd": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id",
+        "parent_hwnd"
+      ],
+      "type": "object"
+    },
+    "CredentialsPromptResult": {
+      "additionalProperties": false,
+      "properties": {
+        "error_code": {
+          "description": "`doubled_paste` or `bad_format` when the host rejected and deleted the\nentered value (SEC-G4-013).",
+          "type": "string"
+        },
+        "stored": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "stored"
+      ],
+      "type": "object"
+    },
+    "CredentialsStatusParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "CredentialsStatusResult": {
+      "items": {
+        "$ref": "#/$defs/CredentialStatus"
+      },
+      "type": "array"
+    },
+    "DecisionBackend": {
+      "enum": [
+        "ollama",
+        "openrouter",
+        "gemini"
+      ],
+      "type": "string"
+    },
+    "DecisionBackendRef": {
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/DecisionBackend"
+        },
+        "model": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "backend",
+        "model"
+      ],
+      "type": "object"
+    },
+    "ErrorCode": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "invalid_params",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "capability_not_negotiated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "version_mismatch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "not_found",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "actual": {
+              "$ref": "#/$defs/VersionToken"
+            },
+            "code": {
+              "const": "conflict",
+              "type": "string"
+            },
+            "expected": {
+              "$ref": "#/$defs/VersionToken"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "path",
+            "expected",
+            "actual"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "file_locked",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "workspace_busy",
+              "type": "string"
+            },
+            "turn_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "turn_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "path_out_of_scope",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "secret_file",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "approval_invalid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "approval_expired",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "policy_denied",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "provider_auth",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "provider_rate_limited",
+              "type": "string"
+            },
+            "retry_after_s": {
+              "$ref": "#/$defs/SafeU64"
+            }
+          },
+          "required": [
+            "code",
+            "retry_after_s"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "provider_overloaded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "provider_error",
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/$defs/SafeU64"
+            }
+          },
+          "required": [
+            "code",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "timeout",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "cancelled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "frame_too_large",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "internal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ExternalAgentSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "model": {
+          "$ref": "#/$defs/ModelRef"
+        }
+      },
+      "required": [
+        "agent",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "FileChangeStatus": {
+      "enum": [
+        "added",
+        "modified",
+        "deleted",
+        "renamed"
+      ],
+      "type": "string"
+    },
+    "FsReadParams": {
+      "additionalProperties": false,
+      "properties": {
+        "max_lines": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "path": {
+          "type": "string"
+        },
+        "start_line": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "FsReadResult": {
+      "additionalProperties": false,
+      "properties": {
+        "bom": {
+          "type": "boolean"
+        },
+        "content": {
+          "type": "string"
+        },
+        "encoding": {
+          "type": "string"
+        },
+        "eol": {
+          "type": "string"
+        },
+        "total_lines": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "version": {
+          "$ref": "#/$defs/VersionToken"
+        }
+      },
+      "required": [
+        "content",
+        "version",
+        "encoding",
+        "eol",
+        "bom",
+        "total_lines",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "FsSearchMatch": {
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "path": {
+          "type": "string"
+        },
+        "preview": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "line",
+        "preview"
+      ],
+      "type": "object"
+    },
+    "FsSearchParams": {
+      "additionalProperties": false,
+      "properties": {
+        "glob": {
+          "type": "string"
+        },
+        "max_results": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "query": {
+          "type": "string"
+        },
+        "regex": {
+          "type": "boolean"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "query",
+        "max_results"
+      ],
+      "type": "object"
+    },
+    "FsSearchResult": {
+      "additionalProperties": false,
+      "properties": {
+        "matches": {
+          "items": {
+            "$ref": "#/$defs/FsSearchMatch"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "matches",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "FsTreeEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "is_ignored": {
+          "description": "Matched by .gitignore/.ignore rules or hidden; shown dimmed in the tree.",
+          "type": "boolean"
+        },
+        "is_secret": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/TreeEntryKind"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "is_secret",
+        "is_ignored"
+      ],
+      "type": "object"
+    },
+    "FsTreeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "type": "string"
+        },
+        "depth": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "path": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "path",
+        "depth"
+      ],
+      "type": "object"
+    },
+    "FsTreeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/FsTreeEntry"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "type": "object"
+    },
+    "FsWriteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "base_version": {
+          "$ref": "#/$defs/VersionToken"
+        },
+        "content": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "path",
+        "base_version",
+        "content"
+      ],
+      "type": "object"
+    },
+    "FsWriteResult": {
+      "additionalProperties": false,
+      "properties": {
+        "changeset_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changeset_id"
+      ],
+      "type": "object"
+    },
+    "GpuInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "vram_total_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "vram_used_mib": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "name",
+        "vram_total_mib",
+        "vram_used_mib"
+      ],
+      "type": "object"
+    },
+    "HealthParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "HealthResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "HealthState": {
+      "enum": [
+        "healthy",
+        "degraded",
+        "open",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "HostInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "HostSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "acp_agents": {
+          "items": {
+            "$ref": "#/$defs/AcpAgentConfig"
+          },
+          "type": "array"
+        },
+        "auto_model": {
+          "$ref": "#/$defs/AutoModelSettings"
+        },
+        "browser": {
+          "$ref": "#/$defs/BrowserSettings"
+        },
+        "budgets": {
+          "default": [],
+          "description": "Empty means budgets are off.",
+          "items": {
+            "$ref": "#/$defs/Budget"
+          },
+          "type": "array"
+        },
+        "command_timeout_s": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "default_model": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "external_agents": {
+          "items": {
+            "$ref": "#/$defs/ExternalAgentSetting"
+          },
+          "type": "array"
+        },
+        "max_steps": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "routing": {
+          "$ref": "#/$defs/RoutingSettings"
+        },
+        "sandbox": {
+          "$ref": "#/$defs/SandboxSettings"
+        },
+        "summary_model": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "ui_layout": {
+          "description": "Persisted Monaco layout; the host caps it at 64 KiB.",
+          "type": "string"
+        },
+        "web_search": {
+          "$ref": "#/$defs/WebSearchSettings"
+        },
+        "worktree_check_command": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "max_steps",
+        "command_timeout_s",
+        "external_agents",
+        "acp_agents"
+      ],
+      "type": "object"
+    },
+    "HostStatusParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "HostStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "$ref": "#/$defs/IndexState"
+        },
+        "profile": {
+          "$ref": "#/$defs/Profile"
+        },
+        "recovery": {
+          "$ref": "#/$defs/RecoveryProgress"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "recovery",
+        "index",
+        "version",
+        "profile"
+      ],
+      "type": "object"
+    },
+    "HostUpdate": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "done": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "phase": {
+              "type": "string"
+            },
+            "total": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "type": {
+              "const": "recovery_progress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "phase",
+            "done",
+            "total"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "progress": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "state": {
+              "type": "string"
+            },
+            "type": {
+              "const": "index_rebuild",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "state",
+            "progress"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "catalog_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "has_key": {
+              "type": "boolean"
+            },
+            "provider_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "credential_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "provider_id",
+            "has_key"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "call_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "usage_recorded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "call_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "completed": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "model": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "total": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "type": {
+              "const": "ollama_pull",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "model",
+            "completed",
+            "total",
+            "status"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HostUpdateNotification": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "update": {
+          "$ref": "#/$defs/HostUpdate"
+        }
+      },
+      "required": [
+        "seq",
+        "update"
+      ],
+      "type": "object"
+    },
+    "Hunk": {
+      "additionalProperties": false,
+      "properties": {
+        "hunk_id": {
+          "type": "string"
+        },
+        "new_lines": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "new_start": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "old_lines": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "old_start": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "preview": {
+          "type": "string"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        }
+      },
+      "required": [
+        "hunk_id",
+        "old_start",
+        "old_lines",
+        "new_start",
+        "new_lines",
+        "preview",
+        "review_state"
+      ],
+      "type": "object"
+    },
+    "IndexState": {
+      "additionalProperties": false,
+      "properties": {
+        "progress": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "progress"
+      ],
+      "type": "object"
+    },
+    "InitializeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "client_info": {
+          "$ref": "#/$defs/ClientInfo"
+        },
+        "protocol_versions": {
+          "items": {
+            "$ref": "#/$defs/SafeU64"
+          },
+          "type": "array"
+        },
+        "requested_capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "protocol_versions",
+        "client_info",
+        "requested_capabilities"
+      ],
+      "type": "object"
+    },
+    "InitializeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "host_info": {
+          "$ref": "#/$defs/HostInfo"
+        },
+        "max_frame_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "profile": {
+          "$ref": "#/$defs/Profile"
+        },
+        "protocol_version": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "protocol_version",
+        "max_frame_bytes",
+        "capabilities",
+        "host_info",
+        "profile"
+      ],
+      "type": "object"
+    },
+    "LineRange": {
+      "additionalProperties": false,
+      "properties": {
+        "end_line": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "start_line": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "start_line",
+        "end_line"
+      ],
+      "type": "object"
+    },
+    "ModelCatalogEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "context_window": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "free": {
+          "default": false,
+          "type": "boolean"
+        },
+        "has_key": {
+          "type": "boolean"
+        },
+        "health": {
+          "$ref": "#/$defs/ModelHealth"
+        },
+        "local": {
+          "default": false,
+          "type": "boolean"
+        },
+        "max_output_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "price": {
+          "$ref": "#/$defs/ModelPrice"
+        },
+        "protocol": {
+          "$ref": "#/$defs/Protocol"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "supports_reasoning": {
+          "type": "boolean"
+        },
+        "supports_tools": {
+          "type": "boolean"
+        },
+        "vram_mib": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "provider_id",
+        "model_id",
+        "display_name",
+        "protocol",
+        "supports_tools",
+        "supports_reasoning",
+        "has_key"
+      ],
+      "type": "object"
+    },
+    "ModelEffective": {
+      "enum": [
+        "next_call"
+      ],
+      "type": "string"
+    },
+    "ModelHealth": {
+      "additionalProperties": false,
+      "properties": {
+        "retry_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "state": {
+          "$ref": "#/$defs/HealthState"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "ModelPrice": {
+      "additionalProperties": false,
+      "description": "Decimal strings avoid floating-point drift in prices.",
+      "properties": {
+        "input_usd_per_mtok": {
+          "type": "string"
+        },
+        "output_usd_per_mtok": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "input_usd_per_mtok",
+        "output_usd_per_mtok"
+      ],
+      "type": "object"
+    },
+    "ModelRef": {
+      "additionalProperties": false,
+      "description": "Provider/model pair used to select a model call.",
+      "properties": {
+        "model_id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id",
+        "model_id"
+      ],
+      "type": "object"
+    },
+    "ModelTier": {
+      "enum": [
+        "light",
+        "standard",
+        "strong"
+      ],
+      "type": "string"
+    },
+    "ModelTiers": {
+      "additionalProperties": false,
+      "properties": {
+        "light": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "standard": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "strong": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "light",
+        "standard",
+        "strong"
+      ],
+      "type": "object"
+    },
+    "ModelsListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "ModelsListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "models": {
+          "items": {
+            "$ref": "#/$defs/ModelCatalogEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "models"
+      ],
+      "type": "object"
+    },
+    "ModelsRefreshParams": {
+      "additionalProperties": false,
+      "properties": {
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ModelsRefreshResult": {
+      "additionalProperties": false,
+      "properties": {
+        "models": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "models"
+      ],
+      "type": "object"
+    },
+    "OllamaLoaded": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "size_vram_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "until_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "model",
+        "size_vram_mib"
+      ],
+      "type": "object"
+    },
+    "OllamaPullParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "type": "object"
+    },
+    "OllamaPullResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "OllamaStatusParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "OllamaStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "gpu": {
+          "$ref": "#/$defs/GpuInfo"
+        },
+        "loaded": {
+          "items": {
+            "$ref": "#/$defs/OllamaLoaded"
+          },
+          "type": "array"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "running",
+        "loaded"
+      ],
+      "type": "object"
+    },
+    "PermissionCategory": {
+      "enum": [
+        "delete",
+        "install_or_download",
+        "outside_workspace",
+        "git_remote_or_reset",
+        "secret_file",
+        "external_agent",
+        "private_network",
+        "browser_submit",
+        "browser_credential",
+        "browser_download"
+      ],
+      "type": "string"
+    },
+    "PermissionDecision": {
+      "enum": [
+        "allow_once",
+        "deny"
+      ],
+      "type": "string"
+    },
+    "PermissionExpiry": {
+      "enum": [
+        "turn_end"
+      ],
+      "type": "string"
+    },
+    "PermissionResolvedBy": {
+      "enum": [
+        "user",
+        "cancel"
+      ],
+      "type": "string"
+    },
+    "PermissionRespondParams": {
+      "additionalProperties": false,
+      "properties": {
+        "approval_token": {
+          "type": "string"
+        },
+        "decision": {
+          "$ref": "#/$defs/PermissionDecision"
+        },
+        "request_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "approval_token",
+        "decision"
+      ],
+      "type": "object"
+    },
+    "PermissionRespondResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Profile": {
+      "enum": [
+        "dev",
+        "production"
+      ],
+      "type": "string"
+    },
+    "Protocol": {
+      "oneOf": [
+        {
+          "enum": [
+            "openai_chat",
+            "openai_responses",
+            "anthropic_messages"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "ollama",
+          "description": "Local Ollama runtime; models arrive through discovery.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProviderInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/AuthKind"
+        },
+        "base_url": {
+          "type": "string"
+        },
+        "builtin": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "protocol": {
+          "$ref": "#/$defs/Protocol"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "protocol",
+        "base_url",
+        "auth",
+        "builtin"
+      ],
+      "type": "object"
+    },
+    "ProvidersListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "ProvidersListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "providers": {
+          "items": {
+            "$ref": "#/$defs/ProviderInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "providers"
+      ],
+      "type": "object"
+    },
+    "ProvidersRemoveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "ProvidersRemoveResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "ProvidersTestParams": {
+      "additionalProperties": false,
+      "properties": {
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id"
+      ],
+      "type": "object"
+    },
+    "ProvidersTestResult": {
+      "additionalProperties": false,
+      "properties": {
+        "error_code": {
+          "type": "string"
+        },
+        "latency_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "type": "object"
+    },
+    "ProvidersUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/AuthKind"
+        },
+        "base_url": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "protocol": {
+          "$ref": "#/$defs/Protocol"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "protocol",
+        "base_url",
+        "auth"
+      ],
+      "type": "object"
+    },
+    "ProvidersUpsertResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "RecoveryProgress": {
+      "additionalProperties": false,
+      "properties": {
+        "done": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "total": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "phase",
+        "done",
+        "total"
+      ],
+      "type": "object"
+    },
+    "ReviewAction": {
+      "enum": [
+        "keep",
+        "revert"
+      ],
+      "type": "string"
+    },
+    "ReviewConflict": {
+      "additionalProperties": false,
+      "properties": {
+        "actual": {
+          "$ref": "#/$defs/VersionToken"
+        },
+        "expected": {
+          "$ref": "#/$defs/VersionToken"
+        },
+        "hunk_id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ReviewScope": {
+      "enum": [
+        "all",
+        "file",
+        "hunk"
+      ],
+      "type": "string"
+    },
+    "ReviewState": {
+      "enum": [
+        "unreviewed",
+        "kept",
+        "reverted",
+        "partial",
+        "conflict"
+      ],
+      "type": "string"
+    },
+    "RoutingCause": {
+      "enum": [
+        "auto",
+        "failover",
+        "budget_downgrade",
+        "escalation"
+      ],
+      "type": "string"
+    },
+    "RoutingSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "breaker": {
+          "$ref": "#/$defs/BreakerSettings"
+        },
+        "fallback_chain": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "free_first": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "free_first",
+        "fallback_chain",
+        "breaker"
+      ],
+      "type": "object"
+    },
+    "RoutingSource": {
+      "enum": [
+        "decision_model",
+        "deterministic",
+        "none"
+      ],
+      "type": "string"
+    },
+    "RpcError": {
+      "additionalProperties": false,
+      "description": "JSON-RPC error object for protocol v3.",
+      "properties": {
+        "code": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "data": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "data"
+      ],
+      "type": "object"
+    },
+    "SafeU64": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "SandboxMode": {
+      "enum": [
+        "restricted",
+        "job_only"
+      ],
+      "type": "string"
+    },
+    "SandboxSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/SandboxMode"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
+    "SearchBackend": {
+      "enum": [
+        "gemini_grounding",
+        "exa",
+        "browser"
+      ],
+      "type": "string"
+    },
+    "SearchCitation": {
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/SearchBackend"
+        },
+        "date": {
+          "type": "string"
+        },
+        "n": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "n",
+        "title",
+        "url",
+        "backend"
+      ],
+      "type": "object"
+    },
+    "SessionCancelParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "turn_id"
+      ],
+      "type": "object"
+    },
+    "SessionCancelResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "SessionCompactParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "SessionCompactResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "SessionDeleteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "SessionDeleteResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "SessionItem": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "update": {
+          "$ref": "#/$defs/SessionUpdate"
+        }
+      },
+      "required": [
+        "seq",
+        "update"
+      ],
+      "type": "object"
+    },
+    "SessionListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "type": "string"
+        },
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "query": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "SessionListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "next_cursor": {
+          "type": "string"
+        },
+        "sessions": {
+          "items": {
+            "$ref": "#/$defs/SessionSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sessions"
+      ],
+      "type": "object"
+    },
+    "SessionLoadParams": {
+      "additionalProperties": false,
+      "properties": {
+        "after_seq": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "before_seq": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "SessionLoadResult": {
+      "additionalProperties": false,
+      "properties": {
+        "has_more_before": {
+          "type": "boolean"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/SessionItem"
+          },
+          "type": "array"
+        },
+        "next_after_seq": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "items",
+        "has_more_before"
+      ],
+      "type": "object"
+    },
+    "SessionNewParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "title": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "model_ref"
+      ],
+      "type": "object"
+    },
+    "SessionNewResult": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "SessionPromptParams": {
+      "additionalProperties": false,
+      "properties": {
+        "client_request_id": {
+          "type": "string"
+        },
+        "content": {
+          "items": {
+            "$ref": "#/$defs/ContentBlock"
+          },
+          "type": "array"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "client_request_id",
+        "content"
+      ],
+      "type": "object"
+    },
+    "SessionPromptResult": {
+      "additionalProperties": false,
+      "properties": {
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "turn_id"
+      ],
+      "type": "object"
+    },
+    "SessionRenameParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "SessionRenameResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "SessionResumeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "interrupted_turn_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "interrupted_turn_id"
+      ],
+      "type": "object"
+    },
+    "SessionResumeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "turn_id"
+      ],
+      "type": "object"
+    },
+    "SessionSetModelParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "model_ref"
+      ],
+      "type": "object"
+    },
+    "SessionSetModelResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "SessionSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "last_turn_state": {
+          "$ref": "#/$defs/TurnState"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "workspace_id",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "SessionUpdate": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "model_ref": {
+              "$ref": "#/$defs/ModelRef"
+            },
+            "parent_turn_id": {
+              "type": "string"
+            },
+            "turn_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "turn_started",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "turn_id",
+            "model_ref"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "items": {
+                "$ref": "#/$defs/ContentBlock"
+              },
+              "type": "array"
+            },
+            "item_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "user_message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "item_id",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "agent_message_chunk",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "item_id",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "agent_reasoning_chunk",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "item_id",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "type": {
+              "const": "item_completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "item_id",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "args_preview": {
+              "type": "string"
+            },
+            "item_id": {
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/ToolKind"
+            },
+            "title": {
+              "type": "string"
+            },
+            "tool": {
+              "type": "string"
+            },
+            "tool_call_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "tool_call",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "item_id",
+            "tool_call_id",
+            "tool",
+            "title",
+            "kind",
+            "args_preview"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "citations": {
+              "items": {
+                "$ref": "#/$defs/SearchCitation"
+              },
+              "type": "array"
+            },
+            "content_ref": {
+              "type": "string"
+            },
+            "output_preview": {
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/$defs/ToolStatus"
+            },
+            "tool_call_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "tool_call_update",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tool_call_id",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "approval_token": {
+              "type": "string"
+            },
+            "category": {
+              "$ref": "#/$defs/PermissionCategory"
+            },
+            "command": {
+              "type": "string"
+            },
+            "expires": {
+              "$ref": "#/$defs/PermissionExpiry"
+            },
+            "paths": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "request_id": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "tool_call_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "permission_requested",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "request_id",
+            "tool_call_id",
+            "category",
+            "summary",
+            "paths",
+            "approval_token",
+            "expires"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "by": {
+              "$ref": "#/$defs/PermissionResolvedBy"
+            },
+            "decision": {
+              "$ref": "#/$defs/PermissionDecision"
+            },
+            "request_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "permission_resolved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "request_id",
+            "decision",
+            "by"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "changeset_id": {
+              "type": "string"
+            },
+            "files": {
+              "items": {
+                "$ref": "#/$defs/ChangeSetFileChange"
+              },
+              "type": "array"
+            },
+            "source": {
+              "$ref": "#/$defs/ChangeSource"
+            },
+            "type": {
+              "const": "changeset_applied",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "changeset_id",
+            "source",
+            "files"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "call_id": {
+              "type": "string"
+            },
+            "model_id": {
+              "type": "string"
+            },
+            "protocol": {
+              "$ref": "#/$defs/Protocol"
+            },
+            "provider_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "model_call_started",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "call_id",
+            "provider_id",
+            "model_id",
+            "protocol"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "call_id": {
+              "type": "string"
+            },
+            "error": {
+              "type": "string"
+            },
+            "stop_reason": {
+              "type": "string"
+            },
+            "type": {
+              "const": "model_call_finished",
+              "type": "string"
+            },
+            "usage": {
+              "$ref": "#/$defs/TokenUsage"
+            }
+          },
+          "required": [
+            "type",
+            "call_id",
+            "stop_reason"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "effective": {
+              "$ref": "#/$defs/ModelEffective"
+            },
+            "model_ref": {
+              "$ref": "#/$defs/ModelRef"
+            },
+            "type": {
+              "const": "model_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "model_ref",
+            "effective"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "tokens_before": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "type": {
+              "const": "compaction_started",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tokens_before"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "type": "string"
+            },
+            "tokens_after": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "tokens_before": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "type": {
+              "const": "compaction_completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tokens_before",
+            "tokens_after",
+            "item_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/TodoItem"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "todo_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "cause": {
+              "$ref": "#/$defs/RoutingCause"
+            },
+            "chosen": {
+              "$ref": "#/$defs/ModelRef"
+            },
+            "classifier": {
+              "$ref": "#/$defs/ModelRef"
+            },
+            "confidence": {
+              "type": "string"
+            },
+            "latency_ms": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "note": {
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/RoutingSource"
+            },
+            "task_type": {
+              "type": "string"
+            },
+            "tier": {
+              "$ref": "#/$defs/ModelTier"
+            },
+            "turn_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "routing_decided",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "turn_id",
+            "chosen",
+            "cause",
+            "source",
+            "latency_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            },
+            "run_id": {
+              "type": "string"
+            },
+            "step": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "target": {
+              "type": "string"
+            },
+            "tool_call_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "browser_step",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tool_call_id",
+            "run_id",
+            "step",
+            "action",
+            "url",
+            "ok"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "child_session_id": {
+              "type": "string"
+            },
+            "started_ms": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "task": {
+              "type": "string"
+            },
+            "type": {
+              "const": "subagent_started",
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "child_session_id",
+            "agent",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "child_session_id": {
+              "type": "string"
+            },
+            "finished_ms": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "status": {
+              "type": "string"
+            },
+            "summary_item_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "subagent_finished",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "child_session_id",
+            "status",
+            "summary_item_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "error": {
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/TurnState"
+            },
+            "stop_reason": {
+              "type": "string"
+            },
+            "turn_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "turn_completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "turn_id",
+            "state",
+            "stop_reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SessionUpdateNotification": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "update": {
+          "$ref": "#/$defs/SessionUpdate"
+        }
+      },
+      "required": [
+        "session_id",
+        "seq",
+        "update"
+      ],
+      "type": "object"
+    },
+    "SettingsGetParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "SettingsGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/HostSettings"
+        }
+      },
+      "required": [
+        "settings"
+      ],
+      "type": "object"
+    },
+    "SettingsUpdateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/HostSettings"
+        }
+      },
+      "required": [
+        "settings"
+      ],
+      "type": "object"
+    },
+    "SettingsUpdateResult": {
+      "additionalProperties": false,
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/HostSettings"
+        }
+      },
+      "required": [
+        "settings"
+      ],
+      "type": "object"
+    },
+    "ShutdownParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "ShutdownResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "StorageMode": {
+      "enum": [
+        "app_data",
+        "workspace"
+      ],
+      "type": "string"
+    },
+    "TodoItem": {
+      "additionalProperties": false,
+      "properties": {
+        "done": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "done"
+      ],
+      "type": "object"
+    },
+    "TokenUsage": {
+      "additionalProperties": false,
+      "properties": {
+        "cache_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "input_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "output_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "reasoning_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "input_tokens",
+        "output_tokens",
+        "reasoning_tokens",
+        "cache_tokens"
+      ],
+      "type": "object"
+    },
+    "ToolKind": {
+      "enum": [
+        "read",
+        "edit",
+        "exec",
+        "net",
+        "agent",
+        "search",
+        "browser",
+        "other"
+      ],
+      "type": "string"
+    },
+    "ToolStatus": {
+      "enum": [
+        "pending",
+        "running",
+        "completed",
+        "failed",
+        "denied",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "TreeEntryKind": {
+      "enum": [
+        "file",
+        "directory"
+      ],
+      "type": "string"
+    },
+    "TurnState": {
+      "enum": [
+        "queued",
+        "running",
+        "cancel_requested",
+        "cancel_acknowledged",
+        "cancelled",
+        "completed",
+        "failed",
+        "interrupted",
+        "failed_cleanup"
+      ],
+      "type": "string"
+    },
+    "UsageGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "cache_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "calls": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "cost_usd": {
+          "description": "Decimal string; absent until cost accounting lands.",
+          "type": "string"
+        },
+        "input_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "key": {
+          "type": "string"
+        },
+        "output_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "reasoning_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "key",
+        "input_tokens",
+        "output_tokens",
+        "reasoning_tokens",
+        "cache_tokens",
+        "calls"
+      ],
+      "type": "object"
+    },
+    "UsageGroupBy": {
+      "enum": [
+        "day",
+        "provider",
+        "model"
+      ],
+      "type": "string"
+    },
+    "UsageSummaryParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "group_by": {
+          "$ref": "#/$defs/UsageGroupBy"
+        },
+        "to": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "group_by"
+      ],
+      "type": "object"
+    },
+    "UsageSummaryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/UsageGroup"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups"
+      ],
+      "type": "object"
+    },
+    "VersionToken": {
+      "additionalProperties": false,
+      "description": "Version token of a file, used for optimistic concurrency.",
+      "properties": {
+        "mtime_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "sha256",
+        "size",
+        "mtime_ms"
+      ],
+      "type": "object"
+    },
+    "WebSearchSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "backends": {
+          "items": {
+            "$ref": "#/$defs/SearchBackend"
+          },
+          "type": "array"
+        },
+        "max_results": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "backends",
+        "max_results"
+      ],
+      "type": "object"
+    },
+    "WorkspaceCloseParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "WorkspaceCloseResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "WorkspaceListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "WorkspaceListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "workspaces": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "workspaces"
+      ],
+      "type": "object"
+    },
+    "WorkspaceOpenParams": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "WorkspaceOpenResult": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        },
+        "storage_mode": {
+          "$ref": "#/$defs/StorageMode"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "root",
+        "name",
+        "storage_mode"
+      ],
+      "type": "object"
+    },
+    "WorkspaceSetStorageParams": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/StorageMode"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "WorkspaceSetStorageResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "WorkspaceSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "is_open": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        },
+        "storage_mode": {
+          "$ref": "#/$defs/StorageMode"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "root",
+        "name",
+        "storage_mode",
+        "is_open"
+      ],
+      "type": "object"
+    },
+    "WorkspaceUpdate": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "paths": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "source": {
+              "$ref": "#/$defs/ChangeSource"
+            },
+            "type": {
+              "const": "files_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "paths",
+            "source"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "by_turn_id": {
+              "type": "string"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "lock_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "locked"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "paths": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "external_change_detected",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "changeset_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "review_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "changeset_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WorkspaceUpdateNotification": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "update": {
+          "$ref": "#/$defs/WorkspaceUpdate"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "seq",
+        "update"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://windagent.invalid/protocol.v3.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-protocol-version": 3
+}

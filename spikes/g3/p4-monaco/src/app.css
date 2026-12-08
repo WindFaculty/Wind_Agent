@@ -1,0 +1,40 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: "Segoe UI", sans-serif;
+  font-size: 13px;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.pane {
+  flex: 1 1 0;
+  min-height: 0;
+  border-bottom: 1px solid #c8c8c8;
+}
+
+.toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border-bottom: 1px solid #c8c8c8;
+}
+
+#version-log {
+  margin: 0;
+  padding: 4px 8px;
+  max-height: 96px;
+  overflow: auto;
+  font-size: 12px;
+  background: #f6f6f6;
+}

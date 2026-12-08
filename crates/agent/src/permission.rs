@@ -1,0 +1,184 @@
+//! Approval broker: tokens, pending questions and their resolution
+//! (SEC-G3-003, DES-G3-004, DES-G3-035).
+//!
+//! A question is bound to `{session_id, turn_id, tool_call_id, action_hash}`.
+//! The UI answers with `permission/respond`; the broker verifies and consumes
+//! the one-time token before allowing the tool to run. Turn end or cancel
+//! expires every remaining token of that turn.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+use windagent_policy::ApprovalTokens;
+use windagent_protocol::v3::{
+    ErrorCode, PermissionDecision, RequestId, SessionId, ToolCallId, TurnId,
+};
+
+/// Outcome of waiting for one permission question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaitOutcome {
+    Allow,
+    Deny,
+    Cancelled,
+}
+
+#[derive(Debug, Clone)]
+struct Binding {
+    session_id: SessionId,
+    turn_id: TurnId,
+    tool_call_id: ToolCallId,
+    action_hash: [u8; 32],
+}
+
+struct Pending {
+    turn_id: TurnId,
+    sender: oneshot::Sender<PermissionDecision>,
+    receiver: Option<oneshot::Receiver<PermissionDecision>>,
+}
+
+/// One minted question returned to the agent loop.
+#[derive(Debug)]
+pub struct PendingPermission {
+    pub request_id: RequestId,
+    pub token: String,
+}
+
+/// Per-session permission broker.
+#[derive(Default)]
+pub struct PermissionBroker {
+    tokens: ApprovalTokens,
+    bindings: Mutex<HashMap<String, Binding>>,
+    pending: Mutex<HashMap<String, Pending>>,
+}
+
+impl PermissionBroker {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Mints a token and registers a question that will be answered by
+    /// [`Self::respond`] and awaited with [`Self::wait`].
+    pub fn request(
+        &self,
+        request_id: RequestId,
+        session_id: &SessionId,
+        turn_id: &TurnId,
+        tool_call_id: &ToolCallId,
+        action_hash: &[u8; 32],
+    ) -> Result<PendingPermission, ErrorCode> {
+        let token = self.tokens.mint(
+            session_id.as_str(),
+            turn_id.as_str(),
+            tool_call_id.as_str(),
+            action_hash,
+        )?;
+        let key = request_id.as_str().to_string();
+        {
+            let mut bindings = self.bindings.lock().map_err(|_| ErrorCode::Internal)?;
+            bindings.insert(
+                key.clone(),
+                Binding {
+                    session_id: session_id.clone(),
+                    turn_id: turn_id.clone(),
+                    tool_call_id: tool_call_id.clone(),
+                    action_hash: *action_hash,
+                },
+            );
+        }
+        let (sender, receiver) = oneshot::channel();
+        {
+            let mut pending = self.pending.lock().map_err(|_| ErrorCode::Internal)?;
+            pending.insert(
+                key,
+                Pending {
+                    turn_id: turn_id.clone(),
+                    sender,
+                    receiver: Some(receiver),
+                },
+            );
+        }
+        Ok(PendingPermission {
+            request_id,
+            token: token.as_str().to_string(),
+        })
+    }
+
+    /// Verifies the token bound to this question, then resolves it.
+    ///
+    /// A wrong, mismatched or replayed token returns `approval_invalid`; a
+    /// token of a finished or cancelled turn returns `approval_expired`.
+    pub fn respond(
+        &self,
+        request_id: &RequestId,
+        decision: PermissionDecision,
+        token: &str,
+    ) -> Result<(), ErrorCode> {
+        let binding = {
+            let bindings = self.bindings.lock().map_err(|_| ErrorCode::Internal)?;
+            bindings
+                .get(request_id.as_str())
+                .cloned()
+                .ok_or(ErrorCode::ApprovalInvalid)?
+        };
+        self.tokens.verify_and_consume(
+            token,
+            binding.session_id.as_str(),
+            binding.turn_id.as_str(),
+            binding.tool_call_id.as_str(),
+            &binding.action_hash,
+        )?;
+        let mut pending = self.pending.lock().map_err(|_| ErrorCode::Internal)?;
+        let Some(entry) = pending.remove(request_id.as_str()) else {
+            return Err(ErrorCode::ApprovalInvalid);
+        };
+        let _ = entry.sender.send(decision);
+        Ok(())
+    }
+
+    /// Waits for an answer. Cancellation resolves the question as cancelled and
+    /// removes it, so a late `respond` sees the token as still valid but no
+    /// pending waiter; the caller reports `approval_invalid` then.
+    pub async fn wait(&self, request_id: &RequestId, cancel: &CancellationToken) -> WaitOutcome {
+        let receiver = {
+            let mut pending = match self.pending.lock() {
+                Ok(pending) => pending,
+                Err(_) => return WaitOutcome::Cancelled,
+            };
+            match pending.get_mut(request_id.as_str()) {
+                Some(entry) => match entry.receiver.take() {
+                    Some(receiver) => receiver,
+                    None => return WaitOutcome::Cancelled,
+                },
+                None => return WaitOutcome::Cancelled,
+            }
+        };
+        tokio::select! {
+            result = receiver => match result {
+                Ok(PermissionDecision::AllowOnce) => WaitOutcome::Allow,
+                Ok(PermissionDecision::Deny) => WaitOutcome::Deny,
+                Err(_) => WaitOutcome::Cancelled,
+            },
+            () = cancel.cancelled() => {
+                self.remove_pending(request_id);
+                WaitOutcome::Cancelled
+            }
+        }
+    }
+
+    /// Expires every token of a finished or cancelled turn and drops waiters.
+    pub fn end_turn(&self, turn_id: &TurnId) {
+        self.tokens.invalidate_turn(turn_id.as_str());
+        if let Ok(mut pending) = self.pending.lock() {
+            pending.retain(|_, entry| entry.turn_id != *turn_id);
+        }
+    }
+
+    fn remove_pending(&self, request_id: &RequestId) {
+        if let Ok(mut pending) = self.pending.lock() {
+            pending.remove(request_id.as_str());
+        }
+    }
+}

@@ -1,0 +1,27 @@
+Windows 11 x64 build 26300 | 05/12/2026 ICT
+Source: c5c818b57cd2b0a364edb300f3410fe80961f10a
+
+bun run dev
+VITE v8.4.1 ready in 182 ms
+Local: http://127.0.0.1:1420/
+Finished dev profile; Desktop opened automatically.
+
+bun run smoke -ObservePid 35708 -Profile dev -Retest
+UI Automation: profile dev; 0.1.0 / debug; Rust bridge READY; runtime probe READY; probe 0.1.0; handshake 16 ms.
+Health button produced correlation 583ce085-6baf-4197-8a28-ce1936ee35e0.
+
+Changed App.tsx h1 to "WindAgent HMR".
+5:48:16 PM [vite] (client) hmr update /src/App.tsx
+UI Automation: new text visible in Desktop PID 35708. Restored original text in the same PID.
+
+Changed only the runtime-host handshake version to "0.1.0-g0-test".
+Compiling windagent-runtime-host
+Finished dev profile in 0.70s.
+UI Automation (Desktop PID 15468): bridge READY, probe DEGRADED, VERSION_MISMATCH,
+no probe version or handshake result; correlation d8831ca5-7eb8-4067-be74-9032a520692a.
+Restored runtime-host source. Cargo rebuilt runtime host in 0.69s.
+UI Automation (Desktop PID 35240): bridge READY, probe READY, probe 0.1.0, handshake 12 ms.
+
+Closed Desktop normally; no Desktop or runtime-host processes remained.
+2026-12-05T10:48:20.112172Z probe_stopped pid=29620 graceful=true correlation=147ce9bd-4a20-48d0-a298-9ad6634d8045
+bun run dev exited 0; temporary source edits reverted.

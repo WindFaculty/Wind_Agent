@@ -1,0 +1,49 @@
+{
+  "name": "own_thinking_blocks",
+  "source": "own",
+  "transform": "chat_response_to_messages",
+  "note": "Chat reasoning_content should become an Anthropic thinking block (with provider signature if available).",
+  "ignore": [
+    "/id",
+    "/model",
+    "/usage",
+    "/stop_sequence"
+  ],
+  "input": {
+    "id": "chatcmpl_t1",
+    "object": "chat.completion",
+    "created": 1700000000,
+    "model": "chat-test-model",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "reasoning_content": "check the weather first",
+          "content": "Sunny."
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 5,
+      "completion_tokens": 4,
+      "total_tokens": 9
+    }
+  },
+  "expected": {
+    "role": "assistant",
+    "type": "message",
+    "content": [
+      {
+        "type": "thinking",
+        "thinking": "check the weather first"
+      },
+      {
+        "type": "text",
+        "text": "Sunny."
+      }
+    ],
+    "stop_reason": "end_turn"
+  }
+}

@@ -1,0 +1,2088 @@
+import type {
+  AgentInfo,
+  BrowserRunState,
+  ChangeSetFile,
+  ChangeSetSummary,
+  ContentBlock,
+  ErrorCode,
+  FileChangeStatus,
+  FsReadResult,
+  FsTreeEntry,
+  FsTreeResult,
+  HostSettings,
+  HostUpdate,
+  ModelCatalogEntry,
+  ModelRef,
+  ProviderInfo,
+  ReviewConflict,
+  ReviewState,
+  SessionItem,
+  SessionLoadResult,
+  SessionSummary,
+  SessionUpdate,
+  TurnState,
+  VersionToken,
+} from "../../generated/protocol";
+import { RpcCallError, type Method, type MethodTypes, type UpdateEnvelope } from "../client";
+import type { HostClient } from "../host";
+import {
+  buildDemoChangesets,
+  recomputeReviewState,
+  summaryOf,
+  type MockChangeSet,
+  type MockChangeSetFile,
+  type MockHunk,
+} from "./changesets";
+import {
+  AGENT_REPLY,
+  FIXTURE_FILES,
+  FIXTURE_ROOT,
+  MOCK_MARKER,
+  SECOND_FIXTURE_ROOT,
+  isSecretPath,
+} from "./fixtures";
+import { aggregateUsage, buildUsageRecords, type UsageRecord } from "./usage";
+
+interface MockFile {
+  content: string;
+  version: VersionToken;
+}
+
+interface MockWorkspace {
+  workspaceId: string;
+  name: string;
+  root: string;
+  storageMode: "app_data" | "workspace";
+  isOpen: boolean;
+  openedMs: number;
+  files: Map<string, MockFile>;
+  nextSeq: number;
+  lockedBy?: string;
+}
+
+interface MockSession {
+  sessionId: string;
+  workspaceId: string;
+  title?: string;
+  modelRef: ModelRef;
+  updatedMs: number;
+  events: SessionItem[];
+  nextSeq: number;
+  activeTurnId?: string;
+}
+
+interface MockStream {
+  sessionId: string;
+  turnId: string;
+  queue: SessionUpdate[];
+  timer: ReturnType<typeof setTimeout> | null;
+  cancelled: boolean;
+  blockedOn?: string;
+}
+
+interface PendingPermission {
+  request: PermissionRequested;
+  sessionId: string;
+  turnId: string;
+  stream: MockStream;
+}
+
+interface MockBrowserRun {
+  runId: string;
+  sessionId: string;
+  url: string;
+  title?: string;
+  frame?: string;
+  state: BrowserRunState;
+}
+
+interface MockState {
+  workspaces: Map<string, MockWorkspace>;
+  sessions: Map<string, MockSession>;
+  streams: Map<string, MockStream>;
+  changesets: Map<string, MockChangeSet>;
+  blobs: Map<string, string | Uint8Array>;
+  browserRuns: Map<string, MockBrowserRun>;
+  settings: HostSettings;
+  providers: ProviderInfo[];
+  credentials: Record<string, boolean>;
+  pendingPermissions: Map<string, PendingPermission>;
+  expiredPermissions: Set<string>;
+  usage: UsageRecord[];
+  pulledModels: ModelCatalogEntry[];
+  subscribers: Set<(update: UpdateEnvelope) => void>;
+  opening: number;
+  turns: number;
+  sessionCounter: number;
+  permissionCounter: number;
+  hostSeq: number;
+  clock: number;
+}
+
+type PermissionRequested = Extract<SessionUpdate, { type: "permission_requested" }>;
+
+const MODEL_REF: ModelRef = {
+  provider_id: "nvidia",
+  model_id: "minimaxai/minimax-m3.1-flash",
+};
+
+const MODELS: ModelCatalogEntry[] = [
+  {
+    provider_id: "nvidia",
+    model_id: "minimaxai/minimax-m3.1-flash",
+    display_name: "MiniMax M3.1 Flash",
+    protocol: "openai_chat",
+    context_window: 262_144,
+    supports_tools: true,
+    supports_reasoning: true,
+    has_key: true,
+  },
+  {
+    provider_id: "openrouter",
+    model_id: "recursive/flint-v1.1:free",
+    display_name: "Flint v1.1 (free)",
+    protocol: "openai_chat",
+    context_window: 262_144,
+    max_output_tokens: 235_929,
+    supports_tools: true,
+    supports_reasoning: true,
+    has_key: false,
+    free: true,
+  },
+  {
+    provider_id: "openrouter",
+    model_id: "perplexity/pplx-decider-v1.3:free",
+    display_name: "Perplexity Decider (free)",
+    protocol: "openai_chat",
+    context_window: 32_768,
+    supports_tools: false,
+    supports_reasoning: false,
+    has_key: false,
+    free: true,
+  },
+  {
+    provider_id: "openai",
+    model_id: "gpt-5.2",
+    display_name: "GPT-5.2",
+    protocol: "openai_responses",
+    context_window: 400_000,
+    max_output_tokens: 128_000,
+    supports_tools: true,
+    supports_reasoning: true,
+    has_key: false,
+  },
+  {
+    provider_id: "anthropic",
+    model_id: "claude-sonnet-4.5",
+    display_name: "Claude Sonnet 4.5",
+    protocol: "anthropic_messages",
+    context_window: 200_000,
+    max_output_tokens: 64_000,
+    supports_tools: true,
+    supports_reasoning: true,
+    has_key: true,
+  },
+  {
+    provider_id: "nvidia",
+    model_id: "deepseek-ai/deepseek-v4",
+    display_name: "DeepSeek V4",
+    protocol: "openai_chat",
+    supports_tools: true,
+    supports_reasoning: false,
+    has_key: true,
+  },
+  {
+    provider_id: "local-llm",
+    model_id: "llama-3.2-3b",
+    display_name: "Llama 3.2 3B (local)",
+    protocol: "openai_chat",
+    max_output_tokens: 8_192,
+    supports_tools: false,
+    supports_reasoning: false,
+    has_key: false,
+    local: true,
+    vram_mib: 3_072,
+  },
+  {
+    provider_id: "ollama",
+    model_id: "qwen2.5-coder:7b",
+    display_name: "Qwen 2.5 Coder 7B",
+    protocol: "ollama",
+    context_window: 32_768,
+    supports_tools: true,
+    supports_reasoning: false,
+    has_key: false,
+    local: true,
+    vram_mib: 5_120,
+  },
+];
+
+const BUILTIN_PROVIDERS: ProviderInfo[] = [
+  {
+    id: "nvidia",
+    name: "NVIDIA NIM",
+    protocol: "openai_chat",
+    base_url: "https://integrate.api.nvidia.com/v1",
+    auth: "bearer",
+    builtin: true,
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    protocol: "openai_chat",
+    base_url: "https://openrouter.ai/api/v1",
+    auth: "bearer",
+    builtin: true,
+  },
+  {
+    id: "openai",
+    name: "OpenAI",
+    protocol: "openai_responses",
+    base_url: "https://api.openai.com/v1",
+    auth: "bearer",
+    builtin: true,
+  },
+  {
+    id: "anthropic",
+    name: "Anthropic",
+    protocol: "anthropic_messages",
+    base_url: "https://api.anthropic.com/v1",
+    auth: "x-api-key",
+    builtin: true,
+  },
+  {
+    id: "ollama",
+    name: "Ollama",
+    protocol: "ollama",
+    base_url: "http://127.0.0.1:11434",
+    auth: "none",
+    builtin: true,
+  },
+];
+
+const CUSTOM_PROVIDER: ProviderInfo = {
+  id: "local-llm",
+  name: "Ollama local",
+  protocol: "openai_chat",
+  base_url: "http://127.0.0.1:11434/v1",
+  auth: "bearer",
+  builtin: false,
+};
+
+function checksum(content: string): string {
+  // Mock-only checksum: the browser has no synchronous SHA-256, and version
+  // equality is all the conflict flow needs.
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < content.length; index += 1) {
+    hash ^= content.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0").repeat(8);
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 1) {
+    binary += String.fromCharCode(bytes[index] ?? 0);
+  }
+  return btoa(binary);
+}
+
+// Minimal 1x1 PNG bytes for mock browser live-view frames.
+const MOCK_PNG_FRAME = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+  0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0x68, 0x60, 0xf8, 0x0f,
+  0x00, 0x01, 0x04, 0x01, 0x00, 0x3f, 0x8b, 0x5f, 0xd8, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+  0x44, 0xae, 0x42, 0x60, 0x82,
+]);
+
+function emitBrowserUpdate(state: MockState, run: MockBrowserRun): void {
+  notify(state, {
+    method: "browser/update",
+    params: {
+      session_id: run.sessionId,
+      run_id: run.runId,
+      url: run.url,
+      ...(run.title === undefined ? {} : { title: run.title }),
+      ...(run.frame === undefined ? {} : { frame: run.frame }),
+      state: run.state,
+    },
+  });
+}
+
+function mockError(message: string, data: ErrorCode, code = -32010): RpcCallError {
+  return new RpcCallError({ code, message, data });
+}
+
+function slug(text: string): string {
+  const base = text.split(/[\\/]/).filter(Boolean).pop() ?? "workspace";
+  return base.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "workspace";
+}
+
+function buildFiles(clock: () => number): Map<string, MockFile> {
+  return new Map(
+    FIXTURE_FILES.map((file) => [
+      file.path,
+      {
+        content: file.content,
+        version: {
+          sha256: checksum(file.content),
+          size: new TextEncoder().encode(file.content).length,
+          mtime_ms: clock(),
+        },
+      },
+    ]),
+  );
+}
+
+function createWorkspace(state: MockState, root: string): MockWorkspace {
+  const workspaceId = `ws-${slug(root)}`;
+  const workspace: MockWorkspace = {
+    workspaceId,
+    name: slug(root),
+    root,
+    storageMode: "app_data",
+    isOpen: false,
+    openedMs: 0,
+    files: buildFiles(() => (state.clock += 1)),
+    nextSeq: 1,
+  };
+  state.workspaces.set(workspaceId, workspace);
+  return workspace;
+}
+
+function notify(state: MockState, update: UpdateEnvelope): void {
+  for (const subscriber of state.subscribers) {
+    subscriber(update);
+  }
+}
+
+function emitHostUpdate(state: MockState, update: HostUpdate): void {
+  const seq = state.hostSeq;
+  state.hostSeq += 1;
+  notify(state, { method: "host/update", params: { seq, update } });
+}
+
+function emitSession(state: MockState, session: MockSession, update: SessionUpdate): void {
+  const seq = session.nextSeq;
+  session.nextSeq += 1;
+  session.events.push({ seq, update });
+  session.updatedMs = Date.now();
+  notify(state, {
+    method: "session/update",
+    params: { session_id: session.sessionId, seq, update },
+  });
+}
+
+function emitWorkspace(
+  state: MockState,
+  workspace: MockWorkspace,
+  update: Extract<UpdateEnvelope, { method: "workspace/update" }>["params"]["update"],
+): void {
+  const seq = workspace.nextSeq;
+  workspace.nextSeq += 1;
+  notify(state, {
+    method: "workspace/update",
+    params: { workspace_id: workspace.workspaceId, seq, update },
+  });
+}
+
+function appendEvent(session: MockSession, update: SessionUpdate): void {
+  const seq = session.nextSeq;
+  session.nextSeq += 1;
+  session.events.push({ seq, update });
+}
+
+function lastTurnState(session: MockSession): TurnState | undefined {
+  for (let index = session.events.length - 1; index >= 0; index -= 1) {
+    const update = session.events[index]?.update;
+    if (update?.type === "turn_completed") return update.state;
+  }
+  return undefined;
+}
+
+function sessionMatchesQuery(session: MockSession, query: string): boolean {
+  const needle = query.toLowerCase();
+  if (session.sessionId.toLowerCase().includes(needle)) return true;
+  if (session.title?.toLowerCase().includes(needle)) return true;
+  return session.events.some((item) => {
+    if (item.update.type === "user_message") {
+      return item.update.content.some(
+        (block) => block.type === "text" && block.text.toLowerCase().includes(needle),
+      );
+    }
+    if (item.update.type === "agent_message_chunk") {
+      return item.update.text.toLowerCase().includes(needle);
+    }
+    return false;
+  });
+}
+
+function sumWorkspace(
+  state: MockState,
+  workspace: MockWorkspace,
+  query?: string,
+  limit?: number,
+): SessionSummary[] {
+  const sessions = [...state.sessions.values()]
+    .filter((session) => session.workspaceId === workspace.workspaceId)
+    .filter((session) => (query && query.length > 0 ? sessionMatchesQuery(session, query) : true))
+    .sort((left, right) => right.updatedMs - left.updatedMs);
+  const limited = limit === undefined ? sessions : sessions.slice(0, limit);
+  return limited.map((session) => ({
+    session_id: session.sessionId,
+    workspace_id: session.workspaceId,
+    ...(session.title === undefined ? {} : { title: session.title }),
+    updated_ms: session.updatedMs,
+    ...(lastTurnState(session) === undefined
+      ? {}
+      : { last_turn_state: lastTurnState(session) }),
+  }));
+}
+
+function workspaceSummary(workspace: MockWorkspace) {
+  return {
+    workspace_id: workspace.workspaceId,
+    root: workspace.root,
+    name: workspace.name,
+    storage_mode: workspace.storageMode,
+    is_open: workspace.isOpen,
+  };
+}
+
+function treeFor(workspace: MockWorkspace, path: string, depth: number): FsTreeEntry[] {
+  const prefix = path === "" ? "" : `${path.replace(/\/+$/, "")}/`;
+  const entries = new Map<string, FsTreeEntry>();
+  for (const filePath of workspace.files.keys()) {
+    if (!filePath.startsWith(prefix)) continue;
+    const rest = filePath.slice(prefix.length);
+    const slash = rest.indexOf("/");
+    const entryPath = slash === -1 ? filePath : `${prefix}${rest.slice(0, slash)}`;
+    entries.set(entryPath, {
+      path: entryPath,
+      kind: slash === -1 ? "file" : "directory",
+      is_secret: slash === -1 && isSecretPath(entryPath),
+      is_ignored: entryPath === "dist" || entryPath.startsWith("dist/"),
+    });
+  }
+  const direct = [...entries.values()].sort((left, right) => {
+    if (left.kind !== right.kind) return left.kind === "directory" ? -1 : 1;
+    return left.path.localeCompare(right.path);
+  });
+  if (depth <= 1) return direct;
+  const nested: FsTreeEntry[] = [];
+  for (const entry of direct) {
+    if (entry.kind === "directory") nested.push(...treeFor(workspace, entry.path, depth - 1));
+  }
+  return [...direct, ...nested];
+}
+
+function readFile(state: MockState, workspace: MockWorkspace, path: string): FsReadResult {
+  const file = workspace.files.get(path);
+  if (!file) throw mockError(`Không tìm thấy tệp ${path}`, { code: "not_found" });
+  const eol = file.content.includes("\r\n") ? "\r\n" : "\n";
+  return {
+    content: file.content,
+    version: file.version,
+    encoding: "utf-8",
+    eol,
+    bom: false,
+    total_lines: file.content.split("\n").length,
+    truncated: false,
+  };
+}
+
+function chunkText(text: string, parts: number): string[] {
+  if (text.length === 0) return [];
+  const count = Math.min(parts, text.length);
+  return Array.from({ length: count }, (_, index) =>
+    text.slice(Math.floor((index * text.length) / count), Math.floor(((index + 1) * text.length) / count)),
+  );
+}
+
+function versionFor(state: MockState, content: string): VersionToken {
+  return {
+    sha256: checksum(content),
+    size: new TextEncoder().encode(content).length,
+    mtime_ms: (state.clock += 1),
+  };
+}
+
+function finishStream(state: MockState, stream: MockStream): void {
+  if (stream.timer !== null) clearTimeout(stream.timer);
+  stream.timer = null;
+  state.streams.delete(stream.sessionId);
+  const session = state.sessions.get(stream.sessionId);
+  const workspace = session ? state.workspaces.get(session.workspaceId) : undefined;
+  if (session) session.activeTurnId = undefined;
+  if (workspace?.lockedBy === stream.turnId) {
+    workspace.lockedBy = undefined;
+    emitWorkspace(state, workspace, { type: "lock_changed", locked: false });
+  }
+}
+
+function beginTurn(state: MockState, session: MockSession, turnId: string): MockWorkspace {
+  const workspace = state.workspaces.get(session.workspaceId);
+  if (!workspace) throw mockError("Workspace không tồn tại", { code: "not_found" });
+  workspace.lockedBy = turnId;
+  emitWorkspace(state, workspace, { type: "lock_changed", locked: true, by_turn_id: turnId });
+  return workspace;
+}
+
+function nextTurnId(state: MockState): string {
+  state.turns += 1;
+  return `turn-mock-${state.turns}`;
+}
+
+function scheduleStream(state: MockState, stream: MockStream): void {
+  const step = (): void => {
+    if (stream.cancelled) return;
+    const update = stream.queue.shift();
+    if (!update) {
+      finishStream(state, stream);
+      return;
+    }
+    const session = state.sessions.get(stream.sessionId);
+    if (!session) {
+      finishStream(state, stream);
+      return;
+    }
+    emitSession(state, session, update);
+    if (update.type === "permission_requested") {
+      stream.blockedOn = update.request_id;
+      return;
+    }
+    if (update.type === "turn_completed") {
+      finishStream(state, stream);
+      return;
+    }
+    stream.timer = setTimeout(step, 30);
+  };
+  stream.timer = setTimeout(step, 0);
+}
+
+function permissionFor(
+  state: MockState,
+  session: MockSession,
+  stream: MockStream,
+  turnId: string,
+): PermissionRequested {
+  state.permissionCounter += 1;
+  const requestId = `perm-${turnId}-${state.permissionCounter}`;
+  const request: PermissionRequested = {
+    type: "permission_requested",
+    request_id: requestId,
+    tool_call_id: `toolcall-${turnId}-exec`,
+    category: "install_or_download",
+    summary: "Cài gói npm left-pad để chạy kiểm thử cho workspace.",
+    paths: [],
+    command: "npm install left-pad",
+    approval_token: `mock-approval-${state.permissionCounter}-${turnId}`,
+    expires: "turn_end",
+  };
+  state.pendingPermissions.set(requestId, {
+    request,
+    sessionId: session.sessionId,
+    turnId,
+    stream,
+  });
+  return request;
+}
+
+function startStream(
+  state: MockState,
+  session: MockSession,
+  turnId: string,
+  content: ContentBlock[],
+): void {
+  beginTurn(state, session, turnId);
+  const stream: MockStream = {
+    sessionId: session.sessionId,
+    turnId,
+    queue: [],
+    timer: null,
+    cancelled: false,
+  };
+  state.streams.set(session.sessionId, stream);
+
+  const promptText = content.map((block) => (block.type === "text" ? block.text : "")).join(" ");
+  const wantsPermission = /npm|install|cài đặt/i.test(promptText);
+  const wantsSearch = /web_search|tìm web/i.test(promptText);
+  const wantsBrowser = /browser|trình duyệt/i.test(promptText);
+
+  const queue: SessionUpdate[] = [
+    { type: "turn_started", turn_id: turnId, model_ref: session.modelRef },
+    { type: "user_message", item_id: `item-${turnId}-user`, content },
+  ];
+
+  if (wantsSearch || wantsBrowser) {
+    queue.push({
+      type: "routing_decided",
+      turn_id: turnId,
+      chosen: session.modelRef,
+      cause: "auto",
+      tier: "standard",
+      task_type: wantsBrowser ? "browser" : "search",
+      source: "deterministic",
+      confidence: "0.88",
+      latency_ms: 4,
+    });
+  }
+
+  queue.push({
+    type: "model_call_started",
+    call_id: `call-${turnId}-1`,
+    provider_id: session.modelRef.provider_id,
+    model_id: session.modelRef.model_id,
+    protocol: "openai_chat",
+  });
+
+  const reasoning =
+    "Tôi cần kiểm tra cấu trúc workspace, sau đó đọc các tệp chính và tổng hợp câu trả lời ngắn gọn.";
+  for (const text of chunkText(reasoning, 4)) {
+    queue.push({ type: "agent_reasoning_chunk", item_id: `item-${turnId}-reasoning`, text });
+  }
+  for (const text of chunkText(AGENT_REPLY, 40)) {
+    queue.push({ type: "agent_message_chunk", item_id: `item-${turnId}-assistant`, text });
+  }
+  queue.push(
+    {
+      type: "todo_updated",
+      items: [
+        { text: "Đọc cấu trúc workspace", done: true },
+        { text: "Tổng hợp câu trả lời", done: false },
+        { text: "Cập nhật ChangeSet", done: false },
+      ],
+    },
+    {
+      type: "tool_call",
+      item_id: `item-${turnId}-tool`,
+      tool_call_id: `toolcall-${turnId}`,
+      tool: "read_file",
+      title: "Đọc tệp src/main.ts",
+      kind: "read",
+      args_preview: '{"path":"src/main.ts"}',
+    },
+    {
+      type: "tool_call_update",
+      tool_call_id: `toolcall-${turnId}`,
+      status: "completed",
+      output_preview: 'import { createServer } from "./app";\nconst server = createServer({ port: 4310 });',
+    },
+  );
+
+  if (wantsSearch) {
+    queue.push(
+      {
+        type: "tool_call",
+        item_id: `item-${turnId}-search`,
+        tool_call_id: `toolcall-${turnId}-search`,
+        tool: "web_search",
+        title: "Tìm kiếm tài liệu",
+        kind: "search",
+        args_preview: '{"query":"windagent protocol v3"}',
+      },
+      {
+        type: "tool_call_update",
+        tool_call_id: `toolcall-${turnId}-search`,
+        status: "completed",
+        output_preview: "[1] WindAgent Protocol v3 — https://docs.example.invalid/protocol",
+        citations: [
+          {
+            n: 1,
+            title: "WindAgent Protocol v3",
+            url: "https://docs.example.invalid/protocol",
+            date: "2026-12-01",
+            backend: "exa",
+          },
+          {
+            n: 2,
+            title: "CDP Screencast Spec",
+            url: "https://chromedevtools.github.io/devtools-protocol/",
+            backend: "exa",
+          },
+        ],
+      },
+    );
+  }
+
+  if (wantsBrowser) {
+    const runId = `run-${turnId}`;
+    const frameRef = "mock-browser-frame-1";
+    state.blobs.set(frameRef, MOCK_PNG_FRAME);
+    const run: MockBrowserRun = {
+      runId,
+      sessionId: session.sessionId,
+      url: "https://accounts.example.invalid/login",
+      title: "Đăng nhập tài khoản",
+      frame: frameRef,
+      state: "running",
+    };
+    state.browserRuns.set(runId, run);
+    emitBrowserUpdate(state, run);
+    queue.push({
+      type: "browser_step",
+      tool_call_id: `toolcall-${turnId}`,
+      run_id: runId,
+      step: 1,
+      action: "navigate",
+      url: run.url,
+      ok: true,
+    });
+    state.permissionCounter += 1;
+    const askId = `perm-browser-${turnId}`;
+    const ask: PermissionRequested = {
+      type: "permission_requested",
+      request_id: askId,
+      tool_call_id: `toolcall-${turnId}`,
+      category: "browser_submit",
+      summary: "Gửi biểu mẫu đăng nhập trên trang tài khoản.",
+      paths: [run.url, "form đăng nhập"],
+      approval_token: `mock-approval-browser-${state.permissionCounter}-${turnId}`,
+      expires: "turn_end",
+    };
+    state.pendingPermissions.set(askId, {
+      request: ask,
+      sessionId: session.sessionId,
+      turnId,
+      stream,
+    });
+    run.state = "waiting_owner";
+    emitBrowserUpdate(state, run);
+    queue.push(ask);
+  }
+
+  if (wantsPermission) {
+    queue.push({
+      type: "tool_call",
+      item_id: `item-${turnId}-exec`,
+      tool_call_id: `toolcall-${turnId}-exec`,
+      tool: "run_command",
+      title: "Chạy npm install left-pad",
+      kind: "exec",
+      args_preview: '{"command":"npm install left-pad"}',
+    });
+    queue.push(permissionFor(state, session, stream, turnId));
+    queue.push({
+      type: "tool_call_update",
+      tool_call_id: `toolcall-${turnId}-exec`,
+      status: "completed",
+      output_preview: "added 1 package in 1.2s",
+    });
+  }
+
+  queue.push(
+    {
+      type: "model_call_finished",
+      call_id: `call-${turnId}-1`,
+      stop_reason: "end_turn",
+      usage: { input_tokens: 1_240, output_tokens: 386, reasoning_tokens: 64, cache_tokens: 0 },
+    },
+    {
+      type: "turn_completed",
+      turn_id: turnId,
+      state: "completed",
+      stop_reason: "end_turn",
+    },
+  );
+
+  stream.queue = queue;
+  emitHostUpdate(state, { type: "usage_recorded", call_id: `call-${turnId}-1` });
+  scheduleStream(state, stream);
+}
+
+function startResumeStream(
+  state: MockState,
+  session: MockSession,
+  turnId: string,
+  parentTurnId: string,
+): void {
+  beginTurn(state, session, turnId);
+  const stream: MockStream = {
+    sessionId: session.sessionId,
+    turnId,
+    queue: [],
+    timer: null,
+    cancelled: false,
+  };
+  state.streams.set(session.sessionId, stream);
+  const queue: SessionUpdate[] = [
+    { type: "turn_started", turn_id: turnId, parent_turn_id: parentTurnId, model_ref: session.modelRef },
+    {
+      type: "model_call_started",
+      call_id: `call-${turnId}-1`,
+      provider_id: session.modelRef.provider_id,
+      model_id: session.modelRef.model_id,
+      protocol: "openai_chat",
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: `item-${turnId}-assistant`,
+      text: "Tôi đã tiếp tục lượt bị gián đoạn và giữ nguyên các bước đã hoàn tất.",
+    },
+    {
+      type: "model_call_finished",
+      call_id: `call-${turnId}-1`,
+      stop_reason: "end_turn",
+      usage: { input_tokens: 820, output_tokens: 96, reasoning_tokens: 0, cache_tokens: 0 },
+    },
+    {
+      type: "turn_completed",
+      turn_id: turnId,
+      state: "completed",
+      stop_reason: "end_turn",
+    },
+  ];
+  stream.queue = queue;
+  scheduleStream(state, stream);
+}
+
+function expirePermissionsForSession(state: MockState, sessionId: string): PermissionRequested[] {
+  const expired: PermissionRequested[] = [];
+  for (const [requestId, pending] of state.pendingPermissions) {
+    if (pending.sessionId !== sessionId) continue;
+    expired.push(pending.request);
+    state.pendingPermissions.delete(requestId);
+    state.expiredPermissions.add(requestId);
+  }
+  return expired;
+}
+
+function applyDemoWorkspace(state: MockState, workspace: MockWorkspace, changesets: MockChangeSet[]): void {
+  for (const changeset of changesets) {
+    for (const file of changeset.files) {
+      if (file.status === "deleted") {
+        workspace.files.delete(file.path);
+        continue;
+      }
+      workspace.files.set(file.path, {
+        content: file.postContent,
+        version: versionFor(state, file.postContent),
+      });
+    }
+  }
+}
+
+function seedSession(
+  state: MockState,
+  workspace: MockWorkspace,
+  sessionId: string,
+  title: string,
+  updatedMs: number,
+  events: SessionUpdate[],
+): MockSession {
+  const session: MockSession = {
+    sessionId,
+    workspaceId: workspace.workspaceId,
+    title,
+    modelRef: MODEL_REF,
+    updatedMs,
+    events: [],
+    nextSeq: 1,
+  };
+  for (const update of events) appendEvent(session, update);
+  state.sessions.set(sessionId, session);
+  return session;
+}
+
+function changesetEvents(changeset: MockChangeSet): SessionUpdate {
+  return {
+    type: "changeset_applied",
+    changeset_id: changeset.changesetId,
+    source: changeset.source,
+    files: changeset.files.map((file) => ({
+      path: file.path,
+      status: file.status,
+      added: file.added,
+      removed: file.removed,
+    })),
+  };
+}
+
+function seedDemoSessions(
+  state: MockState,
+  workspace: MockWorkspace,
+  changesets: MockChangeSet[],
+): void {
+  const first = changesets.find((changeset) => changeset.changesetId === "cs-demo-1");
+  const second = changesets.find((changeset) => changeset.changesetId === "cs-demo-2");
+  const now = Date.now();
+  seedSession(state, workspace, "sess-demo-1", "Sửa lỗi build", now - 600_000, [
+    { type: "turn_started", turn_id: "turn-demo-1", model_ref: MODEL_REF },
+    {
+      type: "user_message",
+      item_id: "item-demo-1-user",
+      content: [{ type: "text", text: "Đổi cổng server sang 4311 và thêm health check." }],
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: "item-demo-1-assistant",
+      text: "Tôi giao phần kiểm tra cho Codex CLI và tổng hợp kết quả.",
+    },
+    {
+      type: "subagent_started",
+      child_session_id: "sess-demo-codex",
+      agent: "codex",
+      version: "0.48.2",
+      task: "Rà soát src/app.ts và báo lỗi build.",
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: "item-demo-1-codex",
+      text: "Codex đã rà soát xong.",
+    },
+    {
+      type: "subagent_finished",
+      child_session_id: "sess-demo-codex",
+      status: "completed",
+      summary_item_id: "item-codex-1-assistant",
+    },
+    ...(first ? [changesetEvents(first)] : []),
+    { type: "turn_completed", turn_id: "turn-demo-1", state: "completed", stop_reason: "end_turn" },
+    { type: "turn_started", turn_id: "turn-demo-2", model_ref: MODEL_REF },
+    {
+      type: "user_message",
+      item_id: "item-demo-2-user",
+      content: [{ type: "text", text: "Thêm peek cho Queue và ghi chú duyệt." }],
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: "item-demo-2-assistant",
+      text: "Tôi đã thêm `peek()`, đổi `drain(limit)` và tạo ghi chú duyệt.",
+    },
+    {
+      type: "subagent_started",
+      child_session_id: "sess-demo-child",
+      agent: "internal",
+      task: "Thêm hàm peek cho Queue và viết test.",
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: "item-demo-2-subagent",
+      text: "Agent con đã hoàn tất phần Queue.",
+    },
+    {
+      type: "subagent_finished",
+      child_session_id: "sess-demo-child",
+      status: "completed",
+      summary_item_id: "item-demo-child-assistant",
+    },
+    ...(second ? [changesetEvents(second)] : []),
+    { type: "turn_completed", turn_id: "turn-demo-2", state: "completed", stop_reason: "end_turn" },
+  ]);
+  seedSession(state, workspace, "sess-demo-2", "Khảo sát workspace", now - 300_000, [
+    { type: "turn_started", turn_id: "turn-demo-3", model_ref: MODEL_REF },
+    {
+      type: "user_message",
+      item_id: "item-demo-3-user",
+      content: [{ type: "text", text: "Đọc cấu trúc dự án và liệt kê các tệp chính." }],
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: "item-demo-3-assistant",
+      text: "Tôi đang đọc cây tệp thì lượt chạy bị gián đoạn.",
+    },
+    {
+      type: "turn_completed",
+      turn_id: "turn-demo-3",
+      state: "interrupted",
+      stop_reason: "interrupted",
+    },
+  ]);
+  seedSession(state, workspace, "sess-demo-child", "Agent con: Queue.peek", now - 450_000, [
+    { type: "turn_started", turn_id: "turn-demo-child", model_ref: MODEL_REF },
+    {
+      type: "user_message",
+      item_id: "item-demo-child-user",
+      content: [{ type: "text", text: "Thêm hàm peek cho Queue và viết test." }],
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: "item-demo-child-assistant",
+      text: "Đã thêm `peek()` và test tương ứng.",
+    },
+    {
+      type: "turn_completed",
+      turn_id: "turn-demo-child",
+      state: "completed",
+      stop_reason: "end_turn",
+    },
+  ]);
+  seedSession(state, workspace, "sess-demo-codex", "Agent ngoài: Codex", now - 500_000, [
+    { type: "turn_started", turn_id: "turn-demo-codex", model_ref: MODEL_REF },
+    {
+      type: "user_message",
+      item_id: "item-demo-codex-user",
+      content: [{ type: "text", text: "Rà soát src/app.ts và báo lỗi build." }],
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: "item-codex-1-assistant",
+      text: "Không có lỗi build; đã kiểm tra src/app.ts.",
+    },
+    {
+      type: "turn_completed",
+      turn_id: "turn-demo-codex",
+      state: "completed",
+      stop_reason: "end_turn",
+    },
+  ]);
+  seedSession(state, workspace, "sess-demo-3", "Viết tài liệu", now - 900_000, [
+    { type: "turn_started", turn_id: "turn-demo-4", model_ref: MODEL_REF },
+    {
+      type: "routing_decided",
+      turn_id: "turn-demo-4",
+      chosen: MODEL_REF,
+      cause: "auto",
+      tier: "standard",
+      task_type: "documentation",
+      source: "decision_model",
+      classifier: { provider_id: "ollama", model_id: "qwen2.5:1.5b" },
+      confidence: "0.93",
+      latency_ms: 42,
+    },
+    {
+      type: "user_message",
+      item_id: "item-demo-4-user",
+      content: [{ type: "text", text: "Tóm tắt kiến trúc workspace." }],
+    },
+    {
+      type: "tool_call",
+      item_id: "item-demo-4-search",
+      tool_call_id: "toolcall-demo-4-search",
+      tool: "web_search",
+      title: "Tìm tài liệu kiến trúc",
+      kind: "search",
+      args_preview: '{"query":"windagent workspace changeset"}',
+    },
+    {
+      type: "tool_call_update",
+      tool_call_id: "toolcall-demo-4-search",
+      status: "completed",
+      output_preview: "[1] Kiến trúc Workspace Engine — https://docs.example.invalid/workspace",
+      citations: [
+        {
+          n: 1,
+          title: "Kiến trúc Workspace Engine",
+          url: "https://docs.example.invalid/workspace",
+          date: "2026-12-05",
+          backend: "gemini_grounding",
+        },
+      ],
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: "item-demo-4-assistant",
+      text: "Workspace dùng event log, index SQLite và ChangeSet nguyên tử.",
+    },
+    { type: "turn_completed", turn_id: "turn-demo-4", state: "completed", stop_reason: "end_turn" },
+  ]);
+}
+
+function publicFile(file: MockChangeSetFile): ChangeSetFile {
+  return {
+    path: file.path,
+    status: file.status as FileChangeStatus,
+    hunks: file.hunks.map((hunk: MockHunk) => ({
+      hunk_id: hunk.hunk_id,
+      old_start: hunk.old_start,
+      old_lines: hunk.old_lines,
+      new_start: hunk.new_start,
+      new_lines: hunk.new_lines,
+      preview: hunk.preview,
+      review_state: hunk.reviewState,
+    })),
+    review_state: file.reviewState,
+    added: file.added,
+    removed: file.removed,
+    ...(file.oldPath === undefined ? {} : { old_path: file.oldPath }),
+    ...(file.preRef === undefined ? {} : { pre_content_ref: file.preRef }),
+    ...(file.postRef === undefined ? {} : { post_content_ref: file.postRef }),
+    binary: file.binary,
+  };
+}
+
+function changesetConflict(
+  state: MockState,
+  workspace: MockWorkspace,
+  file: MockChangeSetFile,
+  reason: string,
+  hunk?: MockHunk,
+): ReviewConflict {
+  const current = workspace.files.get(file.path);
+  return {
+    path: file.path,
+    expected: versionFor(state, file.postContent),
+    actual: current?.version ?? {
+      sha256: checksum(""),
+      size: 0,
+      mtime_ms: state.clock,
+    },
+    ...(hunk === undefined ? {} : { hunk_id: hunk.hunk_id }),
+    reason,
+  };
+}
+
+function revertHunk(
+  state: MockState,
+  workspace: MockWorkspace,
+  file: MockChangeSetFile,
+  hunk: MockHunk,
+): boolean {
+  const current = workspace.files.get(file.path);
+  if (!current) return false;
+  const lines = current.content.split("\n");
+  const start = hunk.new_start - 1;
+  const slice = lines.slice(start, start + hunk.newLines.length);
+  if (slice.length !== hunk.newLines.length) return false;
+  for (let index = 0; index < hunk.newLines.length; index += 1) {
+    if (slice[index] !== hunk.newLines[index]) return false;
+  }
+  lines.splice(start, hunk.newLines.length, ...hunk.oldLines);
+  const content = lines.join("\n");
+  workspace.files.set(file.path, { content, version: versionFor(state, content) });
+  return true;
+}
+
+function revertFileContent(
+  state: MockState,
+  workspace: MockWorkspace,
+  file: MockChangeSetFile,
+): boolean {
+  if (file.status === "added") {
+    workspace.files.delete(file.path);
+    return true;
+  }
+  workspace.files.set(file.path, {
+    content: file.preContent,
+    version: versionFor(state, file.preContent),
+  });
+  return true;
+}
+
+function markFileState(file: MockChangeSetFile, state: ReviewState): void {
+  for (const hunk of file.hunks) hunk.reviewState = state;
+  file.reviewState = state;
+}
+
+function reviewOne(
+  state: MockState,
+  workspace: MockWorkspace,
+  changeset: MockChangeSet,
+  params: MethodTypes["changeset/review"]["params"],
+): {
+  reverted: string[];
+  touched: Set<string>;
+  conflicts: ReviewConflict[];
+} {
+  const reverted: string[] = [];
+  const touched = new Set<string>();
+  const conflicts: ReviewConflict[] = [];
+  const targetFiles =
+    params.scope === "file"
+      ? changeset.files.filter((file) => params.targets.includes(file.path))
+      : changeset.files;
+
+  if (params.scope === "hunk") {
+    for (const target of params.targets) {
+      const file = changeset.files.find((candidate) =>
+        candidate.hunks.some((hunk) => hunk.hunk_id === target),
+      );
+      const hunk = file?.hunks.find((candidate) => candidate.hunk_id === target);
+      if (!file || !hunk) continue;
+      if (params.action === "keep") {
+        hunk.reviewState = "kept";
+        continue;
+      }
+      if (hunk.conflict || !revertHunk(state, workspace, file, hunk)) {
+        hunk.reviewState = "conflict";
+        conflicts.push(
+          changesetConflict(
+            state,
+            workspace,
+            file,
+            "Hunk không còn khớp ngữ cảnh hiện tại.",
+            hunk,
+          ),
+        );
+        continue;
+      }
+      hunk.reviewState = "reverted";
+      reverted.push(target);
+      touched.add(file.path);
+    }
+  } else {
+    for (const file of targetFiles) {
+      if (params.action === "keep") {
+        markFileState(file, "kept");
+        continue;
+      }
+      const conflicting = file.hunks.find(
+        (hunk) => hunk.conflict && hunk.reviewState === "unreviewed",
+      );
+      if (conflicting) {
+        conflicting.reviewState = "conflict";
+        conflicts.push(
+          changesetConflict(
+            state,
+            workspace,
+            file,
+            "Hunk không còn khớp ngữ cảnh hiện tại.",
+            conflicting,
+          ),
+        );
+        continue;
+      }
+      if (!revertFileContent(state, workspace, file)) {
+        conflicts.push(
+          changesetConflict(state, workspace, file, "Không thể hoàn tác tệp này."),
+        );
+        continue;
+      }
+      markFileState(file, "reverted");
+      reverted.push(file.path);
+      touched.add(file.path);
+    }
+  }
+
+  recomputeReviewState(changeset);
+  return { reverted, touched, conflicts };
+}
+
+function mockModelHealth(model: ModelCatalogEntry): ModelCatalogEntry["health"] {
+  switch (model.provider_id) {
+    case "openai":
+      return { state: "open", retry_at_ms: Date.now() + 10 * 60_000 };
+    case "nvidia":
+    case "openrouter":
+      return { state: "healthy" };
+    case "anthropic":
+      return { state: "degraded" };
+    default:
+      return { state: "unknown" };
+  }
+}
+
+function budgetSpent(
+  state: MockState,
+  budget: NonNullable<HostSettings["budgets"]>[number],
+): number {
+  const now = Date.now();
+  const start =
+    budget.period === "day"
+      ? new Date(now).toISOString().slice(0, 10)
+      : new Date(now - 29 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  let spent = 0;
+  for (const record of state.usage) {
+    if (record.day < start) continue;
+    if (budget.scope === "provider" && record.providerId !== budget.provider_id) continue;
+    spent += record.costUsd;
+  }
+  return spent;
+}
+
+export function createMockHost(): HostClient {
+  const state: MockState = {
+    workspaces: new Map(),
+    sessions: new Map(),
+    streams: new Map(),
+    changesets: new Map(),
+    blobs: new Map(),
+    browserRuns: new Map(),
+    settings: {
+      default_model: MODEL_REF,
+      summary_model: MODEL_REF,
+      max_steps: 200,
+      command_timeout_s: 120,
+      worktree_check_command: "bun run check",
+      external_agents: [
+        { agent: "codex", enabled: true },
+        { agent: "claude_code", enabled: false },
+      ],
+      acp_agents: [],
+      budgets: [
+        { id: "budget-total-day", scope: "total", period: "day", limit_usd: "1.5" },
+        {
+          id: "budget-nvidia-day",
+          scope: "provider",
+          provider_id: "nvidia",
+          period: "day",
+          limit_usd: "0.4",
+        },
+      ],
+      routing: {
+        free_first: true,
+        fallback_chain: [
+          { provider_id: "openrouter", model_id: "recursive/flint-v1.1:free" },
+        ],
+        breaker: { failures: 5, window_s: 60, cooldown_s: 60 },
+      },
+      auto_model: {
+        classifier: { backend: "ollama", model: "qwen2.5-coder:7b" },
+        deadline_ms: 400,
+        tiers: {
+          light: [
+            { provider_id: "openrouter", model_id: "recursive/flint-v1.1:free" },
+            { provider_id: "ollama", model_id: "qwen2.5-coder:7b" },
+          ],
+          standard: [
+            { provider_id: "nvidia", model_id: "minimaxai/minimax-m3.1-flash" },
+          ],
+          strong: [{ provider_id: "anthropic", model_id: "claude-sonnet-4.5" }],
+        },
+      },
+    },
+    providers: [...BUILTIN_PROVIDERS, { ...CUSTOM_PROVIDER }],
+    credentials: {
+      nvidia: true,
+      openrouter: false,
+      openai: false,
+      anthropic: true,
+      ollama: true,
+      "local-llm": false,
+      gemini: false,
+      exa: false,
+    },
+    pendingPermissions: new Map(),
+    expiredPermissions: new Set(),
+    usage: buildUsageRecords(Date.now()),
+    pulledModels: [],
+    subscribers: new Set(),
+    opening: 0,
+    turns: 20,
+    sessionCounter: 3,
+    permissionCounter: 0,
+    hostSeq: 1,
+    clock: 1_700_000_000_000,
+  };
+
+  const demo = createWorkspace(state, FIXTURE_ROOT);
+  createWorkspace(state, SECOND_FIXTURE_ROOT);
+  demo.openedMs = Date.now() - 60_000;
+  demo.isOpen = true;
+  const demoChangesets = buildDemoChangesets(demo.workspaceId);
+  for (const changeset of demoChangesets) {
+    changeset.modelRef = MODEL_REF;
+    changeset.toolCallId = `toolcall-${changeset.turnId ?? "demo"}`;
+    state.changesets.set(changeset.changesetId, changeset);
+    for (const file of changeset.files) {
+      if (file.preRef) state.blobs.set(file.preRef, file.preContent);
+      if (file.postRef) state.blobs.set(file.postRef, file.postContent);
+    }
+  }
+  applyDemoWorkspace(state, demo, demoChangesets);
+  seedDemoSessions(state, demo, demoChangesets);
+
+  function workspaceById(id: string): MockWorkspace {
+    const workspace = state.workspaces.get(id);
+    if (!workspace) throw mockError("Workspace không tồn tại", { code: "not_found" });
+    return workspace;
+  }
+
+  function sessionById(id: string): MockSession {
+    const session = state.sessions.get(id);
+    if (!session) throw mockError("Phiên không tồn tại", { code: "not_found" });
+    return session;
+  }
+
+  function changesetById(id: string): MockChangeSet {
+    const changeset = state.changesets.get(id);
+    if (!changeset) throw mockError("ChangeSet không tồn tại", { code: "not_found" });
+    return changeset;
+  }
+
+  function listChangesets(params: MethodTypes["changeset/list"]["params"]): ChangeSetSummary[] {
+    return [...state.changesets.values()]
+      .filter((changeset) => {
+        if (params.workspace_id && changeset.workspaceId !== params.workspace_id) return false;
+        if (params.session_id && changeset.sessionId !== params.session_id) return false;
+        if (params.turn_id && changeset.turnId !== params.turn_id) return false;
+        if (params.review_state !== undefined && changeset.reviewState !== params.review_state) {
+          return false;
+        }
+        if (params.status !== undefined && changeset.status !== params.status) return false;
+        return true;
+      })
+      .sort((left, right) => right.createdMs - left.createdMs)
+      .map(summaryOf);
+  }
+
+  const handlers: {
+    [M in Method]?: (
+      params: MethodTypes[M]["params"],
+    ) => MethodTypes[M]["result"] | Promise<MethodTypes[M]["result"]>;
+  } = {
+    "host/status": () => ({
+      version: "0.1.0-mock",
+      profile: "dev",
+      recovery: { phase: "idle", done: 0, total: 0 },
+      index: { state: "ready", progress: 100 },
+    }),
+
+    "workspace/open": (params) => {
+      const normalized = params.path.trim();
+      if (normalized.length === 0) throw mockError("Đường dẫn rỗng", { code: "invalid_params" });
+      let workspace = [...state.workspaces.values()].find(
+        (candidate) => candidate.root.toLowerCase() === normalized.toLowerCase(),
+      );
+      if (!workspace) workspace = createWorkspace(state, normalized);
+      workspace.isOpen = true;
+      workspace.openedMs = Date.now() + (state.opening += 1);
+      return workspaceSummary(workspace) as MethodTypes["workspace/open"]["result"];
+    },
+
+    "workspace/list": () => ({
+      workspaces: [...state.workspaces.values()]
+        .sort((left, right) => right.openedMs - left.openedMs)
+        .map(workspaceSummary),
+    }),
+
+    "workspace/close": (params) => {
+      workspaceById(params.workspace_id).isOpen = false;
+      return {};
+    },
+
+    "workspace/set_storage": (params) => {
+      workspaceById(params.workspace_id).storageMode = params.mode;
+      return {};
+    },
+
+    "fs/tree": (params): FsTreeResult => {
+      const workspace = workspaceById(params.workspace_id);
+      return { entries: treeFor(workspace, params.path, Number(params.depth)) };
+    },
+
+    "fs/read": (params) => {
+      const workspace = workspaceById(params.workspace_id);
+      return readFile(state, workspace, params.path);
+    },
+
+    "fs/write": (params) => {
+      const workspace = workspaceById(params.workspace_id);
+      if (workspace.lockedBy) {
+        throw mockError("Workspace đang có lượt agent chạy", {
+          code: "workspace_busy",
+          turn_id: workspace.lockedBy,
+        });
+      }
+      const current = workspace.files.get(params.path);
+      if (!current) throw mockError(`Không tìm thấy tệp ${params.path}`, { code: "not_found" });
+      if (current.version.sha256 !== params.base_version.sha256) {
+        throw mockError("Tệp đã thay đổi trên đĩa", {
+          code: "conflict",
+          path: params.path,
+          expected: params.base_version,
+          actual: current.version,
+        });
+      }
+      workspace.files.set(params.path, {
+        content: params.content,
+        version: versionFor(state, params.content),
+      });
+      const changesetId = `cs-user-${state.changesets.size + 1}`;
+      setTimeout(() => {
+        emitWorkspace(state, workspace, {
+          type: "files_changed",
+          paths: [params.path],
+          source: "user",
+        });
+      }, 0);
+      return { changeset_id: changesetId };
+    },
+
+    "session/new": (params) => {
+      workspaceById(params.workspace_id);
+      state.sessionCounter += 1;
+      const sessionId = `sess-mock-${state.sessionCounter}`;
+      state.sessions.set(sessionId, {
+        sessionId,
+        workspaceId: params.workspace_id,
+        ...(params.title === undefined ? {} : { title: params.title }),
+        modelRef: params.model_ref,
+        updatedMs: Date.now(),
+        events: [],
+        nextSeq: 1,
+      });
+      return { session_id: sessionId };
+    },
+
+    "session/list": (params) => {
+      const workspace = workspaceById(params.workspace_id);
+      const limit =
+        params.limit === undefined ? undefined : Math.max(1, Number(params.limit));
+      return {
+        sessions: sumWorkspace(state, workspace, params.query, limit),
+      };
+    },
+
+    "session/load": (params): SessionLoadResult => {
+      const session = sessionById(params.session_id);
+      const limit = Math.min(500, Math.max(1, Number(params.limit ?? 500)));
+      if (params.after_seq !== undefined) {
+        const after = Number(params.after_seq);
+        const remaining = session.events.filter((item) => item.seq > after);
+        const items = remaining.slice(0, limit);
+        return {
+          items,
+          ...(remaining.length > limit && items.length > 0
+            ? { next_after_seq: items[items.length - 1]?.seq }
+            : {}),
+          has_more_before:
+            items.length > 0 &&
+            session.events.some((item) => item.seq < (items[0]?.seq ?? 0)),
+        };
+      }
+      if (params.before_seq !== undefined) {
+        const before = Number(params.before_seq);
+        const candidates = session.events.filter((item) => item.seq < before);
+        const items = candidates.slice(Math.max(0, candidates.length - limit));
+        return {
+          items,
+          has_more_before: candidates.length > items.length,
+        };
+      }
+      const items = session.events.slice(Math.max(0, session.events.length - limit));
+      return {
+        items,
+        has_more_before: session.events.length > items.length,
+      };
+    },
+
+    "session/prompt": (params) => {
+      const session = sessionById(params.session_id);
+      const workspace = workspaceById(session.workspaceId);
+      if (workspace.lockedBy) {
+        throw mockError("Workspace đang có lượt agent chạy", {
+          code: "workspace_busy",
+          turn_id: workspace.lockedBy,
+        });
+      }
+      const turnId = nextTurnId(state);
+      session.activeTurnId = turnId;
+      startStream(state, session, turnId, params.content);
+      return { turn_id: turnId };
+    },
+
+    "session/cancel": (params) => {
+      const session = sessionById(params.session_id);
+      const stream = state.streams.get(session.sessionId);
+      const turnId = session.activeTurnId;
+      if (stream) {
+        stream.cancelled = true;
+        if (stream.timer !== null) clearTimeout(stream.timer);
+        state.streams.delete(session.sessionId);
+      }
+      const expired = expirePermissionsForSession(state, session.sessionId);
+      for (const request of expired) {
+        emitSession(state, session, {
+          type: "permission_resolved",
+          request_id: request.request_id,
+          decision: "deny",
+          by: "cancel",
+        });
+      }
+      if (turnId) {
+        session.activeTurnId = undefined;
+        emitSession(state, session, {
+          type: "turn_completed",
+          turn_id: turnId,
+          state: "cancelled",
+          stop_reason: "cancelled",
+        });
+        finishStream(state, {
+          sessionId: session.sessionId,
+          turnId,
+          queue: [],
+          timer: null,
+          cancelled: true,
+        });
+      }
+      return {};
+    },
+
+    "session/set_model": (params) => {
+      const session = sessionById(params.session_id);
+      session.modelRef = params.model_ref;
+      emitSession(state, session, {
+        type: "model_changed",
+        model_ref: params.model_ref,
+        effective: "next_call",
+      });
+      return {};
+    },
+
+    "session/resume": (params) => {
+      const session = sessionById(params.session_id);
+      let interrupted: { turn_id: string } | null = null;
+      for (const item of session.events) {
+        if (item.update.type === "turn_completed") {
+          interrupted =
+            item.update.state === "interrupted" ? { turn_id: item.update.turn_id } : null;
+        }
+      }
+      if (!interrupted || interrupted.turn_id !== params.interrupted_turn_id) {
+        throw mockError("Lượt gián đoạn không còn hiệu lực", { code: "invalid_params" });
+      }
+      const turnId = nextTurnId(state);
+      session.activeTurnId = turnId;
+      startResumeStream(state, session, turnId, params.interrupted_turn_id);
+      return { turn_id: turnId };
+    },
+
+    "session/compact": (params) => {
+      const session = sessionById(params.session_id);
+      emitSession(state, session, { type: "compaction_started", tokens_before: 42_000 });
+      emitSession(state, session, {
+        type: "compaction_completed",
+        item_id: "item-compact",
+        tokens_before: 42_000,
+        tokens_after: 12_000,
+      });
+      return {};
+    },
+
+    "session/delete": (params) => {
+      const session = sessionById(params.session_id);
+      const stream = state.streams.get(session.sessionId);
+      if (stream) {
+        stream.cancelled = true;
+        if (stream.timer !== null) clearTimeout(stream.timer);
+        state.streams.delete(session.sessionId);
+      }
+      expirePermissionsForSession(state, session.sessionId);
+      state.sessions.delete(params.session_id);
+      return {};
+    },
+
+    "session/rename": (params) => {
+      const session = sessionById(params.session_id);
+      session.title = params.title;
+      return {};
+    },
+
+    "permission/respond": (params) => {
+      if (state.expiredPermissions.has(params.request_id)) {
+        throw mockError("Yêu cầu quyền đã hết hạn", { code: "approval_expired" });
+      }
+      const pending = state.pendingPermissions.get(params.request_id);
+      if (!pending || pending.request.approval_token !== params.approval_token) {
+        throw mockError("Token duyệt không hợp lệ", { code: "approval_invalid" });
+      }
+      const session = sessionById(pending.sessionId);
+      if (pending.stream.cancelled || session.activeTurnId !== pending.turnId) {
+        state.pendingPermissions.delete(params.request_id);
+        state.expiredPermissions.add(params.request_id);
+        throw mockError("Yêu cầu quyền đã hết hạn", { code: "approval_expired" });
+      }
+      state.pendingPermissions.delete(params.request_id);
+      emitSession(state, session, {
+        type: "permission_resolved",
+        request_id: params.request_id,
+        decision: params.decision,
+        by: "user",
+      });
+      const browserRun = [...state.browserRuns.values()].find(
+        (run) => run.sessionId === pending.sessionId && run.state === "waiting_owner",
+      );
+      if (browserRun) {
+        browserRun.state = "running";
+        emitBrowserUpdate(state, browserRun);
+      }
+      if (params.decision === "deny") {
+        pending.stream.queue = [
+          {
+            type: "tool_call_update",
+            tool_call_id: pending.request.tool_call_id,
+            status: "denied",
+            output_preview: "Người dùng từ chối chạy lệnh.",
+          },
+          {
+            type: "turn_completed",
+            turn_id: pending.turnId,
+            state: "completed",
+            stop_reason: "permission_denied",
+          },
+        ];
+      }
+      scheduleStream(state, pending.stream);
+      return {};
+    },
+
+    "changeset/list": (params) => ({ changesets: listChangesets(params) }),
+
+    "changeset/get": (params) => {
+      const changeset = changesetById(params.changeset_id);
+      const files = params.path
+        ? changeset.files.filter((file) => file.path === params.path)
+        : changeset.files;
+      return {
+        changeset_id: changeset.changesetId,
+        workspace_id: changeset.workspaceId,
+        ...(changeset.sessionId === undefined ? {} : { session_id: changeset.sessionId }),
+        ...(changeset.turnId === undefined ? {} : { turn_id: changeset.turnId }),
+        ...(changeset.toolCallId === undefined ? {} : { tool_call_id: changeset.toolCallId }),
+        source: changeset.source,
+        status: changeset.status,
+        review_state: changeset.reviewState,
+        created_ms: changeset.createdMs,
+        ...(changeset.modelRef === undefined ? {} : { model_ref: changeset.modelRef }),
+        files: files.map(publicFile),
+      };
+    },
+
+    "changeset/review": (params) => {
+      const targets: MockChangeSet[] = [];
+      let workspaceId: string | undefined;
+      if (params.changeset_id) {
+        const changeset = changesetById(params.changeset_id);
+        targets.push(changeset);
+        workspaceId = changeset.workspaceId;
+      } else if (params.turn_id) {
+        for (const changeset of state.changesets.values()) {
+          if (changeset.turnId === params.turn_id) {
+            targets.push(changeset);
+            workspaceId = changeset.workspaceId;
+          }
+        }
+        targets.reverse();
+      } else {
+        throw mockError("Thiếu changeset_id hoặc turn_id", { code: "invalid_params" });
+      }
+      if (!workspaceId) throw mockError("ChangeSet không tồn tại", { code: "not_found" });
+      const workspace = workspaceById(workspaceId);
+      const reverted: string[] = [];
+      const conflicts: ReviewConflict[] = [];
+      const touched = new Set<string>();
+      for (const changeset of targets) {
+        const result = reviewOne(state, workspace, changeset, params);
+        reverted.push(...result.reverted);
+        conflicts.push(...result.conflicts);
+        for (const path of result.touched) touched.add(path);
+      }
+      if (touched.size > 0) {
+        emitWorkspace(state, workspace, {
+          type: "files_changed",
+          paths: [...touched],
+          source: "revert",
+        });
+      }
+      for (const changeset of targets) {
+        emitWorkspace(state, workspace, {
+          type: "review_changed",
+          changeset_id: changeset.changesetId,
+        });
+      }
+      return {
+        reverted,
+        conflicts,
+        changesets: targets.map(summaryOf),
+      };
+    },
+
+    "models/list": () => ({
+      models: [...MODELS, ...state.pulledModels].map((model) => ({
+        ...model,
+        has_key: state.credentials[model.provider_id] ?? false,
+        health: mockModelHealth(model),
+      })),
+    }),
+
+    "models/refresh": (params) => {
+      if (params.provider_id) {
+        const provider = state.providers.find((entry) => entry.id === params.provider_id);
+        if (!provider) throw mockError("Provider không tồn tại", { code: "not_found" });
+      }
+      const count = [...MODELS, ...state.pulledModels].filter(
+        (model) => params.provider_id === undefined || model.provider_id === params.provider_id,
+      ).length;
+      emitHostUpdate(state, { type: "catalog_changed" });
+      return { models: count };
+    },
+
+    "providers/list": () => ({ providers: state.providers.map((provider) => ({ ...provider })) }),
+
+    "providers/upsert": (params) => {
+      const existing = state.providers.find((provider) => provider.id === params.id);
+      if (existing?.builtin) {
+        throw mockError("Không thể sửa provider có sẵn", { code: "invalid_params" });
+      }
+      const provider: ProviderInfo = {
+        id: params.id,
+        name: params.name,
+        protocol: params.protocol,
+        base_url: params.base_url,
+        auth: params.auth,
+        builtin: false,
+      };
+      const index = state.providers.findIndex((entry) => entry.id === params.id);
+      if (index === -1) state.providers.push(provider);
+      else state.providers[index] = provider;
+      emitHostUpdate(state, { type: "catalog_changed" });
+      return {};
+    },
+
+    "providers/remove": (params) => {
+      if (state.providers.find((provider) => provider.id === params.id)?.builtin) {
+        throw mockError("Không thể xóa provider có sẵn", { code: "invalid_params" });
+      }
+      state.providers = state.providers.filter((provider) => provider.id !== params.id);
+      delete state.credentials[params.id];
+      emitHostUpdate(state, { type: "catalog_changed" });
+      return {};
+    },
+
+    "providers/test": (params) => {
+      const known =
+        state.providers.some((provider) => provider.id === params.provider_id) ||
+        params.provider_id === "gemini" ||
+        params.provider_id === "exa";
+      if (!known) throw mockError("Provider không tồn tại", { code: "not_found" });
+      if (!(state.credentials[params.provider_id] ?? false)) {
+        return { ok: false, latency_ms: 12, error_code: "auth" };
+      }
+      return { ok: true, latency_ms: 180 };
+    },
+
+    "ollama/status": () => ({
+      running: true,
+      version: "0.6.2",
+      gpu: {
+        name: "NVIDIA GeForce RTX 4070",
+        vram_total_mib: 12_282,
+        vram_used_mib: 5_120,
+      },
+      loaded: [
+        {
+          model: "qwen2.5-coder:7b",
+          size_vram_mib: 5_120,
+          until_ms: Date.now() + 5 * 60_000,
+        },
+      ],
+    }),
+
+    "ollama/pull": async (params) => {
+      const model = params.model.trim();
+      if (model.length === 0) throw mockError("Tên model rỗng", { code: "invalid_params" });
+      const total = 100;
+      const steps: [number, string][] = [
+        [0, "pulling manifest"],
+        [40, "downloading"],
+        [100, "verifying"],
+        [100, "success"],
+      ];
+      for (const [completed, status] of steps) {
+        emitHostUpdate(state, { type: "ollama_pull", model, completed, total, status });
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      }
+      const exists = [...MODELS, ...state.pulledModels].some(
+        (entry) => entry.provider_id === "ollama" && entry.model_id === model,
+      );
+      if (!exists) {
+        state.pulledModels.push({
+          provider_id: "ollama",
+          model_id: model,
+          display_name: model,
+          protocol: "ollama",
+          supports_tools: true,
+          supports_reasoning: false,
+          has_key: false,
+          local: true,
+          vram_mib: 4_096,
+        });
+      }
+      emitHostUpdate(state, { type: "catalog_changed" });
+      return {};
+    },
+
+    "budgets/status": () => ({
+      budgets: (state.settings.budgets ?? []).map((budget) => {
+        const spent = budgetSpent(state, budget);
+        const limit = Number(budget.limit_usd);
+        const ratio = limit > 0 ? spent / limit : spent > 0 ? 2 : 0;
+        return {
+          ...budget,
+          spent_usd: spent.toFixed(4),
+          reserved_usd: "0",
+          state: ratio >= 1 ? "exceeded" : ratio >= 0.8 ? "warn" : "ok",
+        };
+      }),
+    }),
+
+    "browser/status": () => {
+      if (state.browserRuns.size === 0) {
+        return {
+          installed: false,
+          profile_exists: false,
+          running: false,
+          runs: [],
+        };
+      }
+      const runs = [...state.browserRuns.values()].map((run) => ({
+        run_id: run.runId,
+        session_id: run.sessionId,
+        url: run.url,
+        state: run.state,
+      }));
+      return {
+        installed: true,
+        edge_path: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        profile_exists: true,
+        running: runs.some((run) => run.state === "running" || run.state === "waiting_owner"),
+        runs,
+      };
+    },
+
+    "browser/open_profile": () => {
+      const running = [...state.browserRuns.values()].some(
+        (run) => run.state === "running" || run.state === "waiting_owner",
+      );
+      if (running) {
+        throw mockError("Trình duyệt đang chạy trên hồ sơ này", { code: "invalid_params" });
+      }
+      return {};
+    },
+
+    "browser/takeover": (params) => {
+      const run = state.browserRuns.get(params.run_id);
+      if (!run) throw mockError("Phiên trình duyệt không tồn tại", { code: "not_found" });
+      run.state = "paused";
+      emitBrowserUpdate(state, run);
+      return {};
+    },
+
+    "browser/resume": (params) => {
+      const run = state.browserRuns.get(params.run_id);
+      if (!run) throw mockError("Phiên trình duyệt không tồn tại", { code: "not_found" });
+      run.state = "running";
+      emitBrowserUpdate(state, run);
+      return {};
+    },
+
+    "browser/stop": (params) => {
+      const run = state.browserRuns.get(params.run_id);
+      if (!run) throw mockError("Phiên trình duyệt không tồn tại", { code: "not_found" });
+      run.state = "closed";
+      emitBrowserUpdate(state, run);
+      return {};
+    },
+
+    "credentials/prompt": async (params) => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      state.credentials[params.provider_id] = true;
+      emitHostUpdate(state, {
+        type: "credential_changed",
+        provider_id: params.provider_id,
+        has_key: true,
+      });
+      emitHostUpdate(state, { type: "catalog_changed" });
+      return { stored: true };
+    },
+
+    "credentials/delete": (params) => {
+      state.credentials[params.provider_id] = false;
+      emitHostUpdate(state, {
+        type: "credential_changed",
+        provider_id: params.provider_id,
+        has_key: false,
+      });
+      emitHostUpdate(state, { type: "catalog_changed" });
+      return {};
+    },
+
+    "credentials/status": () =>
+      Object.entries(state.credentials).map(([providerId, hasKey]) => ({
+        provider_id: providerId,
+        has_key: hasKey,
+      })),
+
+    "usage/summary": (params) => ({
+      groups: aggregateUsage(state.usage, Number(params.from), Number(params.to), params.group_by),
+    }),
+
+    "settings/get": () => ({ settings: structuredClone(state.settings) }),
+
+    "settings/update": (params) => {
+      if (params.settings.max_steps < 1) {
+        throw mockError("max_steps phải lớn hơn 0", { code: "invalid_params" });
+      }
+      if (
+        params.settings.command_timeout_s < 1 ||
+        params.settings.command_timeout_s > 1800
+      ) {
+        throw mockError("command_timeout_s phải từ 1 đến 1800", { code: "invalid_params" });
+      }
+      state.settings = structuredClone(params.settings);
+      return { settings: structuredClone(state.settings) };
+    },
+
+    "agents/list": (): AgentInfo[] => {
+      const agents = [
+        { name: "codex", command: "codex", version: "0.48.2" },
+        { name: "claude_code", command: "claude", version: "2.0.14" },
+      ];
+      return agents.map((agent) => ({
+        ...agent,
+        enabled:
+          state.settings.external_agents.find((entry) => entry.agent === agent.name)
+            ?.enabled ?? true,
+      }));
+    },
+
+    "blob/read": (params) => {
+      const blob = state.blobs.get(params.ref);
+      if (blob === undefined) {
+        throw mockError("Blob không tồn tại", { code: "not_found" });
+      }
+      const bytes = typeof blob === "string" ? new TextEncoder().encode(blob) : blob;
+      const offset = Math.max(0, Number(params.offset));
+      const len = Math.max(0, Number(params.len));
+      const slice = bytes.slice(offset, offset + len);
+      if (params.encoding === "base64") {
+        return {
+          content: bytesToBase64(slice),
+          total_len: bytes.length,
+          encoding: "base64",
+        };
+      }
+      if (params.encoding === "utf8") {
+        return {
+          content: new TextDecoder().decode(slice),
+          total_len: bytes.length,
+          encoding: "utf8",
+        };
+      }
+      return {
+        content: new TextDecoder().decode(slice),
+        total_len: bytes.length,
+      };
+    },
+  };
+
+  const call: HostClient["call"] = async <M extends Method>(
+    method: M,
+    params: MethodTypes[M]["params"],
+  ): Promise<MethodTypes[M]["result"]> => {
+    const handler = handlers[method] as
+      | ((value: MethodTypes[M]["params"]) => MethodTypes[M]["result"] | Promise<MethodTypes[M]["result"]>)
+      | undefined;
+    if (!handler) {
+      throw mockError(`Mock host chưa hỗ trợ ${method}`, { code: "capability_not_negotiated" }, -32002);
+    }
+    return handler(params);
+  };
+
+  return {
+    mode: "mock",
+    call,
+    subscribe(onUpdate) {
+      state.subscribers.add(onUpdate);
+      return () => state.subscribers.delete(onUpdate);
+    },
+    async pickFolder() {
+      return FIXTURE_ROOT;
+    },
+  };
+}
+
+export { MOCK_MARKER };

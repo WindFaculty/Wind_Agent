@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "1.0.0",
+  "rootDir": "../..",
+  "navFile": "docs/nav.json",
+  "modelFile": "docs/model/windagent.model.json",
+  "include": [
+    "README.html",
+    "docs/**/*.html"
+  ],
+  "exclude": [
+    "docs/contributing/template.html",
+    "dist/**",
+    ".winddoc/**",
+    "tools/**",
+    "node_modules/**"
+  ],
+  "outDir": "../../dist/documentation",
+  "strictLifecycle": false,
+  "previewFiles": [
+    "docs/contributing/template.html",
+    "docs/winddoc/evidence/d1-review.json",
+    "docs/winddoc/evidence/poc-lychee.txt",
+    "docs/G2/evidence/963cf8b/check.txt",
+    "docs/G2/evidence/963cf8b/test.txt",
+    "docs/G2/evidence/963cf8b/test-windows.txt",
+    "docs/G2/evidence/963cf8b/build.txt",
+    "docs/G2/evidence/963cf8b/desktop-ui.txt",
+    "docs/G2/evidence/963cf8b/installer-smoke.txt"
+  ]
+}

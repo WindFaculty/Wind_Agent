@@ -1,0 +1,113 @@
+{
+  "name": "own_codex_apply_patch_custom_tool",
+  "source": "own",
+  "transform": "responses_request_to_chat",
+  "note": "Codex freeform custom tool. hermesllm degrades it to a function with one string property and wraps replayed input as {\"input\": ...}.",
+  "ignore": [
+    "/max_completion_tokens",
+    "/max_tokens",
+    "/messages/2/content",
+    "/stream_options"
+  ],
+  "input": {
+    "model": "gpt-5-codex",
+    "instructions": "Patch files.",
+    "stream": true,
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "fix the bug"
+          }
+        ]
+      },
+      {
+        "type": "custom_tool_call",
+        "call_id": "call_patch_1",
+        "name": "apply_patch",
+        "input": "*** Begin Patch\n*** Update File: a.rs\n@@\n-old\n+new\n*** End Patch"
+      },
+      {
+        "type": "custom_tool_call_output",
+        "call_id": "call_patch_1",
+        "output": "Done"
+      }
+    ],
+    "tools": [
+      {
+        "type": "custom",
+        "name": "apply_patch",
+        "description": "Apply a patch",
+        "format": {
+          "type": "grammar",
+          "syntax": "lark",
+          "definition": "start: /.+/"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "model": "gpt-5-codex",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Patch files."
+      },
+      {
+        "role": "user",
+        "content": "fix the bug"
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_patch_1",
+            "type": "function",
+            "function": {
+              "name": "apply_patch",
+              "arguments": "{\"input\":\"*** Begin Patch\\n*** Update File: a.rs\\n@@\\n-old\\n+new\\n*** End Patch\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "call_patch_1",
+        "content": "Done"
+      }
+    ],
+    "stream": true,
+    "tool_choice": "auto",
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "apply_patch",
+          "description": "Apply a patch",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "input"
+            ],
+            "additionalProperties": true,
+            "x-custom-format": {
+              "type": "grammar",
+              "syntax": "lark",
+              "definition": "start: /.+/"
+            }
+          },
+          "strict": false
+        }
+      }
+    ]
+  }
+}

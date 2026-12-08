@@ -1,0 +1,49 @@
+//! WindAgent V2 model gateway (MOD-MODEL-001).
+//!
+//! One canonical request/event contract (DES-G3-050), three protocol adapters
+//! (DES-G3-051), retry and circuit-breaker scheduling (DES-G3-052), a merged
+//! provider/model catalogue (DES-G3-053) and usage accounting (DES-G3-054).
+
+pub mod adapters;
+pub mod auto;
+pub mod budget;
+pub mod catalog;
+pub mod credentials;
+pub mod decision;
+pub mod error;
+pub mod loopback;
+pub mod ollama;
+pub mod providers;
+pub mod scheduler;
+pub mod search;
+pub mod sse;
+pub mod translate;
+pub mod types;
+
+pub use auto::{AutoResolution, AutoResolveInput, classify_deterministic};
+pub use budget::{
+    BudgetLedger, MemoryBudgetLedger, OPENROUTER_MODELS_URL, OpenRouterPriceCache, Price,
+    PriceTable, format_usd, parse_openrouter_models_prices, parse_usd_micros,
+    usd_per_token_to_micros_per_mtok,
+};
+pub use catalog::{CatalogError, CatalogModel, DEFAULT_CONTEXT_WINDOW, ModelCatalogEntry};
+pub use credentials::{
+    CredentialSource, KeyError, MemoryCredentials, PlatformCredentials, normalise_key,
+};
+pub use decision::{
+    DecisionAnswer, DecisionClient, DecisionError, DecisionQuestion, DecisionRequest,
+    DecisionResult, HttpDecisionClient,
+};
+pub use error::{GatewayError, parse_retry_after};
+pub use loopback::{
+    LoopbackGateway, LoopbackLease, LoopbackRun, MAX_REQUEST_BODY_BYTES, TOKEN_BYTES,
+};
+pub use ollama::{OllamaModelInfo, OllamaPullProgress};
+pub use providers::{DEFAULT_IDLE_TIMEOUT, Provider};
+pub use scheduler::{
+    CallMeta, Gateway, GatewayConfig, NoopUsageSink, UsageRecord, UsageSink, UsageSource,
+};
+pub use types::{
+    FinishReason, ImageSource, Message, ModelEvent, ModelGateway, ModelRequest, Part,
+    ReasoningEffort, RerouteCause, Role, ToolChoice, ToolKindIr, ToolSpec, Usage,
+};

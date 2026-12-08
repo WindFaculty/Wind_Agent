@@ -1,0 +1,9 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 9007199254740992,
+  "update": {
+    "type": "agent_message_chunk",
+    "item_id": "itm-1",
+    "text": "hi"
+  }
+}

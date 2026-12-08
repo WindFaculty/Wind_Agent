@@ -1,0 +1,10 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 15,
+  "update": {
+    "type": "compaction_completed",
+    "tokens_before": 120000,
+    "tokens_after": 30000,
+    "item_id": "itm-4"
+  }
+}

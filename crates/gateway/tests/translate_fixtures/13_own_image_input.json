@@ -1,0 +1,33 @@
+{
+  "name": "own_image_input",
+  "source": "own",
+  "transform": "messages_request_to_chat",
+  "note": "Base64 and URL Anthropic images -> Chat image_url parts. WindRouter emits url only.",
+  "ignore": ["/model", "/max_tokens", "/max_completion_tokens", "/stream", "/temperature", "/top_p", "/tools", "/tool_choice", "/stop", "/stream_options"],
+  "input": {
+    "model": "m",
+    "max_tokens": 32,
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {"type": "text", "text": "compare"},
+          {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AQID"}},
+          {"type": "image", "source": {"type": "url", "url": "https://example.test/cat.jpg"}}
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {"type": "text", "text": "compare"},
+          {"type": "image_url", "image_url": {"url": "data:image/png;base64,AQID"}},
+          {"type": "image_url", "image_url": {"url": "https://example.test/cat.jpg"}}
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,106 @@
+WindDoc D0 Research Lock — Primary-Source Audit Log
+Date (ICT): 2026-12-06
+Workspace: D:\code_ca_nhan\Wind_Agent (branch: chore/agent-workflow, HEAD: 268851f)
+
+=== 1. LOCAL ENVIRONMENT CHECK ===
+Commands run:
+  node -v
+  npm.cmd -v
+  corepack --version
+  pnpm -v
+  bun -v
+  git --version
+  gh --version
+  rtk --version
+
+Observed output (2026-12-06):
+  node: v24.19.0
+  npm: 11.17.0
+  corepack: 0.35.0
+  pnpm: not on system PATH (to be provisioned via corepack or .tools in D1 WD-T02)
+  bun: 1.4.5 (local in .tools\node_modules\bun\bin; not on global PATH)
+  git: 2.55.0.windows.2 (verified in docs/G0/ENVIRONMENT.html)
+  gh: 2.96.0 (2026-07-02), logged in as WindFaculty
+  rtk: 0.45.0
+
+=== 2. REPRODUCIBLE GITHUB AUDIT COMMANDS (R01-R16, 20 REPOS) ===
+Per repository <owner>/<repo>:
+  rtk proxy gh api "repos/<owner>/<repo>"
+  rtk proxy gh api "repos/<owner>/<repo>/commits/<default_branch>"
+  rtk proxy gh api "repos/<owner>/<repo>/releases/latest"
+  rtk proxy gh api "repos/<owner>/<repo>/tags?per_page=1"
+  rtk proxy gh api "repos/<owner>/<repo>/contents"
+  rtk proxy gh api "repos/<owner>/<repo>/contents/<manifest>" -H "Accept: application/vnd.github.raw+json"
+  rtk proxy gh api "repos/<owner>/<repo>/contents/<subpath>"
+
+Structured outputs saved in:
+  docs/winddoc/evidence/r01-r16-github-audit.json
+  docs/winddoc/evidence/r01-r16-manifests.json
+
+=== 3. VERIFIED NOASSERTION LICENSES & NOTICE FILES ===
+Command pattern:
+  rtk proxy gh api "repos/<owner>/<repo>/contents/<file>" -H "Accept: application/vnd.github.raw+json"
+
+--- R01 speced/respec (LICENSE) ---
+The W3C SOFTWARE NOTICE AND LICENSE (W3C)
+https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document
+Conditions:
+1. Full text of NOTICE in a location viewable to users of redistributed or derivative work.
+2. Any pre-existing intellectual property disclaimers, notices, or terms and conditions.
+3. Notice of any changes or modifications on new code/document.
+Decision: Adapt only (zero code copied; requires Node >=26 and puppeteer).
+
+--- R05 strictdoc-project/strictdoc (LICENSE & NOTICE) ---
+Copyright 2020-2026 Stanislav Pankevich, Maryna Balioura
+Licensed under the Apache License, Version 2.0 ("Apache-2.0")
+NOTICE (revision 2026-06-06):
+  StrictDoc is open-source software for technical documentation and requirements management.
+  Origin: https://github.com/strictdoc-project/strictdoc
+Decision: Adapt only (Python/hatchling; concepts adopted: UID, typed edges, planned vs executed evidence).
+
+--- R08 arc42/arc42-template (LICENSE.txt) ---
+Creative Commons Attribution-ShareAlike 4.0 International License (CC-BY-SA-4.0)
+Warning: ShareAlike applies to adapted versions shared outside the organization.
+Decision: Conceptual inspiration only — NEVER copy or verbatim-translate template prose.
+
+--- R09 evildmp/diataxis-documentation-framework (LICENSE.rst) ---
+Creative Commons Attribution-ShareAlike 4.0 International Public License (CC-BY-SA-4.0)
+Warning: ShareAlike applies to derivative works.
+Decision: Conceptual 4-quadrant taxonomy only — NEVER copy or verbatim-translate prose.
+
+--- R15 modelcontextprotocol/typescript-sdk (LICENSE & packages/) ---
+Notice: The MCP project is undergoing a licensing transition from MIT to Apache-2.0.
+All new code and specification contributions are Apache-2.0; docs (excluding specs) are CC-BY-4.0.
+Contributions without relicensing consent remain MIT.
+Verified packages/ on main (5ee54ee30ddc00a914a3d981880f87fdce0e6246):
+  client, codemod, core-internal, core, middleware, server-legacy, server
+Verified npm v2.4.0 split:
+  @modelcontextprotocol/server@2.4.0 (Apache-2.0, engines.node >=20, deps: zod@^4.2.0, @modelcontextprotocol/core@2.4.0)
+  @modelcontextprotocol/core@2.4.0 (Apache-2.0, engines.node >=20, deps: zod@^4.2.0)
+  @modelcontextprotocol/sdk@1.32.2 (MIT, engines.node >=18, 17 deps)
+
+=== 4. LYCHEE WINDOWS X64 RELEASE ASSETS (R16a, lychee-v0.24.2) ===
+Command:
+  rtk proxy gh api "repos/lycheeverse/lychee/releases/latest"
+
+Verified assets include:
+  lychee-x86_64-pc-windows-msvc.zip (6868524 bytes)
+  lychee-x86_64-pc-windows-msvc.zip.sha256 (170 bytes)
+  lychee-x86_64-unknown-linux-gnu.tar.gz (7626970 bytes)
+  lychee-x86_64-unknown-linux-gnu.tar.gz.sha256 (105 bytes)
+  lychee-x86_64-unknown-linux-musl.tar.gz (7705781 bytes)
+  lychee-x86_64-unknown-linux-musl.tar.gz.sha256 (106 bytes)
+  schema.json (27455 bytes)
+(plus macOS/ARM/i686 builds and .sha256 files; dual license Apache-2.0 / MIT).
+
+=== 5. REPRODUCIBLE NPM CANDIDATE REGISTRY AUDIT ===
+Command pattern:
+  rtk proxy npm.cmd view <pkg> name version license engines type dependencies dist.integrity time.modified dist-tags --json
+
+Structured output (26 specs) saved in:
+  docs/winddoc/evidence/npm-candidates-audit.json
+
+=== 6. LIMITATIONS OF D0 AUDIT ===
+- No repositories were cloned locally in full during D0; audit relied on GitHub API metadata, root manifests, top-level directory listings, LICENSE/NOTICE files, and npm registry metadata.
+- No npm/pnpm packages were installed into tools/winddoc/ during D0.
+- No runtime PoC benchmarks were executed in D0; PoC execution is scheduled in D1 (POC-DOC-001..003, 005, 009) and D3-D4 (POC-DOC-004, 006..008).

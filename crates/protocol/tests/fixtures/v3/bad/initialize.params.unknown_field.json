@@ -1,0 +1,11 @@
+{
+  "protocol_versions": [
+    3
+  ],
+  "client_info": {
+    "name": "windagent-desktop",
+    "version": "0.1.0"
+  },
+  "requested_capabilities": [],
+  "unexpected": true
+}

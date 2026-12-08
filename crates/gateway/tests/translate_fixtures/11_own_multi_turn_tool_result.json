@@ -1,0 +1,92 @@
+{
+  "name": "own_multi_turn_tool_use_result",
+  "source": "own",
+  "transform": "messages_request_to_chat",
+  "note": "Assistant tool_use followed by user tool_result + text. Expected: tool message first, then the remaining user text.",
+  "ignore": [
+    "/model",
+    "/max_tokens",
+    "/max_completion_tokens",
+    "/stream",
+    "/temperature",
+    "/top_p",
+    "/tools",
+    "/tool_choice",
+    "/stop",
+    "/messages/1/content",
+    "/stream_options"
+  ],
+  "input": {
+    "model": "m",
+    "max_tokens": 32,
+    "messages": [
+      {
+        "role": "user",
+        "content": "weather?"
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_1",
+            "name": "get_weather",
+            "input": {
+              "city": "Hanoi"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_1",
+            "content": [
+              {
+                "type": "text",
+                "text": "sunny"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "thanks"
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "weather?"
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "toolu_1",
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "arguments": "{\"city\":\"Hanoi\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "toolu_1",
+        "content": "sunny"
+      },
+      {
+        "role": "user",
+        "content": "thanks"
+      }
+    ]
+  }
+}

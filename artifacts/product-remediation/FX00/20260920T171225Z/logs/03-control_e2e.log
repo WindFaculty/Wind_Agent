@@ -1,9 +1,0 @@
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
-     Running tests\control_e2e.rs (target\debug\deps\control_e2e-2d763520f7de2b1a.exe)
-
-running 2 tests
-test ui_crash_does_not_end_the_task_and_reopen_sees_the_same_outcome ... ok
-test host_restart_keeps_the_task_and_changes_the_generation ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
-

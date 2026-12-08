@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="winddoc:id" content="DOC-NEG-006">
+  <meta name="winddoc:type" content="module-spec">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="qa">
+  <meta name="winddoc:revision" content="1">
+  <title>Dependency Cycle</title>
+</head>
+<body><main>
+  <h1>Dependency Cycle</h1>
+  <section id="MOD-NEG-001" data-type="module" data-status="draft">
+    <h2>Module A</h2>
+    <a data-ref="MOD-NEG-002" data-relation="depends-on">B</a>
+  </section>
+  <section id="MOD-NEG-002" data-type="module" data-status="draft">
+    <h2>Module B</h2>
+    <a data-ref="MOD-NEG-001" data-relation="depends-on">A</a>
+  </section>
+</main></body>
+</html>

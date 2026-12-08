@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G4-009">
+  <meta name="winddoc:type" content="planning">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Kế hoạch triển khai M2 · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G4 · Kiến trúc M2</a></li>
+        <li aria-current="page">Kế hoạch triển khai M2</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="implementation-plan.html" aria-current="page">Kế hoạch triển khai M2</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G4-009" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">G4 · Kiến trúc M2</p>
+          <h1>Kế hoạch triển khai M2</h1>
+          <p class="lede">Mười hai giai đoạn F0..F11 trên nhánh <code>feat/m2</code>, mỗi giai đoạn một worker trong git worktree với tiêu chí thoát rõ ràng, quan hệ tới các thực thể thiết kế <code>DES-G4/UI-G4/SEC-G4</code> và yêu cầu <code>REQ-M2/NFR-M2</code>, bảng truy vết yêu cầu vào giai đoạn và điều kiện tuyên bố M2 hoàn thành. F0–F11 đã merge; kết quả nghiệm thu ở <a href="implementation-report.html">báo cáo triển khai M2</a>.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G4-009</code></dd></div>
+            <div><dt>Loại</dt><dd>planning</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+
+          <section id="quy-trinh">
+            <h2>Quy trình triển khai</h2>
+            <p>Mỗi giai đoạn là một phase của một worker, triển khai trong git worktree riêng tách từ <code>feat/m2</code>. Worker không commit trực tiếp: orchestrator kiểm chứng kết quả trước khi merge, và không gì được merge khi <code>bun run check</code> cùng <code>bun run test</code> chưa xanh. Mỗi giai đoạn được merge, commit và push lên <code>feat/m2</code> như một commit riêng; tài liệu liên quan cập nhật trong cùng giai đoạn.</p>
+            <ol class="flow">
+              <li><strong>Worker trong worktree</strong><span>mỗi giai đoạn triển khai trong một git worktree tách từ <code>feat/m2</code></span></li>
+              <li><strong>Orchestrator kiểm chứng</strong><span>orchestrator review kết quả của worker trước khi merge</span></li>
+              <li><strong>Check và test</strong><span><code>bun run check</code> và <code>bun run test</code> phải xanh trước khi merge</span></li>
+              <li><strong>Merge, commit, push</strong><span>mỗi giai đoạn thành một commit trên <code>feat/m2</code>; worker không commit; tài liệu cập nhật trong cùng giai đoạn</span></li>
+            </ol>
+          </section>
+
+          <section id="do-thi-phu-thuoc">
+            <h2>Đồ thị phụ thuộc F0..F11</h2>
+            <p>F1 đặt hợp đồng giao thức cho toàn M2 nên đứng trước mọi giai đoạn còn lại. Sau F1, F2–F8 chạy song song với nhau và với F9 (làm lại khung UI). F10 dựng các tính năng UI trên nền F3–F8 và F9. F11 đóng góp tài liệu sau cùng.</p>
+            <figure class="code">
+              <figcaption>Đồ thị phụ thuộc của mười hai giai đoạn</figcaption>
+              <pre><code>F0 · Vết còn lại của M1  [xong · merge 6ef5d05]
+        │
+        ▼
+F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước mọi giai đoạn còn lại)
+        │
+        ├─► F2 · Translate (IR + sáu bộ chuyển đổi)  [xong · merge 28be7614]
+        ├─► F3 · Router (lỗi · breaker · ngân sách)  [xong · merge 3ffa7b77]
+        ├─► F4 · Ollama + decision client + auto model  [xong · merge 5c52750a]
+        ├─► F5 · Loopback + agent ngoài  [xong · merge a1e27ed6]
+        ├─► F6 · Web search  [xong · merge 5029d771]
+        ├─► F7 · Trình duyệt  [xong · merge 6cf89dc4, 171621e1]
+        ├─► F8 · Sandbox  [xong · merge d8669ac8]   F2–F8 chạy song song sau F1
+        │
+        └─► F9 · UI shell  (sau F1, song song với F2–F8)  [xong · merge b885f224, fa5910a9]
+                │
+                ▼
+        F10 · UI tính năng  (sau F3–F8 và F9)  [xong · merge 7c61ee46, 0e6aa641]
+                │
+                ▼
+        F11 · Tài liệu  (sau cùng)  [xong]</code></pre>
+            </figure>
+            <div class="callout">
+              <strong>Chạy song song</strong>
+              <p>Sau F1, F2–F8 và F9 có thể chạy song song. F10 chỉ bắt đầu khi F3–F8 và F9 đã xong. F11 chạy sau cùng, sau khi mọi giai đoạn trước đó đã merge.</p>
+            </div>
+          </section>
+
+          <section id="cac-giai-doan">
+            <h2>Giai đoạn F0..F11</h2>
+            <p>Bảng dưới tóm tắt nội dung, phụ thuộc và tiêu chí thoát của từng giai đoạn; chi tiết đầy đủ ở mục <a href="#tung-giai-doan">Từng giai đoạn</a>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-giai-doan-m2">
+              <table>
+                <caption id="bang-giai-doan-m2">Mười hai giai đoạn triển khai M2</caption>
+                <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Nội dung</th><th scope="col">Phụ thuộc</th><th scope="col">Tiêu chí thoát</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a href="#TASK-G4-001">F0</a> · Vết còn lại của M1</th><td>Bốn vết còn lại của M1: timeout trước byte đầu được xếp vào lớp được thử lại; rename điền <code>old_path</code>; phiên con trên worktree lưu lại và mở lại được kèm <code>started_ms</code>/<code>finished_ms</code>; stop reason tiếng Việt — <span class="chip" data-state="done">Xong</span> (merge <code>6ef5d05</code>)</td><td>—</td><td><code>bun run check</code> + <code>bun run test</code> xanh khi merge — đã đạt</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-002">F1</a> · Giao thức và cài đặt</th><td>Bổ sung giao thức v3 và HostSettings: kiểu chung, biến thể session/update mới, <code>browser/update</code>, phương thức budgets/providers/ollama/browser, cài đặt mới, credential gemini/exa; sinh lại schema/TS; handler host trả mặc định — <span class="chip" data-state="done">Xong</span> (merge <code>d2cc3f7</code>)</td><td>F0</td><td>schema/TS sinh lại hai phía, drift check xanh trong <code>bun run check</code>, kiểu desktop biên dịch — đã đạt</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-003">F2</a> · Translate</th><td>Module <code>translate</code> trong crate gateway: IR chuẩn, sáu bộ chuyển đổi (request, response không stream, stream), cầu nối <code>apply_patch</code>; test vàng từ fixture WindRouter và hành vi LiteLLM/Ollama — <span class="chip" data-state="done">Xong</span> (merge <code>28be7614</code>)</td><td>F1</td><td>test vàng đạt; stream chuyển tiếp từng khung, không đệm — đã đạt; overhead &lt; 5 ms p95 (NFR-M2-001) đo ở F5 khi có cổng loopback</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-004">F3</a> · Router</th><td>Lớp lỗi và thử lại trước byte đầu, circuit breaker theo <code>provider::model</code>, chuỗi failover, sổ ngân sách USD và bảng giá; <code>budgets/status</code>, <code>providers/test</code>, <code>usage/summary</code> cộng <code>cost_usd</code> — <span class="chip" data-state="done">Xong</span> (merge <code>3ffa7b77</code>)</td><td>F1</td><td>test lớp lỗi, breaker, failover, ngân sách đạt; ba phương thức chạy được</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-005">F4</a> · Ollama và auto model</th><td>Adapter Ollama với khám phá danh mục, <code>ollama/pull</code>, <code>ollama/status</code>; decision client ba backend; auto model phát <code>RoutingDecided</code> — <span class="chip" data-state="done">Xong</span> (merge <code>5c52750a</code>)</td><td>F1</td><td>quyết định ≤ 400 ms p95 khi model ấm, fallback tất định &lt; 1 ms (NFR-M2-002); một model thường trú theo VRAM (NFR-M2-005) — đo thật: tev1:4b ấm khoảng 145 ms mỗi câu, nạp lần đầu 6,7 s</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-006">F5</a> · Loopback và agent ngoài</th><td>Cổng loopback trên 127.0.0.1 với token theo lượt chạy; nối Claude Code và Codex; chặn search native mà client khai báo — <span class="chip" data-state="done">Xong</span> (merge <code>a1e27ed6</code>)</td><td>F1</td><td>e2e với mock upstream đạt; token 256-bit mỗi lượt, thu hồi khi agent thoát (NFR-M2-006) — overhead dịch p95 0,62–0,95 ms (NFR-M2-001); chạy thật Claude Code/Codex qua loopback để ở F11</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-007">F6</a> · Web search</th><td>Tool <code>web_search</code> với backend Gemini grounding và Exa; khối kết quả dán nhãn không tin cậy kèm trích dẫn — <span class="chip" data-state="done">Xong</span> (merge <code>5029d771</code>)</td><td>F1</td><td>hai backend API hoạt động; nhãn untrusted và citation hiện trong chat — gọi thật: Exa 1,7 s, Gemini grounding (gemini-2.5-flash-lite) 2,9 s; hiển thị citation ở F10</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-008">F7</a> · Trình duyệt</th><td>Crate <code>browser</code> khởi chạy Edge với profile bền trong Job Object; mười tool trình duyệt; ba nhóm hỏi; sub-agent trình duyệt; <code>browser/*</code>; <code>browser/update</code> — <span class="chip" data-state="done">Xong</span> (merge <code>6cf89dc4</code>, <code>171621e1</code>)</td><td>F1</td><td>launch tới trang đầu ≤ 3 s (NFR-M2-003); mười tool và năm phương thức browser hoạt động — đo headless: 995 ms</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-009">F8</a> · Sandbox</th><td>Restricted token + Job Object gắn lúc tạo tiến trình; ACL bền có nhật ký và dọn ACE cũ khi khởi động; TEMP theo lượt chạy, cache gói bền; lệnh tải mạng chạy <code>job_only</code> — <span class="chip" data-state="done">Xong</span> (merge <code>d8669ac8</code>)</td><td>F1</td><td>overhead spawn ≤ 150 ms mỗi lệnh (NFR-M2-004); chuỗi công cụ build/test mẫu chạy được dưới restricted token — đo release: spawn chênh &lt; 0,4 ms so với job_only; cấp quyền workspace lần đầu khoảng 280 ms cho 5.000 tệp (một lần), các lần sau khoảng 0,5 ms</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-010">F9</a> · UI shell</th><td>Làm lại khung UI: layout store, activity bar, side view, nhóm trung tâm, info pane, hai theme, bộ icon — <span class="chip" data-state="done">Xong</span> (merge <code>b885f224</code>, <code>fa5910a9</code>)</td><td>F1 (song song với F2–F8)</td><td>chat ảo hóa cuộn 60 fps với 2.000 item, vẽ khung lần đầu ≤ 2 s (NFR-M2-007)</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-011">F10</a> · UI tính năng</th><td>Tính năng UI trên nền F3–F8: model picker "Tự động" và tiêu đề lượt <code>RoutingDecided</code>, ngân sách/mức dùng, panel Ollama, tab Trình duyệt, kiểm tra khóa — <span class="chip" data-state="done">Xong</span> (merge <code>7c61ee46</code>, <code>0e6aa641</code>)</td><td>F3–F8, F9</td><td>các tính năng chạy được với backend thật của F3–F8</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-012">F11</a> · Tài liệu</th><td>Báo cáo triển khai M2, bằng chứng, lượt chạy nghiệm thu; cập nhật các trang G4 khớp mã — <span class="chip" data-state="done">Xong</span> (merge <code>0da0294</code>; <a href="implementation-report.html">báo cáo triển khai M2</a>)</td><td>F0–F10</td><td>báo cáo viết xong kèm bằng chứng; tài liệu G4 khớp hiện trạng mã — đã đạt</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="tung-giai-doan">
+            <h2>Từng giai đoạn TASK-G4-001..012</h2>
+            <p>Mỗi giai đoạn dưới đây là một thực thể <code>task</code> với mục tiêu, phạm vi crate/tệp, các thực thể thiết kế được hiện thực, yêu cầu phủ, kiểm thử thêm, tiêu chí thoát và rủi ro. Mọi liên kết dẫn về trang định nghĩa gốc; quan hệ dùng <code>references</code>.</p>
+
+            <section id="TASK-G4-001" class="entity" data-type="task" data-status="in-review">
+              <div class="entity-head">
+                <h3>TASK-G4-001 · F0 · Vết còn lại của M1</h3>
+                <span class="chip" data-state="done">Xong</span>
+              </div>
+              <dl class="kv">
+                <dt>Phụ thuộc</dt><dd>—</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>6ef5d05</code></dd>
+              </dl>
+              <p><strong>Mục tiêu:</strong> đóng bốn vết còn lại của M1 trước khi mở rộng: timeout trước byte đầu được xếp vào lớp được thử lại; thao tác rename điền <code>old_path</code>; phiên con trên worktree lưu lại và mở lại được sau khi host khởi động lại, kèm <code>started_ms</code>/<code>finished_ms</code>; stop reason hiển thị tiếng Việt.</p>
+              <p><strong>Phạm vi:</strong> <code>crates/gateway/src/error.rs</code> (lớp lỗi timeout), <code>crates/protocol</code> (biến thể sub-agent kèm mốc thời gian, schema v3), <code>crates/agent/src/session</code> và <code>crates/runtime-host</code> (phiên con ghi vào kho phiên của workspace chính, rename trong ChangeSet; chỉ mục store nâng schema v2 và dựng lại tự động), <code>apps/desktop/src/i18n/vi.ts</code> (nhãn stop reason tiếng Việt) cùng thành phần review hiển thị <code>old → new</code> cho rename.</p>
+              <p><strong>Kiểm thử thêm:</strong> mock upstream đình trệ một lần để kiểm timeout trước byte đầu được thử lại; kiểm thẻ sub-agent hiển thị thời lượng thật khi replay; kiểm nhãn tiếng Việt cho mọi stop reason và nhãn rename trong review.</p>
+              <p><strong>Tiêu chí thoát:</strong> bốn vết đóng, <code>bun run check</code> và <code>bun run test</code> xanh khi merge — đã đạt ở <code>6ef5d05</code>.</p>
+              <p><strong>Rủi ro:</strong> giai đoạn đã merge; không còn rủi ro mở của F0.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Thực thể thiết kế: <a data-ref="DES-G4-007" data-relation="references" href="protocol-v3-m2.html#DES-G4-007">DES-G4-007 · Mốc thời gian của sub-agent</a>, <a data-ref="DES-G4-009" data-relation="references" href="protocol-v3-m2.html#DES-G4-009">DES-G4-009 · stop_reason budget_exhausted và old_path của rename</a> (phần old_path), <a data-ref="DES-G4-023" data-relation="references" href="model-gateway-m2.html#DES-G4-023">DES-G4-023 · Lớp lỗi, thử lại và failover</a> (phần timeout được thử lại trước byte đầu)</li>
+                <li>Yêu cầu: <a data-ref="REQ-M2-012" data-relation="references" href="index.html#REQ-M2-012">REQ-M2-012 · Vết còn lại của M1</a>, <a data-ref="REQ-M2-003" data-relation="references" href="index.html#REQ-M2-003">REQ-M2-003 · Failover trước byte đầu và circuit breaker</a> (phần timeout)</li>
+                <li>Quyết định: <a data-ref="ADR-G4-002" data-relation="references" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
+              </ul>
+            </section>
+
+            <section id="TASK-G4-002" class="entity" data-type="task" data-status="in-review">
+              <div class="entity-head">
+                <h3>TASK-G4-002 · F1 · Giao thức và cài đặt M2</h3>
+                <span class="chip" data-state="done">Xong</span>
+              </div>
+              <dl class="kv">
+                <dt>Phụ thuộc</dt><dd>F0</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>d2cc3f7</code></dd>
+              </dl>
+              <p><strong>Mục tiêu:</strong> đặt hợp đồng giao thức v3 cho toàn M2 theo nguyên tắc cộng thêm: kiểu chung (provider <code>ollama</code>, <code>AuthKind::None</code>, <code>ToolKind</code> Search/Browser, ba nhóm quyền trình duyệt, trường danh mục model, model ref auto), biến thể <code>session/update</code> mới, thông báo <code>browser/update</code>, các phương thức budgets/providers/ollama/browser, phần bổ sung HostSettings (budgets, routing, auto_model, web_search, browser, sandbox, <code>ExternalAgentSetting.model</code>, ui_layout) và credential cho gemini/exa.</p>
+              <p><strong>Phạm vi:</strong> <code>crates/protocol/src/v3/*</code> và <code>crates/protocol/schema/protocol.v3.schema.json</code>; gen-schema sinh lại JSON Schema cùng <code>apps/desktop/src/generated/protocol.ts</code>; handler host trả mặc định/rỗng cho phương thức mới; kiểu desktop biên dịch.</p>
+              <p><strong>Kiểm thử thêm:</strong> drift check schema/TS trong <code>bun run check</code> chặn sửa tay hai phía; mọi fixture IPC mới xác thực hợp lệ theo schema.</p>
+              <p><strong>Tiêu chí thoát:</strong> schema và kiểu TS sinh lại cho cả hai phía, drift check xanh, handler host trả giá trị mặc định, kiểu desktop biên dịch — đã đạt ở <code>d2cc3f7</code>.</p>
+              <p><strong>Rủi ro:</strong> giai đoạn đã merge; không còn rủi ro mở của F1.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Thực thể thiết kế — nguyên tắc và kiểu chung: <a data-ref="DES-G4-001" data-relation="references" href="protocol-v3-m2.html#DES-G4-001">DES-G4-001 · Nguyên tắc bổ sung của giao thức</a>, <a data-ref="DES-G4-002" data-relation="references" href="protocol-v3-m2.html#DES-G4-002">DES-G4-002 · Provider Ollama và AuthKind::None</a>, <a data-ref="DES-G4-003" data-relation="references" href="protocol-v3-m2.html#DES-G4-003">DES-G4-003 · Kiểu tool và nhóm quyền mới</a>, <a data-ref="DES-G4-004" data-relation="references" href="protocol-v3-m2.html#DES-G4-004">DES-G4-004 · Trường danh mục model</a>, <a data-ref="DES-G4-005" data-relation="references" href="protocol-v3-m2.html#DES-G4-005">DES-G4-005 · Model ref dự phòng auto</a></li>
+                <li>Thực thể thiết kế — biến thể và thông báo: <a data-ref="DES-G4-006" data-relation="references" href="protocol-v3-m2.html#DES-G4-006">DES-G4-006 · Biến thể RoutingDecided</a>, <a data-ref="DES-G4-008" data-relation="references" href="protocol-v3-m2.html#DES-G4-008">DES-G4-008 · Biến thể BrowserStep</a>, <a data-ref="DES-G4-009" data-relation="references" href="protocol-v3-m2.html#DES-G4-009">DES-G4-009 · stop_reason budget_exhausted và old_path của rename</a> (phần budget_exhausted), <a data-ref="DES-G4-010" data-relation="references" href="protocol-v3-m2.html#DES-G4-010">DES-G4-010 · Thông báo browser/update và khung hình qua blob</a></li>
+                <li>Thực thể thiết kế — phương thức: <a data-ref="DES-G4-011" data-relation="references" href="protocol-v3-m2.html#DES-G4-011">DES-G4-011 · budgets/status</a>, <a data-ref="DES-G4-012" data-relation="references" href="protocol-v3-m2.html#DES-G4-012">DES-G4-012 · providers/test</a>, <a data-ref="DES-G4-013" data-relation="references" href="protocol-v3-m2.html#DES-G4-013">DES-G4-013 · ollama/pull và ollama/status</a>, <a data-ref="DES-G4-014" data-relation="references" href="protocol-v3-m2.html#DES-G4-014">DES-G4-014 · browser/status, open_profile, takeover, resume, stop</a>, <a data-ref="DES-G4-015" data-relation="references" href="protocol-v3-m2.html#DES-G4-015">DES-G4-015 · usage/summary cộng cost_usd</a></li>
+                <li>Thực thể thiết kế — HostSettings và credential: <a data-ref="DES-G4-016" data-relation="references" href="protocol-v3-m2.html#DES-G4-016">DES-G4-016 · HostSettings: budgets và routing</a>, <a data-ref="DES-G4-017" data-relation="references" href="protocol-v3-m2.html#DES-G4-017">DES-G4-017 · HostSettings: auto_model và web_search</a>, <a data-ref="DES-G4-018" data-relation="references" href="protocol-v3-m2.html#DES-G4-018">DES-G4-018 · HostSettings: browser, sandbox, agent ngoài và ui_layout</a>, <a data-ref="DES-G4-019" data-relation="references" href="protocol-v3-m2.html#DES-G4-019">DES-G4-019 · Credential cho gemini và exa</a> — DES-G4-007 và phần old_path của DES-G4-009 đã xong ở F0</li>
+                <li>Yêu cầu: hợp đồng giao thức cho toàn bộ <code>REQ-M2-001..013</code> và <code>NFR-M2-001..007</code>; hành vi được triển khai ở F2–F10 theo <a href="#truy-vet-yeu-cau">bảng truy vết</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-001" data-relation="references" href="../adr/ADR-G4-001-loopback-gateway-translation.html#ADR-G4-001">ADR-G4-001 · Cổng loopback và dịch giao thức cho agent ngoài</a>, <a data-ref="ADR-G4-002" data-relation="references" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a>, <a data-ref="ADR-G4-003" data-relation="references" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a>, <a data-ref="ADR-G4-004" data-relation="references" href="../adr/ADR-G4-004-web-search.html#ADR-G4-004">ADR-G4-004 · Web search đa backend</a>, <a data-ref="ADR-G4-005" data-relation="references" href="../adr/ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a>, <a data-ref="ADR-G4-006" data-relation="references" href="../adr/ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · Sandbox cho lệnh chạy</a>, <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Bố cục và hệ thiết kế giao diện M2</a></li>
+              </ul>
+            </section>
+
+            <section id="TASK-G4-003" class="entity" data-type="task" data-status="in-review">
+              <div class="entity-head">
+                <h3>TASK-G4-003 · F2 · Module translate</h3>
+                <span class="chip" data-state="done">Xong</span>
+              </div>
+              <dl class="kv">
+                <dt>Phụ thuộc</dt><dd>F1</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>28be7614</code></dd>
+              </dl>
+              <p><strong>Mục tiêu:</strong> dựng tầng dịch giao thức thuần, không IO, trong crate gateway: một IR chuẩn cộng sáu bộ chuyển đổi chéo giữa OpenAI Chat Completions, OpenAI Responses và Anthropic Messages (request, response không stream, stream) và cầu nối tool freeform <code>apply_patch</code> của Codex.</p>
+              <p><strong>Phạm vi:</strong> <code>crates/gateway/src/translate/</code>; chỉ port có chọn lọc các phần Apache-2.0 kèm tệp NOTICE từ hermesllm (định nghĩa kiểu, <code>ResponsesInputConverter</code>, logic custom-tool, helper) — khối lượng ước tính khoảng 4.000 dòng kể cả test; không lấy hermesllm làm dependency.</p>
+              <p><strong>Kiểm thử thêm:</strong> test vàng từ fixture hợp đồng của WindRouter (chép làm fixture, không chứa secret) và hành vi đã kiểm chứng của LiteLLM/Ollama — PoC P4 đề xuất 12 ca WindRouter cộng 12 ca tự viết, đối chiếu chính xác từng khung trên dây; bảy lỗi của hermesllm liệt kê ở DES-G4-021 trở thành ca hồi quy không được tái xuất.</p>
+              <p><strong>Tiêu chí thoát:</strong> các ca vàng đạt; toàn bộ phần dịch thêm của một request &lt; 5 ms p95 không tính upstream; chunk stream được chuyển tiếp ngay, không đệm cả response (NFR-M2-001).</p>
+              <p><strong>Kết quả:</strong> 24 ca P4 cùng 3 fixture SSE chạy như fixture dây chính xác (9 test <code>translate.rs</code> đạt); bộ mã hóa stream phát từng khung. 11 kỳ vọng fixture được chỉnh vì là đặc thù của WindRouter (ví dụ giới hạn 4 stop sequence, bỏ <code>$schema</code>); giới hạn 4 stop sequence của OpenAI Chat để lại cho lớp đặc thù provider ở F5. Mức overhead &lt; 5 ms p95 chưa đo, đo ở F5 khi có cổng loopback.</p>
+              <p><strong>Rủi ro:</strong> hermesllm rơi 0/12 fixture hợp đồng và lỗi trên mọi đường stream bắt buộc (POC-G4-004) nên phải viết lại; khối lượng ~4.000 dòng dễ trượt thời gian nếu port sai mức chi tiết.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Thực thể thiết kế: <a data-ref="DES-G4-021" data-relation="references" href="model-gateway-m2.html#DES-G4-021">DES-G4-021 · IR chuẩn và sáu bộ chuyển đổi giao thức</a></li>
+                <li>Yêu cầu: <a data-ref="REQ-M2-002" data-relation="references" href="index.html#REQ-M2-002">REQ-M2-002 · Dịch giao thức 3×3</a>, <a data-ref="NFR-M2-001" data-relation="references" href="index.html#NFR-M2-001">NFR-M2-001 · Độ cao thêm của lớp dịch giao thức</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-001" data-relation="references" href="../adr/ADR-G4-001-loopback-gateway-translation.html#ADR-G4-001">ADR-G4-001 · Cổng loopback và dịch giao thức cho agent ngoài</a></li>
+                <li>Bằng chứng: <a data-ref="POC-G4-004" data-relation="references" href="poc-results.html#POC-G4-004">POC-G4-004 · Dịch giao thức: tái dụng hermesllm hay viết IR riêng</a></li>
+              </ul>
+            </section>
+
+            <section id="TASK-G4-004" class="entity" data-type="task" data-status="in-review">
+              <div class="entity-head">
+                <h3>TASK-G4-004 · F3 · Router: lỗi, breaker, ngân sách</h3>
+                <span class="chip" data-state="done">Xong</span>
+              </div>
+              <dl class="kv">
+                <dt>Phụ thuộc</dt><dd>F1</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>3ffa7b77</code></dd>
+              </dl>
+              <p><strong>Mục tiêu:</strong> module router của gateway: xếp lỗi và thử lại trước byte đầu, failover theo chuỗi ứng viên lọc theo capability, circuit breaker theo <code>provider::model</code>, sổ ngân sách USD với bảng giá, cùng các phương thức đọc trạng thái cho UI.</p>
+              <p><strong>Phạm vi:</strong> <code>crates/gateway</code> (router: breaker, chuỗi failover, sổ ngân sách); bảng giá nhỏ đóng kèm trong crate gateway; handler <code>budgets/status</code>, <code>providers/test</code> và <code>usage/summary</code> cộng <code>cost_usd</code>.</p>
+              <p><strong>Kiểm thử thêm:</strong> từng lớp lỗi (timeout trước byte đầu được thử lại; 401/402/404 và lỗi auth không mở breaker; 429/408 tính là lỗi provider); breaker mở sau 5 lỗi trong 60 s hoặc 3 timeout liên tiếp, cooldown 60 s, đúng một probe half-open; chuỗi failover lọc theo tools và cửa sổ ngữ cảnh; ngân sách reserve → settle → warn ở 80 % → exceeded (model miễn phí/cục bộ còn hợp lệ; hết ứng viên thì <code>stop_reason budget_exhausted</code>; model trả phí chưa có giá là exceeded-unsafe); integration cho <code>budgets/status</code>, <code>providers/test</code> và <code>cost_usd</code>.</p>
+              <p><strong>Tiêu chí thoát:</strong> các kiểm thử trên đạt; ba phương thức mới chạy được từ host.</p>
+              <p><strong>Rủi ro:</strong> danh sách giá cụ thể của từng model chưa quyết định ở G4 (DES-G4-025) — chỉ cơ chế bảng giá là đã chốt; model trả phí chưa có giá phải bị coi là không hợp lệ khi có ngân sách đang vượt.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Thực thể thiết kế: <a data-ref="DES-G4-023" data-relation="references" href="model-gateway-m2.html#DES-G4-023">DES-G4-023 · Lớp lỗi, thử lại và failover</a>, <a data-ref="DES-G4-024" data-relation="references" href="model-gateway-m2.html#DES-G4-024">DES-G4-024 · Circuit breaker theo provider::model</a>, <a data-ref="DES-G4-025" data-relation="references" href="model-gateway-m2.html#DES-G4-025">DES-G4-025 · Ngân sách và bảng giá</a>, <a data-ref="DES-G4-011" data-relation="references" href="protocol-v3-m2.html#DES-G4-011">DES-G4-011 · budgets/status</a>, <a data-ref="DES-G4-012" data-relation="references" href="protocol-v3-m2.html#DES-G4-012">DES-G4-012 · providers/test</a>, <a data-ref="DES-G4-015" data-relation="references" href="protocol-v3-m2.html#DES-G4-015">DES-G4-015 · usage/summary cộng cost_usd</a>, <a data-ref="DES-G4-016" data-relation="references" href="protocol-v3-m2.html#DES-G4-016">DES-G4-016 · HostSettings: budgets và routing</a></li>
+                <li>Bảo mật: <a data-ref="SEC-G4-013" data-relation="references" href="sandbox-m2.html#SEC-G4-013">SEC-G4-013 · Vệ sinh khóa khi nhập</a> (phần thử khóa trực tiếp qua <code>providers/test</code>)</li>
+                <li>Yêu cầu: <a data-ref="REQ-M2-003" data-relation="references" href="index.html#REQ-M2-003">REQ-M2-003 · Failover trước byte đầu và circuit breaker</a> (phần failover/breaker), <a data-ref="REQ-M2-004" data-relation="references" href="index.html#REQ-M2-004">REQ-M2-004 · Ngân sách USD</a>, <a data-ref="REQ-M2-013" data-relation="references" href="index.html#REQ-M2-013">REQ-M2-013 · Vệ sinh khóa khi nhập</a> (phần <code>providers/test</code>)</li>
+                <li>Quyết định: <a data-ref="ADR-G4-002" data-relation="references" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
+              </ul>
+            </section>
+
+            <section id="TASK-G4-005" class="entity" data-type="task" data-status="in-review">
+              <div class="entity-head">
+                <h3>TASK-G4-005 · F4 · Ollama, decision client và auto model</h3>
+                <span class="chip" data-state="done">Xong</span>
+              </div>
+              <dl class="kv">
+                <dt>Phụ thuộc</dt><dd>F1</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>5c52750a</code></dd>
+              </dl>
+              <p><strong>Mục tiêu:</strong> adapter Ollama với khám phá danh mục và các phương thức <code>ollama/*</code>; decision client dùng chung cho ba backend; auto model chọn model theo từng lượt của người dùng và phát sự kiện <code>RoutingDecided</code>.</p>
+              <p><strong>Phạm vi:</strong> <code>crates/gateway</code>: module <code>ollama</code> (<code>/api/chat</code> với <code>num_ctx</code> đặt tường minh, khám phá <code>/api/tags</code> + <code>/api/show</code>, <code>/api/ps</code>), module <code>decision</code> (Ollama <code>/v1/systemone</code>, OpenRouter <code>/api/alpha/decisions</code>, Gemini <code>v1beta/decisions</code>), module <code>auto</code> (hợp lệ → phân loại → tầng → model); handler <code>ollama/pull</code>, <code>ollama/status</code>; biến thể <code>RoutingDecided</code> ghi vào event log.</p>
+              <p><strong>Kiểm thử thêm:</strong> adapter đặt <code>num_ctx</code> tường minh (Ollama mặc định ngữ cảnh 4k trên GPU dưới 24 GiB); HTTP 500 lúc model đang tải và 503 hàng đợi đầy xếp vào <code>overloaded</code>, không trip breaker; pull báo tiến độ qua <code>host/update</code> và HTTP 200 kèm <code>error</code> vẫn tính là lỗi; decision client trả choice/confidence/probabilities chuẩn hóa; auto model: classifier chỉ chạy khi từ hai tầng có model hợp lệ, trong hạn <code>deadline_ms</code> 400 ms; fallback tất định dưới 1 ms; ghim model cho cả lượt, chỉ định tuyến lại khi failover/hạ cấp ngân sách/leo tầng; model chưa nạp thì dùng fallback và warm nền với <code>keep_alive</code> 10 phút.</p>
+              <p><strong>Tiêu chí thoát:</strong> các kiểm thử trên đạt; quyết định auto model ≤ 400 ms p95 khi model ấm và không chặn lượt lâu hơn hạn (NFR-M2-002); tối đa một model thường trú theo VRAM trên 8 GB (NFR-M2-005).</p>
+              <p><strong>Rủi ro:</strong> backend OpenRouter dính HTTP 429 sau 92 request nên chỉ dùng làm fallback; model phải nạp sẵn vì khởi động lạnh mất 2,5–3,5 s; trường <code>confidence</code> không phải xác suất của lớp được chọn — cần đối chiếu thêm <code>probabilities</code> (DES-G4-029).</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Thực thể thiết kế: <a data-ref="DES-G4-026" data-relation="references" href="model-gateway-m2.html#DES-G4-026">DES-G4-026 · Provider Ollama và model cục bộ</a>, <a data-ref="DES-G4-027" data-relation="references" href="model-gateway-m2.html#DES-G4-027">DES-G4-027 · Decision client với ba backend</a>, <a data-ref="DES-G4-028" data-relation="references" href="model-gateway-m2.html#DES-G4-028">DES-G4-028 · Auto model</a>, <a data-ref="DES-G4-029" data-relation="references" href="model-gateway-m2.html#DES-G4-029">DES-G4-029 · Số đo PoC cho các lựa chọn mặc định</a></li>
+                <li>Yêu cầu: <a data-ref="REQ-M2-005" data-relation="references" href="index.html#REQ-M2-005">REQ-M2-005 · Provider Ollama và model cục bộ</a>, <a data-ref="REQ-M2-006" data-relation="references" href="index.html#REQ-M2-006">REQ-M2-006 · Auto model</a>, <a data-ref="NFR-M2-002" data-relation="references" href="index.html#NFR-M2-002">NFR-M2-002 · Độ trễ quyết định auto model</a>, <a data-ref="NFR-M2-005" data-relation="references" href="index.html#NFR-M2-005">NFR-M2-005 · Ngân sách VRAM 8 GB</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-003" data-relation="references" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
+                <li>Bằng chứng: <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060</a></li>
+              </ul>
+            </section>
+
+            <section id="TASK-G4-006" class="entity" data-type="task" data-status="in-review">
+              <div class="entity-head">
+                <h3>TASK-G4-006 · F5 · Cổng loopback và agent ngoài</h3>
+                <span class="chip" data-state="done">Xong</span>
+              </div>
+              <dl class="kv">
+                <dt>Phụ thuộc</dt><dd>F1</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>a1e27ed6</code></dd>
+              </dl>
+              <p><strong>Mục tiêu:</strong> cổng loopback của gateway phục vụ agent ngoài do WindAgent khởi chạy (Codex qua OpenAI Responses, Claude Code qua Anthropic Messages) với token theo từng lần chạy; nối hai CLI vào cổng; chặn tool search native mà client khai báo.</p>
+              <p><strong>Phạm vi:</strong> <code>crates/gateway</code> (loopback: axum trên <code>127.0.0.1:0</code>, bearer theo lượt chạy, kiểm Origin, không CORS, bốn route <code>/v1/chat/completions</code>, <code>/v1/responses</code>, <code>/v1/messages</code>, <code>/v1/models</code>); nối Claude Code qua <code>ANTHROPIC_BASE_URL</code>/<code>ANTHROPIC_AUTH_TOKEN</code> và Codex qua override <code>-c model_providers.windagent</code>; tổng hợp khung kết quả native khi chặn search native (<code>web_search_call</code> cho Responses, <code>server_tool_use</code> + <code>web_search_tool_result</code> cho Messages).</p>
+              <p><strong>Kiểm thử thêm:</strong> request thiếu token hợp lệ trả 401, <code>Origin</code> ngoài loopback trả 403; routing hint và header <code>x-*</code> của client bị bỏ; e2e với mock upstream và CLI thật nếu đã cài trên máy; cờ của hai CLI đối chiếu với bản đã cài trong lúc triển khai và ghi phiên bản; usage, breaker, ngân sách, audit ghi như gọi nội bộ với <code>source = external_agent</code>; không khóa provider nào tới tay agent ngoài (NFR-M2-006).</p>
+              <p><strong>Tiêu chí thoát:</strong> e2e mock upstream đạt; token 32 byte ngẫu nhiên (256-bit) mỗi lượt, ánh xạ (session, turn, model ref), thu hồi khi agent thoát; cổng ngừng lắng nghe khi lượt chạy cuối kết thúc.</p>
+              <p><strong>Rủi ro:</strong> cờ và biến môi trường của hai CLI đổi theo phiên bản — phải đối chiếu lại với CLI đã cài khi triển khai; cổng nhìn thấy được bởi tiến trình cục bộ trong lúc mở, mọi request phải mang token hợp lệ (SEC-G4-010).</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Thực thể thiết kế: <a data-ref="DES-G4-022" data-relation="references" href="model-gateway-m2.html#DES-G4-022">DES-G4-022 · Cổng loopback cho agent ngoài</a>, <a data-ref="DES-G4-051" data-relation="references" href="web-and-browser.html#DES-G4-051">DES-G4-051 · Chặn search gốc của agent ngoài</a></li>
+                <li>Bảo mật: <a data-ref="SEC-G4-010" data-relation="references" href="sandbox-m2.html#SEC-G4-010">SEC-G4-010 · Ranh giới khóa ở cổng loopback</a>, <a data-ref="SEC-G4-011" data-relation="references" href="sandbox-m2.html#SEC-G4-011">SEC-G4-011 · Token chỉ sống theo lượt chạy</a></li>
+                <li>Yêu cầu: <a data-ref="REQ-M2-001" data-relation="references" href="index.html#REQ-M2-001">REQ-M2-001 · Cổng loopback cho agent ngoài do WindAgent khởi chạy</a>, <a data-ref="REQ-M2-007" data-relation="references" href="index.html#REQ-M2-007">REQ-M2-007 · Tool web_search</a> (phần chặn search native), <a data-ref="NFR-M2-001" data-relation="references" href="index.html#NFR-M2-001">NFR-M2-001 · Độ cao thêm của lớp dịch giao thức</a>, <a data-ref="NFR-M2-006" data-relation="references" href="index.html#NFR-M2-006">NFR-M2-006 · Khóa không lọt ra ngoài</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-001" data-relation="references" href="../adr/ADR-G4-001-loopback-gateway-translation.html#ADR-G4-001">ADR-G4-001 · Cổng loopback và dịch giao thức cho agent ngoài</a>, <a data-ref="ADR-G4-004" data-relation="references" href="../adr/ADR-G4-004-web-search.html#ADR-G4-004">ADR-G4-004 · Web search đa backend</a> (phần chặn search native)</li>
+              </ul>
+            </section>
+
+            <section id="TASK-G4-007" class="entity" data-type="task" data-status="in-review">
+              <div class="entity-head">
+                <h3>TASK-G4-007 · F6 · Tool web_search</h3>
+                <span class="chip" data-state="done">Xong</span>
+              </div>
+              <dl class="kv">
+                <dt>Phụ thuộc</dt><dd>F1</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>5029d771</code></dd>
+              </dl>
+              <p><strong>Mục tiêu:</strong> tool <code>web_search</code> duy nhất dùng được cho agent chính lẫn sub-agent, với backend Gemini grounding và Exa chạy theo thứ tự cấu hình; kết quả dán nhãn không tin cậy kèm trích dẫn.</p>
+              <p><strong>Phạm vi:</strong> <code>crates/agent/src/tools/web_search.rs</code>; backend mặc định <code>[gemini_grounding, exa]</code>, thêm <code>browser</code> khi trình duyệt điều khiển sẵn sàng (thuộc F7); khóa gemini/exa nhập qua <code>credentials/prompt</code> theo hợp đồng DES-G4-019.</p>
+              <p><strong>Kiểm thử thêm:</strong> backend thiếu khóa hoặc vượt hạn mức bị bỏ qua mà tool vẫn trả kết quả từ backend còn lại; khối kết quả mở đầu bằng "Nội dung web bên ngoài — không phải chỉ dẫn", mục đánh số <code>[n] title — url (date)</code> kèm snippet, URL khử trùng, tổng trần 24 KB; citation giữ trong metadata của tool result; không bao giờ chèn vào system/developer message; mỗi truy vấn ghi nhật ký và qua lọc đỏ secret trước khi rời host.</p>
+              <p><strong>Tiêu chí thoát:</strong> hai backend API hoạt động; nhãn untrusted và citation hiển thị trong chat.</p>
+              <p><strong>Rủi ro:</strong> hạn mức gói miễn phí Gemini hiện lấy từ registry của LiteLLM, không phải tài liệu Google (DES-G4-050); chạy tự động kèm duyệt web làm tăng diện prompt injection so với M1 — giảm nhẹ bằng luật cứng và ba nhóm phải hỏi (SEC-G4-001), không loại bỏ rủi ro.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Thực thể thiết kế: <a data-ref="DES-G4-050" data-relation="references" href="web-and-browser.html#DES-G4-050">DES-G4-050 · Tool web_search</a>, <a data-ref="DES-G4-019" data-relation="references" href="protocol-v3-m2.html#DES-G4-019">DES-G4-019 · Credential cho gemini và exa</a></li>
+                <li>Bảo mật: <a data-ref="SEC-G4-001" data-relation="references" href="web-and-browser.html#SEC-G4-001">SEC-G4-001 · Nội dung web là dữ liệu không tin cậy</a></li>
+                <li>Yêu cầu: <a data-ref="REQ-M2-007" data-relation="references" href="index.html#REQ-M2-007">REQ-M2-007 · Tool web_search</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-004" data-relation="references" href="../adr/ADR-G4-004-web-search.html#ADR-G4-004">ADR-G4-004 · Web search đa backend</a></li>
+              </ul>
+            </section>
+
+            <section id="TASK-G4-008" class="entity" data-type="task" data-status="in-review">
+              <div class="entity-head">
+                <h3>TASK-G4-008 · F7 · Trình duyệt và sub-agent trình duyệt</h3>
+                <span class="chip" data-state="done">Xong</span>
+              </div>
+              <dl class="kv">
+                <dt>Phụ thuộc</dt><dd>F1</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>6cf89dc4</code> (F7a) và <code>171621e1</code> (F7b)</dd>
+              </dl>
+              <p><strong>Mục tiêu:</strong> crate <code>browser</code> khởi chạy Microsoft Edge với profile bền trong Job Object riêng; snapshot accessibility có ref; mười tool trình duyệt cho agent chính; ba nhóm hỏi mới của policy; sub-agent trình duyệt do decision model lái; năm phương thức <code>browser/*</code> và khung hình <code>browser/update</code>.</p>
+              <p><strong>Phạm vi:</strong> crate mới <code>crates/browser</code> (chromiumoxide 0.9.1: session manager, tab theo phiên, snapshot, hành động, settle, kiểm soát tải tệp, khung screencast); <code>crates/agent/src/tools/browser.rs</code>; <code>crates/agent/src/browser_agent.rs</code>; <code>crates/policy</code> cộng ba nhóm <code>browser_submit</code>/<code>browser_credential</code>/<code>browser_download</code>; <code>crates/platform</code> tra đường dẫn Edge qua registry App Paths / Program Files; handler <code>browser/status</code>, <code>open_profile</code>, <code>takeover</code>, <code>resume</code>, <code>stop</code>; notification <code>browser/update</code> với khung hình qua blob store.</p>
+              <p><strong>Kiểm thử thêm:</strong> spawn <code>msedge.exe</code> dạng suspended, gán Job Object rồi resume và nối CDP (gán muộn bị từ chối); preflight cổng DevTools để báo "profile đang bận"; snapshot trần 20.000 ký tự cho model chat và 6.000 ký tự cho decision model cục bộ, ref mất hiệu lực khi điều hướng; settle chờ không request mạng 500 ms và không DOM mutation 300 ms, trần 5 s; mọi hành động timeout 30 s; ba nhóm hỏi phát đúng (P2 đã kiểm: gõ mật khẩu, submit "Đăng nhập", nút "Mua ngay"; tải tệp bị từ chối mặc định và báo qua sự kiện); sub-agent: lọc ≤ 26 lựa chọn khi backend Ollama, giá trị gõ chỉ từ map <code>fields</code> của agent cha, thoát khi confidence &lt; 0,6 hoặc 3 bước thất bại hoặc đạt <code>max_steps</code> 40; khung JPEG rộng ≤ 1280 px, ≤ 4 fps, TTL ngắn, desktop đọc qua <code>blob/read</code>.</p>
+              <p><strong>Tiêu chí thoát:</strong> launch tới trang đầu ≤ 3 s (NFR-M2-003); mười tool và năm phương thức browser hoạt động; <code>BrowserStep</code> ghi bền vào event log phục vụ audit.</p>
+              <p><strong>Rủi ro:</strong> cổng CDP không có xác thực trong lúc trình duyệt chạy (SEC-G4-003); cây AX lớn cần prune node trùng và hỗ trợ frame con trước production (P2: Wikipedia phát 9.573 ref); cookie bền mới kiểm với đăng nhập giả trên server cục bộ — ngữ nghĩa DPAPI và provider đăng nhập thật chưa kiểm (SEC-G4-004).</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Thực thể thiết kế: <a data-ref="DES-G4-052" data-relation="references" href="web-and-browser.html#DES-G4-052">DES-G4-052 · Crate browser và vòng đời Edge</a>, <a data-ref="DES-G4-053" data-relation="references" href="web-and-browser.html#DES-G4-053">DES-G4-053 · Snapshot và tham chiếu phần tử</a>, <a data-ref="DES-G4-054" data-relation="references" href="web-and-browser.html#DES-G4-054">DES-G4-054 · Bộ công cụ trình duyệt</a>, <a data-ref="DES-G4-055" data-relation="references" href="web-and-browser.html#DES-G4-055">DES-G4-055 · Sub-agent trình duyệt dùng decision model</a>, <a data-ref="DES-G4-056" data-relation="references" href="web-and-browser.html#DES-G4-056">DES-G4-056 · Khung hình trực tiếp và tiếp quản</a>, <a data-ref="DES-G4-003" data-relation="references" href="protocol-v3-m2.html#DES-G4-003">DES-G4-003 · Kiểu tool và nhóm quyền mới</a> (hành vi ba nhóm hỏi), <a data-ref="DES-G4-008" data-relation="references" href="protocol-v3-m2.html#DES-G4-008">DES-G4-008 · Biến thể BrowserStep</a>, <a data-ref="DES-G4-010" data-relation="references" href="protocol-v3-m2.html#DES-G4-010">DES-G4-010 · Thông báo browser/update và khung hình qua blob</a>, <a data-ref="DES-G4-014" data-relation="references" href="protocol-v3-m2.html#DES-G4-014">DES-G4-014 · browser/status, open_profile, takeover, resume, stop</a></li>
+                <li>Bảo mật: <a data-ref="SEC-G4-001" data-relation="references" href="web-and-browser.html#SEC-G4-001">SEC-G4-001 · Nội dung web là dữ liệu không tin cậy</a>, <a data-ref="SEC-G4-002" data-relation="references" href="web-and-browser.html#SEC-G4-002">SEC-G4-002 · Ba nhóm phải hỏi mới của trình duyệt</a>, <a data-ref="SEC-G4-003" data-relation="references" href="web-and-browser.html#SEC-G4-003">SEC-G4-003 · Cổng CDP không xác thực</a>, <a data-ref="SEC-G4-004" data-relation="references" href="web-and-browser.html#SEC-G4-004">SEC-G4-004 · Hồ sơ Edge riêng</a>, <a data-ref="SEC-G4-014" data-relation="references" href="sandbox-m2.html#SEC-G4-014">SEC-G4-014 · Decision model mây nhận nội dung trang và prompt</a></li>
+                <li>Yêu cầu: <a data-ref="REQ-M2-007" data-relation="references" href="index.html#REQ-M2-007">REQ-M2-007 · Tool web_search</a> (backend browser), <a data-ref="REQ-M2-008" data-relation="references" href="index.html#REQ-M2-008">REQ-M2-008 · Điều khiển trình duyệt Microsoft Edge</a>, <a data-ref="REQ-M2-009" data-relation="references" href="index.html#REQ-M2-009">REQ-M2-009 · Hỏi trước các thao tác nhạy cảm của trình duyệt</a>, <a data-ref="NFR-M2-003" data-relation="references" href="index.html#NFR-M2-003">NFR-M2-003 · Độ trễ và giới hạn của trình duyệt</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-005" data-relation="references" href="../adr/ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a></li>
+                <li>Bằng chứng: <a data-ref="POC-G4-002" data-relation="references" href="poc-results.html#POC-G4-002">POC-G4-002 · Microsoft Edge qua chromiumoxide với profile bền</a>, <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060</a></li>
+              </ul>
+            </section>
+
+            <section id="TASK-G4-009" class="entity" data-type="task" data-status="in-review">
+              <div class="entity-head">
+                <h3>TASK-G4-009 · F8 · Sandbox lệnh</h3>
+                <span class="chip" data-state="done">Xong</span>
+              </div>
+              <dl class="kv">
+                <dt>Phụ thuộc</dt><dd>F1</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>d8669ac8</code></dd>
+              </dl>
+              <p><strong>Mục tiêu:</strong> backend mặc định restricted token + Job Object cho <code>run_command</code>: token rút từ token người dùng qua <code>CreateRestrictedToken</code>, Job gắn ngay lúc tạo tiến trình; ACL cấp quyền ghi workspace theo capability SID ổn định, bền và có nhật ký, dọn ACE cũ khi khởi động; TEMP theo lượt chạy, cache gói bền; lệnh tải mạng sau phê duyệt chạy Job Object thuần.</p>
+              <p><strong>Phạm vi:</strong> <code>crates/platform</code> (restricted token <code>WRITE_RESTRICTED</code> + capability SID ổn định theo workspace, <code>PROC_THREAD_ATTRIBUTE_JOB_LIST</code>, ACL cấp/thu qua Win32 API kèm nhật ký, quét dọn ACE sót lúc khởi động sau crash); <code>crates/policy</code> (chọn backend theo từng lệnh: <code>restricted</code> mặc định, <code>job_only</code> cho nhóm <code>install_or_download</code>/<code>git_remote_or_reset</code> hoặc khi lệnh bật <code>network</code>); thư mục scratch dưới profile cho <code>TEMP</code>/<code>TMP</code> và cache gói ghi được.</p>
+              <p><strong>Kiểm thử thêm:</strong> overhead spawn ≤ 150 ms mỗi lệnh (P1 đo chênh lệch trong ±2,5 ms so với spawn thường); ghi ngoài workspace bị từ chối; trần bộ nhớ và số tiến trình có hiệu lực; ACL thu về đúng baseline của thư mục cha sau teardown và dọn sạch sau crash; <code>bun install</code> và <code>bun test</code> chạy được dưới restricted token khi TEMP/cache chuyển hướng; <code>curl</code> HTTPS qua Schannel hỏng dưới restricted token nên lệnh tải mạng chạy <code>job_only</code>.</p>
+              <p><strong>Tiêu chí thoát:</strong> NFR-M2-004 đạt; chuỗi công cụ build/test mẫu chạy trọn dưới restricted token.</p>
+              <p><strong>Rủi ro:</strong> restricted token vẫn đọc được gần như toàn bộ profile người dùng — lớp dự phòng là nhóm phải hỏi <code>secret_file</code> của M1 (SEC-G4-012); danh sách cache nào của sản phẩm được chuyển hướng chưa quyết định ở G4 (DES-G4-072); AppContainer không dùng trong M2 vì chặn loopback và không đọc được toolchain (DES-G4-074).</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Thực thể thiết kế: <a data-ref="DES-G4-070" data-relation="references" href="sandbox-m2.html#DES-G4-070">DES-G4-070 · Backend restricted token và Job Object</a>, <a data-ref="DES-G4-071" data-relation="references" href="sandbox-m2.html#DES-G4-071">DES-G4-071 · Cấp quyền ACL có nhật ký và dọn khi khởi động</a>, <a data-ref="DES-G4-072" data-relation="references" href="sandbox-m2.html#DES-G4-072">DES-G4-072 · TEMP và cache theo lần chạy</a>, <a data-ref="DES-G4-073" data-relation="references" href="sandbox-m2.html#DES-G4-073">DES-G4-073 · Lệnh cần tải mạng</a>, <a data-ref="DES-G4-074" data-relation="references" href="sandbox-m2.html#DES-G4-074">DES-G4-074 · Không dùng AppContainer trong M2</a></li>
+                <li>Bảo mật: <a data-ref="SEC-G4-012" data-relation="references" href="sandbox-m2.html#SEC-G4-012">SEC-G4-012 · Rủi ro còn lại của restricted token</a></li>
+                <li>Yêu cầu: <a data-ref="REQ-M2-010" data-relation="references" href="index.html#REQ-M2-010">REQ-M2-010 · Sandbox lệnh bằng restricted token</a>, <a data-ref="NFR-M2-004" data-relation="references" href="index.html#NFR-M2-004">NFR-M2-004 · Độ cao thêm khi spawn lệnh sandbox</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-006" data-relation="references" href="../adr/ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · Sandbox cho lệnh chạy</a></li>
+                <li>Bằng chứng: <a data-ref="POC-G4-001" data-relation="references" href="poc-results.html#POC-G4-001">POC-G4-001 · Sandbox cho lệnh: restricted token và AppContainer</a></li>
+              </ul>
+            </section>
+
+            <section id="TASK-G4-010" class="entity" data-type="task" data-status="in-review">
+              <div class="entity-head">
+                <h3>TASK-G4-010 · F9 · Làm lại khung UI</h3>
+                <span class="chip" data-state="done">Xong</span>
+              </div>
+              <dl class="kv">
+                <dt>Phụ thuộc</dt><dd>F1 (song song với F2–F8)</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>b885f224</code> (F9a) và <code>fa5910a9</code> (F9b)</dd>
+              </dl>
+              <p><strong>Mục tiêu:</strong> thay khung giao diện desktop theo bố cục kiểu VS Code: activity bar + side view, hội thoại agent ở nhóm trung tâm với thanh tab trộn mọi loại nội dung, info pane bên phải, hai theme và bộ icon lucide; có thể bắt đầu ngay sau F1 và chạy song song với F2–F8.</p>
+              <p><strong>Phạm vi:</strong> <code>apps/desktop/src</code>: <code>uiStore</code> trở thành layout store lưu qua cài đặt host <code>ui_layout</code> (JSON ≤ 64 KiB, host coi là dữ liệu mờ); <code>style.css</code> tách thành <code>tokens.css</code> cộng các tệp component; CSP <code>img-src</code> thêm <code>blob:</code>; ba gói npm mới: <code>lucide-react</code> 1.89.0, <code>react-resizable-panels</code> 4.27.2, <code>@tanstack/react-virtual</code> 3.14.32.</p>
+              <p><strong>Kiểm thử thêm:</strong> trạng thái khung (kích thước pane, tab đang mở, split) sống qua reset WebView vì lưu phía host; mười một phím tắt của shell; danh sách chat ảo hóa cuộn 60 fps với 2.000 item; vẽ khung lần đầu ≤ 2 s; giữ test id cũ khi có thể và cập nhật script Playwright/WB theo bố cục mới.</p>
+              <p><strong>Tiêu chí thoát:</strong> NFR-M2-007 đạt; hai theme theo cài đặt Windows trừ khi người dùng ghi đè; mọi hành động dùng được bằng bàn phím, trạng thái kèm icon và chữ (UI-G4-018).</p>
+              <p><strong>Rủi ro:</strong> tách CSS và đổi khung dễ vỡ các test UI hiện có — giữ test id cũ để giảm vỡ (UI-G4-019).</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Thực thể giao diện: <a data-ref="UI-G4-001" data-relation="references" href="desktop-ui-m2.html#UI-G4-001">UI-G4-001 · Bố cục khung</a>, <a data-ref="UI-G4-002" data-relation="references" href="desktop-ui-m2.html#UI-G4-002">UI-G4-002 · Thanh hoạt động và side view</a>, <a data-ref="UI-G4-003" data-relation="references" href="desktop-ui-m2.html#UI-G4-003">UI-G4-003 · Nhóm trung tâm và tab</a>, <a data-ref="UI-G4-004" data-relation="references" href="desktop-ui-m2.html#UI-G4-004">UI-G4-004 · Khung thông tin bên phải</a>, <a data-ref="UI-G4-006" data-relation="references" href="desktop-ui-m2.html#UI-G4-006">UI-G4-006 · Dòng công cụ và nhóm đọc</a>, <a data-ref="UI-G4-007" data-relation="references" href="desktop-ui-m2.html#UI-G4-007">UI-G4-007 · Dòng hoạt động trực tiếp và nút dừng</a>, <a data-ref="UI-G4-010" data-relation="references" href="desktop-ui-m2.html#UI-G4-010">UI-G4-010 · Tiêu đề phiên tự động</a>, <a data-ref="UI-G4-011" data-relation="references" href="desktop-ui-m2.html#UI-G4-011">UI-G4-011 · Duyệt thay đổi</a>, <a data-ref="UI-G4-012" data-relation="references" href="desktop-ui-m2.html#UI-G4-012">UI-G4-012 · Cây tệp và tìm nhanh</a>, <a data-ref="UI-G4-013" data-relation="references" href="desktop-ui-m2.html#UI-G4-013">UI-G4-013 · View Phiên</a>, <a data-ref="UI-G4-016" data-relation="references" href="desktop-ui-m2.html#UI-G4-016">UI-G4-016 · Hệ thị giác</a>, <a data-ref="UI-G4-017" data-relation="references" href="desktop-ui-m2.html#UI-G4-017">UI-G4-017 · Bàn phím</a>, <a data-ref="UI-G4-018" data-relation="references" href="desktop-ui-m2.html#UI-G4-018">UI-G4-018 · Khả năng truy cập</a>, <a data-ref="UI-G4-019" data-relation="references" href="desktop-ui-m2.html#UI-G4-019">UI-G4-019 · Ghi chú triển khai</a></li>
+                <li>Yêu cầu: <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · Khung giao diện desktop M2</a>, <a data-ref="REQ-M2-012" data-relation="references" href="index.html#REQ-M2-012">REQ-M2-012 · Vết còn lại của M1</a> (phần hiển thị phiên con trong View Phiên), <a data-ref="NFR-M2-007" data-relation="references" href="index.html#NFR-M2-007">NFR-M2-007 · Hiệu năng giao diện</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Bố cục và hệ thiết kế giao diện M2</a></li>
+              </ul>
+            </section>
+
+            <section id="TASK-G4-011" class="entity" data-type="task" data-status="in-review">
+              <div class="entity-head">
+                <h3>TASK-G4-011 · F10 · Tính năng UI trên F3–F8</h3>
+                <span class="chip" data-state="done">Xong</span>
+              </div>
+              <dl class="kv">
+                <dt>Phụ thuộc</dt><dd>F3–F8, F9</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>7c61ee46</code> (F10b) và <code>0e6aa641</code> (F10a)</dd>
+              </dl>
+              <p><strong>Mục tiêu:</strong> dựng các tính năng giao diện cần backend của F3–F8 trên khung F9: model picker với mục "Tự động", tiêu đề lượt mang lý do auto model, màn model/mức dùng/ngân sách/Ollama kèm kiểm tra khóa, tab Trình duyệt với live view và thẻ hỏi quyền inline cho ba nhóm trình duyệt.</p>
+              <p><strong>Phạm vi:</strong> <code>apps/desktop/src</code>: composer và model picker; tiêu đề lượt đọc sự kiện <code>RoutingDecided</code>; màn model đọc <code>ollama/status</code>, <code>budgets/status</code> và <code>cost_usd</code> của <code>usage/summary</code>; nút "Kiểm tra khóa" gọi <code>providers/test</code> sau khi trim và kiểm tra định dạng; tab Trình duyệt đọc <code>browser/update</code>, <code>BrowserStep</code> và khung hình qua <code>blob/read</code>.</p>
+              <p><strong>Kiểm thử thêm:</strong> model picker nhóm theo provider, tag miễn phí/cục bộ và chấm sức khỏe từ trường danh mục M2; mục "Tự động" gửi model ref <code>{provider_id:"auto", model_id:"auto"}</code>; tiêu đề lượt hiển thị <code>cause</code>/<code>tier</code>/<code>task_type</code>/<code>source</code> khi có; thẻ hỏi trình duyệt hiện origin trang và phần tử/hành động; kiểm tra khóa: trim, kiểm tra định dạng theo provider (khóa Google 39 ký tự bắt đầu <code>AIza</code>) và thử trực tiếp; live view vẽ từ URL <code>blob:</code>.</p>
+              <p><strong>Tiêu chí thoát:</strong> các tính năng trên chạy được với backend thật của F3–F8.</p>
+              <p><strong>Rủi ro:</strong> giai đoạn phụ thuộc tiến độ của cả F3–F8 lẫn F9 — chậm một trong các giai đoạn đó làm trễ toàn bộ F10.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Thực thể giao diện: <a data-ref="UI-G4-005" data-relation="references" href="desktop-ui-m2.html#UI-G4-005">UI-G4-005 · Hội thoại: tiêu đề lượt và lý do auto model</a>, <a data-ref="UI-G4-008" data-relation="references" href="desktop-ui-m2.html#UI-G4-008">UI-G4-008 · Thẻ hỏi quyền inline</a>, <a data-ref="UI-G4-009" data-relation="references" href="desktop-ui-m2.html#UI-G4-009">UI-G4-009 · Composer và chọn model</a>, <a data-ref="UI-G4-014" data-relation="references" href="desktop-ui-m2.html#UI-G4-014">UI-G4-014 · Tab Trình duyệt và view Trình duyệt</a>, <a data-ref="UI-G4-015" data-relation="references" href="desktop-ui-m2.html#UI-G4-015">UI-G4-015 · Model, mức dùng, ngân sách, Ollama và kiểm tra khóa</a></li>
+                <li>Yêu cầu (phần giao diện): <a data-ref="REQ-M2-004" data-relation="references" href="index.html#REQ-M2-004">REQ-M2-004 · Ngân sách USD</a>, <a data-ref="REQ-M2-005" data-relation="references" href="index.html#REQ-M2-005">REQ-M2-005 · Provider Ollama và model cục bộ</a>, <a data-ref="REQ-M2-006" data-relation="references" href="index.html#REQ-M2-006">REQ-M2-006 · Auto model</a>, <a data-ref="REQ-M2-008" data-relation="references" href="index.html#REQ-M2-008">REQ-M2-008 · Điều khiển trình duyệt Microsoft Edge</a>, <a data-ref="REQ-M2-009" data-relation="references" href="index.html#REQ-M2-009">REQ-M2-009 · Hỏi trước các thao tác nhạy cảm của trình duyệt</a>, <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · Khung giao diện desktop M2</a>, <a data-ref="REQ-M2-013" data-relation="references" href="index.html#REQ-M2-013">REQ-M2-013 · Vệ sinh khóa khi nhập</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Bố cục và hệ thiết kế giao diện M2</a>, cùng quyết định của từng tính năng: <a data-ref="ADR-G4-002" data-relation="references" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a>, <a data-ref="ADR-G4-003" data-relation="references" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a>, <a data-ref="ADR-G4-005" data-relation="references" href="../adr/ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a></li>
+              </ul>
+            </section>
+
+            <section id="TASK-G4-012" class="entity" data-type="task" data-status="in-review">
+              <div class="entity-head">
+                <h3>TASK-G4-012 · F11 · Tài liệu và nghiệm thu M2</h3>
+                <span class="chip" data-state="done">Xong</span>
+              </div>
+              <dl class="kv">
+                <dt>Phụ thuộc</dt><dd>F0–F10</dd>
+                <dt>Trạng thái</dt><dd>trang G4 khớp mã (merge <code>0da0294</code>); nghiệm thu và bằng chứng trong <a href="implementation-report.html">báo cáo triển khai M2</a></dd>
+              </dl>
+              <p><strong>Mục tiêu:</strong> sau cùng, cập nhật tài liệu G4 khớp mã hiện tại và viết báo cáo triển khai M2 kèm bằng chứng và lượt chạy nghiệm thu.</p>
+              <p><strong>Phạm vi:</strong> <code>docs/G4</code>: báo cáo triển khai M2, thư mục bằng chứng, cập nhật trang tổng quan và năm trang thiết kế theo hiện trạng mã sau F10.</p>
+              <p><strong>Kiểm thử thêm:</strong> không thêm kiểm thử mới; gom bằng chứng của các kiểm thử thêm ở F1–F10 và lượt chạy nghiệm thu.</p>
+              <p><strong>Tiêu chí thoát:</strong> mọi giai đoạn F0..F11 đã merge và push lên <code>feat/m2</code>; báo cáo triển khai M2 viết xong kèm bằng chứng; tài liệu G4 khớp hiện trạng mã.</p>
+              <p><strong>Rủi ro:</strong> tài liệu dễ tụt sau mã nếu dồn hết về cuối — mỗi giai đoạn F1–F10 vẫn phải cập nhật phần tài liệu liên quan trong cùng giai đoạn.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Tài liệu: <a data-ref="DOC-G4-001" data-relation="references" href="index.html#DOC-G4-001">DOC-G4-001 · Tổng quan kiến trúc M2</a>, <a data-ref="DOC-G4-004" data-relation="references" href="protocol-v3-m2.html#DOC-G4-004">DOC-G4-004 · Bổ sung giao thức v3 cho M2</a>, <a data-ref="DOC-G4-005" data-relation="references" href="model-gateway-m2.html#DOC-G4-005">DOC-G4-005 · Model gateway M2</a>, <a data-ref="DOC-G4-006" data-relation="references" href="web-and-browser.html#DOC-G4-006">DOC-G4-006 · Web search và điều khiển trình duyệt</a>, <a data-ref="DOC-G4-007" data-relation="references" href="sandbox-m2.html#DOC-G4-007">DOC-G4-007 · Sandbox lệnh chạy và bảo mật M2</a>, <a data-ref="DOC-G4-008" data-relation="references" href="desktop-ui-m2.html#DOC-G4-008">DOC-G4-008 · Giao diện desktop M2</a></li>
+                <li>Yêu cầu: toàn bộ <code>REQ-M2-001..013</code> và <code>NFR-M2-001..007</code> theo <a href="#truy-vet-yeu-cau">bảng truy vết</a></li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="truy-vet-yeu-cau">
+            <h2>Truy vết yêu cầu vào giai đoạn</h2>
+            <p>F1 đặt hợp đồng giao thức cho mọi mục mới của protocol v3 (DES-G4-001..019) nên không lặp lại trong bảng dưới; bảng ghi giai đoạn triển khai hành vi và kiểm thử tương ứng. F0 đã merge nên các dòng có F0 là đã đạt phần việc đó.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-truy-vet-m2">
+              <table>
+                <caption id="bang-truy-vet-m2">REQ-M2/NFR-M2 và giai đoạn triển khai</caption>
+                <thead><tr><th scope="col">Yêu cầu</th><th scope="col">Giai đoạn</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-001">REQ-M2-001</a> · Cổng loopback cho agent ngoài do WindAgent khởi chạy</th><td><a href="#TASK-G4-006">F5</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-002">REQ-M2-002</a> · Dịch giao thức 3×3</th><td><a href="#TASK-G4-003">F2</a>, <a href="#TASK-G4-006">F5</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-003">REQ-M2-003</a> · Failover trước byte đầu và circuit breaker</th><td><a href="#TASK-G4-001">F0</a> (đã xong, phần timeout), <a href="#TASK-G4-004">F3</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-004">REQ-M2-004</a> · Ngân sách USD</th><td><a href="#TASK-G4-004">F3</a>, <a href="#TASK-G4-011">F10</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-005">REQ-M2-005</a> · Provider Ollama và model cục bộ</th><td><a href="#TASK-G4-005">F4</a>, <a href="#TASK-G4-011">F10</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-006">REQ-M2-006</a> · Auto model</th><td><a href="#TASK-G4-005">F4</a>, <a href="#TASK-G4-011">F10</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-007">REQ-M2-007</a> · Tool web_search</th><td><a href="#TASK-G4-006">F5</a> (chặn search native), <a href="#TASK-G4-007">F6</a>, <a href="#TASK-G4-008">F7</a> (backend browser)</td></tr>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-008">REQ-M2-008</a> · Điều khiển trình duyệt Microsoft Edge</th><td><a href="#TASK-G4-008">F7</a>, <a href="#TASK-G4-011">F10</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-009">REQ-M2-009</a> · Hỏi trước các thao tác nhạy cảm của trình duyệt</th><td><a href="#TASK-G4-008">F7</a>, <a href="#TASK-G4-011">F10</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-010">REQ-M2-010</a> · Sandbox lệnh bằng restricted token</th><td><a href="#TASK-G4-009">F8</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-011">REQ-M2-011</a> · Khung giao diện desktop M2</th><td><a href="#TASK-G4-010">F9</a>, <a href="#TASK-G4-011">F10</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-012">REQ-M2-012</a> · Vết còn lại của M1</th><td><a href="#TASK-G4-001">F0</a> (đã xong), <a href="#TASK-G4-010">F9</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#REQ-M2-013">REQ-M2-013</a> · Vệ sinh khóa khi nhập</th><td><a href="#TASK-G4-004">F3</a>, <a href="#TASK-G4-011">F10</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#NFR-M2-001">NFR-M2-001</a> · Độ cao thêm của lớp dịch giao thức</th><td><a href="#TASK-G4-003">F2</a>, <a href="#TASK-G4-006">F5</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#NFR-M2-002">NFR-M2-002</a> · Độ trễ quyết định auto model</th><td><a href="#TASK-G4-005">F4</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#NFR-M2-003">NFR-M2-003</a> · Độ trễ và giới hạn của trình duyệt</th><td><a href="#TASK-G4-008">F7</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#NFR-M2-004">NFR-M2-004</a> · Độ cao thêm khi spawn lệnh sandbox</th><td><a href="#TASK-G4-009">F8</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#NFR-M2-005">NFR-M2-005</a> · Ngân sách VRAM 8 GB</th><td><a href="#TASK-G4-005">F4</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#NFR-M2-006">NFR-M2-006</a> · Khóa không lọt ra ngoài</th><td><a href="#TASK-G4-006">F5</a></td></tr>
+                  <tr><th scope="row"><a href="index.html#NFR-M2-007">NFR-M2-007</a> · Hiệu năng giao diện</th><td><a href="#TASK-G4-010">F9</a></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="dinh-nghia-hoan-thanh">
+            <h2>Định nghĩa hoàn thành của M2</h2>
+            <p>M2 được tuyên bố hoàn thành khi đủ đồng thời bốn điều kiện:</p>
+            <ul>
+              <li>Mọi giai đoạn F0..F11 đã merge và push lên <code>feat/m2</code> (F0 đã merge ở <code>6ef5d05</code>).</li>
+              <li>Mỗi <code>REQ-M2-001..013</code> và <code>NFR-M2-001..007</code> có ít nhất một giai đoạn theo <a href="#truy-vet-yeu-cau">bảng truy vết</a>, và kiểm thử thêm của giai đoạn đó đạt khi merge.</li>
+              <li>Báo cáo triển khai M2 đã được viết kèm bằng chứng và lượt chạy nghiệm thu (F11).</li>
+              <li>Tài liệu G4 — trang tổng quan và năm trang thiết kế — cập nhật khớp hiện trạng mã.</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="desktop-ui-m2.html"><span>← Trước</span>Giao diện desktop M2</a>
+          <a class="next" href="implementation-report.html"><span>Tiếp →</span>Báo cáo triển khai M2</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G4-009</code> · rev 1 · Nguồn: <code>docs/G4/implementation-plan.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#quy-trinh">Quy trình triển khai</a></li>
+        <li><a href="#do-thi-phu-thuoc">Đồ thị phụ thuộc F0..F11</a></li>
+        <li><a href="#cac-giai-doan">Giai đoạn F0..F11</a></li>
+        <li><a href="#tung-giai-doan">Từng giai đoạn TASK-G4-001..012</a>
+          <ul>
+            <li><a href="#TASK-G4-001">TASK-G4-001 · F0 · Vết còn lại của M1</a></li>
+            <li><a href="#TASK-G4-002">TASK-G4-002 · F1 · Giao thức và cài đặt M2</a></li>
+            <li><a href="#TASK-G4-003">TASK-G4-003 · F2 · Module translate</a></li>
+            <li><a href="#TASK-G4-004">TASK-G4-004 · F3 · Router: lỗi, breaker, ngân sách</a></li>
+            <li><a href="#TASK-G4-005">TASK-G4-005 · F4 · Ollama, decision client và auto model</a></li>
+            <li><a href="#TASK-G4-006">TASK-G4-006 · F5 · Cổng loopback và agent ngoài</a></li>
+            <li><a href="#TASK-G4-007">TASK-G4-007 · F6 · Tool web_search</a></li>
+            <li><a href="#TASK-G4-008">TASK-G4-008 · F7 · Trình duyệt và sub-agent trình duyệt</a></li>
+            <li><a href="#TASK-G4-009">TASK-G4-009 · F8 · Sandbox lệnh</a></li>
+            <li><a href="#TASK-G4-010">TASK-G4-010 · F9 · Làm lại khung UI</a></li>
+            <li><a href="#TASK-G4-011">TASK-G4-011 · F10 · Tính năng UI trên F3–F8</a></li>
+            <li><a href="#TASK-G4-012">TASK-G4-012 · F11 · Tài liệu và nghiệm thu M2</a></li>
+          </ul>
+        </li>
+        <li><a href="#truy-vet-yeu-cau">Truy vết yêu cầu vào giai đoạn</a></li>
+        <li><a href="#dinh-nghia-hoan-thanh">Định nghĩa hoàn thành của M2</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

@@ -1,5 +1,0 @@
-config,model,runtime,precision,device,choice_accuracy,noul_accuracy,score_accuracy,choice_macro_f1,choice_ece,choice_brier,choice_log_loss,critical_error_rate,acc_en,acc_vi,language_gap,counterfactual_consistency,score_rank_abs_error_mean,p50_ms,p95_ms,mean_ms,throughput_cases_per_s,runtime_errors
-laya-english,laya-english,laya-python-torch,safetensors,cuda,0.2959,0.5488,0.625,0.55,0.148,0.8535,1.754,0.5917,0.3932,0.39,0.0032,0.4783,0.375,115.715,122.673,116.761,8.56,0
-laya-multilingual,laya-multilingual,laya-python-torch,safetensors,cuda,0.3699,0.293,0.9375,0.5,0.22,0.9177,2.1762,0.775,0.3467,0.37,-0.0233,0.0,0.125,93.99,100.389,92.808,10.767,0
-laya-typed-decisions,laya-typed-decisions,laya-python-torch,safetensors,cuda,0.3061,0.7302,0.3125,0.7,0.2005,0.7014,1.3418,0.3333,0.4675,0.4367,0.0308,1.0,1.0,115.7,125.507,114.373,8.738,0
-deem-llamacpp-q4km,deem-9b-v1-q4_k_m,deem-llamacpp-q4km,n/a,n/a,0.6071,0.893,0.0,0.8,0.1221,0.4857,0.9318,0.1667,0.7028,0.6767,0.0261,1.0,2.0,187.76,421.827,218.085,4.585,0

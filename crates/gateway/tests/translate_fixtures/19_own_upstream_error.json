@@ -1,0 +1,15 @@
+{
+  "name": "own_upstream_error_429",
+  "source": "own",
+  "transform": "chat_error_to_messages",
+  "note": "Chat-only upstream 429 must become an Anthropic error envelope. hermesllm has no error transform.",
+  "ignore": [],
+  "input": {
+    "status": 429,
+    "body": {"error": {"message": "rate limit hit"}}
+  },
+  "expected": {
+    "type": "error",
+    "error": {"type": "rate_limit_error", "message": "provider rate limited, retry after 60s"}
+  }
+}

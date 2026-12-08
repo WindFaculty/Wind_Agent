@@ -1,0 +1,15 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 12,
+  "update": {
+    "type": "model_call_finished",
+    "call_id": "call-1",
+    "usage": {
+      "input_tokens": 100,
+      "output_tokens": 20,
+      "reasoning_tokens": 5,
+      "cache_tokens": 0
+    },
+    "stop_reason": "end_turn"
+  }
+}

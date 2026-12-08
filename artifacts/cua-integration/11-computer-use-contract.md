@@ -1,9 +1,0 @@
-# CUA-03 Computer Use contract reconciliation
-
-WindAgent already has separate computer-use mechanics ports: `DesktopBridge` in `wind-integration-desktop` and `BrowserBackend` in `wind-integration-browser`. These are retained. The desktop contract carries `AppIdentity` with PID, generation, HWND and workspace; browser `Selector` carries frame and document revision. Replacing them with a coordinate-only common port would weaken target identity.
-
-`IntegrationAdapter` in `wind-integration-sdk` is the common tool/receipt surface. It already provides operation IDs, tool definitions, effects, verification specs and adapter outcomes, so a new broad `ComputerUseBackend` would duplicate it at this stage. The current production gap is concrete: both desktop and browser implementations supplied by these integration crates are fixtures. A pinned Cua Driver adapter should implement the mechanics ports and translate errors at that boundary, with host-owned sidecar lifecycle and Wind policy evaluated before invocation.
-
-Required future routing: native application API when available, exact CDP semantic operations for browser controls, UIA/MSAA for desktop controls, targeted visual fallback, and foreground input only after explicit permission. Each fallback must retain the original typed failure and revalidate the exact target. The current fixture adapters do not establish this real routing gate.
-
-The separate `wind-integration-cua` crate now implements a pinned daemon protocol client and exact-window translation against `AppIdentity`. It uses the existing desktop contract instead of replacing it. The trusted `TargetProof` implementation and production desktop/browser adapters are still outstanding. CUA-03 is a source-level and component-level boundary, not real Desktop or Edge acceptance.

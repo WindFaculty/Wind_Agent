@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-WD-001">
+  <meta name="winddoc:type" content="research">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="winddoc-core">
+  <meta name="winddoc:revision" content="1">
+  <title>WindDoc D0 · Source Ledger R01–R16 · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="master-plan.html">WindDoc</a></li>
+        <li aria-current="page">Source ledger</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="master-plan.html">Master plan</a></li>
+        <li><a href="project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="index.html">Hồ sơ D0</a></li>
+        <li><a href="source-ledger.html" aria-current="page">Source ledger</a></li>
+        <li><a href="candidate-lock.html">Candidate lock</a></li>
+        <li><a href="poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="poc-results.html">Kết quả PoC</a></li>
+        <li><a href="d0-review.html">Đánh giá D0</a></li>
+        <li><a href="d1-report.html">Báo cáo D1</a></li>
+        <li><a href="d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-WD-001" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">WindDoc · D0 Research Lock · Evidence Ledger</p>
+          <h1>Source Ledger R01–R16 (20 Repository)</h1>
+          <p class="lede">Hồ sơ kiểm định trực tiếp từ GitHub API và manifest gốc ngày 06/12/2026 (ICT), chốt commit SHA 40 ký tự, release/tag, giấy phép SPDX/NOTICE, runtime engines và quyết định tái sử dụng cho WindDoc.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-WD-001</code></dd></div>
+            <div><dt>Loại</dt><dd>research</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>winddoc-core</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="tom-tat-kiem-tra">
+            <h2>Tóm tắt &amp; cảnh báo giấy phép</h2>
+            <dl class="metadata">
+              <div><dt>Document ID</dt><dd><code>DOC-WD-001</code></dd></div>
+              <div><dt>Ngày kiểm định</dt><dd>06/12/2026 (ICT)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="status">Approved</span> · Đã duyệt 06/12/2026</dd></div>
+            </dl>
+            <div class="callout warning">
+              <strong>Phát hiện quan trọng từ kiểm định file LICENSE / NOTICE thật</strong>
+              <ul>
+                <li><strong>R08 (<code>arc42/arc42-template</code>) &amp; R09 (<code>evildmp/diataxis-documentation-framework</code>):</strong> GitHub trả <code>NOASSERTION</code>, nhưng tệp gốc là <code>CC-BY-SA-4.0</code> (ShareAlike). Chỉ học phân tầng khái niệm; nghiêm cấm sao chép hoặc dịch nguyên văn nội dung mẫu để tránh ràng buộc ShareAlike.</li>
+                <li><strong>R01 (<code>speced/respec</code>):</strong> Dùng <code>W3C Software and Document Notice and License (2015)</code> và yêu cầu <code>node &gt;=26</code> + <code>puppeteer</code>. Giữ mức <code>Adapt</code> (0 dòng code sao chép).</li>
+                <li><strong>R05 (<code>strictdoc-project/strictdoc</code>):</strong> <code>Apache-2.0</code> kèm <code>NOTICE</code> (<code>2026-06-06</code>). Giữ mức <code>Adapt</code> mô hình UID/coverage.</li>
+                <li><strong>R15 (<code>modelcontextprotocol/typescript-sdk</code>):</strong> Đang chuyển giấy phép <code>MIT → Apache-2.0</code> (tài liệu <code>CC-BY-4.0</code>) và tách gói v2.4.0 (<code>@modelcontextprotocol/server</code> + <code>core</code>) khỏi SDK v1.32.2. Hoãn sang D4 (<a data-ref="POC-DOC-008" data-relation="references" href="poc-and-fixtures.html#POC-DOC-008">POC-DOC-008</a>).</li>
+                <li><strong>R10a/R10b (<code>spec-prod</code> / <code>pr-preview</code>):</strong> <code>spec-prod</code> đòi <code>node ^26</code> + <code>puppeteer</code>; <code>pr-preview</code> giới hạn <code>node &lt;24</code> và dùng <code>request</code>/<code>aws-sdk</code> cũ. Chỉ học luồng validate &amp; preview artifact.</li>
+              </ul>
+            </div>
+            <p>Dữ liệu máy đọc được gốc lưu tại: <a href="evidence/r01-r16-github-audit.json">r01-r16-github-audit.json</a> · <a href="evidence/r01-r16-manifests.json">r01-r16-manifests.json</a> · <a href="evidence/d0-audit-commands.txt">d0-audit-commands.txt</a>.</p>
+          </section>
+          
+          <section id="bang-tong-hop">
+            <h2>Bảng tổng hợp 20 repository đã kiểm định</h2>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="ledger-summary-cap">
+              <table>
+                <caption id="ledger-summary-cap">Đối chiếu R01–R16 qua GitHub API ngày 06/12/2026</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">ID / Mã</th>
+                    <th scope="col">Repository</th>
+                    <th scope="col">Branch · Short SHA · Commit</th>
+                    <th scope="col">Release / Tag</th>
+                    <th scope="col">Giấy phép xác minh</th>
+                    <th scope="col">Runtime / Ngôn ngữ</th>
+                    <th scope="col">Mức áp dụng</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row"><a href="#SRC-DOC-001">R01 · SRC-DOC-001</a></th><td><code>speced/respec</code></td><td><code>main</code> · <code>4625dda</code> · 2026-12-04</td><td><code>v37.8.1</code></td><td>W3C (2015)</td><td>JS · Node <code>&gt;=26</code></td><td>Adapt / P0</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-002">R02 · SRC-DOC-002</a></th><td><code>w3c/reffy</code></td><td><code>main</code> · <code>1319db9</code> · 2026-11-25</td><td><code>tag:v1.3.1</code> (pkg <code>21.3.5</code>)</td><td>MIT</td><td>JS · Node <code>&gt;=22.19</code></td><td>Adapt / P0</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-003">R03 · SRC-DOC-003</a></th><td><code>w3c/webref</code></td><td><code>main</code> · <code>a6cf3dd</code> · 2026-12-06</td><td><code>tag:@webref/xref@1.2.28</code></td><td>MIT</td><td>JS · Node <code>&gt;=20</code></td><td>Adapt / P0</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-004">R04 · SRC-DOC-004</a></th><td><code>jackyzha0/quartz</code></td><td><code>v5</code> · <code>92c48e9</code> · 2026-12-05</td><td><code>v5.5.0</code></td><td>MIT</td><td>TS · Node <code>&gt;=22.22</code></td><td>Adapt / P1</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-005">R05 · SRC-DOC-005</a></th><td><code>strictdoc-project/strictdoc</code></td><td><code>main</code> · <code>d36b788</code> · 2026-12-05</td><td><code>0.33.0</code></td><td>Apache-2.0 + NOTICE</td><td>Python · hatchling</td><td>Adapt / P0</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-006">R06 · SRC-DOC-006</a></th><td><code>docmd-io/docmd</code></td><td><code>main</code> · <code>66dbdb0</code> · 2026-12-04</td><td><code>0.10.2</code></td><td>MIT</td><td>TS · Node <code>&gt;=20</code></td><td>Adapt / P1</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-007">R07 · SRC-DOC-007</a></th><td><code>mintlify/docs</code></td><td><code>main</code> · <code>68f7077</code> · 2026-12-05</td><td>none</td><td>MIT</td><td>MDX docs corpus</td><td>Adapt / P1</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-008">R08 · SRC-DOC-008</a></th><td><code>arc42/arc42-template</code></td><td><code>main</code> · <code>b062033</code> · 2026-11-28</td><td><code>2026.11.28</code></td><td>CC-BY-SA-4.0</td><td>AsciiDoc template</td><td>Adapt (ý tưởng) / P0</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-009">R09 · SRC-DOC-009</a></th><td><code>evildmp/diataxis-documentation-framework</code></td><td><code>main</code> · <code>957c09c</code> · 2026-08-06</td><td>none</td><td>CC-BY-SA-4.0</td><td>Python / reST</td><td>Adapt (ý tưởng) / P1</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-010">R10a · SRC-DOC-010</a></th><td><code>w3c/spec-prod</code></td><td><code>main</code> · <code>7418917</code> · 2026-11-06</td><td><code>v2.14.3</code></td><td>MIT</td><td>TS · Node <code>^26</code></td><td>Adapt / P0</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-011">R10b · SRC-DOC-011</a></th><td><code>specinfra/pr-preview</code></td><td><code>main</code> · <code>01c39f8</code> · 2026-11-03</td><td>none (pkg <code>0.3.0</code>)</td><td>Apache-2.0</td><td>JS · Node <code>&gt;=20 &lt;24</code></td><td>Adapt / P0</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-012">R11a · SRC-DOC-012</a></th><td><code>rehypejs/rehype</code></td><td><code>main</code> · <code>f144d7f</code> · 2026-12-04</td><td><code>13.0.0</code></td><td>MIT</td><td>JS · ESM</td><td>Adopt / P0</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-013">R11b · SRC-DOC-013</a></th><td><code>unifiedjs/unified</code></td><td><code>main</code> · <code>dfaf172</code> · 2026-10-03</td><td><code>11.0.5</code></td><td>MIT</td><td>JS · ESM</td><td>Adopt / P0</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-014">R11c · SRC-DOC-014</a></th><td><code>inikulin/parse5</code></td><td><code>master</code> · <code>132d3f4</code> · 2026-12-04</td><td><code>v8.1.1</code></td><td>MIT</td><td>TS · ESM</td><td>Adopt / P0</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-015">R12 · SRC-DOC-015</a></th><td><code>vitejs/vite</code></td><td><code>main</code> · <code>c126c33</code> · 2026-12-03</td><td><code>v8.4.1</code></td><td>MIT</td><td>TS · Node <code>&gt;=22.12</code></td><td>Adopt (assets) / P0</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-016">R13 · SRC-DOC-016</a></th><td><code>Pagefind/pagefind</code></td><td><code>main</code> · <code>189c45f</code> · 2026-11-26</td><td><code>v1.6.0</code></td><td>MIT</td><td>Rust + WASM/npm</td><td>Adopt nếu PoC / P1</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-017">R14 · SRC-DOC-017</a></th><td><code>graphology/graphology</code></td><td><code>master</code> · <code>b70e543</code> · 2026-12-03</td><td><code>0.26.0</code></td><td>MIT</td><td>JS · Lerna</td><td>Adopt nếu PoC / P1</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-018">R15 · SRC-DOC-018</a></th><td><code>modelcontextprotocol/typescript-sdk</code></td><td><code>main</code> · <code>5ee54ee</code> · 2026-11-18</td><td><code>v2.4.0</code></td><td>MIT → Apache-2.0</td><td>TS · Node <code>&gt;=20</code></td><td>Adopt nếu PoC / P1</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-019">R16a · SRC-DOC-019</a></th><td><code>lycheeverse/lychee</code></td><td><code>master</code> · <code>f10ac27</code> · 2026-11-12</td><td><code>lychee-v0.24.2</code></td><td>Apache-2.0 / MIT</td><td>Rust CLI (Win x64 zip)</td><td>Adopt / P0</td></tr>
+                  <tr><th scope="row"><a href="#SRC-DOC-020">R16b · SRC-DOC-020</a></th><td><code>html-validate/html-validate</code></td><td><code>master</code> · <code>6032911</code> · 2026-12-06</td><td><code>tag:v11.26.0</code></td><td>MIT</td><td>TS/CJS · Node <code>&gt;=24.8</code></td><td>Adopt / P0</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          
+          <section id="chi-tiet-nguon">
+            <h2>Chi tiết kiểm định từng nguồn</h2>
+          
+            <section id="SRC-DOC-001" data-type="source" data-status="approved">
+              <h3>SRC-DOC-001 · R01 · speced/respec</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/speced/respec">github.com/speced/respec</a> · branch <code>main</code> · SHA <code>4625dda29cb4ebbd402b1528a78da9b997f504b8</code> (2026-12-04T15:39:27Z) · release <code>v37.8.1</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>W3C Software and Document Notice and License (2015)</code> (<code>LICENSE</code>). <code>package.json</code>: <code>respec@37.8.1</code>, <code>engines.node &gt;=26</code>, <code>pnpm@12.10.0</code>, deps gồm <code>puppeteer, marked, sade, serve-static, finalhandler</code>.</li>
+                <li><strong>Cấu trúc &amp; flow:</strong> <code>src/</code> gồm <code>aom, core, dini, respec.js, styles, ui, w3c</code>; entry CLI <code>./tools/respecDocWriter.js</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adapt / P0</strong> — học cách tổ chức semantic section, <code>dfn</code>, references và quy tắc offline; không dùng runtime ReSpec hay Puppeteer/CDN vì đòi Node &gt;=26 và điều khoản notice W3C. Liên quan: <a data-ref="ADR-DOC-001" data-relation="references" href="../adr/ADR-DOC-001-html-canonical.html#ADR-DOC-001">ADR-DOC-001</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-002" data-type="source" data-status="approved">
+              <h3>SRC-DOC-002 · R02 · w3c/reffy</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/w3c/reffy">github.com/w3c/reffy</a> · branch <code>main</code> · SHA <code>1319db9c948fb1b621b0abeb827581be77cb2681</code> (2026-11-25T16:42:52Z) · tag <code>v1.3.1</code> (<code>package.json</code> <code>21.3.5</code>).</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>LICENSE</code>). <code>engines.node &gt;=22.19.0</code>, ESM, deps <code>ajv, ajv-formats, commander, puppeteer, web-specs, webidl2, semver, fetch-filecache-for-crawling</code>; test <code>node --test</code>.</li>
+                <li><strong>Cấu trúc &amp; flow:</strong> <code>src/{browserlib, cli, lib, postprocessing, specs}</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adapt / P0</strong> — học mẫu tách bước trích xuất từng loại thực thể và kiểm tra schema bằng <code>ajv</code>; thay crawler trình duyệt bằng đọc HAST tệp cục bộ. Liên quan: <a data-ref="ADR-DOC-002" data-relation="references" href="../adr/ADR-DOC-002-id-and-relations.html#ADR-DOC-002">ADR-DOC-002</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-003" data-type="source" data-status="approved">
+              <h3>SRC-DOC-003 · R03 · w3c/webref</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/w3c/webref">github.com/w3c/webref</a> · branch <code>main</code> · SHA <code>a6cf3dd192313b11552426b3e5cd428d074065df</code> (2026-12-06T12:38:30Z) · tag <code>@webref/xref@1.2.28</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>LICENSE</code>). <code>engines.node &gt;=20</code>, ESM, 0 runtime deps ở root, test <code>node --test --test-reporter=spec</code>.</li>
+                <li><strong>Cấu trúc &amp; flow:</strong> <code>tools/</code> (<code>prepare-curated.js, prepare-packages.js, apply-patches.js, prepare-release.js</code>), <code>ed/</code>, <code>tr/</code>, <code>packages/</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adapt / P0</strong> — học quy trình tách dữ liệu thô (raw extraction) với bản chuẩn hóa có phiên bản (curated registry/index JSON). Liên quan: <a data-ref="ADR-DOC-002" data-relation="references" href="../adr/ADR-DOC-002-id-and-relations.html#ADR-DOC-002">ADR-DOC-002</a>, <a data-ref="ADR-DOC-004" data-relation="references" href="../adr/ADR-DOC-004-local-first-artifacts.html#ADR-DOC-004">ADR-DOC-004</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-004" data-type="source" data-status="approved">
+              <h3>SRC-DOC-004 · R04 · jackyzha0/quartz</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/jackyzha0/quartz">github.com/jackyzha0/quartz</a> · branch <code>v5</code> · SHA <code>92c48e9f23ed0441767dc2168c09e9af5070beab</code> (2026-12-05T20:45:18Z) · release <code>v5.5.0</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>LICENSE.txt</code>). <code>engines.node &gt;=22.22</code>, TypeScript/ESM; dùng <code>unified, hast-util-from-html, hast-util-to-html, unist-util-visit, vfile</code> cùng hệ plugin <code>@quartz-community/{backlinks, graph, search, table-of-contents}</code>; test <code>tsx --test</code>.</li>
+                <li><strong>Cấu trúc &amp; flow:</strong> <code>quartz/{build.ts, cfg.ts, cli, components, plugins, processors, worker.ts}</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adapt / P1</strong> — học kiến trúc content index, backlinks và đồ thị cục bộ dựa trên HAST/<code>unified</code>; không lấy Markdown/Frontmatter làm nguồn. Liên quan: <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-005" data-type="source" data-status="approved">
+              <h3>SRC-DOC-005 · R05 · strictdoc-project/strictdoc</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/strictdoc-project/strictdoc">github.com/strictdoc-project/strictdoc</a> · branch <code>main</code> · SHA <code>d36b78869777b701cc07ca7cf4190708fcc497f6</code> (2026-12-05T19:38:20Z) · release <code>0.33.0</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>Apache-2.0</code> kèm <code>NOTICE</code> (revision <code>2026-06-06</code>). Python (<code>pyproject.toml</code>, <code>hatchling</code>).</li>
+                <li><strong>Cấu trúc &amp; flow:</strong> <code>strictdoc/{api, backend, cli, core, export, features, formats, helpers, html, server}</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adapt / P0</strong> — học mô hình UID requirement, cạnh truy vết có kiểu và phân tách trạng thái planned vs passed evidence; không dùng <code>.sdoc</code> hay Python runtime. Liên quan: <a data-ref="ADR-DOC-002" data-relation="references" href="../adr/ADR-DOC-002-id-and-relations.html#ADR-DOC-002">ADR-DOC-002</a>, <a data-ref="ADR-DOC-006" data-relation="references" href="../adr/ADR-DOC-006-quality-gates-lifecycle.html#ADR-DOC-006">ADR-DOC-006</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-006" data-type="source" data-status="approved">
+              <h3>SRC-DOC-006 · R06 · docmd-io/docmd</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/docmd-io/docmd">github.com/docmd-io/docmd</a> · branch <code>main</code> · SHA <code>66dbdb05b14ba4e9fbb60a3fcdebf14fa9e81177</code> (2026-12-04T14:19:56Z) · release <code>0.10.2</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>LICENSE</code>). <code>engines.node &gt;=20.0.0</code>, <code>pnpm@10.33.2</code>, TypeScript monorepo.</li>
+                <li><strong>Cấu trúc &amp; flow:</strong> <code>packages/{api, core, deployer, engines, legacy, live, parser, plugins, templates, themes, tui, ui, utils}</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adapt / P1</strong> — tham khảo tách <code>core</code>/<code>parser</code>/<code>ui</code> xuất đa kênh từ một IR; tránh tạo quá nhiều package rỗng ngay từ D1. Liên quan: <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a>, <a data-ref="ADR-DOC-005" data-relation="references" href="../adr/ADR-DOC-005-readonly-context-mcp.html#ADR-DOC-005">ADR-DOC-005</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-007" data-type="source" data-status="approved">
+              <h3>SRC-DOC-007 · R07 · mintlify/docs</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/mintlify/docs">github.com/mintlify/docs</a> · branch <code>main</code> · SHA <code>68f70776f2f46d8b73e8a66436ff3433e14570ae</code> (2026-12-05T11:00:49Z) · không có release tag.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>LICENSE</code>). Repo chứa nội dung tài liệu MDX (<code>react, react-dom, recharts</code>), không phải engine tự host đầy đủ.</li>
+                <li><strong>Cấu trúc &amp; flow:</strong> <code>ai/</code> gồm <code>admin-mcp-tools.mdx, agent-ready-content.mdx, llmstxt.mdx, mintlify-mcp.mdx, model-context-protocol.mdx, skillmd.mdx</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adapt / P1</strong> — học hợp đồng UX cho context có nguồn trích dẫn và cấu trúc tool AI; tự xây logic thuần cục bộ. Liên quan: <a data-ref="ADR-DOC-005" data-relation="references" href="../adr/ADR-DOC-005-readonly-context-mcp.html#ADR-DOC-005">ADR-DOC-005</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-008" data-type="source" data-status="approved">
+              <h3>SRC-DOC-008 · R08 · arc42/arc42-template</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/arc42/arc42-template">github.com/arc42/arc42-template</a> · branch <code>main</code> · SHA <code>b0620339647143e1f15a689a97e36ab7fd886b74</code> (2026-11-28T20:36:33Z) · release <code>2026.11.28</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>CC-BY-SA-4.0</code> (<code>LICENSE.txt</code>). Không có package manifest; <code>EN/</code> chứa <code>arc42-template.adoc</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adapt (khái niệm) / P0</strong> — tham khảo phân mục kiến trúc (bối cảnh, khối xây dựng, luồng runtime, chất lượng, rủi ro) để tự viết template HTML nguyên bản; cấm sao chép/dịch nguyên văn do ràng buộc ShareAlike. Liên quan: <a data-ref="ADR-DOC-001" data-relation="references" href="../adr/ADR-DOC-001-html-canonical.html#ADR-DOC-001">ADR-DOC-001</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-009" data-type="source" data-status="approved">
+              <h3>SRC-DOC-009 · R09 · evildmp/diataxis-documentation-framework</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/evildmp/diataxis-documentation-framework">github.com/evildmp/diataxis-documentation-framework</a> · branch <code>main</code> · SHA <code>957c09ca40b4a1edc23874f713e01937d50d54d5</code> (2026-08-06T07:17:41Z) · không có release.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>CC-BY-SA-4.0</code> (<code>LICENSE.rst</code>). Python/Sphinx (<code>Makefile</code>), <code>source/{tutorials.rst, how-to-guides.rst, reference.rst, explanation.rst}</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adapt (khái niệm) / P1</strong> — chỉ áp dụng 4 nhóm phân loại hướng dẫn (Tutorial, How-to, Reference, Explanation) khi dự án phát sinh tính năng thật; cấm sao chép/dịch văn bản gốc. Liên quan: <a data-ref="ADR-DOC-001" data-relation="references" href="../adr/ADR-DOC-001-html-canonical.html#ADR-DOC-001">ADR-DOC-001</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-010" data-type="source" data-status="approved">
+              <h3>SRC-DOC-010 · R10a · w3c/spec-prod</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/w3c/spec-prod">github.com/w3c/spec-prod</a> · branch <code>main</code> · SHA <code>74189174ee80f2afd874719652b1152f1c62641f</code> (2026-11-06T12:07:48Z) · release <code>v2.14.3</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>LICENSE</code>). <code>engines.node ^26</code>, <code>pnpm@12.16.1</code>, TypeScript, deps <code>@actions/core, puppeteer, subresources, yaml</code>.</li>
+                <li><strong>Cấu trúc &amp; flow:</strong> <code>src/{validate-input-markup.ts, validate-markup.ts, validate-links.ts, build.ts, prepare-validate.ts, prepare-build.ts}</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adapt / P0</strong> — học trình tự phân tầng <code>validate-input-markup → validate-markup → validate-links → build</code> trên Node 24 cục bộ của dự án. Liên quan: <a data-ref="ADR-DOC-004" data-relation="references" href="../adr/ADR-DOC-004-local-first-artifacts.html#ADR-DOC-004">ADR-DOC-004</a>, <a data-ref="ADR-DOC-006" data-relation="references" href="../adr/ADR-DOC-006-quality-gates-lifecycle.html#ADR-DOC-006">ADR-DOC-006</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-011" data-type="source" data-status="approved">
+              <h3>SRC-DOC-011 · R10b · specinfra/pr-preview</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/specinfra/pr-preview">github.com/specinfra/pr-preview</a> · branch <code>main</code> · SHA <code>01c39f844c61d9bf3153084636853d25d1bd3105</code> (2026-11-03T16:45:55Z) · package <code>0.3.0</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>Apache-2.0</code> (<code>LICENSE</code>). <code>engines.node &gt;=20.0.0 &lt;24.0.0</code>, chứa nhiều phụ thuộc cũ (<code>aws-sdk</code> v2, <code>request</code>, <code>tv4</code>, <code>express</code>).</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adapt (khái niệm) / P0</strong> — chỉ tham khảo cơ chế xem trước bản build theo PR qua artifact tĩnh riêng tư trong CI; không dùng trực tiếp mã nguồn. Liên quan: <a data-ref="ADR-DOC-004" data-relation="references" href="../adr/ADR-DOC-004-local-first-artifacts.html#ADR-DOC-004">ADR-DOC-004</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-012" data-type="source" data-status="approved">
+              <h3>SRC-DOC-012 · R11a · rehypejs/rehype</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/rehypejs/rehype">github.com/rehypejs/rehype</a> · branch <code>main</code> · SHA <code>f144d7f786022e28282d563571a97e6ecb91bbe6</code> (2026-12-04T16:47:24Z) · release <code>13.0.0</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>license</code>). ESM monorepo: <code>packages/{rehype, rehype-parse, rehype-stringify, rehype-cli}</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adopt / P0</strong> — dùng <code>rehype-parse@9.0.1</code> và <code>rehype-stringify@10.0.1</code> trong lõi phân tích HAST, kiểm chứng round-trip qua <a data-ref="POC-DOC-001" data-relation="references" href="poc-and-fixtures.html#POC-DOC-001">POC-DOC-001</a>. Liên quan: <a data-ref="ADR-DOC-001" data-relation="references" href="../adr/ADR-DOC-001-html-canonical.html#ADR-DOC-001">ADR-DOC-001</a>, <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-013" data-type="source" data-status="approved">
+              <h3>SRC-DOC-013 · R11b · unifiedjs/unified</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/unifiedjs/unified">github.com/unifiedjs/unified</a> · branch <code>main</code> · SHA <code>dfaf172e8be10a021e375ab05acf595f65f5acf0</code> (2026-10-03T15:10:02Z) · release <code>11.0.5</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>license</code>). ESM, <code>exports: yes</code>, 7 deps gọn nhẹ (<code>vfile, trough, bail, devlop, extend, is-plain-obj, @types/unist</code>).</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adopt / P0</strong> — bộ điều phối pipeline parse/transform/stringify chuẩn cho WindDoc Core. Liên quan: <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-014" data-type="source" data-status="approved">
+              <h3>SRC-DOC-014 · R11c · inikulin/parse5</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/inikulin/parse5">github.com/inikulin/parse5</a> · branch <code>master</code> · SHA <code>132d3f42e5d2189047c6b5077d0114bbc14c3019</code> (2026-12-04T20:03:27Z) · release <code>v8.1.1</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>LICENSE</code>). TypeScript, ESM, chỉ 1 dependency (<code>entities</code>).</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adopt / P0</strong> — lớp parser HTML5 chuẩn WHATWG nằm dưới <code>rehype-parse</code> / <code>hast-util-from-html</code>, bảo đảm giữ source location. Liên quan: <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-015" data-type="source" data-status="approved">
+              <h3>SRC-DOC-015 · R12 · vitejs/vite</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/vitejs/vite">github.com/vitejs/vite</a> · branch <code>main</code> · SHA <code>c126c33a8bf9d7b7ad0adce2a37d8b434c6a76c3</code> (2026-12-03T02:03:51Z) · release <code>v8.4.1</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>LICENSE</code>). <code>engines.node ^20.19.0 || &gt;=22.12.0</code>, TypeScript, 5 deps (<code>postcss, rolldown, picomatch, tinyglobby, lightningcss</code>).</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adopt / P0</strong> — đóng gói asset MPA và preview từ staging trong D2 (<a data-ref="POC-DOC-005" data-relation="references" href="poc-and-fixtures.html#POC-DOC-005">POC-DOC-005</a>), đồng bộ phiên bản <code>8.4.1</code> với <code>apps/desktop</code>. Liên quan: <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a>, <a data-ref="ADR-DOC-004" data-relation="references" href="../adr/ADR-DOC-004-local-first-artifacts.html#ADR-DOC-004">ADR-DOC-004</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-016" data-type="source" data-status="approved">
+              <h3>SRC-DOC-016 · R13 · Pagefind/pagefind</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/Pagefind/pagefind">github.com/Pagefind/pagefind</a> · branch <code>main</code> · SHA <code>189c45f2c8544937d685aad71b0a5f3020f34f97</code> (2026-11-26T00:44:01Z) · release <code>v1.6.0</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>LICENSE</code>). Rust workspace (<code>pagefind, pagefind_stem</code>), gói npm <code>pagefind@1.6.0</code> (0 deps).</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adopt nếu PoC đạt / P1 (D3)</strong> — đánh chỉ mục trên HTML tĩnh sau render; kiểm thử tìm tiếng Việt có/không dấu và exact UID ở <a data-ref="POC-DOC-007" data-relation="references" href="poc-and-fixtures.html#POC-DOC-007">POC-DOC-007</a>. Liên quan: <a data-ref="ADR-DOC-004" data-relation="references" href="../adr/ADR-DOC-004-local-first-artifacts.html#ADR-DOC-004">ADR-DOC-004</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-017" data-type="source" data-status="approved">
+              <h3>SRC-DOC-017 · R14 · graphology/graphology</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/graphology/graphology">github.com/graphology/graphology</a> · branch <code>master</code> · SHA <code>b70e5432d4bacd7868c043ddedc50b8fe5965ed5</code> (2026-12-03T08:41:10Z) · release <code>0.26.0</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>LICENSE.txt</code>). Multi-package (<code>graphology, graphology-dag, graphology-traversal, graphology-shortest-path...</code>); gói lõi <code>graphology@0.26.0</code> có 1 dep (<code>events</code>).</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adopt nếu PoC đạt / P1 (D3)</strong> — đánh giá ở <a data-ref="POC-DOC-006" data-relation="references" href="poc-and-fixtures.html#POC-DOC-006">POC-DOC-006</a> trên đồ thị 5k node / 15k cạnh có hướng đa cạnh; dữ liệu đồ thị canonical vẫn do <code>core</code> xuất ra JSON. Liên quan: <a data-ref="ADR-DOC-002" data-relation="references" href="../adr/ADR-DOC-002-id-and-relations.html#ADR-DOC-002">ADR-DOC-002</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-018" data-type="source" data-status="approved">
+              <h3>SRC-DOC-018 · R15 · modelcontextprotocol/typescript-sdk</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/modelcontextprotocol/typescript-sdk">github.com/modelcontextprotocol/typescript-sdk</a> · branch <code>main</code> · SHA <code>5ee54ee30ddc00a914a3d981880f87fdce0e6246</code> (2026-11-18T17:31:43Z) · release <code>v2.4.0</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> Đang chuyển đổi <code>MIT → Apache-2.0</code> (code/spec mới là <code>Apache-2.0</code>, docs <code>CC-BY-4.0</code>). Monorepo <code>pnpm@10.26.1</code>, <code>engines.node &gt;=20</code>, tách gói <code>packages/{server, core, client, middleware, server-legacy, codemod}</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adopt nếu PoC đạt / P1 (D4)</strong> — đối chứng <code>@modelcontextprotocol/server@2.4.0</code> (Apache-2.0, kéo <code>zod@^4.2.0</code>) với <code>@modelcontextprotocol/sdk@1.32.2</code> (MIT, 17 deps) trên host thực tế qua <a data-ref="POC-DOC-008" data-relation="references" href="poc-and-fixtures.html#POC-DOC-008">POC-DOC-008</a>. Liên quan: <a data-ref="ADR-DOC-005" data-relation="references" href="../adr/ADR-DOC-005-readonly-context-mcp.html#ADR-DOC-005">ADR-DOC-005</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-019" data-type="source" data-status="approved">
+              <h3>SRC-DOC-019 · R16a · lycheeverse/lychee</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/lycheeverse/lychee">github.com/lycheeverse/lychee</a> · branch <code>master</code> · SHA <code>f10ac2774dac100dfdbf014647487520a8ffe08d</code> (2026-11-12T20:46:07Z) · release <code>lychee-v0.24.2</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> Dual <code>Apache-2.0 / MIT</code> (<code>LICENSE-APACHE, LICENSE-MIT</code>). Rust CLI; release có sẵn binary Windows x64 <code>lychee-x86_64-pc-windows-msvc.zip</code> (6.868.524 bytes) kèm file <code>.sha256</code>.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adopt / P0</strong> — kiểm tra liên kết offline trên HTML sinh ra ở bước CI/build (<code>--offline</code>); link ngoài chạy riêng ở nightly advisory. Liên quan: <a data-ref="ADR-DOC-006" data-relation="references" href="../adr/ADR-DOC-006-quality-gates-lifecycle.html#ADR-DOC-006">ADR-DOC-006</a>.</li>
+              </ul>
+            </section>
+          
+            <section id="SRC-DOC-020" data-type="source" data-status="approved">
+              <h3>SRC-DOC-020 · R16b · html-validate/html-validate</h3>
+              <ul>
+                <li><strong>URL &amp; Commit:</strong> <a href="https://github.com/html-validate/html-validate">github.com/html-validate/html-validate</a> · branch <code>master</code> · SHA <code>6032911dc5bb42c12d59be540d15b094d2429962</code> (2026-12-06T15:16:32Z) · tag <code>v11.26.0</code>.</li>
+                <li><strong>Giấy phép &amp; manifest:</strong> <code>MIT</code> (<code>LICENSE</code>). TypeScript/CommonJS (có <code>exports</code>), <code>engines.node ^22.22.0 || &gt;= 24.8.0</code>, 9 deps (<code>ajv, @html-validate/w3c-data, semver, ...</code>). Repo GitHub là mirror của GitLab.</li>
+                <li><strong>Chuyển hóa sang WindDoc:</strong> <strong>Adopt / P0</strong> — kiểm tra cú pháp và semantic HTML của tệp đầu ra; chạy ổn định trên Node <code>24.19.0</code>. Liên quan: <a data-ref="ADR-DOC-006" data-relation="references" href="../adr/ADR-DOC-006-quality-gates-lifecycle.html#ADR-DOC-006">ADR-DOC-006</a>.</li>
+              </ul>
+            </section>
+          </section>
+          
+          <section id="phuong-phap-gioi-han">
+            <h2>Phương pháp kiểm định &amp; giới hạn D0</h2>
+            <ol>
+              <li><strong>Truy vấn trực tiếp nguồn chính thức:</strong> Dùng GitHub CLI (<code>gh api</code>) lấy metadata repo, SHA mới nhất trên default branch, release/tag, danh sách tệp gốc, manifest và toàn văn các tệp <code>LICENSE</code>/<code>NOTICE</code> đối với repo báo <code>NOASSERTION</code>.</li>
+              <li><strong>Giới hạn được ghi nhận rõ:</strong> Tại D0 chưa clone toàn bộ 20 repo về đĩa và chưa chạy benchmark/PoC thư viện trên Windows 11; việc đánh giá sâu luồng <code>source → IR → output</code> bằng mã chạy thực tế được ấn định trong bảng kế hoạch PoC ở <a data-ref="DOC-WD-003" data-relation="references" href="poc-and-fixtures.html#DOC-WD-003">poc-and-fixtures.html</a>.</li>
+            </ol>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="index.html"><span>← Trước</span>Hồ sơ D0</a>
+          <a class="next" href="candidate-lock.html"><span>Tiếp →</span>Candidate lock</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-WD-001</code> · rev 1 · Nguồn: <code>docs/winddoc/source-ledger.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#tom-tat-kiem-tra">Tóm tắt &amp; cảnh báo giấy phép</a></li>
+        <li><a href="#bang-tong-hop">Bảng tổng hợp 20 repository đã kiểm định</a></li>
+        <li><a href="#chi-tiet-nguon">Chi tiết kiểm định từng nguồn</a>
+          <ul>
+            <li><a href="#SRC-DOC-001">SRC-DOC-001 · R01 · speced/respec</a></li>
+            <li><a href="#SRC-DOC-002">SRC-DOC-002 · R02 · w3c/reffy</a></li>
+            <li><a href="#SRC-DOC-003">SRC-DOC-003 · R03 · w3c/webref</a></li>
+            <li><a href="#SRC-DOC-004">SRC-DOC-004 · R04 · jackyzha0/quartz</a></li>
+            <li><a href="#SRC-DOC-005">SRC-DOC-005 · R05 · strictdoc-project/strictdoc</a></li>
+            <li><a href="#SRC-DOC-006">SRC-DOC-006 · R06 · docmd-io/docmd</a></li>
+            <li><a href="#SRC-DOC-007">SRC-DOC-007 · R07 · mintlify/docs</a></li>
+            <li><a href="#SRC-DOC-008">SRC-DOC-008 · R08 · arc42/arc42-template</a></li>
+            <li><a href="#SRC-DOC-009">SRC-DOC-009 · R09 · evildmp/diataxis-documentation-framework</a></li>
+            <li><a href="#SRC-DOC-010">SRC-DOC-010 · R10a · w3c/spec-prod</a></li>
+            <li><a href="#SRC-DOC-011">SRC-DOC-011 · R10b · specinfra/pr-preview</a></li>
+            <li><a href="#SRC-DOC-012">SRC-DOC-012 · R11a · rehypejs/rehype</a></li>
+            <li><a href="#SRC-DOC-013">SRC-DOC-013 · R11b · unifiedjs/unified</a></li>
+            <li><a href="#SRC-DOC-014">SRC-DOC-014 · R11c · inikulin/parse5</a></li>
+            <li><a href="#SRC-DOC-015">SRC-DOC-015 · R12 · vitejs/vite</a></li>
+            <li><a href="#SRC-DOC-016">SRC-DOC-016 · R13 · Pagefind/pagefind</a></li>
+            <li><a href="#SRC-DOC-017">SRC-DOC-017 · R14 · graphology/graphology</a></li>
+            <li><a href="#SRC-DOC-018">SRC-DOC-018 · R15 · modelcontextprotocol/typescript-sdk</a></li>
+            <li><a href="#SRC-DOC-019">SRC-DOC-019 · R16a · lycheeverse/lychee</a></li>
+            <li><a href="#SRC-DOC-020">SRC-DOC-020 · R16b · html-validate/html-validate</a></li>
+          </ul>
+        </li>
+        <li><a href="#phuong-phap-gioi-han">Phương pháp kiểm định &amp; giới hạn D0</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 4,
+  "update": {
+    "type": "agent_reasoning_chunk",
+    "item_id": "itm-2",
+    "text": "Cần đọc tệp trước"
+  }
+}

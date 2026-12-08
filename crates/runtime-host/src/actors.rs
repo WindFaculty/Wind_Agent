@@ -1,0 +1,656 @@
+//! Workspace and session actors (DES-G3-005).
+//!
+//! One `WorkspaceActor` per open workspace serialises ChangeSet commits and
+//! forwards watcher/commit events as `workspace/update`. One `SessionActor`
+//! per loaded session is the single writer of its event log and the bridge
+//! between the agent runtime and the protocol notifications.
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use futures_util::future::BoxFuture;
+use tokio::task::JoinHandle;
+use windagent_agent::{NoopWorkspaceSink, Session, SessionLoadParams, SessionParams, UpdateSink};
+use windagent_protocol::v3::{
+    ChangeSetId, ChangeSource, ErrorCode, SessionId, SessionUpdate, SessionUpdateNotification,
+    StorageMode, TurnId, WorkspaceId, WorkspaceUpdate, WorkspaceUpdateNotification,
+};
+use windagent_store::{
+    ProfileRoot, ensure_workspace_gitignore,
+    eventlog::{SessionKind, read_log},
+    index::SessionRow,
+};
+use windagent_workspace::{RestoredChangeSet, RestoredFile, Workspace, WorkspaceEvent};
+
+use crate::state::{HostState, context_window_of, protocol_of};
+
+fn change_source_of(source: windagent_workspace::EventSource) -> Option<ChangeSource> {
+    match source {
+        windagent_workspace::EventSource::Agent => Some(ChangeSource::Agent),
+        windagent_workspace::EventSource::Subagent => Some(ChangeSource::Subagent),
+        windagent_workspace::EventSource::ExternalAgent => Some(ChangeSource::ExternalAgent),
+        windagent_workspace::EventSource::User => Some(ChangeSource::User),
+        windagent_workspace::EventSource::Revert => Some(ChangeSource::Revert),
+        windagent_workspace::EventSource::External => None,
+    }
+}
+
+/// One open workspace and its event forwarder.
+pub struct WorkspaceActor {
+    pub state: Arc<HostState>,
+    pub workspace: Arc<Workspace>,
+    storage_mode: RwLock<StorageMode>,
+    seq: AtomicU64,
+    send_order: tokio::sync::Mutex<()>,
+    active_turns: Mutex<Vec<TurnId>>,
+    forwarder: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl WorkspaceActor {
+    pub async fn open(
+        state: Arc<HostState>,
+        workspace: Arc<Workspace>,
+        storage_mode: StorageMode,
+    ) -> Result<Arc<Self>, ErrorCode> {
+        if storage_mode == StorageMode::Workspace
+            && let Err(error) = ensure_workspace_gitignore(workspace.display_root())
+        {
+            state.log.log(
+                "workspace_gitignore_failed",
+                serde_json::json!({ "error": error.to_string() }),
+            );
+        }
+        // Recovery of this workspace's journals before serving any request.
+        if let Err(error) = windagent_workspace::recover_workspace(&workspace).await {
+            state.log.log(
+                "workspace_recovery_failed",
+                serde_json::json!({ "error": error.to_string() }),
+            );
+        }
+        restore_changesets(&state, &workspace).await;
+        if state.index.try_access().await.is_none() {
+            // The index is being rebuilt; restore the review registry once it
+            // is ready so old ChangeSets stay reviewable.
+            let state = Arc::clone(&state);
+            let workspace = Arc::clone(&workspace);
+            tokio::spawn(async move {
+                let _ = state.index.access().await;
+                restore_changesets(&state, &workspace).await;
+            });
+        }
+        if let Err(error) = workspace.start_watcher() {
+            state.log.log(
+                "workspace_watcher_failed",
+                serde_json::json!({ "error": error.to_string() }),
+            );
+        }
+        let actor = Arc::new(Self {
+            state,
+            workspace,
+            storage_mode: RwLock::new(storage_mode),
+            seq: AtomicU64::new(0),
+            send_order: tokio::sync::Mutex::new(()),
+            active_turns: Mutex::new(Vec::new()),
+            forwarder: Mutex::new(None),
+        });
+        actor.start_forwarder();
+        Ok(actor)
+    }
+
+    pub fn storage_mode(&self) -> StorageMode {
+        self.storage_mode
+            .read()
+            .map(|mode| *mode)
+            .unwrap_or(StorageMode::AppData)
+    }
+
+    pub fn set_storage_mode(&self, mode: StorageMode) {
+        if let Ok(mut current) = self.storage_mode.write() {
+            *current = mode;
+        }
+        if mode == StorageMode::Workspace {
+            let _ = ensure_workspace_gitignore(self.workspace.display_root());
+        }
+    }
+
+    /// Log directory for new sessions, `None` for the profile default.
+    pub fn session_log_dir(&self) -> Result<Option<PathBuf>, ErrorCode> {
+        match self.storage_mode() {
+            StorageMode::AppData => Ok(None),
+            StorageMode::Workspace => {
+                ensure_workspace_gitignore(self.workspace.display_root())
+                    .map_err(|_| ErrorCode::Internal)?;
+                let directory =
+                    ProfileRoot::workspace_local(self.workspace.display_root()).sessions_dir();
+                std::fs::create_dir_all(&directory).map_err(|_| ErrorCode::Internal)?;
+                Ok(Some(directory))
+            }
+        }
+    }
+
+    /// Sends one `workspace/update` with the actor's own seq.
+    pub async fn emit(&self, update: WorkspaceUpdate) {
+        let _order = self.send_order.lock().await;
+        let seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Some(notifier) = self.state.notifier() {
+            notifier
+                .notify_workspace(WorkspaceUpdateNotification {
+                    workspace_id: self.workspace.id().clone(),
+                    seq: windagent_protocol::v3::SafeU64::saturating(seq),
+                    update,
+                })
+                .await;
+        }
+    }
+
+    /// Marks a turn as running in this workspace. The edit lock is reported as
+    /// held while any turn runs (DES-G3-032, API-G3-003).
+    pub async fn begin_turn(&self, turn_id: &TurnId) {
+        let first = {
+            let Ok(mut active) = self.active_turns.lock() else {
+                return;
+            };
+            if active.iter().any(|existing| existing == turn_id) {
+                return;
+            }
+            let first = active.is_empty();
+            active.push(turn_id.clone());
+            first
+        };
+        if first {
+            self.emit(WorkspaceUpdate::LockChanged {
+                locked: true,
+                by_turn_id: Some(turn_id.clone()),
+            })
+            .await;
+        }
+    }
+
+    pub async fn end_turn(&self, turn_id: &TurnId) {
+        let empty = {
+            let Ok(mut active) = self.active_turns.lock() else {
+                return;
+            };
+            active.retain(|existing| existing != turn_id);
+            active.is_empty()
+        };
+        if empty {
+            self.emit(WorkspaceUpdate::LockChanged {
+                locked: false,
+                by_turn_id: None,
+            })
+            .await;
+        }
+    }
+
+    /// Turn that currently holds the workspace edit lock, if any.
+    pub fn busy_turn(&self) -> Option<TurnId> {
+        self.active_turns
+            .lock()
+            .ok()
+            .and_then(|active| active.first().cloned())
+    }
+
+    fn start_forwarder(self: &Arc<Self>) {
+        let mut receiver = self.workspace.subscribe();
+        let actor = Arc::clone(self);
+        let handle = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    event = receiver.recv() => match event {
+                        Ok(WorkspaceEvent::FilesChanged { paths, source }) => {
+                            match change_source_of(source) {
+                                Some(source) => {
+                                    actor
+                                        .emit(WorkspaceUpdate::FilesChanged { paths, source })
+                                        .await;
+                                }
+                                None => {
+                                    actor
+                                        .emit(WorkspaceUpdate::ExternalChangeDetected { paths })
+                                        .await;
+                                }
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    },
+                    () = actor.state.shutdown.cancelled() => break,
+                }
+            }
+        });
+        if let Ok(mut slot) = self.forwarder.lock() {
+            *slot = Some(handle);
+        }
+    }
+}
+
+impl Drop for WorkspaceActor {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = self.forwarder.lock()
+            && let Some(handle) = slot.take()
+        {
+            handle.abort();
+        }
+        // The watcher belongs to the shared `Workspace`; `workspace/close`
+        // stops it through the registry.
+    }
+}
+
+/// Rebuilds the in-memory review registry from persisted index metadata.
+async fn restore_changesets(state: &Arc<HostState>, workspace: &Arc<Workspace>) {
+    let Some(access) = state.index.try_access().await else {
+        return;
+    };
+    let path = access.path.clone();
+    let workspace_id = workspace.id().clone();
+    let workspace_for_blocking = Arc::clone(workspace);
+    let restored = tokio::task::spawn_blocking(move || {
+        use windagent_store::index::IndexReader;
+        let reader = IndexReader::open(&path)?;
+        let mut records = Vec::new();
+        for changeset in reader.changesets_for_workspace(&workspace_id)? {
+            let files = reader
+                .changeset_files(&changeset.id)?
+                .into_iter()
+                .map(|file| RestoredFile {
+                    path: file.path,
+                    old_path: file.old_path,
+                    op: file.op,
+                    pre_hash: file.pre_hash,
+                    post_hash: file.post_hash,
+                    added: file.added,
+                    removed: file.removed,
+                    review_state: file.review_state,
+                })
+                .collect();
+            records.push(RestoredChangeSet {
+                changeset_id: changeset.id,
+                workspace_id: changeset.workspace_id,
+                session_id: changeset.session_id,
+                turn_id: changeset.turn_id,
+                tool_call_id: None,
+                source: match changeset.source.as_str() {
+                    "subagent" => ChangeSource::Subagent,
+                    "external_agent" => ChangeSource::ExternalAgent,
+                    "user" => ChangeSource::User,
+                    "revert" => ChangeSource::Revert,
+                    _ => ChangeSource::Agent,
+                },
+                created_ms: changeset.created.max(0) as u64,
+                files,
+            });
+        }
+        Ok::<_, windagent_store::StoreError>((records, workspace_for_blocking))
+    })
+    .await;
+    let Ok(Ok((records, workspace))) = restored else {
+        return;
+    };
+    for record in records {
+        workspace.restore_changeset(record);
+    }
+}
+
+/// Protocol sink for one session. Writes nothing to disk itself: the agent
+/// session owns the log, this only forwards notifications and wakes the
+/// projection.
+pub struct HostUpdateSink {
+    pub state: Arc<HostState>,
+}
+
+impl UpdateSink for HostUpdateSink {
+    fn send<'a>(&'a self, notification: SessionUpdateNotification) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if let SessionUpdate::ModelCallStarted { call_id, .. } = &notification.update
+                && let Ok(mut calls) = self.state.usage_calls.lock()
+            {
+                calls.insert(call_id.clone(), notification.session_id.clone());
+            }
+            if let Some(notifier) = self.state.notifier() {
+                notifier.notify_session(notification.clone()).await;
+            }
+            if let Some(actor) = self.state.session(&notification.session_id) {
+                actor.notify_index();
+            }
+        })
+    }
+}
+
+/// One loaded session: single writer of its log, owns the running turn task.
+pub struct SessionActor {
+    pub state: Arc<HostState>,
+    pub session: Arc<Session>,
+    pub workspace_id: WorkspaceId,
+    prompt_ids: Mutex<HashMap<String, TurnId>>,
+    index_notify: Arc<tokio::sync::Notify>,
+    indexer: Mutex<Option<JoinHandle<()>>>,
+    last_indexed: Arc<AtomicU64>,
+}
+
+impl SessionActor {
+    pub async fn create(
+        state: Arc<HostState>,
+        workspace: Arc<WorkspaceActor>,
+        model_ref: windagent_protocol::v3::ModelRef,
+        title: Option<String>,
+    ) -> Result<Arc<Self>, ErrorCode> {
+        let log_dir = workspace.session_log_dir()?;
+        Self::create_in(
+            state,
+            Arc::clone(&workspace.workspace),
+            model_ref,
+            title,
+            SessionKind::Main,
+            None,
+            log_dir,
+            None,
+        )
+        .await
+    }
+
+    /// Creates a sub-agent child session: own log, own notification stream and
+    /// index rows, with `parent_session_id` set (DES-G3-033).
+    pub async fn create_child(
+        state: Arc<HostState>,
+        workspace: Arc<Workspace>,
+        model_ref: windagent_protocol::v3::ModelRef,
+        title: Option<String>,
+        parent_session_id: SessionId,
+        log_dir: Option<PathBuf>,
+        record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+    ) -> Result<Arc<Self>, ErrorCode> {
+        Self::create_in(
+            state,
+            workspace,
+            model_ref,
+            title,
+            SessionKind::Subagent,
+            Some(parent_session_id),
+            log_dir,
+            record_workspace_id,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn create_in(
+        state: Arc<HostState>,
+        workspace: Arc<Workspace>,
+        model_ref: windagent_protocol::v3::ModelRef,
+        title: Option<String>,
+        kind: SessionKind,
+        parent_session_id: Option<SessionId>,
+        log_dir: Option<PathBuf>,
+        record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+    ) -> Result<Arc<Self>, ErrorCode> {
+        let settings = state.settings_snapshot();
+        let sink = Arc::new(HostUpdateSink {
+            state: Arc::clone(&state),
+        });
+        let session = Session::create(SessionParams {
+            workspace: Arc::clone(&workspace),
+            model_ref: model_ref.clone(),
+            title,
+            kind,
+            parent_session_id,
+            sink,
+            workspace_sink: Arc::new(NoopWorkspaceSink),
+            log_path: None,
+            log_dir,
+            record_workspace_id,
+            context_window: Some(context_window_of(&state, &model_ref)),
+            max_steps: Some(settings.max_steps.get() as usize),
+            summary_model: settings.summary_model.clone(),
+        })
+        .await
+        .map_err(|error| error.code())?;
+        if let Some(protocol) = protocol_of(&state, &model_ref) {
+            session
+                .set_protocol(protocol)
+                .map_err(|error| error.code())?;
+        }
+        session.set_command_timeout_s(settings.command_timeout_s.get());
+        session.set_credentials(Arc::clone(&state.credentials));
+        session.set_web_search_settings(settings.web_search.clone());
+        session.set_gateway(Arc::clone(&state.gateway));
+        session.set_browser_settings(settings.browser.clone());
+        session.set_browser_manager(Arc::clone(&state.browser));
+        let browser_enabled = settings
+            .browser
+            .as_ref()
+            .map(|browser| browser.enabled)
+            .unwrap_or(true);
+        let _ = session.set_browser_enabled(browser_enabled);
+        let service = crate::subagents::HostSubagents::new(&state);
+        session
+            .set_subagent_service(service)
+            .map_err(|error| error.code())?;
+        let actor = Arc::new(Self {
+            state,
+            session,
+            workspace_id: workspace.id().clone(),
+            prompt_ids: Mutex::new(HashMap::new()),
+            index_notify: Arc::new(tokio::sync::Notify::new()),
+            indexer: Mutex::new(None),
+            last_indexed: Arc::new(AtomicU64::new(0)),
+        });
+        actor.index_now().await;
+        actor.start_indexer();
+        Ok(actor)
+    }
+
+    pub async fn load(
+        state: Arc<HostState>,
+        workspace: Arc<WorkspaceActor>,
+        row: SessionRow,
+    ) -> Result<Arc<Self>, ErrorCode> {
+        let settings = state.settings_snapshot();
+        let sink = Arc::new(HostUpdateSink {
+            state: Arc::clone(&state),
+        });
+        let session = Session::load(SessionLoadParams {
+            log_path: PathBuf::from(&row.log_path),
+            workspace: Arc::clone(&workspace.workspace),
+            sink,
+            workspace_sink: Arc::new(NoopWorkspaceSink),
+        })
+        .await
+        .map_err(|error| error.code())?;
+        if let Ok(model) = session.model_ref() {
+            if let Some(protocol) = protocol_of(&state, &model) {
+                session
+                    .set_protocol(protocol)
+                    .map_err(|error| error.code())?;
+            }
+            session.set_context_window(context_window_of(&state, &model));
+            let _ = session.set_summary_model(settings.summary_model.clone());
+        }
+        session.set_command_timeout_s(settings.command_timeout_s.get());
+        session.set_max_steps(settings.max_steps.get() as usize);
+        session.set_credentials(Arc::clone(&state.credentials));
+        session.set_web_search_settings(settings.web_search.clone());
+        session.set_gateway(Arc::clone(&state.gateway));
+        session.set_browser_settings(settings.browser.clone());
+        session.set_browser_manager(Arc::clone(&state.browser));
+        let browser_enabled = settings
+            .browser
+            .as_ref()
+            .map(|browser| browser.enabled)
+            .unwrap_or(true);
+        let _ = session.set_browser_enabled(browser_enabled);
+        let service = crate::subagents::HostSubagents::new(&state);
+        let _ = session.set_subagent_service(service);
+        let _ = session.restore_reviews();
+        let actor = Arc::new(Self {
+            state,
+            session,
+            workspace_id: workspace.workspace.id().clone(),
+            prompt_ids: Mutex::new(HashMap::new()),
+            index_notify: Arc::new(tokio::sync::Notify::new()),
+            indexer: Mutex::new(None),
+            last_indexed: Arc::new(AtomicU64::new(0)),
+        });
+        actor.index_now().await;
+        Ok(actor)
+    }
+
+    pub fn notify_index(&self) {
+        self.index_notify.notify_one();
+    }
+
+    pub fn start_indexer(self: &Arc<Self>) {
+        let Ok(mut slot) = self.indexer.lock() else {
+            return;
+        };
+        if slot.is_some() {
+            return;
+        }
+        let actor = Arc::clone(self);
+        let handle = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    () = actor.index_notify.notified() => {}
+                    () = tokio::time::sleep(Duration::from_millis(300)) => {}
+                    () = actor.state.shutdown.cancelled() => break,
+                }
+                actor.index_now().await;
+            }
+        });
+        *slot = Some(handle);
+    }
+
+    fn stop_indexer(&self) {
+        if let Ok(mut slot) = self.indexer.lock()
+            && let Some(handle) = slot.take()
+        {
+            handle.abort();
+        }
+    }
+
+    /// Flushes the batch writer and projects new events into the index.
+    pub async fn index_now(&self) {
+        if self.session.flush().await.is_err() {
+            return;
+        }
+        let Some(access) = self.state.index.try_access().await else {
+            return;
+        };
+        let path = self.session.log_path().to_path_buf();
+        let last = self.last_indexed.load(Ordering::SeqCst);
+        let read = tokio::task::spawn_blocking(move || read_log(&path)).await;
+        let Ok(Ok(read)) = read else {
+            return;
+        };
+        let mut max = last;
+        for record in read.events {
+            if record.seq <= last {
+                continue;
+            }
+            max = max.max(record.seq);
+            if access
+                .writer
+                .submit(self.session.log_path(), record)
+                .is_err()
+            {
+                break;
+            }
+        }
+        self.last_indexed.store(max, Ordering::SeqCst);
+        let _ = access.writer.flush();
+    }
+
+    /// Requests cancellation of the running turn and waits up to 1.5 s for it
+    /// to close (cooperative; the process deadline is enforced by shutdown).
+    pub async fn cancel_running(&self) {
+        self.stop_running(false).await;
+    }
+
+    /// Host shutdown: the running turn ends `interrupted` and stays resumable.
+    pub async fn interrupt_running(&self) {
+        self.stop_running(true).await;
+    }
+
+    async fn stop_running(&self, shutdown: bool) {
+        let Ok(Some(turn_id)) = self.session.active_turn() else {
+            return;
+        };
+        let _ = if shutdown {
+            self.session.interrupt_for_shutdown(Some(&turn_id)).await
+        } else {
+            self.session.cancel(Some(&turn_id)).await
+        };
+        let deadline = Instant::now() + Duration::from_millis(1750);
+        while Instant::now() < deadline {
+            match self.session.active_turn() {
+                Ok(Some(current)) if current == turn_id => {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                _ => break,
+            }
+        }
+    }
+
+    pub async fn flush(&self) {
+        let _ = self.session.flush().await;
+    }
+
+    pub async fn close(&self) {
+        self.stop_indexer();
+        self.state.browser.stop_session(self.session.id()).await;
+        let _ = self.session.flush().await;
+        let _ = self.session.close().await;
+    }
+
+    pub fn remember_prompt(&self, client_request_id: &str, turn_id: &TurnId) {
+        if let Ok(mut ids) = self.prompt_ids.lock() {
+            ids.insert(client_request_id.to_string(), turn_id.clone());
+        }
+    }
+
+    pub fn remembered_turn(&self, client_request_id: &str) -> Option<TurnId> {
+        self.prompt_ids
+            .lock()
+            .ok()
+            .and_then(|ids| ids.get(client_request_id).cloned())
+    }
+}
+
+impl Drop for SessionActor {
+    fn drop(&mut self) {
+        self.stop_indexer();
+    }
+}
+
+/// Commits a ChangeSet on behalf of a user `fs/write` request.
+pub async fn commit_user_changeset(
+    workspace: &Arc<Workspace>,
+    path: &str,
+    base: &windagent_protocol::v3::VersionToken,
+    content: &str,
+) -> Result<ChangeSetId, ErrorCode> {
+    use windagent_workspace::{ChangeSetDraft, Edit};
+    let exists = windagent_workspace::paths::resolve(workspace, path, None)
+        .map(|resolved| resolved.absolute.exists())
+        .unwrap_or(false);
+    let draft = ChangeSetDraft::new(Arc::clone(workspace)).source(ChangeSource::User);
+    let draft = if exists {
+        draft.update(path, base, Edit::Text(content.to_string()))
+    } else {
+        draft.create(path, content)
+    }
+    .map_err(|error| error.error_code())?;
+    let changeset = draft.build().map_err(|error| error.error_code())?;
+    let committed = workspace
+        .commit(changeset)
+        .await
+        .map_err(|error| error.error_code())?;
+    Ok(committed.id)
+}

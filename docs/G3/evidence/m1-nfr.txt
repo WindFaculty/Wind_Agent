@@ -1,0 +1,22 @@
+M1 NFR measurements — release build (bun run build), Windows 11 x64 dev machine, 2026-12-08
+Tool: bun scripts/m1/measure.ts <latency|startup|memory> --out <file> (drives the real desktop app over WebView2 CDP)
+
+TC-M1-014 · NFR-M1-001 · stream latency (host receives delta -> text in DOM), limit p95 <= 100 ms
+  Method: local fake OpenAI-compatible SSE provider on 127.0.0.1 streams 200 deltas 10 ms apart, each with a unique marker and send time;
+  a MutationObserver in the page records when each marker appears. Host event-log timestamps match send times within ms, so the value bounds host->screen.
+  run 1: deltas 200, observed 200, p50 3 ms, p95 5 ms, max 38 ms, pass True
+  run 2: deltas 200, observed 200, p50 3 ms, p95 5 ms, max 39 ms, pass True
+  run 3: deltas 200, observed 200, p50 3 ms, p95 7 ms, max 40 ms, pass True
+  Note: an intermediate build failed this test (p95 104-131 ms) because the chat auto-scroll used a MutationObserver per text mutation;
+  it was replaced by a ResizeObserver on the content wrapper (apps/desktop/src/features/chat/ChatPanel.tsx). Without auto-scroll p95 was 6 ms.
+
+TC-M1-019 · NFR-M1-006 · startup with a large index, limit usable window < 2 s, rebuild in background
+  Profile: 1000 sessions x 200 events generated with the store writer; SQLite index deleted to force a rebuild.
+  usable 364 ms (main layout rendered and the open-workspace control responds), workspace ready 3516 ms, index rebuilt 3885 ms,
+  worst frame gap during rebuild 117 ms, CDP evaluate round trip max 39 ms, host/status round trip max 17 ms, pass True
+
+TC-M1-017 · NFR-M1-004 · idle host memory with 3 workspaces, limit < 300 MB
+  Workspaces: the repository checkout and two generated fixtures of 10,000 files; opened via start-screen recent control, then bridge workspace/open + reload for the other two (the native folder dialog is not CDP-drivable).
+  Idle 30 s then 30 samples over 30 s of the runtime host: private bytes max 41 MB, working set max 49.5 MB, pass True
+
+Raw JSON (samples included) is produced under target/m1-evidence/nfr/ by the same commands.

@@ -1,0 +1,29 @@
+{
+  "name": "@winddoc/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b tsconfig.json"
+  },
+  "dependencies": {
+    "ajv": "8.20.0",
+    "parse5": "8.1.1",
+    "rehype-parse": "9.0.1",
+    "rehype-stringify": "10.0.1",
+    "unified": "11.0.5",
+    "unist-util-visit": "5.2.0",
+    "vfile": "6.0.3"
+  },
+  "devDependencies": {
+    "@types/hast": "3.0.5"
+  }
+}

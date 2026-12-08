@@ -1,0 +1,21 @@
+{
+  "session_id": "sess-2",
+  "seq": 9007199254740993,
+  "update": {
+    "type": "change_set_applied",
+    "change_set_id": "cs-42",
+    "files": [
+      {
+        "path": "src/main.rs",
+        "added_lines": 12,
+        "removed_lines": 3
+      },
+      {
+        "path": "docs/new.md",
+        "added_lines": 5,
+        "removed_lines": 0,
+        "previous_path": "docs/old.md"
+      }
+    ]
+  }
+}

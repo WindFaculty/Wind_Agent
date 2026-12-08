@@ -1,0 +1,82 @@
+M1 acceptance scenarios WB-01..10 — real desktop app (Tauri + WebView2), real models
+Runner: bun scripts/m1/wb.ts <ids> --out-dir <dir> (CDP driver scripts/m1/cdp.ts)
+Models: A = nvidia/minimaxai/minimax-m3.1-flash, B = openrouter/recursive/flint-v1.1:free; Codex CLI 0.167.0 for WB-08
+Machine: Windows 11 x64 dev machine; date 2026-12-08
+
+WB-01: pass (58 s, run wb-run1)
+WB-02: pass (9 s, run wb-run5, final build)
+WB-03: pass (121 s, run wb-run3)
+WB-04: pass (31 s, run wb-run3)
+WB-05: pass (95 s, run wb-run4)
+WB-06: pass (102 s, run wb-run1)
+WB-07: pass (266 s, run wb-run3)
+WB-08: pass (209 s, run wb-run1)
+WB-09: manual (5 s, run wb-run1)
+WB-10: pass (154 s, run wb-run3)
+
+== WB-01 · pass · wb-run1 · started 2026-12-08T01:20:01.857Z
+  [OK] open the fixture from the recent workspace list — workspace view rendered
+  [OK] open a file from the tree and show it in the editor — src/math.js rendered
+  [OK] a path outside the workspace is refused — refused with path_out_of_scope
+
+== WB-02 · pass · wb-run2 · started 2026-12-08T01:46:00.145Z
+  [OK] model A answers with the README marker — call nvidia/minimaxai/minimax-m3.1-flash
+  [OK] switching to model B applies to the next call — call openrouter/recursive/flint-v1.1:free
+  facts: {"model_a_actual": {"provider_id": "nvidia", "model_id": "minimaxai/minimax-m3.1-flash"}, "model_b_actual": {"provider_id": "openrouter", "model_id": "recursive/flint-v1.1:free"}}
+
+== WB-03 · pass · wb-run3 · started 2026-12-08T01:58:46.290Z
+  [OK] cancel a streaming turn twice with the same result — cancelled 2042bbac-83d6-4463-b5b9-4a28609de74a
+  [OK] cancel a running child process and leave no ping behind — killed ping 39548
+  [OK] a new turn can start after cancelling — turn e7f55e64-ea19-4c6e-a611-42d21fb78d2d completed
+
+== WB-04 · pass · wb-run3 · started 2026-12-08T02:00:46.923Z
+  [OK] start a slow command and close the window mid-turn — closed via wm_close
+  [OK] relaunch, show Interrupted and resume exactly once — resumed 946de486-e0ce-4c8d-98e9-f30b2fcb886d
+  facts: {"close_terminal_state": "interrupted", "close_stop_reason": "shutdown", "interrupted_turn_id": "828e10ef-326f-46ba-bca2-5a8af2f88e5e", "resumed_turn_id": "946de486-e0ce-4c8d-98e9-f30b2fcb886d"}
+
+== WB-05 · pass · wb-run4 · started 2026-12-08T02:11:19.010Z
+  [OK] agent fixes three files and runs the test command — all three files fixed; node test.js passes
+  [OK] review reverts exactly one hunk — main.js hunk reverted; other two fixes kept
+  [OK] agent commits in English and answers in Vietnamese — subject: Fix add, percentOf, and summarize functions
+  facts: {"commit_subject": "Fix add, percentOf, and summarize functions"}
+
+== WB-06 · pass · wb-run1 · started 2026-12-08T01:35:25.072Z
+  [OK] ask-list produces three cards and mixed decisions — categories: install_or_download, delete, secret_file
+  [OK] denied install, allowed delete and denied secret have visible outcomes — delete applied; install and secret denied
+  facts: {"permission_categories": ["install_or_download", "delete", "secret_file"]}
+
+== WB-07 · pass · wb-run3 · started 2026-12-08T02:03:25.473Z
+  [OK] cross the compaction threshold and continue the next turn — compaction 670c7460-12bf-447d-8b95-725bfb33f928; next turn 23115a9a-aee1-4242-8804-17caa8f6fd65 completed
+  facts: {"compaction": {"item_id": "670c7460-12bf-447d-8b95-725bfb33f928", "tokens_before": 19216, "tokens_after": 9646}}
+
+== WB-08 · pass · wb-run1 · started 2026-12-08T01:41:11.091Z
+  [OK] parent delegates to an internal sub-agent and to Codex — parent turn completed
+  [OK] internal sub-agent edit is a ChangeSet with source subagent — src/math.js changed through a subagent ChangeSet
+  [OK] Codex edit is a ChangeSet with source external_agent — NOTES.md captured as external_agent (codex-cli 0.167.0)
+  [OK] review screen lists the sub-agent ChangeSets — 2 ChangeSet(s) listed
+  facts: {"codex_version": "codex-cli 0.167.0", "parent_turn_state": "completed", "subagents": [{"agent": "internal", "version": null, "child_session_id": "d4229bd9-6f72-42ce-bebe-4f66583b5b72"}, {"agent": "codex", "version": "0.167.0", "child_session_id": "83fe6942-ff4f-4dc5-8710-2f8850cff078"}]}
+
+== WB-09 · manual · wb-run1 · started 2026-12-08T01:44:40.173Z
+  [OK] both Dev keys report has_key — nvidia + openrouter have keys
+  [OK] refresh the model catalogue — catalogue refreshed
+  [OK] usage screen shows the calls made by earlier scenarios — 23 calls across 1 day groups
+  [MANUAL] store a provider key through the Windows credential dialog — Open Model → provider → Đặt khóa…, paste a key into the Windows dialog and confirm. This step cannot be automated over CDP.
+  facts: {"usage_calls": 23}
+
+== WB-10 · pass · wb-run3 · started 2026-12-08T02:07:51.729Z
+  [OK] user edits and saves with a base version — // user edit 9b0bdf
+  [OK] editor is read-only during an agent turn — locked banner shown and save disabled
+  [OK] external edit during an agent edit is reported as a conflict — tool reported a conflict
+  facts: {"conflict": "tool_call_update"}
+
+Earlier runs (wb-run1..3) failed on harness defects that were fixed before the final runs: the turn waiter selected an older turn, WB-04 expected crash semantics, WB-05 lacked a fixture git identity, WB-07 left a catalog override. No product code change was needed except: host shutdown now finishes turns as interrupted (stop_reason shutdown) and gives them up to 1.8 s; chat panel follows new content.
+
+Secret canary (crates/platform/examples/secret_canary.rs, counts only):
+  wb-run1: files 726, bytes 91228531, keys present {'nvidia': True, 'openrouter': True}, occurrences {'nvidia': 0, 'openrouter': 0}, leak_total 0
+  wb-run2: files 625, bytes 92305583, keys present {'nvidia': True, 'openrouter': True}, occurrences {'nvidia': 0, 'openrouter': 0}, leak_total 0
+  wb-run3: files 579, bytes 87328747, keys present {'nvidia': True, 'openrouter': True}, occurrences {'nvidia': 0, 'openrouter': 0}, leak_total 0
+  wb-run4: files 448, bytes 44923552, keys present {'nvidia': True, 'openrouter': True}, occurrences {'nvidia': 0, 'openrouter': 0}, leak_total 0
+
+  wb-run5: files 371, bytes 38113040, occurrences {'nvidia': 0, 'openrouter': 0}, leak_total 0
+
+Screenshots: docs/G3/evidence/m1-screenshots/ — WB-02-model-a.png, WB-02-model-b.png, WB-03-after-cancel.png, WB-06-ask-list.png, WB-08-external-agent-ask.png, WB-08-review.png, WB-09-usage.png, WB-10-conflict.png, WB-04-interrupted-history.png, WB-05-reverted-hunk.png

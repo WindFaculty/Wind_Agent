@@ -1,0 +1,8 @@
+{
+  "schemaVersion": "1.0.0",
+  "rootDir": ".",
+  "include": ["*.html", "**/*.html"],
+  "exclude": ["dist/**", ".winddoc/**"],
+  "outDir": "./dist-test",
+  "strictLifecycle": false
+}

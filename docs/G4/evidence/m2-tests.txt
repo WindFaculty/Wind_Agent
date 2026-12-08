@@ -1,0 +1,100 @@
+M2 automated tests — feat/m2 at f2ccec43, Windows 11 x64 dev machine, 2026-12-08
+Command: RUST_TEST_THREADS=4 bun run test  (exit 0)
+  = bun test apps/desktop/src tests/security.test.ts; bun run build (desktop bundle); cargo test --workspace --locked
+
+Bun: 116 pass, 0 fail, 736 expect() calls, 30 files
+Cargo: 76 groups, 452 passed, 0 failed, 12 ignored
+
+Ignored on purpose (real keys, real CLIs, release-build measurements or helper processes); the live ones were run by hand, see m2-live.txt:
+  real_claude_cli_via_loopback_smoke ... ignored, launches real claude CLI; run manually by orchestrator
+  real_codex_cli_via_loopback_smoke ... ignored, launches real codex CLI; run manually by orchestrator
+  live_nvidia_and_openrouter_stream_one_short_prompt ... ignored, requires real API keys in Credential Manager
+  helper_memhog ... ignored, helper for the memory limit test
+  helper_sleep ... ignored, helper for the job tests
+  helper_spawn_child ... ignored, helper for the job tests
+  measure_restricted_spawn_and_setup ... ignored, measurement: run with --release --ignored --exact measure_restricted_spawn_and_setup
+  live_claude_code_through_loopback_to_nvidia ... ignored, live: real claude CLI and the NVIDIA provider; run manually
+  live_codex_through_loopback_to_nvidia ... ignored, live: real codex CLI and the NVIDIA provider; run manually
+  tc_m1_009_real_codex_creates_a_reviewable_changeset ... ignored, uses the real Codex CLI login and network (TC-M1-009)
+  live_models_stream_tool_calls_and_switch_model ... ignored, uses the real Credential Manager keys and network
+  tc_m1_016_tree_grep_and_commit_meet_their_budgets ... ignored, performance test; run with --ignored --release
+
+Repository check: bun run check exit 0 (lockfiles, protocol drift check, TypeScript, oxlint --deny-warnings, cargo fmt --check, clippy -D warnings)
+
+Per group (crate :: target   result   passed/failed/ignored):
+  windagent_agent :: unittests src\lib.rs                          ok  7/0/0
+  agent_loop :: tests\agent_loop.rs                                ok  9/0/0
+  browser_agent :: tests\browser_agent.rs                          ok  3/0/0
+  browser_tools :: tests\browser_tools.rs                          ok  2/0/0
+  cancel :: tests\cancel.rs                                        ok  3/0/0
+  compaction :: tests\compaction.rs                                ok  4/0/0
+  exec_command :: tests\exec_command.rs                            ok  7/0/0
+  exec_sandbox :: tests\exec_sandbox.rs                            ok  6/0/0
+  external_agents :: tests\external_agents.rs                      ok  8/0/2
+  load_resume :: tests\load_resume.rs                              ok  5/0/0
+  permission :: tests\permission.rs                                ok  4/0/0
+  web_fetch :: tests\web_fetch.rs                                  ok  5/0/0
+  web_search :: tests\web_search.rs                                ok  2/0/0
+  windagent_browser :: unittests src\lib.rs                        ok  7/0/0
+  browser_integration :: tests\browser_integration.rs              ok  1/0/0
+  windagent_desktop :: unittests src\main.rs                       ok  8/0/0
+  g2_lifecycle :: tests\g2_lifecycle.rs                            ok  2/0/0
+  windagent_gateway :: unittests src\lib.rs                        ok  49/0/0
+  auto :: tests\auto.rs                                            ok  4/0/0
+  browser_decision :: tests\browser_decision.rs                    ok  3/0/0
+  catalog :: tests\catalog.rs                                      ok  5/0/0
+  chat :: tests\chat.rs                                            ok  14/0/0
+  decision :: tests\decision.rs                                    ok  2/0/0
+  live :: tests\live.rs                                            ok  0/0/1
+  loopback :: tests\loopback.rs                                    ok  9/0/0
+  messages :: tests\messages.rs                                    ok  5/0/0
+  ollama :: tests\ollama.rs                                        ok  8/0/0
+  pricing :: tests\pricing.rs                                      ok  3/0/0
+  responses :: tests\responses.rs                                  ok  6/0/0
+  routing :: tests\routing.rs                                      ok  13/0/0
+  scheduler :: tests\scheduler.rs                                  ok  2/0/0
+  translate :: tests\translate.rs                                  ok  9/0/0
+  windagent_platform :: unittests src\lib.rs                       ok  3/0/0
+  cred :: tests\cred.rs                                            ok  2/0/0
+  fs :: tests\fs.rs                                                ok  4/0/0
+  job :: tests\job.rs                                              ok  4/0/0
+  sandbox :: tests\sandbox.rs                                      ok  10/0/4
+  windagent_policy :: unittests src\lib.rs                         ok  34/0/0
+  windagent_protocol :: unittests src\lib.rs                       ok  14/0/0
+  gen_schema :: unittests src\bin\gen-schema.rs                    ok  0/0/0
+  v3_contract :: tests\v3_contract.rs                              ok  10/0/0
+  windagent_runtime_host :: unittests src\lib.rs                   ok  7/0/0
+  windagent_runtime_host :: unittests src\main.rs                  ok  0/0/0
+  agents_e2e :: tests\agents_e2e.rs                                ok  10/0/3
+  e2e :: tests\e2e.rs                                              ok  14/0/0
+  g2_vertical_slice :: tests\g2_vertical_slice.rs                  ok  6/0/0
+  live_e2e :: tests\live_e2e.rs                                    ok  0/0/1
+  routing_rpc :: tests\routing_rpc.rs                              ok  7/0/0
+  stdio :: tests\stdio.rs                                          ok  2/0/0
+  v3_rpc :: tests\v3_rpc.rs                                        ok  11/0/0
+  windagent_store :: unittests src\lib.rs                          ok  13/0/0
+  crash_writer :: unittests src\bin\crash_writer.rs                ok  0/0/0
+  audit :: tests\audit.rs                                          ok  2/0/0
+  cas :: tests\cas.rs                                              ok  3/0/0
+  crash_recovery :: tests\crash_recovery.rs                        ok  1/0/0
+  eventlog :: tests\eventlog.rs                                    ok  10/0/0
+  index :: tests\index.rs                                          ok  5/0/0
+  retention :: tests\retention.rs                                  ok  2/0/0
+  windagent_workspace :: unittests src\lib.rs                      ok  24/0/0
+  wa_crash :: unittests src\bin\wa_crash.rs                        ok  0/0/0
+  commit :: tests\commit.rs                                        ok  8/0/0
+  compile :: tests\compile.rs                                      ok  9/0/0
+  open_tree_read :: tests\open_tree_read.rs                        ok  9/0/0
+  perf :: tests\perf.rs                                            ok  0/0/1
+  review :: tests\review.rs                                        ok  11/0/0
+  snapshot :: tests\snapshot.rs                                    ok  1/0/0
+  watcher :: tests\watcher.rs                                      ok  1/0/0
+  doc-tests windagent_agent                                        ok  0/0/0
+  doc-tests windagent_browser                                      ok  0/0/0
+  doc-tests windagent_gateway                                      ok  0/0/0
+  doc-tests windagent_platform                                     ok  0/0/0
+  doc-tests windagent_policy                                       ok  0/0/0
+  doc-tests windagent_protocol                                     ok  0/0/0
+  doc-tests windagent_runtime_host                                 ok  0/0/0
+  doc-tests windagent_store                                        ok  0/0/0
+  doc-tests windagent_workspace                                    ok  0/0/0

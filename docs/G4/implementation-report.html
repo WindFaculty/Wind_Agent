@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G4-010">
+  <meta name="winddoc:type" content="testing">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Báo cáo triển khai M2 · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G4 · Kiến trúc M2</a></li>
+        <li aria-current="page">Báo cáo triển khai M2</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="implementation-report.html" aria-current="page">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G4-010" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">G4 · Kiến trúc M2</p>
+          <h1>Báo cáo triển khai M2</h1>
+          <p class="lede">M2 đã triển khai đủ mười hai giai đoạn F0..F11 của <a href="implementation-plan.html">kế hoạch triển khai M2</a> trên nhánh <code>feat/m2</code> và được nghiệm thu trên Windows 11 bằng ứng dụng desktop thật, model thật, Ollama, Microsoft Edge, Claude Code và Codex CLI. Trang này ghi lại các commit merge, phép truy vết <code>REQ-M2-001..013</code> sang test, bốn kịch bản nghiệm thu <code>WB-M2-01..04</code>, lượt chạy hồi quy <code>WB-01..10</code> của M1, số đo <code>NFR-M2-001..007</code>, các lỗi đã sửa trong lúc nghiệm thu, giới hạn còn lại và những việc đang chờ chủ dự án.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G4-010</code></dd></div>
+            <div><dt>Loại</dt><dd>testing</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <dl class="metadata">
+            <div><dt>Nhánh và ngày nghiệm thu</dt><dd><code>feat/m2</code> · 08/12/2026</dd></div>
+            <div><dt>Máy và model</dt><dd>Windows 11 x64, RTX 5060 Laptop GPU 8 GB · NVIDIA <code>minimaxai/minimax-m3.1-flash</code>, OpenRouter <code>recursive/flint-v1.1:free</code>, Ollama 0.40.21 với <code>tev1:4b-q4_K_M</code>, Exa, Microsoft Edge, Claude Code 2.1.337, Codex CLI 0.167.0</dd></div>
+            <div><dt>Bằng chứng</dt><dd><a href="evidence/m2-tests.txt">m2-tests.txt</a> · <a href="evidence/m2-nfr.txt">m2-nfr.txt</a> · <a href="evidence/m2-wb-acceptance.txt">m2-wb-acceptance.txt</a> · <a href="evidence/m2-live.txt">m2-live.txt</a> · ảnh trong <code>evidence/m2-screenshots/</code></dd></div>
+          </dl>
+
+          <section id="tom-tat">
+            <h2>Tóm tắt</h2>
+            <p>M2 mở rộng agent của M1 theo năm hướng:</p>
+            <ul>
+              <li><strong>Gateway:</strong> cổng loopback cho agent ngoài, dịch giao thức 3×3, failover trước byte đầu kèm circuit breaker, ngân sách USD.</li>
+              <li><strong>Model cục bộ:</strong> Ollama và auto model, với decision model chạy cục bộ.</li>
+              <li><strong>Web:</strong> tool <code>web_search</code> (Gemini grounding và Exa) và điều khiển Microsoft Edge qua CDP, có sub-agent trình duyệt.</li>
+              <li><strong>Sandbox:</strong> lệnh chạy dưới restricted token và Job Object.</li>
+              <li><strong>Giao diện:</strong> khung desktop mới gồm activity bar, side view, nhóm tab trung tâm và pane thông tin.</li>
+            </ul>
+            <p>Bốn vết còn lại của M1 được đóng ngay ở F0.</p>
+            <p><strong>Kết quả chung:</strong></p>
+            <ul>
+              <li><strong>Nghiệm thu M2:</strong> bốn kịch bản <code>WB-M2-01..04</code> đều đạt trên ứng dụng thật.</li>
+              <li><strong>Hồi quy M1 trên bản build cuối:</strong> chín kịch bản WB-01..10 đạt. WB-09 đạt ba bước tự động; bước đặt khóa qua hộp thoại Windows vẫn chạy tay như ở M1.</li>
+              <li><strong>Kiểm tra tự động:</strong> <code>bun run check</code> exit 0 và <code>bun run test</code> exit 0. Bun 116 đạt, 0 hỏng, trên 30 tệp. Cargo 76 nhóm: 452 đạt, 0 hỏng, 12 bỏ qua có chủ đích (cần khóa thật, CLI thật hoặc bản release); các test bỏ qua liên quan đều được chạy tay và đạt.</li>
+              <li><strong>Hiệu năng:</strong> bảy yêu cầu <code>NFR-M2-001..007</code> đều trong giới hạn (<a href="#yeu-cau-phi-chuc-nang">mục 6</a>).</li>
+              <li><strong>Khóa canary:</strong> 0 lần xuất hiện của cả bốn khóa Dev (NVIDIA, OpenRouter, Gemini, Exa) qua hai lượt quét: profile hồi quy M1 kèm traffic (794 tệp, ~107 MB) và profile WB-M2 (982 tệp, ~90 MB).</li>
+            </ul>
+            <p>Việc còn chờ chủ dự án ở <a href="#viec-cho-chu-du-an">mục 9</a>.</p>
+          </section>
+
+          <section id="giai-doan-commit">
+            <h2>Giai đoạn và commit</h2>
+            <p>Mỗi giai đoạn được merge vào <code>feat/m2</code> bằng một merge commit; F7, F9 và F10 tách làm hai phần. Bảng dưới lấy từ <code>git log --merges</code> trên nhánh.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-giai-doan-m2">
+              <table>
+                <caption id="bang-giai-doan-m2">Giai đoạn triển khai M2 và commit merge tương ứng</caption>
+                <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Commit</th><th scope="col">Nội dung</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">F0</th><td><code>6ef5d05</code></td><td>Bốn vết còn lại của M1: thử lại khi timeout trước byte đầu, <code>old_path</code> cho rename, phiên con trên worktree mở lại được kèm mốc thời gian, stop reason tiếng Việt.</td></tr>
+                  <tr><th scope="row">F1</th><td><code>d2cc3f7</code></td><td>Bổ sung giao thức v3 và HostSettings; schema/TS sinh lại.</td></tr>
+                  <tr><th scope="row">F2</th><td><code>28be761</code></td><td>Module <code>translate</code>: IR chuẩn, sáu bộ chuyển đổi, test vàng.</td></tr>
+                  <tr><th scope="row">F3</th><td><code>3ffa7b7</code></td><td>Lớp lỗi, circuit breaker, chuỗi failover, sổ ngân sách USD và bảng giá.</td></tr>
+                  <tr><th scope="row">F4</th><td><code>5c52750</code></td><td>Provider Ollama, decision client ba backend, auto model.</td></tr>
+                  <tr><th scope="row">F5</th><td><code>a1e27ed</code></td><td>Cổng loopback, nối Claude Code và Codex, chặn search native.</td></tr>
+                  <tr><th scope="row">F6</th><td><code>5029d77</code></td><td>Tool <code>web_search</code> với Gemini grounding và Exa.</td></tr>
+                  <tr><th scope="row">F7a / F7b</th><td><code>6cf89dc</code> · <code>171621e</code></td><td>Crate <code>browser</code> và mười tool trình duyệt; sub-agent trình duyệt và khung hình trực tiếp.</td></tr>
+                  <tr><th scope="row">F8</th><td><code>d8669ac</code></td><td>Sandbox lệnh: restricted token, Job Object, ACL bền có nhật ký.</td></tr>
+                  <tr><th scope="row">F9a / F9b</th><td><code>b885f22</code> · <code>fa5910a</code></td><td>Khung desktop mới; làm lại chat và màn hình duyệt.</td></tr>
+                  <tr><th scope="row">F10b / F10a</th><td><code>7c61ee4</code> · <code>0e6aa64</code></td><td>Tiêu đề định tuyến, citation, tab Trình duyệt; model, Ollama, auto model, mức dùng và ngân sách.</td></tr>
+                  <tr><th scope="row">F11</th><td><code>0da0294</code>, <code>793cf86</code>, <code>c7e2f51</code>, <code>f2ccec4</code></td><td>Cập nhật trang G4 khớp mã; chạy thật agent ngoài qua loopback; sửa lỗi nghiệm thu; bộ nghiệm thu M2 và đo UI; báo cáo này.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout">
+              <strong>Cách làm việc</strong>
+              <p>Mỗi giai đoạn do một worker triển khai trong git worktree riêng; orchestrator (Claude) kiểm chứng rồi merge vào <code>feat/m2</code>. Worker không commit và không nhận khóa provider.</p>
+            </div>
+          </section>
+
+          <section id="truy-vet-kiem-thu">
+            <h2>Truy vết yêu cầu sang kiểm thử</h2>
+            <p>Mỗi yêu cầu <code>REQ-M2-001..013</code> có ít nhất một test tự động đạt trong <a href="evidence/m2-tests.txt">m2-tests.txt</a>. Phần lớn còn được kiểm chứng thêm trên ứng dụng thật. Tên test đã được đối chiếu trong <code>crates/*/tests</code> và <code>apps/desktop/src</code>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-truy-vet-m2">
+              <table>
+                <caption id="bang-truy-vet-m2">REQ-M2-001..013: test tự động và kiểm chứng thật</caption>
+                <thead><tr><th scope="col">Yêu cầu</th><th scope="col">Test tự động</th><th scope="col">Kiểm chứng thật</th><th scope="col">Kết quả</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a data-ref="REQ-M2-001" data-relation="references" href="index.html#REQ-M2-001">REQ-M2-001</a> · Cổng loopback</th><td><code>gateway/tests/loopback.rs</code> (<code>auth_origin_rejection_and_lifecycle_shutdown</code>, <code>model_aliases_and_client_hints_ignored_for_routing</code>); <code>agent/tests/external_agents.rs</code> (<code>claude_loopback_env_is_injected_and_provider_keys_scrubbed</code>, <code>codex_loopback_flags_and_env_are_injected_and_m1_unchanged_without_model</code>)</td><td>Claude Code và Codex CLI thật chạy qua loopback tới NVIDIA (<a href="evidence/m2-live.txt">m2-live.txt</a>)</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M2-002" data-relation="references" href="index.html#REQ-M2-002">REQ-M2-002</a> · Dịch 3×3</th><td><code>gateway/tests/translate.rs</code> (<code>every_p4_case_translates_to_the_exact_wire_shape</code>, ba test round-trip); <code>loopback.rs</code> (<code>matrix_3x3_streaming_and_non_streaming</code>, <code>stream_forwards_chunks_without_buffering_whole_response</code>)</td><td>Responses (Codex) và Messages (Claude Code) được dịch sang Chat của NVIDIA</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M2-003" data-relation="references" href="index.html#REQ-M2-003">REQ-M2-003</a> · Failover và breaker</th><td><code>gateway/tests/routing.rs</code> (<code>failover_tries_the_next_chain_model_and_emits_rerouted_first</code>, <code>a_failure_after_the_first_byte_never_fails_over</code>, <code>breaker_opens_after_five_failures_and_list_reports_health</code>); <code>chat.rs</code> (<code>a_stall_before_the_first_byte_retries_once_then_succeeds</code>)</td><td>—</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M2-004" data-relation="references" href="index.html#REQ-M2-004">REQ-M2-004</a> · Ngân sách USD</th><td><code>routing.rs</code> (<code>budget_reserves_and_settles_actual_usage</code>, <code>an_exceeded_budget_downgrades_to_a_free_chain_model</code>, <code>nothing_eligible_ends_with_budget_exhausted</code>); <code>pricing.rs</code>; <code>runtime-host/tests/routing_rpc.rs</code> (<code>budgets_status_reads_settings_and_the_persistent_ledger</code>); <code>budgets.test.ts</code></td><td>—</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M2-005" data-relation="references" href="index.html#REQ-M2-005">REQ-M2-005</a> · Ollama</th><td><code>gateway/tests/ollama.rs</code> (khám phá danh mục, stream NDJSON, dỡ decision model trước model chat, <code>ollama/pull</code>, <code>ollama/status</code>); <code>routing_rpc.rs</code> (<code>ollama_status_pull_and_auto_model_work_over_rpc</code>); <code>ollama.test.ts</code></td><td>WB-M2-04: phiên bản Ollama và GPU hiển thị đúng</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M2-006" data-relation="references" href="index.html#REQ-M2-006">REQ-M2-006</a> · Auto model</th><td><code>gateway/tests/auto.rs</code> (bốn test, gồm <code>cold_ollama_classifier_uses_deterministic_and_warms_in_background_respecting_vram</code>); <code>decision.rs</code>; <code>autoModel.test.ts</code>, <code>turnFormat.test.ts</code></td><td>WB-M2-01: lượt lạnh dùng phân loại nhanh, lượt ấm do <code>tev1:4b-q4_K_M</code> quyết định</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M2-007" data-relation="references" href="index.html#REQ-M2-007">REQ-M2-007</a> · <code>web_search</code></th><td><code>agent/tests/web_search.rs</code> (<code>web_search_runs_without_approval_and_attaches_untrusted_label_and_citations</code>, <code>web_search_persists_gemini_exhaustion_until_local_midnight</code>); <code>loopback.rs</code> (chặn search native)</td><td>WB-M2-02: Exa trả 20 citation, có nhãn không tin cậy</td><td><span class="chip" data-state="pass">PASS</span> <span class="chip" data-state="not-run">Backend browser chưa làm</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M2-008" data-relation="references" href="index.html#REQ-M2-008">REQ-M2-008</a> · Trình duyệt Edge</th><td><code>browser/tests/browser_integration.rs</code> (Edge headless, profile tạm, Job Object); <code>agent/tests/browser_tools.rs</code>, <code>browser_agent.rs</code>; <code>gateway/tests/browser_decision.rs</code></td><td>WB-M2-03: agent mở example.com, đọc đúng tiêu đề; view và tab Trình duyệt hiển thị lượt chạy</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M2-009" data-relation="references" href="index.html#REQ-M2-009">REQ-M2-009</a> · Hỏi trước thao tác nhạy cảm</th><td><code>browser_tools.rs</code> (<code>browser_tools_end_to_end_policy_gates_and_persisted_steps</code>); <code>browser_agent.rs</code> (<code>browser_agent_end_to_end_flows_policy_takeover_and_screencast</code>)</td><td>—</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M2-010" data-relation="references" href="index.html#REQ-M2-010">REQ-M2-010</a> · Sandbox lệnh</th><td><code>platform/tests/sandbox.rs</code> (ghi trong/ngoài grant, Job giết cháu, sửa ACE thiếu, nhật ký crash, thu hồi grant, giới hạn bộ nhớ); <code>agent/tests/exec_sandbox.rs</code> (chạy <code>cmd</code> và <code>git</code>, fallback <code>job_only</code>, lệnh cần mạng)</td><td>Mọi lệnh trong WB-01..10 chạy dưới sandbox mặc định</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011</a> · Khung giao diện</th><td><code>uiStore.test.ts</code> (tab, split, layout theo workspace), <code>shortcuts.test.ts</code>, <code>sessionGroups.test.ts</code>, <code>reviewGroups.test.ts</code>, <code>turnFormat.test.ts</code></td><td>Toàn bộ WB-01..10 và WB-M2-01..04 chạy trên khung mới</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M2-012" data-relation="references" href="index.html#REQ-M2-012">REQ-M2-012</a> · Vết còn lại của M1</th><td><code>runtime-host/tests/e2e.rs</code> (<code>apply_patch_move_reports_old_path_and_revert_restores_the_original</code>); <code>agents_e2e.rs</code> (<code>worktree_child_session_reloads_after_a_host_restart</code>); <code>turnFormat.test.ts</code> (stop reason tiếng Việt)</td><td>—</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M2-013" data-relation="references" href="index.html#REQ-M2-013">REQ-M2-013</a> · Vệ sinh khóa</th><td><code>routing_rpc.rs</code> (<code>credentials_prompt_trims_rewrites_and_rejects_bad_pastes</code>, <code>providers_test_probes_a_real_openai_compatible_endpoint</code>); <code>routing.rs</code> (<code>providers_test_*</code>); <code>providers.test.ts</code></td><td>WB-M2-04: "Kiểm tra khóa" NVIDIA trả "Kết nối tốt · 359 ms"</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Mười hai test bị bỏ qua có chủ đích được liệt kê kèm lý do trong <a href="evidence/m2-tests.txt">m2-tests.txt</a>. Các test liên quan tới M2 được chạy tay và đều đạt:</p>
+            <ul>
+              <li><code>live_claude_code_through_loopback_to_nvidia</code> và <code>live_codex_through_loopback_to_nvidia</code>: CLI thật, khóa thật.</li>
+              <li><code>measure_restricted_spawn_and_setup</code>: đo trên bản release.</li>
+            </ul>
+          </section>
+
+          <section id="nghiem-thu-wb-m2">
+            <h2>Nghiệm thu WB-M2-01..04</h2>
+            <p>Bốn kịch bản chạy trên ứng dụng desktop bản dev, điều khiển qua CDP bằng <code>bun scripts/m2/wb.ts</code>; chi tiết từng bước trong <a href="evidence/m2-wb-acceptance.txt">m2-wb-acceptance.txt</a>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-wb-m2">
+              <table>
+                <caption id="bang-wb-m2">Kịch bản nghiệm thu M2 trên Windows 11</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">Kịch bản</th><th scope="col">Kết quả</th><th scope="col">Thời lượng</th><th scope="col">Dữ liệu chính</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">WB-M2-01</th><td>Auto model</td><td><span class="chip" data-state="pass">PASS</span></td><td>20 s</td><td>Chọn "Tự động" trong composer. Lượt đầu (classifier chưa nạp) dùng phân loại nhanh trong 0 ms, chọn hạng nhẹ, tiêu đề lượt hiện "Tự động → minimax-m3.1-flash" kèm lý do; <code>tev1:4b-q4_K_M</code> được nạp ở nền. Lượt sau do decision model quyết định: hạng chuẩn, loại việc code, độ tin cậy 0,5855, 133 ms.</td></tr>
+                  <tr><th scope="row">WB-M2-02</th><td><code>web_search</code></td><td><span class="chip" data-state="pass">PASS</span></td><td>166 s</td><td>Agent gọi <code>web_search</code>; khối kết quả hiện 20 citation, nguồn Exa, có nhãn nội dung không tin cậy.</td></tr>
+                  <tr><th scope="row">WB-M2-03</th><td>Trình duyệt</td><td><span class="chip" data-state="pass">PASS</span></td><td>9 s</td><td>Agent mở <code>https://example.com/</code> trong Edge và trả lời đúng tiêu đề "Example Domain"; view Trình duyệt liệt kê lượt chạy, tab Trình duyệt của pane thông tin hiện tiêu đề trang.</td></tr>
+                  <tr><th scope="row">WB-M2-04</th><td>Ollama và kiểm tra khóa</td><td><span class="chip" data-state="pass">PASS</span></td><td>5 s</td><td>Panel Ollama hiện phiên bản 0.40.21, GPU RTX 5060 Laptop và mức VRAM đang dùng; "Kiểm tra khóa" NVIDIA trả "Kết nối tốt · 359 ms".</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <figure>
+              <img src="evidence/m2-screenshots/WB-M2-01-auto-warm.png" alt="Hai lượt chat có tiêu đề Tự động → minimax-m3.1-flash; picker của composer đang ở Tự động" style="width:100%;max-width:720px;height:auto">
+              <figcaption>WB-M2-01 · hai lượt chạy bằng "Tự động": lượt đầu dùng phân loại nhanh, lượt hai do <code>tev1:4b-q4_K_M</code> chọn. Lý do định tuyến nằm trong tooltip của tiêu đề lượt.</figcaption>
+            </figure>
+            <figure>
+              <img src="evidence/m2-screenshots/WB-M2-02-web-search.png" alt="Cuối lượt WB-M2-02: kết quả tìm kiếm thu gọn ở trên, sau đó agent gọi web_fetch bốn lần, hai lần thất bại" style="width:100%;max-width:720px;height:auto">
+              <figcaption>WB-M2-02 · cuối lượt: sau <code>web_search</code>, agent đọc thêm trang bằng <code>web_fetch</code>. Hai trang không tải được, nhưng lượt vẫn hoàn thành. Phần citation và nhãn không tin cậy nằm phía trên khung hình; bộ nghiệm thu kiểm tra chúng qua DOM.</figcaption>
+            </figure>
+            <figure>
+              <img src="evidence/m2-screenshots/WB-M2-03-browser.png" alt="Câu trả lời của agent kèm view Trình duyệt và tab Trình duyệt hiện trang example.com" style="width:100%;max-width:720px;height:auto">
+              <figcaption>WB-M2-03 · agent điều khiển Edge mở example.com.</figcaption>
+            </figure>
+            <figure>
+              <img src="evidence/m2-screenshots/WB-M2-04-models.png" alt="Màn hình Model và provider: NVIDIA hiện Kết nối tốt · 359 ms; Gemini và Exa đã có khóa" style="width:100%;max-width:720px;height:auto">
+              <figcaption>WB-M2-04 · danh sách provider với kết quả "Kiểm tra khóa" của NVIDIA. Panel Ollama nằm phía dưới khung hình.</figcaption>
+            </figure>
+          </section>
+
+          <section id="hoi-quy-m1">
+            <h2>Hồi quy WB-01..10 của M1</h2>
+            <p>Mười kịch bản của M1 được chạy lại trên bản build cuối của M2 bằng <code>bun scripts/m1/wb.ts</code>. Bộ nghiệm thu được cập nhật theo khung giao diện mới: menu chọn model, tab trung tâm, menu phụ của provider và thanh mức dùng. Hành vi kiểm tra của từng kịch bản không đổi.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-hoi-quy-m1">
+              <table>
+                <caption id="bang-hoi-quy-m1">WB-01..10 trên bản build cuối của M2</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">Kịch bản</th><th scope="col">Kết quả</th><th scope="col">Thời lượng</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">WB-01</th><td>Workspace. Mở fixture, mở tệp từ cây; đường dẫn ngoài workspace bị từ chối.</td><td><span class="chip" data-state="pass">PASS</span></td><td>16 s</td></tr>
+                  <tr><th scope="row">WB-02</th><td>Hai model thật và đổi model. Lượt đầu gọi <code>nvidia/minimaxai/minimax-m3.1-flash</code>; đổi sang <code>openrouter/recursive/flint-v1.1:free</code> có hiệu lực từ lần gọi kế tiếp.</td><td><span class="chip" data-state="pass">PASS</span></td><td>68 s</td></tr>
+                  <tr><th scope="row">WB-03</th><td>Hủy khi stream và khi chạy tiến trình con. Hủy hai lần cho cùng kết quả; không còn tiến trình mồ côi.</td><td><span class="chip" data-state="pass">PASS</span></td><td>68 s</td></tr>
+                  <tr><th scope="row">WB-04</th><td>Đóng giữa lượt và mở lại. Lượt kết thúc <code>interrupted</code>; Tiếp tục đúng một lần.</td><td><span class="chip" data-state="pass">PASS</span></td><td>17 s</td></tr>
+                  <tr><th scope="row">WB-05</th><td>Sửa nhiều tệp, hoàn tác một hunk. Commit "Fix add, percentOf, and summarize bugs"; hoàn tác đúng một hunk.</td><td><span class="chip" data-state="pass">PASS</span></td><td>82 s</td></tr>
+                  <tr><th scope="row">WB-06</th><td>Ask-list. Ba thẻ <code>install_or_download</code>, <code>delete</code>, <code>secret_file</code>; quyết định hỗn hợp áp dụng đúng.</td><td><span class="chip" data-state="pass">PASS</span></td><td>78 s</td></tr>
+                  <tr><th scope="row">WB-07</th><td>Tóm tắt ngữ cảnh. Vượt ngưỡng, tóm tắt, lượt kế tiếp hoàn thành.</td><td><span class="chip" data-state="pass">PASS</span></td><td>82 s</td></tr>
+                  <tr><th scope="row">WB-08</th><td>Sub-agent và agent ngoài. ChangeSet nguồn <code>subagent</code> và <code>external_agent</code> (Codex CLI 0.167.0); màn hình duyệt liệt kê 2 ChangeSet.</td><td><span class="chip" data-state="pass">PASS</span></td><td>211 s</td></tr>
+                  <tr><th scope="row">WB-09</th><td>Quản lý model. <code>has_key</code> cho hai provider Dev, làm mới danh mục, mức dùng 13 lần gọi; bước hộp thoại khóa Windows chạy tay.</td><td><span class="chip" data-state="not-run">Manual</span></td><td>4 s</td></tr>
+                  <tr><th scope="row">WB-10</th><td>Editor. Lưu theo base version; editor chỉ đọc khi lượt chạy; sửa từ ngoài giữa lượt được báo xung đột.</td><td><span class="chip" data-state="pass">PASS</span></td><td>283 s</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="yeu-cau-phi-chuc-nang">
+            <h2>Yêu cầu phi chức năng</h2>
+            <p>Số đo lấy từ <a href="evidence/m2-nfr.txt">m2-nfr.txt</a>; giới hạn lấy từ <a href="index.html#yeu-cau-phi-chuc-nang-m2">trang tổng quan M2</a>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-nfr-m2">
+              <table>
+                <caption id="bang-nfr-m2">NFR-M2-001..007: giá trị đo và giới hạn</caption>
+                <thead><tr><th scope="col">Yêu cầu</th><th scope="col">Giới hạn</th><th scope="col">Giá trị đo</th><th scope="col">Kết quả</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a data-ref="NFR-M2-001" data-relation="references" href="index.html#NFR-M2-001">NFR-M2-001</a> · Dịch giao thức</th><td>&lt; 5 ms p95 mỗi request; stream không đệm</td><td>p95 0,887 / 0,958 / 0,997 ms cho Chat / Responses / Messages → Chat; stream chuyển tiếp từng chunk</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M2-002" data-relation="references" href="index.html#NFR-M2-002">NFR-M2-002</a> · Quyết định auto model</th><td>≤ 400 ms p95 khi model ấm; fallback &lt; 1 ms; không vượt deadline</td><td>Ứng dụng thật 133 ms; smoke 128–210 ms mỗi câu khi ấm; fallback 0 ms; lần nạp lạnh 3,8–7,6 s không chặn lượt</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M2-003" data-relation="references" href="index.html#NFR-M2-003">NFR-M2-003</a> · Trình duyệt</th><td>Launch → trang đầu ≤ 3 s; snapshot ≤ 20.000 ký tự; settle ≤ 5 s</td><td>Trang đầu 1.016 ms; snapshot 38.168 → 1.200 ký tự; settle dừng ở 5.030 ms; 16/16 tiến trình Edge nằm trong Job Object</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M2-004" data-relation="references" href="index.html#NFR-M2-004">NFR-M2-004</a> · Sandbox spawn</th><td>≤ 150 ms trước mỗi lệnh</td><td>Spawn restricted 22,73 ms so với <code>job_only</code> 22,38 ms (chênh 0,35 ms); kiểm tra grant ấm 0,52 ms; cấp quyền lần đầu 314 ms cho 5.000 tệp, một lần cho mỗi workspace</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M2-005" data-relation="references" href="index.html#NFR-M2-005">NFR-M2-005</a> · VRAM 8 GB</th><td>Tối đa một decision model thường trú; <code>keep_alive</code> ≤ 10 phút</td><td><code>/api/ps</code> chỉ có <code>tev1:4b-q4_K_M</code> (3,9 GB) sau khi nạp; test dỡ model cũ trước khi nạp model mới</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M2-006" data-relation="references" href="index.html#NFR-M2-006">NFR-M2-006</a> · Khóa không lọt</th><td>Không khóa nào tới agent ngoài, WebView, log hay event log; token 256-bit theo lượt chạy</td><td>Test loopback và agent ngoài đạt; agent ngoài thật chỉ nhận token; canary 0 lần xuất hiện của bốn khóa qua 1.776 tệp</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M2-007" data-relation="references" href="index.html#NFR-M2-007">NFR-M2-007</a> · Hiệu năng giao diện</th><td>Cuộn 60 fps với 2.000 item; khung đầu ≤ 2 s</td><td>2.000 lượt (4.000 item): trung bình 239,6 fps, khoảng hở frame p95 4,3 ms, tối đa 16,6 ms; dùng được sau 406–408 ms với 1.000 phiên</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>"Workspace sẵn sàng" mất khoảng 5,1 s, chậm hơn M1 (3,5 s), vì màn hình bắt đầu của M2 chờ dựng lại chỉ mục rồi mới điền danh sách gần đây. Thời điểm cửa sổ dùng được (406–408 ms) vẫn trong giới hạn.</p>
+          </section>
+
+          <section id="sua-loi-nghiem-thu">
+            <h2>Sửa lỗi phát hiện khi nghiệm thu</h2>
+            <p>Các lỗi sản phẩm dưới đây được tìm ra khi chạy ứng dụng thật trong F11.</p>
+            <ul>
+              <li><strong>Codex từ chối thư mục không phải Git</strong> (<code>793cf86</code>): Codex CLI 0.167 báo "Not inside a trusted directory" khi workspace chung không phải repo Git. Lệnh chạy Codex giờ luôn có <code>--skip-git-repo-check</code>, và bước dò cờ bắt buộc phải có cờ này.</li>
+              <li><strong>Auto model không bao giờ nạp classifier</strong> (<code>c7e2f51</code>): bước nạp ở nền gọi <code>/api/generate</code>, nhưng Ollama từ chối endpoint đó với decision model ("does not support generate"), nên mọi lượt đều dùng phân loại nhanh. Bước nạp giờ đi qua <code>/v1/systemone</code>.</li>
+              <li><strong>Lưu layout làm mất cài đặt</strong> (<code>c7e2f51</code>): <code>settings/update</code> thay toàn bộ cài đặt, mà desktop gửi bản cache từ lúc khởi động nên xóa các hạng auto model vừa lưu. Giờ desktop nạp lại cài đặt trước khi ghi layout.</li>
+              <li><strong>Monaco co lại còn một dòng</strong> (<code>c7e2f51</code>): trong tab trung tâm, <code>.editor-pane</code> không lấp đầy panel; WB-01 phát hiện lỗi này.</li>
+              <li><strong>Lỗi bộ nghiệm thu và công cụ đo</strong> (<code>f2ccec4</code>): bộ nghiệm thu M1 được cập nhật theo khung giao diện mới; <code>generate_profile</code> tính workspace id theo cách của host; có thêm script nghiệm thu M2 và đo cuộn UI.</li>
+            </ul>
+          </section>
+
+          <section id="gioi-han-rui-ro">
+            <h2>Giới hạn đã biết và rủi ro</h2>
+            <ul>
+              <li><strong>Backend <code>browser</code> của <code>web_search</code> chưa làm:</strong> <code>SearchBackend::Browser</code> bị bỏ qua với lý do "chưa được hỗ trợ" (<a href="web-and-browser.html">Web search và trình duyệt</a>). <code>web_search</code> hiện chỉ chạy Gemini grounding và Exa.</li>
+              <li><strong>Gemini grounding chưa nghiệm thu lại được trên ứng dụng thật:</strong> khóa Gemini Dev đang lưu trả HTTP 400. Khóa này có thể là khóa bị dán hai lần đã phát hiện ở P3. Exa thay thế trong WB-M2-02. Gemini đã gọi thật thành công ở F6 (2,9 s).</li>
+              <li><strong><code>revoke_workspace_grant</code> chưa có nơi gọi trong sản phẩm:</strong> hàm chỉ được dùng khi dọn nhật ký và trong test. Quyền ghi của workspace là bền, nên chưa có thao tác nào trong giao diện để thu hồi quyền khi gỡ một workspace.</li>
+              <li><strong>Cảnh báo của Codex hiện thành dòng "[lỗi]":</strong> khi chạy thật, Codex in cảnh báo về khóa lạ trong <code>config.toml</code> của chủ dự án và việc thiếu metadata model. Các cảnh báo này hiện trong chat như chunk lỗi dù lượt vẫn hoàn thành. Cần phân biệt cảnh báo với lỗi ở giao diện.</li>
+              <li><strong>Thời gian "workspace sẵn sàng" tăng</strong> từ 3,5 s lên khoảng 5,1 s khi phải dựng lại chỉ mục cho 1.000 phiên (mục 6).</li>
+            </ul>
+          </section>
+
+          <section id="viec-cho-chu-du-an">
+            <h2>Việc chờ chủ dự án</h2>
+            <ol>
+              <li>Nhập lại khóa Gemini Dev bằng <code>target/debug/examples/cred_prompt.exe gemini dev</code>, sau đó dùng "Kiểm tra khóa" để xác nhận.</li>
+              <li>Biến môi trường <code>OPENROUTER_API_KEY</code> trên máy đang giữ một khóa đã hết hạn. Nên xóa hoặc thay biến này; WindAgent đọc khóa từ Credential Manager.</li>
+              <li>Chạy tay bước đặt khóa qua hộp thoại Windows của WB-09, như ở M1.</li>
+              <li>Duyệt các trang G4. Mọi trang G4, kể cả trang này, vẫn ở trạng thái in-review.</li>
+              <li>Quyết định merge vào <code>main</code>. <code>main</code> chưa có <code>feat/m1</code>; <code>feat/m2</code> đã chứa toàn bộ <code>feat/m1</code>, nên merge <code>feat/m2</code> sẽ đưa cả M1 và M2 vào.</li>
+            </ol>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="implementation-plan.html"><span>← Trước</span>Kế hoạch triển khai M2</a>
+          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G4-010</code> · rev 1 · Nguồn: <code>docs/G4/implementation-report.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#tom-tat">Tóm tắt</a></li>
+        <li><a href="#giai-doan-commit">Giai đoạn và commit</a></li>
+        <li><a href="#truy-vet-kiem-thu">Truy vết yêu cầu sang kiểm thử</a></li>
+        <li><a href="#nghiem-thu-wb-m2">Nghiệm thu WB-M2-01..04</a></li>
+        <li><a href="#hoi-quy-m1">Hồi quy WB-01..10 của M1</a></li>
+        <li><a href="#yeu-cau-phi-chuc-nang">Yêu cầu phi chức năng</a></li>
+        <li><a href="#sua-loi-nghiem-thu">Sửa lỗi phát hiện khi nghiệm thu</a></li>
+        <li><a href="#gioi-han-rui-ro">Giới hạn đã biết và rủi ro</a></li>
+        <li><a href="#viec-cho-chu-du-an">Việc chờ chủ dự án</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

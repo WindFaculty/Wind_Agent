@@ -1,0 +1,169 @@
+//! Profile and workspace-local path layout (DES-G3-006).
+
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use windagent_protocol::v3::{SessionId, WorkspaceId};
+
+use crate::Result;
+use crate::cas::Sha256Hex;
+
+/// Directory that holds workspace-local state inside a workspace root.
+pub const WORKSPACE_STATE_DIR: &str = ".windagent";
+
+/// Root of a WindAgent profile or workspace-local storage directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileRoot {
+    root: PathBuf,
+}
+
+impl ProfileRoot {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    /// Workspace-local session storage: `<workspace>/.windagent/`.
+    pub fn workspace_local(workspace: &Path) -> Self {
+        Self::new(workspace.join(WORKSPACE_STATE_DIR))
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn sessions_dir(&self) -> PathBuf {
+        self.root.join("sessions")
+    }
+
+    /// `sessions/<yyyy>/<session_id>.jsonl`.
+    pub fn session_log(&self, year: u16, session_id: &SessionId) -> PathBuf {
+        self.sessions_dir()
+            .join(format!("{year:04}"))
+            .join(format!("{session_id}.jsonl"))
+    }
+
+    pub fn index_path(&self) -> PathBuf {
+        self.root.join("index").join("windagent.sqlite")
+    }
+
+    /// `usage/budgets.sqlite`, outside the rebuildable index.
+    pub fn budget_ledger_path(&self) -> PathBuf {
+        self.root.join("usage").join("budgets.sqlite")
+    }
+
+    pub fn audit_dir(&self) -> PathBuf {
+        self.root.join("audit")
+    }
+
+    /// `audit/<yyyy-mm>.jsonl`.
+    pub fn audit_path(&self, year: i32, month: u32) -> PathBuf {
+        self.audit_dir().join(format!("{year:04}-{month:02}.jsonl"))
+    }
+
+    pub fn objects_dir(&self) -> PathBuf {
+        self.root.join("store").join("objects")
+    }
+
+    /// `store/objects/<aa>/<sha256>`.
+    pub fn object_path(&self, hash: &Sha256Hex) -> PathBuf {
+        let text = hash.as_str();
+        self.objects_dir().join(&text[..2]).join(text)
+    }
+
+    pub fn journal_dir(&self, workspace_id: &WorkspaceId) -> PathBuf {
+        self.root.join("journal").join(workspace_id.as_str())
+    }
+
+    pub fn catalog_dir(&self) -> PathBuf {
+        self.root.join("catalog")
+    }
+
+    pub fn config_dir(&self) -> PathBuf {
+        self.root.join("config")
+    }
+
+    pub fn logs_dir(&self) -> PathBuf {
+        self.root.join("logs")
+    }
+
+    /// Persistent Edge user-data-dir owned by WindAgent (`<profile>/browser/edge-profile`).
+    pub fn browser_profile_dir(&self) -> PathBuf {
+        self.root.join("browser").join("edge-profile")
+    }
+
+    /// Directory for browser downloads approved by the user (`<profile>/browser/downloads`).
+    pub fn browser_downloads_dir(&self) -> PathBuf {
+        self.root.join("browser").join("downloads")
+    }
+
+    pub fn cache_dir(&self) -> PathBuf {
+        self.root.join("cache")
+    }
+}
+
+/// Creates `<workspace>/.windagent/.gitignore` containing `*` when missing.
+///
+/// Idempotent: an existing file is never modified.
+pub fn ensure_workspace_gitignore(workspace: &Path) -> Result<()> {
+    let state_dir = workspace.join(WORKSPACE_STATE_DIR);
+    fs::create_dir_all(&state_dir)?;
+    let path = state_dir.join(".gitignore");
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+    {
+        Ok(mut file) => {
+            file.write_all(b"*\n")?;
+            file.sync_all()?;
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profile_and_workspace_local_paths_follow_the_disk_layout() {
+        let profile = ProfileRoot::new("C:/profile");
+        let session = SessionId::from("s1");
+        assert_eq!(
+            profile.session_log(2026, &session),
+            PathBuf::from("C:/profile/sessions/2026/s1.jsonl")
+        );
+        assert_eq!(
+            profile.index_path(),
+            PathBuf::from("C:/profile/index/windagent.sqlite")
+        );
+        assert_eq!(
+            profile.audit_path(2026, 1),
+            PathBuf::from("C:/profile/audit/2026-01.jsonl")
+        );
+        assert_eq!(
+            profile.journal_dir(&WorkspaceId::from("w1")),
+            PathBuf::from("C:/profile/journal/w1")
+        );
+        assert_eq!(profile.catalog_dir(), PathBuf::from("C:/profile/catalog"));
+        assert_eq!(
+            ProfileRoot::workspace_local(Path::new("C:/repo")).root(),
+            Path::new("C:/repo/.windagent")
+        );
+    }
+
+    #[test]
+    fn workspace_gitignore_is_created_once_and_never_truncated() {
+        let dir = tempfile::tempdir().unwrap();
+        ensure_workspace_gitignore(dir.path()).unwrap();
+        let path = dir.path().join(".windagent").join(".gitignore");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "*\n");
+
+        fs::write(&path, "keep me\n").unwrap();
+        ensure_workspace_gitignore(dir.path()).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "keep me\n");
+    }
+}

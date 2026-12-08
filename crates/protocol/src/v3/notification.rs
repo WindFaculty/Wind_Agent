@@ -1,0 +1,385 @@
+//! EVT-G3-001..003 · Host-to-UI notification streams.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::v3::changeset::ChangeSetFileChange;
+use crate::v3::common::*;
+use crate::v3::session::ContentBlock;
+use crate::v3::settings::SearchBackend;
+
+pub const SESSION_UPDATE: &str = "session/update";
+pub const WORKSPACE_UPDATE: &str = "workspace/update";
+pub const HOST_UPDATE: &str = "host/update";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionExpiry {
+    TurnEnd,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionResolvedBy {
+    User,
+    Cancel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelEffective {
+    NextCall,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingCause {
+    Auto,
+    Failover,
+    BudgetDowngrade,
+    Escalation,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelTier {
+    Light,
+    Standard,
+    Strong,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingSource {
+    DecisionModel,
+    Deterministic,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TokenUsage {
+    pub input_tokens: SafeU64,
+    pub output_tokens: SafeU64,
+    pub reasoning_tokens: SafeU64,
+    pub cache_tokens: SafeU64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TodoItem {
+    pub text: String,
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SearchCitation {
+    pub n: SafeU64,
+    pub title: String,
+    pub url: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub date: Option<String>,
+    pub backend: SearchBackend,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SessionUpdate {
+    TurnStarted {
+        turn_id: TurnId,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        parent_turn_id: Option<TurnId>,
+        model_ref: ModelRef,
+    },
+    UserMessage {
+        item_id: ItemId,
+        content: Vec<ContentBlock>,
+    },
+    AgentMessageChunk {
+        item_id: ItemId,
+        text: String,
+    },
+    AgentReasoningChunk {
+        item_id: ItemId,
+        text: String,
+    },
+    ItemCompleted {
+        item_id: ItemId,
+        kind: String,
+    },
+    ToolCall {
+        item_id: ItemId,
+        tool_call_id: ToolCallId,
+        tool: String,
+        title: String,
+        kind: ToolKind,
+        args_preview: String,
+    },
+    ToolCallUpdate {
+        tool_call_id: ToolCallId,
+        status: ToolStatus,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        output_preview: Option<String>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        content_ref: Option<ContentRef>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        citations: Option<Vec<SearchCitation>>,
+    },
+    PermissionRequested {
+        request_id: RequestId,
+        tool_call_id: ToolCallId,
+        category: PermissionCategory,
+        summary: String,
+        paths: Vec<String>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        command: Option<String>,
+        approval_token: String,
+        expires: PermissionExpiry,
+    },
+    PermissionResolved {
+        request_id: RequestId,
+        decision: PermissionDecision,
+        by: PermissionResolvedBy,
+    },
+    ChangesetApplied {
+        changeset_id: ChangeSetId,
+        source: ChangeSource,
+        files: Vec<ChangeSetFileChange>,
+    },
+    ModelCallStarted {
+        call_id: CallId,
+        provider_id: ProviderId,
+        model_id: ModelId,
+        protocol: Protocol,
+    },
+    ModelCallFinished {
+        call_id: CallId,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        usage: Option<TokenUsage>,
+        stop_reason: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        error: Option<String>,
+    },
+    ModelChanged {
+        model_ref: ModelRef,
+        effective: ModelEffective,
+    },
+    CompactionStarted {
+        tokens_before: SafeU64,
+    },
+    CompactionCompleted {
+        tokens_before: SafeU64,
+        tokens_after: SafeU64,
+        item_id: ItemId,
+    },
+    TodoUpdated {
+        items: Vec<TodoItem>,
+    },
+    RoutingDecided {
+        turn_id: TurnId,
+        chosen: ModelRef,
+        cause: RoutingCause,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        tier: Option<ModelTier>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        task_type: Option<String>,
+        source: RoutingSource,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        classifier: Option<ModelRef>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        confidence: Option<String>,
+        latency_ms: SafeU64,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        note: Option<String>,
+    },
+    BrowserStep {
+        tool_call_id: ToolCallId,
+        run_id: String,
+        step: SafeU64,
+        action: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        target: Option<String>,
+        url: String,
+        ok: bool,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        note: Option<String>,
+    },
+    SubagentStarted {
+        child_session_id: SessionId,
+        agent: String,
+        task: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        version: Option<String>,
+        /// Epoch ms when the child run started; replayed history keeps real
+        /// durations for the sub-agent card.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        started_ms: Option<SafeU64>,
+    },
+    SubagentFinished {
+        child_session_id: SessionId,
+        status: String,
+        summary_item_id: ItemId,
+        /// Epoch ms when the child run finished.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        finished_ms: Option<SafeU64>,
+    },
+    TurnCompleted {
+        turn_id: TurnId,
+        state: TurnState,
+        stop_reason: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        error: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionUpdateNotification {
+    pub session_id: SessionId,
+    pub seq: SafeU64,
+    pub update: SessionUpdate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum WorkspaceUpdate {
+    FilesChanged {
+        paths: Vec<String>,
+        source: ChangeSource,
+    },
+    LockChanged {
+        locked: bool,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        by_turn_id: Option<TurnId>,
+    },
+    ExternalChangeDetected {
+        paths: Vec<String>,
+    },
+    ReviewChanged {
+        changeset_id: ChangeSetId,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceUpdateNotification {
+    pub workspace_id: WorkspaceId,
+    pub seq: SafeU64,
+    pub update: WorkspaceUpdate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum HostUpdate {
+    RecoveryProgress {
+        phase: String,
+        done: SafeU64,
+        total: SafeU64,
+    },
+    IndexRebuild {
+        state: String,
+        progress: SafeU64,
+    },
+    CatalogChanged,
+    CredentialChanged {
+        provider_id: ProviderId,
+        has_key: bool,
+    },
+    UsageRecorded {
+        call_id: CallId,
+    },
+    OllamaPull {
+        model: String,
+        completed: SafeU64,
+        total: SafeU64,
+        status: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HostUpdateNotification {
+    pub seq: SafeU64,
+    pub update: HostUpdate,
+}

@@ -1,0 +1,33 @@
+Windows 11 x64 build 26300 | revision e2e1216abd33aab685a5f81fbdebba58a2f5b28a
+> bun run bootstrap
+$ bun scripts/g0.ts bootstrap
+> powershell.exe -NoProfile -File scripts/environment.ps1
+rustc 1.97.1 (8bab26f4f 2026-07-14)
+binary: rustc
+commit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452
+commit-date: 2026-07-14
+host: x86_64-pc-windows-msvc
+release: 1.97.1
+LLVM version: 22.1.6
+cargo 1.97.1 (c980f4866 2026-06-30)
+git version 2.55.0.windows.2
+
+
+Windows          : Microsoft Windows 11 Home Single Language
+WindowsBuild     : 26300
+Architecture     : 64-bit
+Msvc             : 14.51.36231
+WindowsSdk       : 10.0.26100.0
+WebView2         : 158.0.4370.45
+WorkspaceFreeGiB : 178.9
+
+
+
+> bun install --frozen-lockfile
+bun install v1.4.5 (a7733435c)
+
+33 packages installed [242.00ms]
+> cargo fetch --locked --target x86_64-pc-windows-msvc
+
+Exit code 0
+git status --porcelain: empty after frozen install and fetch.

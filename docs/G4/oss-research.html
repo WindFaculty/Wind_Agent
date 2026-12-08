@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G4-002">
+  <meta name="winddoc:type" content="research">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Nghiên cứu OSS và câu hỏi M2 · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G4 · Kiến trúc M2</a></li>
+        <li aria-current="page">Nghiên cứu OSS và câu hỏi M2</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="oss-research.html" aria-current="page">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G4-002" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">G4 · Kiến trúc M2</p>
+          <h1>Nghiên cứu mã nguồn mở và câu hỏi M2</h1>
+          <p class="lede">Trang tổng hợp cách nghiên cứu, câu trả lời sáu vòng của chủ dự án, kết quả đọc 18 dự án mã nguồn mở cùng bản sao WindRouter, phát hiện theo tám mục M2, rà soát giao diện M1 (U1–U22), mười một quyết định đề xuất DM2-01..11 và kế hoạch PoC P1–P4. Trạng thái: draft — mọi quyết định còn là đề xuất, chờ chốt bằng ADR-G4 và PoC.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G4-002</code></dd></div>
+            <div><dt>Loại</dt><dd>research</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Nghiên cứu hoàn tất ngày 08/12/2026 trên nền M1 đã nghiệm thu (xem <a data-ref="DOC-G3-003" data-relation="references" href="../G3/index.html#DOC-G3-003">DOC-G3-003 · Tổng quan kiến trúc M1</a>). Bước kế tiếp theo Q-M2-20: ghi ADR-G4 cho DM2-01..11, chạy PoC P1–P4, rồi viết thiết kế và kế hoạch triển khai M2 trên nhánh <code>feat/m2</code>.</p>
+
+          <section id="cach-lam">
+            <h2>Phạm vi và cách nghiên cứu</h2>
+            <dl class="kv">
+              <dt>Ngày</dt><dd>08/12/2026</dd>
+              <dt>Mốc mã</dt><dd>Nhánh <code>feat/m1</code> @ <code>2301191</code> (M1 hoàn thành)</dd>
+              <dt>Phạm vi</dt><dd>Tám mục M2 và bốn vết còn lại của M1 theo câu trả lời chủ dự án, cộng rà soát UI M1</dd>
+              <dt>Nguồn ngoài</dt><dd>18 repo mã nguồn mở clone nông ngày 08/12/2026, HEAD ghi trong <a href="#du-an">bảng dự án</a>; bản sao tệp WindRouter @ <code>8423eb0</code> kèm thay đổi chưa commit</dd>
+              <dt>Phương pháp</dt><dd>10 worker (<code>opencode-go/deepseek-v4.1-flash</code>) chạy song song, chỉ đọc, theo mười hướng R1–R10</dd>
+            </dl>
+            <ul>
+              <li>R1 · Dịch giao thức và loopback (claude-code-router, Portkey, LiteLLM, Codex).</li>
+              <li>R2 · Rust gateway: failover, retry, ngân sách, mức dùng (TensorZero, Helicone, LiteLLM).</li>
+              <li>R3 · Auto model (archgw/Plano, RouteLLM, claude-code-router, LiteLLM).</li>
+              <li>R4 · Ollama và model cục bộ (Ollama, Codex, Goose, Jan).</li>
+              <li>R5 · Browser MCP (chrome-devtools-mcp, playwright-mcp, plugin browser của opencode).</li>
+              <li>R6 · Agent trình duyệt và CDP gốc (browser-use, stagehand, chromiumoxide).</li>
+              <li>R7 · Web search (exa-mcp-server, opencode, Codex, Goose, LiteLLM).</li>
+              <li>R8 · Windows sandbox (Codex, Jan, Goose).</li>
+              <li>R9 · Desktop UI (opencode, goose, jan).</li>
+              <li>R10 · WindRouter của chủ dự án làm oracle.</li>
+            </ul>
+            <div class="callout">
+              <strong>Mức xác minh</strong>
+              <p>Claude đối chiếu các khẳng định trọng yếu trong danh sách dưới với mã thật trước khi ghi vào trang. Báo cáo worker là đọc tĩnh: không chạy mã, không đo thời gian; các con số về độ trễ, kích thước hay khởi động lấy từ báo cáo là ước lượng và được đánh dấu suy đoán ở nơi phát sinh. playwright-mcp trong bản sao chỉ là shim, phần cài đặt nằm trong monorepo Playwright nên nhận định về nội bộ Playwright là suy đoán. WindRouter là bản sao tệp không kèm Git: HEAD <code>8423eb0</code> ghi trong <code>HEAD_COMMIT.txt</code> và tầng dịch thuật là thay đổi chưa commit so với HEAD đó.</p>
+            </div>
+            <p>Claude đã đối chiếu với mã thật:</p>
+            <ul>
+              <li>chromiumoxide 0.9.1 là MIT OR Apache-2.0, edition 2024, sinh đầy đủ domain Accessibility (<code>chromiumoxide/Cargo.toml:3-8</code>).</li>
+              <li>Chrome yêu cầu user data dir không mặc định khi bật remote debugging (<code>chrome-devtools-mcp/docs/advanced-usage.md:155</code>).</li>
+              <li>Codex dùng <code>CreateRestrictedToken</code> với cờ <code>DISABLE_MAX_PRIVILEGE | LUA_TOKEN | WRITE_RESTRICTED</code> (<code>codex/codex-rs/windows-sandbox-rs/src/token.rs:500-511</code>).</li>
+              <li>Codex chỉ chấp nhận <code>wire_api = "responses"</code> (<code>codex/codex-rs/model-provider-info/src/lib.rs:112-136</code>).</li>
+              <li>archgw <code>hermesllm</code> là Apache-2.0 và có kiểu OpenAI Chat, OpenAI Responses và Anthropic API (<code>archgw/crates/hermesllm/src/apis/</code>).</li>
+              <li>LiteLLM là MIT ngoài <code>litellm/enterprise/</code> và chứa các crate Rust, trong đó có <code>litellm-circuit-breaker</code> (<code>litellm/LICENSE</code>, <code>litellm/litellm/rust/crates/circuit-breaker/Cargo.toml</code>).</li>
+              <li>Jan ghi rõ AppContainer chặn loopback và không đọc được profile người dùng (<code>jan/src-tauri/plugins/tauri-plugin-agent-tools/src/tools/appcontainer.rs:1-27</code>).</li>
+              <li>Ollama từ 0.35 có các decision model (Nimble, Tev1, Clef, Clef Flash) phục vụ tại <code>POST /v1/systemone</code>, trả xác suất nhãn và độ tin cậy (<code>ollama/docs/capabilities/decision.mdx</code>).</li>
+              <li>Ollama có thêm API web search dạng hosted, cần khóa tài khoản Ollama (<code>ollama/docs/capabilities/web-search.mdx</code>).</li>
+              <li>Helicone ai-gateway có tệp LICENSE GPL-3.0 — chỉ được tham khảo.</li>
+            </ul>
+          </section>
+
+          <section id="tra-loi">
+            <h2>Câu trả lời của chủ dự án (sáu vòng)</h2>
+            <p>Chủ dự án trả lời ngày 08/12/2026 qua sáu vòng hỏi đáp. Cột “Hệ quả” ghi điều thay đổi trong M2. Mã Q-M2 là nhãn của dòng trong bảng, không phải entity; các mục sau dẫn chiếu theo mã này.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-tra-loi">
+              <table>
+                <caption id="caption-tra-loi">Câu trả lời sáu vòng và hệ quả</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">Vòng</th><th scope="col">Câu trả lời</th><th scope="col">Hệ quả</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Q-M2-01 · Mục gateway/model trong M2</th><td>1</td><td>Cả bốn: cổng loopback + dịch 3×3; failover + ngân sách; Ollama/model cục bộ; auto model (Decision Brain).</td><td>Bốn nhóm đầu của phạm vi M2 (mục 1–4).</td></tr>
+                  <tr><th scope="row">Q-M2-02 · Năng lực agent trong M2</th><td>1</td><td>Điều khiển trình duyệt; web search; sandbox AppContainer. Không chọn LSP.</td><td>Mục 5–7 vào phạm vi; LSP nằm ngoài M2.</td></tr>
+                  <tr><th scope="row">Q-M2-03 · Vết còn lại của M1</th><td>1</td><td>Cả bốn: retry timeout trước byte đầu; rename có <code>old_path</code>; mở lại phiên con worktree; stop reason tiếng Việt.</td><td>Gộp vào DM2-03 và DM2-11.</td></tr>
+                  <tr><th scope="row">Q-M2-04 · Trải nghiệm với M1</th><td>1</td><td>UI là phần cần cải thiện nhất.</td><td>Giao diện vào phạm vi M2 (mục 8); Claude rà soát U1–U22 theo Q-M2-18.</td></tr>
+                  <tr><th scope="row">Q-M2-05 · Vấn đề của UI</th><td>2</td><td>Cả bốn nhóm: bố cục và điều hướng; chat và đầu ra tool; duyệt diff/ChangeSet; thẩm mỹ chung.</td><td>Rà soát UI chia năm nhóm; sketch bố cục theo Q-M2-24.</td></tr>
+                  <tr><th scope="row">Q-M2-06 · Nguồn tìm kiếm web</th><td>2</td><td>Qua trình duyệt kiểm soát; search riêng của provider (ví dụ Google); search API (Exa). Chủ dự án ghi chú: có toolkit GitHub cấp trình duyệt cho agent, hoặc Chrome DevTools MCP nối model quyết định cục bộ để tự điều khiển trình duyệt và dùng tài khoản của chủ dự án; search dùng tool của provider như Google; API dùng Exa.</td><td>Một tool <code>web_search</code> với ba backend (DM2-07).</td></tr>
+                  <tr><th scope="row">Q-M2-07 · Trình duyệt nào dùng</th><td>2</td><td>Cả hai: profile riêng và trình duyệt thật của chủ dự án, chọn theo tác vụ.</td><td>Profile WindAgent bền (Q-M2-21) và Microsoft Edge (Q-M2-22).</td></tr>
+                  <tr><th scope="row">Q-M2-08 · Phần cứng model cục bộ</th><td>2</td><td>Laptop hiện tại, 8 GB VRAM. Claude đo: NVIDIA GeForce RTX 5060 Laptop GPU 8151 MiB; Ollama client 0.40.0 đã cài, chưa chạy lúc kiểm tra.</td><td>PoC P3 chạy trên RTX 5060; một model chat thường trú trên 8 GB (DM2-05).</td></tr>
+                  <tr><th scope="row">Q-M2-09 · MCP hay CDP gốc</th><td>3</td><td>Để nghiên cứu và ADR quyết.</td><td>DM2-08 đề xuất CDP gốc, không có client MCP trong M2; chốt bằng ADR.</td></tr>
+                  <tr><th scope="row">Q-M2-10 · Ai lái trình duyệt</th><td>3</td><td>Cả hai, cấu hình được: sub-agent trình duyệt với model tùy chọn (cục bộ hoặc mây), hoặc agent chính trực tiếp.</td><td>Driver cấu hình được trong DM2-08; PoC P3 đo decision model cho việc điều khiển trình duyệt.</td></tr>
+                  <tr><th scope="row">Q-M2-11 · Phải hỏi trước khi làm gì với tài khoản chủ dự án</th><td>3</td><td>Nộp form/đăng/bán; nhập mật khẩu/OTP; tải tệp. Không chọn: hỏi trước khi gắn kết nối; hỏi với tên miền mới.</td><td>Nhóm ask-list mới cho trình duyệt trong DM2-08.</td></tr>
+                  <tr><th scope="row">Q-M2-12 · Tìm kiếm Google</th><td>3</td><td>Chủ dự án có khóa Gemini API, gói miễn phí.</td><td>Backend <code>gemini_grounding</code> dùng khóa này (DM2-07).</td></tr>
+                  <tr><th scope="row">Q-M2-13 · Cổng loopback phục vụ ai</th><td>4</td><td>Chỉ agent ngoài do WindAgent khởi chạy; token tạm theo phiên; đóng cổng khi không có agent nào chạy.</td><td>DM2-01.</td></tr>
+                  <tr><th scope="row">Q-M2-14 · Khi vượt ngân sách</th><td>4</td><td>Chuyển sang model miễn phí/cục bộ và báo trong chat; chỉ chặn khi không còn model nào.</td><td>DM2-04.</td></tr>
+                  <tr><th scope="row">Q-M2-15 · Tiêu chí auto model</th><td>4</td><td>Loại và độ khó tác vụ; ưu tiên miễn phí; sức khỏe provider. Không chọn: ngân sách còn lại làm tiêu chí.</td><td>DM2-06.</td></tr>
+                  <tr><th scope="row">Q-M2-16 · Phạm vi AppContainer</th><td>4</td><td>Quyết bằng PoC.</td><td>DM2-09 và PoC P1.</td></tr>
+                  <tr><th scope="row">Q-M2-17 · Mô hình UI</th><td>5</td><td>“Giống VS Code nhưng VS Code có quá nhiều tool thừa; WindAgent nên có cây thư mục và hai pane xem agent cùng thông tin liên quan; Claude quyết phần còn lại.”</td><td>DM2-10; sketch trong mục rà soát UI.</td></tr>
+                  <tr><th scope="row">Q-M2-18 · Rà soát UI</th><td>5</td><td>Claude rà và đề xuất trước.</td><td>Mục rà soát U1–U22 của trang này.</td></tr>
+                  <tr><th scope="row">Q-M2-19 · Khóa Exa</th><td>5</td><td>Chủ dự án có một khóa.</td><td>Backend <code>exa</code> khả dụng (DM2-07).</td></tr>
+                  <tr><th scope="row">Q-M2-20 · Quy trình</th><td>5</td><td>Chạy thẳng tới triển khai như M1.</td><td>Quy trình G4 chạy nối tiếp không dừng giữa các bước; xem trang tổng quan.</td></tr>
+                  <tr><th scope="row">Q-M2-21 · Dùng tài khoản chủ dự án</th><td>6</td><td>Một profile trình duyệt bền do WindAgent sở hữu; chủ dự án đăng nhập một lần ở đó; profile hằng ngày không bao giờ bị đụng tới (Chrome/Edge từ chối remote debugging trên profile mặc định).</td><td>Profile bền trong DM2-08; relay vào trình duyệt hằng ngày để sau.</td></tr>
+                  <tr><th scope="row">Q-M2-22 · Trình duyệt</th><td>6</td><td>Microsoft Edge.</td><td>DM2-08 và PoC P2.</td></tr>
+                  <tr><th scope="row">Q-M2-23 · Ngân sách đặt sẵn</th><td>6</td><td>Không đặt trước; tắt cho tới khi chủ dự án nhập giới hạn.</td><td>DM2-04 tắt mặc định.</td></tr>
+                  <tr><th scope="row">Q-M2-24 · Bố cục</th><td>6</td><td>Pane agent ở giữa (tệp editor mở thành tab trong cùng nhóm giữa hoặc split); pane thông tin bên phải; activity bar + side view (cây tệp, phiên).</td><td>Sketch bố cục; DM2-10.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="du-an">
+            <h2>Các dự án đã khảo sát</h2>
+            <p>Mười tám repo clone nông ngày 08/12/2026 cộng bản sao WindRouter của chủ dự án; HEAD và giấy phép đọc trực tiếp từ bản sao.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-du-an">
+              <table>
+                <caption id="caption-du-an">Dự án, HEAD, giấy phép và điều đáng học</caption>
+                <thead><tr><th scope="col">Dự án</th><th scope="col">HEAD</th><th scope="col">Giấy phép</th><th scope="col">Học gì</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">openai/codex</th><td><code>d280a50</code> · 08/12</td><td>Apache-2.0</td><td>Sandbox Windows, web search, Ollama, wire API (R1/R4/R7/R8)</td></tr>
+                  <tr><th scope="row">sst/opencode</th><td><code>e1ab2c8e</code> · 08/12</td><td>MIT</td><td>UI, web search, plugin browser (R5/R7/R9)</td></tr>
+                  <tr><th scope="row">block/goose</th><td><code>f49f860</code> · 08/12</td><td>Apache-2.0</td><td>UI, Ollama (R4/R7/R9)</td></tr>
+                  <tr><th scope="row">janhq/jan</th><td><code>49a84bd</code> · 18/11</td><td>Apache-2.0</td><td>AppContainer, model cục bộ, UI (R4/R8/R9)</td></tr>
+                  <tr><th scope="row">BerriAI/litellm</th><td><code>54ed59c3</code> · 07/12</td><td>MIT (trừ <code>litellm/enterprise</code>)</td><td>Dịch giao thức, router, ngân sách, chặn search (R1/R2/R3/R7)</td></tr>
+                  <tr><th scope="row">musistudio/claude-code-router</th><td><code>6b6ca0c</code> · 21/11</td><td>MIT</td><td>Nối agent ngoài, routing (R1/R3)</td></tr>
+                  <tr><th scope="row">Portkey-AI/gateway</th><td><code>669825c</code> · 25/05/2026</td><td>MIT</td><td>Dịch giao thức (R1)</td></tr>
+                  <tr><th scope="row">tensorzero/tensorzero</th><td><code>62eb8f6</code> · 04/06/2026</td><td>Apache-2.0</td><td>Rust gateway, failover, mức dùng (R2)</td></tr>
+                  <tr><th scope="row">Helicone/ai-gateway</th><td><code>9649b27</code> · 20/11/2025</td><td>GPL-3.0 (chỉ tham khảo)</td><td>Pattern Rust gateway (R2)</td></tr>
+                  <tr><th scope="row">katanemo/archgw</th><td><code>72d42fc</code> · 01/12</td><td>Apache-2.0</td><td>Arch-Router, hermesllm (R3)</td></tr>
+                  <tr><th scope="row">lm-sys/RouteLLM</th><td><code>0b64fda</code> · 10/08/2024</td><td>Apache-2.0</td><td>Router (R3)</td></tr>
+                  <tr><th scope="row">ollama/ollama</th><td><code>7704924</code> · 07/12</td><td>MIT</td><td>API, decision model, bộ chuyển đổi giao thức (R4)</td></tr>
+                  <tr><th scope="row">ChromeDevTools/chrome-devtools-mcp</th><td><code>f5ca95a</code> · 07/12</td><td>Apache-2.0</td><td>Browser MCP (R5)</td></tr>
+                  <tr><th scope="row">microsoft/playwright-mcp</th><td><code>24f972d</code> · 07/12</td><td>Apache-2.0</td><td>Browser MCP — shim, lõi nằm trong Playwright (R5)</td></tr>
+                  <tr><th scope="row">browser-use/browser-use</th><td><code>51b3cf3</code> · 06/12</td><td>MIT</td><td>Vòng lặp agent trình duyệt (R6)</td></tr>
+                  <tr><th scope="row">browserbase/stagehand</th><td><code>75c4ead</code> · 07/12</td><td>MIT</td><td>Vòng lặp agent trình duyệt (R6)</td></tr>
+                  <tr><th scope="row">mattsse/chromiumoxide</th><td><code>afcc3a4</code> · 03/04/2026</td><td>MIT OR Apache-2.0</td><td>Rust CDP (R6)</td></tr>
+                  <tr><th scope="row">exa-labs/exa-mcp-server</th><td><code>54b04a6</code> · 02/12</td><td>MIT</td><td>Exa API (R7)</td></tr>
+                  <tr><th scope="row">WindRouter (của chủ dự án)</th><td><code>8423eb0</code> · bản sao tệp + thay đổi chưa commit</td><td>Apache-2.0</td><td>Oracle: dịch thuật, breaker, ngân sách, decision (R10)</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="phat-hien">
+            <h2>Phát hiện theo tám mục M2</h2>
+            <p>Mỗi mục gom phát hiện quan trọng nhất của các hướng liên quan, kèm trích dẫn <code>tệp:dòng</code> trong repo nguồn như báo cáo worker ghi.</p>
+
+            <h3 id="muc-1">1 · Loopback và dịch giao thức 3×3 (R1, R2, R3, R4, R10)</h3>
+            <p>Cổng loopback mở rộng <a data-ref="ADR-G3-004" data-relation="references" href="../adr/ADR-G3-004-rust-model-gateway.html#ADR-G3-004">ADR-G3-004 · Model gateway Rust</a> ra ngoài agent của WindAgent, để Codex và Claude Code cũng gọi qua gateway này.</p>
+            <ul>
+              <li>Codex chỉ nói OpenAI Responses: <code>wire_api = "chat"</code> đã bị gỡ và không còn được chấp nhận (<code>codex/codex-rs/model-provider-info/src/lib.rs:112-136</code>); Claude Code cần Anthropic Messages và tự gắn <code>/v1/messages</code> vào <code>ANTHROPIC_BASE_URL</code>. Hai model miễn phí WindAgent đang dùng chỉ nói Chat, nên Responses→Chat và Messages→Chat (kèm stream) là bắt buộc; ma trận 3×3 đầy đủ có sáu hướng chéo.</li>
+              <li>WindRouter mới cài Messages→Chat và Responses→Chat; bốn hướng còn lại trả 503 “no protocol translator” (<code>translation/__init__.py:20-28</code>, <code>handlers.py:373-389</code> — R10).</li>
+              <li>Các gateway hội tụ về một IR chuẩn cộng adapter theo giao thức: <code>ModelInferenceRequest</code> của TensorZero, LiteLLM dịch mọi thứ qua OpenAI Chat, claude-code-router chọn theo capability. Mã dùng lại được: <code>hermesllm</code> của archgw (Apache-2.0) cho biến đổi request/response/stream; bộ chuyển đổi MIT của Ollama cho Responses và Anthropic, kèm test (<code>ollama/openai/responses.go:2168-2186</code>, <code>ollama/anthropic/anthropic.go:817-896</code>).</li>
+              <li>Token loopback: một bearer ngẫu nhiên cho mỗi lần chạy agent, phiên suy ra từ token chứ không từ header <code>x-*</code>; chỉ bind 127.0.0.1, từ chối Origin ngoài loopback, không bao giờ CORS <code>*</code> (mặc định <code>0.0.0.0</code> và <code>*</code> của LiteLLM phải tránh — <code>litellm/litellm/proxy/proxy_cli.py:1138</code>). claude-code-router giao token qua <code>apiKeyHelper</code> của Claude Code; với Codex ưu tiên <code>env_key</code> hơn <code>experimental_bearer_token</code> vì chính Codex gọi cách sau là kém an toàn (<code>lib.rs:180-184</code>).</li>
+              <li>Thinking block gắn với provider: chỉ phát lại trong cùng họ model, ngược lại bỏ kèm dấu hiệu nhìn thấy. Freeform <code>apply_patch</code> của Codex cần cầu nối cho upstream không phải GPT (<code>codex-patch-bridge.ts</code> của claude-code-router). Hosted tool (web search) không được chuyển tiếp lên upstream chỉ biết Chat.</li>
+              <li>Kết thúc stream phải đúng từng giao thức: Anthropic là <code>message_delta</code> mang usage cuối rồi <code>message_stop</code>; Chat là <code>data: [DONE]</code>; Responses là <code>response.completed</code>/<code>response.incomplete</code>; lỗi giữa stream thành khung lỗi native của chính giao thức đó.</li>
+            </ul>
+
+            <h3 id="muc-2">2 · Failover, circuit breaker và ngân sách (R2, R3, R10)</h3>
+            <ul>
+              <li>Failover chỉ trước byte đầu tiên tới client: TensorZero peek đúng một chunk trước khi trả stream (<code>model.rs:1077-1081</code>).</li>
+              <li>Breaker theo khóa <code>provider::model</code>: 5 lỗi / 60 s phục hồi / chuỗi timeout, một probe half-open duy nhất (crate <code>litellm-circuit-breaker</code>, MIT; WindRouter có <code>routing/circuit_breaker.py</code> kèm test single-flight). Lỗi 4xx chỉ làm cooldown với 429/408 (đã chốt ở ADR-G4-002; bản nghiên cứu ban đầu liệt kê thêm 401/402/404 — <code>litellm/router-core/src/health.rs:86-95</code>).</li>
+              <li>Ngân sách là bộ đếm reserve-upfront rồi settle-to-actual; kiểm tra pre-request của WindRouter truyền <code>0.0</code> nên vượt ngân sách chỉ bị phát hiện sau khi chi, và khi vượt gateway chỉ trả 429 (R10: <code>bridge.py:480-484</code>). Bảng giá nên là bảng nhỏ đóng kèm cộng ghi đè theo model; model cục bộ và miễn phí tính 0.</li>
+              <li>Usage stream của Anthropic có ba bẫy: <code>message_start</code> chỉ là con trỏ (usage chưa đủ), usage thật nằm ở <code>message_delta</code>, token cache tính riêng (<code>litellm_core_utils/streaming_chunk_builder_utils.py:1112-1140</code>).</li>
+            </ul>
+
+            <h3 id="muc-3">3 · Ollama và model cục bộ (R4)</h3>
+            <ul>
+              <li>Adapter Ollama phải dùng <code>/api/chat</code> gốc với <code>options.num_ctx</code> và <code>think</code>: đường tương thích OpenAI không có trường <code>options</code> nên <code>num_ctx</code> bị bỏ lặng lẽ (<code>ollama/openai/openai.go:120-141</code>).</li>
+              <li>Trên GPU dưới 24 GiB, Ollama mặc định ngữ cảnh 4k (<code>ollama/server/routes.go:2613-2627</code>) trong khi tài liệu của chính nó khuyên agent dùng tối thiểu 64k — gateway phải đặt <code>num_ctx</code> tường minh.</li>
+              <li>Danh mục dựng từ <code>/api/tags</code> + <code>/api/show</code> (capabilities, context_length); sức khỏe qua <code>/</code> và <code>/api/version</code>. Lỗi 500 lúc model đang tải và 503 khi hàng đợi đầy (<code>server/routes.go:3713-3714</code>) là trạng thái “đang khởi động/quá tải”, không phải lý do trip breaker.</li>
+              <li>Trên 8 GB VRAM chỉ giữ một model chat thường trú; <code>keep_alive</code> ngắn; model phân loại nên unload khi rảnh.</li>
+              <li>Pull model qua NDJSON có tiến độ theo digest; HTTP 200 kèm <code>{"error"}</code> vẫn là lỗi (<code>codex/codex-rs/ollama/src/client.rs:213-222</code>).</li>
+            </ul>
+
+            <h3 id="muc-4">4 · Auto model (R3, R4, R10)</h3>
+            <ul>
+              <li>Hai tầng: tầng 1 tính hợp lệ bằng Rust (capability, cửa sổ ngữ cảnh, breaker, ngân sách, dư địa miễn phí); tầng 2 dùng model phân loại cục bộ nhỏ chỉ để phá thế ngang giữa 3–6 ứng viên. Đầu ra là tầng năng lực, không phải quyết định giá; host ánh xạ tầng sang model rẻ nhất hợp lệ, ưu tiên miễn phí và cục bộ.</li>
+              <li>Ứng viên cho tầng 2: decision model của Ollama (Nimble) qua <code>POST /v1/systemone</code> trả xác suất nhãn và độ tin cậy; Arch-Router 1.5B của archgw (log demo ghi 203–327 ms — suy đoán vì không ghi phần cứng); fallback tất định dưới 1 ms (heuristic của LiteLLM; cascade regex + bảng an toàn + bộ 52 ca của WindRouter <code>benchmarks/decision_eval/dataset.json</code>). Hạn chót 250 ms rồi rơi về fallback (đề xuất trước ADR; ADR-G4-003 chốt 400 ms).</li>
+              <li>Ghim model cho cả lượt của người dùng (giữ prompt cache và vòng tool ổn định); chỉ định tuyến lại khi lỗi, cạn ngân sách hoặc người dùng leo tầng. Ghi một sự kiện routing-decision và hiển thị trong chat. Bỏ mọi gợi ý định tuyến do agent ngoài gửi lên gateway.</li>
+              <li>Decision Brain của WindRouter hiện không chạy: backend Ollama không bao giờ được dựng trong production và gateway không gọi engine (<code>decision/ollama_client.py:144-252</code>, <code>bridge.py:253-279</code> — R10).</li>
+            </ul>
+
+            <h3 id="muc-5">5 · Web search (R7)</h3>
+            <ul>
+              <li>Một tool <code>web_search</code> với ba backend: Gemini grounding (tool <code>googleSearch</code>; <code>groundingMetadata</code>/<code>groundingSupports</code> cho trích dẫn), Exa (<code>POST /search</code>: numResults, type, highlights, livecrawl fallback, lọc tên miền/ngày, khóa trong header) và trình duyệt. Search native của provider chỉ khai báo với model khi model hỗ trợ; không thì dùng tool.</li>
+              <li>Theo registry của LiteLLM, gói miễn phí Gemini tính theo prompt cho 2.5 (1.500/ngày cho 2.5-flash, 10.000/ngày cho 2.5-pro) và theo query cho 3.x (5.000/tháng) — số liệu của LiteLLM, không phải tài liệu Google.</li>
+              <li>Kết quả đưa cho model dạng đánh số với tiêu đề/URL/ngày/đoạn trích, đầu đề “nội dung ngoài không tin cậy”, khử trùng URL, trần khoảng 20–24 KB, và không bao giờ đưa vào system message.</li>
+              <li>Gateway chặn search cho agent ngoài theo mẫu <code>websearch_interception</code> của LiteLLM: khi Codex/Claude Code gửi tool search native lên upstream không chạy được, gateway tự chạy search rồi tổng hợp khung native (<code>server_tool_use</code> + <code>web_search_tool_result</code>; Responses là <code>web_search_call</code>).</li>
+            </ul>
+
+            <h3 id="muc-6">6 · Điều khiển trình duyệt (R5, R6, R9)</h3>
+            <ul>
+              <li>Chrome/Edge từ chối remote debugging trên profile mặc định (<code>chrome-devtools-mcp/docs/advanced-usage.md:155</code>), nên “dùng tài khoản của chủ dự án” phải đi qua profile WindAgent bền theo Q-M2-21; copy profile thật không khả thi khi Edge đang chạy vì tệp Cookies bị khóa.</li>
+              <li>Cả hai hướng browser (R5, R6) đều khuyến nghị CDP gốc trên chromiumoxide 0.9.1: crate phủ mọi method CDP mà các MCP server dùng, tokio-native, edition 2024, MIT OR Apache-2.0 (<code>chromiumoxide/Cargo.toml:3-8</code>). MCP server kéo theo Node, 25–70 schema tool, snapshot không trần, tool kiểu RCE bật mặc định (<code>browser_run_code_unsafe</code> của playwright-mcp, <code>evaluate_script</code> của chrome-devtools-mcp), telemetry bật mặc định (usage stats/CrUX của chrome-devtools-mcp) và chrome-devtools-mcp không hỗ trợ Edge (<code>README.md:31</code>).</li>
+              <li>Mô hình snapshot: cây accessibility, một dòng mỗi node kèm ref (<code>e&lt;N&gt;</code> ánh xạ backend node id, mất hiệu lực khi điều hướng — mẫu refs của opencode), ngân sách 20.000 ký tự cắt đầu/cuối cho model mây (<code>opencode/packages/plugin-browser/src/rpc.ts:202-210</code>), khoảng 3.000 ký tự cho model cục bộ (ADR-G4-005 chốt 6.000); screenshot có trần; chờ ổn định bằng im lặng DOM/mạng, không sleep cố định (mạng im ≥ 80 ms, trần 3 s của browser-use <code>browser_use/ax.py:420-460</code>).</li>
+              <li>Không thư viện nào chặn thao tác nguy hiểm, nên policy Rust của WindAgent phải chặn lúc chạy, nối dài ask-list năm nhóm của <a data-ref="REQ-M1-005" data-relation="references" href="../G3/index.html#REQ-M1-005">REQ-M1-005</a> và <a data-ref="ADR-G3-005" data-relation="references" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005</a>: submit form/đăng/bán, trường mật khẩu/OTP và tải tệp, dựa trên role/tên phần tử đã phân giải, điều hướng đang chờ và <code>Browser.setDownloadBehavior</code>.</li>
+              <li>Nhập bí mật qua action phía host không đưa giá trị vào transcript (mẫu <code>sensitive_data</code> của browser-use, gõ từng ký tự trên đúng tên miền); văn bản thường dùng <code>Input.insertText</code>.</li>
+              <li>Tiến trình trình duyệt chạy trong Job Object riêng, nối qua pipe hoặc cổng loopback ngẫu nhiên, sống ngắn; cổng CDP không có xác thực nên phải đóng cùng phiên.</li>
+              <li>Driver: vòng “quan sát có giới hạn → một hành động → xác minh” cho model cục bộ (dạng stagehand); chế độ agent chính trực tiếp dùng cùng bề mặt tool. Client MCP để M3 như một driver thứ hai tùy chọn.</li>
+            </ul>
+
+            <h3 id="muc-7">7 · Sandbox cho lệnh (R8)</h3>
+            <ul>
+              <li>Backend không nâng quyền của Codex: restricted token với cờ WRITE_RESTRICTED, LUA_TOKEN và capability SID (<code>token.rs:500-511</code>), gắn Job Object ngay lúc tạo tiến trình qua <code>PROC_THREAD_ATTRIBUTE_JOB_LIST</code>; read-only và deny-read cần một helper SYSTEM nâng quyền.</li>
+              <li>AppContainer chặn cả loopback (xung đột với gateway, Ollama và health check) và không đọc được profile người dùng — rustup/cargo, bun mức người dùng và git config vô hình với tiến trình bên trong (<code>jan/.../appcontainer.rs:1-27</code>). Jan giải quyết bằng cách dời cache gói vào thư mục scratch (<code>tools/proc.rs:492-518</code>).</li>
+              <li>Codex đặt <code>.git</code> chỉ-đọc trong workspace-write nên <code>git commit</code> thất bại ở đó (deny-write ACE — <code>acl.rs:842-989</code>); và Codex không bao giờ gỡ các ACE đã thêm vào workspace của người dùng — WindAgent phải ghi log và hoàn tác mọi sửa ACL.</li>
+              <li>Đề xuất chờ PoC P1: mặc định restricted token + Job Object (kèm giới hạn bộ nhớ và số tiến trình), cache/TEMP dời vào thư mục ghi được, chính sách <code>.git</code> ghi rõ, AppContainer chỉ dùng làm tầng “không mạng, không bí mật”.</li>
+            </ul>
+
+            <h3 id="muc-8">8 · Giao diện desktop (R9)</h3>
+            <ul>
+              <li>Mô hình pane của opencode đáng chép: side region dạng tab với split tùy chọn (<code>opencode/packages/app/src/session/screen.tsx</code>, <code>side-region.tsx:60-110</code>), bottom pane ẩn chứ không hủy mount.</li>
+              <li>Chat: <code>@tanstack/react-virtual</code> + stick-to-bottom + markdown stream chia block (<code>markdown-stream.ts:17-31</code>), parse trong worker và cache LRU.</li>
+              <li>Review: accordion theo tệp + bật tắt unified/split + đếm <code>+n/-n</code>; thao tác giữ/hoàn tác theo hunk là phần WindAgent phải tự viết — opencode chỉ hoàn tác theo tin nhắn.</li>
+              <li>Ngân sách: dòng <code>BudgetRow</code> có limit/spent/left và hành động “đề xuất model khác còn dư địa” (<code>app/src/usage/limits.ts:5-60</code>); chip chọn model kèm nhãn free/local.</li>
+              <li>Theme: token CSS biến theo ba lớp và ít theme (<code>ui/src/styles/tokens/theme.css</code>); Monaco cần theme tối khớp app (U19).</li>
+              <li>Giấy phép: kiểm tra trước khi dùng bất kỳ gói UI bên thứ ba nào — <code>@pierre/*</code> không có văn bản giấy phép trong bản sao.</li>
+            </ul>
+          </section>
+
+          <section id="ra-soat-ui">
+            <h2>Rà soát UI M1 (U1–U22)</h2>
+            <p>Claude rà giao diện M1 ngày 08/12/2026 từ ảnh chụp nghiệm thu WB ở 1150×850 (<code>target/m1-evidence/wb-run*/screenshots</code> và <code>docs/G3/evidence/m1-screenshots</code>), theo yêu cầu Q-M2-18. Hai mươi hai nhận xét gộp thành năm nhóm; cuối mục là sketch theo hướng của chủ dự án (Q-M2-17, Q-M2-24).</p>
+            <dl class="kv">
+              <dt>Bố cục và điều hướng (U1–U5)</dt><dd>Tab trên (Workspace/Duyệt/Lịch sử/Model/Cài đặt) đổi cả trang: mở duyệt hay lịch sử là rời workspace và mất ngữ cảnh chat. Ba cột cố định không resize hay thu gọn; không mở tệp thì cột editor chỉ là vùng trống trong lúc chat chật. Hàng tab workspace chiếm nguyên hàng 56 px cho một mục. Danh sách phiên bị dồn xuống đáy cột cây tệp, tên “Phiên 1” không gợi nhớ nội dung. Toolbar editor chỉ có nút Lưu, không breadcrumb.</dd>
+              <dt>Chat và đầu ra tool (U6–U11)</dt><dd>Chip model lặp lại từng lần gọi trong một lượt gây nhiễu; thẻ tin lớn với nhiều padding, prompt dài không gập. Thẻ tool có khung cuộn lồng trong khung cuộn của chat; không thấy trạng thái/thời lượng/exit code ngay. Không có chỉ báo agent đang chạy tool nào, không panel todo. Composer cắt bớt tên model, không đồng hồ ngữ cảnh cạnh chỗ gõ; dòng “Thay đổi của lượt” quá nhỏ, không mở được diff bên cạnh.</dd>
+              <dt>Duyệt diff/ChangeSet (U12–U15)</dt><dd>Tiêu đề là UUID thô; nút cấp lượt gập thành pill ba dòng trong cột trái hẹp; khối chi tiết audit (UUID phiên/lượt/tool-call, băm workspace) chiếm đầu trang chi tiết; thân diff trống cho tới khi cuộn, thao tác hunk nằm dưới màn.</dd>
+              <dt>Model, mức dùng, lịch sử, cài đặt (U16–U18)</dt><dd>Trang Model lặp “Model và provider” ở cả đề mục và phụ đề; thẻ provider cao, trạng thái khóa xếp xa nút thao tác. Mức dùng chỉ một dòng bảng, không ngân sách, không thanh theo provider. Lịch sử chiếm hẳn một trang trong khi lẽ ra thuộc side view phiên.</dd>
+              <dt>Thẩm mỹ (U19–U22)</dt><dd>Monaco theme sáng trong app tối; cây tệp không icon theo loại tệp, không màu git; một cỡ chữ 16 px cho mọi thứ và các nút cùng trọng lượng nên hành động chính không nổi; không theme sáng, không mật độ, mọi nút chỉ có chữ.</dd>
+            </dl>
+            <p>Sketch đề xuất theo hướng của chủ dự án (VS Code-like nhưng bớt tool thừa; agent ở giữa, thông tin bên phải):</p>
+            <ol class="flow">
+              <li><strong>Activity bar</strong><span>Explorer, Phiên, Duyệt, Trình duyệt, Model/Mức dùng, Cài đặt</span></li>
+              <li><strong>Side view</strong><span>cây tệp hoặc danh sách phiên, theo mục đang chọn ở activity bar</span></li>
+              <li><strong>Pane giữa</strong><span>chat agent là pane chính; tệp editor mở thành tab trong cùng nhóm giữa hoặc split</span></li>
+              <li><strong>Pane thông tin phải</strong><span>tab Thay đổi/diff, Kế hoạch/todo, Sub-agent, Trình duyệt, Ngữ cảnh/mức dùng</span></li>
+              <li><strong>Status bar</strong><span>giữ host/model/ngữ cảnh/ngân sách như M1 đang có</span></li>
+            </ol>
+          </section>
+
+          <section id="quyet-dinh">
+            <h2>Quyết định đề xuất (DM2-01..11)</h2>
+            <p>Mười một quyết định rút từ nghiên cứu trên. Mọi dòng đang ở mức đề xuất, chốt bằng ADR: mỗi DM2 sẽ trở thành một ADR-G4 sau khi PoC liên quan có kết quả; chưa có quyết định nào được duyệt.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-dm2">
+              <table>
+                <caption id="caption-dm2">Mười một quyết định đề xuất cho M2</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">Quyết định</th><th scope="col">Nội dung đề xuất</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">DM2-01</th><td>Cổng loopback của gateway</td><td>Cổng ngẫu nhiên trên 127.0.0.1, chỉ mở khi có agent ngoài do WindAgent khởi chạy; bearer token mỗi lần chạy, gắn với phiên; endpoint <code>/v1/chat/completions</code>, <code>/v1/responses</code>, <code>/v1/messages</code>, <code>/v1/models</code> (chỉ alias trong danh mục); kiểm Origin, không CORS; bỏ gợi ý định tuyến do client gửi; usage và ngân sách đếm như gọi nội bộ (nối <a data-ref="DES-G3-054" data-relation="references" href="../G3/model-gateway.html#DES-G3-054">DES-G3-054</a>). Claude Code nối bằng <code>ANTHROPIC_BASE_URL</code> cộng token helper; Codex bằng mục <code>model_providers</code> sinh sẵn (<code>wire_api="responses"</code>, <code>env_key</code>).</td></tr>
+                  <tr><th scope="row">DM2-02</th><td>IR chuẩn và sáu bộ dịch chéo</td><td>Một IR chuẩn cộng sáu bộ dịch chéo giao thức (request, response, stream); thinking gắn provider; cầu nối <code>apply_patch</code> cho Codex trên upstream không phải GPT; port/thích ứng <code>hermesllm</code> (Apache-2.0) và bộ chuyển đổi Ollama (MIT) kèm thông báo bản quyền; fixture hợp đồng của WindRouter và hành vi LiteLLM làm test vàng.</td></tr>
+                  <tr><th scope="row">DM2-03</th><td>Định tuyến và lớp lỗi</td><td>Breaker theo <code>provider::model</code>; lớp lỗi gồm timeout trước byte đầu được thử lại hoặc failover (vết M1, sửa <a data-ref="DES-G3-052" data-relation="references" href="../G3/model-gateway.html#DES-G3-052">DES-G3-052</a>); failover chỉ trước byte đầu tiên tới client; chuỗi fallback.</td></tr>
+                  <tr><th scope="row">DM2-04</th><td>Ngân sách</td><td>Tắt mặc định; đơn vị USD; phạm vi tổng và theo provider; chu kỳ ngày hoặc tháng; reserve rồi settle; bảng giá đóng kèm cộng ghi đè, miễn phí/cục bộ bằng 0; khi vượt, auto model hạ xuống miễn phí/cục bộ và chat báo; chỉ chặn khi không còn model hợp lệ; có UI ngân sách.</td></tr>
+                  <tr><th scope="row">DM2-05</th><td>Provider Ollama</td><td>Nói <code>/api/chat</code> gốc; khám phá danh mục; supervisor quản lý tiến trình; một model chat thường trú trên 8 GB; pull kèm tiến độ.</td></tr>
+                  <tr><th scope="row">DM2-06</th><td>Auto model</td><td>Tầng hợp lệ tính bằng Rust → decision model cục bộ (Nimble qua <code>/v1/systemone</code>; PoC xác nhận độ trễ) với hạn chót 250 ms (đề xuất trước ADR; ADR-G4-003 chốt 400 ms) → fallback tất định; tầng năng lực ánh xạ sang model rẻ nhất hợp lệ, miễn phí/cục bộ trước; ghim model theo lượt người dùng; sự kiện routing-decision hiển thị trong chat.</td></tr>
+                  <tr><th scope="row">DM2-07</th><td>Web search</td><td>Một tool <code>web_search</code> với backend <code>gemini_grounding</code>, <code>exa</code>, <code>browser</code>; gateway chặn search native của agent ngoài; nhãn nội dung không tin cậy; bộ đếm gói miễn phí.</td></tr>
+                  <tr><th scope="row">DM2-08</th><td>Điều khiển trình duyệt</td><td>CDP gốc (chromiumoxide 0.9.1) lái Microsoft Edge với profile WindAgent bền; Job Object riêng; snapshot accessibility với ref và trần; nhóm ask-list mới cho submit/đăng/mua, credential/OTP và tải tệp; gõ bí mật ngoài transcript; driver là agent chính hoặc sub-agent trình duyệt (model cấu hình được); không có client MCP trong M2.</td></tr>
+                  <tr><th scope="row">DM2-09</th><td>Sandbox cho lệnh</td><td>Quyết bằng PoC <a href="#ke-hoach-poc">P1</a>; ứng viên: restricted token + Job Object làm mặc định, AppContainer làm tầng không-mạng.</td></tr>
+                  <tr><th scope="row">DM2-10</th><td>Khung UI</td><td>Theo bố cục chủ dự án (Q-M2-17, Q-M2-24); design token; chat ảo hóa; thẻ tool gọn; duyệt trong pane thông tin; Monaco theme tối; chỉ dùng thư viện đã kiểm giấy phép.</td></tr>
+                  <tr><th scope="row">DM2-11</th><td>Vết còn lại của M1</td><td>Thao tác rename có <code>old_path</code> và capability rename; phiên con worktree lưu lại và mở được; stop reason tiếng Việt.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="ke-hoach-poc">
+            <h2>Kế hoạch PoC (P1–P4)</h2>
+            <p>Bốn PoC kiểm chứng các chỗ rủi ro nhất của đề xuất; P1–P4 đã chạy xong, kết quả ghi trong <a data-ref="DOC-G4-003" data-relation="references" href="poc-results.html#DOC-G4-003">Kết quả PoC M2</a>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-poc">
+              <table>
+                <caption id="caption-poc">Bốn PoC trước khi viết ADR-G4</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">PoC</th><th scope="col">Quyết định phục vụ</th><th scope="col">Trạng thái</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">P1</th><td>Chuỗi công cụ sandbox: chạy <code>cargo build</code>, <code>bun install</code>, <code>bun run test</code>, <code>git commit</code>, một lệnh ra mạng và một gọi loopback dưới (a) restricted token + Job Object, (b) AppContainer; ghi lại quyền cần và lỗi gặp.</td><td>DM2-09</td><td><span class="chip" data-state="done">Xong</span> — <a data-ref="POC-G4-001" data-relation="references" href="poc-results.html#POC-G4-001">kết quả POC-G4-001</a></td></tr>
+                  <tr><th scope="row">P2</th><td>Edge qua chromiumoxide: khởi chạy msedge với <code>--user-data-dir</code> bền; đo kích thước AX snapshot trên 3 trang; click/type/insertText; chặn tải tệp; chứa trong Job Object; khởi động lại còn cookie đăng nhập; thử khi Edge của chủ dự án đang chạy.</td><td>DM2-08</td><td><span class="chip" data-state="done">Xong</span> — <a data-ref="POC-G4-002" data-relation="references" href="poc-results.html#POC-G4-002">kết quả POC-G4-002</a></td></tr>
+                  <tr><th scope="row">P3</th><td>Ollama trên RTX 5060: độ trễ decision model (lạnh/ấm) cho phân loại tầng qua <code>/v1/systemone</code> trên 20 prompt mẫu; model chat lớp 4B gọi tool thành công và cùng tồn trên VRAM. Cần tải model — hỏi chủ dự án trước; chủ dự án chỉ cho phép các decision model và yêu cầu dùng decision model cho cả việc điều khiển trình duyệt.</td><td>DM2-06</td><td><span class="chip" data-state="done">Xong</span> — <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">kết quả POC-G4-003</a></td></tr>
+                  <tr><th scope="row">P4</th><td>Dịch giao thức: biến đổi hermesllm đối chiếu fixture hợp đồng của WindRouter (Responses→Chat, Messages→Chat, kèm stream) để quyết định port hay viết lại.</td><td>DM2-02</td><td><span class="chip" data-state="done">Xong</span> — <a data-ref="POC-G4-004" data-relation="references" href="poc-results.html#POC-G4-004">kết quả POC-G4-004</a></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="rui-ro">
+            <h2>Rủi ro còn mở</h2>
+            <ul>
+              <li>Giấy phép gói UI: <code>@pierre/diffs</code>, <code>@pierre/highlights</code>, <code>@pierre/trees</code> không có văn bản giấy phép trong bản sao opencode — phải kiểm tra trước khi dùng; DOMPurify 3.4.17 nhãn MPL-2.0/Apache-2.0 cũng cần xác minh.</li>
+              <li>Helicone ai-gateway: tệp LICENSE là GPL-3.0 trong khi README và Cargo.toml ghi Apache-2.0 — chỉ tham khảo hành vi, không chép mã.</li>
+              <li>playwright-mcp chỉ là shim: phần cài đặt nằm trong monorepo Playwright, không có trong bản sao, nên nhận định về nội bộ Playwright mang tính suy đoán.</li>
+              <li>Ollama trên máy chủ dự án là bản cài 0.40.0; các API đọc ở HEAD (capabilities trong <code>/api/tags</code>, <code>/v1/responses</code>, <code>/v1/messages</code>) có thể chưa có trong bản này — phải probe <code>/api/version</code> trước khi dùng.</li>
+              <li>Khẳng định “khớp 8 GB” về model cục bộ suy ra từ mặc định bậc VRAM của Ollama và heuristic của Jan, chưa đo trên máy; độ trễ Arch-Router 203–327 ms lấy từ log demo tháng 5/2025 không ghi phần cứng, có thể là bản hosted.</li>
+              <li>PoC P3 cần tải model: chủ dự án đã xác nhận (chỉ cho phép decision model) và PoC đã chạy xong — độ trễ thực của <code>/v1/systemone</code> trên RTX 5060 đo trong <a href="poc-results.html#POC-G4-003">POC-G4-003</a>.</li>
+              <li>DM2-01..11 chưa được duyệt; mọi quyết định chờ ADR-G4 sau khi PoC liên quan có kết quả.</li>
+            </ul>
+          </section>
+
+          <section id="ho-so">
+            <h2>Hồ sơ nghiên cứu</h2>
+            <p>Tám entity nghiên cứu dưới đây tóm tắt phát hiện theo từng mục M2; khi ADR-G4 được viết, các ADR đó sẽ nối quan hệ justified-by về các entity này.</p>
+            <section id="RSR-G4-001" data-type="research" data-status="draft">
+              <h3>RSR-G4-001 · Loopback và dịch giao thức 3×3 cho agent ngoài</h3>
+              <p>Codex chỉ nói Responses, Claude Code chỉ nói Messages; WindRouter mới có hai hướng dịch xuống Chat, bốn hướng còn trả 503. Token một-bearer-một-lần-chạy, chỉ bind loopback. Kết luận và trích dẫn ở <a href="#muc-1">mục 1</a>.</p>
+            </section>
+            <section id="RSR-G4-002" data-type="research" data-status="draft">
+              <h3>RSR-G4-002 · Failover, circuit breaker và ngân sách</h3>
+              <p>Failover chỉ trước byte đầu tới client; breaker theo <code>provider::model</code> với probe half-open duy nhất; ngân sách reserve/settle thay vì kiểm tra sau như WindRouter hiện tại. Kết luận ở <a href="#muc-2">mục 2</a>.</p>
+            </section>
+            <section id="RSR-G4-003" data-type="research" data-status="draft">
+              <h3>RSR-G4-003 · Ollama và model cục bộ trên 8 GB VRAM</h3>
+              <p>Nói <code>/api/chat</code> gốc với <code>num_ctx</code> tường minh (mặc định 4k trên GPU dưới 24 GiB); một model chat thường trú; 500 lúc tải và 503 hàng đợi là trạng thái, không phải lỗi breaker. Kết luận ở <a href="#muc-3">mục 3</a>.</p>
+            </section>
+            <section id="RSR-G4-004" data-type="research" data-status="draft">
+              <h3>RSR-G4-004 · Auto model với decision model cục bộ</h3>
+              <p>Hai tầng: hợp lệ tính bằng Rust, phá thế ngang bằng decision model Ollama với hạn chót 250 ms (đề xuất trước ADR; ADR-G4-003 chốt 400 ms) và fallback tất định; WindRouter hiện không chạy Decision Brain trong production. Kết luận ở <a href="#muc-4">mục 4</a>.</p>
+            </section>
+            <section id="RSR-G4-005" data-type="research" data-status="draft">
+              <h3>RSR-G4-005 · Web search đa backend</h3>
+              <p>Gemini grounding, Exa và trình duyệt sau một tool duy nhất; gateway chặn search native của agent ngoài; kết quả luôn dán nhãn nội dung không tin cậy. Kết luận ở <a href="#muc-5">mục 5</a>.</p>
+            </section>
+            <section id="RSR-G4-006" data-type="research" data-status="draft">
+              <h3>RSR-G4-006 · Điều khiển trình duyệt qua CDP gốc</h3>
+              <p>chromiumoxide 0.9.1 lái Edge với profile WindAgent bền theo Q-M2-21; policy Rust chặn submit/credential/tải tệp vì không MCP server nào chặn; client MCP chỉ là driver thứ hai, để M3. Kết luận ở <a href="#muc-6">mục 6</a>.</p>
+            </section>
+            <section id="RSR-G4-007" data-type="research" data-status="draft">
+              <h3>RSR-G4-007 · Sandbox Windows cho lệnh</h3>
+              <p>Restricted token + Job Object là ứng viên mặc định (mẫu Codex); AppContainer chặn loopback và không đọc profile nên chỉ phù hợp tầng không-mạng; quyết bằng PoC P1. Kết luận ở <a href="#muc-7">mục 7</a>.</p>
+            </section>
+            <section id="RSR-G4-008" data-type="research" data-status="draft">
+              <h3>RSR-G4-008 · Giao diện desktop M2 và rà soát U1–U22</h3>
+              <p>Mô hình pane của opencode, chat ảo hóa, review theo hunk phải tự viết, năm nhóm vấn đề của UI M1 và sketch bố cục theo Q-M2-24. Kết luận ở <a href="#muc-8">mục 8</a> và <a href="#ra-soat-ui">mục rà soát</a>.</p>
+            </section>
+          </section>
+
+          <section id="buoc-tiep">
+            <h2>Bước tiếp theo</h2>
+            <ol class="steps">
+              <li><strong>Chốt quyết định.</strong> Ghi ADR-G4 draft cho DM2-01..11 sau khi PoC liên quan có kết quả; mỗi ADR nối justified-by về RSR-G4-001..008 tương ứng.</li>
+              <li><strong>Chạy PoC P1–P4.</strong> Đã chạy xong; kết quả ghi trong trang <a href="poc-results.html">Kết quả PoC M2</a>.</li>
+              <li><strong>Thiết kế kiến trúc M2.</strong> Định nghĩa REQ-M2/NFR-M2 ở bước này, kèm thiết kế từng module mở rộng.</li>
+              <li><strong>Kế hoạch và triển khai.</strong> Viết kế hoạch triển khai M2 rồi triển khai trên nhánh <code>feat/m2</code>, chạy thẳng như M1 (Q-M2-20).</li>
+            </ol>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="index.html"><span>← Trước</span>Tổng quan kiến trúc M2</a>
+          <a class="next" href="poc-results.html"><span>Tiếp →</span>Kết quả PoC M2</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G4-002</code> · rev 1 · Nguồn: <code>docs/G4/oss-research.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#cach-lam">Phạm vi và cách nghiên cứu</a></li>
+        <li><a href="#tra-loi">Câu trả lời của chủ dự án (sáu vòng)</a></li>
+        <li><a href="#du-an">Các dự án đã khảo sát</a></li>
+        <li><a href="#phat-hien">Phát hiện theo tám mục M2</a>
+          <ul>
+            <li><a href="#muc-1">1 · Loopback và dịch giao thức 3×3 (R1, R2, R3, R4, R10)</a></li>
+            <li><a href="#muc-2">2 · Failover, circuit breaker và ngân sách (R2, R3, R10)</a></li>
+            <li><a href="#muc-3">3 · Ollama và model cục bộ (R4)</a></li>
+            <li><a href="#muc-4">4 · Auto model (R3, R4, R10)</a></li>
+            <li><a href="#muc-5">5 · Web search (R7)</a></li>
+            <li><a href="#muc-6">6 · Điều khiển trình duyệt (R5, R6, R9)</a></li>
+            <li><a href="#muc-7">7 · Sandbox cho lệnh (R8)</a></li>
+            <li><a href="#muc-8">8 · Giao diện desktop (R9)</a></li>
+          </ul>
+        </li>
+        <li><a href="#ra-soat-ui">Rà soát UI M1 (U1–U22)</a></li>
+        <li><a href="#quyet-dinh">Quyết định đề xuất (DM2-01..11)</a></li>
+        <li><a href="#ke-hoach-poc">Kế hoạch PoC (P1–P4)</a></li>
+        <li><a href="#rui-ro">Rủi ro còn mở</a></li>
+        <li><a href="#ho-so">Hồ sơ nghiên cứu</a>
+          <ul>
+            <li><a href="#RSR-G4-001">RSR-G4-001 · Loopback và dịch giao thức 3×3 cho agent ngoài</a></li>
+            <li><a href="#RSR-G4-002">RSR-G4-002 · Failover, circuit breaker và ngân sách</a></li>
+            <li><a href="#RSR-G4-003">RSR-G4-003 · Ollama và model cục bộ trên 8 GB VRAM</a></li>
+            <li><a href="#RSR-G4-004">RSR-G4-004 · Auto model với decision model cục bộ</a></li>
+            <li><a href="#RSR-G4-005">RSR-G4-005 · Web search đa backend</a></li>
+            <li><a href="#RSR-G4-006">RSR-G4-006 · Điều khiển trình duyệt qua CDP gốc</a></li>
+            <li><a href="#RSR-G4-007">RSR-G4-007 · Sandbox Windows cho lệnh</a></li>
+            <li><a href="#RSR-G4-008">RSR-G4-008 · Giao diện desktop M2 và rà soát U1–U22</a></li>
+          </ul>
+        </li>
+        <li><a href="#buoc-tiep">Bước tiếp theo</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

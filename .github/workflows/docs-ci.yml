@@ -1,0 +1,109 @@
+name: WindDoc CI
+
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'README.html'
+      - 'tools/winddoc/**'
+      - '.github/workflows/docs-ci.yml'
+  push:
+    branches:
+      - main
+      - 'chore/**'
+    paths:
+      - 'docs/**'
+      - 'README.html'
+      - 'tools/winddoc/**'
+      - '.github/workflows/docs-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify-docs:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: tools/winddoc
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24.19.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.19.0'
+
+      - name: Setup pnpm 12.26.0
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: tools/winddoc/package.json
+
+      - name: Install frozen dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages & typecheck
+        run: pnpm run build:packages && pnpm run typecheck
+
+      - name: Run unit & integration tests
+        run: pnpm run test
+
+      - name: Check generated regions are up to date
+        run: pnpm run winddoc -- sync --check
+
+      - name: Validate WindAgent docs corpus
+        run: pnpm run winddoc -- validate --format json
+
+      - name: Verify offline links and deterministic double clean build
+        shell: bash
+        run: |
+          mkdir -p ../../.winddoc
+          pnpm run winddoc -- build --clean --out ../../.winddoc/ci-build-1 --format json > ../../.winddoc/b1.json
+          pnpm run winddoc -- build --clean --out ../../.winddoc/ci-build-2 --format json > ../../.winddoc/b2.json
+          node -e "
+            const fs = require('node:fs');
+            const b1 = JSON.parse(fs.readFileSync('../../.winddoc/b1.json', 'utf8'));
+            const b2 = JSON.parse(fs.readFileSync('../../.winddoc/b2.json', 'utf8'));
+            if (!b1.valid || !b2.valid) process.exit(1);
+            if (b1.manifest.buildHash !== b2.manifest.buildHash) {
+              console.error('Non-deterministic buildHash:', b1.manifest.buildHash, b2.manifest.buildHash);
+              process.exit(1);
+            }
+            console.log('Deterministic buildHash:', b1.manifest.buildHash);
+            fs.writeFileSync('../../.winddoc/build-hash.txt', b1.manifest.buildHash + '\n');
+          "
+
+      - name: Upload build digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: winddoc-hash-${{ matrix.os }}
+          path: .winddoc/build-hash.txt
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Upload private documentation build artifact (no public publish)
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: winddoc-preview-private
+          path: .winddoc/ci-build-1
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
+
+  verify-build-parity:
+    needs: verify-docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: winddoc-hash-*
+          path: hashes
+      - name: Compare Windows and Linux build hashes
+        run: diff -u hashes/winddoc-hash-windows-latest/build-hash.txt hashes/winddoc-hash-ubuntu-latest/build-hash.txt

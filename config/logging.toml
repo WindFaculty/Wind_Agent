@@ -1,6 +1,0 @@
-# WindAgent logging configuration (G01-05). Không chứa secret.
-level = "info"
-format = "json"
-destination = "stderr"
-max_file_size_mb = 16
-max_files = 3

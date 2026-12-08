@@ -1,0 +1,12 @@
+Windows 11 x64 build 26300 | 05/12/2026 ICT
+Source: c5c818b57cd2b0a364edb300f3410fe80961f10a
+
+Reviewed apps/desktop/src-tauri/{tauri.conf.json,tauri.dev.conf.json,build.rs,capabilities/main-health.json,src/main.rs}.
+Local main window capability and app manifest both grant exactly get_app_info and health_check.
+DevTools and withGlobalTauri disabled. No shell plugin, arbitrary command, privileged frontend permission or debug-only command registered.
+After WebView loads, probe process uses the known executable name and directory beside Desktop.
+Production CSP: default-src 'none', self static assets and Tauri IPC only.
+Dev Vite listens on 127.0.0.1:1420 with strict port and additional explicit local HMR websocket and inline development assets.
+Application log includes structured events with enum errors, correlation IDs, PIDs, timing and fixed version. It excludes request bodies, environment values, paths and probe stderr.
+Ran a tracked-source scan for common credential and private-key signatures in apps, crates, scripts and tests. No matches.
+Security policy test and Rust log limit test pass in test.txt.

@@ -1,6 +1,0 @@
-{
-  "version": 1,
-  "description": "Fake clock fixture policy. Unit tests MUST NOT sleep on wall-clock time; dùng FakeClock::at_epoch + advance.",
-  "start": "1970-01-01T00:00:00Z",
-  "advance_seconds": 90
-}

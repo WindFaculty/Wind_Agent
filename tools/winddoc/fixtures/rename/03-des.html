@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="winddoc:id" content="DOC-DES-001">
+  <meta name="winddoc:type" content="architecture">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Thiết kế kỹ thuật Runtime (Fixture)</title>
+</head>
+<body><main>
+  <h1>Thiết kế kỹ thuật Runtime</h1>
+  <section id="DES-AGT-001" data-type="design" data-status="draft">
+    <h2>Thiết kế cơ chế hủy hợp tác</h2>
+    <p>Truyền tín hiệu hủy xuống hàng đợi thực thi.</p>
+    <a data-ref="MOD-AGT-001" data-relation="implemented-by">Triển khai bởi Agent Runtime</a>
+    <a data-ref="SEC-GOV-001" data-relation="governed-by">Ranh giới bảo mật</a>
+    <a data-ref="DEF-GOV-001" data-relation="references">Định nghĩa thuật ngữ</a>
+  </section>
+  <section id="API-AGT-001" data-type="contract" data-status="approved">
+    <h2>Hợp đồng IPC hủy tác vụ</h2>
+    <p>Định dạng DTO hủy theo phiên bản v1.</p>
+  </section>
+  <section id="UI-AGT-001" data-type="ui-spec" data-status="approved">
+    <h2>Màn hình trạng thái tác vụ</h2>
+    <p>Hiển thị trạng thái hủy an toàn trên UI.</p>
+  </section>
+  <section id="RSR-AGT-001" data-type="research" data-status="approved">
+    <h2>Nghiên cứu cancellation token</h2>
+    <p>Tổng hợp các mô hình abort an toàn.</p>
+  </section>
+</main></body>
+</html>

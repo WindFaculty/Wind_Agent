@@ -1,0 +1,13 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 1,
+  "update": {
+    "type": "turn_started",
+    "turn_id": "turn-1",
+    "parent_turn_id": null,
+    "model_ref": {
+      "provider_id": "nvidia",
+      "model_id": "minimaxai/minimax-m3.1-flash"
+    }
+  }
+}

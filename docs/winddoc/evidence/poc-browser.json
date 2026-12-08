@@ -1,0 +1,260 @@
+﻿{
+  "node": "v24.19.0",
+  "browser": "158.0.8127.108",
+  "results": [
+    {
+      "poc": "005",
+      "result": "PASS",
+      "observed": {
+        "views": [
+          "Registry",
+          "Quality",
+          "Reader"
+        ],
+        "javaScript": false,
+        "networkRequests": 0
+      }
+    },
+    {
+      "poc": "006",
+      "result": "PASS",
+      "observed": {
+        "nodes": 5000,
+        "edges": 15000,
+        "inboundAtDepth1": [
+          "DEF-PERF-5097",
+          "DEF-PERF-5098",
+          "DEF-PERF-5099"
+        ]
+      }
+    },
+    {
+      "poc": "007",
+      "result": "PASS",
+      "observed": {
+        "pagefind": "1.6.0",
+        "cases": 30,
+        "hits": 30,
+        "recallAt5": 1,
+        "meetsRecallTarget": true,
+        "breakdown": {
+          "vi-accented": 10,
+          "vi-unaccented": 10,
+          "en": 10
+        },
+        "details": [
+          {
+            "query": "hàng đợi",
+            "lang": "vi",
+            "target": "vi-0.html",
+            "group": "vi-accented",
+            "hit": true
+          },
+          {
+            "query": "hang doi",
+            "lang": "vi",
+            "target": "vi-0.html",
+            "group": "vi-unaccented",
+            "hit": true
+          },
+          {
+            "query": "hủy tác vụ",
+            "lang": "vi",
+            "target": "vi-1.html",
+            "group": "vi-accented",
+            "hit": true
+          },
+          {
+            "query": "huy tac vu",
+            "lang": "vi",
+            "target": "vi-1.html",
+            "group": "vi-unaccented",
+            "hit": true
+          },
+          {
+            "query": "nhật ký",
+            "lang": "vi",
+            "target": "vi-2.html",
+            "group": "vi-accented",
+            "hit": true
+          },
+          {
+            "query": "nhat ky",
+            "lang": "vi",
+            "target": "vi-2.html",
+            "group": "vi-unaccented",
+            "hit": true
+          },
+          {
+            "query": "bộ nhớ",
+            "lang": "vi",
+            "target": "vi-3.html",
+            "group": "vi-accented",
+            "hit": true
+          },
+          {
+            "query": "bo nho",
+            "lang": "vi",
+            "target": "vi-3.html",
+            "group": "vi-unaccented",
+            "hit": true
+          },
+          {
+            "query": "giao diện",
+            "lang": "vi",
+            "target": "vi-4.html",
+            "group": "vi-accented",
+            "hit": true
+          },
+          {
+            "query": "giao dien",
+            "lang": "vi",
+            "target": "vi-4.html",
+            "group": "vi-unaccented",
+            "hit": true
+          },
+          {
+            "query": "hiệu năng",
+            "lang": "vi",
+            "target": "vi-5.html",
+            "group": "vi-accented",
+            "hit": true
+          },
+          {
+            "query": "hieu nang",
+            "lang": "vi",
+            "target": "vi-5.html",
+            "group": "vi-unaccented",
+            "hit": true
+          },
+          {
+            "query": "truy vết",
+            "lang": "vi",
+            "target": "vi-6.html",
+            "group": "vi-accented",
+            "hit": true
+          },
+          {
+            "query": "truy vet",
+            "lang": "vi",
+            "target": "vi-6.html",
+            "group": "vi-unaccented",
+            "hit": true
+          },
+          {
+            "query": "phê duyệt",
+            "lang": "vi",
+            "target": "vi-7.html",
+            "group": "vi-accented",
+            "hit": true
+          },
+          {
+            "query": "phe duyet",
+            "lang": "vi",
+            "target": "vi-7.html",
+            "group": "vi-unaccented",
+            "hit": true
+          },
+          {
+            "query": "kiểm thử",
+            "lang": "vi",
+            "target": "vi-8.html",
+            "group": "vi-accented",
+            "hit": true
+          },
+          {
+            "query": "kiem thu",
+            "lang": "vi",
+            "target": "vi-8.html",
+            "group": "vi-unaccented",
+            "hit": true
+          },
+          {
+            "query": "phục hồi",
+            "lang": "vi",
+            "target": "vi-9.html",
+            "group": "vi-accented",
+            "hit": true
+          },
+          {
+            "query": "phuc hoi",
+            "lang": "vi",
+            "target": "vi-9.html",
+            "group": "vi-unaccented",
+            "hit": true
+          },
+          {
+            "query": "queue",
+            "lang": "en",
+            "target": "en-0.html",
+            "group": "en",
+            "hit": true
+          },
+          {
+            "query": "cancellation",
+            "lang": "en",
+            "target": "en-1.html",
+            "group": "en",
+            "hit": true
+          },
+          {
+            "query": "logging",
+            "lang": "en",
+            "target": "en-2.html",
+            "group": "en",
+            "hit": true
+          },
+          {
+            "query": "memory",
+            "lang": "en",
+            "target": "en-3.html",
+            "group": "en",
+            "hit": true
+          },
+          {
+            "query": "interface",
+            "lang": "en",
+            "target": "en-4.html",
+            "group": "en",
+            "hit": true
+          },
+          {
+            "query": "performance",
+            "lang": "en",
+            "target": "en-5.html",
+            "group": "en",
+            "hit": true
+          },
+          {
+            "query": "traceability",
+            "lang": "en",
+            "target": "en-6.html",
+            "group": "en",
+            "hit": true
+          },
+          {
+            "query": "approval",
+            "lang": "en",
+            "target": "en-7.html",
+            "group": "en",
+            "hit": true
+          },
+          {
+            "query": "testing",
+            "lang": "en",
+            "target": "en-8.html",
+            "group": "en",
+            "hit": true
+          },
+          {
+            "query": "recovery",
+            "lang": "en",
+            "target": "en-9.html",
+            "group": "en",
+            "hit": true
+          }
+        ]
+      }
+    }
+  ]
+}

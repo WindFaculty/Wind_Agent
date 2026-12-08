@@ -1,0 +1,815 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ATLAS-001">
+  <meta name="winddoc:type" content="architecture">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Kiến trúc qua sơ đồ · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Bản đồ dự án</a></li>
+        <li aria-current="page">Kiến trúc qua sơ đồ</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="architecture.html" aria-current="page">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ATLAS-001" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">Bản đồ dự án</p>
+          <h1>Kiến trúc qua sơ đồ</h1>
+          <p class="lede">Ba góc nhìn vào bên trong WindAgent: các ranh giới tin cậy, bảy module với chiều phụ thuộc, và đường đi của sự kiện.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ATLAS-001</code></dd></div>
+            <div><dt>Loại</dt><dd>architecture</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ranh-gioi">
+            <h2>Bốn ranh giới tin cậy</h2>
+            <p>Đọc từ trên xuống. Người dùng chỉ chạm vào giao diện; giao diện chỉ gọi được Bridge qua các command đã khai báo; mọi việc thật diễn ra trong Runtime Host, một tiến trình riêng giữ khóa API và trạng thái. Thứ gì đi vào từ tầng ngoài cùng đều bị gắn nhãn không tin cậy. Đặc tả đầy đủ ở <a data-ref="DES-ARCH-001" href="../G1/system-architecture.html#DES-ARCH-001">DES-ARCH-001</a>.</p>
+          <!-- winddoc:sync diagram:containers -->
+          <figure class="diagram" data-view="containers">
+            <div class="diagram-canvas" role="region" tabindex="0" aria-label="Sơ đồ: Bên trong WindAgent: bốn ranh giới tin cậy">
+              <svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 928 1182" width="928" height="1182" aria-label="Bên trong WindAgent: bốn ranh giới tin cậy">
+                <title>Bên trong WindAgent: bốn ranh giới tin cậy</title>
+                <g class="dg-zones">
+                  <g class="dg-zone" data-tone="untrusted">
+                    <rect x="8" y="162" width="912" height="143" rx="10"/>
+                    <text class="dg-zone-title" x="20" y="180">Tầng 1 · WebView — không tin cậy</text>
+                  </g>
+                  <g class="dg-zone" data-tone="gate">
+                    <rect x="8" y="361" width="912" height="143" rx="10"/>
+                    <text class="dg-zone-title" x="20" y="379">Tầng 2 · Rust Bridge — cổng kiểm quyền</text>
+                  </g>
+                  <g class="dg-zone" data-tone="trusted">
+                    <rect x="8" y="560" width="912" height="438" rx="10"/>
+                    <text class="dg-zone-title" x="20" y="578">Tầng 3 · Runtime Host — thực thi và giữ bí mật</text>
+                  </g>
+                  <g class="dg-zone" data-tone="external">
+                    <rect x="8" y="1054" width="912" height="114" rx="10"/>
+                    <text class="dg-zone-title" x="20" y="1072">Tầng 4 · Bên ngoài</text>
+                  </g>
+                </g>
+                <g class="dg-edges">
+                  <g class="dg-edge" data-kind="call">
+                    <path d="M464 92 L464 192"/>
+                    <polygon class="dg-arrow" points="464,198 460.2,191 467.9,191"/>
+                  </g>
+                  <g class="dg-edge" data-kind="call">
+                    <path d="M451 291 L451 391"/>
+                    <polygon class="dg-arrow" points="451,397 447.2,390 454.9,390"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M477 397 L477 297"/>
+                    <polygon class="dg-arrow" points="477,291 480.9,298 473.2,298"/>
+                  </g>
+                  <g class="dg-edge" data-kind="call">
+                    <path d="M451 490 L451 590"/>
+                    <polygon class="dg-arrow" points="451,596 447.2,589 454.9,589"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M477 596 L477 496"/>
+                    <polygon class="dg-arrow" points="477,490 480.9,497 473.2,497"/>
+                  </g>
+                  <g class="dg-edge" data-kind="call">
+                    <path d="M464 689 L464 759"/>
+                    <polygon class="dg-arrow" points="464,765 460.2,758 467.9,758"/>
+                  </g>
+                  <g class="dg-edge" data-kind="call">
+                    <path d="M438 829 C438 870.8 242 870.8 242 912.5"/>
+                    <polygon class="dg-arrow" points="236,912.5 232.2,905.5 239.9,905.5"/>
+                  </g>
+                  <g class="dg-edge" data-kind="data">
+                    <path d="M464 829 L464 899"/>
+                    <polygon class="dg-arrow" points="464,905 460.2,898 467.9,898"/>
+                  </g>
+                  <g class="dg-edge" data-kind="call">
+                    <path d="M490 829 C490 870.8 686 870.8 686 912.5"/>
+                    <polygon class="dg-arrow" points="692,912.5 688.2,905.5 695.9,905.5"/>
+                  </g>
+                  <g class="dg-edge" data-kind="data">
+                    <path d="M598 944.5 L564 944.5"/>
+                    <polygon class="dg-arrow" points="558,944.5 565,940.7 565,948.4"/>
+                  </g>
+                  <g class="dg-edge" data-kind="call">
+                    <path d="M223 976.5 C223 1030.3 122 1030.3 122 1084"/>
+                    <polygon class="dg-arrow" points="122,1090 118.2,1083 125.9,1083"/>
+                  </g>
+                  <g class="dg-edge" data-kind="data">
+                    <path d="M249 976.5 C249 1030.3 350 1030.3 350 1084"/>
+                    <polygon class="dg-arrow" points="350,1090 346.2,1083 353.9,1083"/>
+                  </g>
+                  <g class="dg-edge" data-kind="data">
+                    <path d="M679 976.5 C679 1030.3 578 1030.3 578 1084"/>
+                    <polygon class="dg-arrow" points="578,1090 574.2,1083 581.9,1083"/>
+                  </g>
+                  <g class="dg-edge" data-kind="call">
+                    <path d="M705 976.5 C705 1030.3 806 1030.3 806 1084"/>
+                    <polygon class="dg-arrow" points="806,1090 802.2,1083 809.9,1083"/>
+                  </g>
+                </g>
+                <g class="dg-nodes">
+                  <g class="dg-node" data-kind="person">
+                    <title>Người dùng</title>
+                    <rect x="370" y="28" width="188" height="64" rx="18"/>
+                    <text class="dg-title" x="464" y="49" text-anchor="middle">Người dùng</text>
+                    <text class="dg-sub" x="464" y="64" text-anchor="middle">Giao mục tiêu, duyệt thao</text>
+                    <text class="dg-sub" x="464" y="79" text-anchor="middle">tác rủi ro, theo dõi kết quả.</text>
+                  </g>
+                  <g class="dg-node" data-kind="container">
+                    <a href="../G1/module-charters.html#MOD-SHELL-001">
+                      <title>Giao diện · MOD-SHELL-001</title>
+                      <rect x="370" y="198" width="188" height="93" rx="8"/>
+                      <text class="dg-title" x="464" y="219" text-anchor="middle">Giao diện</text>
+                      <text class="dg-tech" x="464" y="233" text-anchor="middle">[React 19 · WebView]</text>
+                      <text class="dg-sub" x="464" y="248" text-anchor="middle">Hiển thị trạng thái, dòng sự</text>
+                      <text class="dg-sub" x="464" y="263" text-anchor="middle">kiện, hộp thoại duyệt. Không</text>
+                      <text class="dg-sub" x="464" y="278" text-anchor="middle">có quyền shell hay tệp.</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="container">
+                    <a href="../G1/module-charters.html#MOD-SHELL-001">
+                      <title>Rust Bridge · MOD-SHELL-001</title>
+                      <rect x="370" y="397" width="188" height="93" rx="8"/>
+                      <text class="dg-title" x="464" y="418" text-anchor="middle">Rust Bridge</text>
+                      <text class="dg-tech" x="464" y="432" text-anchor="middle">[Rust · Tauri 2]</text>
+                      <text class="dg-sub" x="464" y="447" text-anchor="middle">Kiểm capability, xác thực</text>
+                      <text class="dg-sub" x="464" y="462" text-anchor="middle">token duyệt, quản lý tiến</text>
+                      <text class="dg-sub" x="464" y="477" text-anchor="middle">trình Host.</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="container">
+                    <a href="../G1/module-charters.html#MOD-HOST-001">
+                      <title>Runtime Host · MOD-HOST-001</title>
+                      <rect x="370" y="596" width="188" height="93" rx="8"/>
+                      <text class="dg-title" x="464" y="617" text-anchor="middle">Runtime Host</text>
+                      <text class="dg-tech" x="464" y="631" text-anchor="middle">[Rust · tiến trình riêng]</text>
+                      <text class="dg-sub" x="464" y="646" text-anchor="middle">Nhận khung JSON-RPC qua</text>
+                      <text class="dg-sub" x="464" y="661" text-anchor="middle">stdio, giữ vòng đời, phục hồi</text>
+                      <text class="dg-sub" x="464" y="676" text-anchor="middle">sau sập.</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="component">
+                    <a href="../G1/module-charters.html#MOD-EXEC-001">
+                      <title>Điều phối tác vụ · MOD-EXEC-001</title>
+                      <rect x="370" y="765" width="188" height="64" rx="8"/>
+                      <text class="dg-title" x="464" y="786" text-anchor="middle">Điều phối tác vụ</text>
+                      <text class="dg-sub" x="464" y="801" text-anchor="middle">Máy trạng thái tác vụ và lan</text>
+                      <text class="dg-sub" x="464" y="816" text-anchor="middle">truyền lệnh hủy.</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="component">
+                    <a href="../G1/module-charters.html#MOD-MODEL-001">
+                      <title>Cổng mô hình · MOD-MODEL-001</title>
+                      <rect x="142" y="912.5" width="188" height="64" rx="8"/>
+                      <text class="dg-title" x="236" y="933.5" text-anchor="middle">Cổng mô hình</text>
+                      <text class="dg-sub" x="236" y="948.5" text-anchor="middle">Gọi nhà cung cấp, giới hạn</text>
+                      <text class="dg-sub" x="236" y="963.5" text-anchor="middle">token và số lần thử.</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="store">
+                    <a href="../G1/module-charters.html#MOD-MEM-001">
+                      <title>Kho phiên · MOD-MEM-001</title>
+                      <rect x="370" y="905" width="188" height="79" rx="8"/>
+                      <path class="dg-store-line" d="M370 912 H558"/>
+                      <text class="dg-title" x="464" y="926" text-anchor="middle">Kho phiên</text>
+                      <text class="dg-sub" x="464" y="941" text-anchor="middle">Trạng thái tác vụ, nhật ký</text>
+                      <text class="dg-sub" x="464" y="956" text-anchor="middle">audit, tách Dev và</text>
+                      <text class="dg-sub" x="464" y="971" text-anchor="middle">Production.</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="component">
+                    <a href="../G1/module-charters.html#MOD-TOOL-001">
+                      <title>Công cụ và policy · MOD-TOOL-001</title>
+                      <rect x="598" y="912.5" width="188" height="64" rx="8"/>
+                      <text class="dg-title" x="692" y="933.5" text-anchor="middle">Công cụ và policy</text>
+                      <text class="dg-sub" x="692" y="948.5" text-anchor="middle">Mặc định từ chối, kiểm đường</text>
+                      <text class="dg-sub" x="692" y="963.5" text-anchor="middle">dẫn, xin người duyệt.</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="external">
+                    <title>Nhà cung cấp mô hình AI</title>
+                    <rect x="28" y="1090" width="188" height="64" rx="8"/>
+                    <text class="dg-title" x="122" y="1111" text-anchor="middle">Nhà cung cấp mô hình AI</text>
+                    <text class="dg-sub" x="122" y="1126" text-anchor="middle">API mô hình ngôn ngữ, gọi</text>
+                    <text class="dg-sub" x="122" y="1141" text-anchor="middle">qua Internet.</text>
+                  </g>
+                  <g class="dg-node" data-kind="external">
+                    <title>Windows 11</title>
+                    <rect x="256" y="1090" width="188" height="64" rx="8"/>
+                    <text class="dg-title" x="350" y="1111" text-anchor="middle">Windows 11</text>
+                    <text class="dg-sub" x="350" y="1126" text-anchor="middle">Credential Manager, DPAPI</text>
+                    <text class="dg-sub" x="350" y="1141" text-anchor="middle">và Job Object.</text>
+                  </g>
+                  <g class="dg-node" data-kind="external">
+                    <title>Thư mục dự án</title>
+                    <rect x="484" y="1090" width="188" height="64" rx="8"/>
+                    <text class="dg-title" x="578" y="1111" text-anchor="middle">Thư mục dự án</text>
+                    <text class="dg-sub" x="578" y="1126" text-anchor="middle">Workspace người dùng cho</text>
+                    <text class="dg-sub" x="578" y="1141" text-anchor="middle">phép agent đọc và ghi.</text>
+                  </g>
+                  <g class="dg-node" data-kind="external">
+                    <title>Tiến trình công cụ</title>
+                    <rect x="712" y="1090" width="188" height="64" rx="8"/>
+                    <text class="dg-title" x="806" y="1111" text-anchor="middle">Tiến trình công cụ</text>
+                    <text class="dg-sub" x="806" y="1126" text-anchor="middle">Lệnh và công cụ do agent khởi</text>
+                    <text class="dg-sub" x="806" y="1141" text-anchor="middle">chạy.</text>
+                  </g>
+                </g>
+                <g class="dg-labels">
+                  <rect class="dg-label-bg" x="389.2" y="149.2" width="149.6" height="18" rx="3"/>
+                  <text class="dg-label" x="464" y="162.2" text-anchor="middle">Nhập mục tiêu, bấm duyệt</text>
+                  <a href="../G1/contracts-and-ipc.html#API-IPC-001">
+                    <rect class="dg-label-bg" x="350.8" y="348.2" width="94.2" height="18" rx="3"/>
+                    <text class="dg-label" x="397.9" y="361.2" text-anchor="middle">Command Tauri</text>
+                  </a>
+                  <rect class="dg-label-bg" x="483" y="321.8" width="86.6" height="18" rx="3"/>
+                  <text class="dg-label" x="526.3" y="334.8" text-anchor="middle">Sự kiện EVT-*</text>
+                  <a href="../G1/contracts-and-ipc.html#API-PROTO-001">
+                    <rect class="dg-label-bg" x="323.9" y="547.2" width="121.1" height="18" rx="3"/>
+                    <text class="dg-label" x="384.5" y="560.2" text-anchor="middle">JSON-RPC qua stdio</text>
+                  </a>
+                  <rect class="dg-label-bg" x="483" y="520.8" width="77.4" height="18" rx="3"/>
+                  <text class="dg-label" x="521.7" y="533.8" text-anchor="middle">Notification</text>
+                  <rect class="dg-label-bg" x="428.6" y="727.4" width="70.7" height="18" rx="3"/>
+                  <text class="dg-label" x="464" y="740.4" text-anchor="middle">Giao tác vụ</text>
+                  <rect class="dg-label-bg" x="253.1" y="872.1" width="74.2" height="18" rx="3"/>
+                  <text class="dg-label" x="290.2" y="885.1" text-anchor="middle">Gọi mô hình</text>
+                  <rect class="dg-label-bg" x="420.7" y="867.4" width="86.6" height="18" rx="3"/>
+                  <text class="dg-label" x="464" y="880.4" text-anchor="middle">Ghi trạng thái</text>
+                  <a href="../G1/contracts-and-ipc.html#API-TOOL-001">
+                    <rect class="dg-label-bg" x="598" y="872.1" width="79.7" height="18" rx="3"/>
+                    <text class="dg-label" x="637.8" y="885.1" text-anchor="middle">Chạy công cụ</text>
+                  </a>
+                  <rect class="dg-label-bg" x="536.4" y="921.5" width="83.1" height="18" rx="3"/>
+                  <text class="dg-label" x="578" y="934.5" text-anchor="middle">Nhật ký audit</text>
+                  <rect class="dg-label-bg" x="125.7" y="1038.3" width="46.8" height="18" rx="3"/>
+                  <text class="dg-label" x="149.1" y="1051.3" text-anchor="middle">HTTPS</text>
+                  <rect class="dg-label-bg" x="281.3" y="1038.3" width="83.1" height="18" rx="3"/>
+                  <text class="dg-label" x="322.9" y="1051.3" text-anchor="middle">Lấy khóa API</text>
+                  <rect class="dg-label-bg" x="547.8" y="1038.3" width="114.6" height="18" rx="3"/>
+                  <text class="dg-label" x="605.1" y="1051.3" text-anchor="middle">Đọc, ghi trong root</text>
+                  <rect class="dg-label-bg" x="711.5" y="1038.3" width="134.9" height="18" rx="3"/>
+                  <text class="dg-label" x="778.9" y="1051.3" text-anchor="middle">Chạy trong Job Object</text>
+                </g>
+              </svg>
+            </div>
+            <figcaption><strong>Bên trong WindAgent: bốn ranh giới tin cậy.</strong> Mức 2 của C4. Mỗi tầng chỉ tin tầng ngay dưới nó; dữ liệu từ tầng 4 luôn bị coi là không tin cậy. <span class="dg-legend"><span class="dg-key" data-kind="call">gọi</span> <span class="dg-key" data-kind="event">sự kiện</span> <span class="dg-key" data-kind="data">dữ liệu</span></span> <span class="dg-src">Nguồn: <code>docs/model/windagent.model.json</code> · sinh bởi <code>winddoc sync</code></span></figcaption>
+            <details class="dg-text">
+              <summary>Đọc sơ đồ dạng chữ</summary>
+              <ul>
+                <li>Người dùng — Giao mục tiêu, duyệt thao tác rủi ro, theo dõi kết quả.</li>
+                <li><strong>Tầng 1 · WebView — không tin cậy:</strong> <a href="../G1/module-charters.html#MOD-SHELL-001">Giao diện</a> — Hiển thị trạng thái, dòng sự kiện, hộp thoại duyệt. Không có quyền shell hay tệp.</li>
+                <li><strong>Tầng 2 · Rust Bridge — cổng kiểm quyền:</strong> <a href="../G1/module-charters.html#MOD-SHELL-001">Rust Bridge</a> — Kiểm capability, xác thực token duyệt, quản lý tiến trình Host.</li>
+                <li><strong>Tầng 3 · Runtime Host — thực thi và giữ bí mật:</strong> <a href="../G1/module-charters.html#MOD-HOST-001">Runtime Host</a> — Nhận khung JSON-RPC qua stdio, giữ vòng đời, phục hồi sau sập.</li>
+                <li><strong>Tầng 3 · Runtime Host — thực thi và giữ bí mật:</strong> <a href="../G1/module-charters.html#MOD-EXEC-001">Điều phối tác vụ</a> — Máy trạng thái tác vụ và lan truyền lệnh hủy.</li>
+                <li><strong>Tầng 3 · Runtime Host — thực thi và giữ bí mật:</strong> <a href="../G1/module-charters.html#MOD-MODEL-001">Cổng mô hình</a> — Gọi nhà cung cấp, giới hạn token và số lần thử.; <a href="../G1/module-charters.html#MOD-MEM-001">Kho phiên</a> — Trạng thái tác vụ, nhật ký audit, tách Dev và Production.; <a href="../G1/module-charters.html#MOD-TOOL-001">Công cụ và policy</a> — Mặc định từ chối, kiểm đường dẫn, xin người duyệt.</li>
+                <li><strong>Tầng 4 · Bên ngoài:</strong> Nhà cung cấp mô hình AI — API mô hình ngôn ngữ, gọi qua Internet.; Windows 11 — Credential Manager, DPAPI và Job Object.; Thư mục dự án — Workspace người dùng cho phép agent đọc và ghi.; Tiến trình công cụ — Lệnh và công cụ do agent khởi chạy.</li>
+              </ul>
+              <ul>
+                <li>Người dùng → Giao diện: Nhập mục tiêu, bấm duyệt</li>
+                <li>Giao diện → Rust Bridge: <a href="../G1/contracts-and-ipc.html#API-IPC-001">Command Tauri</a></li>
+                <li>Rust Bridge → Giao diện: Sự kiện EVT-*</li>
+                <li>Rust Bridge → Runtime Host: <a href="../G1/contracts-and-ipc.html#API-PROTO-001">JSON-RPC qua stdio</a></li>
+                <li>Runtime Host → Rust Bridge: Notification</li>
+                <li>Runtime Host → Điều phối tác vụ: Giao tác vụ</li>
+                <li>Điều phối tác vụ → Cổng mô hình: Gọi mô hình</li>
+                <li>Điều phối tác vụ → Kho phiên: Ghi trạng thái</li>
+                <li>Điều phối tác vụ → Công cụ và policy: <a href="../G1/contracts-and-ipc.html#API-TOOL-001">Chạy công cụ</a></li>
+                <li>Công cụ và policy → Kho phiên: Nhật ký audit</li>
+                <li>Cổng mô hình → Nhà cung cấp mô hình AI: HTTPS</li>
+                <li>Cổng mô hình → Windows 11: Lấy khóa API</li>
+                <li>Công cụ và policy → Thư mục dự án: Đọc, ghi trong root</li>
+                <li>Công cụ và policy → Tiến trình công cụ: Chạy trong Job Object</li>
+              </ul>
+            </details>
+          </figure>
+          <!-- /winddoc:sync diagram:containers -->
+          </section>
+
+          <section id="bay-module">
+            <h2>Bảy module</h2>
+            <p>Mỗi module có một charter riêng. <code>MOD-PROTO-001</code> chứa hợp đồng dùng chung nên mọi module khác đều dựa vào nó; sơ đồ vẽ nó thành thanh đáy thay vì sáu mũi tên. Hình này đọc thẳng quan hệ <code>depends-on</code> trong <a data-ref="DOC-G1-002" href="../G1/module-charters.html">charter module</a>: sửa charter là sơ đồ đổi theo ở lần <code>winddoc sync</code> kế tiếp.</p>
+          <!-- winddoc:sync diagram:modules -->
+          <figure class="diagram" data-view="modules">
+            <div class="diagram-canvas" role="region" tabindex="0" aria-label="Sơ đồ: Bảy module và chiều phụ thuộc">
+              <svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 526 602" width="526" height="602" aria-label="Bảy module và chiều phụ thuộc">
+                <title>Bảy module và chiều phụ thuộc</title>
+                <g class="dg-edges">
+                  <g class="dg-edge" data-kind="dep">
+                    <path d="M161 304 C161 330 470 330 470 356 L470 420 C470 446 269 446 269 472"/>
+                    <polygon class="dg-arrow" points="263,472 259.2,465 266.9,465"/>
+                  </g>
+                  <g class="dg-edge" data-kind="dep">
+                    <path d="M109 304 C109 331 122 331 122 358"/>
+                    <polygon class="dg-arrow" points="122,364 118.2,357 125.9,357"/>
+                  </g>
+                  <g class="dg-edge" data-kind="dep">
+                    <path d="M135 304 C135 330 346 330 346 356"/>
+                    <polygon class="dg-arrow" points="352,356 348.2,349 355.9,349"/>
+                  </g>
+                  <g class="dg-edge" data-kind="dep">
+                    <path d="M145 188 C145 211 135 211 135 234"/>
+                    <polygon class="dg-arrow" points="135,240 131.2,233 138.9,233"/>
+                  </g>
+                  <g class="dg-edge" data-kind="dep">
+                    <path d="M148 72 C148 95 145 95 145 118"/>
+                    <polygon class="dg-arrow" points="145,124 141.2,117 148.9,117"/>
+                  </g>
+                  <g class="dg-edge" data-kind="dep">
+                    <path d="M352 420 C352 446 243 446 243 472"/>
+                    <polygon class="dg-arrow" points="237,472 233.2,465 240.9,465"/>
+                  </g>
+                  <g class="dg-edge" data-kind="dep">
+                    <path d="M394 180 C394 210 483 210 483 240 L483 304 C483 330 496 330 496 356 L496 420 C496 446 295 446 295 472"/>
+                    <polygon class="dg-arrow" points="289,472 285.2,465 292.9,465"/>
+                  </g>
+                  <g class="dg-edge" data-kind="dep">
+                    <path d="M368 180 C368 211 378 211 378 242"/>
+                    <polygon class="dg-arrow" points="378,248 374.2,241 381.9,241"/>
+                  </g>
+                  <g class="dg-edge" data-kind="dep">
+                    <path d="M365 72 C365 98 263 98 263 124 L263 188 C263 218 346 218 346 248"/>
+                    <polygon class="dg-arrow" points="352,248 348.2,241 355.9,241"/>
+                  </g>
+                  <g class="dg-edge" data-kind="dep">
+                    <path d="M391 72 C391 99 381 99 381 126"/>
+                    <polygon class="dg-arrow" points="381,132 377.2,125 384.9,125"/>
+                  </g>
+                </g>
+                <g class="dg-nodes">
+                  <g class="dg-node" data-kind="module" data-status="approved">
+                    <a href="../G1/module-charters.html#MOD-EXEC-001">
+                      <title>MOD-EXEC-001 · Goal &amp; Agent Execution Runtime (đã duyệt)</title>
+                      <rect x="37" y="240" width="196" height="64" rx="8"/>
+                      <text class="dg-id" x="135" y="259" text-anchor="middle">MOD-EXEC-001</text>
+                      <text class="dg-title" x="135" y="275" text-anchor="middle">Goal &amp; Agent Execution</text>
+                      <text class="dg-title" x="135" y="291" text-anchor="middle">Runtime</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="approved">
+                    <a href="../G1/module-charters.html#MOD-HOST-001">
+                      <title>MOD-HOST-001 · Runtime Host &amp; Process Lifecycle (đã duyệt)</title>
+                      <rect x="47" y="124" width="196" height="64" rx="8"/>
+                      <text class="dg-id" x="145" y="143" text-anchor="middle">MOD-HOST-001</text>
+                      <text class="dg-title" x="145" y="159" text-anchor="middle">Runtime Host &amp; Process</text>
+                      <text class="dg-title" x="145" y="175" text-anchor="middle">Lifecycle</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="approved">
+                    <a href="../G1/module-charters.html#MOD-MEM-001">
+                      <title>MOD-MEM-001 · Session, Memory &amp; Storage (đã duyệt)</title>
+                      <rect x="165" y="472" width="196" height="48" rx="8"/>
+                      <text class="dg-id" x="263" y="491" text-anchor="middle">MOD-MEM-001</text>
+                      <text class="dg-title" x="263" y="507" text-anchor="middle">Session, Memory &amp; Storage</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="approved">
+                    <a href="../G1/module-charters.html#MOD-MODEL-001">
+                      <title>MOD-MODEL-001 · Model Gateway (đã duyệt)</title>
+                      <rect x="24" y="364" width="196" height="48" rx="8"/>
+                      <text class="dg-id" x="122" y="383" text-anchor="middle">MOD-MODEL-001</text>
+                      <text class="dg-title" x="122" y="399" text-anchor="middle">Model Gateway</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="in-review">
+                    <a href="../G3/modules.html#MOD-PLAT-001">
+                      <title>MOD-PLAT-001 · Platform Windows (đang duyệt)</title>
+                      <rect x="267" y="248" width="196" height="48" rx="8"/>
+                      <text class="dg-id" x="365" y="267" text-anchor="middle">MOD-PLAT-001</text>
+                      <text class="dg-title" x="365" y="283" text-anchor="middle">Platform Windows</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="approved">
+                    <a href="../G1/module-charters.html#MOD-SHELL-001">
+                      <title>MOD-SHELL-001 · Desktop Shell &amp; Rust Bridge (đã duyệt)</title>
+                      <rect x="50" y="24" width="196" height="48" rx="8"/>
+                      <text class="dg-id" x="148" y="43" text-anchor="middle">MOD-SHELL-001</text>
+                      <text class="dg-title" x="148" y="59" text-anchor="middle">Desktop Shell &amp; Rust Bridge</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="approved">
+                    <a href="../G1/module-charters.html#MOD-TOOL-001">
+                      <title>MOD-TOOL-001 · Tools, Policy, Sandbox &amp; Integrations (đã duyệt)</title>
+                      <rect x="254" y="356" width="196" height="64" rx="8"/>
+                      <text class="dg-id" x="352" y="375" text-anchor="middle">MOD-TOOL-001</text>
+                      <text class="dg-title" x="352" y="391" text-anchor="middle">Tools, Policy, Sandbox &amp;</text>
+                      <text class="dg-title" x="352" y="407" text-anchor="middle">Integrations</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="in-review">
+                    <a href="../G3/modules.html#MOD-WS-001">
+                      <title>MOD-WS-001 · Workspace Engine (đang duyệt)</title>
+                      <rect x="283" y="132" width="196" height="48" rx="8"/>
+                      <text class="dg-id" x="381" y="151" text-anchor="middle">MOD-WS-001</text>
+                      <text class="dg-title" x="381" y="167" text-anchor="middle">Workspace Engine</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="in-review">
+                    <a href="../G3/modules.html#MOD-XAGT-001">
+                      <title>MOD-XAGT-001 · External Agent Bridge (đang duyệt)</title>
+                      <rect x="280" y="24" width="196" height="48" rx="8"/>
+                      <text class="dg-id" x="378" y="43" text-anchor="middle">MOD-XAGT-001</text>
+                      <text class="dg-title" x="378" y="59" text-anchor="middle">External Agent Bridge</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-tone="base" data-status="approved">
+                    <a href="../G1/module-charters.html#MOD-PROTO-001">
+                      <title>MOD-PROTO-001 · Protocol &amp; Versioned Contracts</title>
+                      <rect x="24" y="538" width="478" height="46" rx="8"/>
+                      <text class="dg-title" x="263" y="557.5" text-anchor="middle">MOD-PROTO-001 · Protocol &amp; Versioned Contracts</text>
+                      <text class="dg-sub" x="263" y="572.5" text-anchor="middle">Nền chung: mọi module phía trên đều phụ thuộc</text>
+                    </a>
+                  </g>
+                </g>
+              </svg>
+            </div>
+            <figcaption><strong>Bảy module và chiều phụ thuộc.</strong> Vẽ thẳng từ quan hệ depends-on trong charter module. Mũi tên đi từ module dùng tới module được dùng; không được có vòng. <span class="dg-legend"><span class="dg-key" data-kind="dep">phụ thuộc vào</span></span> <span class="dg-src">Nguồn: quan hệ <code>data-ref</code> trong tài liệu · tự cập nhật bởi <code>winddoc sync</code></span></figcaption>
+            <details class="dg-text">
+              <summary>Đọc sơ đồ dạng chữ</summary>
+              <ul>
+                <li><a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a> Goal &amp; Agent Execution Runtime: phụ thuộc <a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a>, <a href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a>, <a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a>, <a href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a></li>
+                <li><a href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a> Runtime Host &amp; Process Lifecycle: phụ thuộc <a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>, <a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></li>
+                <li><a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a> Session, Memory &amp; Storage: phụ thuộc <a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></li>
+                <li><a href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a> Model Gateway: phụ thuộc <a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></li>
+                <li><a href="../G3/modules.html#MOD-PLAT-001">MOD-PLAT-001</a> Platform Windows: phụ thuộc <a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></li>
+                <li><a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a> Protocol &amp; Versioned Contracts: không phụ thuộc module nào</li>
+                <li><a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a> Desktop Shell &amp; Rust Bridge: phụ thuộc <a href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a>, <a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></li>
+                <li><a href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a> Tools, Policy, Sandbox &amp; Integrations: phụ thuộc <a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a>, <a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></li>
+                <li><a href="../G3/modules.html#MOD-WS-001">MOD-WS-001</a> Workspace Engine: phụ thuộc <a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a>, <a href="../G3/modules.html#MOD-PLAT-001">MOD-PLAT-001</a>, <a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></li>
+                <li><a href="../G3/modules.html#MOD-XAGT-001">MOD-XAGT-001</a> External Agent Bridge: phụ thuộc <a href="../G3/modules.html#MOD-PLAT-001">MOD-PLAT-001</a>, <a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a>, <a href="../G3/modules.html#MOD-WS-001">MOD-WS-001</a></li>
+              </ul>
+            </details>
+          </figure>
+          <!-- /winddoc:sync diagram:modules -->
+          </section>
+
+          <section id="luong-su-kien">
+            <h2>Luồng sự kiện</h2>
+            <p>Tầng dưới không gọi ngược lên UI; nó phát sự kiện định kiểu và tầng trên lắng nghe. Trường của từng sự kiện nằm trong <a data-ref="DOC-G1-003" href="../G1/contracts-and-ipc.html">hợp đồng IPC</a>.</p>
+          <!-- winddoc:sync diagram:events -->
+          <figure class="diagram" data-view="events">
+            <div class="diagram-canvas" role="region" tabindex="0" aria-label="Sơ đồ: Ai phát và ai nhận sự kiện">
+              <svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 804 462" width="804" height="462" aria-label="Ai phát và ai nhận sự kiện">
+                <title>Ai phát và ai nhận sự kiện</title>
+                <text class="dg-col-title" x="113" y="34" text-anchor="middle">Module phát</text>
+                <text class="dg-col-title" x="402" y="34" text-anchor="middle">Sự kiện</text>
+                <text class="dg-col-title" x="691" y="34" text-anchor="middle">Module nhận</text>
+                <g class="dg-edges">
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M206 109 C251 109 251 70 296 70"/>
+                    <polygon class="dg-arrow" points="302,70 295,73.9 295,66.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M206 123 C251 123 251 138 296 138"/>
+                    <polygon class="dg-arrow" points="302,138 295,141.9 295,134.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M206 304 C251 304 251 358 296 358"/>
+                    <polygon class="dg-arrow" points="302,358 295,361.9 295,354.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M206 372 C251 372 251 418 296 418"/>
+                    <polygon class="dg-arrow" points="302,418 295,421.9 295,414.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M206 244 C251 244 251 290 296 290"/>
+                    <polygon class="dg-arrow" points="302,290 295,293.9 295,286.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M206 184 C251 184 251 214 296 214"/>
+                    <polygon class="dg-arrow" points="302,214 295,217.9 295,210.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M502 365 C547 365 547 275 592 275"/>
+                    <polygon class="dg-arrow" points="598,275 591,278.9 591,271.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M502 425 C550 425 550 295 598 295"/>
+                    <polygon class="dg-arrow" points="598,289 591,292.9 591,285.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M502 70 C550 70 550 179 598 179"/>
+                    <polygon class="dg-arrow" points="598,185 591,188.9 591,181.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M502 138 C547 138 547 199 592 199"/>
+                    <polygon class="dg-arrow" points="598,199 591,202.9 591,195.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M502 351 C550 351 550 219 598 219"/>
+                    <polygon class="dg-arrow" points="598,213 591,216.9 591,209.2"/>
+                  </g>
+                  <g class="dg-edge" data-kind="event">
+                    <path d="M502 411 C550 411 550 233 598 233"/>
+                    <polygon class="dg-arrow" points="598,227 591,230.9 591,223.2"/>
+                  </g>
+                </g>
+                <g class="dg-nodes">
+                  <g class="dg-node" data-kind="module" data-status="approved">
+                    <a href="../G1/module-charters.html#MOD-EXEC-001">
+                      <title>MOD-EXEC-001 · Goal &amp; Agent Execution Runtime (đã duyệt)</title>
+                      <rect x="20" y="84" width="186" height="64" rx="8"/>
+                      <text class="dg-id" x="113" y="103" text-anchor="middle">MOD-EXEC-001</text>
+                      <text class="dg-title" x="113" y="119" text-anchor="middle">Goal &amp; Agent Execution</text>
+                      <text class="dg-title" x="113" y="135" text-anchor="middle">Runtime</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="approved">
+                    <a href="../G1/module-charters.html#MOD-MODEL-001">
+                      <title>MOD-MODEL-001 · Model Gateway (đã duyệt)</title>
+                      <rect x="20" y="280" width="186" height="48" rx="8"/>
+                      <text class="dg-id" x="113" y="299" text-anchor="middle">MOD-MODEL-001</text>
+                      <text class="dg-title" x="113" y="315" text-anchor="middle">Model Gateway</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="approved">
+                    <a href="../G1/module-charters.html#MOD-TOOL-001">
+                      <title>MOD-TOOL-001 · Tools, Policy, Sandbox &amp; Integrations (đã duyệt)</title>
+                      <rect x="20" y="340" width="186" height="64" rx="8"/>
+                      <text class="dg-id" x="113" y="359" text-anchor="middle">MOD-TOOL-001</text>
+                      <text class="dg-title" x="113" y="375" text-anchor="middle">Tools, Policy, Sandbox &amp;</text>
+                      <text class="dg-title" x="113" y="391" text-anchor="middle">Integrations</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="in-review">
+                    <a href="../G3/modules.html#MOD-WS-001">
+                      <title>MOD-WS-001 · Workspace Engine (đang duyệt)</title>
+                      <rect x="20" y="220" width="186" height="48" rx="8"/>
+                      <text class="dg-id" x="113" y="239" text-anchor="middle">MOD-WS-001</text>
+                      <text class="dg-title" x="113" y="255" text-anchor="middle">Workspace Engine</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="in-review">
+                    <a href="../G3/modules.html#MOD-XAGT-001">
+                      <title>MOD-XAGT-001 · External Agent Bridge (đang duyệt)</title>
+                      <rect x="20" y="160" width="186" height="48" rx="8"/>
+                      <text class="dg-id" x="113" y="179" text-anchor="middle">MOD-XAGT-001</text>
+                      <text class="dg-title" x="113" y="195" text-anchor="middle">External Agent Bridge</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="event" data-status="approved">
+                    <a href="../G1/contracts-and-ipc.html#EVT-EXEC-001">
+                      <title>EVT-EXEC-001 · TaskStateChanged (v1) (đã duyệt)</title>
+                      <rect x="302" y="46" width="200" height="48" rx="8"/>
+                      <text class="dg-id" x="402" y="65" text-anchor="middle">EVT-EXEC-001</text>
+                      <text class="dg-title" x="402" y="81" text-anchor="middle">TaskStateChanged (v1)</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="event" data-status="approved">
+                    <a href="../G1/contracts-and-ipc.html#EVT-EXEC-002">
+                      <title>EVT-EXEC-002 · TaskCancelAcknowledged (v1) (đã duyệt)</title>
+                      <rect x="302" y="106" width="200" height="64" rx="8"/>
+                      <text class="dg-id" x="402" y="125" text-anchor="middle">EVT-EXEC-002</text>
+                      <text class="dg-title" x="402" y="141" text-anchor="middle">TaskCancelAcknowledged</text>
+                      <text class="dg-title" x="402" y="157" text-anchor="middle">(v1)</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="event" data-status="in-review">
+                    <a href="../G3/protocol-v3.html#EVT-G3-001">
+                      <title>EVT-G3-001 · Cập nhật phiên (session/update) (đang duyệt)</title>
+                      <rect x="302" y="182" width="200" height="64" rx="8"/>
+                      <text class="dg-id" x="402" y="201" text-anchor="middle">EVT-G3-001</text>
+                      <text class="dg-title" x="402" y="217" text-anchor="middle">Cập nhật phiên</text>
+                      <text class="dg-title" x="402" y="233" text-anchor="middle">(session/update)</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="event" data-status="in-review">
+                    <a href="../G3/protocol-v3.html#EVT-G3-002">
+                      <title>EVT-G3-002 · Cập nhật workspace (workspace/update) (đang duyệt)</title>
+                      <rect x="302" y="258" width="200" height="64" rx="8"/>
+                      <text class="dg-id" x="402" y="277" text-anchor="middle">EVT-G3-002</text>
+                      <text class="dg-title" x="402" y="293" text-anchor="middle">Cập nhật workspace</text>
+                      <text class="dg-title" x="402" y="309" text-anchor="middle">(workspace/update)</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="event" data-status="approved">
+                    <a href="../G1/contracts-and-ipc.html#EVT-MODEL-001">
+                      <title>EVT-MODEL-001 · ModelStreamChunk (v1) (đã duyệt)</title>
+                      <rect x="302" y="334" width="200" height="48" rx="8"/>
+                      <text class="dg-id" x="402" y="353" text-anchor="middle">EVT-MODEL-001</text>
+                      <text class="dg-title" x="402" y="369" text-anchor="middle">ModelStreamChunk (v1)</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="event" data-status="approved">
+                    <a href="../G1/contracts-and-ipc.html#EVT-TOOL-001">
+                      <title>EVT-TOOL-001 · ApprovalRequested (v1) (đã duyệt)</title>
+                      <rect x="302" y="394" width="200" height="48" rx="8"/>
+                      <text class="dg-id" x="402" y="413" text-anchor="middle">EVT-TOOL-001</text>
+                      <text class="dg-title" x="402" y="429" text-anchor="middle">ApprovalRequested (v1)</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="approved">
+                    <a href="../G1/module-charters.html#MOD-EXEC-001">
+                      <title>MOD-EXEC-001 · Goal &amp; Agent Execution Runtime (đã duyệt)</title>
+                      <rect x="598" y="250" width="186" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="269" text-anchor="middle">MOD-EXEC-001</text>
+                      <text class="dg-title" x="691" y="285" text-anchor="middle">Goal &amp; Agent Execution</text>
+                      <text class="dg-title" x="691" y="301" text-anchor="middle">Runtime</text>
+                    </a>
+                  </g>
+                  <g class="dg-node" data-kind="module" data-status="approved">
+                    <a href="../G1/module-charters.html#MOD-SHELL-001">
+                      <title>MOD-SHELL-001 · Desktop Shell &amp; Rust Bridge (đã duyệt)</title>
+                      <rect x="598" y="174" width="186" height="64" rx="8"/>
+                      <text class="dg-id" x="691" y="193" text-anchor="middle">MOD-SHELL-001</text>
+                      <text class="dg-title" x="691" y="209" text-anchor="middle">Desktop Shell &amp; Rust</text>
+                      <text class="dg-title" x="691" y="225" text-anchor="middle">Bridge</text>
+                    </a>
+                  </g>
+                </g>
+              </svg>
+            </div>
+            <figcaption><strong>Ai phát và ai nhận sự kiện.</strong> Tầng dưới chỉ báo ngược lên UI bằng sự kiện định kiểu. Vẽ từ quan hệ emits và consumes. <span class="dg-legend"><span class="dg-key" data-kind="event">sự kiện</span></span> <span class="dg-src">Nguồn: quan hệ <code>data-ref</code> trong tài liệu · tự cập nhật bởi <code>winddoc sync</code></span></figcaption>
+            <details class="dg-text">
+              <summary>Đọc sơ đồ dạng chữ</summary>
+              <ul>
+                <li><a href="../G1/contracts-and-ipc.html#EVT-EXEC-001">EVT-EXEC-001</a> TaskStateChanged (v1): phát bởi <a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>; nhận bởi <a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></li>
+                <li><a href="../G1/contracts-and-ipc.html#EVT-EXEC-002">EVT-EXEC-002</a> TaskCancelAcknowledged (v1): phát bởi <a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>; nhận bởi <a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></li>
+                <li><a href="../G3/protocol-v3.html#EVT-G3-001">EVT-G3-001</a> Cập nhật phiên (session/update): phát bởi <a href="../G3/modules.html#MOD-XAGT-001">MOD-XAGT-001</a>; nhận bởi —</li>
+                <li><a href="../G3/protocol-v3.html#EVT-G3-002">EVT-G3-002</a> Cập nhật workspace (workspace/update): phát bởi <a href="../G3/modules.html#MOD-WS-001">MOD-WS-001</a>; nhận bởi —</li>
+                <li><a href="../G1/contracts-and-ipc.html#EVT-MODEL-001">EVT-MODEL-001</a> ModelStreamChunk (v1): phát bởi <a href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a>; nhận bởi <a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>, <a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></li>
+                <li><a href="../G1/contracts-and-ipc.html#EVT-TOOL-001">EVT-TOOL-001</a> ApprovalRequested (v1): phát bởi <a href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a>; nhận bởi <a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a>, <a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></li>
+              </ul>
+            </details>
+          </figure>
+          <!-- /winddoc:sync diagram:events -->
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="index.html"><span>← Trước</span>Tổng quan bằng sơ đồ</a>
+          <a class="next" href="flows.html"><span>Tiếp →</span>Luồng chạy từng bước</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ATLAS-001</code> · rev 1 · Nguồn: <code>docs/atlas/architecture.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ranh-gioi">Bốn ranh giới tin cậy</a></li>
+        <li><a href="#bay-module">Bảy module</a></li>
+        <li><a href="#luong-su-kien">Luồng sự kiện</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

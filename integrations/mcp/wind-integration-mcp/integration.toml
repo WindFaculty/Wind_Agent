@@ -1,9 +1,0 @@
-id = "mcp"
-protocol_version = 1
-integration_version = "1.0.0"
-
-[server]
-backend = "fixture"
-
-[limitations]
-notes = "Tools are validated at deployment; the effect class and resource requirements are assigned by deployment policy because MCP does not define them."

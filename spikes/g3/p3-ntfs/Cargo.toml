@@ -1,0 +1,13 @@
+[package]
+name = "wa-poc-p3-ntfs"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.145"
+sha2 = "=0.10.9"
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Memory", "Win32_Security"] }
+
+# Standalone spike, not part of the root workspace.
+[workspace]

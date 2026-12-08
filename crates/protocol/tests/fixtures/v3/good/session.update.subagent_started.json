@@ -1,0 +1,10 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 17,
+  "update": {
+    "type": "subagent_started",
+    "child_session_id": "ses-child-1",
+    "agent": "codex",
+    "task": "Rà soát thay đổi"
+  }
+}

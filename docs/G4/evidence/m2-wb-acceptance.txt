@@ -1,0 +1,76 @@
+M2 acceptance on the real desktop app — feat/m2, Windows 11 x64 dev machine, 2026-12-08
+Driver: WebView2 CDP (scripts/m2/wb.ts for WB-M2-01..04, scripts/m1/wb.ts for the M1 regression set WB-01..10).
+Models: NVIDIA minimaxai/minimax-m3.1-flash, OpenRouter recursive/flint-v1.1:free, Ollama 0.40.21 tev1:4b-q4_K_M (RTX 5060 Laptop GPU 8 GB),
+        Exa search, Microsoft Edge (persistent WindAgent profile), Codex CLI 0.167.0.
+Keys came from Windows Credential Manager (WindAgentV2.Dev/*) and were never printed.
+
+== WB-M2-01..04 (bun scripts/m2/wb.ts all --out-dir target/m2-evidence/wb-m2-final)
+WB-M2-01  PASS  20 s  (started 2026-12-08T15:32:37.847Z)
+  [ok] pick “Tự động” in the composer — picker shows Tự động
+  [ok] the turn is routed by the auto model — state completed; source deterministic, tier light, task chat, 0 ms
+  [ok] the chosen model answers — calls nvidia/minimaxai/minimax-m3.1-flash
+  [ok] the turn header shows “Tự động →” and the routing reason — Tự động → minimax-m3.1-flash | nvidia/minimaxai/minimax-m3.1-flash · Hạng nhẹ · Loại việc: chat · Nguồn: phân loại nhanh · 0 ms · Ghi chú: Model phân loại cục bộ chưa nạp; dùng phân loại nhanh và đang nạp sẵn ở nền.
+  [ok] the cold classifier is loaded in the background — tev1:4b-q4_K_M resident 1 ms after the first turn
+  [ok] a warm turn is routed by the Ollama classifier — state completed; source decision_model, tier standard, task code, confidence 0.5855, 133 ms
+WB-M2-02  PASS  166 s  (started 2026-12-08T15:32:57.684Z)
+  [ok] the turn completes — state completed
+  [ok] web_search ran and shows citations — 20 citations, backend Nguồn tìm kiếm: Exa
+  [ok] the result is labelled untrusted — label shown
+WB-M2-03  PASS  9 s  (started 2026-12-08T15:35:43.892Z)
+  [ok] the turn completes — state completed; asks allowed 0
+  [ok] the agent reports the page title — AgentTiêu đề chính xác của trang là: Example Domain.
+  [ok] the Browser side view lists the run — https://example.com/Đang chạy
+  [ok] the info pane Browser tab shows the page title — Example Domain
+WB-M2-04  PASS  5 s  (started 2026-12-08T15:35:53.261Z)
+  [ok] Ollama status and GPU are shown — Phiên bản 0.40.21 | NVIDIA GeForce RTX 5060 Laptop GPU5.4 GB / 8 GB VRAM
+  [ok] “Kiểm tra khóa” for nvidia — Kết nối tốt · 359 ms
+
+Earlier WB-M2 runs found three product bugs, fixed in c7e2f51c before this run:
+  - the cold classifier warm-up used /api/generate, which Ollama refuses for decision models -> warm-up through /v1/systemone;
+  - saving the UI layout sent cached settings and wiped auto_model tiers saved since startup -> reload settings before saving;
+  - Monaco collapsed to one line inside centre tabs -> .editor-pane flex: 1.
+
+== M1 regression WB-01..10 on the final M2 build (bun scripts/m1/wb.ts all --out-dir target/m2-evidence/wb-m1-final)
+WB-01  PASS  16 s  (started 2026-12-08T15:39:40.000Z)
+  [ok] open the fixture from the recent workspace list — workspace view rendered
+  [ok] open a file from the tree and show it in the editor — src/math.js rendered
+  [ok] a path outside the workspace is refused — refused with path_out_of_scope
+WB-02  PASS  68 s  (started 2026-12-08T15:39:56.217Z)
+  [ok] model A answers with the README marker — call nvidia/minimaxai/minimax-m3.1-flash
+  [ok] switching to model B applies to the next call — call openrouter/recursive/flint-v1.1:free
+WB-03  PASS  68 s  (started 2026-12-08T15:41:04.407Z)
+  [ok] cancel a streaming turn twice with the same result — cancelled 98451966-d1f3-4e66-95a9-3c9c24afb343
+  [ok] cancel a running child process and leave no ping behind — killed ping 4820
+  [ok] a new turn can start after cancelling — turn 5d16c8d0-e2c9-4576-b732-8d20ce9caeeb completed
+WB-04  PASS  17 s  (started 2026-12-08T15:42:12.400Z)
+  [ok] start a slow command and close the window mid-turn — closed via wm_close
+  [ok] relaunch, show Interrupted and resume exactly once — resumed 42225ee9-7434-4788-925e-8db43828f58c
+WB-05  PASS  82 s  (started 2026-12-08T15:42:29.734Z)
+  [ok] agent fixes three files and runs the test command — all three files fixed; node test.js passes
+  [ok] review reverts exactly one hunk — main.js hunk reverted; other two fixes kept
+  [ok] agent commits in English and answers in Vietnamese — subject: Fix add, percentOf, and summarize bugs
+WB-06  PASS  78 s  (started 2026-12-08T15:43:51.746Z)
+  [ok] ask-list produces three cards and mixed decisions — categories: install_or_download, delete, secret_file
+  [ok] denied install, allowed delete and denied secret have visible outcomes — delete applied; install and secret denied
+WB-07  PASS  82 s  (started 2026-12-08T15:45:09.856Z)
+  [ok] cross the compaction threshold and continue the next turn — compaction 7ec001a2-14eb-45ac-a255-59611d14698b; next turn dca51302-c7e7-4e08-a7bc-9102a41255bf completed
+WB-08  PASS  211 s  (started 2026-12-08T15:46:31.573Z)
+  [ok] parent delegates to an internal sub-agent and to Codex — parent turn completed
+  [ok] internal sub-agent edit is a ChangeSet with source subagent — src/math.js changed through a subagent ChangeSet
+  [ok] Codex edit is a ChangeSet with source external_agent — NOTES.md captured as external_agent (codex-cli 0.167.0)
+  [ok] review screen lists the sub-agent ChangeSets — 2 ChangeSet(s) listed
+WB-09  MANUAL  4 s  (started 2026-12-08T15:50:03.013Z)
+  [ok] both Dev keys report has_key — nvidia + openrouter have keys
+  [ok] refresh the model catalogue — catalogue refreshed
+  [ok] usage screen shows the calls made by earlier scenarios — 13 calls across 1 day groups
+  [manual] store a provider key through the Windows credential dialog — Open Model → provider → Đặt khóa…, paste a key into the Windows dialog and confirm. This step cannot be automated over CDP.
+WB-10  PASS  283 s  (started 2026-12-08T15:50:07.223Z)
+  [ok] user edits and saves with a base version — // user edit e466e9
+  [ok] editor is read-only during an agent turn — locked banner shown and save disabled
+  [ok] external edit during an agent edit is reported as a conflict — tool reported a conflict
+
+WB-09: the Windows key dialog step cannot be driven through CDP and stays manual, as in M1.
+
+== Secret canary (crates/platform/examples/secret_canary.rs; counts only, values never printed)
+M1 regression profile + traffic: profile dev, 794 files, 107087211 bytes scanned, keys present {'exa': True, 'gemini': True, 'nvidia': True, 'openrouter': True}, occurrences {'exa': 0, 'gemini': 0, 'nvidia': 0, 'openrouter': 0}, leak_total 0, pass True
+WB-M2 profile: profile dev, 982 files, 89559914 bytes scanned, keys present {'exa': True, 'gemini': True, 'nvidia': True, 'openrouter': True}, occurrences {'exa': 0, 'gemini': 0, 'nvidia': 0, 'openrouter': 0}, leak_total 0, pass True

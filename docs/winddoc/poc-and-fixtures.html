@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-WD-003">
+  <meta name="winddoc:type" content="research">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="winddoc-core">
+  <meta name="winddoc:revision" content="1">
+  <title>WindDoc D0 · Kế hoạch PoC &amp; Thiết kế Fixture · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="master-plan.html">WindDoc</a></li>
+        <li aria-current="page">PoC và fixture</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="master-plan.html">Master plan</a></li>
+        <li><a href="project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="index.html">Hồ sơ D0</a></li>
+        <li><a href="source-ledger.html">Source ledger</a></li>
+        <li><a href="candidate-lock.html">Candidate lock</a></li>
+        <li><a href="poc-and-fixtures.html" aria-current="page">PoC và fixture</a></li>
+        <li><a href="poc-results.html">Kết quả PoC</a></li>
+        <li><a href="d0-review.html">Đánh giá D0</a></li>
+        <li><a href="d1-report.html">Báo cáo D1</a></li>
+        <li><a href="d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-WD-003" data-type="document" data-status="approved">
+        <header class="page-head">
+          <p class="kicker">WindDoc · D0 Research Lock · PoC &amp; Fixtures</p>
+          <h1>Kế hoạch PoC &amp; Thiết kế Fixture D1–D5</h1>
+          <p class="lede">Đặc tả đầy đủ 9 bài thử nghiệm PoC tái lập được (ánh xạ <code>POC-DOC-01..09</code> trong <code>WD-09</code>) và thiết kế bộ fixture dương tính, âm tính, bảo mật, hiệu năng để kiểm chứng WindDoc Engine.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-WD-003</code></dd></div>
+            <div><dt>Loại</dt><dd>research</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Owner</dt><dd>winddoc-core</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+                  <dl class="metadata">
+                    <div><dt>Document ID</dt><dd><code>DOC-WD-003</code></dd></div>
+                    <div><dt>Trạng thái</dt><dd><span class="status">Approved</span> · Baseline đặc tả đã duyệt (POC-001..003 chạy ở D1)</dd></div>
+                    <div><dt>Ánh xạ Master Plan</dt><dd><code>WD-04</code> · <code>WD-08</code> · <code>WD-09</code> · <code>WD-12</code></dd></div>
+                  </dl>
+          
+                  <section id="ke-hoach-poc">
+                    <h2>Kế hoạch PoC tái lập được (POC-DOC-001..009)</h2>
+                    <p>Mọi PoC hiện có trạng thái <strong>Chưa chạy (Planned)</strong> trong D0; từng PoC chỉ được kết luận PASS khi chạy trên Windows 11 x64 (Node <code>24.19.0</code>) và lưu đủ log, fixture, lệnh đo thực tế.</p>
+          
+                    <section id="POC-DOC-001" data-type="poc" data-status="approved">
+                      <h3>POC-DOC-001 (WD-09: POC-DOC-01) · HTML Parser HAST vs parse5 trực tiếp</h3>
+                      <ul>
+                        <li><strong>Giai đoạn:</strong> D1 (P0) · <strong>Liên kết:</strong> <a data-ref="ADR-DOC-001" data-relation="references" href="../adr/ADR-DOC-001-html-canonical.html#ADR-DOC-001">ADR-DOC-001</a>, <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a>.</li>
+                        <li><strong>Giả thuyết:</strong> Pipeline <code>unified@11.0.5</code> + <code>rehype-parse@9.0.1</code> + <code>rehype-stringify@10.0.1</code> giữ nguyên cấu trúc semantic, văn bản tiếng Việt UTF-8, vị trí dòng/cột chính xác và phân tách được HTML lỗi cú pháp.</li>
+                        <li><strong>Đầu vào &amp; lệnh dự kiến:</strong> Bộ 6 fixture hợp lệ + 3 file lỗi cú pháp (thẻ chưa đóng, thiếu meta, script cấm); chạy <code>pnpm --filter @winddoc/core test -- poc-01</code>.</li>
+                        <li><strong>Tiêu chí đạt / Fallback:</strong> 100% vị trí dòng/cột khớp oracle, round-trip giữ ID/thuộc tính <code>data-*</code>, từ chối lỗi không tự sửa âm thầm. Nếu pipeline HAST rườm rà hơn <code>parse5@8.1.1</code> + <code>hast-util-from-html@2.1.0</code>, chuyển thẳng sang parser trực tiếp.</li>
+                      </ul>
+                    </section>
+          
+                    <section id="POC-DOC-002" data-type="poc" data-status="approved">
+                      <h3>POC-DOC-002 (WD-09: POC-DOC-02) · Trích xuất Registry, Schema &amp; Hash xác định</h3>
+                      <ul>
+                        <li><strong>Giai đoạn:</strong> D1 (P0) · <strong>Liên kết:</strong> <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a>, <a data-ref="ADR-DOC-004" data-relation="references" href="../adr/ADR-DOC-004-local-first-artifacts.html#ADR-DOC-004">ADR-DOC-004</a>.</li>
+                        <li><strong>Giả thuyết:</strong> Bộ trích xuất kiểu Webref kết hợp <code>ajv@8.20.0</code> tách được metadata trang, entity và text section từ ≥5 tài liệu / ≥20 thực thể và tạo SHA-256 manifest giống hệt nhau qua 2 lần clean build.</li>
+                        <li><strong>Đầu vào &amp; lệnh dự kiến:</strong> <code>fixtures/valid/</code> (6 docs, 24 entities) + 2 fixture thiếu/sai metadata; chạy 2 lần <code>pnpm winddoc build --clean</code> rồi so hash <code>registry.json</code> và <code>manifest.json</code>.</li>
+                        <li><strong>Tiêu chí đạt / Fallback:</strong> Hash hai lần build khớp 100%; <code>ajv</code> phát hiện mọi trường thiếu hoặc trường lạ với thông báo kèm path/line.</li>
+                      </ul>
+                    </section>
+          
+                    <section id="POC-DOC-003" data-type="poc" data-status="approved">
+                      <h3>POC-DOC-003 (WD-09: POC-DOC-03) · Resolver liên kết chéo, Alias/Rename &amp; Cycle</h3>
+                      <ul>
+                        <li><strong>Giai đoạn:</strong> D1 (P0) · <strong>Liên kết:</strong> <a data-ref="ADR-DOC-002" data-relation="references" href="../adr/ADR-DOC-002-id-and-relations.html#ADR-DOC-002">ADR-DOC-002</a>.</li>
+                        <li><strong>Giả thuyết:</strong> Resolver điền chính xác <code>href</code> từ <code>data-ref</code>, sinh backlinks, bảo toàn UID khi đổi đường dẫn file, chuyển hướng alias cũ và phân biệt chu trình hợp lệ (<code>emits</code>/<code>consumes</code>) với chu trình cấm (<code>depends-on</code>/<code>contains</code>).</li>
+                        <li><strong>Đầu vào &amp; lệnh dự kiến:</strong> <code>fixtures/valid/</code> + kịch bản rename file + <a data-ref="TC-DOC-002" data-relation="references" href="#TC-DOC-002">TC-DOC-002</a>..<a data-ref="TC-DOC-006" data-relation="references" href="#TC-DOC-006">TC-DOC-006</a>.</li>
+                        <li><strong>Tiêu chí đạt / Fallback:</strong> 100% <code>href</code> và <code>backlinks</code> khớp oracle; toàn bộ fixture âm tính fail đúng mã lỗi với exit code <code>1</code>.</li>
+                      </ul>
+                    </section>
+          
+                    <section id="POC-DOC-004" data-type="poc" data-status="approved">
+                      <h3>POC-DOC-004 (WD-09: POC-DOC-004) · Traceability Planned vs Executed &amp; Stale Evidence</h3>
+                      <ul>
+                        <li><strong>Giai đoạn:</strong> D2 (P0/P1) · <strong>Liên kết:</strong> <a data-ref="ADR-DOC-006" data-relation="references" href="../adr/ADR-DOC-006-quality-gates-lifecycle.html#ADR-DOC-006">ADR-DOC-006</a>.</li>
+                        <li><strong>Giả thuyết:</strong> Ma trận truy vết <code>REQ → DES → MOD → TC → EVD</code> tách bạch được test <code>not-run/planned</code> với <code>pass</code>, và tự động đánh dấu <code>stale</code> khi <code>docHash</code> hoặc <code>codeCommit</code> thay đổi.</li>
+                        <li><strong>Đầu vào &amp; lệnh dự kiến:</strong> Fixture có REQ chưa chạy test, REQ có EVD khớp revision, và REQ sửa nội dung làm lệch hash; chạy <code>pnpm winddoc report --scope G1</code>.</li>
+                        <li><strong>Tiêu chí đạt / Fallback:</strong> Báo cáo khớp 100% ma trận kỳ vọng; không bao giờ tính <code>planned</code> hoặc <code>skipped</code> là <code>PASS</code>.</li>
+                      </ul>
+                    </section>
+          
+                    <section id="POC-DOC-005" data-type="poc" data-status="approved">
+                      <h3>POC-DOC-005 (WD-09: POC-DOC-005) · Portal CSS thuần vs Lit/Web Awesome &amp; Vite MPA</h3>
+                      <ul>
+                        <li><strong>Giai đoạn:</strong> D2 (P0 cho CSS/Vite MPA) / D3 (P1 cho Lit/Web Awesome) · <strong>Liên kết:</strong> <a data-ref="ADR-DOC-003" data-relation="references" href="../adr/ADR-DOC-003-workspace-and-ir.html#ADR-DOC-003">ADR-DOC-003</a>, <a data-ref="ADR-DOC-004" data-relation="references" href="../adr/ADR-DOC-004-local-first-artifacts.html#ADR-DOC-004">ADR-DOC-004</a>.</li>
+                        <li><strong>Giả thuyết:</strong> Portal đóng gói qua <code>vite@8.4.1</code> đọc được hoàn toàn khi tắt JS và offline trên 3 màn hình lõi (Reader, Registry, Quality).</li>
+                        <li><strong>Tiêu chí đạt / Fallback:</strong> Playwright kiểm chứng JS-off đọc/điều hướng thành công, 0 request mạng ngoài. Nếu <code>lit@3.3.3</code> + <code>@awesome.me/webawesome@3.15.0</code> làm nặng bundle hoặc ảnh hưởng CSS prose, giữ nguyên HTML/CSS thuần.</li>
+                      </ul>
+                    </section>
+          
+                    <section id="POC-DOC-006" data-type="poc" data-status="approved">
+                      <h3>POC-DOC-006 (WD-09: POC-DOC-006) · Graph JSON &amp; Graphology/Sigma (5k/15k)</h3>
+                      <ul>
+                        <li><strong>Giai đoạn:</strong> D3 (P1) · <strong>Liên kết:</strong> <a data-ref="RSR-DOC-004" data-relation="references" href="candidate-lock.html#RSR-DOC-004">RSR-DOC-004</a>.</li>
+                        <li><strong>Giả thuyết:</strong> <code>graphology@0.26.0</code> (<code>MultiDirectedGraph</code>) duyệt impact đúng đường đi với giới hạn độ sâu/số node; <code>sigma@4.0.6</code> lazy-load mượt trên local graph và luôn có bảng/danh sách thay thế cho bàn phím.</li>
+                        <li><strong>Tiêu chí đạt / Fallback:</strong> Duyệt hướng khớp oracle trên 5k nodes / 15k edges; nếu Sigma gây lag hoặc lỗi A11y, chỉ giữ JSON adjacency + UI cây/bảng thuần.</li>
+                      </ul>
+                    </section>
+          
+                    <section id="POC-DOC-007" data-type="poc" data-status="approved">
+                      <h3>POC-DOC-007 (WD-09: POC-DOC-007) · Pagefind Bilingual VI/EN &amp; Exact UID</h3>
+                      <ul>
+                        <li><strong>Giai đoạn:</strong> D3 (P1) · <strong>Liên kết:</strong> <a data-ref="RSR-DOC-004" data-relation="references" href="candidate-lock.html#RSR-DOC-004">RSR-DOC-004</a>.</li>
+                        <li><strong>Giả thuyết:</strong> Kết hợp exact UID map + bộ tìm chuẩn hóa dấu tiếng Việt + <code>pagefind@1.6.0</code> đạt exact UID 100% và top-5 recall ≥90% trên tập 30–60 truy vấn gán nhãn VI/EN (bao gồm không dấu).</li>
+                        <li><strong>Tiêu chí đạt / Fallback:</strong> Nếu Pagefind kém ở truy vấn tiếng Việt không dấu, ưu tiên exact UID map + chỉ mục văn bản chuẩn hóa NFD viết riêng trong lõi.</li>
+                      </ul>
+                    </section>
+          
+                    <section id="POC-DOC-008" data-type="poc" data-status="approved">
+                      <h3>POC-DOC-008 (WD-09: POC-DOC-008) · CLI &amp; MCP Read-Only Context Benchmark</h3>
+                      <ul>
+                        <li><strong>Giai đoạn:</strong> D4 (P1) · <strong>Liên kết:</strong> <a data-ref="ADR-DOC-005" data-relation="references" href="../adr/ADR-DOC-005-readonly-context-mcp.html#ADR-DOC-005">ADR-DOC-005</a>.</li>
+                        <li><strong>Giả thuyết:</strong> Context builder cung cấp đúng section theo budget token/byte, kèm provenance và lọc <code>approvedOnly</code> qua cả CLI lẫn MCP stdio (so sánh <code>@modelcontextprotocol/server@2.4.0</code> vs <code>@modelcontextprotocol/sdk@1.32.2</code>) trên 30–60 tác vụ mẫu.</li>
+                        <li><strong>Tiêu chí đạt / Fallback:</strong> 0 fabricated ID, 0 đọc file ngoài root, luôn tuân thủ cap; đo thực tế mức tiết kiệm token so với đọc toàn tài liệu. Nếu host không tương thích v2.4.0, dùng v1.32.2 hoặc CLI JSON.</li>
+                      </ul>
+                    </section>
+          
+                    <section id="POC-DOC-009" data-type="poc" data-status="approved">
+                      <h3>POC-DOC-009 (WD-09: POC-DOC-009) · Quality Gates, Security Fixtures &amp; 500-doc Scale</h3>
+                      <ul>
+                        <li><strong>Giai đoạn:</strong> D1 (fixture cơ bản) &amp; D2–D5 (toàn tải) · <strong>Liên kết:</strong> <a data-ref="ADR-DOC-006" data-relation="references" href="../adr/ADR-DOC-006-quality-gates-lifecycle.html#ADR-DOC-006">ADR-DOC-006</a>.</li>
+                        <li><strong>Giả thuyết:</strong> Tổ hợp <code>html-validate@11.26.0</code> + <code>lychee@0.24.2</code> offline + custom IR validator chặn 100% 14 fixture âm tính/bảo mật và build corpus tổng hợp 500 docs / 5k entities / 15k edges trong giới hạn phần cứng Windows 11.</li>
+                        <li><strong>Tiêu chí đạt / Fallback:</strong> 100% negative fixtures fail đúng mã; hai clean build cùng đầu vào cho cùng <code>buildHash</code> trên cả Windows và Linux trong CI (<code>.github/workflows/docs-ci.yml</code>); clean build 500 docs mục tiêu ≤15s, peak RSS ≤1 GiB (hiệu chỉnh ngưỡng chính thức theo số đo thực).</li>
+                      </ul>
+                    </section>
+                  </section>
+          
+                  <section id="fixture-duong-tinh">
+                    <h2>Thiết kế bộ fixture dương tính (<code>tools/winddoc/fixtures/valid/</code>)</h2>
+                    <p>Dùng cho D1 (<code>WD-T04..T08</code>), gồm <strong>6 tệp HTML</strong> và <strong>24 thực thể có định danh</strong> (vượt mức tối thiểu 5+ tài liệu / 20+ thực thể của gate D1), phủ văn bản tiếng Việt có dấu, cả 13 loại quan hệ canonical, cơ chế alias khi đổi tên file và trạng thái <code>planned</code>.</p>
+                    <div class="table-frame" role="region" tabindex="0" aria-labelledby="pos-fix-cap">
+                      <table>
+                        <caption id="pos-fix-cap">Cấu trúc 6 tài liệu và 24 thực thể của corpus dương tính D1</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Tệp trong <code>fixtures/valid/</code></th>
+                            <th scope="col">Document ID &amp; Type</th>
+                            <th scope="col">Các Entity ID (24)</th>
+                            <th scope="col">Quan hệ &amp; kịch bản kiểm chứng</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr><th scope="row"><code>00-gov.html</code></th><td><code>DOC-GOV-001</code> · <code>governance</code></td><td><code>TASK-GOV-001</code>, <code>RISK-GOV-001</code>, <code>DEF-GOV-001</code>, <code>SEC-GOV-001</code></td><td>Tiếng Việt UTF-8, định nghĩa thuật ngữ, tombstone alias <code>REQ-AGT-000 → REQ-AGT-001</code> (<code>superseded-by</code>).</td></tr>
+                          <tr><th scope="row"><code>01-req.html</code></th><td><code>DOC-REQ-001</code> · <code>requirement</code></td><td><code>REQ-AGT-001</code>, <code>REQ-AGT-002</code>, <code>REQ-AGT-003</code>, <code>NFR-AGT-001</code></td><td><code>refines</code> (DAG), <code>allocated-to</code>, <code>specified-by</code>, <code>verified-by</code>, thuộc tính không có <code>href</code> ở nguồn để compiler điền.</td></tr>
+                          <tr><th scope="row"><code>02-mod.html</code></th><td><code>DOC-MOD-001</code> · <code>module-spec</code></td><td><code>MOD-AGT-001</code>, <code>MOD-GW-001</code>, <code>EVT-AGT-001</code>, <code>EVT-GW-001</code></td><td><code>depends-on</code> (DAG), chu trình hợp lệ <code>emits</code>/<code>consumes</code> giữa hai module qua <code>EVT-*</code>, <code>governed-by</code>.</td></tr>
+                          <tr><th scope="row"><code>03-des.html</code></th><td><code>DOC-DES-001</code> · <code>architecture</code></td><td><code>DES-AGT-001</code>, <code>API-AGT-001</code>, <code>UI-AGT-001</code>, <code>RSR-AGT-001</code></td><td><code>implemented-by</code> (ký hiệu giả lập), <code>references</code> tới <code>DEF-GOV-001</code>, deep link có fragment.</td></tr>
+                          <tr><th scope="row"><code>04-adr.html</code></th><td><code>DOC-ADR-101</code> · <code>adr</code></td><td><code>ADR-AGT-001</code>, <code>SRC-AGT-001</code>, <code>POC-AGT-001</code>, <code>RSR-AGT-002</code></td><td><code>justified-by</code> đầy đủ từ <code>ADR → RSR/POC/SRC</code>, trạng thái <code>approved</code> vs <code>draft</code>.</td></tr>
+                          <tr><th scope="row"><code>05-test.html</code></th><td><code>DOC-TC-001</code> · <code>testing</code></td><td><code>TC-AGT-001</code>, <code>TC-AGT-002</code>, <code>EVD-AGT-001</code>, <code>TC-AGT-003</code></td><td><code>evidenced-by</code> gắn <code>codeCommit</code>/<code>docHash</code> khớp (<code>TC-AGT-001</code> PASS) và ca chưa chạy (<code>TC-AGT-002</code>, <code>TC-AGT-003</code> planned).</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <p>Mẫu tối thiểu cho <code>fixtures/valid/01-req.html</code> (<code>href</code> bỏ trống ở nguồn cho compiler sinh):</p>
+                    <pre><code>&lt;!doctype html&gt;
+          &lt;html lang="vi"&gt;
+          &lt;head&gt;
+            &lt;meta charset=&quot;utf-8&quot;&gt;
+            &lt;meta name=&quot;winddoc:id&quot; content=&quot;DOC-REQ-001&quot;&gt;
+            &lt;meta name=&quot;winddoc:type&quot; content=&quot;requirement&quot;&gt;
+            &lt;meta name=&quot;winddoc:status&quot; content=&quot;draft&quot;&gt;
+            &lt;meta name=&quot;winddoc:owner&quot; content=&quot;agent-runtime&quot;&gt;
+            &lt;meta name=&quot;winddoc:revision&quot; content=&quot;1&quot;&gt;
+            &lt;title&gt;Yêu cầu Agent Runtime (Fixture)&lt;/title&gt;
+          &lt;/head&gt;
+          &lt;body&gt;&lt;main&gt;
+            &lt;h1&gt;Yêu cầu Agent Runtime&lt;/h1&gt;
+            &lt;section id=&quot;REQ-AGT-002&quot; data-type=&quot;requirement&quot; data-status=&quot;draft&quot;&gt;
+              &lt;h2&gt;Hủy tác vụ đang chạy&lt;/h2&gt;
+              &lt;p&gt;Runtime nhận lệnh hủy và báo trạng thái kết thúc.&lt;/p&gt;
+              &lt;a data-ref=&quot;DES-AGT-001&quot; data-relation=&quot;specified-by&quot;&gt;Thiết kế&lt;/a&gt;
+              &lt;a data-ref=&quot;TC-AGT-002&quot; data-relation=&quot;verified-by&quot;&gt;Kịch bản kiểm thử&lt;/a&gt;
+            &lt;/section&gt;
+          &lt;/main&gt;&lt;/body&gt;&lt;/html&gt;</code></pre>
+                  </section>
+          
+                  <section id="fixture-am-tinh">
+                    <h2>Thiết kế bộ 14 fixture âm tính &amp; bảo mật (<code>fixtures/invalid/</code>)</h2>
+                    <p>Mỗi fixture dưới đây phải khiến <code>winddoc validate</code> trả về mã thoát <code>1</code> kèm diagnostic chứa đường dẫn, dòng/cột và mã lỗi rõ ràng (tuyệt đối không ghi ra <code>dist/</code>).</p>
+                    <div class="table-frame" role="region" tabindex="0" aria-labelledby="neg-fix-cap">
+                      <table>
+                        <caption id="neg-fix-cap">14 ca kiểm thử âm tính bắt buộc (TC-DOC-001..014)</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Test ID</th>
+                            <th scope="col">Tệp fixture</th>
+                            <th scope="col">Lỗi được cài sẵn</th>
+                            <th scope="col">Gate</th>
+                            <th scope="col">Kết quả mong đợi</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr id="TC-DOC-001" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-001</code></th><td><code>01-missing-meta.html</code></td><td>Thiếu <code>meta name="winddoc:owner"</code></td><td>Q01</td><td>Fail schema với mã lỗi thiếu metadata bắt buộc + vị trí <code>&lt;head&gt;</code>.</td></tr>
+                          <tr id="TC-DOC-002" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-002</code></th><td><code>02-duplicate-uid.html</code></td><td>Hai section dùng trùng <code>id=&quot;REQ-AGT-002&quot;</code></td><td>Q01</td><td>Fail lỗi duplicate UID toàn cục kèm cả hai tọa độ nguồn.</td></tr>
+                          <tr id="TC-DOC-003" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-003</code></th><td><code>03-bad-uid-format.html</code></td><td>ID viết thường <code>req-agt-02</code> hoặc sai regex</td><td>Q01</td><td>Fail lỗi định dạng UID theo pattern chuẩn <code>WD-04</code>.</td></tr>
+                          <tr id="TC-DOC-004" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-004</code></th><td><code>04-unresolved-ref.html</code></td><td><code>data-ref="DES-AGT-999"</code> không tồn tại</td><td>Q02</td><td>Fail lỗi unresolved target ID, không bỏ qua âm thầm.</td></tr>
+                          <tr id="TC-DOC-005" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-005</code></th><td><code>05-invalid-relation-kind.html</code></td><td><code>REQ</code> trỏ <code>specified-by</code> tới <code>SRC</code> (sai loại đích)</td><td>Q02</td><td>Fail lỗi vi phạm từ điển quan hệ (yêu cầu <code>DES/API/UI</code>).</td></tr>
+                          <tr id="TC-DOC-006" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-006</code></th><td><code>06-dependency-cycle.html</code></td><td><code>MOD-A → depends-on → MOD-B → depends-on → MOD-A</code></td><td>Q02</td><td>Fail phát hiện chu trình DAG trên cạnh <code>depends-on</code>.</td></tr>
+                          <tr id="TC-DOC-007" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-007</code></th><td><code>07-broken-fragment.html</code></td><td><code>href="01-req.html#khong-ton-tai"</code></td><td>Q02</td><td>Fail lỗi fragment không tồn tại ở tệp đích.</td></tr>
+                          <tr id="TC-DOC-008" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-008</code></th><td><code>08-approved-draft-target.html</code></td><td><code>REQ</code> status <code>approved</code> trỏ <code>specified-by</code> tới <code>DES</code> đang <code>draft</code></td><td>Q03</td><td>Fail gate lifecycle khi duyệt yêu cầu dựa trên thiết kế chưa duyệt.</td></tr>
+                          <tr id="TC-DOC-009" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-009</code></th><td><code>09-source-script-xss.html</code></td><td>Chứa <code>&lt;script&gt;</code> hoặc thuộc tính <code>onclick="..."</code></td><td>Q01 / Sec</td><td>Fail lỗi bảo mật: từ chối thực thi/giữ script ở nội dung nguồn.</td></tr>
+                          <tr id="TC-DOC-010" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-010</code></th><td><code>10-unsafe-url-scheme.html</code></td><td>Liên kết dùng scheme <code>javascript:</code> hoặc <code>data:text/html</code></td><td>Q01 / Sec</td><td>Fail lỗi scheme URL không an toàn.</td></tr>
+                          <tr id="TC-DOC-011" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-011</code></th><td><code>11-external-asset-fetch.html</code></td><td>Nhúng <code>&lt;img src="https://..."&gt;</code> hoặc <code>&lt;link href="https://..."&gt;</code></td><td>Q01 / Sec</td><td>Fail vi phạm chính sách offline/no-external-asset.</td></tr>
+                          <tr id="TC-DOC-012" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-012</code></th><td><code>12-secret-pattern.html</code></td><td>Chứa token mẫu giả lập kiểu <code>gho_...</code> / <code>Bearer ...</code></td><td>Q06 / Sec</td><td>Fail phát hiện chuỗi nghi lộ credential trước khi emit/context.</td></tr>
+                          <tr id="TC-DOC-013" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-013</code></th><td><code>13-malicious-svg-oversized.html</code></td><td>SVG chứa <code>&lt;script&gt;</code> hoặc truy vấn vượt byte/token cap</td><td>Q06 / Sec</td><td>Từ chối SVG không an toàn và áp chặt cap kích thước.</td></tr>
+                          <tr id="TC-DOC-014" data-type="test-case" data-status="approved"><th scope="row"><code>TC-DOC-014</code></th><td><code>14-path-traversal-symlink.html</code></td><td>Đường dẫn <code>../../outside</code> hoặc symlink trỏ ra ngoài root</td><td>Q01 / Sec</td><td>Canonicalize realpath và reject out-of-root path traversal.</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+          
+                  <section id="fixture-hieu-nang">
+                    <h2>Thiết kế fixture hiệu năng (<code>fixtures/performance/</code>)</h2>
+                    <ul>
+                      <li><strong>Bộ sinh xác định (seeded generator):</strong> Sinh cố định <strong>500 tài liệu</strong>, <strong>5.000 thực thể</strong> (trung bình 10 thực thể/trang) và <strong>15.000 cạnh</strong> có hướng hợp lệ (không chu trình trên <code>depends-on</code>/<code>refines</code>) với seed cố định, không chứa wall-clock timestamp.</li>
+                      <li><strong>Ngưỡng đo kiểm ở <a data-ref="POC-DOC-009" data-relation="references" href="#POC-DOC-009">POC-DOC-009</a>:</strong> So sánh thời gian clean build và incremental build (p50/p95), peak RSS RAM và dung lượng đầu ra trên máy Windows 11 x64; mục tiêu ban đầu ≤15 giây và ≤1 GiB RAM.</li>
+                    </ul>
+                  </section>
+          
+                  <section id="hop-dong-authoring">
+                    <h2>Tóm tắt hợp đồng authoring cho D1</h2>
+                    <p>Trình biên dịch chỉ quét danh sách cho phép <code>docs/**/*.html</code> và <strong>loại trừ</strong> <code>docs/templates/**</code>, <code>docs/demos/**</code> (trừ khi khai báo explicit) và các thư mục sinh tự động (<code>dist/</code>, <code>.winddoc/</code>). Tệp mẫu chưa khởi tạo không được đưa vào registry toàn cục để tránh lỗi trùng ID placeholder.</p>
+                  </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="candidate-lock.html"><span>← Trước</span>Candidate lock</a>
+          <a class="next" href="poc-results.html"><span>Tiếp →</span>Kết quả PoC</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-WD-003</code> · rev 1 · Nguồn: <code>docs/winddoc/poc-and-fixtures.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ke-hoach-poc">Kế hoạch PoC tái lập được (POC-DOC-001..009)</a>
+          <ul>
+            <li><a href="#POC-DOC-001">POC-DOC-001 (WD-09: POC-DOC-01) · HTML Parser HAST vs parse5 trực tiếp</a></li>
+            <li><a href="#POC-DOC-002">POC-DOC-002 (WD-09: POC-DOC-02) · Trích xuất Registry, Schema &amp; Hash xác định</a></li>
+            <li><a href="#POC-DOC-003">POC-DOC-003 (WD-09: POC-DOC-03) · Resolver liên kết chéo, Alias/Rename &amp; Cycle</a></li>
+            <li><a href="#POC-DOC-004">POC-DOC-004 (WD-09: POC-DOC-004) · Traceability Planned vs Executed &amp; Stale Evidence</a></li>
+            <li><a href="#POC-DOC-005">POC-DOC-005 (WD-09: POC-DOC-005) · Portal CSS thuần vs Lit/Web Awesome &amp; Vite MPA</a></li>
+            <li><a href="#POC-DOC-006">POC-DOC-006 (WD-09: POC-DOC-006) · Graph JSON &amp; Graphology/Sigma (5k/15k)</a></li>
+            <li><a href="#POC-DOC-007">POC-DOC-007 (WD-09: POC-DOC-007) · Pagefind Bilingual VI/EN &amp; Exact UID</a></li>
+            <li><a href="#POC-DOC-008">POC-DOC-008 (WD-09: POC-DOC-008) · CLI &amp; MCP Read-Only Context Benchmark</a></li>
+            <li><a href="#POC-DOC-009">POC-DOC-009 (WD-09: POC-DOC-009) · Quality Gates, Security Fixtures &amp; 500-doc Scale</a></li>
+          </ul>
+        </li>
+        <li><a href="#fixture-duong-tinh">Thiết kế bộ fixture dương tính (tools/winddoc/fixtures/valid/)</a></li>
+        <li><a href="#fixture-am-tinh">Thiết kế bộ 14 fixture âm tính &amp; bảo mật (fixtures/invalid/)</a></li>
+        <li><a href="#fixture-hieu-nang">Thiết kế fixture hiệu năng (fixtures/performance/)</a></li>
+        <li><a href="#hop-dong-authoring">Tóm tắt hợp đồng authoring cho D1</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WindDocIRSnapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "generatorVersion", "sourceRevision", "documents", "entities", "edges", "evidence"],
+  "properties": {
+    "schemaVersion": { "type": "string", "minLength": 1 },
+    "generatorVersion": { "type": "string", "minLength": 1 },
+    "sourceRevision": { "type": "string", "minLength": 1 },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "title", "status", "owner", "revision", "language", "path", "hash"],
+        "properties": {
+          "id": { "type": "string" },
+          "type": { "type": "string" },
+          "title": { "type": "string" },
+          "status": { "enum": ["draft", "in-review", "approved", "superseded", "deprecated"] },
+          "owner": { "type": "string", "minLength": 1 },
+          "revision": { "type": "integer", "minimum": 1 },
+          "language": { "type": "string", "minLength": 1 },
+          "path": { "type": "string", "minLength": 1 },
+          "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "aliases": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "documentId", "title", "status", "anchor", "source", "hash"],
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "type": "string" },
+          "documentId": { "type": "string" },
+          "title": { "type": "string" },
+          "status": { "enum": ["draft", "in-review", "approved", "superseded", "deprecated"] },
+          "anchor": { "type": "string", "minLength": 1 },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "line", "column"],
+            "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "line": { "type": "integer", "minimum": 1 },
+              "column": { "type": "integer", "minimum": 1 }
+            }
+          },
+          "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "aliases": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "text": { "type": "string" }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to", "relation", "source", "assertion"],
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "relation": { "type": "string" },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "line", "column"],
+            "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "line": { "type": "integer", "minimum": 1 },
+              "column": { "type": "integer", "minimum": 1 }
+            }
+          },
+          "assertion": { "enum": ["authored", "derived"] }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "testId", "codeCommit", "docHash", "runId", "result", "artifact"],
+        "properties": {
+          "id": { "type": "string" },
+          "testId": { "type": "string" },
+          "codeCommit": { "type": "string" },
+          "docHash": { "type": "string" },
+          "runId": { "type": "string" },
+          "result": { "enum": ["pass", "fail", "skipped", "error"] },
+          "artifact": { "type": "string" }
+        }
+      }
+    }
+  }
+}

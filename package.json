@@ -1,0 +1,19 @@
+{
+  "name": "windagent-v2",
+  "private": true,
+  "packageManager": "bun@1.4.5",
+  "workspaces": ["apps/desktop"],
+  "scripts": {
+    "bootstrap": "bun scripts/g0.ts bootstrap",
+    "dev": "bun scripts/g0.ts dev",
+    "check": "bun scripts/g0.ts check",
+    "test": "bun scripts/g0.ts test",
+    "build": "bun scripts/g0.ts build",
+    "smoke": "bun scripts/g0.ts smoke",
+    "gen:protocol": "cargo run --quiet --locked --bin gen-schema -p windagent-protocol && bun scripts/gen-protocol.ts"
+  },
+  "devDependencies": {
+    "json-schema-to-typescript": "16.0.0",
+    "prettier": "3.10.2"
+  }
+}

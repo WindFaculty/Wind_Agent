@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G3-001">
+  <meta name="winddoc:type" content="research">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="4">
+  <title>Nghiên cứu OSS và câu hỏi trước thiết kế · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G3 · Kiến trúc M1</a></li>
+        <li aria-current="page">Nghiên cứu OSS và câu hỏi</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="modules.html">Crate và module M1</a></li>
+        <li><a href="protocol-v3.html">Protocol v3</a></li>
+        <li><a href="agent-runtime.html">Agent runtime</a></li>
+        <li><a href="workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="model-gateway.html">Model gateway</a></li>
+        <li><a href="desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="oss-research.html" aria-current="page">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G3-001" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">G3 · Chuẩn bị thiết kế kiến trúc M1</p>
+          <h1>Nghiên cứu mã nguồn mở và câu hỏi trước khi chốt kiến trúc</h1>
+          <p class="lede">Trang này tổng hợp hiện trạng WindAgent V2, kết quả đọc mã 11 dự án mã nguồn mở, câu trả lời vòng 1 của chủ dự án, nghiên cứu vòng 2 về WindRouter, Workspace Engine và Monaco, cùng các quyết định và câu hỏi còn mở trước khi thiết kế kiến trúc G3. Trạng thái: chờ chủ dự án duyệt; chưa có thiết kế nào được viết.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G3-001</code></dd></div>
+            <div><dt>Loại</dt><dd>research</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>4</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Bản sửa 4 (07/12/2026): chủ dự án đã trả lời <a href="#con-lai">năm câu cuối</a>; mọi quyết định trong <a href="#quyet-dinh">bảng quyết định</a> đã được chốt. Bước tiếp theo là ADR, PoC và thiết kế kiến trúc G3. Bản sửa 2 và 3 đã thêm câu trả lời vòng 1, vòng 2 và nghiên cứu WindRouter, Workspace Engine, Monaco.</p>
+
+          <section id="cach-lam">
+            <h2>Phạm vi và cách nghiên cứu</h2>
+            <dl class="kv">
+              <dt>Ngày</dt><dd>07/12/2026</dd>
+              <dt>Mốc mã</dt><dd>Nhánh <code>docs/redesign</code> @ <code>963cf8b</code></dd>
+              <dt>Nguồn nội bộ</dt><dd>Hồ sơ G0, G1, G2, <a href="../product/agent-workbench.html">DOC-PROD-001</a>, các ADR và khoảng 6.300 dòng Rust/TypeScript</dd>
+              <dt>Nguồn ngoài</dt><dd>11 repo clone nông ngày 07/12/2026; HEAD ghi trong <a href="#du-an">bảng dự án</a></dd>
+            </dl>
+            <p>Tám subagent OpenCode chạy song song ở chế độ chỉ đọc, không truy cập mạng:</p>
+            <ul>
+              <li>7 <code>worker</code> (<code>opencode-go/deepseek-v4.1-flash</code>), mỗi worker đọc mã một nhóm repo theo một đề bài chung.</li>
+              <li>1 <code>reviewer</code> (<code>opencode/subq-savant-1.4-free</code>) rà soát khoảng trống trong repo WindAgent.</li>
+            </ul>
+            <p>Vòng 2 dùng thêm 6 <code>worker</code> cùng model, chạy song song, chỉ đọc: Codex <code>apply_patch</code> (<code>474d057</code>), công cụ tệp OpenCode (<code>4c358e7</code>), buffer và <code>action_log</code> của Zed (<code>fdba18a</code>), Monaco 0.58.0 (<code>e9e9150</code>) cùng phần editor của VS Code (<code>b0cde0c</code>), đặc tả LSP 3.18/3.19 (<code>78d0093</code>), và WindRouter (<code>8423eb0</code> cộng thay đổi chưa commit).</p>
+            <div class="callout">
+              <strong>Mức xác minh</strong>
+              <p>Claude đối chiếu ngẫu nhiên 3–5 trích dẫn <code>tệp:dòng</code> trong mỗi báo cáo worker với mã thật và chưa thấy trích dẫn bịa. Với báo cáo reviewer, các khoảng trống ghi “Đã đối chiếu” trong <a href="#khoang-trong">bảng khoảng trống</a> đã được kiểm trên mã; các mục còn lại là phát hiện của reviewer, chưa kiểm lại. Kết luận về dự án ngoài dựa trên mã ở HEAD đã ghi, không dựa trên tài liệu quảng bá.</p>
+            </div>
+          </section>
+
+          <section id="hien-trang">
+            <h2>Hiện trạng WindAgent V2</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="gate-caption">
+              <table>
+                <caption id="gate-caption">Trạng thái các gate và mốc</caption>
+                <thead><tr><th scope="col">Hạng mục</th><th scope="col">Trạng thái</th><th scope="col">Ghi chú</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">G0 · Nền tảng</th><td><span class="chip" data-state="pass">PASS</span></td><td>12/12 tiêu chí, 05/12/2026</td></tr>
+                  <tr><th scope="row">G1 · Kiến trúc</th><td><span class="chip" data-state="approved">Approved</span></td><td>Duyệt 07/12/2026: 4 ranh giới tin cậy, 7 module dạng DAG, IPC v2, ADR-G1-001..003</td></tr>
+                  <tr><th scope="row">G2 · Vertical slice</th><td><span class="chip" data-state="pass">Mức C</span></td><td>7/7 TC-G1 PASS @ <code>963cf8b</code> với provider mô phỏng <code>LocalDeterministicProvider</code></td></tr>
+                  <tr><th scope="row">M1 · Workspace và chat</th><td><span class="chip" data-state="planned">Planned</span></td><td>DOC-PROD-001 (Draft): workspace, chat với 2 model thật, tiếp tục phiên; nghiệm thu WB-01..05</td></tr>
+                  <tr><th scope="row">M2, M3</th><td><span class="chip" data-state="planned">Planned</span></td><td>M2 sửa mã có duyệt diff; M3 skill, adapter, MCP</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <h3 id="diem-manh">Điểm mạnh cần giữ</h3>
+            <p>Ở các điểm dưới đây, WindAgent đã chặt hơn mọi dự án được khảo sát. Thiết kế G3 giữ nguyên chúng.</p>
+            <ul>
+              <li>Runtime host là sidecar tách tiến trình, nằm trong Job Object <code>KILL_ON_JOB_CLOSE</code>.</li>
+              <li>Credential lưu bằng Windows Credential Manager và DPAPI theo từng profile. OpenCode, Cline và cấu hình mặc định của Codex lưu khóa API thô trong tệp hoặc SQLite.</li>
+              <li>Chặn junction NTFS, có test thật.</li>
+              <li>Trạng thái <code>Interrupted</code> sau crash và hủy lũy đẳng.</li>
+              <li>Framing độ dài có trần, <code>deny_unknown_fields</code>, CSP chặt, tách profile Dev/Prod.</li>
+            </ul>
+          </section>
+
+          <section id="khoang-trong">
+            <h2>Khoảng trống trong mã hiện tại</h2>
+            <p>Reviewer ghi nhận 29 khoảng trống. Bảng dưới liệt kê theo mức ảnh hưởng; cột cuối ghi mức xác minh.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="gap-caption">
+              <table>
+                <caption id="gap-caption">Khoảng trống theo nhóm ảnh hưởng</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">Nhóm</th><th scope="col">Mô tả</th><th scope="col">Xác minh</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">GAP-01</th><td>Chặn M1</td><td>Chưa có thực thể Session/Turn, chỉ có Task. UI sinh <code>sessionId</code> mới mỗi lần mount.</td><td>Reviewer</td></tr>
+                  <tr><th scope="row">GAP-02</th><td>Chặn M1</td><td>Không có API mở workspace, liệt kê cây hay đọc tệp. <code>register_workspace</code> không có nơi gọi.</td><td>Reviewer</td></tr>
+                  <tr><th scope="row">GAP-03</th><td>Chặn M1</td><td>Không có danh mục model; provider cứng là <code>"local"</code>.</td><td>Reviewer</td></tr>
+                  <tr><th scope="row">GAP-04</th><td>Chặn M1</td><td>Trait <code>ModelProvider</code> chỉ nhận <code>prompt: String</code>, không có messages, tool call hay model id. Gateway gom toàn bộ chunk vào bộ đệm rồi mới phát, nên giao diện không nhận stream thật.</td><td><span class="chip" data-state="pass">Đã đối chiếu</span></td></tr>
+                  <tr><th scope="row">GAP-05</th><td>Chặn M1</td><td>Chỉ thị test <code>[tool:…]</code> và <code>[simulate:…]</code> được phân tích từ prompt người dùng ngay trong đường chạy production. Chưa có vòng lặp model → tool.</td><td><span class="chip" data-state="pass">Đã đối chiếu</span></td></tr>
+                  <tr><th scope="row">GAP-06</th><td>Chặn M1</td><td><code>state.json</code> được ghi lại toàn bộ ở mỗi chuyển trạng thái và mỗi chunk output, trong lúc giữ mutex.</td><td><span class="chip" data-state="pass">Đã đối chiếu</span></td></tr>
+                  <tr><th scope="row">GAP-25</th><td>Chặn M1</td><td><code>state.json</code> không có schema version; đổi cấu trúc là host không khởi động được.</td><td>Reviewer</td></tr>
+                  <tr><th scope="row">GAP-07</th><td>Hợp đồng, bảo mật</td><td>Stdout/stderr tiến trình con được <code>read_to_end</code> vào RAM trước khi áp trần 16 KiB.</td><td><span class="chip" data-state="pass">Đã đối chiếu</span></td></tr>
+                  <tr><th scope="row">GAP-08</th><td>Hợp đồng, bảo mật</td><td>Khi đạt 512 KiB, <code>events.jsonl</code> và <code>audit.jsonl</code> bị cắt về 0, mất lịch sử và audit.</td><td><span class="chip" data-state="pass">Đã đối chiếu</span></td></tr>
+                  <tr><th scope="row">GAP-10</th><td>Hợp đồng, bảo mật</td><td>Notification dùng trần 1 MiB thay vì trần đã thương lượng; writer lặng lẽ bỏ khung quá cỡ.</td><td><span class="chip" data-state="pass">Đã đối chiếu</span></td></tr>
+                  <tr><th scope="row">GAP-11</th><td>Hợp đồng, bảo mật</td><td>Response đến muộn sau timeout làm bridge fail mọi request đang chờ và ngừng đọc.</td><td><span class="chip" data-state="pass">Đã đối chiếu</span></td></tr>
+                  <tr><th scope="row">GAP-12</th><td>Hợp đồng, bảo mật</td><td>Approval id không gắn với task, tool, đường dẫn hay nội dung được duyệt.</td><td>Reviewer</td></tr>
+                  <tr><th scope="row">GAP-16</th><td>Hợp đồng, bảo mật</td><td>Không kiểm tra lại cờ hủy giữa lúc duyệt xong và <code>fs::write</code>.</td><td><span class="chip" data-state="pass">Đã đối chiếu</span></td></tr>
+                  <tr><th scope="row">GAP-17</th><td>Hợp đồng, bảo mật</td><td>Redaction bỏ sót <code>"api_key":"…"</code> khi giá trị không có tiền tố nhận dạng. Các lớp PEM, bearer và token có tiền tố vẫn hoạt động.</td><td><span class="chip" data-state="pass">Đối chiếu một phần</span></td></tr>
+                  <tr><th scope="row">GAP-18</th><td>Hợp đồng, bảo mật</td><td>Retry phát lại chunk cũ và tính ngân sách theo từng lần thử.</td><td><span class="chip" data-state="pass">Đã đối chiếu</span></td></tr>
+                  <tr><th scope="row">GAP-22</th><td>Hợp đồng, bảo mật</td><td>Bridge chỉ cho shutdown 450 ms trong khi host chờ tới 2 s.</td><td><span class="chip" data-state="pass">Đã đối chiếu</span></td></tr>
+                  <tr><th scope="row">GAP-09, 14, 15, 19, 20, 24, 28, 29</th><td>Hợp đồng, bảo mật</td><td><code>seq_no</code> chỉ có ở một loại sự kiện và trùng lúc start; version/capability không được thực thi; hủy không có watchdog; khóa lũy đẳng <code>a::b</code> bị đụng; UI bỏ sự kiện đến trước response; <code>fs_read</code> đọc nguyên tệp trước khi áp trần; nhãn <code>untrusted</code> bị bỏ khi phát output; host không ghi log.</td><td>Reviewer</td></tr>
+                  <tr><th scope="row">GAP-13, 21, 23, 26, 27</th><td>Khác</td><td>Registry tool cứng, manifest thiếu JSON schema; <code>FrameTransport</code> của ADR-G1-001 không được dùng; thiếu test hủy khi đang chờ duyệt; DTO lệch bảng API-IPC-001; trần byte tính theo ký tự.</td><td>Reviewer</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout warning">
+              <strong>Kết luận</strong>
+              <p>Nền bảo mật và vòng đời tiến trình đúng hướng. Tầng dữ liệu hội thoại, model gateway và vòng lặp agent cần thiết kế lại thay vì mở rộng tại chỗ; phần lớn khoảng trống trên nằm trong các tầng này.</p>
+            </div>
+          </section>
+
+          <section id="du-an">
+            <h2>Mười một dự án đã khảo sát</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="oss-caption">
+              <table>
+                <caption id="oss-caption">Dự án, phiên bản đã đọc và điểm đáng học</caption>
+                <thead><tr><th scope="col">Dự án</th><th scope="col">HEAD</th><th scope="col">Giấy phép</th><th scope="col">Kiến trúc</th><th scope="col">Đáng học nhất</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">OpenAI Codex (<code>codex-rs</code>)</th><td><code>474d057</code> · 07/12</td><td>Apache-2.0</td><td>Lõi Rust nhiều crate; app-server giao tiếp kiểu JSON-RPC (không đúng 2.0) qua stdio hoặc WebSocket</td><td>Mô hình Thread → Turn → Item; approval do server gửi; JSONL là nguồn sự thật, SQLite là chỉ mục. Tiếp tục sau crash bằng cách ghi <code>TurnAborted</code> rồi mở lượt mới, không phát lại tool. Đã bỏ Chat Completions, chỉ dùng Responses API.</td></tr>
+                  <tr><th scope="row">OpenCode</th><td><code>4c358e7</code> · 07/12</td><td>MIT</td><td>Server HTTP + SSE, client mỏng. Bản desktop đã chuyển từ Tauri sang Electron.</td><td>Event store và projection trong SQLite có <code>seq</code>; ruleset allow/ask/deny; snapshot bằng shadow git. Cần tránh: tự tiếp tục lượt cũ sau restart, credential lưu thô.</td></tr>
+                  <tr><th scope="row">ACP (agent-client-protocol)</th><td><code>25c9255</code> · 07/12</td><td>Apache-2.0</td><td>JSON-RPC ngắt dòng giữa editor và agent</td><td>Từ vựng <code>session/update</code>, <code>tool_call</code>, <code>request_permission</code>, <code>StopReason</code>. Bản v2 bỏ quyền đọc/ghi tệp và terminal phía client, khớp ranh giới tin cậy của WindAgent.</td></tr>
+                  <tr><th scope="row">Zed (các crate agent)</th><td><code>fdba18a</code> · 07/12</td><td>GPL-3.0 · chỉ tham khảo</td><td>Một trait <code>AgentConnection</code> dùng chung cho agent nội bộ và ACP</td><td>Reducer <code>acp_thread</code>; <code>action_log</code> giữ baseline, hunk chưa duyệt, rebase sửa của người dùng và undo; thứ tự quyền: luật cứng → deny → confirm → allow.</td></tr>
+                  <tr><th scope="row">Goose</th><td><code>fa09753</code> · 04/12</td><td>Apache-2.0</td><td>Electron nói ACP qua WebSocket bảo mật với <code>goose serve</code></td><td>Trait Provider có retry; SQLite gồm sessions, messages, usage ledger; Context X-Ray cho xem đúng ngữ cảnh gửi đi; Job Object cho shell.</td></tr>
+                  <tr><th scope="row">Jan</th><td><code>49a84bd</code> · 18/11</td><td>Apache-2.0</td><td>Tauri; WebView điều khiển vòng lặp</td><td><code>session_log</code>: JSONL chỉ ghi thêm, mỗi lô kết thúc bằng dòng <code>sync</code>, có khóa tư vấn; worker sidecar trong Job Object, dừng bằng stdin EOF; keyring kèm AES-GCM dự phòng.</td></tr>
+                  <tr><th scope="row">opcode</th><td><code>c24004d</code> · 06/11</td><td>AGPL-3.0 · chỉ tham khảo</td><td>Tauri bọc Claude Code CLI</td><td>Phản mẫu: <code>fs:write-all</code>, <code>unsafe-eval</code>, <code>--dangerously-skip-permissions</code>, khôi phục tệp đã xóa mà không kiểm tra.</td></tr>
+                  <tr><th scope="row">Cline</th><td><code>fa6a345</code> · 01/12</td><td>Apache-2.0</td><td>Extension VS Code và SDK, protobuf qua postMessage</td><td>Nhóm duyệt theo loại thao tác; checkpoint là ref riêng <code>refs/cline/checkpoints/…</code> cập nhật bằng <code>update-ref</code> có CAS, từ chối nếu HEAD đã đổi. Tài liệu lệch mã ở nhiều chỗ.</td></tr>
+                  <tr><th scope="row">rust-genai</th><td><code>3663a2e</code> · 03/12</td><td>MIT / Apache-2.0</td><td>Thư viện đa provider, 42 adapter</td><td><code>AuthResolver</code> bất đồng bộ theo từng request, nối được với Credential Manager; stream event có usage và stop reason. HEAD là 0.8.0-alpha chưa phát hành; bản ổn định là 0.7.7.</td></tr>
+                  <tr><th scope="row">rig</th><td><code>255c1be</code> · 07/12</td><td>MIT</td><td>Framework agent lớn</td><td>Phân loại lỗi (<code>retry_after</code>, <code>is_context_overflow</code>), kiểu <code>Secret</code> và redact, catalog model. Nên học mẫu, không dùng làm dependency.</td></tr>
+                  <tr><th scope="row">rmcp</th><td><code>f58ea55</code> · 06/12</td><td>Apache-2.0</td><td>SDK MCP chính thức cho Rust</td><td>Dùng được ở chế độ chỉ client: host tự spawn MCP server trong Job Object rồi nối pipe qua <code>AsyncRwTransport</code>; trần dòng chỉnh được về 1 MiB.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="hoi-tu">
+            <h2>Kết luận hội tụ theo module</h2>
+            <dl class="kv">
+              <dt>MOD-PROTO</dt><dd>ACP đang thành chuẩn chung: Zed, Goose và Jan dùng, OpenCode có adapter. Không dự án nào dùng framing độ dài; framing của WindAgent an toàn hơn và nên giữ. Mọi dự án sinh kiểu TypeScript từ schema nguồn để tránh lệch kiểu như GAP-26.</dd>
+              <dt>MOD-MEM</dt><dd>Có hai trường phái: JSONL chỉ ghi thêm làm nguồn sự thật cộng SQLite làm chỉ mục (Codex, Jan), hoặc bảng event có <code>seq</code> cộng projection trong SQLite (OpenCode). Cả hai đều có <code>seq</code> theo phiên và đường phát lại; không dự án nào ghi lại toàn bộ trạng thái như GAP-06.</dd>
+              <dt>MOD-MODEL</dt><dd>Mọi dự án bọc provider sau một trait nội bộ, ghi provider/model thực tế theo từng message, retry có trần và tôn trọng <code>retry-after</code>, không retry sau khi đã nhận byte đầu. <code>genai</code> khớp nhất cho tầng HTTP và adapter.</dd>
+              <dt>MOD-EXEC</dt><dd>Vòng lặp chung: gọi model → tool call → kết quả → gọi tiếp tới khi hết tool call, có số lượt tối đa và compaction. Về tiếp tục phiên, chỉ Codex làm đúng như WB-04 (mở lượt mới, không phát lại); OpenCode, Cline và Goose phát lại hoặc tiếp tục lượt cũ.</dd>
+              <dt>MOD-TOOL</dt><dd>Quyền dạng luật phân lớp (Zed, OpenCode) cộng duyệt một lần. Không dự án nào gắn approval với băm nội dung hay kiểm tra tệp đổi sau khi tạo diff, nên WindAgent phải tự làm cho M2. Job Object là mức sandbox chung trên Windows; Codex thêm restricted token, ACL và WFP, Jan thêm AppContainer.</dd>
+              <dt>MOD-SHELL</dt><dd>Một reducer dùng chung cho sự kiện live và sự kiện phát lại (Zed); thẻ duyệt neo vào tool call; cửa sổ “ngữ cảnh sẽ gửi” (Goose). Các ứng dụng Electron/Tauri khác trao WebView nhiều quyền hơn WindAgent cho phép, nên không chép mô hình IPC của họ.</dd>
+              <dt>M2 và M3</dt><dd>M2: bất biến kiểu <code>action_log</code> của Zed, checkpoint bằng ref riêng (Cline) hoặc shadow git (OpenCode), cộng kiểm tra băm do WindAgent bổ sung. M3: <code>SKILL.md</code> có frontmatter YAML là quy ước chung của Codex, Cline, OpenCode, Goose và Zed; MCP qua rmcp; annotation của MCP tool là dữ liệu không tin cậy, không đưa vào policy.</dd>
+            </dl>
+          </section>
+
+          <section id="tra-loi">
+            <h2>Câu trả lời của chủ dự án</h2>
+            <p>Chủ dự án trả lời ngày 07/12/2026. Cột “Hệ quả” ghi điều thay đổi trong thiết kế. Câu không được trả lời dùng phương án mặc định của bản sửa 1, ghi rõ trong bảng.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="ans-caption">
+              <table>
+                <caption id="ans-caption">Câu trả lời vòng 1 và hệ quả thiết kế</caption>
+                <thead><tr><th scope="col">Câu</th><th scope="col">Câu trả lời</th><th scope="col">Hệ quả</th></tr></thead>
+                <tbody>
+                  <tr id="q01"><th scope="row">Q1 · Model thật</th><td><code>minimaxai/minimax-m3.1-flash</code> trên NVIDIA và <code>recursive/flint-v1.1:free</code> trên OpenRouter.</td><td>Cả hai là endpoint tương thích OpenAI. WindRouter đã có cấu hình sẵn và test cho NVIDIA và OpenRouter qua loại provider <code>compatible</code>. Hai model id sẽ được kiểm tra bằng <code>/v1/models</code> trong PoC.</td></tr>
+                  <tr id="q02"><th scope="row">Q2 · Xác thực</th><td>Chỉ lưu API key.</td><td>Không làm OAuth.</td></tr>
+                  <tr id="q03"><th scope="row">Q3 · Model cục bộ</th><td>Dùng một số model “quyết định” cho tính năng như duyệt web hoặc điều khiển phần mềm đặc thù.</td><td>Model cục bộ (Ollama) do WindRouter quản lý; tool duyệt web và điều khiển phần mềm thuộc WindAgent. Cần làm rõ ở <a href="#r05">R5</a>.</td></tr>
+                  <tr id="q04"><th scope="row">Q4 · Agent loop</th><td>Agent thực thụ, dùng độc lập như Codex và Claude Code: chủ động đọc, tìm kiếm, phân tích và sửa nhiều tệp. Có nhiều provider và giao diện hoàn chỉnh. Dùng cho mục đích cá nhân, không thương mại.</td><td>M1 có vòng lặp agent đầy đủ. Phạm vi M1 lớn hơn DOC-PROD-001 rev 1; trang sản phẩm cần cập nhật.</td></tr>
+                  <tr id="q05"><th scope="row">Q5 · Đổi model</th><td>Đổi model thì lượt sau chạy bằng model mới; có thể đổi khi đang chạy.</td><td>Mỗi lần gọi model trong vòng lặp ghi provider/model thực tế. Cách hiểu “đổi khi đang chạy” cần xác nhận ở <a href="#r06">R6</a>.</td></tr>
+                  <tr id="q06"><th scope="row">Q6 · Ngữ cảnh dài</th><td>Tự động tóm tắt khi vượt ngưỡng, thường khoảng 400–500K token.</td><td>Cần compaction ngay ở M1. Ngưỡng phải tính theo cửa sổ của model đang dùng: xem <a href="#r07">R7</a>.</td></tr>
+                  <tr id="q07"><th scope="row">Q7 · ACP và sub-agent</th><td>Điều khiển công cụ bên ngoài như sub-agent, hoặc tự chạy agent của WindAgent.</td><td>WindAgent cần vai trò client điều khiển agent ngoài (ACP hoặc CLI) bên cạnh agent nội bộ. Agent ngoài thuộc vùng không tin cậy.</td></tr>
+                  <tr id="q08"><th scope="row">Q8 · Client khác</th><td>Chỉ desktop.</td><td>Giữ stdio một client.</td></tr>
+                  <tr id="q09"><th scope="row">Q9 · Nơi lưu lịch sử</th><td>Lưu trong AppData theo profile; có tùy chọn lưu theo workspace trong thư mục làm việc.</td><td>Lớp lưu trữ phải hỗ trợ hai vị trí; vị trí workspace cần quy tắc bỏ qua của Git và cảnh báo khi commit.</td></tr>
+                  <tr id="q10"><th scope="row">Q10 · Giữ lịch sử</th><td><em>Không trả lời</em>, dùng mặc định.</td><td>Giữ không giới hạn, mỗi phiên một nhật ký, có lệnh xóa phiên; audit không bao giờ bị cắt.</td></tr>
+                  <tr id="q11"><th scope="row">Q11 · Dữ liệu G2</th><td><em>Không trả lời</em>, dùng mặc định.</td><td>Không chuyển đổi dữ liệu G2.</td></tr>
+                  <tr id="q12"><th scope="row">Q12 · Đồng thời</th><td><em>Chưa trả lời</em>.</td><td>Câu này quan trọng hơn sau Q7 vì sub-agent chạy song song. Hỏi lại ở <a href="#r09">R9</a>.</td></tr>
+                  <tr id="q13"><th scope="row">Q13 · Quyền</th><td>Mặc định không hỏi, chạy tự động hoàn toàn. Chỉ hỏi với lệnh đặc biệt như cài đặt từ internet hoặc xóa tệp.</td><td>Đổi chính sách G1 (ADR-G1-003 mặc định từ chối). Cần ADR mới và danh sách thao tác phải hỏi: xem <a href="#r08">R8</a>.</td></tr>
+                  <tr id="q14"><th scope="row">Q14 · Sandbox</th><td><em>Không trả lời</em>, dùng mặc định.</td><td>Job Object, timeout, trần bộ nhớ và output; AppContainer là PoC sau M2.</td></tr>
+                  <tr id="q15"><th scope="row">Q15 · Telemetry</th><td><em>Không trả lời</em>, dùng mặc định.</td><td>Không gửi gì ra ngoài.</td></tr>
+                  <tr id="q16"><th scope="row">Q16 · Model gateway</th><td>Dùng WindRouter (<code>D:\code_ca_nhan\WindRouter</code>), phát triển song song và cuối cùng trở thành một phần của WindAgent. WindRouter chỉ còn là gateway model: quản lý việc dùng API và model cục bộ, không cấp phát hay điều khiển agent.</td><td>Thay D5. Xem <a href="#windrouter">phân tích WindRouter</a> và câu hỏi <a href="#r01">R1</a>–<a href="#r04">R4</a>.</td></tr>
+                  <tr id="q17"><th scope="row">Q17 · Giấy phép</th><td>Mã nguồn đóng, dùng cá nhân.</td><td>Được dùng lại mã Apache-2.0/MIT kèm thông báo bản quyền; mã GPL/AGPL (Zed, opcode) chỉ được tham khảo hành vi.</td></tr>
+                  <tr id="q18"><th scope="row">Q18 · Nền tảng</th><td>Windows.</td><td>Không trừu tượng hóa đa nền tảng.</td></tr>
+                  <tr id="q19"><th scope="row">Q19 · Danh mục model</th><td>Lưu danh sách tĩnh, có lệnh tự gọi ra mạng để cập nhật.</td><td>Cập nhật theo lệnh người dùng, qua <code>/v1/models</code> của WindRouter; không gọi mạng khi khởi động.</td></tr>
+                  <tr id="q20"><th scope="row">Q20 · Sửa khoảng trống</th><td><em>Không trả lời</em>, dùng mặc định.</td><td>Gộp vào M1.</td></tr>
+                  <tr id="q21"><th scope="row">Q21 · Editor</th><td>Dùng Monaco Editor để xem, sửa mã và hiển thị diff, với điều kiện PoC tích hợp Tauri đạt. Xây Workspace Engine bằng Rust hỗ trợ đọc, tìm, tạo và sửa nhiều tệp trong một tool call, có ChangeSet, diff nhiều tệp, kiểm tra phiên bản, rollback và audit.</td><td>Thêm D10 (Workspace Engine) và D11 (Monaco). Đã nghiên cứu bổ sung ở <a href="#workspace-engine">Workspace Engine</a> và <a href="#monaco">Monaco</a>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="windrouter">
+            <h2>WindRouter: hiện trạng và ranh giới mới</h2>
+            <p>Phân tích dựa trên bản sao các tệp được Git theo dõi của WindRouter ở <code>8423eb0</code> (02/12/2026), gồm cả thay đổi chưa commit; <code>.env</code>, khóa vault và cơ sở dữ liệu được loại khỏi bản sao trước khi giao cho worker. Claude kiểm lại các khẳng định chính trên mã.</p>
+            <dl class="kv">
+              <dt>Ngôn ngữ, stack</dt><dd>Python 3.14; gateway Starlette ở <code>127.0.0.1:8080</code>, control plane Django 6.1 ở <code>127.0.0.1:8000</code>, worker; PostgreSQL hoặc SQLite.</dd>
+              <dt>Data plane</dt><dd><code>/v1/chat/completions</code>, <code>/v1/responses</code>, <code>/v1/messages</code>, <code>/v1/models</code>; <code>/mcp</code> mới là bản rỗng. Chuyển tiếp nguyên byte, SSE từng chunk, hủy upstream khi client ngắt, trả nguyên <code>Retry-After</code>.</dd>
+              <dt>Provider</dt><dd>OpenAI, Anthropic, <code>compatible</code> (mọi base URL tương thích OpenAI, có profile riêng cho NVIDIA và OpenRouter) và Ollama cục bộ.</dd>
+              <dt>Định tuyến</dt><dd>Alias model có capability, chính sách theo chi phí/độ trễ/offline, circuit breaker, chuyển provider chỉ trước byte đầu tiên của stream, ngân sách chặn trước request, sticky session 1 giờ.</dd>
+              <dt>Đo mức dùng</dt><dd>Đọc usage từ SSE theo kiểu lấy giá trị lớn nhất, idempotent theo <code>request_id</code>, có hàng đợi dự phòng JSONL khi ghi DB lỗi.</dd>
+              <dt>Bí mật</dt><dd>AES-256-GCM theo từng khóa, có AAD và version khóa; khóa chủ lấy từ biến môi trường <code>WINDROUTER_VAULT_MASTER_KEY</code> trong <code>.env</code>. Chưa dùng Credential Manager hay DPAPI.</dd>
+              <dt>Mức hoàn thiện</dt><dd>Gateway, provider, định tuyến được test kỹ (roadmap ghi 354 test ở baseline 02/12; bản hiện tại có khoảng 531 hàm test). Decision Brain chỉ được gọi qua API control plane, không nằm trên đường gateway. Thư viện quản trị tool chưa được nối vào ứng dụng. Điều khiển agent chạy CLI qua subprocess, không có Job Object.</dd>
+            </dl>
+            <h3 id="windrouter-pham-vi">Phạm vi sau khi tách</h3>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="wr-scope-caption">
+              <table>
+                <caption id="wr-scope-caption">Thành phần WindRouter giữ lại và chuyển đi</caption>
+                <thead><tr><th scope="col">Thành phần WindRouter</th><th scope="col">Sau khi tách</th><th scope="col">Ghi chú</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>apps/gateway</code>, <code>providers</code>, <code>providers/translation</code></th><td>Giữ</td><td>Lõi gateway, đã test kỹ.</td></tr>
+                  <tr><th scope="row"><code>routing</code>, đo mức dùng, ngân sách</th><td>Giữ</td><td>Trạng thái breaker/health hiện chỉ trong bộ nhớ.</td></tr>
+                  <tr><th scope="row"><code>security/vault</code></th><td>Thay bằng Credential Manager</td><td>Khóa API lưu trong WindAgent (<a href="#r02">R2</a>); giữ cách hiển thị khóa đã che.</td></tr>
+                  <tr><th scope="row">Adapter Ollama cục bộ</th><td>Giữ</td><td>Phục vụ model cục bộ ở Q3.</td></tr>
+                  <tr><th scope="row"><code>decision</code> (Decision Brain)</th><td>Giữ, chỉ để chọn model</td><td>Phục vụ tính năng tự chọn model (<a href="#r05">R5</a>); bỏ phần chọn agent.</td></tr>
+                  <tr><th scope="row"><code>apps/web</code> (dashboard Django)</th><td>Viết lại trong WindAgent</td><td>Màn hình Tauri/React (<a href="#r03">R3</a>).</td></tr>
+                  <tr><th scope="row"><code>agents</code>, <code>orchestration</code>, <code>runtime</code>, <code>apps/worker</code></th><td>Bỏ khỏi WindRouter</td><td>Chuyển ý tưởng sang WindAgent: worktree riêng cho từng sub-agent, cổng tích hợp merge → test → rollback.</td></tr>
+                  <tr><th scope="row"><code>tools</code> (tệp, trình duyệt, desktop, approval)</th><td>Bỏ khỏi WindRouter</td><td>Chuyển ý tưởng sang WindAgent: ticket duyệt gắn băm tham số, chặn egress, bọc nội dung không tin cậy. Driver Playwright chưa được test.</td></tr>
+                  <tr><th scope="row">Lệnh <code>wind codex</code>, <code>wind claude</code>; license open-core</th><td>Bỏ</td><td>Việc chạy Codex/Claude Code làm sub-agent thuộc WindAgent; sub-agent vẫn có thể dùng WindRouter làm provider để gộp số liệu mức dùng.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <h3 id="windrouter-tich-hop">Cách WindAgent dùng WindRouter</h3>
+            <p>WindAgent là Rust, WindRouter là Python. Có ba phương án:</p>
+            <dl class="kv">
+              <dt>A. Sidecar Python</dt><dd>Runtime host chạy gateway WindRouter trong Job Object, gọi HTTP loopback với token ngẫu nhiên mỗi lần chạy. Dùng lại mã đã test và giữ được việc phát triển song song bằng Python. Đổi lại phải đóng gói CPython 3.14 và dependency vào bộ cài; gateway hiện cần Django và cơ sở dữ liệu để đọc cấu hình; thêm một tiến trình giữ khóa API.</dd>
+              <dt>B. Viết lại bằng Rust</dt><dd>Chuyển adapter, bộ chuyển đổi giao thức, phân loại lỗi, chuyển provider và đo mức dùng thành crate Rust trong WindAgent; bản Python làm tài liệu tham chiếu và bộ test vàng. Một tiến trình, một chủ giữ khóa. Đổi lại phải viết lại khoảng 2.000 dòng chuyển đổi giao thức cộng phần định tuyến, và phát triển Python song song trở nên trùng lặp. Worker T16 đề xuất phương án này.</dd>
+              <dt>C. Hợp đồng trước, A trước rồi có thể B</dt><dd>Agent của WindAgent chỉ nói với “một gateway tương thích OpenAI” qua trait <code>ModelGateway</code>. M1 chạy WindRouter dạng sidecar (A). Khi WindRouter ổn định có thể thay bằng bản Rust (B) mà không đổi agent.</dd>
+            </dl>
+            <div class="callout success">
+              <strong>Đã chốt</strong>
+              <p>Chủ dự án chọn phương án B (<a href="#r01">R1</a>): viết lại toàn bộ WindRouter bằng Rust trong repo WindAgent. Gateway hỗ trợ OpenAI Chat Completions, OpenAI Responses và Anthropic Messages, dịch giữa chúng khi provider thiếu giao thức, và mở cổng HTTP loopback có token cho sub-agent ngoài (<a href="#r14">R14</a>). Repo Python làm tài liệu tham chiếu; fixture SSE và test hợp đồng của nó dùng làm tiêu chí nghiệm thu bản Rust.</p>
+            </div>
+          </section>
+
+          <section id="workspace-engine">
+            <h2>Workspace Engine: kết quả nghiên cứu</h2>
+            <p>Năm nguồn đã đọc: Codex <code>apply_patch</code>, công cụ tệp của OpenCode (bản V2 viết lại, không còn <code>FileTime</code>), buffer và <code>action_log</code> của Zed (GPL, chỉ tham khảo), bulk edit của VS Code, và đặc tả LSP <code>WorkspaceEdit</code> 3.18/3.19.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="we-caption">
+              <table>
+                <caption id="we-caption">Cơ chế sửa nhiều tệp ở từng nguồn</caption>
+                <thead><tr><th scope="col">Cơ chế</th><th scope="col">Codex</th><th scope="col">OpenCode</th><th scope="col">Zed</th><th scope="col">VS Code</th><th scope="col">LSP</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Nhiều tệp trong một thao tác</th><td>Có: patch thêm/sửa/xóa/đổi tên</td><td>Có: tool <code>patch</code></td><td>Có: <code>ProjectTransaction</code></td><td>Có: bulk edit văn bản và tệp</td><td>Có: <code>documentChanges</code> có thứ tự</td></tr>
+                  <tr><th scope="row">Áp dụng nguyên tử</th><td>Không: lỗi giữa chừng để lại tệp đã ghi</td><td>Kiểm tra hết trước, ghi tuần tự không rollback</td><td>Không</td><td>Kiểm tra version hết trước, vòng ghi không giao dịch</td><td>Tùy chọn <code>transactional</code></td></tr>
+                  <tr><th scope="row">Phát hiện tệp đổi sau khi đọc</th><td>Không; chỉ so khớp ngữ cảnh</td><td>Không; sửa áp lên nội dung mới</td><td>mtime + kích thước</td><td><code>versionId</code> của model đang mở</td><td>Version do client cấp, chỉ trong phiên</td></tr>
+                  <tr><th scope="row">Rollback</th><td>Không (ghost commit đã bỏ)</td><td>Snapshot shadow git mỗi bước, hoàn tác theo tin nhắn; không dọn rác</td><td>Baseline + hunk chưa duyệt, giữ/bỏ từng hunk</td><td>Một nhóm undo cho nhiều tệp, chỉ trong editor</td><td>Không định nghĩa</td></tr>
+                  <tr><th scope="row">Audit</th><td>Lưu thay đổi tệp, không lưu quyết định duyệt</td><td>Diff theo bước trong metadata</td><td>Không có audit bền</td><td>Không</td><td>Không</td></tr>
+                  <tr><th scope="row">Dòng mới, mã hóa</th><td>Giữ CRLF theo dòng, chỉ UTF-8</td><td>Giữ BOM và CRLF, từ chối tệp không phải UTF-8</td><td>Lưu LF bên trong, ghi lại theo kiểu gốc</td><td>Chuẩn hóa EOL theo đa số</td><td>Tùy chọn chuẩn hóa EOL làm đổi byte</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout warning">
+              <strong>Kết luận</strong>
+              <p>Không nguồn nào có đủ bốn điều: điều kiện băm nội dung khi sửa, ghi nhiều tệp nguyên tử, rollback bền và audit quyết định duyệt. Zed còn lưu phần sửa dở của agent khi người dùng hủy; Zed trả <code>applied: true</code> cho LSP ngay cả khi áp dụng thất bại. WindAgent phải tự thiết kế phần lõi này.</p>
+            </div>
+            <h3 id="we-nguyen-tac">Nguyên tắc thiết kế đề xuất</h3>
+            <ol class="steps">
+              <li><strong>Mọi lần đọc trả về token phiên bản.</strong> Token gồm băm nội dung, kích thước, mtime. Mọi thao tác sửa mang token đó; lệch thì trả xung đột có cấu trúc để agent đọc lại.</li>
+              <li><strong>ChangeSet là đơn vị ghi duy nhất.</strong> Danh sách thao tác có thứ tự (sửa, tạo, đổi tên, xóa) như <code>documentChanges</code>; khoảng sửa tính theo nội dung gốc, offset byte bên trong engine.</li>
+              <li><strong>Ghi nguyên tử có nhật ký.</strong> Kiểm tra tất cả → ghi tệp tạm cùng thư mục → lưu bản trước khi sửa vào kho nội dung trong AppData → thay thế từng tệp. Lỗi thì khôi phục từ nhật ký; host khởi động lại thì hoàn tất hoặc hoàn tác ChangeSet dở.</li>
+              <li><strong>Nhiều kiểu tool, một đường ghi.</strong> Đọc theo trang có số dòng, đọc nhiều tệp một lần, grep/glob, <code>apply_patch</code> kiểu Codex, sửa thay chuỗi kiểu OpenCode; tất cả biên dịch thành ChangeSet.</li>
+              <li><strong>Rust giữ byte gốc.</strong> Mã hóa, BOM, kiểu xuống dòng của từng tệp do engine giữ; Monaco chỉ là bản hiển thị đã chuẩn hóa.</li>
+              <li><strong>Duyệt sau khi ghi.</strong> Vì quyền mặc định là tự động, ChangeSet được ghi ngay nhưng vẫn xem lại được: baseline và hunk chưa duyệt theo tệp, giữ hoặc hoàn tác theo hunk, tệp, ChangeSet hoặc lượt.</li>
+              <li><strong>Audit đủ.</strong> Mỗi ChangeSet ghi lượt, model, tool call, thao tác, băm trước/sau, quyết định chính sách (tự động, đã hỏi, người dùng duyệt) và kết quả.</li>
+              <li><strong>Phát hiện thay đổi ngoài luồng.</strong> Lệnh shell và formatter có thể sửa tệp ngoài ChangeSet; cần snapshot đầu/cuối lượt để thấy và hoàn tác được (Codex bỏ sót phần này).</li>
+            </ol>
+          </section>
+
+          <section id="monaco">
+            <h2>Monaco trong Tauri: kết quả nghiên cứu</h2>
+            <ul>
+              <li>Ghim đúng <code>monaco-editor@0.58.0</code> (MIT); chỉ dùng bản ESM, vì bộ nạp AMD dùng <code>eval</code>/<code>new Function</code>. Import <code>monaco-editor/editor</code> và chỉ các tính năng/ngôn ngữ cần; worker qua Vite <code>?worker</code>.</li>
+              <li>CSP hiện tại có <code>style-src 'self'</code> và chưa có <code>font-src</code>/<code>worker-src</code>. Monaco cần ít nhất <code>style-src 'self' 'unsafe-inline'</code> (style nội tuyến, không thấy hỗ trợ nonce), <code>font-src 'self'</code> cho codicon, <code>worker-src 'self'</code> (thêm <code>blob:</code> nếu worker bị nhúng), và tên chính sách Trusted Types nếu bật. Đây là nới lỏng so với CSP đã duyệt ở G0/G1: xem <a href="#r10">R10</a>.</li>
+              <li>Monaco bản độc lập không có editor diff nhiều tệp; widget đó gắn với workbench VS Code. WindAgent tự dựng danh sách tệp và mỗi tệp một <code>createDiffEditor</code>, cuộn ảo.</li>
+              <li>Monaco chuẩn hóa xuống dòng theo kiểu chiếm đa số khi tạo model và bỏ BOM nếu không yêu cầu giữ, nên lưu tệp phải đi qua engine Rust.</li>
+              <li>Đồng bộ phiên bản: Rust cấp <code>(revision, băm)</code>; Monaco có <code>getAlternativeVersionId()</code> ổn định qua undo. Agent sửa vào model qua <code>pushEditOperations</code> với điểm undo, không dùng <code>setValue</code> (xóa lịch sử undo).</li>
+              <li>Khung IPC trần 1 MiB: nội dung tệp lớn phải được truyền theo đoạn.</li>
+              <li><code>monaco-lsp-client</code> còn alpha và coi Monaco là nguồn nội dung; nếu cần LSP thì chạy language server trong host và đi qua Workspace Engine.</li>
+            </ul>
+          </section>
+
+          <section id="quyet-dinh">
+            <h2>Quyết định đã chốt</h2>
+            <p>Stack Tauri 2 + React 19 + Rust sidecar qua stdio + Job Object + DPAPI giữ nguyên. Bảng cập nhật theo câu trả lời và nghiên cứu vòng 2.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="dec-caption">
+              <table>
+                <caption id="dec-caption">Quyết định công nghệ đã chốt</caption>
+                <thead><tr><th scope="col">#</th><th scope="col">Quyết định</th><th scope="col">Nội dung đề xuất</th><th scope="col">Trạng thái</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">D1</th><td>Hợp đồng Bridge ↔ Host</td><td>Protocol v3 dùng từ vựng ACP trên framing độ dài hiện có; bridge vẫn là cổng kiểm quyền. Thêm vai trò client ACP để điều khiển agent ngoài làm sub-agent (Q7).</td><td><span class="chip" data-state="pass">Chủ dự án đã chốt</span></td></tr>
+                  <tr><th scope="row">D2</th><td>Mô hình dữ liệu</td><td>Session → Turn → Item. Mỗi lần gọi model trong vòng lặp ghi provider/model thực tế; có item tóm tắt ngữ cảnh (compaction) và item ChangeSet.</td><td><span class="chip" data-state="pass">Chủ dự án đã chốt</span></td></tr>
+                  <tr><th scope="row">D3</th><td>Lưu trữ</td><td>Nhật ký sự kiện JSONL chỉ ghi thêm làm nguồn sự thật, SQLite làm chỉ mục; vị trí AppData theo profile hoặc thư mục workspace (Q9).</td><td><span class="chip" data-state="pass">Chủ dự án đã chốt</span></td></tr>
+                  <tr><th scope="row">D4</th><td>Thư viện SQLite</td><td><code>rusqlite</code> bundled.</td><td><span class="chip" data-state="pass">Chủ dự án đã chốt</span></td></tr>
+                  <tr><th scope="row">D5</th><td>Model gateway</td><td>Viết lại WindRouter bằng Rust trong WindAgent, sau trait <code>ModelGateway</code>: adapter 3 giao thức, bộ dịch giao thức, định tuyến và alias, chuyển provider trước byte đầu, đo mức dùng, ngân sách, Decision Brain cho tự chọn model, model cục bộ qua Ollama, cổng loopback cho sub-agent. Chia mốc theo <a href="#c4">C4</a>.</td><td><span class="chip" data-state="pass">Chủ dự án đã chốt</span></td></tr>
+                  <tr><th scope="row">D6</th><td>Mô hình quyền</td><td>Mặc định tự động. Phải hỏi: xóa tệp; cài gói hoặc tải từ internet; đọc hoặc ghi ngoài workspace; <code>git push</code>, force, reset; đọc tệp bí mật. Thao tác phải hỏi dùng token duyệt một lần gắn {lượt, tool, đường dẫn, băm nội dung}. ADR mới thay ADR-G1-003.</td><td><span class="chip" data-state="pass">Chủ dự án đã chốt</span></td></tr>
+                  <tr><th scope="row">D7</th><td>Sinh kiểu TypeScript</td><td><code>schemars</code> → JSON Schema → TypeScript.</td><td><span class="chip" data-state="pass">Chủ dự án đã chốt</span></td></tr>
+                  <tr><th scope="row">D8</th><td>Sửa mã và diff</td><td>Đưa từ M2 lên M1, thay bằng D10.</td><td><span class="chip" data-state="superseded">Gộp vào D10</span></td></tr>
+                  <tr><th scope="row">D9</th><td>Hướng M3</td><td><code>SKILL.md</code>, manifest adapter, <code>rmcp</code> chỉ client trong Job Object.</td><td><span class="chip" data-state="pass">Chủ dự án đã chốt</span></td></tr>
+                  <tr><th scope="row">D10</th><td>Workspace Engine</td><td>Crate Rust trong runtime host theo <a href="#we-nguyen-tac">8 nguyên tắc</a>: token phiên bản, ChangeSet có thứ tự, ghi nguyên tử có nhật ký, rollback, audit.</td><td><span class="chip" data-state="pass">Chủ dự án đã chốt</span></td></tr>
+                  <tr><th scope="row">D11</th><td>Editor</td><td>Monaco 0.58.0 bản ESM, một model cho mỗi tệp đang mở, diff từng tệp ghép thành danh sách. CSP được nới theo nhu cầu đo trong PoC (<a href="#r10">R10</a>); khóa sửa khi agent chạy (<a href="#c3">C3</a>).</td><td><span class="chip" data-state="pass">Đã chốt, chờ PoC</span></td></tr>
+                  <tr><th scope="row">D12</th><td>Ranh giới WindRouter</td><td>Gateway chỉ lo model: provider, khóa, định tuyến, mức dùng, model cục bộ, tự chọn model. Agent, tool, sub-agent, worktree thuộc phần agent của WindAgent. Hai phần cùng một repo, cùng runtime host.</td><td><span class="chip" data-state="pass">Chủ dự án đã chốt</span></td></tr>
+                  <tr><th scope="row">D13</th><td>Đồng thời</td><td>Một host quản lý nhiều workspace mở cùng lúc. Agent chính và sub-agent mặc định ghi chung thư mục: Workspace Engine tuần tự hóa ChangeSet theo tệp và từ chối ChangeSet dựa trên phiên bản cũ. Worktree riêng chỉ cho trường hợp đặc biệt. Người dùng không sửa khi agent chạy.</td><td><span class="chip" data-state="pass">Chủ dự án đã chốt</span></td></tr>
+                  <tr><th scope="row">D14</th><td>Ngôn ngữ và ngữ cảnh</td><td>Giao diện, câu trả lời của agent, tóm tắt ngữ cảnh và chú thích bằng tiếng Việt, được dùng thuật ngữ IT tiếng Anh; commit message bằng tiếng Anh. Tự tóm tắt ngữ cảnh theo công thức <a href="#c1">C1</a>, dừng ở điểm an toàn giữa hai bước rồi chạy tiếp.</td><td><span class="chip" data-state="pass">Chủ dự án đã chốt</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <h3 id="giay-phep">Ràng buộc giấy phép</h3>
+            <ul>
+              <li>WindAgent là mã đóng, dùng cá nhân. Được dùng lại mã Apache-2.0/MIT nếu giữ thông báo bản quyền: Codex, Goose, Jan, Cline, ACP, rmcp, OpenCode, rig, genai, Monaco, VS Code.</li>
+              <li>Chỉ tham khảo hành vi, không chép mã: Zed (GPL-3.0-or-later), opcode (AGPL-3.0). Đặc tả LSP: văn bản CC BY 4.0, mã MIT.</li>
+              <li>Monaco kèm thư viện bên thứ ba (DOMPurify, marked, <code>@vscode/diff</code>) cần rà thông báo bản quyền khi đóng gói.</li>
+            </ul>
+          </section>
+
+          <section id="cau-hoi">
+            <h2>Câu trả lời vòng 2</h2>
+            <p>Chủ dự án trả lời ngày 07/12/2026. Câu không được trả lời dùng mặc định đề xuất, ghi rõ trong bảng.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="r-caption">
+              <table>
+                <caption id="r-caption">Câu trả lời vòng 2 và hệ quả thiết kế</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">Câu trả lời</th><th scope="col">Hệ quả</th></tr></thead>
+                <tbody>
+                  <tr id="r01"><th scope="row">R1 · Cách tích hợp WindRouter</th><td>Phương án B: viết lại bằng Rust.</td><td>Gateway là một crate Rust trong repo WindAgent. Repo Python làm tài liệu tham chiếu và nguồn test vàng (fixture SSE, bộ chuyển đổi giao thức, phân loại lỗi).</td></tr>
+                  <tr id="r02"><th scope="row">R2 · Nơi lưu khóa</th><td>Lưu trong WindAgent, vì toàn bộ WindRouter được viết lại vào dự án này.</td><td>Khóa API lưu trong Credential Manager + DPAPI theo profile, chỉ runtime host đọc. Không còn vault và khóa chủ trong <code>.env</code>.</td></tr>
+                  <tr id="r03"><th scope="row">R3 · Màn hình quản lý</th><td>Viết lại bằng Rust và Tauri theo dự án WindAgent.</td><td>Màn hình provider, khóa, alias, mức dùng, ngân sách nằm trong giao diện React của WindAgent. Bỏ dashboard Django.</td></tr>
+                  <tr id="r04"><th scope="row">R4 · Giao thức</th><td>Hỗ trợ cả 3: OpenAI, Codex và Claude.</td><td>Ba giao thức: OpenAI Chat Completions, OpenAI Responses (Codex dùng), Anthropic Messages (Claude dùng).</td></tr>
+                  <tr id="r05"><th scope="row">R5 · Decision Brain</th><td>Giữ lại để ra quyết định nhanh cho tính năng tự chọn model.</td><td>Viết lại bằng Rust: tầng luật cố định, tầng model cục bộ qua Ollama trả JSON theo schema, tầng chính sách có quyền chặn. Chỉ dùng chọn model, không chọn agent.</td></tr>
+                  <tr id="r06"><th scope="row">R6 · Đổi model khi chạy</th><td><em>Không trả lời</em>, dùng mặc định.</td><td>Áp dụng từ lần gọi model kế tiếp trong vòng lặp.</td></tr>
+                  <tr id="r07"><th scope="row">R7 · Ngưỡng tóm tắt</th><td>Model 256K: tóm tắt ở 250K. Model lớn hơn: 400K là ngưỡng chuẩn bị, 450–500K thì tóm tắt. Dừng ở điểm an toàn, tóm tắt xong rồi mới chạy tiếp.</td><td>Tóm tắt chạy giữa hai bước của vòng lặp (sau khi lưu kết quả tool, trước lần gọi model kế tiếp), không cắt ngang stream. Cần một quy tắc chung cho mọi cửa sổ: xem <a href="#c1">C1</a>.</td></tr>
+                  <tr id="r08"><th scope="row">R8 · Thao tác phải hỏi</th><td>Đọc ra ngoài workspace cũng phải xin phép.</td><td>Danh sách phải hỏi: xóa tệp; cài gói hoặc tải từ internet; đọc hoặc ghi ngoài workspace; <code>git push</code>, force, reset; đọc tệp bí mật. Mọi thao tác khác tự động.</td></tr>
+                  <tr id="r09"><th scope="row">R9 · Đồng thời</th><td>Mở được nhiều workspace cùng lúc. Mặc định sub-agent sửa chung thư mục với agent chính; chỉ dùng worktree riêng trong một số trường hợp đặc biệt.</td><td>Workspace Engine phải tuần tự hóa ChangeSet theo tệp và từ chối ChangeSet dựa trên phiên bản cũ, vì nhiều agent ghi chung một thư mục. Host quản lý nhiều workspace.</td></tr>
+                  <tr id="r10"><th scope="row">R10 · CSP</th><td>Được mở rộng thêm khi cần.</td><td>Nới CSP theo nhu cầu thật của Monaco đo trong PoC (có thể thêm <code>blob:</code>, <code>data:</code>, Trusted Types), ghi từng chỉ thị và lý do vào ADR.</td></tr>
+                  <tr id="r11"><th scope="row">R11 · Người dùng sửa khi agent chạy</th><td>Không chủ động sửa, vì agent chặn hoàn toàn.</td><td>Trong lúc agent chạy, editor không cho người dùng sửa. Phạm vi khóa cần xác nhận: xem <a href="#c3">C3</a>.</td></tr>
+                  <tr id="r12"><th scope="row">R12 · Lưu bản cũ để rollback</th><td><em>Không trả lời</em>, dùng mặc định.</td><td>Kho nội dung riêng trong AppData, có giới hạn dung lượng và dọn rác.</td></tr>
+                  <tr id="r13"><th scope="row">R13 · Language server</th><td>“Tiếng Việt làm mặc định.”</td><td>Câu trả lời có vẻ thuộc một câu hỏi khác; xem <a href="#c2">C2</a>. Language server tạm dùng mặc định: chưa có ở M1.</td></tr>
+                  <tr id="r14"><th scope="row">R14 · Sub-agent dùng model</th><td>WindRouter viết lại hỗ trợ mọi giao thức và tự dịch sang giao thức khác nếu provider không hỗ trợ giao thức của công cụ.</td><td>Gateway mở cổng HTTP loopback cho Codex, Claude Code và các công cụ khác, bảo vệ bằng token ngẫu nhiên mỗi lần chạy. Cần ma trận dịch đủ 3 × 3; WindRouter hiện mới có Messages → Chat và Responses → Chat.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="con-lai">
+            <h2>Câu hỏi cuối</h2>
+            <p>Năm câu cuối, chủ dự án trả lời ngày 07/12/2026.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="c-caption">
+              <table>
+                <caption id="c-caption">Câu hỏi cuối và câu trả lời</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">Câu hỏi</th><th scope="col">Đề xuất</th><th scope="col">Chốt</th></tr></thead>
+                <tbody>
+                  <tr id="c1"><th scope="row">C1</th><td>Quy tắc chung cho mọi cửa sổ ngữ cảnh: ngưỡng tóm tắt = min(475K, cửa sổ − 6K); ngưỡng chuẩn bị = min(400K, ngưỡng tóm tắt − 50K). Kết quả: model 256K tóm tắt ở 250K; model 1M chuẩn bị ở 400K, tóm tắt ở 475K; model 128K tóm tắt ở 122K. Khi tóm tắt, giữ nguyên các lượt gần nhất và chỉ tóm tắt phần cũ để lệnh tóm tắt vừa cửa sổ.</td><td>Như câu hỏi; model tóm tắt mặc định là model đang dùng, đổi được trong cài đặt.</td><td>Theo đề xuất.</td></tr>
+                  <tr id="c2"><th scope="row">C2</th><td>“Tiếng Việt làm mặc định” áp cho phần nào: giao diện, câu trả lời của agent, tóm tắt ngữ cảnh, commit message, chú thích trong mã?</td><td>Giao diện và câu trả lời của agent bằng tiếng Việt; mã, tên định danh và commit message giữ theo quy ước của từng repo.</td><td>Tiếng Việt cho mọi phần, trừ commit message bằng tiếng Anh; được dùng thuật ngữ IT tiếng Anh.</td></tr>
+                  <tr id="c3"><th scope="row">C3</th><td>Khi agent chạy, khóa sửa toàn bộ workspace đó hay chỉ các tệp agent đang sửa? Xem và cuộn vẫn được?</td><td>Khóa sửa toàn bộ workspace đang có agent chạy; vẫn xem, tìm, xem diff được; mở lại khi lượt kết thúc hoặc bị hủy.</td><td><em>Không trả lời</em>, dùng mặc định.</td></tr>
+                  <tr id="c4"><th scope="row">C4</th><td>Chia mốc cho gateway viết lại: M1 gồm adapter gọi ra cho cả 3 giao thức, danh mục model, khóa, đo mức dùng, cho agent của WindAgent dùng. Cổng HTTP loopback cho sub-agent ngoài, ma trận dịch 3 × 3, tự chọn model (Decision Brain + Ollama) và màn hình ngân sách để M2. Đồng ý hay muốn đưa phần nào lên M1?</td><td>Như câu hỏi.</td><td>Theo đề xuất.</td></tr>
+                  <tr id="c5"><th scope="row">C5</th><td>Duyệt các quyết định chưa được trả lời trực tiếp: D1 (protocol v3 theo ACP), D2 (Session/Turn/Item), D3 (JSONL + SQLite), D4 (rusqlite), D7 (schemars), D9 (hướng M3), D10 (Workspace Engine), D11 (Monaco)?</td><td>—</td><td>Duyệt theo đề xuất.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="ho-so">
+            <h2>Hồ sơ nghiên cứu</h2>
+            <p>Bốn entity nghiên cứu dưới đây là căn cứ (<code>justified-by</code>) cho các ADR G3.</p>
+            <section id="RSR-G3-001" data-type="research" data-status="in-review">
+              <h3>RSR-G3-001 · Khảo sát 11 dự án coding agent mã nguồn mở</h3>
+              <p>Codex, OpenCode, ACP, Zed, Goose, Jan, opcode, Cline, rust-genai, rig, rmcp ở HEAD ngày 07/12/2026: giao thức, mô hình hội thoại, lưu trữ, model gateway, quyền, tiếp tục phiên. Kết quả ở <a href="#du-an">bảng dự án</a> và <a href="#hoi-tu">kết luận hội tụ</a>.</p>
+            </section>
+            <section id="RSR-G3-002" data-type="research" data-status="in-review">
+              <h3>RSR-G3-002 · WindRouter và gateway viết lại bằng Rust</h3>
+              <p>Hiện trạng, mức hoàn thiện và phạm vi giữ lại của WindRouter <code>8423eb0</code>; phương án tích hợp và lý do chọn viết lại bằng Rust. Kết quả ở <a href="#windrouter">mục WindRouter</a>.</p>
+            </section>
+            <section id="RSR-G3-003" data-type="research" data-status="in-review">
+              <h3>RSR-G3-003 · Sửa nhiều tệp, kiểm tra phiên bản và rollback</h3>
+              <p>Codex <code>apply_patch</code>, công cụ tệp OpenCode, buffer và <code>action_log</code> của Zed, bulk edit VS Code, LSP <code>WorkspaceEdit</code>. Kết quả ở <a href="#workspace-engine">mục Workspace Engine</a>.</p>
+            </section>
+            <section id="RSR-G3-004" data-type="research" data-status="in-review">
+              <h3>RSR-G3-004 · Monaco Editor trong Tauri với CSP chặt</h3>
+              <p>Monaco 0.58.0 bản ESM, worker, CSP và Trusted Types, quản lý model và phiên bản, diff, giới hạn tệp lớn. Kết quả ở <a href="#monaco">mục Monaco</a>.</p>
+            </section>
+          </section>
+
+          <section id="buoc-tiep">
+            <h2>Bước tiếp theo</h2>
+            <ol class="steps">
+              <li><strong>Chốt quyết định.</strong> Cập nhật trang theo câu trả lời vòng 2; ghi ADR Draft cho D1–D7, D10–D13 và ADR thay ADR-G1-003 về quyền mặc định; cập nhật DOC-PROD-001 theo phạm vi M1 mới.</li>
+              <li><strong>PoC rủi ro.</strong> Monaco 0.58 ESM trong Tauri với CSP đã nới; adapter Rust Chat Completions stream và hủy với hai model ở Q1, đọc khóa từ Credential Manager; chạy fixture SSE của WindRouter trên bản Rust; <code>rusqlite</code> bundled build MSVC; <code>schemars</code> sinh TypeScript; ghi nguyên tử nhiều tệp trên NTFS khi tệp đang bị mở. Kết quả ghi Chưa chạy cho tới khi có bằng chứng.</li>
+              <li><strong>Thiết kế kiến trúc G3 cho M1.</strong> Protocol v3, Session/Turn/Item, nhật ký sự kiện, vòng lặp agent có compaction, Workspace Engine, gateway Rust thay WindRouter, giao diện workspace/editor/chat và màn hình quản lý model; kèm sửa các khoảng trống trọng yếu.</li>
+            </ol>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="implementation-report.html"><span>← Trước</span>Báo cáo triển khai M1</a>
+          <a class="next" href="poc-results.html"><span>Tiếp →</span>Kết quả PoC</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G3-001</code> · rev 4 · Nguồn: <code>docs/G3/oss-research.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#cach-lam">Phạm vi và cách nghiên cứu</a></li>
+        <li><a href="#hien-trang">Hiện trạng WindAgent V2</a>
+          <ul>
+            <li><a href="#diem-manh">Điểm mạnh cần giữ</a></li>
+          </ul>
+        </li>
+        <li><a href="#khoang-trong">Khoảng trống trong mã hiện tại</a></li>
+        <li><a href="#du-an">Mười một dự án đã khảo sát</a></li>
+        <li><a href="#hoi-tu">Kết luận hội tụ theo module</a></li>
+        <li><a href="#tra-loi">Câu trả lời của chủ dự án</a></li>
+        <li><a href="#windrouter">WindRouter: hiện trạng và ranh giới mới</a>
+          <ul>
+            <li><a href="#windrouter-pham-vi">Phạm vi sau khi tách</a></li>
+            <li><a href="#windrouter-tich-hop">Cách WindAgent dùng WindRouter</a></li>
+          </ul>
+        </li>
+        <li><a href="#workspace-engine">Workspace Engine: kết quả nghiên cứu</a>
+          <ul>
+            <li><a href="#we-nguyen-tac">Nguyên tắc thiết kế đề xuất</a></li>
+          </ul>
+        </li>
+        <li><a href="#monaco">Monaco trong Tauri: kết quả nghiên cứu</a></li>
+        <li><a href="#quyet-dinh">Quyết định đã chốt</a>
+          <ul>
+            <li><a href="#giay-phep">Ràng buộc giấy phép</a></li>
+          </ul>
+        </li>
+        <li><a href="#cau-hoi">Câu trả lời vòng 2</a></li>
+        <li><a href="#con-lai">Câu hỏi cuối</a></li>
+        <li><a href="#ho-so">Hồ sơ nghiên cứu</a>
+          <ul>
+            <li><a href="#RSR-G3-001">RSR-G3-001 · Khảo sát 11 dự án coding agent mã nguồn mở</a></li>
+            <li><a href="#RSR-G3-002">RSR-G3-002 · WindRouter và gateway viết lại bằng Rust</a></li>
+            <li><a href="#RSR-G3-003">RSR-G3-003 · Sửa nhiều tệp, kiểm tra phiên bản và rollback</a></li>
+            <li><a href="#RSR-G3-004">RSR-G3-004 · Monaco Editor trong Tauri với CSP chặt</a></li>
+          </ul>
+        </li>
+        <li><a href="#buoc-tiep">Bước tiếp theo</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

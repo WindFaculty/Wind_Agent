@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="winddoc:id" content="DOC-ADR-101">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR Kiến trúc hủy tác vụ (Fixture)</title>
+</head>
+<body><main>
+  <h1>ADR Kiến trúc hủy tác vụ</h1>
+  <section id="ADR-AGT-001" data-type="adr" data-status="approved">
+    <h2>Dùng kênh hủy idempotent</h2>
+    <p>Quyết định dùng tín hiệu hủy idempotent cho mọi tác vụ.</p>
+    <a data-ref="RSR-AGT-001" data-relation="justified-by">Nghiên cứu cơ sở</a>
+    <a data-ref="RSR-AGT-002" data-relation="justified-by">Nghiên cứu bổ sung</a>
+    <a data-ref="POC-AGT-001" data-relation="justified-by">Bằng chứng PoC</a>
+    <a data-ref="SRC-AGT-001" data-relation="justified-by">Nguồn tham khảo</a>
+  </section>
+  <section id="SRC-AGT-001" data-type="source" data-status="approved">
+    <h2>Nguồn tham khảo SDK</h2>
+    <p>Tài liệu chuẩn về abort controller.</p>
+  </section>
+  <section id="POC-AGT-001" data-type="poc" data-status="approved">
+    <h2>PoC hủy luồng</h2>
+    <p>Đo thời gian dọn tài nguyên sau hủy.</p>
+  </section>
+  <section id="RSR-AGT-002" data-type="research" data-status="approved">
+    <h2>Ghi chú thu hồi tiến trình con</h2>
+    <p>Quy trình dọn job object trên Windows.</p>
+  </section>
+</main></body>
+</html>

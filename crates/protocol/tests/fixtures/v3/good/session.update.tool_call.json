@@ -1,0 +1,13 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 6,
+  "update": {
+    "type": "tool_call",
+    "item_id": "itm-3",
+    "tool_call_id": "tcall-1",
+    "tool": "apply_patch",
+    "title": "Sửa 2 tệp",
+    "kind": "edit",
+    "args_preview": "*** Begin Patch ***"
+  }
+}
