@@ -213,7 +213,7 @@ fn decode_item(item: &Value, system: &mut String, messages: &mut Vec<Message>) {
                 );
             }
         }
-        Some("item_reference") => {}
+        Some("item_reference" | "web_search_call") => {}
         _ => decode_message(item, system, messages),
     }
 }

@@ -12,13 +12,14 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::{
-    AgentTarget, ExternalContext, Isolation, RunSpec, RunStatus, Session, Shell, SpawnOutcome,
-    SpawnRequest, SubagentService, ToolRegistry, TurnOutcome,
+    AgentTarget, ExternalContext, ExternalLoopback, Isolation, RunSpec, RunStatus, Session, Shell,
+    SpawnOutcome, SpawnRequest, SubagentService, ToolRegistry, TurnOutcome,
     external::{self, AgentVersion},
     run_command,
 };
+use windagent_gateway::LoopbackRun;
 use windagent_protocol::v3::{
-    AcpAgentConfig, ChangeSource, ItemId, TurnId, TurnState, WorkspaceId,
+    AcpAgentConfig, ChangeSource, ItemId, ModelRef, TurnId, TurnState, WorkspaceId,
 };
 use windagent_store::{AuditKind, AuditRecord};
 use windagent_workspace::{
@@ -304,7 +305,7 @@ impl HostSubagents {
         parent_turn: &TurnId,
         workspace: &Arc<Workspace>,
         cwd: &Path,
-        (acp, version): (Option<AcpAgentConfig>, AgentVersion),
+        (acp, version, configured_model): (Option<AcpAgentConfig>, AgentVersion, Option<ModelRef>),
     ) -> Result<ChildResult, String> {
         let before = if request.isolation == Isolation::Shared {
             let workspace = Arc::clone(workspace);
@@ -333,7 +334,6 @@ impl HostSubagents {
             .map_err(|error| error.to_string())?;
         actor.index_now().await;
         let started = std::time::Instant::now();
-        let launch_args = external::launch_args(name, &request.task, cwd);
         // Cancel the external process when either the parent turn or this child
         // turn is cancelled.
         let cancel = CancellationToken::new();
@@ -354,6 +354,32 @@ impl HostSubagents {
                 }
             }
         });
+        // Start (or attach to) the loopback gateway only when
+        // ExternalAgentSetting.model is set for codex / claude_code (DES-G4-022).
+        let (loopback_lease, loopback_config) =
+            match configured_model.filter(|_| matches!(name, "codex" | "claude_code")) {
+                Some(model_ref) => {
+                    let lease = state
+                        .loopback
+                        .acquire(LoopbackRun {
+                            session_id: actor.session.id().clone(),
+                            turn_id: turn.clone(),
+                            model: model_ref.clone(),
+                            cancel: cancel.clone(),
+                        })
+                        .await
+                        .map_err(|error| format!("không khởi chạy được cổng loopback: {error}"))?;
+                    let config = ExternalLoopback {
+                        base_url: lease.base_url(),
+                        token: lease.token().to_string(),
+                        model_alias: model_ref.model_id.as_str().to_string(),
+                    };
+                    (Some(lease), Some(config))
+                }
+                None => (None, None),
+            };
+        let launch_args =
+            external::launch_args_with_loopback(name, &request.task, cwd, loopback_config.as_ref());
         let mut context = ExternalContext {
             agent: name.to_string(),
             version: version.clone(),
@@ -364,9 +390,13 @@ impl HostSubagents {
             turn_id: turn.clone(),
             workspace: Arc::clone(workspace),
             acp,
+            loopback: loopback_config,
         };
         context.cwd = cwd.to_path_buf();
         let result = external::run(context).await;
+        if let Some(lease) = loopback_lease {
+            lease.release().await;
+        }
         watcher.abort();
         let mut changed = Vec::new();
         if let Some(before) = before {
@@ -572,7 +602,7 @@ fn ensure_enabled(state: &HostState, name: &str) -> Result<(), String> {
 fn external_config(
     settings: &windagent_protocol::v3::HostSettings,
     name: &str,
-) -> Result<(Option<AcpAgentConfig>, AgentVersion), String> {
+) -> Result<(Option<AcpAgentConfig>, AgentVersion, Option<ModelRef>), String> {
     let acp = if let Some(acp_name) = name.strip_prefix("acp:") {
         Some(
             settings
@@ -585,6 +615,11 @@ fn external_config(
     } else {
         None
     };
+    let configured_model = settings
+        .external_agents
+        .iter()
+        .find(|entry| entry.agent == name)
+        .and_then(|entry| entry.model.clone());
     let binary = match name {
         "codex" => "codex",
         "claude_code" => "claude",
@@ -603,7 +638,7 @@ fn external_config(
             .map(|(_, version)| version)
             .ok_or_else(|| format!("Không tìm thấy {binary} trên PATH."))?
     };
-    Ok((acp, version))
+    Ok((acp, version, configured_model))
 }
 
 fn session_depth(state: &HostState, session: &Arc<Session>) -> usize {
