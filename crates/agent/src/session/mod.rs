@@ -241,6 +241,7 @@ pub struct Session {
     external_agents_used: Mutex<HashSet<String>>,
     credentials: Mutex<Option<Arc<dyn CredentialSource>>>,
     web_search_settings: Mutex<Option<WebSearchSettings>>,
+    browser_manager: Mutex<Option<Arc<windagent_browser::BrowserManager>>>,
     context_window: AtomicU64,
     max_steps: AtomicUsize,
     command_timeout_s: AtomicU64,
@@ -286,6 +287,7 @@ impl Session {
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
             web_search_settings: Mutex::new(None),
+            browser_manager: Mutex::new(None),
             context_window: AtomicU64::new(
                 params
                     .context_window
@@ -481,6 +483,7 @@ impl Session {
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
             web_search_settings: Mutex::new(None),
+            browser_manager: Mutex::new(None),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
@@ -653,6 +656,30 @@ impl Session {
             .lock()
             .ok()
             .and_then(|slot| slot.clone())
+    }
+
+    pub fn set_browser_manager(&self, manager: Arc<windagent_browser::BrowserManager>) {
+        if let Ok(mut slot) = self.browser_manager.lock() {
+            *slot = Some(manager);
+        }
+    }
+
+    #[must_use]
+    pub fn browser_manager(&self) -> Option<Arc<windagent_browser::BrowserManager>> {
+        self.browser_manager
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    pub fn set_browser_enabled(&self, enabled: bool) -> Result<(), SessionError> {
+        let mut tools = self.lock(&self.tools)?;
+        if enabled {
+            tools.register_browser_tools();
+        } else {
+            tools.unregister_browser_tools();
+        }
+        Ok(())
     }
 
     /// First external-agent use in this session (confirmed point 1).

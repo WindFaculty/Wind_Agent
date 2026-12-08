@@ -55,6 +55,26 @@ pub enum AgentKind {
     External(String),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserActionKind {
+    Click,
+    Type { submit: bool },
+    Press { submit: bool },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BrowserTargetFacts {
+    pub origin: String,
+    pub tag: String,
+    pub role: String,
+    pub text: String,
+    pub is_password_or_otp: bool,
+    pub form_has_password: bool,
+    pub is_submit_control: bool,
+    pub is_button_or_link: bool,
+    pub form_submit_text: String,
+}
+
 /// One tool action, described in terms the policy layer can decide on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -87,6 +107,17 @@ pub enum Action {
     SpawnAgent {
         kind: AgentKind,
         first_use_in_session: bool,
+    },
+    BrowserOpen {
+        url: String,
+    },
+    BrowserAction {
+        kind: BrowserActionKind,
+        target: BrowserTargetFacts,
+    },
+    BrowserDownload {
+        url: String,
+        suggested_filename: String,
     },
     Other,
 }

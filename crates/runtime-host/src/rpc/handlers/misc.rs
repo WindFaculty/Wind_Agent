@@ -7,18 +7,20 @@ use serde_json::{Value, json};
 use windagent_gateway::{CredentialSource, Provider};
 use windagent_protocol::v3::{
     AGENTS_LIST, AgentInfo, AgentsListParams, AgentsListResult, AuthKind, BLOB_READ,
-    BROWSER_STATUS, BUDGETS_STATUS, BlobReadParams, BlobReadResult, BrowserStatusParams,
-    BrowserStatusResult, BudgetsStatusParams, BudgetsStatusResult, CREDENTIALS_DELETE,
-    CREDENTIALS_PROMPT, CREDENTIALS_STATUS, CredentialStatus, CredentialsDeleteParams,
-    CredentialsDeleteResult, CredentialsPromptParams, CredentialsPromptResult,
-    CredentialsStatusParams, CredentialsStatusResult, ErrorCode, MODELS_LIST, MODELS_REFRESH,
-    ModelsListParams, ModelsListResult, ModelsRefreshParams, ModelsRefreshResult, OLLAMA_PULL,
-    OLLAMA_STATUS, OllamaPullParams, OllamaPullResult, OllamaStatusParams, PROVIDERS_LIST,
-    PROVIDERS_REMOVE, PROVIDERS_TEST, PROVIDERS_UPSERT, ProviderId, ProviderInfo,
-    ProvidersListParams, ProvidersListResult, ProvidersRemoveParams, ProvidersRemoveResult,
-    ProvidersTestParams, ProvidersUpsertParams, ProvidersUpsertResult, SETTINGS_GET,
-    SETTINGS_UPDATE, SettingsGetParams, SettingsGetResult, SettingsUpdateParams,
-    SettingsUpdateResult, USAGE_SUMMARY, UsageGroup, UsageSummaryParams, UsageSummaryResult,
+    BROWSER_OPEN_PROFILE, BROWSER_RESUME, BROWSER_STATUS, BROWSER_STOP, BROWSER_TAKEOVER,
+    BUDGETS_STATUS, BlobReadParams, BlobReadResult, BrowserOpenProfileParams,
+    BrowserOpenProfileResult, BrowserRunParams, BrowserRunResult, BrowserStatusParams,
+    BudgetsStatusParams, BudgetsStatusResult, CREDENTIALS_DELETE, CREDENTIALS_PROMPT,
+    CREDENTIALS_STATUS, CredentialStatus, CredentialsDeleteParams, CredentialsDeleteResult,
+    CredentialsPromptParams, CredentialsPromptResult, CredentialsStatusParams,
+    CredentialsStatusResult, ErrorCode, MODELS_LIST, MODELS_REFRESH, ModelsListParams,
+    ModelsListResult, ModelsRefreshParams, ModelsRefreshResult, OLLAMA_PULL, OLLAMA_STATUS,
+    OllamaPullParams, OllamaPullResult, OllamaStatusParams, PROVIDERS_LIST, PROVIDERS_REMOVE,
+    PROVIDERS_TEST, PROVIDERS_UPSERT, ProviderId, ProviderInfo, ProvidersListParams,
+    ProvidersListResult, ProvidersRemoveParams, ProvidersRemoveResult, ProvidersTestParams,
+    ProvidersUpsertParams, ProvidersUpsertResult, SETTINGS_GET, SETTINGS_UPDATE, SettingsGetParams,
+    SettingsGetResult, SettingsUpdateParams, SettingsUpdateResult, USAGE_SUMMARY, UsageGroup,
+    UsageSummaryParams, UsageSummaryResult,
 };
 use windagent_store::{AuditKind, AuditRecord, Sha256Hex};
 
@@ -79,6 +81,18 @@ pub(crate) fn register_usage(router: &mut Router) {
 pub(crate) fn register_browser(router: &mut Router) {
     router.register(BROWSER_STATUS, "browser", |ctx, params| {
         Box::pin(browser_status(ctx, params))
+    });
+    router.register(BROWSER_OPEN_PROFILE, "browser", |ctx, params| {
+        Box::pin(browser_open_profile(ctx, params))
+    });
+    router.register(BROWSER_TAKEOVER, "browser", |ctx, params| {
+        Box::pin(browser_takeover(ctx, params))
+    });
+    router.register(BROWSER_RESUME, "browser", |ctx, params| {
+        Box::pin(browser_resume(ctx, params))
+    });
+    router.register(BROWSER_STOP, "browser", |ctx, params| {
+        Box::pin(browser_stop(ctx, params))
     });
 }
 
@@ -278,15 +292,71 @@ async fn ollama_pull(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     to_value(OllamaPullResult {})
 }
 
-async fn browser_status(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+fn map_browser_error(error: windagent_browser::BrowserError) -> ErrorCode {
+    use windagent_browser::BrowserError;
+    match error {
+        BrowserError::EdgeNotInstalled
+        | BrowserError::RunNotFound(_)
+        | BrowserError::RunStopped(_) => ErrorCode::NotFound,
+        BrowserError::ProfileBusy(path) => ErrorCode::FileLocked { path },
+        BrowserError::InvalidUrl(_)
+        | BrowserError::InvalidTab(_)
+        | BrowserError::StaleRef { .. }
+        | BrowserError::UnknownRef { .. }
+        | BrowserError::NoSnapshot => ErrorCode::InvalidParams,
+        BrowserError::Timeout(_) => ErrorCode::Timeout,
+        BrowserError::Cancelled => ErrorCode::Cancelled,
+        BrowserError::DownloadDenied { .. } => ErrorCode::PolicyDenied,
+        BrowserError::Cdp(_) | BrowserError::Platform(_) | BrowserError::Io(_) => {
+            ErrorCode::Internal
+        }
+    }
+}
+
+async fn browser_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: BrowserStatusParams = parse(params)?;
-    to_value(BrowserStatusResult {
-        installed: false,
-        edge_path: None,
-        profile_exists: false,
-        running: false,
-        runs: Vec::new(),
-    })
+    let status = ctx.state().browser.status().await;
+    to_value(status)
+}
+
+async fn browser_open_profile(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: BrowserOpenProfileParams = parse(params)?;
+    ctx.state()
+        .browser
+        .open_profile()
+        .await
+        .map_err(map_browser_error)?;
+    to_value(BrowserOpenProfileResult {})
+}
+
+async fn browser_takeover(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: BrowserRunParams = parse(params)?;
+    ctx.state()
+        .browser
+        .takeover(&params.run_id)
+        .await
+        .map_err(map_browser_error)?;
+    to_value(BrowserRunResult {})
+}
+
+async fn browser_resume(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: BrowserRunParams = parse(params)?;
+    ctx.state()
+        .browser
+        .resume(&params.run_id)
+        .await
+        .map_err(map_browser_error)?;
+    to_value(BrowserRunResult {})
+}
+
+async fn browser_stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: BrowserRunParams = parse(params)?;
+    ctx.state()
+        .browser
+        .stop(&params.run_id)
+        .await
+        .map_err(map_browser_error)?;
+    to_value(BrowserRunResult {})
 }
 
 fn provider_display(state: &HostContext, provider: &ProviderId) -> String {
@@ -653,6 +723,13 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
         session
             .session
             .set_web_search_settings(params.settings.web_search.clone());
+        let browser_enabled = params
+            .settings
+            .browser
+            .as_ref()
+            .map(|browser| browser.enabled)
+            .unwrap_or(true);
+        let _ = session.session.set_browser_enabled(browser_enabled);
     }
     to_value(SettingsUpdateResult {
         settings: params.settings,

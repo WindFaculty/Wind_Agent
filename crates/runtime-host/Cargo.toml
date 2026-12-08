@@ -17,6 +17,7 @@ tokio = { workspace = true, features = ["net"] }
 tokio-util.workspace = true
 uuid.workspace = true
 windagent-agent.workspace = true
+windagent-browser.workspace = true
 windagent-gateway.workspace = true
 windagent-platform.workspace = true
 windagent-protocol.workspace = true

@@ -21,6 +21,17 @@ export interface ReviewSessionGroup {
   turns: ReviewTurnGroup[];
 }
 
+/** Prompt excerpt for a review turn; never a raw turn id. */
+export function reviewTurnTitle(
+  record: SessionRecord | undefined,
+  turnId: string | undefined,
+  fallback: string = vi.review.promptFallback,
+): string {
+  if (turnId === undefined) return fallback;
+  const prompt = promptText(record, turnId);
+  return prompt.length > 0 ? excerpt(prompt) : fallback;
+}
+
 export function groupReviewSummaries(
   summaries: ChangeSetSummary[],
   sessions: SessionSummary[],
