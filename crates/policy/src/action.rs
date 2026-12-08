@@ -78,6 +78,9 @@ pub enum Action {
         workspace_root: CanonicalPath,
         /// Directories where `*.sqlite3` counts as a secret file.
         secret_dirs: Vec<CanonicalPath>,
+        /// The caller asked for the job_only backend (`network: true`), which
+        /// requires the install/download approval.
+        network: bool,
     },
     WebFetch {
         url: String,

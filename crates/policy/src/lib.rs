@@ -31,8 +31,8 @@ pub use action::{
     Action, AgentKind, CanonicalPath, PathFacts, Shell, action_hash, is_protected_path,
 };
 pub use command::{
-    Classification, CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, classify,
-    expand_statements,
+    Classification, CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, SandboxBackend, classify,
+    expand_statements, sandbox_backend,
 };
 pub use decision::{Decision, Rules, evaluate};
 pub use net::{IpClass, classify_ip};

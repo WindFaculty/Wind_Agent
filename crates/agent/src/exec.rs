@@ -1,4 +1,5 @@
-//! Command execution inside a Job Object (DES-G3-032, SEC-G3-006).
+//! Command execution inside a Job Object (DES-G3-032, SEC-G3-006), with the
+//! restricted-token sandbox of DES-G4-070 and its persistent ACL grant.
 //!
 //! `pwsh -NoProfile -NonInteractive -Command <cmd>` (or `powershell.exe` when
 //! `pwsh` is not installed) and `cmd /d /s /c "<cmd>"` run with a scrubbed
@@ -19,7 +20,8 @@ use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 use windagent_platform::job::{self, CommandSpec, Job, JobLimits};
-use windagent_protocol::v3::ContentRef;
+use windagent_platform::sandbox::{self, SandboxGrant};
+use windagent_protocol::v3::{ContentRef, SandboxMode};
 
 pub use windagent_policy::Shell;
 
@@ -42,6 +44,38 @@ pub enum ShellFlavor {
     Cmd,
 }
 
+/// Which sandbox backend actually ran the command (DES-G4-070/073).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxBackend {
+    Restricted,
+    JobOnly,
+}
+
+impl SandboxBackend {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Restricted => "restricted",
+            Self::JobOnly => "job_only",
+        }
+    }
+}
+
+/// Per-run sandbox inputs. `RunSpec::new` leaves this as `None` (job_only) so
+/// direct callers keep the M1 backend; `run_command` supplies the host
+/// setting, which defaults to restricted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SandboxSpec {
+    pub profile_root: PathBuf,
+    /// Workspace (or worktree) root whose tree gets the persistent write grant.
+    pub workspace_root: PathBuf,
+    pub mode: SandboxMode,
+    /// The user approved `network: true`; run job_only.
+    pub network: bool,
+    /// Test hook: force the restricted setup to fail and take the fallback.
+    pub fail_restricted_for_test: bool,
+}
+
 /// One command run. `env_scrub` removes WindAgent and provider-key variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunSpec {
@@ -52,6 +86,7 @@ pub struct RunSpec {
     pub env_scrub: bool,
     /// Job Object memory limit (SEC-G3-006 default is 4 GiB).
     pub job_memory_limit_bytes: u64,
+    pub sandbox: Option<SandboxSpec>,
 }
 
 impl RunSpec {
@@ -64,6 +99,7 @@ impl RunSpec {
             timeout: DEFAULT_TIMEOUT,
             env_scrub: true,
             job_memory_limit_bytes: JOB_MEMORY_LIMIT_BYTES,
+            sandbox: None,
         }
     }
 }
@@ -88,6 +124,12 @@ pub struct CommandResult {
     pub truncated: bool,
     pub content_ref: Option<ContentRef>,
     pub root_pid: u32,
+    /// Which backend ran the command; the tool result and audit record it.
+    pub backend: SandboxBackend,
+    /// Why the restricted path was not used, when it fell back.
+    pub sandbox_note: Option<String>,
+    /// Time spent applying the workspace's first-time grant in this run.
+    pub first_grant_ms: Option<u64>,
 }
 
 /// Latest output tail for streaming previews.
@@ -290,7 +332,7 @@ pub async fn run_command(
 ) -> Result<CommandResult, ExecError> {
     let (program, flavor) = resolve_shell(spec.shell)?;
     let command = command_spec(&spec, program);
-    let environment = if spec.env_scrub {
+    let mut environment = if spec.env_scrub {
         Some(scrubbed_environment())
     } else {
         None
@@ -301,9 +343,78 @@ pub async fn run_command(
         job_memory_limit_bytes: Some(spec.job_memory_limit_bytes),
         ui_restrictions: true,
     };
-    let job = Job::create(limits).map_err(platform_error)?;
-    let mut child =
-        job::spawn_in_job_piped(&command, &job, environment.as_deref()).map_err(platform_error)?;
+    let mut job = Job::create(limits).map_err(platform_error)?;
+
+    let mut backend = SandboxBackend::JobOnly;
+    let mut sandbox_note = None;
+    let mut sandbox_run = None;
+    if let Some(config) = &spec.sandbox
+        && config.mode == SandboxMode::Restricted
+        && !config.network
+    {
+        if config.fail_restricted_for_test {
+            sandbox_note = Some("restricted sandbox disabled by test hook".to_string());
+            eprintln!(
+                "windagent: restricted sandbox disabled by test hook; falling back to job_only"
+            );
+        } else {
+            let env = environment.get_or_insert_with(|| std::env::vars_os().collect());
+            match prepare_sandbox(config, env) {
+                Ok(run) => {
+                    match job.set_process_memory_limit(sandbox::PROCESS_MEMORY_LIMIT_BYTES) {
+                        Ok(()) => {
+                            backend = SandboxBackend::Restricted;
+                            sandbox_run = Some(run);
+                        }
+                        Err(error) => {
+                            sandbox_note = Some(format!(
+                                "restricted sandbox setup failed ({error}); ran with job_only"
+                            ));
+                            eprintln!(
+                                "windagent: restricted sandbox setup failed ({error}); falling back to job_only"
+                            );
+                        }
+                    }
+                }
+                Err(error) => {
+                    sandbox_note = Some(format!(
+                        "restricted sandbox setup failed ({error}); ran with job_only"
+                    ));
+                    eprintln!(
+                        "windagent: restricted sandbox setup failed ({error}); falling back to job_only"
+                    );
+                }
+            }
+        }
+    }
+
+    let spawned = match &sandbox_run {
+        Some(run) => {
+            sandbox::spawn_restricted_in_job_piped(&command, &job, run, environment.as_deref())
+        }
+        None => job::spawn_in_job_piped(&command, &job, environment.as_deref()),
+    };
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) if sandbox_run.is_some() && error.op() != "CreateProcessAsUserW" => {
+            eprintln!("windagent: restricted sandbox failed ({error}); falling back to job_only");
+            sandbox_note = Some(format!(
+                "restricted sandbox failed ({error}); ran with job_only"
+            ));
+            backend = SandboxBackend::JobOnly;
+            drop(sandbox_run.take());
+            job = Job::create(JobLimits {
+                kill_on_close: true,
+                active_process_limit: Some(ACTIVE_PROCESS_LIMIT),
+                job_memory_limit_bytes: Some(spec.job_memory_limit_bytes),
+                ui_restrictions: true,
+            })
+            .map_err(platform_error)?;
+            job::spawn_in_job_piped(&command, &job, environment.as_deref())
+                .map_err(platform_error)?
+        }
+        Err(error) => return Err(platform_error(error)),
+    };
     let root_pid = child.pid;
 
     let capture = Arc::new(Mutex::new(Capture::new()));
@@ -377,6 +488,10 @@ pub async fn run_command(
         Some(sink) if !capture.sink.is_empty() => Some(sink.put_large(&capture.sink)?),
         _ => None,
     };
+    let first_grant_ms = sandbox_run.as_ref().and_then(SandboxGrant::first_grant_ms);
+    // Kill leftover descendants before the scratch dir disappears.
+    drop(job);
+    drop(sandbox_run);
     Ok(CommandResult {
         status,
         shell: flavor,
@@ -388,7 +503,54 @@ pub async fn run_command(
         truncated,
         content_ref,
         root_pid,
+        backend,
+        sandbox_note,
+        first_grant_ms,
     })
+}
+
+fn sandbox_run_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    format!(
+        "{}-{nanos}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+fn set_environment(
+    environment: &mut Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    name: &str,
+    value: &std::path::Path,
+) {
+    environment.retain(|(key, _)| !key.to_string_lossy().eq_ignore_ascii_case(name));
+    environment.push((name.into(), value.as_os_str().to_os_string()));
+}
+
+/// Ensure the persistent profile and workspace grants, create the per-run
+/// scratch (which inherits the profile ACE), and point TEMP/TMP and package
+/// caches inside it.
+fn prepare_sandbox(
+    config: &SandboxSpec,
+    environment: &mut Vec<(std::ffi::OsString, std::ffi::OsString)>,
+) -> Result<SandboxGrant, String> {
+    let grant = SandboxGrant::prepare(
+        &config.profile_root,
+        &config.workspace_root,
+        &sandbox_run_id(),
+    )
+    .map_err(|error| error.to_string())?;
+    let cache = config.profile_root.join("sandbox").join("cache");
+    set_environment(environment, "TEMP", grant.scratch());
+    set_environment(environment, "TMP", grant.scratch());
+    set_environment(environment, "BUN_INSTALL_CACHE_DIR", &cache.join("bun"));
+    set_environment(environment, "npm_config_cache", &cache.join("npm"));
+    Ok(grant)
 }
 
 fn spawn_reader(

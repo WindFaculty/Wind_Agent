@@ -379,6 +379,16 @@ impl HostState {
         ] {
             fs::create_dir_all(&directory)?;
         }
+        // DES-G4-071: a crashed run can leave its per-run ACE behind.
+        match windagent_platform::sandbox::sweep_dangling(profile_root.root()) {
+            Ok(0) => {}
+            Ok(count) => {
+                eprintln!("windagent-runtime-host: revoked {count} dangling sandbox grant(s)");
+            }
+            Err(error) => {
+                eprintln!("windagent-runtime-host: sandbox grant sweep failed: {error}");
+            }
+        }
         let settings = load_settings(&profile_root);
         let records = load_workspace_records(&profile_root);
         let audit = Arc::new(

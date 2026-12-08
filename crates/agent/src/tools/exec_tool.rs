@@ -4,13 +4,18 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_policy::{Action, CanonicalPath, PathFacts, Shell, is_protected_path};
-use windagent_protocol::v3::{ContentRef, ToolKind, ToolStatus};
+use windagent_policy::{
+    Action, CanonicalPath, CommandContext, PathFacts, SandboxBackend as PolicySandboxBackend,
+    Shell, is_protected_path,
+};
+use windagent_protocol::v3::{ContentRef, HostSettings, SandboxMode, ToolKind, ToolStatus};
 use windagent_store::ObjectStore;
 use windagent_workspace::PathError;
 use windagent_workspace::error::WorkspaceError;
 
-use crate::exec::{self, ExecError, OutputPreview, OutputSink, RunSpec, RunStatus};
+use crate::exec::{
+    self, ExecError, OutputPreview, OutputSink, RunSpec, RunStatus, SandboxBackend, SandboxSpec,
+};
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -43,6 +48,11 @@ pub struct RunCommandParams {
     /// `pwsh` (default) or `cmd`.
     #[serde(default)]
     pub shell: Option<CommandShell>,
+    /// Run with the job_only backend after a one-time install/download
+    /// approval. Needed for HTTPS through Schannel, which the restricted token
+    /// blocks.
+    #[serde(default)]
+    pub network: bool,
 }
 
 pub struct RunCommand;
@@ -52,7 +62,7 @@ impl Tool for RunCommand {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "run_command".to_string(),
-            description: "Run a shell command inside the workspace in a Job Object. Use it for builds, tests and programs, not for file search. Output is capped and the whole process tree is killed on timeout or cancel.".to_string(),
+            description: "Run a shell command inside the workspace in a Job Object, by default under a restricted token. Use it for builds, tests and programs, not for file search. HTTPS through Schannel is blocked by the restricted token; re-run the same command with network: true (one-time install/download approval) to use the job_only backend. Output is capped and the whole process tree is killed on timeout or cancel.".to_string(),
             parameters: params_schema::<RunCommandParams>(),
             kind: ToolKind::Exec,
             default_policy: DefaultPolicy::Auto,
@@ -82,6 +92,7 @@ impl Tool for RunCommand {
             },
             workspace_root: CanonicalPath::new(&root),
             secret_dirs: ctx.secret_dirs(),
+            network: params.network,
         }])
     }
 
@@ -99,6 +110,31 @@ impl Tool for RunCommand {
             let cwd_display = cwd.to_string_lossy().into_owned();
             let command_line = params.command.clone();
             let mut spec = RunSpec::new(params.command, shell, cwd);
+            let mode = sandbox_mode(ctx);
+            let root = ctx.workspace.display_root().to_string_lossy().into_owned();
+            let secret_dirs = ctx.secret_dirs();
+            let root_canonical = CanonicalPath::new(&root);
+            let classification = windagent_policy::classify(
+                &command_line,
+                shell,
+                &CommandContext {
+                    workspace_root: &root_canonical,
+                    secret_dirs: &secret_dirs,
+                },
+            );
+            let policy_backend =
+                windagent_policy::sandbox_backend(mode, &classification, params.network);
+            let sandbox_mode = match policy_backend {
+                PolicySandboxBackend::Restricted => SandboxMode::Restricted,
+                PolicySandboxBackend::JobOnly => SandboxMode::JobOnly,
+            };
+            spec.sandbox = Some(SandboxSpec {
+                profile_root: ctx.workspace.profile().root().to_path_buf(),
+                workspace_root: ctx.workspace.display_root().to_path_buf(),
+                mode: sandbox_mode,
+                network: params.network,
+                fail_restricted_for_test: false,
+            });
             match params.timeout_s {
                 Some(seconds) => {
                     spec.timeout = std::time::Duration::from_secs(seconds.clamp(1, 1800))
@@ -151,6 +187,14 @@ impl Tool for RunCommand {
                     .as_ref()
                     .map(|result| u64::try_from(result.duration.as_millis()).unwrap_or(u64::MAX))
                     .unwrap_or(0);
+                let sandbox = result
+                    .as_ref()
+                    .map(|result| result.backend.as_str())
+                    .unwrap_or("none");
+                let sandbox_note = result
+                    .as_ref()
+                    .ok()
+                    .and_then(|result| result.sandbox_note.clone());
                 let _ = audit.append(windagent_store::AuditRecord::new(
                     windagent_store::AuditKind::Command,
                     serde_json::json!({
@@ -159,6 +203,8 @@ impl Tool for RunCommand {
                         "exit_code": exit_code,
                         "duration_ms": duration_ms,
                         "status": status,
+                        "sandbox": sandbox,
+                        "sandbox_note": sandbox_note,
                     }),
                 ));
             }
@@ -186,6 +232,15 @@ impl Tool for RunCommand {
                         }
                         exec::ShellFlavor::Cmd => output.push_str("shell: cmd\n"),
                     }
+                    output.push_str(&format!("sandbox: {}\n", result.backend.as_str()));
+                    if let Some(note) = &result.sandbox_note {
+                        output.push_str(&format!("sandbox note: {note}\n"));
+                    }
+                    if let Some(ms) = result.first_grant_ms.filter(|ms| *ms > 1000) {
+                        output.push_str(&format!(
+                            "Ghi chú: Lần đầu cấp quyền ghi sandbox cho workspace này mất {ms} ms; các lệnh sau dùng lại quyền đã cấp.\n"
+                        ));
+                    }
                     output.push_str("--- output ---\n");
                     if result.truncated && !result.head.is_empty() && !result.tail.is_empty() {
                         output.push_str(&result.head);
@@ -198,6 +253,12 @@ impl Tool for RunCommand {
                     }
                     if output.len() > 16 * 1024 {
                         output = crate::tools::head_tail(&output, 16 * 1024);
+                    }
+                    if network_blocked(&result) {
+                        output.push_str(
+                            "\nGhi chú: HTTPS qua Schannel không chạy được trong sandbox restricted. \
+                             Chạy lại đúng lệnh này với `network: true` (sẽ hỏi người dùng) để dùng backend job_only.\n",
+                        );
                     }
                     if result.status == RunStatus::TimedOut {
                         return ToolOutcome::error(format!(
@@ -259,4 +320,31 @@ fn display_path(path: &std::path::Path) -> std::path::PathBuf {
 
 fn exec_error(error: ExecError) -> String {
     error.to_string()
+}
+
+/// `settings.sandbox.mode`; the host persists it atomically at
+/// `<profile>/config/settings.json`. Absent or invalid means restricted.
+fn sandbox_mode(ctx: &ToolContext) -> SandboxMode {
+    let path = ctx.workspace.profile().config_dir().join("settings.json");
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<HostSettings>(&raw).ok())
+        .and_then(|settings| settings.sandbox)
+        .map(|settings| settings.mode)
+        .unwrap_or(SandboxMode::Restricted)
+}
+
+/// A restricted run failed with the Schannel credential error: tell the agent
+/// it can re-run with `network: true`.
+fn network_blocked(result: &exec::CommandResult) -> bool {
+    if result.backend != SandboxBackend::Restricted {
+        return false;
+    }
+    if matches!(result.status, RunStatus::Exited { code: 0 }) {
+        return false;
+    }
+    let text = format!("{}\n{}", result.head, result.tail).to_ascii_lowercase();
+    text.contains("sec_e_no_credentials")
+        || text.contains("0x8009030e")
+        || (text.contains("schannel") && text.contains("credential"))
 }
