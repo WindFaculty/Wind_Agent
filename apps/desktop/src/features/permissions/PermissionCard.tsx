@@ -17,6 +17,7 @@ import { activeHost } from "../../state/runtime";
 import type { PermissionRequested } from "../../state/sessionStore";
 import {
   answerPermission,
+  browserAskDetails,
   permissionErrorKind,
   type PermissionErrorKind,
 } from "./permissionActions";
@@ -64,6 +65,8 @@ export function PermissionCard({ request }: { request: PermissionRequested }) {
           ? vi.permissions.responseFailed
           : null;
   const Icon = CATEGORY_ICONS[request.category];
+  const browserAsk = browserAskDetails(request);
+  const remainingPaths = browserAsk ? browserAsk.extraPaths : request.paths;
 
   return (
     <section
@@ -83,21 +86,35 @@ export function PermissionCard({ request }: { request: PermissionRequested }) {
         <span className="permission-category">{CATEGORY_LABELS[request.category]}</span>
         <strong>{vi.permissions.title}</strong>
       </header>
-      <p className="permission-reason">
+      <p className="permission-reason" data-testid="permission-reason">
         <span className="permission-label">{vi.permissions.reason}</span>
-        {request.summary}
+        {browserAsk ? browserAsk.reason : request.summary}
       </p>
+      {browserAsk ? (
+        <div className="permission-browser-details" data-testid="permission-browser-details">
+          {browserAsk.origin ? (
+            <div className="permission-detail">
+              <span className="permission-label">{vi.permissions.origin}</span>
+              <code data-testid="permission-origin">{browserAsk.origin}</code>
+            </div>
+          ) : null}
+          <div className="permission-detail">
+            <span className="permission-label">{vi.permissions.action}</span>
+            <code data-testid="permission-action">{browserAsk.action}</code>
+          </div>
+        </div>
+      ) : null}
       {request.command ? (
         <div className="permission-detail">
           <span className="permission-label">{vi.permissions.command}</span>
           <code>{request.command}</code>
         </div>
       ) : null}
-      {request.paths.length > 0 ? (
+      {remainingPaths.length > 0 ? (
         <div className="permission-detail">
           <span className="permission-label">{vi.permissions.paths}</span>
           <ul className="permission-paths">
-            {request.paths.map((path) => (
+            {remainingPaths.map((path) => (
               <li key={path}>
                 <code>{path}</code>
               </li>

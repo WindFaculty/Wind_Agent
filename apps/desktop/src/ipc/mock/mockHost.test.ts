@@ -22,7 +22,7 @@ test("mock host streams a turn with strictly increasing per-scope seq", async ()
   const host = createMockHost();
   const sessionSeqs: number[] = [];
   const workspaceSeqs: number[] = [];
-  const sessionUpdates: UpdateEnvelope[] = [];
+  const sessionUpdates: Extract<UpdateEnvelope, { method: "session/update" }>[] = [];
   host.subscribe((envelope) => {
     if (envelope.method === "session/update") {
       sessionSeqs.push(envelope.params.seq);

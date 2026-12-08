@@ -25,19 +25,20 @@ use windagent_platform::job::Job;
 use windagent_protocol::{
     JSON_RPC,
     v3::{
-        BlobReadParams, BrowserOpenProfileParams, BrowserRunParams, BrowserStatusParams,
-        BudgetsStatusParams, CAPABILITIES, ChangesetGetParams, ChangesetListParams,
-        ChangesetReviewParams, ClientMethod, CredentialsDeleteParams, CredentialsPromptParams,
-        CredentialsStatusParams, DEFAULT_MAX_FRAME_BYTES, ErrorCode, FsReadParams, FsSearchParams,
-        FsTreeParams, FsWriteParams, HOST_UPDATE, HealthParams, HostStatusParams, InitializeResult,
-        ModelsListParams, ModelsRefreshParams, OllamaPullParams, OllamaStatusParams,
-        PermissionRespondParams, ProviderId, ProvidersListParams, ProvidersRemoveParams,
-        ProvidersTestParams, ProvidersUpsertParams, SESSION_UPDATE, SHUTDOWN, SafeU64,
-        SessionCancelParams, SessionCompactParams, SessionDeleteParams, SessionListParams,
-        SessionLoadParams, SessionNewParams, SessionPromptParams, SessionRenameParams,
-        SessionResumeParams, SessionSetModelParams, SettingsGetParams, SettingsUpdateParams,
-        UsageSummaryParams, WORKSPACE_UPDATE, WorkspaceCloseParams, WorkspaceListParams,
-        WorkspaceOpenParams, WorkspaceSetStorageParams, read_frame, write_frame,
+        BROWSER_UPDATE, BlobReadParams, BrowserOpenProfileParams, BrowserRunParams,
+        BrowserStatusParams, BudgetsStatusParams, CAPABILITIES, ChangesetGetParams,
+        ChangesetListParams, ChangesetReviewParams, ClientMethod, CredentialsDeleteParams,
+        CredentialsPromptParams, CredentialsStatusParams, DEFAULT_MAX_FRAME_BYTES, ErrorCode,
+        FsReadParams, FsSearchParams, FsTreeParams, FsWriteParams, HOST_UPDATE, HealthParams,
+        HostStatusParams, InitializeResult, ModelsListParams, ModelsRefreshParams,
+        OllamaPullParams, OllamaStatusParams, PermissionRespondParams, ProviderId,
+        ProvidersListParams, ProvidersRemoveParams, ProvidersTestParams, ProvidersUpsertParams,
+        SESSION_UPDATE, SHUTDOWN, SafeU64, SessionCancelParams, SessionCompactParams,
+        SessionDeleteParams, SessionListParams, SessionLoadParams, SessionNewParams,
+        SessionPromptParams, SessionRenameParams, SessionResumeParams, SessionSetModelParams,
+        SettingsGetParams, SettingsUpdateParams, UsageSummaryParams, WORKSPACE_UPDATE,
+        WorkspaceCloseParams, WorkspaceListParams, WorkspaceOpenParams, WorkspaceSetStorageParams,
+        read_frame, write_frame,
     },
 };
 
@@ -321,7 +322,10 @@ fn handle_message(message: Value, pending: &PendingRequests, sink: &Notification
     let Some(method) = message.get("method").and_then(Value::as_str) else {
         return;
     };
-    if matches!(method, SESSION_UPDATE | WORKSPACE_UPDATE | HOST_UPDATE) {
+    if matches!(
+        method,
+        SESSION_UPDATE | WORKSPACE_UPDATE | HOST_UPDATE | BROWSER_UPDATE
+    ) {
         let params = message.get("params").cloned().unwrap_or(Value::Null);
         sink(json!({ "method": method, "params": params }));
     }

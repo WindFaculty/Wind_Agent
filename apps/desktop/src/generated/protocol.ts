@@ -22,6 +22,11 @@ export type DecisionBackend = "ollama" | "openrouter" | "gemini";
 export type SafeU64 = number;
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BlobEncoding".
+ */
+export type BlobEncoding = "utf8" | "base64";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "BrowserRunState".
  */
 export type BrowserRunState = "running" | "waiting_owner" | "paused" | "closed";
@@ -547,6 +552,7 @@ export interface ModelRef {
  * via the `definition` "BlobReadParams".
  */
 export interface BlobReadParams {
+  encoding?: BlobEncoding;
   len: SafeU64;
   offset: SafeU64;
   ref: string;
@@ -557,6 +563,7 @@ export interface BlobReadParams {
  */
 export interface BlobReadResult {
   content: string;
+  encoding?: BlobEncoding;
   total_len: SafeU64;
 }
 /**

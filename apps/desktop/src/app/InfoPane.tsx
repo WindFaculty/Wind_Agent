@@ -3,6 +3,7 @@ import { useCatalogStore } from "../state/catalogStore";
 import { latestUsage, useSessionStore, type AppliedChangeSet } from "../state/sessionStore";
 import { useUiStore, type InfoTab } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
+import { BrowserInfoTab } from "../features/browser/BrowserInfoTab";
 import { SubagentCard } from "../features/chat/SubagentCard";
 import { TodoList } from "../features/chat/TodoList";
 import { reviewTurnTitle } from "../features/review/reviewGroups";
@@ -217,7 +218,7 @@ export function InfoPane({ workspaceId }: { workspaceId: string }) {
         ) : tab === "subagents" ? (
           <SubagentsPanel workspaceId={workspaceId} sessionId={sessionId} />
         ) : tab === "browser" ? (
-          <p className="muted">{vi.info.noBrowser}</p>
+          <BrowserInfoTab sessionId={sessionId} />
         ) : (
           <ContextPanel sessionId={sessionId} />
         )}

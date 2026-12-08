@@ -91,9 +91,19 @@
       ],
       "type": "object"
     },
+    "BlobEncoding": {
+      "enum": [
+        "utf8",
+        "base64"
+      ],
+      "type": "string"
+    },
     "BlobReadParams": {
       "additionalProperties": false,
       "properties": {
+        "encoding": {
+          "$ref": "#/$defs/BlobEncoding"
+        },
         "len": {
           "$ref": "#/$defs/SafeU64"
         },
@@ -116,6 +126,9 @@
       "properties": {
         "content": {
           "type": "string"
+        },
+        "encoding": {
+          "$ref": "#/$defs/BlobEncoding"
         },
         "total_len": {
           "$ref": "#/$defs/SafeU64"

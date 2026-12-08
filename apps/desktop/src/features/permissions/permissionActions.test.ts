@@ -6,9 +6,27 @@ import { FIXTURE_ROOT } from "../../ipc/mock/fixtures";
 import { createSessionStore } from "../../state/sessionStore";
 import {
   answerPermission,
+  browserAskDetails,
   permissionParams,
   permissionErrorKind,
 } from "./permissionActions";
+
+function browserRequest(
+  category: "browser_submit" | "browser_credential" | "browser_download",
+  paths: string[],
+  summary = "",
+) {
+  return {
+    type: "permission_requested" as const,
+    request_id: `req-${category}`,
+    tool_call_id: "tool-1",
+    category,
+    summary,
+    paths,
+    approval_token: "token",
+    expires: "turn_end" as const,
+  };
+}
 
 function waitFor(check: () => boolean, timeoutMs = 8_000): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -167,4 +185,55 @@ test("the session store drops pending permissions on resolution and turn end", (
     stop_reason: "cancelled",
   });
   expect(store.getState().sessions.s1?.permissions).toEqual({});
+});
+
+test("browser submit asks show the page origin, element and a plain reason", () => {
+  const details = browserAskDetails(
+    browserRequest("browser_submit", [
+      "https://accounts.example.com/login",
+      "form đăng nhập",
+    ]),
+  );
+  expect(details?.categoryLabel).toBe("Gửi biểu mẫu / mua / đăng");
+  expect(details?.reason).toBe(
+    "Gửi biểu mẫu, mua hàng hoặc đăng nội dung cần bạn xác nhận.",
+  );
+  expect(details?.origin).toBe("https://accounts.example.com");
+  expect(details?.action).toBe("form đăng nhập");
+  expect(details?.extraPaths).toEqual([]);
+});
+
+test("browser credential asks keep the provided summary and default the action", () => {
+  const details = browserAskDetails(
+    browserRequest("browser_credential", ["https://mail.example.com"], "Nhập OTP để đăng nhập"),
+  );
+  expect(details?.categoryLabel).toBe("Nhập mật khẩu hoặc OTP");
+  expect(details?.reason).toBe("Nhập OTP để đăng nhập");
+  expect(details?.origin).toBe("https://mail.example.com");
+  expect(details?.action).toBe("Nhập mật khẩu hoặc OTP");
+});
+
+test("browser download asks show the file name with the URL origin", () => {
+  const details = browserAskDetails(
+    browserRequest("browser_download", ["https://files.example.com/dl", "setup.exe", "extra"]),
+  );
+  expect(details?.categoryLabel).toBe("Tải tệp từ trình duyệt");
+  expect(details?.origin).toBe("https://files.example.com");
+  expect(details?.action).toBe("setup.exe");
+  expect(details?.extraPaths).toEqual(["extra"]);
+});
+
+test("non-browser asks are not decorated with browser details", () => {
+  expect(
+    browserAskDetails({
+      type: "permission_requested",
+      request_id: "req-1",
+      tool_call_id: "tool-1",
+      category: "delete",
+      summary: "Xóa tệp",
+      paths: ["a.ts"],
+      approval_token: "token",
+      expires: "turn_end",
+    }),
+  ).toBeNull();
 });

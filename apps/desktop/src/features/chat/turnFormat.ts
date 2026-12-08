@@ -2,6 +2,7 @@ import type {
   HealthState,
   ModelCatalogEntry,
   ModelRef,
+  SearchBackend,
 } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import type {
@@ -26,55 +27,79 @@ export interface TurnHeaderModel {
   title: string;
 }
 
-const CAUSE_LABELS: Record<
-  RoutingDecision["cause"],
-  (model: string) => string
-> = {
-  auto: vi.chat.turnHeader.auto,
-  failover: vi.chat.turnHeader.failover,
-  budget_downgrade: vi.chat.turnHeader.budget,
-  escalation: vi.chat.turnHeader.escalation,
-};
+export interface TurnRoutingNote {
+  cause: RoutingDecision["cause"];
+  text: string;
+  title: string;
+}
 
 const ROUTING_SOURCE_LABELS = vi.chat.routing.source;
 const ROUTING_TIER_LABELS = vi.chat.routing.tier;
 
 export function routingTooltip(routing: RoutingDecision, fullName: string): string {
   const parts = [fullName];
-  if (routing.source !== "none") {
-    parts.push(ROUTING_SOURCE_LABELS[routing.source]);
-  }
   if (routing.tier) parts.push(ROUTING_TIER_LABELS[routing.tier]);
   if (routing.task_type) parts.push(vi.chat.routing.taskType(routing.task_type));
-  if (routing.confidence) parts.push(vi.chat.routing.confidence(routing.confidence));
-  if (routing.classifier) {
-    parts.push(vi.chat.routing.classifier(modelFullName(routing.classifier)));
+  if (routing.source === "decision_model") {
+    parts.push(
+      routing.classifier
+        ? vi.chat.routing.sourceLabel(modelFullName(routing.classifier))
+        : ROUTING_SOURCE_LABELS.decision_model,
+    );
+  } else if (routing.source !== "none") {
+    parts.push(vi.chat.routing.sourceLabel(ROUTING_SOURCE_LABELS[routing.source]));
   }
+  if (routing.confidence) parts.push(vi.chat.routing.confidence(routing.confidence));
   parts.push(vi.chat.routing.latency(Number(routing.latency_ms)));
   if (routing.note) parts.push(vi.chat.routing.note(routing.note));
   return parts.join("\n");
 }
 
-/** One compact line per turn: chosen model plus the routing cause when present. */
+/** One compact line per turn: chosen model or "Tự động → <model>" when auto-routed. */
 export function turnHeaderModel(
-  turn: Pick<TurnRecord, "routing" | "modelRef" | "calls">,
+  turn: Pick<TurnRecord, "routing" | "routingNotes" | "modelRef" | "calls">,
 ): TurnHeaderModel {
-  const routing = turn.routing;
+  const autoRouting = turn.routing?.cause === "auto" ? turn.routing : undefined;
   const lastCall = turn.calls[turn.calls.length - 1];
+  const lastNote = turn.routingNotes?.[turn.routingNotes.length - 1];
   const ref =
-    routing?.chosen ??
+    autoRouting?.chosen ??
     turn.modelRef ??
     (lastCall === undefined
       ? undefined
-      : { provider_id: lastCall.providerId, model_id: lastCall.modelId });
+      : { provider_id: lastCall.providerId, model_id: lastCall.modelId }) ??
+    lastNote?.chosen ??
+    turn.routing?.chosen;
   if (!ref) return { label: vi.chat.noModel, title: "" };
   const full = modelFullName(ref);
   const short = shortModelName(ref.model_id);
-  if (!routing) return { label: short, title: full };
+  if (!autoRouting) return { label: short, title: full };
   return {
-    label: CAUSE_LABELS[routing.cause](short),
-    title: routingTooltip(routing, full),
+    label: vi.chat.turnHeader.auto(short),
+    title: routingTooltip(autoRouting, full),
   };
+}
+
+/** Failover / budget_downgrade routing events rendered as small amber notes. */
+export function turnRoutingNotes(
+  turn: Pick<TurnRecord, "routing" | "routingNotes">,
+): TurnRoutingNote[] {
+  const events: RoutingDecision[] = [];
+  if (turn.routing && turn.routing.cause !== "auto") events.push(turn.routing);
+  if (turn.routingNotes) events.push(...turn.routingNotes);
+  return events.map((decision) => {
+    const short = shortModelName(decision.chosen.model_id);
+    const full = modelFullName(decision.chosen);
+    const note = decision.note?.trim();
+    return {
+      cause: decision.cause,
+      text:
+        note && note.length > 0
+          ? vi.chat.turnHeader.switchedNote(short, note)
+          : vi.chat.turnHeader.switched(short),
+      title: routingTooltip(decision, full),
+    };
+  });
 }
 
 export interface TurnUsage {
@@ -178,6 +203,83 @@ export function toolRowSummary(tool: ToolCallState): { verb: string; target: str
   const args = parseArgs(tool.argsPreview);
   const target = firstString(args, TARGET_KEYS) ?? tool.title.trim();
   return { verb, target };
+}
+
+export interface CitationItem {
+  n: number;
+  title: string;
+  url: string;
+  safeHref?: string;
+  domain: string;
+  date?: string;
+  backend: SearchBackend;
+}
+
+export interface WebSearchModel {
+  query: string;
+  backend?: SearchBackend;
+  backendLabel?: string;
+  untrustedLabel: string;
+  citations: CitationItem[];
+}
+
+export function extractDomain(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.replace(/^www\./i, "") || url;
+  } catch {
+    return url;
+  }
+}
+
+export function safeHttpUrl(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.toString();
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function webSearchBackendLabel(backend: SearchBackend): string {
+  return vi.chat.webSearch.backends[backend];
+}
+
+/** Structured query, backend, and citations list for `web_search` tool rows. */
+export function webSearchModel(tool: ToolCallState): WebSearchModel | null {
+  const hasCitations = (tool.citations?.length ?? 0) > 0;
+  if (tool.tool !== "web_search" && !hasCitations) return null;
+  const args = parseArgs(tool.argsPreview);
+  const query =
+    firstString(args, ["query"]) ??
+    (tool.title.trim().length > 0 && tool.title.trim() !== "web_search"
+      ? tool.title.trim()
+      : "");
+  const rawCitations = tool.citations ?? [];
+  const backend = rawCitations[0]?.backend;
+  const citations: CitationItem[] = [...rawCitations]
+    .sort((left, right) => Number(left.n) - Number(right.n))
+    .map((citation) => {
+      const safeHref = safeHttpUrl(citation.url);
+      return {
+        n: Number(citation.n),
+        title: citation.title.trim() || citation.url,
+        url: citation.url,
+        ...(safeHref === undefined ? {} : { safeHref }),
+        domain: extractDomain(citation.url),
+        ...(citation.date === undefined ? {} : { date: citation.date }),
+        backend: citation.backend,
+      };
+    });
+  return {
+    query,
+    ...(backend === undefined
+      ? {}
+      : { backend, backendLabel: webSearchBackendLabel(backend) }),
+    untrustedLabel: vi.chat.webSearch.untrustedLabel,
+    citations,
+  };
 }
 
 /** Added/removed line counts for patch-like tools, when the payload has them. */
