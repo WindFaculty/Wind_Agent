@@ -114,7 +114,7 @@ export function FileDiff({
   const fileConflict = conflicts.find((conflict) => conflict.path === file.path);
 
   return (
-    <section className="file-diff">
+    <section className="file-diff" data-testid="file-diff" data-path={file.path}>
       <header className="file-diff-header">
         <strong className="file-diff-path">{file.path}</strong>
         {file.old_path ? (
@@ -166,6 +166,8 @@ export function FileDiff({
               <div
                 key={hunk.hunk_id}
                 className={`hunk-row${hunkConflict ? " is-conflict" : ""}`}
+                data-testid="hunk-row"
+                data-hunk-id={hunk.hunk_id}
               >
                 <span className="hunk-range">
                   {hunk.old_start}:{hunk.old_lines} → {hunk.new_start}:{hunk.new_lines}
@@ -181,6 +183,7 @@ export function FileDiff({
                   <button
                     type="button"
                     className="ghost small"
+                    data-testid="hunk-keep"
                     onClick={() => onKeepHunk(hunk)}
                     disabled={busy}
                   >
@@ -189,6 +192,7 @@ export function FileDiff({
                   <button
                     type="button"
                     className="ghost small danger"
+                    data-testid="hunk-revert"
                     onClick={() => onRevertHunk(hunk)}
                     disabled={busy}
                   >

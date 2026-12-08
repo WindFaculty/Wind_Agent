@@ -163,7 +163,7 @@ export function SettingsView() {
     profile === "production" ? vi.settings.profileProduction : vi.settings.profileDev;
 
   return (
-    <section className="page settings-view" aria-label={vi.settings.ariaLabel}>
+    <section className="page settings-view" aria-label={vi.settings.ariaLabel} data-testid="settings-view">
       <header className="page-header">
         <div>
           <h1>{vi.settings.title}</h1>

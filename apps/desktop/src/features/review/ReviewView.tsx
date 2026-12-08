@@ -151,7 +151,7 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
   const visible = visibleWindow(files.length, ROW_HEIGHT, scrollTop, viewportHeight);
 
   return (
-    <section className="review-view" aria-label={vi.review.ariaLabel}>
+    <section className="review-view" aria-label={vi.review.ariaLabel} data-testid="review-view">
       <header className="page-header">
         <div>
           <h1>{vi.review.title}</h1>
@@ -211,6 +211,8 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
                       <button
                         type="button"
                         className={`review-item${selected === summary.changeset_id ? " is-active" : ""}`}
+                        data-testid="changeset-item"
+                        data-changeset-id={summary.changeset_id}
                         onClick={() => setSelected(summary.changeset_id)}
                       >
                         <span className="review-item-id">{summary.changeset_id}</span>
@@ -256,6 +258,7 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
                   <button
                     type="button"
                     className="ghost small"
+                    data-testid="review-keep"
                     onClick={() => reviewChangeset("keep")}
                     disabled={busy}
                   >
@@ -264,6 +267,7 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
                   <button
                     type="button"
                     className="ghost small danger"
+                    data-testid="review-revert"
                     onClick={() => reviewChangeset("revert")}
                     disabled={busy}
                   >

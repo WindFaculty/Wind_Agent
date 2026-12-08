@@ -215,7 +215,7 @@ export function ModelsView() {
   }
 
   return (
-    <section className="page models-view" aria-label={vi.models.ariaLabel}>
+    <section className="page models-view" aria-label={vi.models.ariaLabel} data-testid="models-view">
       <header className="page-header">
         <div>
           <h1>{vi.models.title}</h1>
@@ -225,6 +225,7 @@ export function ModelsView() {
           <button
             type="button"
             className={`ghost small${tab === "providers" ? " is-active" : ""}`}
+            data-testid="providers-tab"
             aria-pressed={tab === "providers"}
             onClick={() => setTab("providers")}
           >
@@ -233,6 +234,7 @@ export function ModelsView() {
           <button
             type="button"
             className={`ghost small${tab === "usage" ? " is-active" : ""}`}
+            data-testid="usage-tab"
             aria-pressed={tab === "usage"}
             onClick={() => setTab("usage")}
           >
@@ -263,7 +265,12 @@ export function ModelsView() {
                   const builtIn = provider.builtin;
                   const hasKey = keyStatus.get(provider.id) ?? false;
                   return (
-                    <li key={provider.id} className="provider-card">
+                    <li
+                      key={provider.id}
+                      className="provider-card"
+                      data-testid="provider-card"
+                      data-provider-id={provider.id}
+                    >
                       <div className="provider-main">
                         <strong>{provider.name}</strong>
                         <span className="muted">{provider.id}</span>
@@ -273,13 +280,18 @@ export function ModelsView() {
                         <code>{provider.base_url}</code>
                         <span className="muted">{vi.models.protocols[provider.protocol]}</span>
                       </div>
-                      <span className={`key-state${hasKey ? " has-key" : ""}`}>
+                      <span
+                        className={`key-state${hasKey ? " has-key" : ""}`}
+                        data-testid="key-state"
+                        data-has-key={hasKey}
+                      >
                         {hasKey ? vi.models.keyPresent : vi.models.keyMissing}
                       </span>
                       <div className="provider-actions">
                         <button
                           type="button"
                           className="ghost small"
+                          data-testid="set-key"
                           onClick={() => void setKey(provider.id)}
                           disabled={pendingKey === provider.id}
                         >
@@ -317,6 +329,7 @@ export function ModelsView() {
                         <button
                           type="button"
                           className="ghost small"
+                          data-testid="refresh-catalog"
                           onClick={() => void refreshCatalog(provider.id)}
                           disabled={refreshing === provider.id}
                         >

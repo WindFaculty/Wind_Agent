@@ -72,7 +72,7 @@ export function PermissionToast({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    <div className="permission-toasts" role="status" aria-live="polite">
+    <div className="permission-toasts" role="status" aria-live="polite" data-testid="permission-toast">
       {toasts.map((toast) => (
         <button
           key={toast.requestId}

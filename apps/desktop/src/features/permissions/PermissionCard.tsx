@@ -45,6 +45,9 @@ export function PermissionCard({ request }: { request: PermissionRequested }) {
       className="permission-card"
       role="alert"
       aria-label={vi.permissions.title}
+      data-testid="permission-card"
+      data-category={request.category}
+      data-request-id={request.request_id}
       tabIndex={-1}
     >
       <header className="permission-header">
@@ -79,6 +82,7 @@ export function PermissionCard({ request }: { request: PermissionRequested }) {
         <button
           type="button"
           className="primary"
+          data-testid="permission-allow"
           onClick={() => void answer("allow_once")}
           disabled={busy || sent}
         >
@@ -87,6 +91,7 @@ export function PermissionCard({ request }: { request: PermissionRequested }) {
         <button
           type="button"
           className="danger"
+          data-testid="permission-deny"
           onClick={() => void answer("deny")}
           disabled={busy || sent}
         >

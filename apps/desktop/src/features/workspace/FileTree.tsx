@@ -101,7 +101,7 @@ export function FileTree({ workspaceId }: { workspaceId: string }) {
   if (!workspace) return null;
 
   return (
-    <div className="file-tree">
+    <div className="file-tree" data-testid="file-tree">
       <h3 className="sidebar-heading">{vi.workspace.files}</h3>
       {workspace.treeError[""] ? (
         <p className="error-text">{vi.workspace.treeError}</p>
@@ -118,6 +118,8 @@ export function FileTree({ workspaceId }: { workspaceId: string }) {
                 key={row.path}
                 type="button"
                 role="treeitem"
+                data-testid="tree-row"
+                data-path={row.path}
                 aria-expanded={row.kind === "directory" ? Boolean(expanded) : undefined}
                 aria-level={row.depth + 1}
                 tabIndex={row.path === (focusedPath ?? rows[0]?.path) ? 0 : -1}

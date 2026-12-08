@@ -49,7 +49,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-testid="app-shell">
       <header className="app-nav">
         <span className="app-brand">{vi.app.title}</span>
         <nav className="app-nav-links" aria-label={vi.nav.ariaLabel}>
@@ -58,6 +58,7 @@ export function AppShell() {
               key={item.view}
               type="button"
               className={`nav-link${view === item.view ? " is-active" : ""}`}
+              data-testid={`nav-${item.view}`}
               aria-current={view === item.view ? "page" : undefined}
               disabled={item.needsWorkspace && !workspaceId}
               onClick={() => open(item.view)}

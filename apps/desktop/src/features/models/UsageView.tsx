@@ -63,7 +63,7 @@ export function UsageView() {
   const max = Math.max(1, ...groups.map(totalTokens));
 
   return (
-    <section className="usage-view" aria-label={vi.usage.title}>
+    <section className="usage-view" aria-label={vi.usage.title} data-testid="usage-view">
       <div className="usage-controls">
         <div className="segmented" role="group" aria-label={vi.usage.groupBy}>
           {GROUPS.map((group) => (
@@ -98,7 +98,7 @@ export function UsageView() {
         <p className="empty-state">{vi.usage.empty}</p>
       ) : (
         <>
-          <table className="usage-table">
+          <table className="usage-table" data-testid="usage-table">
             <thead>
               <tr>
                 <th scope="col">{vi.usage.key}</th>
@@ -114,7 +114,7 @@ export function UsageView() {
               {groups.map((group) => {
                 const total = totalTokens(group);
                 return (
-                  <tr key={group.key}>
+                  <tr key={group.key} data-testid="usage-row" data-key={group.key}>
                     <th scope="row">{group.key}</th>
                     <td>{formatNumber(Number(group.input_tokens))}</td>
                     <td>{formatNumber(Number(group.output_tokens))}</td>

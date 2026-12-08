@@ -33,7 +33,7 @@ export function WorkspaceTabs() {
   }
 
   return (
-    <div className="workspace-tabs">
+    <div className="workspace-tabs" data-testid="workspace-tabs">
       <div role="tablist" aria-label={vi.workspace.files} className="workspace-tab-list">
         {order.map((workspaceId) => {
           const workspace = workspaces[workspaceId];
@@ -46,6 +46,8 @@ export function WorkspaceTabs() {
               <button
                 type="button"
                 role="tab"
+                data-testid="workspace-tab"
+                data-workspace-id={workspaceId}
                 aria-selected={workspaceId === activeId}
                 onClick={() => useWorkspaceStore.getState().setActive(workspaceId)}
                 title={workspace.root}
@@ -64,7 +66,13 @@ export function WorkspaceTabs() {
           );
         })}
       </div>
-      <button type="button" className="ghost small" onClick={() => void openAnother()} disabled={busy}>
+      <button
+        type="button"
+        className="ghost small"
+        data-testid="open-workspace"
+        onClick={() => void openAnother()}
+        disabled={busy}
+      >
         {vi.workspace.openFolder}
       </button>
       {error ? <span className="error-text">{error}</span> : null}

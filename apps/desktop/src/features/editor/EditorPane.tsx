@@ -234,7 +234,7 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    <section className="editor-pane" aria-label={vi.editor.ariaLabel}>
+    <section className="editor-pane" aria-label={vi.editor.ariaLabel} data-testid="editor-pane">
       <div className="editor-tabs" role="tablist">
         {visibleTabs.map((tab) =>
           tab ? (
@@ -268,6 +268,7 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
         <button
           type="button"
           className="ghost"
+          data-testid="editor-save"
           onClick={saveCurrent}
           disabled={locked || !activeTab}
         >
@@ -280,7 +281,7 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
       ) : (
         <>
           {locked ? (
-            <div className="banner banner-warn" role="status">
+            <div className="banner banner-warn" role="status" data-testid="editor-locked">
               {vi.editor.lockedBanner}
             </div>
           ) : null}
@@ -298,7 +299,7 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
             </div>
           ) : null}
           {activeTab.conflict ? (
-            <div className="banner banner-warn" role="alert">
+            <div className="banner banner-warn" role="alert" data-testid="editor-conflict">
               {vi.editor.conflictBanner}
               <button type="button" onClick={reloadActive}>
                 {vi.editor.reload}
@@ -314,6 +315,7 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
 
       <div
         className={`editor-host${!activeTab || activeCompare ? " is-hidden" : ""}`}
+        data-testid="editor-host"
         ref={hostRef}
       />
       {activeCompare ? (
