@@ -61,6 +61,8 @@ impl HostProcess {
                 "--log-dir",
                 &logs.to_string_lossy(),
             ])
+            .env("WINDAGENT_TEST_OLLAMA_BASE", "http://127.0.0.1:1")
+            .env("WINDAGENT_TEST_DISABLE_GPU_PROBE", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

@@ -208,6 +208,13 @@ export type HostUpdate =
   | {
       call_id: string;
       type: "usage_recorded";
+    }
+  | {
+      completed: SafeU64;
+      model: string;
+      status: string;
+      total: SafeU64;
+      type: "ollama_pull";
     };
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

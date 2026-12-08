@@ -81,7 +81,7 @@ async fn new_session(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SessionNewParams = parse(params)?;
     let state = ctx.state();
     let workspace = require_workspace(state, &params.workspace_id).await?;
-    validate_model(state, &params.model_ref)?;
+    validate_model(state, &params.model_ref).await?;
     let actor =
         SessionActor::create(Arc::clone(state), workspace, params.model_ref, params.title).await?;
     let session_id = actor.session.id().clone();
@@ -194,7 +194,7 @@ async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         return to_value(SessionPromptResult { turn_id });
     }
     if let Some(model) = &params.model_ref {
-        validate_model(state, model)?;
+        validate_model(state, model).await?;
     }
     let turn_id = actor
         .session
@@ -234,7 +234,7 @@ async fn set_model(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SessionSetModelParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
-    validate_model(state, &params.model_ref)?;
+    validate_model(state, &params.model_ref).await?;
     actor
         .session
         .set_model(params.model_ref.clone())

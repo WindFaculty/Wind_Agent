@@ -86,6 +86,7 @@ pub struct ModelCatalogEntry {
     pub local: bool,
     pub price: Option<ModelPrice>,
     pub health: Option<ModelHealth>,
+    pub vram_mib: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -253,6 +254,13 @@ impl ModelCatalog {
         self.providers.get(provider_id)
     }
 
+    #[must_use]
+    pub(crate) fn has_user_context_override(&self, reference: &ModelRef) -> bool {
+        self.user_models
+            .get(&(reference.provider_id.clone(), reference.model_id.clone()))
+            .is_some_and(|model| model.context_window.is_some())
+    }
+
     pub fn resolve(&self, reference: &ModelRef) -> Result<ResolvedModel, GatewayError> {
         let provider =
             self.providers
@@ -293,10 +301,13 @@ impl ModelCatalog {
                     supports_tools: model.supports_tools,
                     supports_reasoning: model.supports_reasoning,
                     has_key: provider.auth == AuthKind::None || credentials.exists(provider_id),
-                    free: model.model_id.as_str().ends_with(":free"),
+                    free: provider.protocol == Protocol::Ollama
+                        || provider_id.as_str() == "nvidia"
+                        || model.model_id.as_str().ends_with(":free"),
                     local: provider.protocol == Protocol::Ollama,
                     price: model.price.clone(),
                     health: None,
+                    vram_mib: None,
                 })
             })
             .collect()

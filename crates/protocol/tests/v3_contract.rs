@@ -267,6 +267,15 @@ fn m2_protocol_types_round_trip_through_serde() {
         model: "qwen3:4b".to_string(),
     });
     round_trip(&OllamaPullResult {});
+    round_trip(&HostUpdateNotification {
+        seq: SafeU64::new(7),
+        update: HostUpdate::OllamaPull {
+            model: "qwen3:4b".to_string(),
+            completed: SafeU64::new(512),
+            total: SafeU64::new(1024),
+            status: "pulling digest".to_string(),
+        },
+    });
 
     round_trip(&ModelCatalogEntry {
         provider_id: ProviderId::from("ollama"),

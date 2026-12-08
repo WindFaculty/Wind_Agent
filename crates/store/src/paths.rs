@@ -96,6 +96,10 @@ impl ProfileRoot {
     pub fn browser_downloads_dir(&self) -> PathBuf {
         self.root.join("browser").join("downloads")
     }
+
+    pub fn cache_dir(&self) -> PathBuf {
+        self.root.join("cache")
+    }
 }
 
 /// Creates `<workspace>/.windagent/.gitignore` containing `*` when missing.
