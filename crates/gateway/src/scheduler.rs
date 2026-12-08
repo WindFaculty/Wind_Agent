@@ -16,9 +16,10 @@ use tokio_util::sync::CancellationToken;
 use windagent_protocol::Profile;
 use windagent_protocol::redaction::register_secret;
 use windagent_protocol::v3::{
-    AuthKind, AutoModelSettings, Budget, BudgetStatus, CallId, DecisionBackend, ErrorCode,
-    HealthState, ModelHealth, ModelId, ModelPrice, ModelRef, OllamaStatusResult, Protocol,
-    ProviderId, ProvidersTestResult, RoutingSettings, SafeU64, SessionId, TurnId,
+    AuthKind, AutoModelSettings, BrowserSettings, Budget, BudgetStatus, CallId, DecisionBackend,
+    DecisionBackendRef, ErrorCode, HealthState, ModelHealth, ModelId, ModelPrice, ModelRef,
+    OllamaStatusResult, Protocol, ProviderId, ProvidersTestResult, RoutingSettings, SafeU64,
+    SessionId, TurnId,
 };
 use zeroize::Zeroizing;
 
@@ -579,6 +580,101 @@ impl Gateway {
         input: AutoResolveInput,
     ) -> Result<AutoResolution, GatewayError> {
         self.inner.resolve_auto(input).await
+    }
+
+    /// Resolves the decision backend for `browser_task` (DES-G4-055, NFR-M2-005):
+    /// `settings.driver_decision`, or Ollama `nimble:9b-q4_K_M` when `/api/tags`
+    /// lists it, else an actionable Vietnamese error telling the main agent to
+    /// use the step-by-step browser tools. Unloads any other resident Ollama
+    /// decision model (such as the auto-model classifier) before returning an
+    /// Ollama client.
+    pub async fn resolve_browser_decision(
+        &self,
+        settings: Option<&BrowserSettings>,
+    ) -> Result<Arc<dyn DecisionClient>, String> {
+        if let Some(override_backend) = &self.inner.decision_backend_override {
+            return Ok(Arc::clone(override_backend));
+        }
+
+        let configured = settings.and_then(|browser| browser.driver_decision.as_ref());
+        let driver = match configured {
+            Some(driver) => driver.clone(),
+            None => {
+                let discovered = self.discover_ollama(false).await;
+                let has_nimble = discovered.iter().any(|model| {
+                    same_ollama_model(&model.name, ollama::DEFAULT_BROWSER_DECISION_MODEL)
+                });
+                if !has_nimble {
+                    return Err(
+                        "Chưa cấu hình decision model cho trình duyệt (và Ollama chưa có model nimble:9b-q4_K_M). Hãy sử dụng các tool trình duyệt từng bước (browser_open, browser_snapshot, browser_click, browser_type, ...)."
+                            .to_string(),
+                    );
+                }
+                DecisionBackendRef {
+                    backend: DecisionBackend::Ollama,
+                    model: ollama::DEFAULT_BROWSER_DECISION_MODEL.to_string(),
+                }
+            }
+        };
+
+        match driver.backend {
+            DecisionBackend::Ollama => {
+                self.track_decision_model(&driver.model);
+                let (client, base_url) = self.inner.ollama_client().ok_or_else(|| {
+                    "Provider Ollama chưa được cấu hình; hãy sử dụng các tool trình duyệt từng bước."
+                        .to_string()
+                })?;
+                let known = self.inner.known_decision_models();
+                let _ = ollama::unload_resident_decision_models(
+                    &client,
+                    &base_url,
+                    Some(&driver.model),
+                    &known,
+                )
+                .await;
+                let decision = HttpDecisionClient::ollama(&driver.model, Some(&base_url))
+                    .map_err(|error| {
+                        format!(
+                            "Không khởi tạo được decision model Ollama ({error}); hãy sử dụng các tool trình duyệt từng bước."
+                        )
+                    })?;
+                Ok(Arc::new(decision))
+            }
+            DecisionBackend::Openrouter => {
+                if !self
+                    .inner
+                    .credentials
+                    .exists(&ProviderId::from("openrouter"))
+                {
+                    return Err(
+                        "Chưa có khóa API OpenRouter cho decision model trình duyệt; hãy nhập khóa hoặc dùng các tool trình duyệt từng bước."
+                            .to_string(),
+                    );
+                }
+                let decision = HttpDecisionClient::openrouter(
+                    &driver.model,
+                    Arc::clone(&self.inner.credentials),
+                )
+                .map_err(|error| {
+                    format!("Không khởi tạo được decision model OpenRouter: {error}")
+                })?;
+                Ok(Arc::new(decision))
+            }
+            DecisionBackend::Gemini => {
+                if !self.inner.credentials.exists(&ProviderId::from("gemini")) {
+                    return Err(
+                        "Chưa có khóa API Gemini cho decision model trình duyệt; hãy nhập khóa hoặc dùng các tool trình duyệt từng bước."
+                            .to_string(),
+                    );
+                }
+                let decision =
+                    HttpDecisionClient::gemini(&driver.model, Arc::clone(&self.inner.credentials))
+                        .map_err(|error| {
+                            format!("Không khởi tạo được decision model Gemini: {error}")
+                        })?;
+                Ok(Arc::new(decision))
+            }
+        }
     }
 
     #[must_use]

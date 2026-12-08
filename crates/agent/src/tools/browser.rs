@@ -7,11 +7,13 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use windagent_browser::{
-    BrowserError, BrowserManager, DownloadRecord, DownloadRetrigger, TabCommand,
+    ActionPageResult, BrowserError, BrowserManager, CompletedDownload, DownloadRecord,
+    DownloadRetrigger, FrameStore, TabCommand,
 };
 use windagent_gateway::search::UNTRUSTED_HEADER;
 use windagent_policy::{Action, BrowserActionKind, Decision, Rules, evaluate};
-use windagent_protocol::v3::{ContentRef, PermissionCategory, SafeU64, SessionUpdate, ToolKind};
+use windagent_protocol::v3::{ContentRef, SafeU64, SessionUpdate, ToolKind};
+use windagent_store::{ObjectStore, Sha256Hex};
 
 use crate::session::ApproveOutcome;
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
@@ -31,6 +33,35 @@ pub const BROWSER_TOOL_NAMES: [&str; 10] = [
     "browser_tabs",
 ];
 
+pub const BROWSER_TASK_TOOL_NAME: &str = "browser_task";
+
+/// [`FrameStore`] backed by WindAgent's [`ObjectStore`] CAS.
+pub struct StoreFrameStore {
+    objects: ObjectStore,
+}
+
+impl StoreFrameStore {
+    #[must_use]
+    pub fn new(objects: ObjectStore) -> Arc<Self> {
+        Arc::new(Self { objects })
+    }
+}
+
+impl FrameStore for StoreFrameStore {
+    fn put_frame(&self, bytes: &[u8]) -> Result<Option<ContentRef>, String> {
+        self.objects
+            .put_bytes(bytes)
+            .map(|hash| Some(ContentRef::new(hash.as_str())))
+            .map_err(|error| error.to_string())
+    }
+
+    fn remove_frame(&self, content_ref: &ContentRef) {
+        if let Ok(hash) = Sha256Hex::parse(content_ref.as_str()) {
+            let _ = self.objects.remove(&hash);
+        }
+    }
+}
+
 pub fn register_all(registry: &mut crate::tools::ToolRegistry) {
     registry.register(Arc::new(BrowserOpen));
     registry.register(Arc::new(BrowserSnapshot));
@@ -42,6 +73,7 @@ pub fn register_all(registry: &mut crate::tools::ToolRegistry) {
     registry.register(Arc::new(BrowserBack));
     registry.register(Arc::new(BrowserScreenshot));
     registry.register(Arc::new(BrowserTabs));
+    registry.register(Arc::new(crate::browser_agent::BrowserTask));
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -150,7 +182,7 @@ pub struct BrowserBack;
 pub struct BrowserScreenshot;
 pub struct BrowserTabs;
 
-fn require_manager(ctx: &ToolContext) -> Result<Arc<BrowserManager>, Box<ToolOutcome>> {
+pub(crate) fn require_manager(ctx: &ToolContext) -> Result<Arc<BrowserManager>, Box<ToolOutcome>> {
     ctx.session.browser_manager().ok_or_else(|| {
         Box::new(ToolOutcome::error(
             "Trình duyệt điều khiển chưa được bật hoặc khởi tạo.",
@@ -158,7 +190,7 @@ fn require_manager(ctx: &ToolContext) -> Result<Arc<BrowserManager>, Box<ToolOut
     })
 }
 
-fn validate_http_url(raw: &str) -> Result<(), String> {
+pub(crate) fn validate_http_url(raw: &str) -> Result<(), String> {
     let trimmed = raw.trim();
     let Some((scheme, rest)) = trimmed.split_once("://") else {
         return Err("Chỉ cho phép mở URL http hoặc https hợp lệ.".to_string());
@@ -173,16 +205,16 @@ fn validate_http_url(raw: &str) -> Result<(), String> {
     Ok(())
 }
 
-struct StepInfo<'a> {
-    run_id_hint: Option<&'a str>,
-    action: &'a str,
-    target: Option<String>,
-    url: &'a str,
-    ok: bool,
-    note: Option<String>,
+pub(crate) struct StepInfo<'a> {
+    pub(crate) run_id_hint: Option<&'a str>,
+    pub(crate) action: &'a str,
+    pub(crate) target: Option<String>,
+    pub(crate) url: &'a str,
+    pub(crate) ok: bool,
+    pub(crate) note: Option<String>,
 }
 
-async fn emit_step(ctx: &ToolContext, manager: &BrowserManager, info: StepInfo<'_>) {
+pub(crate) async fn emit_step(ctx: &ToolContext, manager: &BrowserManager, info: StepInfo<'_>) {
     let (session_run_id, step) = manager.next_step(ctx.session.id()).await;
     let run_id = info
         .run_id_hint
@@ -202,7 +234,7 @@ async fn emit_step(ctx: &ToolContext, manager: &BrowserManager, info: StepInfo<'
     .await;
 }
 
-async fn fail_step(
+pub(crate) async fn fail_step(
     ctx: &ToolContext,
     manager: &BrowserManager,
     action: &str,
@@ -283,6 +315,7 @@ async fn finish_with_snapshot(
 
 enum PolicyCheck {
     Proceed,
+    Denied(String),
     Outcome(ToolOutcome),
 }
 
@@ -296,14 +329,11 @@ async fn check_browser_policy(
     let decision = evaluate(action, &Rules::default());
     match decision {
         Decision::Allow => PolicyCheck::Proceed,
-        Decision::Deny { reason } => PolicyCheck::Outcome(ToolOutcome::error(format!(
-            "Bị chặn bởi chính sách: {reason}"
-        ))),
-        Decision::Ask { category, .. } => {
-            let waiting = category == PermissionCategory::BrowserCredential;
-            if waiting {
-                manager.set_waiting_owner(ctx.session.id(), true).await;
-            }
+        Decision::Deny { reason } => {
+            PolicyCheck::Denied(format!("Bị chặn bởi chính sách: {reason}"))
+        }
+        Decision::Ask { .. } => {
+            manager.set_waiting_owner(ctx.session.id(), true).await;
             let outcome = ctx
                 .session
                 .approve_action(
@@ -315,18 +345,261 @@ async fn check_browser_policy(
                     &ctx.cancel,
                 )
                 .await;
-            if waiting {
-                manager.set_waiting_owner(ctx.session.id(), false).await;
-            }
+            manager.set_waiting_owner(ctx.session.id(), false).await;
             match outcome {
                 Ok(ApproveOutcome::Allow) => PolicyCheck::Proceed,
-                Ok(ApproveOutcome::Deny(reason)) => PolicyCheck::Outcome(ToolOutcome::error(
-                    format!("Người dùng từ chối: {reason}"),
-                )),
+                Ok(ApproveOutcome::Deny(reason)) => {
+                    PolicyCheck::Denied(format!("Người dùng từ chối: {reason}"))
+                }
                 Ok(ApproveOutcome::Cancelled) => PolicyCheck::Outcome(ToolOutcome::cancelled()),
                 Err(error) => PolicyCheck::Outcome(ToolOutcome::error(error.to_string())),
             }
         }
+    }
+}
+
+pub(crate) enum BrowserExecOutcome {
+    Page(ActionPageResult),
+    Download(CompletedDownload),
+    PolicyDenied { origin: String, reason: String },
+    Cancelled,
+    BrowserErr { origin: String, error: BrowserError },
+    Error(String),
+}
+
+pub(crate) async fn open_checked(
+    ctx: &ToolContext,
+    manager: &Arc<BrowserManager>,
+    url: &str,
+    tool_name: &str,
+    tool_args: &Value,
+) -> BrowserExecOutcome {
+    if let Err(reason) = validate_http_url(url) {
+        return BrowserExecOutcome::Error(reason);
+    }
+    let trimmed = url.trim();
+    let action = Action::BrowserOpen {
+        url: trimmed.to_string(),
+    };
+    match check_browser_policy(ctx, manager, tool_name, tool_args, &action).await {
+        PolicyCheck::Proceed => {}
+        PolicyCheck::Denied(reason) => {
+            return BrowserExecOutcome::PolicyDenied {
+                origin: trimmed.to_string(),
+                reason,
+            };
+        }
+        PolicyCheck::Outcome(outcome) => {
+            if outcome.cancelled {
+                return BrowserExecOutcome::Cancelled;
+            }
+            return BrowserExecOutcome::Error(outcome.text);
+        }
+    }
+    let res = match manager
+        .open_url(ctx.session.id(), trimmed, &ctx.cancel)
+        .await
+    {
+        Ok(res) => res,
+        Err(BrowserError::Cancelled) => return BrowserExecOutcome::Cancelled,
+        Err(error) => {
+            return BrowserExecOutcome::BrowserErr {
+                origin: trimmed.to_string(),
+                error,
+            };
+        }
+    };
+    if let Some(first) = res.downloads.first() {
+        return complete_checked_download(
+            ctx,
+            manager,
+            tool_name,
+            tool_args,
+            first,
+            DownloadRetrigger::OpenUrl {
+                url: trimmed.to_string(),
+            },
+        )
+        .await;
+    }
+    BrowserExecOutcome::Page(res)
+}
+
+pub(crate) async fn click_checked(
+    ctx: &ToolContext,
+    manager: &Arc<BrowserManager>,
+    element_ref: &str,
+    tool_name: &str,
+    tool_args: &Value,
+) -> BrowserExecOutcome {
+    let (_, facts) = match manager
+        .classify_ref(ctx.session.id(), element_ref, &ctx.cancel)
+        .await
+    {
+        Ok(res) => res,
+        Err(BrowserError::Cancelled) => return BrowserExecOutcome::Cancelled,
+        Err(error) => {
+            return BrowserExecOutcome::BrowserErr {
+                origin: String::new(),
+                error,
+            };
+        }
+    };
+    let origin = facts.origin.clone();
+    let action = Action::BrowserAction {
+        kind: BrowserActionKind::Click,
+        target: facts,
+    };
+    match check_browser_policy(ctx, manager, tool_name, tool_args, &action).await {
+        PolicyCheck::Proceed => {}
+        PolicyCheck::Denied(reason) => {
+            return BrowserExecOutcome::PolicyDenied { origin, reason };
+        }
+        PolicyCheck::Outcome(outcome) => {
+            if outcome.cancelled {
+                return BrowserExecOutcome::Cancelled;
+            }
+            return BrowserExecOutcome::Error(outcome.text);
+        }
+    }
+    let res = match manager
+        .click(ctx.session.id(), element_ref, &ctx.cancel)
+        .await
+    {
+        Ok(res) => res,
+        Err(BrowserError::Cancelled) => return BrowserExecOutcome::Cancelled,
+        Err(error) => return BrowserExecOutcome::BrowserErr { origin, error },
+    };
+    if let Some(first) = res.downloads.first() {
+        return complete_checked_download(
+            ctx,
+            manager,
+            tool_name,
+            tool_args,
+            first,
+            DownloadRetrigger::Click {
+                element_ref: element_ref.to_string(),
+            },
+        )
+        .await;
+    }
+    BrowserExecOutcome::Page(res)
+}
+
+pub(crate) async fn type_checked(
+    ctx: &ToolContext,
+    manager: &Arc<BrowserManager>,
+    element_ref: &str,
+    text: &str,
+    submit: bool,
+    tool_name: &str,
+    tool_args: &Value,
+) -> BrowserExecOutcome {
+    let (_, facts) = match manager
+        .classify_ref(ctx.session.id(), element_ref, &ctx.cancel)
+        .await
+    {
+        Ok(res) => res,
+        Err(BrowserError::Cancelled) => return BrowserExecOutcome::Cancelled,
+        Err(error) => {
+            return BrowserExecOutcome::BrowserErr {
+                origin: String::new(),
+                error,
+            };
+        }
+    };
+    let origin = facts.origin.clone();
+    let action = Action::BrowserAction {
+        kind: BrowserActionKind::Type { submit },
+        target: facts,
+    };
+    match check_browser_policy(ctx, manager, tool_name, tool_args, &action).await {
+        PolicyCheck::Proceed => {}
+        PolicyCheck::Denied(reason) => {
+            return BrowserExecOutcome::PolicyDenied { origin, reason };
+        }
+        PolicyCheck::Outcome(outcome) => {
+            if outcome.cancelled {
+                return BrowserExecOutcome::Cancelled;
+            }
+            return BrowserExecOutcome::Error(outcome.text);
+        }
+    }
+    let res = match manager
+        .type_text(ctx.session.id(), element_ref, text, submit, &ctx.cancel)
+        .await
+    {
+        Ok(res) => res,
+        Err(BrowserError::Cancelled) => return BrowserExecOutcome::Cancelled,
+        Err(error) => return BrowserExecOutcome::BrowserErr { origin, error },
+    };
+    if let Some(first) = res.downloads.first() {
+        return complete_checked_download(
+            ctx,
+            manager,
+            tool_name,
+            tool_args,
+            first,
+            DownloadRetrigger::OpenUrl {
+                url: res.url.clone(),
+            },
+        )
+        .await;
+    }
+    BrowserExecOutcome::Page(res)
+}
+
+async fn complete_checked_download(
+    ctx: &ToolContext,
+    manager: &Arc<BrowserManager>,
+    tool_name: &str,
+    tool_args: &Value,
+    first: &DownloadRecord,
+    retrigger: DownloadRetrigger,
+) -> BrowserExecOutcome {
+    let action = Action::BrowserDownload {
+        url: first.url.clone(),
+        suggested_filename: first.suggested_filename.clone(),
+    };
+    match check_browser_policy(ctx, manager, tool_name, tool_args, &action).await {
+        PolicyCheck::Proceed => {
+            let downloads_dir = ctx.workspace.profile().browser_downloads_dir();
+            match manager
+                .complete_approved_download(
+                    ctx.session.id(),
+                    &downloads_dir,
+                    retrigger,
+                    &ctx.cancel,
+                )
+                .await
+            {
+                Ok(completed) => BrowserExecOutcome::Download(completed),
+                Err(BrowserError::Cancelled) => BrowserExecOutcome::Cancelled,
+                Err(error) => BrowserExecOutcome::BrowserErr {
+                    origin: first.url.clone(),
+                    error,
+                },
+            }
+        }
+        PolicyCheck::Denied(reason) => BrowserExecOutcome::PolicyDenied {
+            origin: first.url.clone(),
+            reason,
+        },
+        PolicyCheck::Outcome(outcome) => {
+            if outcome.cancelled {
+                BrowserExecOutcome::Cancelled
+            } else {
+                BrowserExecOutcome::Error(outcome.text)
+            }
+        }
+    }
+}
+
+fn policy_check_to_outcome(check: PolicyCheck) -> Option<ToolOutcome> {
+    match check {
+        PolicyCheck::Proceed => None,
+        PolicyCheck::Denied(reason) => Some(ToolOutcome::error(reason)),
+        PolicyCheck::Outcome(outcome) => Some(outcome),
     }
 }
 
@@ -434,7 +707,8 @@ async fn handle_downloads(
                 ),
             }
         }
-        PolicyCheck::Outcome(outcome) => {
+        PolicyCheck::Denied(reason) => {
+            let outcome = ToolOutcome::error(reason);
             emit_step(
                 ctx,
                 manager,
@@ -445,6 +719,22 @@ async fn handle_downloads(
                     url: &first.url,
                     ok: false,
                     note: Some("Tải tệp bị chặn/từ chối".into()),
+                },
+            )
+            .await;
+            Some(outcome)
+        }
+        PolicyCheck::Outcome(outcome) => {
+            emit_step(
+                ctx,
+                manager,
+                StepInfo {
+                    run_id_hint: None,
+                    action: check.action_name,
+                    target: check.target,
+                    url: &first.url,
+                    ok: false,
+                    note: (!outcome.cancelled).then(|| outcome.text.clone()),
                 },
             )
             .await;
@@ -656,9 +946,9 @@ impl Tool for BrowserClick {
                 kind: BrowserActionKind::Click,
                 target: facts,
             };
-            if let PolicyCheck::Outcome(outcome) =
-                check_browser_policy(ctx, &manager, "browser_click", &args, &action).await
-            {
+            if let Some(outcome) = policy_check_to_outcome(
+                check_browser_policy(ctx, &manager, "browser_click", &args, &action).await,
+            ) {
                 emit_step(
                     ctx,
                     &manager,
@@ -776,9 +1066,9 @@ impl Tool for BrowserType {
                 kind: BrowserActionKind::Type { submit },
                 target: facts,
             };
-            if let PolicyCheck::Outcome(outcome) =
-                check_browser_policy(ctx, &manager, "browser_type", &args, &action).await
-            {
+            if let Some(outcome) = policy_check_to_outcome(
+                check_browser_policy(ctx, &manager, "browser_type", &args, &action).await,
+            ) {
                 emit_step(
                     ctx,
                     &manager,
@@ -900,9 +1190,9 @@ impl Tool for BrowserPress {
                     kind: BrowserActionKind::Press { submit: true },
                     target: facts,
                 };
-                if let PolicyCheck::Outcome(outcome) =
-                    check_browser_policy(ctx, &manager, "browser_press", &args, &action).await
-                {
+                if let Some(outcome) = policy_check_to_outcome(
+                    check_browser_policy(ctx, &manager, "browser_press", &args, &action).await,
+                ) {
                     emit_step(
                         ctx,
                         &manager,

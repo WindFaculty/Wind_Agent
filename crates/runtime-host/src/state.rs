@@ -414,6 +414,9 @@ impl HostState {
             windagent_browser::LaunchOptions::persistent(browser_profile),
         );
         browser.set_sink(Arc::new(HostBrowserSink { tx: browser_tx }));
+        browser.set_frame_store(windagent_agent::tools::browser::StoreFrameStore::new(
+            objects.clone(),
+        ));
         let ledger = crate::budget::HostBudgetLedger::open(&profile_root.budget_ledger_path())?;
         let mut gateway_config = GatewayConfig::new(
             profile_root.catalog_dir().join("models.user.json"),

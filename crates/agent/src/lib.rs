@@ -7,6 +7,7 @@
 //! (DES-G3-031), cancellation and resume (DES-G3-004/035) and the sandboxed
 //! command runner (DES-G3-032).
 
+pub mod browser_agent;
 pub mod context;
 pub mod exec;
 pub mod external;
