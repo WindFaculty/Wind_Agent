@@ -34,6 +34,7 @@ pub enum AuditKind {
     Changeset,
     Command,
     WebFetch,
+    WebSearch,
     Permission,
     ExternalAgent,
     Credential,

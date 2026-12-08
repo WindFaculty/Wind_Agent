@@ -14,6 +14,7 @@ pub mod error;
 pub mod ollama;
 pub mod providers;
 pub mod scheduler;
+pub mod search;
 pub mod sse;
 pub mod translate;
 pub mod types;

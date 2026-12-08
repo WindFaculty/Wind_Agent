@@ -83,6 +83,7 @@ pub enum Action {
         url: String,
         resolved_addrs: Vec<IpAddr>,
     },
+    WebSearch,
     SpawnAgent {
         kind: AgentKind,
         first_use_in_session: bool,

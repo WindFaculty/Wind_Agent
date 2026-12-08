@@ -19,8 +19,8 @@ use tokio::time::Instant;
 use windagent_protocol::v3::{
     CallId, ChangeSetId, ChangeSource, ContentBlock, ContentRef, HunkId, ItemId, ModelId, ModelRef,
     ModelTier, PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy,
-    Protocol, ProviderId, RequestId, RoutingCause, RoutingSource, SessionId, TodoItem, ToolCallId,
-    ToolKind, ToolStatus, TurnId, TurnState, WorkspaceId,
+    Protocol, ProviderId, RequestId, RoutingCause, RoutingSource, SearchCitation, SessionId,
+    TodoItem, ToolCallId, ToolKind, ToolStatus, TurnId, TurnState, WorkspaceId,
 };
 
 use crate::{Result, StoreError};
@@ -181,6 +181,8 @@ pub struct ToolCallUpdated {
     pub output_preview: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_ref: Option<ContentRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citations: Option<Vec<SearchCitation>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

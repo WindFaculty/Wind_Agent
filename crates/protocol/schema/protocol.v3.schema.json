@@ -2440,6 +2440,33 @@
       ],
       "type": "string"
     },
+    "SearchCitation": {
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/SearchBackend"
+        },
+        "date": {
+          "type": "string"
+        },
+        "n": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "n",
+        "title",
+        "url",
+        "backend"
+      ],
+      "type": "object"
+    },
     "SessionCancelParams": {
       "additionalProperties": false,
       "properties": {
@@ -2906,6 +2933,12 @@
         {
           "additionalProperties": false,
           "properties": {
+            "citations": {
+              "items": {
+                "$ref": "#/$defs/SearchCitation"
+              },
+              "type": "array"
+            },
             "content_ref": {
               "type": "string"
             },
