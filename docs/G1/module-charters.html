@@ -7,7 +7,7 @@
   <meta name="winddoc:type" content="module-spec">
   <meta name="winddoc:status" content="approved">
   <meta name="winddoc:owner" content="architecture">
-  <meta name="winddoc:revision" content="2">
+  <meta name="winddoc:revision" content="3">
   <title>WindAgent G1 · Hồ sơ Charter 7 Module &amp; Research Briefs · Tài liệu WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -153,7 +153,7 @@
             <div><dt>Loại</dt><dd>module-spec</dd></div>
             <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
             <div><dt>Owner</dt><dd>architecture</dd></div>
-            <div><dt>Revision</dt><dd>2</dd></div>
+            <div><dt>Revision</dt><dd>3</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
@@ -273,6 +273,10 @@
                   <a data-ref="SEC-SYS-004" data-relation="governed-by" href="security-and-requirements.html#SEC-SYS-004">SEC-SYS-004</a>.
                 </li>
               </ul>
+              <div class="callout warning">
+                <strong>Sửa đổi theo M1</strong>
+                <p>Đoạn "default-deny" trong trách nhiệm trên không còn đúng từ M1: <a data-ref="ADR-G3-005" data-relation="governed-by" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005</a> (đã duyệt 08/12/2026, thay thế ADR-G1-003) đổi sang chế độ chạy tự động mặc định, chỉ hỏi người dùng với danh sách 5 nhóm thao tác nguy hiểm định sẵn và token duyệt một lần gắn nội dung (M1 chốt thêm nhóm <code>external_agent</code> và <code>private_network</code>); phần cô lập credential của ADR-G1-003 được giữ nguyên. Hiện trạng danh sách phải hỏi và bộ phân loại lệnh của M1 nằm ở <a data-ref="SEC-G3-002" data-relation="references" href="../G3/security.html#SEC-G3-002">SEC-G3-002 · Danh sách phải hỏi và bộ phân loại lệnh</a>. Văn bản charter gốc ở trên giữ lại làm lịch sử.</p>
+              </div>
             </section>
           </section>
           
@@ -305,7 +309,7 @@
           <a class="prev" href="system-architecture.html"><span>← Trước</span>Kiến trúc hệ thống</a>
           <a class="next" href="contracts-and-ipc.html"><span>Tiếp →</span>Hợp đồng IPC và sự kiện</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-G1-002</code> · rev 2 · Nguồn: <code>docs/G1/module-charters.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-G1-002</code> · rev 3 · Nguồn: <code>docs/G1/module-charters.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>

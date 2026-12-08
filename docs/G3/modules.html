@@ -187,7 +187,7 @@
                     <td><code>windagent-platform</code></td>
                     <td><a href="#MOD-PLAT-001">MOD-PLAT-001</a></td>
                     <td>Crate duy nhất chứa <code>unsafe</code>: Credential Manager (đọc/ghi/xóa), hộp thoại CredUI, Job Object, <code>ReplaceFileW</code>/<code>MoveFileExW</code>, chuẩn hóa final path, known folders</td>
-                    <td>—</td>
+                    <td>protocol (kiểu <code>Profile</code> cho namespace credential)</td>
                   </tr>
                   <tr>
                     <th scope="row"><code>crates/store</code></th>
@@ -215,7 +215,7 @@
                     <td><code>windagent-gateway</code></td>
                     <td><a href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a></td>
                     <td>Kiểu model chuẩn, adapter (Chat Completions, Responses, Messages), bộ phân tích SSE, bộ lập lịch, danh mục model, bản ghi mức dùng</td>
-                    <td>protocol, platform, store</td>
+                    <td>protocol, platform</td>
                   </tr>
                   <tr>
                     <th scope="row"><code>crates/agent</code></th>
@@ -229,7 +229,7 @@
                     <td><code>windagent-runtime-host</code></td>
                     <td><a href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a></td>
                     <td>Binary: máy chủ JSON-RPC, router, actor, recovery, shutdown</td>
-                    <td>tất cả crate phía trên</td>
+                    <td>protocol, platform, store, workspace, gateway, agent (dùng policy gián tiếp qua agent)</td>
                   </tr>
                   <tr>
                     <th scope="row"><code>apps/desktop/src-tauri</code></th>
@@ -243,17 +243,17 @@
             </div>
             <p>Frontend <code>apps/desktop</code> (Bun 1.4.5, Vite 8, React 19, TypeScript, Monaco 0.58.0 ESM, zustand 5 cho trạng thái) gồm <code>src/generated/protocol.ts</code> (sinh ra, được commit), <code>src/ipc/</code> (client có kiểu), <code>src/state/</code> (các store), <code>src/features/{workspace,editor,chat,review,models,settings}/</code> và <code>src/i18n/vi.ts</code>.</p>
             <p>Artefact sinh tự động gồm <code>crates/protocol/schema/protocol.v3.schema.json</code> và <code>apps/desktop/src/generated/protocol.ts</code>; lệnh <code>bun run check</code> chạy kiểm tra lệch (<a data-ref="POC-G3-002" data-relation="references" href="poc-results.html#POC-G3-002">POC-G3-002 · Kiểu Rust → JSON Schema → TypeScript</a>).</p>
-            <p>Đồ thị phụ thuộc là DAG: <code>agent</code> không bao giờ phụ thuộc <code>runtime-host</code>; <code>platform</code> và <code>protocol</code> là hai lá.</p>
+            <p>Đồ thị phụ thuộc là DAG: <code>agent</code> không bao giờ phụ thuộc <code>runtime-host</code>; <code>protocol</code> là lá duy nhất.</p>
             <figure class="code">
               <figcaption>Danh sách phụ thuộc giữa các crate M1</figcaption>
               <pre><code>protocol     (lá)
-platform     (lá)
+platform     ← protocol
 store        ← protocol
 policy       ← protocol
 workspace    ← protocol, platform, store
-gateway      ← protocol, platform, store
+gateway      ← protocol, platform
 agent        ← protocol, platform, store, workspace, policy, gateway
-runtime-host ← protocol, platform, store, workspace, policy, gateway, agent
+runtime-host ← protocol, platform, store, workspace, gateway, agent
 desktop      ← protocol, platform  (apps/desktop/src-tauri)</code></pre>
             </figure>
             <p>Mã PoC trong <code>spikes/g3/</code> chỉ là mã tham chiếu, không phải thành viên của workspace; trong lúc triển khai, mã được chuyển vào các crate kể trên.</p>
@@ -331,7 +331,7 @@ desktop      ← protocol, platform  (apps/desktop/src-tauri)</code></pre>
               <ul>
                 <li><strong>Trách nhiệm:</strong> Bọc mọi lời gọi Win32 mà M1 cần sau API Rust an toàn: <code>cred::{read, write, delete, exists}</code> (generic credential, target <code>WindAgentV2.&lt;Profile&gt;/&lt;provider&gt;</code>, blob UTF-8, <code>CRED_PERSIST_LOCAL_MACHINE</code>); <code>cred::prompt(provider, parent_hwnd)</code> gọi <code>CredUIPromptForWindowsCredentialsW</code> (chỉ trường mật khẩu) rồi <code>CredWrite</code> — khóa không rời khỏi hàm này trừ khi ghi vào Credential Manager; <code>job::{create(limits), assign, terminate, wait}</code>; <code>fs::{replace_file, move_file_write_through, final_path}</code>.</li>
                 <li><strong>Không thuộc trách nhiệm:</strong> Không ra quyết định chính sách, không gọi mạng, không ghi bí mật vào log.</li>
-                <li><strong>Phụ thuộc &amp; quản trị (Quan hệ):</strong> depends-on: không phụ thuộc module nào (lá của DAG) — governed-by: <a data-ref="ADR-G3-005" data-relation="governed-by" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động mặc định, phê duyệt có chọn lọc và cô lập credential</a>, <a data-ref="SEC-G3-005" data-relation="governed-by" href="security.html#SEC-G3-005">SEC-G3-005 · Credential và redaction</a>, <a data-ref="SEC-G3-006" data-relation="governed-by" href="security.html#SEC-G3-006">SEC-G3-006 · Sandbox tiến trình</a>.</li>
+                <li><strong>Phụ thuộc &amp; quản trị (Quan hệ):</strong> depends-on: <a data-ref="MOD-PROTO-001" data-relation="depends-on" href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001 · Protocol &amp; Versioned Contracts</a> (kiểu <code>Profile</code> cho namespace credential) — governed-by: <a data-ref="ADR-G3-005" data-relation="governed-by" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động mặc định, phê duyệt có chọn lọc và cô lập credential</a>, <a data-ref="SEC-G3-005" data-relation="governed-by" href="security.html#SEC-G3-005">SEC-G3-005 · Credential và redaction</a>, <a data-ref="SEC-G3-006" data-relation="governed-by" href="security.html#SEC-G3-006">SEC-G3-006 · Sandbox tiến trình</a>.</li>
               </ul>
             </section>
 

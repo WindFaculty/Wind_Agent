@@ -146,7 +146,7 @@
         <header class="page-head">
           <p class="kicker">G3 · Kiến trúc M1</p>
           <h1>Protocol v3</h1>
-          <p class="lede">Hợp đồng Bridge ↔ Host của M1 trên nền framing độ dài hiện có: thương lượng phiên bản và capability khi <code>initialize</code>, 9 nhóm phương thức UI gọi host, 3 luồng thông báo host phát lên UI và bảng mã lỗi ổn định. Thiết kế đang chờ chủ dự án duyệt.</p>
+          <p class="lede">Hợp đồng Bridge ↔ Host của M1 trên nền framing độ dài hiện có: thương lượng phiên bản và capability khi <code>initialize</code>, 10 nhóm phương thức UI gọi host, 3 luồng thông báo host phát lên UI và bảng mã lỗi ổn định. Thiết kế đang chờ chủ dự án duyệt.</p>
           <!-- winddoc:sync meta -->
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-G3-006</code></dd></div>
@@ -213,9 +213,9 @@
                   </thead>
                   <tbody>
                     <tr><th scope="row"><code>initialize</code></th><td><code>protocol_versions:[3]</code>, <code>client_info</code>, <code>requested_capabilities[]</code></td><td><code>protocol_version:3</code>, <code>max_frame_bytes</code>, <code>capabilities[]</code>, <code>host_info</code>, <code>profile</code></td><td><code>max_frame_bytes</code> mặc định 1 MiB, thương lượng; phương thức ngoài capability trả <code>capability_not_negotiated</code></td></tr>
-                    <tr><th scope="row"><code>shutdown</code></th><td>—</td><td>—</td><td>Host hủy lượt đang chạy (hạn 2 s), ghi hết lô sự kiện, checkpoint WAL, đóng Job Object con rồi thoát; bridge chờ tối đa 3 s (DES-G3-002)</td></tr>
+                    <tr><th scope="row"><code>shutdown</code></th><td>—</td><td>—</td><td>Host dừng lượt đang chạy hợp tác: lượt kết thúc <code>turn_completed {state:"interrupted", stop_reason:"shutdown"}</code> và tiếp tục được bằng <code>session/resume</code>, không phải <code>cancelled</code> (DES-G3-002); sau đó ghi hết lô sự kiện, checkpoint WAL, đóng Job Object con rồi thoát; bridge chờ tối đa 3 s (DES-G3-002)</td></tr>
                     <tr><th scope="row"><code>health</code> (v2)</th><td>—</td><td>—</td><td>Phương thức v2 duy nhất còn lại, chỉ dùng probe</td></tr>
-                    <tr><th scope="row"><code>host/status</code></th><td>—</td><td>tiến trình phục hồi, trạng thái chỉ mục, phiên bản</td><td>Đọc trạng thái sau khi khởi động</td></tr>
+                    <tr><th scope="row"><code>host/status</code></th><td>—</td><td>tiến trình phục hồi, trạng thái chỉ mục, phiên bản, <code>profile</code></td><td>Đọc trạng thái sau khi khởi động</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -272,7 +272,7 @@
                     </tr>
                   </thead>
                   <tbody>
-                    <tr><th scope="row"><code>fs/tree</code></th><td><code>workspace_id</code>, <code>path</code>, <code>depth</code> (≤ 3), <code>cursor?</code></td><td>trang cây tệp</td><td>Tôn trọng <code>.gitignore</code>, đánh dấu tệp bí mật</td></tr>
+                    <tr><th scope="row"><code>fs/tree</code></th><td><code>workspace_id</code>, <code>path</code>, <code>depth</code> (≤ 3), <code>cursor?</code></td><td>trang cây tệp, mỗi mục có <code>is_ignored</code></td><td>Tôn trọng <code>.gitignore</code>/.ignore và tệp ẩn (hiển thị mờ qua <code>is_ignored</code>), đánh dấu tệp bí mật</td></tr>
                     <tr><th scope="row"><code>fs/read</code></th><td><code>workspace_id</code>, <code>path</code>, <code>start_line?</code>, <code>max_lines?</code> (mặc định 2000)</td><td><code>content</code>, <code>version{sha256,size,mtime}</code>, <code>encoding</code>, <code>eol</code>, <code>bom</code>, <code>total_lines</code>, <code>truncated</code></td><td>Đọc theo khoảng dòng để không vượt trần khung</td></tr>
                     <tr><th scope="row"><code>fs/write</code></th><td><code>workspace_id</code>, <code>path</code>, <code>base_version</code>, <code>content</code></td><td>ChangeSet với <code>source:"user"</code></td><td>Bị từ chối <code>workspace_busy</code> khi lượt agent đang chạy; <code>conflict</code> nếu <code>base_version</code> cũ hơn tệp</td></tr>
                     <tr><th scope="row"><code>fs/search</code></th><td><code>workspace_id</code>, <code>query</code>, <code>regex?</code>, <code>glob?</code>, <code>max_results</code></td><td>—</td><td>Tìm theo regex/glob với trần kết quả</td></tr>
@@ -304,15 +304,15 @@
                   </thead>
                   <tbody>
                     <tr><th scope="row"><code>session/new</code></th><td><code>workspace_id</code>, <code>model_ref</code>, <code>title?</code></td><td>—</td><td>Tạo phiên mới trong workspace</td></tr>
-                    <tr><th scope="row"><code>session/list</code></th><td><code>workspace_id</code>, <code>cursor?</code></td><td>—</td><td>Danh sách phiên của workspace, phân trang</td></tr>
-                    <tr><th scope="row"><code>session/load</code></th><td><code>session_id</code>, <code>after_seq?</code>, <code>limit</code> (≤ 500)</td><td>trang item</td><td>Nạp item kể từ <code>after_seq</code>; dùng cả để đồng bộ lại sau khi hụt <code>seq</code></td></tr>
+                    <tr><th scope="row"><code>session/list</code></th><td><code>workspace_id</code>, <code>query?</code>, <code>limit?</code> (mặc định 50, tối đa 200), <code>cursor?</code></td><td><code>sessions[]</code> với <code>session_id</code>, <code>title?</code>, <code>updated_ms</code>, <code>last_turn_state?</code>, kèm <code>next_cursor?</code></td><td>Danh sách phiên của workspace, phân trang; <code>query</code> tìm toàn văn phía host trên FTS của chỉ mục</td></tr>
+                    <tr><th scope="row"><code>session/load</code></th><td><code>session_id</code>, <code>after_seq?</code>, <code>before_seq?</code>, <code>limit?</code> (mặc định và tối đa 500)</td><td>trang item, <code>next_after_seq?</code>, <code>has_more_before</code></td><td>Nạp item kể từ <code>after_seq</code>; <code>before_seq</code> cho phân trang lùi khi xem lịch sử; dùng cả để đồng bộ lại sau khi hụt <code>seq</code></td></tr>
                     <tr><th scope="row"><code>session/prompt</code></th><td><code>session_id</code>, <code>client_request_id</code>, <code>content:[{type:"text",text}|{type:"file",path,range?}]</code>, <code>model_ref?</code></td><td><code>{turn_id}</code></td><td>Trả ngay sau khi tạo lượt; nội dung stream qua <code>session/update</code>; <code>client_request_id</code> (UUID v4) là khóa idempotency duy nhất mỗi phiên</td></tr>
                     <tr><th scope="row"><code>session/cancel</code></th><td><code>session_id</code>, <code>turn_id</code></td><td>—</td><td>Hủy hợp tác; gọi lặp cho cùng một trạng thái cuối</td></tr>
                     <tr><th scope="row"><code>session/set_model</code></th><td><code>session_id</code>, <code>model_ref</code></td><td>—</td><td>Model mới áp dụng từ lần gọi model kế tiếp</td></tr>
                     <tr><th scope="row"><code>session/resume</code></th><td><code>session_id</code>, <code>interrupted_turn_id</code></td><td><code>{turn_id}</code></td><td>Mở lượt mới với <code>parent_turn_id</code> là lượt bị gián đoạn; không phát lại tool call</td></tr>
                     <tr><th scope="row"><code>session/compact</code></th><td><code>session_id</code></td><td>—</td><td>Tóm tắt ngữ cảnh theo yêu cầu (thủ công)</td></tr>
                     <tr><th scope="row"><code>session/delete</code></th><td><code>session_id</code></td><td>—</td><td>Xóa phiên</td></tr>
-                    <tr><th scope="row"><code>session/rename</code></th><td>—</td><td>—</td><td>Đổi tên phiên trong danh sách phiên</td></tr>
+                    <tr><th scope="row"><code>session/rename</code></th><td><code>session_id</code>, <code>title</code></td><td>—</td><td>Đổi tên phiên trong danh sách phiên</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -386,9 +386,9 @@
                     </tr>
                   </thead>
                   <tbody>
-                    <tr><th scope="row"><code>changeset/list</code></th><td><code>workspace_id</code> hoặc <code>session_id</code>, <code>status?</code></td><td>—</td><td>Liệt kê ChangeSet theo trạng thái</td></tr>
-                    <tr><th scope="row"><code>changeset/get</code></th><td><code>changeset_id</code>, <code>path?</code></td><td>tệp và hunk có id ổn định</td><td>Lấy từng tệp để không vượt trần khung</td></tr>
-                    <tr><th scope="row"><code>changeset/review</code></th><td><code>changeset_id</code> hoặc <code>turn_id</code>, <code>scope:"all"|"file"|"hunk"</code>, <code>targets[]</code>, <code>action:"keep"|"revert"</code></td><td>kết quả duyệt (<code>reverted</code>, <code>conflicts[]</code>)</td><td>Giữ hoặc hoàn tác theo hunk, tệp, ChangeSet hoặc cả lượt</td></tr>
+                    <tr><th scope="row"><code>changeset/list</code></th><td><code>workspace_id?</code> hoặc <code>session_id?</code> hoặc <code>turn_id?</code>, <code>review_state?</code>, <code>status?</code></td><td><code>changesets[]</code>: tóm tắt kèm <code>review_state</code>, số tệp, số dòng thêm/bớt, <code>created_ms</code></td><td>Liệt kê ChangeSet theo nguồn và trạng thái duyệt</td></tr>
+                    <tr><th scope="row"><code>changeset/get</code></th><td><code>changeset_id</code>, <code>path?</code></td><td>metadata kèm audit (<code>session_id?</code>, <code>turn_id?</code>, <code>tool_call_id?</code>, <code>source</code>, <code>review_state</code>, <code>created_ms</code>, <code>model_ref?</code>) và <code>files[]</code>: hunks có id ổn định, <code>added</code>/<code>removed</code>, <code>old_path?</code>, <code>pre_content_ref?</code>/<code>post_content_ref?</code>, <code>binary</code>, mỗi cấp mang <code>review_state</code></td><td>Lấy từng tệp để không vượt trần khung</td></tr>
+                    <tr><th scope="row"><code>changeset/review</code></th><td><code>changeset_id</code> hoặc <code>turn_id</code>, <code>scope:"all"|"file"|"hunk"</code>, <code>targets[]</code>, <code>action:"keep"|"revert"</code></td><td><code>reverted[]</code>, <code>changesets[]</code> (tóm tắt sau khi duyệt), <code>conflicts[]</code> với <code>path</code>, <code>expected?</code>/<code>actual?</code>, <code>hunk_id?</code>, <code>reason</code></td><td>Giữ hoặc hoàn tác theo hunk, tệp, ChangeSet hoặc cả lượt</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -416,9 +416,9 @@
                     </tr>
                   </thead>
                   <tbody>
-                    <tr><th scope="row"><code>models/list</code></th><td>—</td><td>mục danh mục <code>{provider_id, model_id, display_name, protocol, context_window, max_output_tokens, supports_tools, supports_reasoning, has_key}</code></td><td>—</td></tr>
-                    <tr><th scope="row"><code>models/refresh</code></th><td><code>provider_id?</code></td><td>—</td><td>Gọi mạng chỉ khi người dùng bấm; cập nhật danh mục từ endpoint model-list của provider (DES-G3-053)</td></tr>
-                    <tr><th scope="row"><code>providers/list</code></th><td>—</td><td>—</td><td>Danh sách provider tích hợp và tùy chỉnh</td></tr>
+                    <tr><th scope="row"><code>models/list</code></th><td>—</td><td>mục danh mục <code>{provider_id, model_id, display_name, protocol, context_window?, max_output_tokens?, supports_tools, supports_reasoning, has_key}</code>; <code>context_window</code>/<code>max_output_tokens</code> bỏ qua khi không rõ</td><td>—</td></tr>
+                    <tr><th scope="row"><code>models/refresh</code></th><td><code>provider_id?</code></td><td><code>models</code>: số model đã gộp vào danh mục</td><td>Gọi mạng chỉ khi người dùng bấm; cập nhật danh mục từ endpoint model-list của provider (DES-G3-053)</td></tr>
+                    <tr><th scope="row"><code>providers/list</code></th><td>—</td><td>provider <code>{id, name, protocol, base_url, auth, builtin}</code>; cờ <code>builtin</code> phân biệt provider tích hợp với provider tùy chỉnh</td><td>Danh sách provider tích hợp và tùy chỉnh</td></tr>
                     <tr><th scope="row"><code>providers/upsert</code></th><td><code>id</code>, <code>name</code>, <code>protocol</code>, <code>base_url</code>, <code>auth:"bearer"|"x-api-key"</code></td><td>—</td><td>Thêm hoặc sửa provider tùy chỉnh</td></tr>
                     <tr><th scope="row"><code>providers/remove</code></th><td>—</td><td>—</td><td>Gỡ provider</td></tr>
                   </tbody>
@@ -481,8 +481,8 @@
                     </tr>
                   </thead>
                   <tbody>
-                    <tr><th scope="row"><code>usage/summary</code></th><td><code>from</code>, <code>to</code>, <code>group_by:"day"|"provider"|"model"</code></td><td>—</td><td>Thống kê mức dùng theo nhóm; token gồm reasoning và cache (DES-G3-054)</td></tr>
-                    <tr><th scope="row"><code>agents/list</code></th><td>—</td><td>agent ngoài phát hiện trên PATH kèm phiên bản</td><td>Gồm <code>codex</code>, <code>claude</code> và lệnh ACP đã cấu hình (DES-G3-034)</td></tr>
+                    <tr><th scope="row"><code>usage/summary</code></th><td><code>from</code>, <code>to</code>, <code>group_by:"day"|"provider"|"model"</code></td><td><code>groups[]</code>: token input/output/reasoning/cache và số <code>calls</code> của mỗi nhóm</td><td>Thống kê mức dùng theo nhóm; token gồm reasoning và cache (DES-G3-054)</td></tr>
+                    <tr><th scope="row"><code>agents/list</code></th><td>—</td><td>mục <code>{name, command, version?, enabled}</code>: agent ngoài phát hiện trên PATH kèm phiên bản đọc được, cờ <code>enabled</code> theo cài đặt</td><td>Gồm <code>codex</code>, <code>claude</code> và lệnh ACP đã cấu hình (DES-G3-034)</td></tr>
                     <tr><th scope="row"><code>blob/read</code></th><td><code>ref</code>, <code>offset</code>, <code>len</code> (≤ 512 KiB)</td><td>nội dung theo đoạn</td><td>Đọc output tool lớn và nội dung qua <code>ref</code> (<code>content_ref</code> trong notification)</td></tr>
                   </tbody>
                 </table>
@@ -490,6 +490,36 @@
               <ul class="relations">
                 <li><a data-ref="DES-G3-034" data-relation="references" href="agent-runtime.html#DES-G3-034">DES-G3-034 · Agent ngoài (Codex, Claude Code, ACP)</a></li>
                 <li><a data-ref="DES-G3-054" data-relation="references" href="model-gateway.html#DES-G3-054">DES-G3-054 · Credential và mức dùng</a></li>
+              </ul>
+            </section>
+
+            <section id="API-G3-011" class="entity" data-type="contract" data-status="in-review">
+              <div class="entity-head">
+                <h3>API-G3-011 · Cài đặt</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Cài đặt ứng dụng do host sở hữu và lưu trong profile (không nằm trong localStorage của WebView); UI đọc và ghi qua nhóm này với capability <code>settings</code>.</p>
+              <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-cai-dat">
+                <table>
+                  <caption id="bang-cai-dat">Phương thức cài đặt</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Phương thức</th>
+                      <th scope="col">Tham số</th>
+                      <th scope="col">Kết quả</th>
+                      <th scope="col">Ghi chú</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><th scope="row"><code>settings/get</code></th><td>—</td><td><code>settings</code> (kiểu <code>HostSettings</code>)</td><td>Đọc cài đặt hiện tại của host</td></tr>
+                    <tr><th scope="row"><code>settings/update</code></th><td><code>settings</code> (kiểu <code>HostSettings</code>)</td><td><code>settings</code> sau khi ghi</td><td>Host kiểm tra và lưu; giá trị sai bị từ chối <code>invalid_params</code></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p><code>HostSettings</code> gồm: <code>default_model?</code>, <code>summary_model?</code>, <code>max_steps</code>, <code>command_timeout_s</code>, <code>worktree_check_command?</code>, <code>external_agents[{agent, enabled}]</code> và <code>acp_agents[{name, command, args}]</code>. Host lưu tệp này trong <code>config/settings.json</code> của profile (DES-G3-006).</p>
+              <ul class="relations">
+                <li><a data-ref="DES-G3-006" data-relation="references" href="system-architecture.html#DES-G3-006">DES-G3-006 · Bố cục dữ liệu trên đĩa</a></li>
+                <li><a data-ref="UI-G3-008" data-relation="references" href="desktop-ui.html#UI-G3-008">UI-G3-008 · Cài đặt</a></li>
               </ul>
             </section>
           </section>
@@ -531,7 +561,7 @@
                     <tr><th scope="row"><code>compaction_started</code></th><td><code>tokens_before</code></td><td>Bắt đầu tóm tắt ngữ cảnh</td></tr>
                     <tr><th scope="row"><code>compaction_completed</code></th><td><code>tokens_before</code>, <code>tokens_after</code>, <code>item_id</code></td><td>Tóm tắt xong; lượt tiếp tục với ngữ cảnh mới</td></tr>
                     <tr><th scope="row"><code>todo_updated</code></th><td><code>items[]</code></td><td>Danh sách việc của phiên cập nhật</td></tr>
-                    <tr><th scope="row"><code>subagent_started</code></th><td><code>child_session_id</code>, <code>agent:"internal"|"codex"|"claude_code"|"acp:&lt;name&gt;"</code>, <code>task</code></td><td>Sub-agent nội bộ hoặc ngoài bắt đầu chạy</td></tr>
+                    <tr><th scope="row"><code>subagent_started</code></th><td><code>child_session_id</code>, <code>agent:"internal"|"codex"|"claude_code"|"acp:&lt;name&gt;"</code>, <code>task</code>, <code>version?</code> (phiên bản CLI đọc được với agent ngoài)</td><td>Sub-agent nội bộ hoặc ngoài bắt đầu chạy</td></tr>
                     <tr><th scope="row"><code>subagent_finished</code></th><td><code>child_session_id</code>, <code>status</code>, <code>summary_item_id</code></td><td>Sub-agent kết thúc với trạng thái và item tóm tắt</td></tr>
                     <tr><th scope="row"><code>turn_completed</code></th><td><code>turn_id</code>, <code>state:"completed"|"cancelled"|"failed"|"interrupted"|"failed_cleanup"</code>, <code>stop_reason</code>, <code>error?</code></td><td>Trạng thái cuối của lượt</td></tr>
                   </tbody>
@@ -692,6 +722,7 @@
             <li><a href="#API-G3-007">API-G3-007 · Model và provider</a></li>
             <li><a href="#API-G3-008">API-G3-008 · Credential</a></li>
             <li><a href="#API-G3-009">API-G3-009 · Mức dùng và agent ngoài</a></li>
+            <li><a href="#API-G3-011">API-G3-011 · Cài đặt</a></li>
           </ul>
         </li>
         <li><a href="#thong-bao">Thông báo host phát lên UI</a>

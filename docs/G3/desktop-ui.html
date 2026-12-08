@@ -347,7 +347,7 @@
                     <li>Reasoning hiển thị thu gọn, mở ra được.</li>
                     <li>Thẻ tool call: icon theo kind (read/edit/exec/net/agent/other), tiêu đề, trạng thái, preview output, nút "xem đầy đủ" đọc qua <code>blob/read</code>.</li>
                     <li>Danh sách todo.</li>
-                    <li>Thẻ sub-agent: mở ra phiên con.</li>
+                    <li>Thẻ sub-agent: nhãn agent (internal/codex/claude_code/acp:&lt;tên&gt;), phiên bản CLI, trạng thái, nhiệm vụ, model và thời gian chạy, tin nhắn cuối; nút mở phiên con.</li>
                     <li>Composer: chọn model (áp dụng từ lần gọi kế tiếp, theo <code>model_changed</code>), đính kèm tệp hoặc vùng chọn, nút Send/Cancel.</li>
                     <li>Thẻ lỗi với nút "Thử lại".</li>
                   </ul>
@@ -355,7 +355,7 @@
                 <li><strong>Trạng thái:</strong>
                   <ul>
                     <li><strong>Trống:</strong> phiên mới chưa có lượt nào.</li>
-                    <li><strong>Đang tải:</strong> mở phiên cũ hoặc resync sau gap → tải item theo trang qua <code>session/load</code> (tối đa 500 item mỗi trang, theo <code>after_seq</code>).</li>
+                    <li><strong>Đang tải:</strong> mở phiên cũ hoặc resync sau gap → tải item theo trang qua <code>session/load</code> (tối đa 500 item mỗi trang): trang mới nhất trước, trang cũ hơn nạp tiếp bằng <code>before_seq</code>, đồng bộ hụt <code>seq</code> bằng <code>after_seq</code>.</li>
                     <li><strong>Lỗi:</strong> lượt kết thúc Failed → thẻ lỗi với "Thử lại", mở lượt mới có <code>parent_turn_id</code>, không phát lại tác dụng phụ; thẻ tool hiển thị trạng thái <code>failed</code>, <code>denied</code> hoặc <code>cancelled</code>.</li>
                     <li><strong>Đang stream:</strong> <code>agent_message_chunk</code>/<code>agent_reasoning_chunk</code> vẽ dần Markdown; <code>tool_call_update</code> gửi preview trong lúc tool chạy; <code>todo_updated</code> cập nhật danh sách việc.</li>
                     <li><strong>Khóa:</strong> không thuộc màn hình này; khóa sửa hiển thị ở editor (UI-G3-003) và thanh trạng thái (UI-G3-001).</li>
@@ -506,7 +506,7 @@
                 <li><strong>Thành phần:</strong>
                   <ul>
                     <li>Danh sách phiên theo workspace.</li>
-                    <li>Tìm kiếm toàn văn trên chỉ mục FTS.</li>
+                    <li>Tìm kiếm toàn văn chạy phía host: <code>session/list</code> với <code>query</code> tra FTS5 trên chỉ mục.</li>
                     <li>Badge cho phiên có lượt bị gián đoạn (Interrupted).</li>
                     <li>Nút Resume: gọi <code>session/resume</code>, mở lượt mới có <code>parent_turn_id</code>, không phát lại tool call.</li>
                     <li>Đổi tên và xóa phiên.</li>
@@ -536,7 +536,7 @@
             <section id="UI-G3-008" data-type="ui" data-status="in-review">
               <h3>UI-G3-008 · Cài đặt</h3>
               <ul>
-                <li><strong>Mục đích:</strong> cấu hình ứng dụng theo profile.</li>
+                <li><strong>Mục đích:</strong> cấu hình ứng dụng theo profile. Cài đặt do host lưu trong <code>config/settings.json</code> của profile qua <code>settings/get</code>/<code>settings/update</code>, UI không dùng localStorage; thay đổi áp dụng ngay cho phiên đang chạy (model tóm tắt, max steps, command timeout).</li>
                 <li><strong>Thành phần:</strong>
                   <ul>
                     <li>Thông tin profile.</li>
@@ -544,7 +544,7 @@
                     <li>Model tóm tắt: mặc định dùng model hiện tại, cấu hình được riêng.</li>
                     <li>Max steps: mặc định 200 bước mỗi lượt, cấu hình được.</li>
                     <li>Command timeout: mặc định 120 s, tối đa 1800 s.</li>
-                    <li>Agent ngoài: phiên bản CLI phát hiện qua <code>agents/list</code>, bật/tắt từng agent.</li>
+                    <li>Agent ngoài: phiên bản CLI phát hiện qua <code>agents/list</code>, bật/tắt từng agent; cấu hình agent ACP (tên, lệnh, tham số).</li>
                     <li>Lệnh kiểm tra worktree chạy sau khi gộp diff từ worktree về workspace chính.</li>
                     <li>Ngôn ngữ: tiếng Việt mặc định theo <a href="index.html#REQ-M1-013">REQ-M1-013</a>.</li>
                   </ul>
@@ -561,6 +561,8 @@
                 <li><strong>Bàn phím:</strong> đặc tả M1 không định nghĩa phím tắt cho màn hình này.</li>
                 <li><strong>Quan hệ:</strong>
                   <a data-ref="API-G3-009" data-relation="references" href="protocol-v3.html#API-G3-009">API-G3-009 · mức dùng và agent ngoài</a> ·
+                  <a data-ref="API-G3-011" data-relation="references" href="protocol-v3.html#API-G3-011">API-G3-011 · Cài đặt</a> ·
+                  <a data-ref="DES-G3-006" data-relation="references" href="system-architecture.html#DES-G3-006">DES-G3-006 · Bố cục dữ liệu trên đĩa</a> ·
                   <a data-ref="DES-G3-030" data-relation="references" href="agent-runtime.html#DES-G3-030">DES-G3-030 · vòng lặp agent</a> ·
                   <a data-ref="DES-G3-031" data-relation="references" href="agent-runtime.html#DES-G3-031">DES-G3-031 · ngữ cảnh và tóm tắt</a> ·
                   <a data-ref="DES-G3-032" data-relation="references" href="agent-runtime.html#DES-G3-032">DES-G3-032 · thực thi lệnh</a> ·

@@ -244,13 +244,13 @@
               <li>Cửa sổ shell hiện ngay với trạng thái "đang khởi động".</li>
               <li>Shell spawn host.</li>
               <li>Handshake <code>initialize</code> theo protocol v3: thương lượng capabilities và khung lớn nhất (max frame).</li>
-              <li>Host chạy recovery ở nền — phục hồi nhật ký các ChangeSet chưa xong, đánh dấu mọi lượt đang <code>Running</code> thành <code>Interrupted</code>, kiểm tra chỉ mục — và báo tiến độ qua <code>host/update</code>.</li>
+              <li>Host chạy recovery ở nền theo thứ tự: (a) phục hồi journal các ChangeSet chưa xong và dọn journal đã kết thúc — trước khi nhận mọi request workspace; (b) kiểm tra chỉ mục SQLite, dựng lại ở nền khi thiếu hoặc lệch schema, rồi phục hồi bảng <code>workspaces</code> từ bản ghi của host; (c) dọn CAS giới hạn theo DES-G3-045. Khi nạp một phiên, mọi lượt còn <code>Queued</code>/<code>Running</code>/<code>CancelRequested</code> được đóng thành <code>Interrupted</code>; tiến độ báo qua <code>host/update</code>.</li>
               <li>UI liệt kê workspace và phiên từ chỉ mục.</li>
             </ol>
             <p><strong>Tắt ứng dụng</strong></p>
             <ol>
               <li>Người dùng đóng UI; bridge gửi <code>shutdown</code> tới host.</li>
-              <li>Host hủy các lượt đang chạy một cách hợp tác trong hạn 2 s, flush các lô event-log, checkpoint WAL của SQLite, đóng Job Objects của tiến trình con, rồi thoát.</li>
+              <li>Host dừng các lượt đang chạy một cách hợp tác: mỗi lượt kết thúc <code>turn_completed {state:"interrupted", stop_reason:"shutdown"}</code> và tiếp tục được bằng <code>session/resume</code> sau khi mở lại — không kết thúc <code>cancelled</code>; hủy do người dùng vẫn kết thúc <code>cancelled</code>. Sau đó host ghi hết lô event-log, checkpoint WAL của SQLite, đóng Job Objects của tiến trình con, rồi thoát.</li>
               <li>Bridge chờ tối đa 3 s; quá hạn thì terminate Job của host (sửa <a href="oss-research.html#khoang-trong">GAP-22</a>: bridge cũ chỉ chờ 450 ms trong khi host cần tới 2 s).</li>
             </ol>
             <p><strong>Host crash</strong></p>
@@ -302,8 +302,10 @@
               <li>Hủy lặp lại luôn cho cùng một trạng thái cuối (idempotent, theo <a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html#ADR-G1-002">ADR-G1-002</a>).</li>
             </ol>
             <p>Watchdog: nếu việc dọn dẹp vượt 5 s, host báo trạng thái <code>FailedCleanup</code> nhưng lượt vẫn được đóng.</p>
+            <p><strong>Shutdown khác hủy</strong></p>
+            <p>Khi bridge gửi <code>shutdown</code>, host dừng lượt đang chạy hợp tác nhưng lượt kết thúc <code>turn_completed {state:"interrupted", stop_reason:"shutdown"}</code> (tiếp tục được bằng <code>session/resume</code>), không phải <code>cancelled</code>; chỉ hủy do người dùng mới kết thúc <code>cancelled</code>.</p>
             <p><strong>Crash và phục hồi</strong></p>
-            <p>Lần khởi động kế tiếp, mọi lượt đang <code>Running</code> hoặc <code>CancelRequested</code> trở thành <code>Interrupted</code> (ghi thêm một sự kiện). Các nhật ký ChangeSet được phục hồi trước bằng rollback theo băm — kỹ thuật đã kiểm chứng trong <a data-ref="POC-G3-003" data-relation="references" href="poc-results.html#POC-G3-003">POC-G3-003 · ChangeSet nguyên tử nhiều tệp trên NTFS</a>.</p>
+            <p>Khi phiên được nạp lại sau crash, mọi lượt đang <code>Queued</code>, <code>Running</code> hoặc <code>CancelRequested</code> trở thành <code>Interrupted</code> (ghi thêm một sự kiện). Các nhật ký ChangeSet được phục hồi trước bằng rollback theo băm — kỹ thuật đã kiểm chứng trong <a data-ref="POC-G3-003" data-relation="references" href="poc-results.html#POC-G3-003">POC-G3-003 · ChangeSet nguyên tử nhiều tệp trên NTFS</a>.</p>
             <ul class="relations">
               <li><strong>Quan hệ</strong></li>
               <li>depends-on <a data-ref="DES-G3-035" data-relation="depends-on" href="agent-runtime.html#DES-G3-035">DES-G3-035 · Hủy, gián đoạn và tiếp tục</a></li>
@@ -378,6 +380,7 @@ logs/host-&lt;date&gt;.log                           xoay vòng (7 tệp × 10 M
             <ul>
               <li>Chế độ lưu trong workspace: event log phiên nằm ở <code>&lt;workspace&gt;/.windagent/sessions/…</code> cùng tệp <code>&lt;workspace&gt;/.windagent/.gitignore</code> chứa <code>*</code>; index, audit và store vẫn nằm trong AppData.</li>
               <li>Khóa API chỉ nằm trong Windows Credential Manager với target <code>WindAgentV2.Dev/&lt;provider&gt;</code> (Dev) hoặc <code>WindAgentV2.Prod/&lt;provider&gt;</code> (Prod).</li>
+              <li><strong>Ghi đè profile khi đo và nghiệm thu:</strong> biến môi trường <code>WINDAGENT_PROFILE_ROOT</code> (bắt buộc đường dẫn tuyệt đối; đường dẫn tương đối bị từ chối) dời toàn bộ profile sang <code>&lt;root&gt;/config</code>, <code>&lt;root&gt;/data</code> (kèm dữ liệu WebView2 tại <code>&lt;root&gt;/data/webview2</code>) và <code>&lt;root&gt;/logs</code>, đồng thời khởi động host với <code>--profile-root &lt;root&gt;</code> thay cho ba thư mục per-user; được chấp nhận ở mọi bản build. Riêng bản debug còn hỗ trợ móc credential thử <code>WINDAGENT_TEST_CREDENTIALS=memory</code> kèm phương thức <code>debug/set_test_credential</code> để đo không chạm Credential Manager.</li>
             </ul>
             <ul class="relations">
               <li><strong>Quan hệ</strong></li>
