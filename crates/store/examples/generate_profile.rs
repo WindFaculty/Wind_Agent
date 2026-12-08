@@ -7,9 +7,13 @@
 //! Sessions are written through the store's own `append_batch` writer so the
 //! index rebuild reads exactly the format the runtime host produces. The
 //! optional workspace root is written to `config/workspaces.json` so the
-//! desktop start screen lists it.
+//! desktop start screen lists it; its sessions then carry the id the host
+//! derives for that root (first 16 hex characters of SHA-256 of the
+//! lowercased root), so the Sessions view lists them.
 
 use std::{env, fs, path::PathBuf};
+
+use sha2::{Digest, Sha256};
 
 use windagent_protocol::v3::{
     ContentBlock, ItemId, ModelId, ModelRef, ProviderId, SessionId, TurnId, TurnState, WorkspaceId,
@@ -60,10 +64,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         provider_id: ProviderId::from(PROVIDER_ID),
         model_id: ModelId::from(MODEL_ID),
     };
+    let workspace_id = workspace_root
+        .as_deref()
+        .map(workspace_id_for)
+        .unwrap_or_else(|| WORKSPACE_ID.to_string());
     let started = now_ms();
     for index in 0..sessions {
         let session = SessionId::from(format!("m1bench-{index:05}"));
-        let events = session_events(&session, index, events_per_session, &model);
+        let events = session_events(&session, index, events_per_session, &model, &workspace_id);
         // One batch per session keeps the fsync count low while staying a
         // valid append_batch input (strictly increasing sequence numbers).
         append_batch(&profile.session_log(2026, &session), &events)?;
@@ -76,7 +84,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "bench".to_string());
         let record = serde_json::json!([{
-            "workspace_id": WORKSPACE_ID,
+            "workspace_id": workspace_id,
             "root": workspace_root,
             "name": name,
             "storage_mode": "app_data",
@@ -103,6 +111,7 @@ fn session_events(
     index: usize,
     target: usize,
     model: &ModelRef,
+    workspace_id: &str,
 ) -> Vec<EventRecord> {
     let base_ts = now_ms();
     let mut events = Vec::with_capacity(target);
@@ -116,7 +125,7 @@ fn session_events(
 
     push(
         StoredEvent::SessionCreated(SessionCreated {
-            workspace_id: WorkspaceId::from(WORKSPACE_ID),
+            workspace_id: WorkspaceId::from(workspace_id),
             kind: SessionKind::Main,
             parent_session_id: None,
             title: format!("Bench session {index}"),
@@ -189,4 +198,14 @@ fn session_events(
         );
     }
     events
+}
+
+/// Same derivation as `windagent_workspace::workspace_id_for`.
+fn workspace_id_for(root: &str) -> String {
+    let digest = Sha256::digest(root.to_lowercase().as_bytes());
+    digest
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }

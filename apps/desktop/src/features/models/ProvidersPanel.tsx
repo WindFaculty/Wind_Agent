@@ -297,6 +297,7 @@ export function ProvidersPanel({
               <button
                 type="button"
                 className="ghost small"
+                data-testid="refresh-provider-catalog"
                 disabled={refreshing === row.id}
                 onClick={(event) => {
                   closeMenu(event);

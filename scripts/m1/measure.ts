@@ -358,6 +358,8 @@ async function measureStartup(options: Options): Promise<void> {
     );
     const usableMs = Date.now() - app.spawnedAt;
 
+    // The M2 start screen fills the recent list after the open control is live.
+    await cdp.waitForSelector('[data-testid="recent-open"]', 60_000);
     await cdp.click('[data-testid="recent-open"]');
     await cdp.waitForSelector('[data-testid="workspace-view"]', 60_000);
     const workspaceReadyMs = Date.now() - app.spawnedAt;

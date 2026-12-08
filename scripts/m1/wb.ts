@@ -81,6 +81,8 @@ interface Report {
 
 class Steps {
   readonly list: Step[] = [];
+  /** Called with the step name when a step fails (the runner takes a screenshot). */
+  onFail: ((name: string) => Promise<void>) | null = null;
 
   async run(name: string, fn: () => Promise<unknown>): Promise<boolean> {
     try {
@@ -98,6 +100,7 @@ class Steps {
         status: "fail",
         detail: error instanceof Error ? (error.stack ?? error.message) : String(error),
       });
+      await this.onFail?.(name).catch(() => undefined);
       return false;
     }
   }
@@ -208,8 +211,19 @@ function requireApp(ctx: ScenarioContext): DesktopSession {
   return ctx.app;
 }
 
+/** M2 shell: chat, editor and review are tabs of the centre group. */
+async function activateCentreTab(app: DesktopSession, kind: "session" | "file" | "review"): Promise<void> {
+  await app.cdp.click(`[data-testid="centre-tab"][data-kind="${kind}"] .centre-tab-label`);
+  await sleep(300);
+}
+
 async function selectModel(app: DesktopSession, model: ModelRef): Promise<void> {
-  await app.cdp.select(".model-picker", modelKey(model));
+  // M2 composer: a button opens a listbox of options carrying `data-value`.
+  const panel = '[data-testid="centre-tab-panel"]:not([hidden])';
+  await app.cdp.click(`${panel} [data-testid="model-picker"]`);
+  const option = `${panel} [data-testid="model-option"][data-value=${JSON.stringify(modelKey(model))}]`;
+  await app.cdp.waitForSelector(option, 15_000);
+  await app.cdp.click(option);
   await sleep(300);
 }
 
@@ -711,6 +725,7 @@ async function wb05MultiFileReview(ctx: ScenarioContext): Promise<void> {
       return "main.js hunk reverted; other two fixes kept";
     });
     await steps.run("agent commits in English and answers in Vietnamese", async () => {
+      await activateCentreTab(app, "session");
       const baseline = runProcess(["git", "rev-parse", "HEAD"], ctx.fixture.root).stdout.trim();
       await app.cdp.click('[data-testid="centre-tab"][data-kind="session"]');
       await sendAndWait(
@@ -947,10 +962,15 @@ async function wb09ModelManagement(ctx: ScenarioContext): Promise<void> {
         throw new Error(`has_key missing: ${JSON.stringify(status)}`);
       }
       for (const provider of ["nvidia", "openrouter"]) {
-        const hasKey = await app.cdp.evaluate<string>(
-          `document.querySelector('[data-testid="provider-card"][data-provider-id="${provider}"] [data-testid="key-state"]')?.getAttribute("data-has-key") ?? ""`,
-        );
-        if (hasKey !== "true") throw new Error(`${provider} does not show the key state in the UI`);
+        // The key state arrives with credentials/status after the panel renders.
+        await app.cdp
+          .waitForExpression(
+            `document.querySelector('[data-testid="provider-card"][data-provider-id="${provider}"] [data-testid="key-state"]')?.getAttribute("data-has-key") === "true"`,
+            30_000,
+          )
+          .catch(() => {
+            throw new Error(`${provider} does not show the key state in the UI`);
+          });
       }
       await screenshot(ctx, "keys");
       return "nvidia + openrouter have keys";
@@ -960,8 +980,12 @@ async function wb09ModelManagement(ctx: ScenarioContext): Promise<void> {
       steps.skip("usage screen shows earlier model calls", "dry run");
     } else {
       await steps.run("refresh the model catalogue", async () => {
+        // M2: per-provider actions live in the row's overflow menu.
         await app.cdp.click(
-          '[data-testid="provider-card"][data-provider-id="nvidia"] [data-testid="refresh-catalog"]',
+          '[data-testid="provider-card"][data-provider-id="nvidia"] [data-testid="provider-menu"] summary',
+        );
+        await app.cdp.click(
+          '[data-testid="provider-card"][data-provider-id="nvidia"] [data-testid="refresh-provider-catalog"]',
         );
         await waitFor(
           async () =>
@@ -985,7 +1009,7 @@ async function wb09ModelManagement(ctx: ScenarioContext): Promise<void> {
         await app.cdp.click('[data-testid="usage-tab"]');
         await app.cdp.waitForSelector('[data-testid="usage-view"]', 30_000);
         await app.cdp.waitForSelector(
-          '[data-testid="usage-table"] [data-testid="usage-row"], [data-testid="usage-view"] .empty-state',
+          '[data-testid="usage-view"] [data-testid="usage-bar-row"], [data-testid="usage-view"] .empty-state',
           30_000,
         );
         const now = Date.now();
@@ -999,9 +1023,9 @@ async function wb09ModelManagement(ctx: ScenarioContext): Promise<void> {
           throw new Error("usage/summary returned no calls");
         }
         const rows = await app.cdp.evaluate<number>(
-          `document.querySelectorAll('[data-testid="usage-row"]').length`,
+          `document.querySelectorAll('[data-testid="usage-view"] [data-testid="usage-bar-row"]').length`,
         );
-        if (rows === 0) throw new Error("usage table rendered no rows");
+        if (rows === 0) throw new Error("usage view rendered no rows");
         ctx.facts.usage_calls = calls;
         await screenshot(ctx, "usage");
         return `${calls} calls across ${usage.groups.length} day groups`;
@@ -1086,12 +1110,14 @@ async function wb10Editor(ctx: ScenarioContext): Promise<void> {
         120_000,
         "turn_started",
       );
+      await activateCentreTab(app, "file");
       await app.cdp.waitForSelector('[data-testid="editor-locked"]', 60_000);
       const disabled = await app.cdp.evaluate<boolean>(
         `document.querySelector('[data-testid="editor-save"]')?.hasAttribute("disabled") ?? false`,
       );
       if (!disabled) throw new Error("save stayed enabled while the agent was running");
       await screenshot(ctx, "read-only");
+      await activateCentreTab(app, "session");
       await app.cdp.click('[data-testid="centre-tab-panel"]:not([hidden]) .composer button.danger');
       await waitForEvent(
         ctx.profileRoot,
@@ -1335,6 +1361,10 @@ async function runOne(
     app: null,
     screenshots: [],
     facts: {},
+  };
+  ctx.steps.onFail = async (name) => {
+    const slug = name.replace(/[^a-z0-9]+/gi, "-").slice(0, 40);
+    await screenshot(ctx, `fail-${slug}`);
   };
   try {
     await run(ctx);

@@ -224,6 +224,7 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
                       role="option"
                       className="model-option"
                       data-testid="model-option"
+                      data-value={option.value}
                       data-auto={option.auto ? "true" : undefined}
                       data-disabled={option.disabled ? "true" : undefined}
                       data-health={option.health}
