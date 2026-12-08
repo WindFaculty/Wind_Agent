@@ -157,6 +157,24 @@ async fn three_overloaded_attempts_fail_with_exactly_three_requests() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_stall_before_the_first_byte_retries_once_then_succeeds() {
+    let fixture = fixture(Adapter::Chat, "stall-first", Duration::from_millis(200)).await;
+    let started = tokio::time::Instant::now();
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(fixture.server.mock.request_count(), 2);
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert!(
+        started.elapsed() >= Duration::from_secs(5),
+        "a retry waits the first backoff"
+    );
+    let records = fixture.usage.records();
+    assert_eq!(records.len(), 1);
+    assert!(records[0].error.is_none());
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_stall_after_the_first_event_times_out_without_retrying() {
     let fixture = fixture(Adapter::Chat, "stall", Duration::from_millis(200)).await;
     let (events, error) =

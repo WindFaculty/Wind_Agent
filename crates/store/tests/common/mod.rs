@@ -131,6 +131,7 @@ pub fn changeset_recorded(
             source: ChangeSource::Agent,
             files: vec![ChangeSetFileEntry {
                 path: "src/a.rs".to_string(),
+                old_path: None,
                 op: "update".to_string(),
                 pre_hash: Some("a".repeat(64)),
                 post_hash: Some("b".repeat(64)),

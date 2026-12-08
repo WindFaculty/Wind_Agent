@@ -42,6 +42,7 @@ async fn child_session(fixture: &Fixture) -> (Arc<Session>, Arc<windagent_agent:
         workspace_sink: Arc::new(windagent_agent::MemoryWorkspaceSink::new()),
         log_path: Some(fixture.temp_root().join("child.jsonl")),
         log_dir: None,
+        record_workspace_id: None,
         context_window: Some(128_000),
         max_steps: None,
         summary_model: None,

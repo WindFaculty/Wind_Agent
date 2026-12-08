@@ -37,6 +37,7 @@ impl GatewayError {
             Self::RateLimited { .. }
                 | Self::Overloaded { .. }
                 | Self::Network(_)
+                | Self::Timeout
                 | Self::Server { status: 500..=599 }
         )
     }
@@ -236,5 +237,7 @@ mod tests {
         assert!(!GatewayError::Auth.is_provider_failure());
         assert!(GatewayError::Server { status: 500 }.is_provider_failure());
         assert!(GatewayError::Network("reset".into()).is_retryable_before_first_byte());
+        assert!(GatewayError::Timeout.is_retryable_before_first_byte());
+        assert!(GatewayError::Timeout.is_provider_failure());
     }
 }

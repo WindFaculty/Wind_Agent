@@ -186,6 +186,76 @@ fn tc_m1_003_changeset_round_trip_and_revert() {
 }
 
 #[test]
+fn apply_patch_move_reports_old_path_and_revert_restores_the_original() {
+    let original = "move me\n";
+    let patch = "*** Begin Patch\n\
+*** Update File: old.txt\n\
+*** Move to: new.txt\n\
+*** End Patch\n";
+    let mock = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool("read_file", json!({ "path": "old.txt" }))]),
+        MockStep::ToolCalls(vec![tool("apply_patch", json!({ "patch": patch }))]),
+        MockStep::Text("Đã xong.".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("old.txt", original)]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    let credential = host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-rename-key-123456" }),
+    );
+    assert!(credential.get("error").is_none(), "{credential}");
+
+    host.prompt(&session_id, "Đổi tên old.txt thành new.txt.");
+    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
+    assert!(!workspace.path().join("old.txt").exists());
+    assert_eq!(
+        String::from_utf8(workspace.read("new.txt")).unwrap(),
+        original
+    );
+
+    let list = host.request("changeset/list", json!({ "workspace_id": workspace_id }));
+    let changeset_id = list["result"]["changesets"][0]["changeset_id"]
+        .as_str()
+        .expect("changeset id")
+        .to_string();
+    assert_eq!(host.shutdown().code(), Some(0));
+
+    let mut restarted = HostProcess::spawn(&profile);
+    restarted.initialize();
+    restarted.open_workspace(workspace.path());
+    let detail = restarted.request("changeset/get", json!({ "changeset_id": changeset_id }));
+    let file = &detail["result"]["files"][0];
+    assert_eq!(file["path"], "new.txt", "{detail}");
+    assert_eq!(file["old_path"], "old.txt", "{detail}");
+    assert_eq!(file["status"], "renamed", "{detail}");
+
+    let reviewed = restarted.request(
+        "changeset/review",
+        json!({
+            "changeset_id": changeset_id,
+            "scope": "file",
+            "targets": ["new.txt"],
+            "action": "revert",
+        }),
+    );
+    assert!(reviewed.get("error").is_none(), "{reviewed}");
+    assert!(
+        !workspace.path().join("new.txt").exists(),
+        "revert must remove the renamed destination"
+    );
+    assert_eq!(
+        String::from_utf8(workspace.read("old.txt")).unwrap(),
+        original
+    );
+    assert_eq!(restarted.shutdown().code(), Some(0));
+}
+
+#[test]
 fn session_list_search_uses_item_previews() {
     let mock = MockProvider::start(vec![MockStep::Text("Xin chào.".to_string())]);
     let profile = ProfileFixture::new();

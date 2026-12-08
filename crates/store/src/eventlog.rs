@@ -239,7 +239,11 @@ pub struct TodoUpdated {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChangeSetFileEntry {
+    /// New path for a rename, otherwise the changed path.
     pub path: String,
+    /// Previous path of a rename.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<String>,
     pub op: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pre_hash: Option<String>,

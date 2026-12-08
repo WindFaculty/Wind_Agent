@@ -124,7 +124,7 @@ function TurnError({ sessionId, turn }: { sessionId: string; turn: TurnRecord })
       <strong>{failed ? vi.chat.turnFailed : vi.chat.turnCancelled}</strong>
       {turn.error ? <p>{turn.error}</p> : null}
       <p className="muted">
-        {vi.chat.stopReason}: {turn.stopReason}
+        {vi.chat.stopReason}: {vi.chat.stopReasonLabel(turn.stopReason ?? "")}
       </p>
       {error ? <p className="error-text">{error}</p> : null}
       {failed ? (

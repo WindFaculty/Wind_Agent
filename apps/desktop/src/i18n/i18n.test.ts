@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { vi } from "./vi";
 
 const SRC = resolve(import.meta.dir, "..");
 
@@ -34,4 +35,13 @@ test("every JSX text literal comes from the Vietnamese i18n catalogue", () => {
     }
   }
   expect(violations).toEqual([]);
+});
+
+test("every turn stop reason maps to Vietnamese and unknown values stay raw", () => {
+  expect(vi.chat.stopReasonLabel("end_turn")).toBe("Hoàn tất");
+  expect(vi.chat.stopReasonLabel("cancelled")).toBe("Đã hủy");
+  expect(vi.chat.stopReasonLabel("shutdown")).toBe("Ứng dụng đóng giữa lượt");
+  expect(vi.chat.stopReasonLabel("interrupted")).toBe("Gián đoạn");
+  expect(vi.chat.stopReasonLabel("error")).toBe("Lỗi");
+  expect(vi.chat.stopReasonLabel("provider_custom")).toBe("provider_custom");
 });

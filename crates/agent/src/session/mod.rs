@@ -17,7 +17,7 @@ use windagent_protocol::v3::{
     CallId, ChangeSetFileChange, ChangeSource, ContentBlock, ErrorCode, HunkId, ItemId, ModelRef,
     PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy, Protocol,
     RequestId, SafeU64, SessionId, SessionItem, SessionUpdate, SessionUpdateNotification,
-    ToolCallId, TurnId, TurnState, VersionToken, WorkspaceUpdate,
+    ToolCallId, TurnId, TurnState, VersionToken, WorkspaceId, WorkspaceUpdate,
 };
 use windagent_store::eventlog::{
     ChangeSetFileEntry, Compaction as StoredCompaction,
@@ -139,6 +139,10 @@ pub struct SessionParams {
     /// Directory that receives `<session_id>.jsonl` when `log_path` is absent.
     /// Used for workspace-local storage (DES-G3-006).
     pub log_dir: Option<PathBuf>,
+    /// Workspace id recorded in `session_created`. Worktree children persist the
+    /// main workspace so their history stays loadable after the worktree is
+    /// removed.
+    pub record_workspace_id: Option<WorkspaceId>,
     pub context_window: Option<u64>,
     pub max_steps: Option<usize>,
     pub summary_model: Option<ModelRef>,
@@ -289,7 +293,10 @@ impl Session {
         session
             .emit_only(
                 StoredEvent::SessionCreated(SessionCreated {
-                    workspace_id: session.workspace.id().clone(),
+                    workspace_id: params
+                        .record_workspace_id
+                        .clone()
+                        .unwrap_or_else(|| session.workspace.id().clone()),
                     kind: params.kind,
                     parent_session_id: params.parent_session_id,
                     title,
@@ -671,6 +678,9 @@ impl Session {
                 agent: agent.to_string(),
                 task: task.to_string(),
                 version: version.map(str::to_string),
+                started_ms: Some(SafeU64::saturating(
+                    u64::try_from(windagent_store::now_ms()).unwrap_or(0),
+                )),
             },
             Some(turn_id),
         )
@@ -691,6 +701,9 @@ impl Session {
                 child_session_id: child_session_id.clone(),
                 status: status.to_string(),
                 summary_item_id,
+                finished_ms: Some(SafeU64::saturating(
+                    u64::try_from(windagent_store::now_ms()).unwrap_or(0),
+                )),
             },
             Some(turn_id),
         )
@@ -1449,7 +1462,11 @@ impl Session {
             .ops
             .iter()
             .map(|op| ChangeSetFileEntry {
-                path: windagent_workspace::paths::path_string(&op.path),
+                path: windagent_workspace::paths::path_string(op.to.as_ref().unwrap_or(&op.path)),
+                old_path: op
+                    .to
+                    .as_ref()
+                    .map(|_| windagent_workspace::paths::path_string(&op.path)),
                 op: op.kind.as_str().to_string(),
                 pre_hash: op.pre_hash.clone(),
                 post_hash: op.post_hash.clone(),
@@ -1461,8 +1478,12 @@ impl Session {
             .ops
             .iter()
             .map(|op| ChangeSetFileChange {
-                path: windagent_workspace::paths::path_string(&op.path),
-                status: op.kind.status(),
+                path: windagent_workspace::paths::path_string(op.to.as_ref().unwrap_or(&op.path)),
+                status: if op.to.is_some() {
+                    windagent_protocol::v3::FileChangeStatus::Renamed
+                } else {
+                    op.kind.status()
+                },
                 added: SafeU64::saturating(op.added),
                 removed: SafeU64::saturating(op.removed),
             })
@@ -2065,6 +2086,7 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             agent,
             task,
             version,
+            started_ms,
         } => StoredEvent::Raw(windagent_store::eventlog::RawEvent {
             type_name: "subagent_started".to_string(),
             payload: serde_json::json!({
@@ -2072,18 +2094,21 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
                 "agent": agent,
                 "task": task,
                 "version": version,
+                "started_ms": started_ms,
             }),
         }),
         SessionUpdate::SubagentFinished {
             child_session_id,
             status,
             summary_item_id,
+            finished_ms,
         } => StoredEvent::Raw(windagent_store::eventlog::RawEvent {
             type_name: "subagent_finished".to_string(),
             payload: serde_json::json!({
                 "child_session_id": child_session_id,
                 "status": status,
                 "summary_item_id": summary_item_id,
+                "finished_ms": finished_ms,
             }),
         }),
     })
@@ -2101,6 +2126,10 @@ fn raw_snapshot_update(payload: &serde_json::Value, type_name: &str) -> Option<S
                 .get("version")
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_string),
+            started_ms: payload
+                .get("started_ms")
+                .and_then(serde_json::Value::as_u64)
+                .map(SafeU64::saturating),
         }),
         "subagent_finished" => Some(SessionUpdate::SubagentFinished {
             child_session_id: serde_json::from_value(payload.get("child_session_id")?.clone())
@@ -2108,6 +2137,10 @@ fn raw_snapshot_update(payload: &serde_json::Value, type_name: &str) -> Option<S
             status: payload.get("status")?.as_str()?.to_string(),
             summary_item_id: serde_json::from_value(payload.get("summary_item_id")?.clone())
                 .ok()?,
+            finished_ms: payload
+                .get("finished_ms")
+                .and_then(serde_json::Value::as_u64)
+                .map(SafeU64::saturating),
         }),
         _ => None,
     }
@@ -2181,11 +2214,14 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
                 .iter()
                 .map(|file| ChangeSetFileChange {
                     path: file.path.clone(),
-                    status: match file.op.as_str() {
-                        "create" => windagent_protocol::v3::FileChangeStatus::Added,
-                        "delete" => windagent_protocol::v3::FileChangeStatus::Deleted,
-                        "rename" => windagent_protocol::v3::FileChangeStatus::Renamed,
-                        _ => windagent_protocol::v3::FileChangeStatus::Modified,
+                    status: if file.old_path.is_some() || file.op == "rename" {
+                        windagent_protocol::v3::FileChangeStatus::Renamed
+                    } else {
+                        match file.op.as_str() {
+                            "create" => windagent_protocol::v3::FileChangeStatus::Added,
+                            "delete" => windagent_protocol::v3::FileChangeStatus::Deleted,
+                            _ => windagent_protocol::v3::FileChangeStatus::Modified,
+                        }
                     },
                     added: SafeU64::saturating(file.added),
                     removed: SafeU64::saturating(file.removed),

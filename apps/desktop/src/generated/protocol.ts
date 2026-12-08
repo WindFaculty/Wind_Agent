@@ -312,12 +312,14 @@ export type SessionUpdate =
   | {
       agent: string;
       child_session_id: string;
+      started_ms?: SafeU64;
       task: string;
       type: "subagent_started";
       version?: string;
     }
   | {
       child_session_id: string;
+      finished_ms?: SafeU64;
       status: string;
       summary_item_id: string;
       type: "subagent_finished";

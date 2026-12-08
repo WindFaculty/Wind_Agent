@@ -5,7 +5,7 @@ import { activeHost } from "../../state/runtime";
 import { languageForPath, monaco } from "../editor/monaco";
 import { readContentRef } from "./blob";
 import { previewContent } from "./diff";
-import { reviewStateLabel } from "./stateLabels";
+import { renameLabel, reviewStateLabel } from "./stateLabels";
 
 interface FileDiffProps {
   workspaceId: string;
@@ -116,10 +116,11 @@ export function FileDiff({
   return (
     <section className="file-diff" data-testid="file-diff" data-path={file.path}>
       <header className="file-diff-header">
-        <strong className="file-diff-path">{file.path}</strong>
         {file.old_path ? (
-          <span className="muted">{vi.review.renamedFrom(file.old_path)}</span>
-        ) : null}
+          <strong className="file-diff-path">{renameLabel(file)}</strong>
+        ) : (
+          <strong className="file-diff-path">{file.path}</strong>
+        )}
         <span className="badge">{file.status}</span>
         <span className={`badge review-state-${file.review_state}`}>
           {reviewStateLabel(file.review_state)}

@@ -102,6 +102,13 @@ async fn chat(
         "reasoning" => chat_reasoning(),
         "double-finish" => chat_double_finish(),
         "stall" => chat_stall(),
+        "stall-first" => {
+            if count == 0 {
+                chat_stall_before_first_byte()
+            } else {
+                chat_text()
+            }
+        }
         "forever" => chat_forever(mock),
         "retry7" => {
             if count == 0 {
@@ -254,6 +261,14 @@ fn chat_stall() -> Response {
     sse_response(Body::from_stream(futures_util::stream::poll_fn(
         move |cx| rx.poll_recv(cx),
     )))
+}
+
+fn chat_stall_before_first_byte() -> Response {
+    // Headers arrive but the body never yields a byte, so the idle timeout
+    // fires before the first emitted event.
+    sse_response(Body::from_stream(futures_util::stream::pending::<
+        Result<Bytes, Infallible>,
+    >()))
 }
 
 fn chat_forever(mock: Mock) -> Response {

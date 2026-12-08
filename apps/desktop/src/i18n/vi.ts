@@ -2,6 +2,16 @@
  * Every user-visible string of the desktop UI. Components must not hard-code
  * Vietnamese or English text; `i18n.test.ts` enforces the rule for JSX text.
  */
+
+// Turn stop reasons the agent/host can emit (crates/agent + crates/runtime-host).
+const stopReasons: Record<string, string> = {
+  end_turn: "Hoàn tất",
+  cancelled: "Đã hủy",
+  shutdown: "Ứng dụng đóng giữa lượt",
+  interrupted: "Gián đoạn",
+  error: "Lỗi",
+};
+
 export const vi = {
   app: {
     title: "WindAgent",
@@ -96,6 +106,7 @@ export const vi = {
     turnFailed: "Lượt chạy thất bại",
     turnCancelled: "Lượt đã bị hủy",
     stopReason: "Lý do dừng",
+    stopReasonLabel: (reason: string) => stopReasons[reason] ?? reason,
     error: "Lỗi",
     compaction: "Đang nén ngữ cảnh",
     modelChangeFailed: "Không đổi được model.",
@@ -234,7 +245,7 @@ export const vi = {
       conflict: "Xung đột",
     },
     binaryFile: "Tệp nhị phân — không hiển thị diff.",
-    renamedFrom: (path: string) => `Đổi tên từ ${path}`,
+    renamedFile: (from: string, to: string) => `${from} → ${to}`,
     fileStats: (added: number, removed: number) => `+${added} / −${removed}`,
     conflictReasonText: (reason: string) => reason,
     sourceAgent: "Agent",

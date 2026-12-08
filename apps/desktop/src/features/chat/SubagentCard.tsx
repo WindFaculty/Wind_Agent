@@ -24,7 +24,7 @@ function statusLabel(status: string): string {
   }
 }
 
-function duration(subagent: SubagentState): string | null {
+export function subagentDurationLabel(subagent: SubagentState): string | null {
   if (subagent.finishedAt === undefined) return null;
   const seconds = Math.max(0, Math.round((subagent.finishedAt - subagent.startedAt) / 1000));
   return vi.chat.subagent.duration(seconds);
@@ -46,7 +46,7 @@ export function SubagentCard({
     if (subagent.summaryItemId === undefined) return undefined;
     return state.sessions[subagent.childSessionId]?.items[subagent.summaryItemId]?.text;
   });
-  const elapsed = duration(subagent);
+  const elapsed = subagentDurationLabel(subagent);
   const model = childModel ?? modelRef;
   const status = statusLabel(subagent.status);
   return (

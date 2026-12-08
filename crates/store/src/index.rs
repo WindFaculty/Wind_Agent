@@ -23,7 +23,7 @@ use crate::eventlog::{
 use crate::{Result, StoreError};
 
 /// Index schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 /// Checkpoint the WAL after this long without writes.
 pub const IDLE_CHECKPOINT: Duration = Duration::from_secs(60);
 
@@ -108,6 +108,7 @@ CREATE INDEX IF NOT EXISTS changesets_review ON changesets(review_state);
 CREATE TABLE IF NOT EXISTS changeset_files (
     changeset_id TEXT NOT NULL,
     path TEXT NOT NULL,
+    old_path TEXT,
     op TEXT NOT NULL,
     pre_hash TEXT,
     post_hash TEXT,
@@ -221,6 +222,7 @@ pub struct UsageRow {
 pub struct ChangeSetFileRow {
     pub changeset_id: ChangeSetId,
     pub path: String,
+    pub old_path: Option<String>,
     pub op: String,
     pub pre_hash: Option<String>,
     pub post_hash: Option<String>,
@@ -592,11 +594,13 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
             for file in &payload.files {
                 conn.execute(
                     "INSERT OR IGNORE INTO changeset_files \
-                     (changeset_id, path, op, pre_hash, post_hash, added, removed, review_state) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'unreviewed')",
+                     (changeset_id, path, old_path, op, pre_hash, post_hash, added, removed, \
+                      review_state) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'unreviewed')",
                     params![
                         payload.changeset_id.as_str(),
                         file.path,
+                        file.old_path,
                         file.op,
                         file.pre_hash,
                         file.post_hash,
@@ -1052,19 +1056,20 @@ impl IndexReader {
 
     pub fn changeset_files(&self, changeset_id: &ChangeSetId) -> Result<Vec<ChangeSetFileRow>> {
         let mut statement = self.conn.prepare(
-            "SELECT changeset_id, path, op, pre_hash, post_hash, added, removed, review_state \
-             FROM changeset_files WHERE changeset_id = ?1 ORDER BY path",
+            "SELECT changeset_id, path, old_path, op, pre_hash, post_hash, added, removed, \
+             review_state FROM changeset_files WHERE changeset_id = ?1 ORDER BY path",
         )?;
         let rows = statement.query_map([changeset_id.as_str()], |row| {
             Ok(ChangeSetFileRow {
                 changeset_id: ChangeSetId::from(row.get::<_, String>(0)?),
                 path: row.get(1)?,
-                op: row.get(2)?,
-                pre_hash: row.get(3)?,
-                post_hash: row.get(4)?,
-                added: row.get::<_, i64>(5)?.max(0) as u64,
-                removed: row.get::<_, i64>(6)?.max(0) as u64,
-                review_state: row.get(7)?,
+                old_path: row.get(2)?,
+                op: row.get(3)?,
+                pre_hash: row.get(4)?,
+                post_hash: row.get(5)?,
+                added: row.get::<_, i64>(6)?.max(0) as u64,
+                removed: row.get::<_, i64>(7)?.max(0) as u64,
+                review_state: row.get(8)?,
             })
         })?;
         collect(rows)

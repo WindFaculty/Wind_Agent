@@ -99,13 +99,11 @@ impl HostSubagents {
             .map(|worktree| Arc::clone(&worktree.workspace))
             .unwrap_or_else(|| Arc::clone(&base_workspace));
         let cwd = run_workspace.display_root().to_path_buf();
-        let log_dir = if worktree.is_some() {
-            None
-        } else {
-            state
-                .workspace(&main_workspace_id)
-                .and_then(|actor| actor.session_log_dir().ok().flatten())
-        };
+        // Worktree children keep their log in the main workspace's normal
+        // session store: the worktree directory is removed after the merge.
+        let log_dir = state
+            .workspace(&main_workspace_id)
+            .and_then(|actor| actor.session_log_dir().ok().flatten());
         let model = match request.model_ref.clone() {
             Some(model) => model,
             None => parent.model_ref().map_err(|error| error.to_string())?,
@@ -118,6 +116,7 @@ impl HostSubagents {
             Some(title),
             parent.id().clone(),
             log_dir,
+            Some(main_workspace_id.clone()),
         )
         .await
         {
