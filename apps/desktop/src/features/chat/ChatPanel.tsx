@@ -35,6 +35,7 @@ import {
   toolRowSummary,
   turnDurationMs,
   turnHeaderModel,
+  turnRoutingNotes,
   turnStopReason,
   turnUsage,
 } from "./turnFormat";
@@ -383,6 +384,7 @@ function TurnView({
   );
   const rendered = new Set<string>();
   const header = turnHeaderModel(turn);
+  const routingNotes = turnRoutingNotes(turn);
   const usage = turnUsage(turn);
   const duration = durationText(turnDurationMs(turn));
   const stopReason = turnStopReason(turn);
@@ -412,6 +414,17 @@ function TurnView({
         <span className="turn-model" title={header.title || undefined}>
           {header.label}
         </span>
+        {routingNotes.map((note, index) => (
+          <span
+            key={`${note.cause}-${index}`}
+            className="turn-routing-note"
+            data-testid="turn-routing-note"
+            data-cause={note.cause}
+            title={note.title}
+          >
+            {note.text}
+          </span>
+        ))}
         {usage ? (
           <span className="turn-tokens">
             {vi.chat.tokensInOut(formatTokenCount(usage.input), formatTokenCount(usage.output))}

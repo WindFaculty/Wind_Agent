@@ -4,6 +4,7 @@ import type {
   ChangeSource,
   ContentBlock,
   ModelRef,
+  SearchCitation,
   SessionItem,
   SessionLoadResult,
   SessionUpdate,
@@ -69,6 +70,7 @@ export interface ToolCallState {
   argsPreview?: string;
   outputPreview?: string;
   contentRef?: string;
+  citations?: SearchCitation[];
   /** Wall clock from the live event stream; absent for replayed history. */
   startedAt?: number;
   finishedAt?: number;
@@ -95,6 +97,7 @@ export interface TurnRecord {
   stopReason?: string;
   error?: string;
   routing?: RoutingDecision;
+  routingNotes?: RoutingDecision[];
   startedSeq: number;
   /** Wall clock from live events; history replays leave these unset. */
   startedAt?: number;
@@ -385,6 +388,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
             status: update.status,
             outputPreview: update.output_preview,
             contentRef: update.content_ref,
+            ...(update.citations === undefined ? {} : { citations: update.citations }),
             ...(finishedAt === undefined ? {} : { finishedAt }),
           },
         }));
@@ -398,6 +402,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
           status: update.status,
           ...(update.output_preview === undefined ? {} : { outputPreview: update.output_preview }),
           ...(update.content_ref === undefined ? {} : { contentRef: update.content_ref }),
+          ...(update.citations === undefined ? {} : { citations: update.citations }),
           ...(finishedAt === undefined ? {} : { finishedAt }),
         },
       };
@@ -460,22 +465,30 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
     case "routing_decided": {
       let index = session.turns.findIndex((turn) => turn.turnId === update.turn_id);
       if (index === -1) index = adoptSyntheticTurn(session, update.turn_id, seq);
+      const isNote = update.cause !== "auto";
       if (index === -1) {
         session.turns.push({
           turnId: update.turn_id,
           calls: [],
           itemIds: [],
-          routing: update,
+          ...(isNote ? { routingNotes: [update] } : { routing: update }),
           startedSeq: seq,
         });
         return;
       }
       const turn = session.turns[index] as TurnRecord;
-      replaceTurn(session, index, { ...turn, routing: update });
+      if (isNote) {
+        const notes = [...(turn.routingNotes ?? []), update];
+        replaceTurn(session, index, { ...turn, routingNotes: notes });
+      } else {
+        replaceTurn(session, index, { ...turn, routing: update });
+      }
       return;
     }
     case "browser_step":
-      session.browserSteps.push({ seq, step: update });
+      if (!session.browserSteps.some((entry) => entry.seq === seq)) {
+        session.browserSteps.push({ seq, step: update });
+      }
       return;
     case "permission_requested":
       session.permissions[update.request_id] = {

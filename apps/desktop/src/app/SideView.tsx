@@ -4,6 +4,7 @@ import { vi } from "../i18n/vi";
 import { activeHost, closeWorkspace, openWorkspace } from "../state/runtime";
 import { useUiStore, type ActivityView } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
+import { BrowserSideView } from "../features/browser/BrowserSideView";
 import { ReviewList } from "../features/review/ReviewList";
 import { FileTree } from "../features/workspace/FileTree";
 import { SessionsView } from "../features/workspace/SessionsView";
@@ -150,7 +151,7 @@ export function SideView({ workspaceId }: { workspaceId: string }) {
         ) : activity === "review" ? (
           <ReviewList key={workspaceId} workspaceId={workspaceId} />
         ) : activity === "browser" ? (
-          <p className="muted side-empty">{vi.info.noBrowser}</p>
+          <BrowserSideView key={workspaceId} workspaceId={workspaceId} />
         ) : null}
       </div>
     </aside>

@@ -1,5 +1,6 @@
 import type {
   AgentInfo,
+  BrowserRunState,
   ChangeSetFile,
   ChangeSetSummary,
   ContentBlock,
@@ -86,12 +87,22 @@ interface PendingPermission {
   stream: MockStream;
 }
 
+interface MockBrowserRun {
+  runId: string;
+  sessionId: string;
+  url: string;
+  title?: string;
+  frame?: string;
+  state: BrowserRunState;
+}
+
 interface MockState {
   workspaces: Map<string, MockWorkspace>;
   sessions: Map<string, MockSession>;
   streams: Map<string, MockStream>;
   changesets: Map<string, MockChangeSet>;
-  blobs: Map<string, string>;
+  blobs: Map<string, string | Uint8Array>;
+  browserRuns: Map<string, MockBrowserRun>;
   settings: HostSettings;
   providers: ProviderInfo[];
   credentials: Record<string, boolean>;
@@ -240,6 +251,37 @@ function checksum(content: string): string {
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
   return hash.toString(16).padStart(8, "0").repeat(8);
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 1) {
+    binary += String.fromCharCode(bytes[index] ?? 0);
+  }
+  return btoa(binary);
+}
+
+// Minimal 1x1 PNG bytes for mock browser live-view frames.
+const MOCK_PNG_FRAME = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+  0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0x68, 0x60, 0xf8, 0x0f,
+  0x00, 0x01, 0x04, 0x01, 0x00, 0x3f, 0x8b, 0x5f, 0xd8, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+  0x44, 0xae, 0x42, 0x60, 0x82,
+]);
+
+function emitBrowserUpdate(state: MockState, run: MockBrowserRun): void {
+  notify(state, {
+    method: "browser/update",
+    params: {
+      session_id: run.sessionId,
+      run_id: run.runId,
+      url: run.url,
+      ...(run.title === undefined ? {} : { title: run.title }),
+      ...(run.frame === undefined ? {} : { frame: run.frame }),
+      state: run.state,
+    },
+  });
 }
 
 function mockError(message: string, data: ErrorCode, code = -32010): RpcCallError {
@@ -539,18 +581,35 @@ function startStream(
 
   const promptText = content.map((block) => (block.type === "text" ? block.text : "")).join(" ");
   const wantsPermission = /npm|install|cài đặt/i.test(promptText);
+  const wantsSearch = /web_search|tìm web/i.test(promptText);
+  const wantsBrowser = /browser|trình duyệt/i.test(promptText);
 
   const queue: SessionUpdate[] = [
     { type: "turn_started", turn_id: turnId, model_ref: session.modelRef },
     { type: "user_message", item_id: `item-${turnId}-user`, content },
-    {
-      type: "model_call_started",
-      call_id: `call-${turnId}-1`,
-      provider_id: session.modelRef.provider_id,
-      model_id: session.modelRef.model_id,
-      protocol: "openai_chat",
-    },
   ];
+
+  if (wantsSearch || wantsBrowser) {
+    queue.push({
+      type: "routing_decided",
+      turn_id: turnId,
+      chosen: session.modelRef,
+      cause: "auto",
+      tier: "standard",
+      task_type: wantsBrowser ? "browser" : "search",
+      source: "deterministic",
+      confidence: "0.88",
+      latency_ms: 4,
+    });
+  }
+
+  queue.push({
+    type: "model_call_started",
+    call_id: `call-${turnId}-1`,
+    provider_id: session.modelRef.provider_id,
+    model_id: session.modelRef.model_id,
+    protocol: "openai_chat",
+  });
 
   const reasoning =
     "Tôi cần kiểm tra cấu trúc workspace, sau đó đọc các tệp chính và tổng hợp câu trả lời ngắn gọn.";
@@ -585,6 +644,87 @@ function startStream(
       output_preview: 'import { createServer } from "./app";\nconst server = createServer({ port: 4310 });',
     },
   );
+
+  if (wantsSearch) {
+    queue.push(
+      {
+        type: "tool_call",
+        item_id: `item-${turnId}-search`,
+        tool_call_id: `toolcall-${turnId}-search`,
+        tool: "web_search",
+        title: "Tìm kiếm tài liệu",
+        kind: "search",
+        args_preview: '{"query":"windagent protocol v3"}',
+      },
+      {
+        type: "tool_call_update",
+        tool_call_id: `toolcall-${turnId}-search`,
+        status: "completed",
+        output_preview: "[1] WindAgent Protocol v3 — https://docs.example.invalid/protocol",
+        citations: [
+          {
+            n: 1,
+            title: "WindAgent Protocol v3",
+            url: "https://docs.example.invalid/protocol",
+            date: "2026-12-01",
+            backend: "exa",
+          },
+          {
+            n: 2,
+            title: "CDP Screencast Spec",
+            url: "https://chromedevtools.github.io/devtools-protocol/",
+            backend: "exa",
+          },
+        ],
+      },
+    );
+  }
+
+  if (wantsBrowser) {
+    const runId = `run-${turnId}`;
+    const frameRef = "mock-browser-frame-1";
+    state.blobs.set(frameRef, MOCK_PNG_FRAME);
+    const run: MockBrowserRun = {
+      runId,
+      sessionId: session.sessionId,
+      url: "https://accounts.example.invalid/login",
+      title: "Đăng nhập tài khoản",
+      frame: frameRef,
+      state: "running",
+    };
+    state.browserRuns.set(runId, run);
+    emitBrowserUpdate(state, run);
+    queue.push({
+      type: "browser_step",
+      tool_call_id: `toolcall-${turnId}`,
+      run_id: runId,
+      step: 1,
+      action: "navigate",
+      url: run.url,
+      ok: true,
+    });
+    state.permissionCounter += 1;
+    const askId = `perm-browser-${turnId}`;
+    const ask: PermissionRequested = {
+      type: "permission_requested",
+      request_id: askId,
+      tool_call_id: `toolcall-${turnId}`,
+      category: "browser_submit",
+      summary: "Gửi biểu mẫu đăng nhập trên trang tài khoản.",
+      paths: [run.url, "form đăng nhập"],
+      approval_token: `mock-approval-browser-${state.permissionCounter}-${turnId}`,
+      expires: "turn_end",
+    };
+    state.pendingPermissions.set(askId, {
+      request: ask,
+      sessionId: session.sessionId,
+      turnId,
+      stream,
+    });
+    run.state = "waiting_owner";
+    emitBrowserUpdate(state, run);
+    queue.push(ask);
+  }
 
   if (wantsPermission) {
     queue.push({
@@ -864,9 +1004,45 @@ function seedDemoSessions(
   seedSession(state, workspace, "sess-demo-3", "Viết tài liệu", now - 900_000, [
     { type: "turn_started", turn_id: "turn-demo-4", model_ref: MODEL_REF },
     {
+      type: "routing_decided",
+      turn_id: "turn-demo-4",
+      chosen: MODEL_REF,
+      cause: "auto",
+      tier: "standard",
+      task_type: "documentation",
+      source: "decision_model",
+      classifier: { provider_id: "ollama", model_id: "qwen2.5:1.5b" },
+      confidence: "0.93",
+      latency_ms: 42,
+    },
+    {
       type: "user_message",
       item_id: "item-demo-4-user",
       content: [{ type: "text", text: "Tóm tắt kiến trúc workspace." }],
+    },
+    {
+      type: "tool_call",
+      item_id: "item-demo-4-search",
+      tool_call_id: "toolcall-demo-4-search",
+      tool: "web_search",
+      title: "Tìm tài liệu kiến trúc",
+      kind: "search",
+      args_preview: '{"query":"windagent workspace changeset"}',
+    },
+    {
+      type: "tool_call_update",
+      tool_call_id: "toolcall-demo-4-search",
+      status: "completed",
+      output_preview: "[1] Kiến trúc Workspace Engine — https://docs.example.invalid/workspace",
+      citations: [
+        {
+          n: 1,
+          title: "Kiến trúc Workspace Engine",
+          url: "https://docs.example.invalid/workspace",
+          date: "2026-12-05",
+          backend: "gemini_grounding",
+        },
+      ],
     },
     {
       type: "agent_message_chunk",
@@ -1054,6 +1230,7 @@ export function createMockHost(): HostClient {
     streams: new Map(),
     changesets: new Map(),
     blobs: new Map(),
+    browserRuns: new Map(),
     settings: {
       default_model: MODEL_REF,
       summary_model: MODEL_REF,
@@ -1415,6 +1592,13 @@ export function createMockHost(): HostClient {
         decision: params.decision,
         by: "user",
       });
+      const browserRun = [...state.browserRuns.values()].find(
+        (run) => run.sessionId === pending.sessionId && run.state === "waiting_owner",
+      );
+      if (browserRun) {
+        browserRun.state = "running";
+        emitBrowserUpdate(state, browserRun);
+      }
       if (params.decision === "deny") {
         pending.stream.queue = [
           {
@@ -1574,27 +1758,62 @@ export function createMockHost(): HostClient {
       })),
     }),
 
-    "browser/status": () => ({
-      installed: false,
-      profile_exists: false,
-      running: false,
-      runs: [],
-    }),
+    "browser/status": () => {
+      if (state.browserRuns.size === 0) {
+        return {
+          installed: false,
+          profile_exists: false,
+          running: false,
+          runs: [],
+        };
+      }
+      const runs = [...state.browserRuns.values()].map((run) => ({
+        run_id: run.runId,
+        session_id: run.sessionId,
+        url: run.url,
+        state: run.state,
+      }));
+      return {
+        installed: true,
+        edge_path: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        profile_exists: true,
+        running: runs.some((run) => run.state === "running" || run.state === "waiting_owner"),
+        runs,
+      };
+    },
 
     "browser/open_profile": () => {
-      throw new RpcCallError({ code: -32601, message: "Method not found" });
+      const running = [...state.browserRuns.values()].some(
+        (run) => run.state === "running" || run.state === "waiting_owner",
+      );
+      if (running) {
+        throw mockError("Trình duyệt đang chạy trên hồ sơ này", { code: "invalid_params" });
+      }
+      return {};
     },
 
-    "browser/takeover": () => {
-      throw new RpcCallError({ code: -32601, message: "Method not found" });
+    "browser/takeover": (params) => {
+      const run = state.browserRuns.get(params.run_id);
+      if (!run) throw mockError("Phiên trình duyệt không tồn tại", { code: "not_found" });
+      run.state = "paused";
+      emitBrowserUpdate(state, run);
+      return {};
     },
 
-    "browser/resume": () => {
-      throw new RpcCallError({ code: -32601, message: "Method not found" });
+    "browser/resume": (params) => {
+      const run = state.browserRuns.get(params.run_id);
+      if (!run) throw mockError("Phiên trình duyệt không tồn tại", { code: "not_found" });
+      run.state = "running";
+      emitBrowserUpdate(state, run);
+      return {};
     },
 
-    "browser/stop": () => {
-      throw new RpcCallError({ code: -32601, message: "Method not found" });
+    "browser/stop": (params) => {
+      const run = state.browserRuns.get(params.run_id);
+      if (!run) throw mockError("Phiên trình duyệt không tồn tại", { code: "not_found" });
+      run.state = "closed";
+      emitBrowserUpdate(state, run);
+      return {};
     },
 
     "credentials/prompt": async (params) => {
@@ -1664,10 +1883,24 @@ export function createMockHost(): HostClient {
       if (blob === undefined) {
         throw mockError("Blob không tồn tại", { code: "not_found" });
       }
-      const bytes = new TextEncoder().encode(blob);
+      const bytes = typeof blob === "string" ? new TextEncoder().encode(blob) : blob;
       const offset = Math.max(0, Number(params.offset));
       const len = Math.max(0, Number(params.len));
       const slice = bytes.slice(offset, offset + len);
+      if (params.encoding === "base64") {
+        return {
+          content: bytesToBase64(slice),
+          total_len: bytes.length,
+          encoding: "base64",
+        };
+      }
+      if (params.encoding === "utf8") {
+        return {
+          content: new TextDecoder().decode(slice),
+          total_len: bytes.length,
+          encoding: "utf8",
+        };
+      }
       return {
         content: new TextDecoder().decode(slice),
         total_len: bytes.length,

@@ -8,6 +8,7 @@ import type {
 import type { HostClient } from "../ipc/host";
 import { getHost } from "../ipc/host";
 import { vi } from "../i18n/vi";
+import { useBrowserStore } from "./browserStore";
 import { useCatalogStore } from "./catalogStore";
 import { useHostStore } from "./hostStore";
 import { useReviewStore } from "./reviewStore";
@@ -65,11 +66,18 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
   if (envelope.method === "session/update") {
     const { session_id, seq, update } = envelope.params;
     useSessionStore.getState().ingest(session_id, seq, update, sessionLoader(host, session_id));
+    if (update.type === "browser_step") {
+      useBrowserStore.getState().applyBrowserStep(session_id, seq, update);
+    }
     if (update.type === "changeset_applied") {
       for (const workspaceId of Object.keys(useWorkspaceStore.getState().workspaces)) {
         void useReviewStore.getState().refresh(host, workspaceId).catch(() => {});
       }
     }
+    return;
+  }
+  if (envelope.method === "browser/update") {
+    useBrowserStore.getState().applyBrowserUpdate(envelope.params);
     return;
   }
   if (envelope.method === "workspace/update") {
