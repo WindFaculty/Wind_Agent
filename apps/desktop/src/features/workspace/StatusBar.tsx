@@ -42,7 +42,7 @@ export function StatusBar({ workspaceId }: { workspaceId: string }) {
   const usagePercent = contextUsagePercent(latestUsage(session), catalogEntry?.context_window);
 
   return (
-    <footer className="status-bar">
+    <footer className="status-bar" data-testid="status-bar">
       <span className={`status-dot status-${phase}`} aria-hidden="true" />
       <span>
         {vi.status.host}: {hostLabel}

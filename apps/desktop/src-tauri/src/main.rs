@@ -116,6 +116,27 @@ async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
 }
 
 fn main() {
+    let mut context = tauri::generate_context!();
+    match profile::profile_root_from_env() {
+        Ok(Some(root)) => {
+            use tauri::utils::config::{AppDirectoriesOverride, AppDirectoryOverrides};
+            // The override also relocates the WebView2 user-data folder, which
+            // Tauri otherwise puts under the per-user app local data directory.
+            context.config_mut().app.app_directories_override =
+                Some(AppDirectoriesOverride::Directories(AppDirectoryOverrides {
+                    config: Some(root.join("config")),
+                    local_data: Some(root.join("data").join("webview2")),
+                    log: Some(root.join("logs")),
+                    ..Default::default()
+                }));
+        }
+        Ok(None) => {}
+        Err(error) => {
+            eprintln!("WindAgent: {error}");
+            std::process::exit(2);
+        }
+    }
+
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -136,16 +157,24 @@ fn main() {
                 Profile::Dev => "dev",
                 Profile::Production => "production",
             };
-            let launch_args = vec![
-                "--profile".to_string(),
-                profile_arg.to_string(),
-                "--config-dir".to_string(),
-                paths.config_dir.to_string_lossy().into_owned(),
-                "--data-dir".to_string(),
-                paths.data_dir.to_string_lossy().into_owned(),
-                "--log-dir".to_string(),
-                paths.log_dir.to_string_lossy().into_owned(),
-            ];
+            let launch_args = match &paths.profile_root {
+                Some(root) => vec![
+                    "--profile".to_string(),
+                    profile_arg.to_string(),
+                    "--profile-root".to_string(),
+                    root.to_string_lossy().into_owned(),
+                ],
+                None => vec![
+                    "--profile".to_string(),
+                    profile_arg.to_string(),
+                    "--config-dir".to_string(),
+                    paths.config_dir.to_string_lossy().into_owned(),
+                    "--data-dir".to_string(),
+                    paths.data_dir.to_string_lossy().into_owned(),
+                    "--log-dir".to_string(),
+                    paths.log_dir.to_string_lossy().into_owned(),
+                ],
+            };
             let app_handle = app.handle().clone();
             let sink: probe::EventSink = Arc::new(move |event| {
                 let _ = app_handle.emit("windagent://runtime-event", &event);
@@ -186,7 +215,7 @@ fn main() {
             subscribe_updates,
             pick_folder
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("WindAgent could not initialize");
 
     app.run(|handle, event| {

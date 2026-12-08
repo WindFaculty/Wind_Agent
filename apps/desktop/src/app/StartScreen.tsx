@@ -34,12 +34,18 @@ export function StartScreen() {
   }
 
   return (
-    <main className="start-screen">
+    <main className="start-screen" data-testid="start-screen">
       <div className="start-card">
         <h1>{vi.app.title}</h1>
         <h2>{vi.start.heading}</h2>
         <p className="muted">{vi.start.lead}</p>
-        <button type="button" className="primary" onClick={() => void chooseFolder()} disabled={busy}>
+        <button
+          type="button"
+          className="primary"
+          data-testid="open-folder"
+          onClick={() => void chooseFolder()}
+          disabled={busy}
+        >
           {vi.start.openFolder}
         </button>
         {error ? <p className="error-text">{error}</p> : null}
@@ -57,6 +63,8 @@ export function StartScreen() {
                 <button
                   type="button"
                   className="ghost small"
+                  data-testid="recent-open"
+                  data-root={workspace.root}
                   onClick={() => void open(workspace.root)}
                   disabled={busy}
                 >

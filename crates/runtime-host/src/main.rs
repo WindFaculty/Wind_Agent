@@ -11,9 +11,22 @@ struct CliArgs {
     config_dir: Option<PathBuf>,
     data_dir: Option<PathBuf>,
     log_dir: Option<PathBuf>,
-    /// Debug/test only: a self-contained profile root used by end-to-end tests.
+    /// Relocates the profile as `<root>/config`, `<root>/data` and
+    /// `<root>/logs`. Available in every build; used by the acceptance harness.
     profile_root: Option<PathBuf>,
 }
+
+const USAGE: &str = "\
+windagent-runtime-host --profile dev|production [--config-dir <dir> --data-dir <dir> --log-dir <dir> | --profile-root <dir>]
+
+  --profile <name>     dev or production (default: dev)
+  --config-dir <dir>   profile config directory
+  --data-dir <dir>     profile data directory
+  --log-dir <dir>      profile log directory
+  --profile-root <dir> relocates the whole profile to <dir>/config,
+                       <dir>/data and <dir>/logs; available in every build
+  -h, --help           print this help
+";
 
 fn parse_args() -> io::Result<CliArgs> {
     let mut profile = Profile::Dev;
@@ -56,15 +69,13 @@ fn parse_args() -> io::Result<CliArgs> {
                 })?));
             }
             "--profile-root" => {
-                if !cfg!(debug_assertions) {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "--profile-root is only available in debug builds",
-                    ));
-                }
                 profile_root = Some(PathBuf::from(args.next().ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidInput, "missing --profile-root value")
                 })?));
+            }
+            "--help" | "-h" => {
+                print!("{USAGE}");
+                std::process::exit(0);
             }
             other => {
                 return Err(io::Error::new(

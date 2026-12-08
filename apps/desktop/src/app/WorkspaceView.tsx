@@ -26,7 +26,7 @@ export function WorkspaceView() {
   }
 
   return (
-    <div className="workspace-view">
+    <div className="workspace-view" data-testid="workspace-view">
       <WorkspaceTabs />
       <div className="workspace-body">
         <aside className="sidebar">

@@ -36,7 +36,13 @@ export function SessionList({ workspaceId }: { workspaceId: string }) {
     <div className="session-list">
       <div className="sidebar-heading-row">
         <h3 className="sidebar-heading">{vi.workspace.sessions}</h3>
-        <button type="button" className="ghost small" onClick={() => void create()} disabled={busy}>
+        <button
+          type="button"
+          className="ghost small"
+          data-testid="new-session"
+          onClick={() => void create()}
+          disabled={busy}
+        >
           {vi.workspace.newSession}
         </button>
       </div>
@@ -50,6 +56,8 @@ export function SessionList({ workspaceId }: { workspaceId: string }) {
               <button
                 type="button"
                 className={`session-item${session.session_id === activeSession ? " is-active" : ""}`}
+                data-testid="session-item"
+                data-session-id={session.session_id}
                 onClick={() => void select(session.session_id)}
               >
                 {session.title ?? vi.workspace.sessionFallback}

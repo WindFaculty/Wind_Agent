@@ -115,7 +115,7 @@ export function HistoryView({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    <section className="page history-view" aria-label={vi.history.ariaLabel}>
+    <section className="page history-view" aria-label={vi.history.ariaLabel} data-testid="history-view">
       <header className="page-header">
         <div>
           <h1>{vi.history.title}</h1>
@@ -155,7 +155,12 @@ export function HistoryView({ workspaceId }: { workspaceId: string }) {
           {sessions.map((session) => {
             const isInterrupted = session.last_turn_state === "interrupted";
             return (
-              <li key={session.session_id} className="history-row">
+              <li
+                key={session.session_id}
+                className="history-row"
+                data-testid="history-row"
+                data-session-id={session.session_id}
+              >
                 <div className="history-main">
                   {renamingId === session.session_id ? (
                     <form
@@ -196,6 +201,7 @@ export function HistoryView({ workspaceId }: { workspaceId: string }) {
                   <button
                     type="button"
                     className="ghost small"
+                    data-testid="history-open"
                     onClick={() => void open(session)}
                     disabled={busyId === session.session_id}
                   >
@@ -205,6 +211,7 @@ export function HistoryView({ workspaceId }: { workspaceId: string }) {
                     <button
                       type="button"
                       className="primary small"
+                      data-testid="resume-session"
                       onClick={() => void resume(session)}
                       disabled={busyId === session.session_id}
                     >

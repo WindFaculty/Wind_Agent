@@ -9,5 +9,8 @@ publish.workspace = true
 windagent-protocol.workspace = true
 zeroize.workspace = true
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
