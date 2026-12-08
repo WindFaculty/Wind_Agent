@@ -506,7 +506,7 @@ pub async fn run_with_command(
 
 fn verify_codex_flags(found: &FoundCommand, cwd: &Path) -> Result<(), ExternalError> {
     let help = run_capture(found, &["exec".to_string(), "--help".to_string()], cwd)?;
-    for required in ["--json", "--sandbox", "-C"] {
+    for required in ["--json", "--sandbox", "-C", "--skip-git-repo-check"] {
         if !help.text.contains(required) {
             return Err(ExternalError(format!(
                 "Codex đã cài không hỗ trợ cờ {required}; hãy nâng cấp Codex CLI."
@@ -654,6 +654,10 @@ fn codex_args(cwd: &Path, loopback: Option<&ExternalLoopback>, via_cmd: bool) ->
         "workspace-write".to_string(),
         "-C".to_string(),
         cwd.to_string_lossy().into_owned(),
+        // Codex refuses directories outside a Git repo unless they are in its
+        // own trust list; WindAgent's spawn permission is the trust decision,
+        // and a shared workspace need not be a Git repo.
+        "--skip-git-repo-check".to_string(),
     ];
     if let Some(loopback) = loopback {
         let base_url = format!("{}/v1", loopback.base_url.trim_end_matches('/'));

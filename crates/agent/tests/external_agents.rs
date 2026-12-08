@@ -59,7 +59,7 @@ if "%~1"=="--version" (
   exit /b 0
 )
 if "%~1"=="exec" if "%~2"=="--help" (
-  echo Usage: codex exec --json --sandbox workspace-write -C dir
+  echo Usage: codex exec --json --sandbox workspace-write --skip-git-repo-check -C dir
   exit /b 0
 )
 echo {"type":"item.completed","item":{"id":"r1","type":"reasoning","text":"suy nghi"}}
@@ -108,7 +108,7 @@ if "%~1"=="--version" (
   exit /b 0
 )
 if "%~1"=="exec" if "%~2"=="--help" (
-  echo Usage: codex exec --json --sandbox workspace-write -C dir
+  echo Usage: codex exec --json --sandbox workspace-write --skip-git-repo-check -C dir
   exit /b 0
 )
 findstr "^" > "%~dp0received.txt"
@@ -348,7 +348,7 @@ if "%~1"=="--version" (
   exit /b 0
 )
 if "%~1"=="exec" if "%~2"=="--help" (
-  echo --json --sandbox -C
+  echo --json --sandbox --skip-git-repo-check -C
   exit /b 0
 )
 ping -n 20 127.0.0.1 > nul
@@ -624,7 +624,7 @@ if "%~1"=="--version" (
   exit /b 0
 )
 if "%~1"=="exec" if "%~2"=="--help" (
-  echo Usage: codex exec --json --sandbox workspace-write -C dir -c key=val
+  echo Usage: codex exec --json --sandbox workspace-write --skip-git-repo-check -C dir -c key=val
   exit /b 0
 )
 (

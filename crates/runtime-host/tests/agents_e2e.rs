@@ -74,7 +74,7 @@ if "%~1"=="--version" (
   exit /b 0
 )
 if "%~1"=="exec" if "%~2"=="--help" (
-  echo --json --sandbox workspace-write -C
+  echo --json --sandbox workspace-write --skip-git-repo-check -C
   exit /b 0
 )
 set WINDAGENT_TEST_CREDENTIALS> env.txt
@@ -837,4 +837,122 @@ Write-Output '{"type":"result","subtype":"success","result":"loopback e2e done",
         found_external_usage,
         "usage/summary must include external_agent call on mock-2"
     );
+}
+
+/// Live end-to-end check of REQ-M2-001 (run by hand, needs the owner's machine):
+/// the real `claude` / `codex` CLI is launched by WindAgent with `model` set, talks to the
+/// loopback gateway, and the gateway forwards to the real NVIDIA provider using
+/// the dev key from Credential Manager (`WindAgentV2.Dev/nvidia`). The key goes
+/// to the test host over its stdio pipe only and is never printed.
+/// Run: `cargo test -p windagent-runtime-host --test agents_e2e live_ -- --ignored --nocapture --test-threads=1`
+fn live_external_agent_through_loopback_to_nvidia(agent: &str) {
+    let key = windagent_platform::cred::read("WindAgentV2.Dev/nvidia")
+        .expect("read credential")
+        .expect("WindAgentV2.Dev/nvidia is set");
+
+    let parent_provider = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "spawn_agent",
+            spawn_call(
+                agent,
+                "Trả lời đúng một dòng: LOOPBACK-OK. Không dùng công cụ nào.",
+                "mock-1",
+                isolation_shared(),
+            ),
+        )]),
+        MockStep::Text("xong".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock-1".to_string(), parent_provider.port)]);
+    let workspace = WorkspaceFixture::new(&[("a.txt", "a\n")]);
+    let mut host = HostProcess::spawn_with_env(&profile, true, &[]);
+    host.initialize();
+    set_credential(&mut host, "mock-1");
+    let stored = host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "nvidia", "value": key.as_str() }),
+    );
+    assert!(
+        stored.get("error").is_none(),
+        "set nvidia credential failed"
+    );
+
+    let current = host.request("settings/get", json!({}));
+    let mut settings = current["result"]["settings"].clone();
+    settings["external_agents"] = json!([{
+        "agent": agent,
+        "enabled": true,
+        "model": { "provider_id": "nvidia", "model_id": "minimaxai/minimax-m3.1-flash" }
+    }]);
+    let updated = host.request("settings/update", json!({ "settings": settings }));
+    assert!(
+        updated.get("error").is_none(),
+        "settings/update failed: {updated}"
+    );
+
+    let workspace_id = host.open_workspace(workspace.path());
+    let session = host.new_session(&workspace_id, "mock-1");
+    let started = std::time::Instant::now();
+    host.prompt(&session, "chạy CLI thật qua loopback");
+    let permission = host
+        .wait_for_session_update(&session, Duration::from_secs(20), |update| {
+            update["type"] == "permission_requested"
+        })
+        .expect("permission");
+    allow_permission(&mut host, &permission);
+    let finished = host
+        .wait_for_session_update(&session, Duration::from_secs(300), |update| {
+            update["type"] == "subagent_finished"
+        })
+        .expect("subagent_finished");
+    println!(
+        "LIVE {agent} subagent_finished after {} ms: {}",
+        started.elapsed().as_millis(),
+        finished
+    );
+    let child = finished["params"]["update"]["child_session_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    for update in host.session_updates(&child) {
+        let kind = update["update"]["type"].as_str().unwrap_or_default();
+        if kind != "agent_message_chunk" && kind != "turn_completed" {
+            continue;
+        }
+        println!("LIVE {agent} child {kind}: {}", update["update"]);
+    }
+    assert_eq!(
+        finished["params"]["update"]["status"], "completed",
+        "the {agent} child run must complete"
+    );
+    host.wait_for_turn_completed(&session, Duration::from_secs(60));
+
+    let summary = host.request(
+        "usage/summary",
+        json!({ "from": 0, "to": 4_102_444_800_000u64, "group_by": "provider" }),
+    );
+    println!(
+        "LIVE {agent} usage by provider: {}",
+        summary["result"]["groups"]
+    );
+    let nvidia_calls = summary["result"]["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|group| group["key"] == "nvidia")
+        .map(|group| group["calls"].as_u64().unwrap_or(0))
+        .sum::<u64>();
+    assert!(nvidia_calls >= 1, "the loopback must have called nvidia");
+}
+
+#[test]
+#[ignore = "live: real claude CLI and the NVIDIA provider; run manually"]
+fn live_claude_code_through_loopback_to_nvidia() {
+    live_external_agent_through_loopback_to_nvidia("claude_code");
+}
+
+#[test]
+#[ignore = "live: real codex CLI and the NVIDIA provider; run manually"]
+fn live_codex_through_loopback_to_nvidia() {
+    live_external_agent_through_loopback_to_nvidia("codex");
 }
