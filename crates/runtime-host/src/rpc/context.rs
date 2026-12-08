@@ -22,9 +22,9 @@ use tokio::{
 use windagent_protocol::{
     JSON_RPC, Profile,
     v3::{
-        DEFAULT_MAX_FRAME_BYTES, ErrorCode, HOST_UPDATE, HostUpdate, HostUpdateNotification,
-        IMPLICIT_CAPABILITY, RpcError, SESSION_UPDATE, SafeU64, SessionUpdateNotification,
-        WORKSPACE_UPDATE, WorkspaceUpdateNotification, write_frame,
+        BROWSER_UPDATE, BrowserUpdate, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HOST_UPDATE, HostUpdate,
+        HostUpdateNotification, IMPLICIT_CAPABILITY, RpcError, SESSION_UPDATE, SafeU64,
+        SessionUpdateNotification, WORKSPACE_UPDATE, WorkspaceUpdateNotification, write_frame,
     },
 };
 
@@ -162,6 +162,10 @@ impl Notifier {
 
     pub async fn notify_workspace(&self, notification: WorkspaceUpdateNotification) {
         self.send(WORKSPACE_UPDATE, notification).await;
+    }
+
+    pub async fn notify_browser(&self, update: BrowserUpdate) {
+        self.send(BROWSER_UPDATE, update).await;
     }
 
     async fn send<T: Serialize>(&self, method: &str, params: T) {

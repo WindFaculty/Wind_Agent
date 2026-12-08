@@ -32,8 +32,8 @@ use windagent_protocol::{
     Profile,
     redaction::{redact_secrets, register_secret},
     v3::{
-        CallId, ErrorCode, HostSettings, ModelRef, ProviderId, SafeU64, SessionId, StorageMode,
-        WorkspaceId,
+        BrowserUpdate, CallId, ErrorCode, HostSettings, ModelRef, ProviderId, SafeU64, SessionId,
+        StorageMode, WorkspaceId,
     },
 };
 use windagent_store::{
@@ -333,6 +333,16 @@ impl UsageSink for HostUsageSink {
     }
 }
 
+struct HostBrowserSink {
+    tx: mpsc::UnboundedSender<BrowserUpdate>,
+}
+
+impl windagent_browser::BrowserUpdateSink for HostBrowserSink {
+    fn send(&self, update: BrowserUpdate) {
+        let _ = self.tx.send(update);
+    }
+}
+
 /// The host side of one v3 connection.
 pub struct HostState {
     pub profile: Profile,
@@ -353,6 +363,7 @@ pub struct HostState {
     pub subagent_lock: tokio::sync::Mutex<()>,
     pub index: Arc<IndexHandle>,
     pub log: Arc<HostLog>,
+    pub browser: Arc<windagent_browser::BrowserManager>,
     pub shutdown: CancellationToken,
     notifier: RwLock<Option<crate::rpc::Notifier>>,
     journals_ready: tokio::sync::watch::Sender<bool>,
@@ -394,6 +405,13 @@ impl HostState {
             None => Arc::new(PlatformCredentials::new(paths.profile)),
         };
         let (usage_tx, mut usage_rx) = mpsc::unbounded_channel();
+        let (browser_tx, mut browser_rx) = mpsc::unbounded_channel();
+        let browser_profile =
+            windagent_platform::fs::strip_verbatim(&profile_root.browser_profile_dir());
+        let browser = windagent_browser::BrowserManager::new(
+            windagent_browser::LaunchOptions::persistent(browser_profile),
+        );
+        browser.set_sink(Arc::new(HostBrowserSink { tx: browser_tx }));
         let ledger = crate::budget::HostBudgetLedger::open(&profile_root.budget_ledger_path())?;
         let mut gateway_config = GatewayConfig::new(
             profile_root.catalog_dir().join("models.user.json"),
@@ -461,6 +479,7 @@ impl HostState {
             subagent_lock: tokio::sync::Mutex::new(()),
             index: Arc::new(IndexHandle::default()),
             log: Arc::new(HostLog::new(profile_root.logs_dir())),
+            browser,
             shutdown: CancellationToken::new(),
             notifier: RwLock::new(None),
             journals_ready: tokio::sync::watch::channel(false).0,
@@ -486,6 +505,14 @@ impl HostState {
                     notifier
                         .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded { call_id })
                         .await;
+                }
+            }
+        });
+        let browser_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            while let Some(update) = browser_rx.recv().await {
+                if let Some(notifier) = browser_state.notifier() {
+                    notifier.notify_browser(update).await;
                 }
             }
         });
@@ -970,6 +997,7 @@ impl HostState {
             futures_util::future::join_all(flushes),
         )
         .await;
+        let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;
         let _ = tokio::time::timeout(Duration::from_millis(200), self.audit.flush()).await;
         if let Some(access) = self.index.try_access().await {
             let _ = access.writer.flush();

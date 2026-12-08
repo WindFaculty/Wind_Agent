@@ -4,6 +4,7 @@
 //! Schema generated from a `deny_unknown_fields` params struct. Execution is
 //! async; policy is evaluated by the agent loop before a tool runs.
 
+pub mod browser;
 mod edit_tools;
 mod exec_tool;
 mod file_tools;
@@ -266,6 +267,16 @@ impl ToolRegistry {
 
     pub fn register(&mut self, tool: Arc<dyn Tool>) {
         self.tools.insert(tool.manifest().name.clone(), tool);
+    }
+
+    pub fn register_browser_tools(&mut self) {
+        browser::register_all(self);
+    }
+
+    pub fn unregister_browser_tools(&mut self) {
+        for name in browser::BROWSER_TOOL_NAMES {
+            self.tools.remove(name);
+        }
     }
 
     #[must_use]
