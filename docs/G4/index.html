@@ -218,7 +218,7 @@
 
           <section id="yeu-cau-m2">
             <h2>Yêu cầu M2</h2>
-            <p>M2 có mười ba yêu cầu chức năng và bảy yêu cầu phi chức năng, chốt từ câu trả lời của chủ dự án (Q-M2-01..24), kết quả nghiên cứu <code>RSR-G4-001..008</code> và bốn PoC. Mỗi yêu cầu nối tới các thực thể thiết kế đặc tả nó trên các trang thiết kế G4: giao thức (<code>DES-G4-001..019</code>), model gateway (<code>DES-G4-020..049</code>), web và trình duyệt (<code>DES-G4-050..069</code>), sandbox (<code>DES-G4-070..079</code>) và giao diện (<code>UI-G4-001..039</code>). Mọi thực thể giữ trạng thái in-review cho tới khi chủ dự án duyệt.</p>
+            <p>M2 có mười ba yêu cầu chức năng và bảy yêu cầu phi chức năng, chốt từ câu trả lời của chủ dự án (Q-M2-01..24), kết quả nghiên cứu <code>RSR-G4-001..008</code> và bốn PoC. Mỗi yêu cầu nối tới các thực thể thiết kế đặc tả nó trên các trang thiết kế G4 — các khoảng là khối ID dành sẵn, dưới đây chỉ liệt kê ID đang tồn tại: giao thức (<code>DES-G4-001..019</code>), model gateway (<code>DES-G4-020..029</code>), web và trình duyệt (<code>DES-G4-050..056</code> kèm <code>SEC-G4-001..004</code>), sandbox (<code>DES-G4-070..074</code> kèm <code>SEC-G4-010..014</code>) và giao diện (<code>UI-G4-001..019</code>). Mọi thực thể giữ trạng thái in-review cho tới khi chủ dự án duyệt.</p>
             <h3 id="yeu-cau-chuc-nang-m2">Yêu cầu chức năng M2 (<code>REQ-M2-001..013</code>)</h3>
 
             <section id="REQ-M2-001" class="entity" data-type="requirement" data-status="in-review">
@@ -368,7 +368,7 @@
                 <h3>REQ-M2-011 · Khung giao diện desktop M2</h3>
                 <span class="chip" data-state="in-review">In review</span>
               </div>
-              <p>Khung UI: activity bar + side view, agent ở giữa, pane thông tin bên phải; chat và output tool gọn; duyệt thay đổi trong tab; theme sáng/tối. (Q-M2-04, Q-M2-05, Q-M2-17, Q-M2-24)</p>
+              <p>Khung UI: activity bar + side view, agent ở giữa, pane thông tin bên phải; chat và output tool gọn; duyệt thay đổi trong tab; theme sáng/tối; phím tắt, khả năng truy cập bàn phím và tiêu đề phiên tự động. (Q-M2-04, Q-M2-05, Q-M2-17, Q-M2-24)</p>
               <ul class="relations">
                 <li><strong>Quan hệ</strong></li>
                 <li>Đặc tả: <a data-ref="UI-G4-001" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-001">UI-G4-001 · Bố cục khung</a>, <a data-ref="UI-G4-002" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-002">UI-G4-002 · Thanh hoạt động và side view</a>, <a data-ref="UI-G4-003" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-003">UI-G4-003 · Nhóm trung tâm và tab</a>, <a data-ref="UI-G4-004" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-004">UI-G4-004 · Khung thông tin bên phải</a>, <a data-ref="UI-G4-006" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-006">UI-G4-006 · Dòng công cụ và nhóm đọc</a>, <a data-ref="UI-G4-011" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-011">UI-G4-011 · Duyệt thay đổi</a>, <a data-ref="UI-G4-016" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-016">UI-G4-016 · Hệ thị giác</a></li>
@@ -454,7 +454,7 @@
                 <h3>NFR-M2-004 · Độ cao thêm khi spawn lệnh sandbox</h3>
                 <span class="chip" data-state="in-review">In review</span>
               </div>
-              <p>Độ cao thêm khi spawn bằng restricted token ≤ 150 ms mỗi lệnh; PoC P1 đo chênh lệch median trong ±2,5 ms mỗi lần spawn.</p>
+              <p>Khởi tạo sandbox trước khi lệnh chạy (spawn + cấp quyền) ≤ 150 ms; phần dọn (gỡ ACL) chạy sau khi lệnh kết thúc và không tính vào độ trễ khởi chạy; PoC P1 đo chênh lệch median trong ±2,5 ms mỗi lần spawn.</p>
               <ul class="relations">
                 <li><strong>Quan hệ</strong></li>
                 <li>Đặc tả: <a data-ref="DES-G4-070" data-relation="specified-by" href="sandbox-m2.html#DES-G4-070">DES-G4-070 · Backend restricted token + Job Object</a></li>
@@ -469,7 +469,7 @@
                 <h3>NFR-M2-005 · Ngân sách VRAM 8 GB</h3>
                 <span class="chip" data-state="in-review">In review</span>
               </div>
-              <p>VRAM: tối đa một decision model (≤ 3,8 GB, tev1 q4) và không thêm model nào khác, hoặc một model chat cục bộ, thường trú trên 8 GB; <code>keep_alive</code> ≤ 10 phút.</p>
+              <p>VRAM: tối đa một decision model thường trú tại một thời điểm (tev1 q4 ≈ 3,7 GB hoặc nimble q4 ≈ 6,0 GB), hoặc một model chat cục bộ; decision model được dỡ trước khi nạp model chat cục bộ; <code>keep_alive</code> ≤ 10 phút.</p>
               <ul class="relations">
                 <li><strong>Quan hệ</strong></li>
                 <li>Đặc tả: <a data-ref="DES-G4-026" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-026">DES-G4-026 · Provider Ollama</a>, <a data-ref="DES-G4-028" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-028">DES-G4-028 · Auto model</a></li>
@@ -534,7 +534,7 @@
               <li><strong>ADR/PoC</strong><span>xong 08/12/2026: ADR-G4-001..007 chờ duyệt; PoC P1–P4 xong — xem <a href="poc-results.html">Kết quả PoC M2</a></span></li>
               <li><strong>Thiết kế</strong><span>xong bản chờ duyệt: REQ-M2/NFR-M2 trên trang này và năm trang thiết kế M2</span></li>
               <li><strong>Kế hoạch</strong><span>xong bản chờ duyệt: <a href="implementation-plan.html">kế hoạch triển khai M2</a></span></li>
-              <li><strong>Triển khai</strong><span>trên nhánh feat/m2; F0 (bốn việc tồn đọng M1) đã xong</span></li>
+              <li><strong>Triển khai</strong><span>trên nhánh feat/m2; F0 (bốn việc tồn đọng M1), F1 (giao thức và cài đặt) và F2 (module dịch giao thức) đã xong</span></li>
             </ol>
             <p>Chủ dự án chọn cách chạy thẳng tới triển khai như M1 (Q-M2-20); mỗi văn bản vẫn chờ chủ dự án duyệt trạng thái.</p>
           </section>

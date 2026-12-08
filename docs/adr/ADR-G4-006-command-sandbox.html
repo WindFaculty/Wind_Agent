@@ -270,7 +270,7 @@
               <li><strong>Chu trình ACL của workspace.</strong> Workspace được cấp quyền ghi cho capability SID của lần chạy; mọi sửa ACL ghi vào event log và được gỡ khi hết lượt chạy; host quét dọn ACL sót lúc khởi động sau crash. P1 ghi nhận <code>icacls</code> không cấp được SID capability tùy ý nên grant/revoke dùng Win32 ACL API.</li>
               <li><strong>Chuyển hướng TEMP và cache.</strong> <code>TEMP</code>/<code>TMP</code> và các cache gói bắt buộc phải ghi được chuyển hướng vào thư mục scratch mỗi lần chạy dưới profile.</li>
               <li><strong>Lệnh cần tải mạng.</strong> Lệnh cần tải gói từ mạng — vốn đã thuộc nhóm phải hỏi <code>install_or_download</code> — chạy sau phê duyệt với Job Object thuần, vì HTTPS Schannel hỏng dưới restricted token; các lệnh khác vẫn chạy restricted. Đây là giới hạn đã biết, ghi ở mục Điều kiện xem xét lại.</li>
-              <li><strong>AppContainer không dùng trong M2.</strong> Nó chặn loopback cần cho gateway và Ollama, và không đọc được toolchain trong profile người dùng; sau này có thể thành tầng “không mạng, không bí mật”.</li>
+              <li><strong>AppContainer không dùng trong M2.</strong> Báo cáo PoC P1 đề xuất AppContainer theo workspace làm mặc định, nhưng quyết định này giữ restricted token + Job Object: AppContainer chặn loopback cần cho gateway và Ollama và không đọc được toolchain (rustup) trong profile người dùng — cả hai đều đo trong P1; sau này nó có thể thành tầng “không mạng, không bí mật”.</li>
               <li><strong>Rủi ro còn lại.</strong> Restricted token vẫn đọc được tệp trong profile người dùng (P1: đọc <code>%USERPROFILE%\.gitconfig</code> được phép); tool tệp của agent giữ nguyên nhóm phải hỏi <code>secret_file</code>.</li>
             </ol>
 
