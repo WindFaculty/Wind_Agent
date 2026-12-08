@@ -75,6 +75,13 @@
       ]
     },
     {
+      "title": "G4 · Kiến trúc M2",
+      "pages": [
+        { "path": "docs/G4/index.html", "title": "Tổng quan kiến trúc M2" },
+        { "path": "docs/G4/oss-research.html", "title": "Nghiên cứu OSS và câu hỏi M2" }
+      ]
+    },
+    {
       "title": "Quyết định kiến trúc",
       "pages": [
         { "path": "docs/adr/index.html", "title": "Sổ ADR" },
