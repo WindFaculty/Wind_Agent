@@ -11,13 +11,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use windagent_gateway::{CredentialSource, ModelGateway, ToolSpec};
+use windagent_gateway::{CredentialSource, DecisionClient, Gateway, ModelGateway, ToolSpec};
 use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_protocol::v3::{
-    CallId, ChangeSetFileChange, ChangeSource, ContentBlock, ErrorCode, HunkId, ItemId, ModelRef,
-    PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy, Protocol,
-    RequestId, SafeU64, SessionId, SessionItem, SessionUpdate, SessionUpdateNotification,
-    ToolCallId, TurnId, TurnState, VersionToken, WebSearchSettings, WorkspaceId, WorkspaceUpdate,
+    BrowserSettings, CallId, ChangeSetFileChange, ChangeSource, ContentBlock, ErrorCode, HunkId,
+    ItemId, ModelRef, PermissionCategory, PermissionDecision, PermissionExpiry,
+    PermissionResolvedBy, Protocol, RequestId, SafeU64, SessionId, SessionItem, SessionUpdate,
+    SessionUpdateNotification, ToolCallId, TurnId, TurnState, VersionToken, WebSearchSettings,
+    WorkspaceId, WorkspaceUpdate,
 };
 use windagent_store::eventlog::{
     BrowserStep as StoredBrowserStep, ChangeSetFileEntry, Compaction as StoredCompaction,
@@ -241,6 +242,9 @@ pub struct Session {
     external_agents_used: Mutex<HashSet<String>>,
     credentials: Mutex<Option<Arc<dyn CredentialSource>>>,
     web_search_settings: Mutex<Option<WebSearchSettings>>,
+    browser_settings: Mutex<Option<BrowserSettings>>,
+    browser_decision_client: Mutex<Option<Arc<dyn DecisionClient>>>,
+    gateway: Mutex<Option<Arc<Gateway>>>,
     browser_manager: Mutex<Option<Arc<windagent_browser::BrowserManager>>>,
     context_window: AtomicU64,
     max_steps: AtomicUsize,
@@ -287,6 +291,9 @@ impl Session {
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
             web_search_settings: Mutex::new(None),
+            browser_settings: Mutex::new(None),
+            browser_decision_client: Mutex::new(None),
+            gateway: Mutex::new(None),
             browser_manager: Mutex::new(None),
             context_window: AtomicU64::new(
                 params
@@ -483,6 +490,9 @@ impl Session {
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
             web_search_settings: Mutex::new(None),
+            browser_settings: Mutex::new(None),
+            browser_decision_client: Mutex::new(None),
+            gateway: Mutex::new(None),
             browser_manager: Mutex::new(None),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
@@ -670,6 +680,45 @@ impl Session {
             .lock()
             .ok()
             .and_then(|slot| slot.clone())
+    }
+
+    pub fn set_browser_settings(&self, settings: Option<BrowserSettings>) {
+        if let Ok(mut slot) = self.browser_settings.lock() {
+            *slot = settings;
+        }
+    }
+
+    #[must_use]
+    pub fn browser_settings(&self) -> Option<BrowserSettings> {
+        self.browser_settings
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    pub fn set_browser_decision_client(&self, client: Arc<dyn DecisionClient>) {
+        if let Ok(mut slot) = self.browser_decision_client.lock() {
+            *slot = Some(client);
+        }
+    }
+
+    #[must_use]
+    pub fn browser_decision_client(&self) -> Option<Arc<dyn DecisionClient>> {
+        self.browser_decision_client
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    pub fn set_gateway(&self, gateway: Arc<Gateway>) {
+        if let Ok(mut slot) = self.gateway.lock() {
+            *slot = Some(gateway);
+        }
+    }
+
+    #[must_use]
+    pub fn gateway(&self) -> Option<Arc<Gateway>> {
+        self.gateway.lock().ok().and_then(|slot| slot.clone())
     }
 
     pub fn set_browser_enabled(&self, enabled: bool) -> Result<(), SessionError> {

@@ -30,6 +30,9 @@ use crate::error::BrowserError;
 use crate::process::{
     LaunchOptions, SpawnedBrowser, resolve_plain_profile_dir, spawn_edge_cdp, spawn_open_profile,
 };
+use crate::screencast::{
+    FrameRing, FrameStore, NoopFrameStore, ScreencastHandle, remove_unreferenced, start_screencast,
+};
 use crate::snapshot::{self, Snapshot};
 
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(600);
@@ -169,13 +172,13 @@ impl Drop for TabEntry {
 }
 
 #[derive(Debug, Clone)]
-struct RunMeta {
-    run_id: String,
-    session_id: SessionId,
-    state: BrowserRunState,
-    url: Option<String>,
-    title: Option<String>,
-    step_counter: u64,
+pub(crate) struct RunMeta {
+    pub(crate) run_id: String,
+    pub(crate) session_id: SessionId,
+    pub(crate) state: BrowserRunState,
+    pub(crate) url: Option<String>,
+    pub(crate) title: Option<String>,
+    pub(crate) step_counter: u64,
 }
 
 struct RunTabState {
@@ -183,10 +186,12 @@ struct RunTabState {
     active_tab: usize,
 }
 
-struct RunHandle {
-    meta: Mutex<RunMeta>,
-    state_notify: tokio::sync::Notify,
-    run_cancel: CancellationToken,
+pub(crate) struct RunHandle {
+    pub(crate) meta: Mutex<RunMeta>,
+    pub(crate) state_notify: tokio::sync::Notify,
+    pub(crate) run_cancel: CancellationToken,
+    pub(crate) frames: Mutex<FrameRing>,
+    screencast: tokio::sync::Mutex<Option<ScreencastHandle>>,
     op_lock: tokio::sync::Mutex<()>,
     tabs: tokio::sync::Mutex<RunTabState>,
 }
@@ -205,12 +210,19 @@ impl RunHandle {
         }
     }
 
-    fn state(&self) -> BrowserRunState {
+    pub(crate) fn state(&self) -> BrowserRunState {
         self.meta
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .state
     }
+}
+
+/// Outcome of checking whether a run was paused by `browser/takeover`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunWaitOutcome {
+    Active,
+    ResumedAfterPause,
 }
 
 #[derive(Default)]
@@ -291,7 +303,10 @@ pub struct BrowserManager {
     options: LaunchOptions,
     idle_timeout: Duration,
     state: tokio::sync::Mutex<ManagerState>,
-    sink: Mutex<Arc<dyn BrowserUpdateSink>>,
+    sink: Arc<Mutex<Arc<dyn BrowserUpdateSink>>>,
+    frame_store: Arc<Mutex<Arc<dyn FrameStore>>>,
+    frame_store_enabled: AtomicBool,
+    runs_snapshot: Arc<Mutex<Vec<Arc<RunHandle>>>>,
     idle_watcher_started: AtomicBool,
     shutting_down: AtomicBool,
 }
@@ -303,7 +318,10 @@ impl BrowserManager {
             options,
             idle_timeout: DEFAULT_IDLE_TIMEOUT,
             state: tokio::sync::Mutex::new(ManagerState::default()),
-            sink: Mutex::new(Arc::new(NoopBrowserUpdateSink)),
+            sink: Arc::new(Mutex::new(Arc::new(NoopBrowserUpdateSink))),
+            frame_store: Arc::new(Mutex::new(Arc::new(NoopFrameStore))),
+            frame_store_enabled: AtomicBool::new(false),
+            runs_snapshot: Arc::new(Mutex::new(Vec::new())),
             idle_watcher_started: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
         })
@@ -315,7 +333,10 @@ impl BrowserManager {
             options,
             idle_timeout,
             state: tokio::sync::Mutex::new(ManagerState::default()),
-            sink: Mutex::new(Arc::new(NoopBrowserUpdateSink)),
+            sink: Arc::new(Mutex::new(Arc::new(NoopBrowserUpdateSink))),
+            frame_store: Arc::new(Mutex::new(Arc::new(NoopFrameStore))),
+            frame_store_enabled: AtomicBool::new(false),
+            runs_snapshot: Arc::new(Mutex::new(Vec::new())),
             idle_watcher_started: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
         })
@@ -324,6 +345,64 @@ impl BrowserManager {
     pub fn set_sink(&self, sink: Arc<dyn BrowserUpdateSink>) {
         if let Ok(mut slot) = self.sink.lock() {
             *slot = sink;
+        }
+    }
+
+    pub fn set_frame_store(&self, store: Arc<dyn FrameStore>) {
+        if let Ok(mut slot) = self.frame_store.lock() {
+            *slot = store;
+        }
+        self.frame_store_enabled.store(true, Ordering::SeqCst);
+    }
+
+    fn track_run_snapshot(&self, run: &Arc<RunHandle>) {
+        if let Ok(mut guard) = self.runs_snapshot.lock() {
+            guard.retain(|existing| existing.state() != BrowserRunState::Closed);
+            guard.push(Arc::clone(run));
+        }
+    }
+
+    async fn stop_screencast(&self, run: &Arc<RunHandle>) {
+        let handle = run.screencast.lock().await.take();
+        if let Some(handle) = handle {
+            handle.stop().await;
+        }
+    }
+
+    async fn start_screencast_if_enabled(&self, run: &Arc<RunHandle>) {
+        if !self.frame_store_enabled.load(Ordering::SeqCst) {
+            return;
+        }
+        if matches!(
+            run.state(),
+            BrowserRunState::Paused | BrowserRunState::Closed
+        ) {
+            return;
+        }
+        let page = {
+            let tab_state = run.tabs.lock().await;
+            tab_state
+                .tabs
+                .get(tab_state.active_tab)
+                .map(|tab| tab.page.clone())
+        };
+        let Some(page) = page else {
+            return;
+        };
+        let old = run.screencast.lock().await.take();
+        if let Some(old) = old {
+            old.stop().await;
+        }
+        if let Some(handle) = start_screencast(
+            page,
+            Arc::clone(run),
+            Arc::clone(&self.sink),
+            Arc::clone(&self.frame_store),
+            Arc::clone(&self.runs_snapshot),
+        )
+        .await
+        {
+            *run.screencast.lock().await = Some(handle);
         }
     }
 
@@ -364,19 +443,34 @@ impl BrowserManager {
                 if manager.shutting_down.load(Ordering::SeqCst) {
                     break;
                 }
-                let to_close = {
+                let (to_close, runs) = {
                     let mut state = manager.state.lock().await;
-                    let has_active_run = state
-                        .runs
-                        .values()
+                    let runs: Vec<Arc<RunHandle>> = state.runs.values().cloned().collect();
+                    let has_active_run = runs
+                        .iter()
                         .any(|run| run.state() != BrowserRunState::Closed);
                     let expired = state.runtime.as_ref().is_some_and(|rt| {
                         !rt.process.is_running()
                             || (!has_active_run
                                 && rt.last_activity.elapsed() >= manager.idle_timeout)
                     });
-                    if expired { state.runtime.take() } else { None }
+                    let to_close = if expired { state.runtime.take() } else { None };
+                    (to_close, runs)
                 };
+                if manager.frame_store_enabled.load(Ordering::SeqCst) {
+                    let now = Instant::now();
+                    let mut expired_refs = Vec::new();
+                    for run in runs {
+                        if let Ok(mut ring) = run.frames.lock() {
+                            expired_refs.extend(ring.prune_expired(now));
+                        }
+                    }
+                    if !expired_refs.is_empty()
+                        && let Ok(store) = manager.frame_store.lock().map(|g| Arc::clone(&*g))
+                    {
+                        remove_unreferenced(&store, &manager.runs_snapshot, expired_refs);
+                    }
+                }
                 if let Some(rt) = to_close {
                     close_browser_process(rt).await;
                 }
@@ -449,6 +543,7 @@ impl BrowserManager {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             meta.state = BrowserRunState::Paused;
         }
+        self.stop_screencast(&run).await;
         self.emit_update(&run);
         Ok(())
     }
@@ -474,6 +569,7 @@ impl BrowserManager {
         }
         run.state_notify.notify_waiters();
         self.emit_update(&run);
+        self.start_screencast_if_enabled(&run).await;
         Ok(())
     }
 
@@ -495,6 +591,7 @@ impl BrowserManager {
         }
         run.run_cancel.cancel();
         run.state_notify.notify_waiters();
+        self.stop_screencast(&run).await;
         self.emit_update(&run);
 
         let tabs = {
@@ -535,19 +632,67 @@ impl BrowserManager {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if meta.state == BrowserRunState::Closed {
                     false
-                } else {
-                    meta.state = if waiting {
-                        BrowserRunState::WaitingOwner
+                } else if waiting {
+                    if meta.state == BrowserRunState::Running {
+                        meta.state = BrowserRunState::WaitingOwner;
+                        true
                     } else {
-                        BrowserRunState::Running
-                    };
+                        false
+                    }
+                } else if meta.state == BrowserRunState::WaitingOwner {
+                    meta.state = BrowserRunState::Running;
                     true
+                } else {
+                    false
                 }
             };
             if changed {
                 self.emit_update(&run);
             }
         }
+    }
+
+    /// Waits if the session's run is currently paused due to `browser/takeover`,
+    /// returning whether a pause occurred before resuming.
+    pub async fn wait_if_paused_for_session(
+        &self,
+        session_id: &SessionId,
+        cancel: &CancellationToken,
+    ) -> Result<RunWaitOutcome, BrowserError> {
+        let run = {
+            let state = self.state.lock().await;
+            state
+                .session_runs
+                .get(session_id)
+                .and_then(|run_id| state.runs.get(run_id).cloned())
+        };
+        let Some(run) = run else {
+            return Ok(RunWaitOutcome::Active);
+        };
+        if run.state() == BrowserRunState::Paused {
+            self.wait_if_paused(&run, cancel).await?;
+            return Ok(RunWaitOutcome::ResumedAfterPause);
+        }
+        self.wait_if_paused(&run, cancel).await?;
+        Ok(RunWaitOutcome::Active)
+    }
+
+    pub async fn run_cancel_token(&self, session_id: &SessionId) -> Option<CancellationToken> {
+        let state = self.state.lock().await;
+        state
+            .session_runs
+            .get(session_id)
+            .and_then(|run_id| state.runs.get(run_id))
+            .map(|run| run.run_cancel.clone())
+    }
+
+    pub async fn current_run_info(&self, session_id: &SessionId) -> Option<BrowserRunInfo> {
+        let state = self.state.lock().await;
+        state
+            .session_runs
+            .get(session_id)
+            .and_then(|run_id| state.runs.get(run_id))
+            .map(|run| run.info())
     }
 
     pub async fn next_step(&self, session_id: &SessionId) -> (String, u64) {
@@ -582,6 +727,7 @@ impl BrowserManager {
             }
             run.run_cancel.cancel();
             run.state_notify.notify_waiters();
+            self.stop_screencast(&run).await;
         }
         if let Some(rt) = runtime {
             close_browser_process(rt).await;
@@ -716,6 +862,8 @@ impl BrowserManager {
                     }),
                     state_notify: tokio::sync::Notify::new(),
                     run_cancel: CancellationToken::new(),
+                    frames: Mutex::new(FrameRing::default()),
+                    screencast: tokio::sync::Mutex::new(None),
                     op_lock: tokio::sync::Mutex::new(()),
                     tabs: tokio::sync::Mutex::new(RunTabState {
                         tabs: vec![tab],
@@ -724,7 +872,10 @@ impl BrowserManager {
                 });
                 state.runs.insert(run_id.clone(), Arc::clone(&run));
                 state.session_runs.insert(session_id.clone(), run_id);
+                self.track_run_snapshot(&run);
                 self.emit_update(&run);
+                drop(state);
+                self.start_screencast_if_enabled(&run).await;
                 return Ok((run, downloads, browser));
             }
         }
@@ -756,6 +907,8 @@ impl BrowserManager {
             }),
             state_notify: tokio::sync::Notify::new(),
             run_cancel: CancellationToken::new(),
+            frames: Mutex::new(FrameRing::default()),
+            screencast: tokio::sync::Mutex::new(None),
             op_lock: tokio::sync::Mutex::new(()),
             tabs: tokio::sync::Mutex::new(RunTabState {
                 tabs: vec![tab],
@@ -764,7 +917,10 @@ impl BrowserManager {
         });
         state.runs.insert(run_id.clone(), Arc::clone(&run));
         state.session_runs.insert(session_id.clone(), run_id);
+        self.track_run_snapshot(&run);
         self.emit_update(&run);
+        drop(state);
+        self.start_screencast_if_enabled(&run).await;
         Ok((run, downloads, browser))
     }
 
@@ -1296,6 +1452,9 @@ impl BrowserManager {
             (active_info.url, active_info.title)
         };
         self.touch_activity(&run, &active_url, &active_title).await;
+        if !matches!(command, TabCommand::List) {
+            self.start_screencast_if_enabled(&run).await;
+        }
         Ok(TabsResult {
             run_id: run.info().run_id,
             message,

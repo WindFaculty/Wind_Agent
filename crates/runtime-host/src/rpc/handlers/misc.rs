@@ -714,6 +714,9 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
         session
             .session
             .set_web_search_settings(params.settings.web_search.clone());
+        session
+            .session
+            .set_browser_settings(params.settings.browser.clone());
         let browser_enabled = params
             .settings
             .browser

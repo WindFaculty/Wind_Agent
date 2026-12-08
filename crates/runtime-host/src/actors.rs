@@ -420,6 +420,8 @@ impl SessionActor {
         session.set_command_timeout_s(settings.command_timeout_s.get());
         session.set_credentials(Arc::clone(&state.credentials));
         session.set_web_search_settings(settings.web_search.clone());
+        session.set_gateway(Arc::clone(&state.gateway));
+        session.set_browser_settings(settings.browser.clone());
         session.set_browser_manager(Arc::clone(&state.browser));
         let browser_enabled = settings
             .browser
@@ -475,6 +477,8 @@ impl SessionActor {
         session.set_max_steps(settings.max_steps.get() as usize);
         session.set_credentials(Arc::clone(&state.credentials));
         session.set_web_search_settings(settings.web_search.clone());
+        session.set_gateway(Arc::clone(&state.gateway));
+        session.set_browser_settings(settings.browser.clone());
         session.set_browser_manager(Arc::clone(&state.browser));
         let browser_enabled = settings
             .browser

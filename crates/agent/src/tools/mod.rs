@@ -277,6 +277,7 @@ impl ToolRegistry {
         for name in browser::BROWSER_TOOL_NAMES {
             self.tools.remove(name);
         }
+        self.tools.remove(browser::BROWSER_TASK_TOOL_NAME);
     }
 
     #[must_use]

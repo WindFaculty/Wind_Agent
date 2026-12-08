@@ -39,6 +39,8 @@ pub const OLLAMA_DEFAULT_NUM_CTX_CAP: u64 = 32_768;
 pub const OLLAMA_DISCOVERY_TTL: Duration = Duration::from_secs(30);
 /// Default Ollama decision classifier model (DES-G4-028, DES-G4-029).
 pub const DEFAULT_CLASSIFIER_MODEL: &str = "tev1:4b-q4_K_M";
+/// Default Ollama decision model for the browser sub-agent (DES-G4-055).
+pub const DEFAULT_BROWSER_DECISION_MODEL: &str = "nimble:9b-q4_K_M";
 /// Built-in decision model names/prefixes subject to the 8 GB VRAM rule.
 pub const KNOWN_DECISION_MODELS: &[&str] = &["tev1:4b-q4_K_M", "nimble:9b-q4_K_M"];
 
