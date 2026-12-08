@@ -65,6 +65,8 @@ export interface ProviderRow {
   baseUrl: string;
   builtin: boolean;
   hasKey: boolean;
+  /** Local providers such as Ollama use auth "none" and never need a key. */
+  noAuth: boolean;
   modelCount: number;
   health: HealthState;
 }
@@ -100,6 +102,7 @@ export function providerRows(
       baseUrl: provider.base_url,
       builtin: provider.builtin,
       hasKey: keys.get(provider.id) ?? false,
+      noAuth: provider.auth === "none",
       modelCount: owned.length,
       health: providerHealth(owned),
     };

@@ -52,8 +52,10 @@ export function formatUsd(value: string | undefined): string {
   if (value === undefined || value.trim().length === 0) return "—";
   const number = Number(value);
   if (!Number.isFinite(number)) return value;
+  // Cents for normal amounts; four digits only for sub-cent amounts.
+  const digits = number !== 0 && Math.abs(number) < 0.01 ? 4 : 2;
   return `${number.toLocaleString("vi-VN", {
     minimumFractionDigits: 2,
-    maximumFractionDigits: 4,
+    maximumFractionDigits: digits,
   })} USD`;
 }

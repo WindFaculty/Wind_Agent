@@ -98,6 +98,7 @@ export function ProvidersPanel({
     baseUrl: "",
     builtin: true,
     hasKey: keyStatus.get(id) ?? false,
+    noAuth: false,
     modelCount: 0,
     health: testHealth[id] ?? "unknown",
   }));
@@ -242,11 +243,15 @@ export function ProvidersPanel({
           </code>
         </span>
         <span
-          className={`key-state${row.hasKey ? " has-key" : ""}`}
+          className={`key-state${row.hasKey || row.noAuth ? " has-key" : ""}`}
           data-testid="key-state"
           data-has-key={row.hasKey}
         >
-          {row.hasKey ? vi.models.keyPresent : vi.models.keyMissing}
+          {row.noAuth
+            ? vi.models.authKinds.none
+            : row.hasKey
+              ? vi.models.keyPresent
+              : vi.models.keyMissing}
         </span>
         {search ? null : (
           <span className="provider-count" data-testid="provider-model-count">
