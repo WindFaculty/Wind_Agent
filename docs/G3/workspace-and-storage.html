@@ -249,7 +249,8 @@
             <ul>
               <li><strong>Ghi theo lô:</strong> một <code>write_all</code> + <code>sync_data</code> mỗi lô; lô đóng khi đủ 64 sự kiện hoặc sau 250 ms kể từ sự kiện đầu của lô (ADR-G3-003).</li>
               <li><strong>Văn bản stream:</strong> các delta <code>agent_message_chunk</code> của một lô được gộp thành một bản ghi <code>item_delta</code>, nên crash mất tối đa 250 ms văn bản; <code>item_completed</code> lưu item đầy đủ.</li>
-              <li><strong>Đọc:</strong> dừng ở dòng sync hợp lệ cuối cùng; kiểm tra <code>count</code>, <code>last_seq</code> và tính liên tục của <code>seq</code>; lệch thì dừng ở lô đúng cuối cùng và cảnh báo.</li>
+              <li><strong>Đọc:</strong> dừng ở dòng sync hợp lệ cuối cùng; kiểm tra <code>count</code>, <code>last_seq</code> và tính liên tục của <code>seq</code>; lệch thì dừng ở lô đúng cuối cùng và cảnh báo. Đuôi tệp bị xé (dòng sự kiện dở dang do crash) bị cắt cụt trước khi ghi thêm (<code>repair_tail</code>), nên lần nạp kế tiếp không đọc lại phần hỏng.</li>
+              <li><strong>Redaction khi ghi:</strong> mọi dòng ghi vào event log che giá trị bí mật đã đăng ký với bộ redactor (giá trị ngắn hơn 8 ký tự không đăng ký); audit log và host log dùng cùng cơ chế.</li>
               <li><strong>Chỉ mục SQLite:</strong> <code>rusqlite 0.43</code> bundled, chế độ WAL, <code>PRAGMA user_version</code> = phiên bản schema; các bảng dưới đây.</li>
               <li><strong>Dựng lại và checkpoint:</strong> dựng lại chỉ mục ở nền khi DB thiếu hoặc <code>user_version</code> khác phiên bản schema; checkpoint WAL khi rảnh (60 s) và khi đóng.</li>
               <li><strong>Dữ liệu G2:</strong> <code>state.json</code> và JSONL cũ không được chuyển đổi.</li>
@@ -282,7 +283,7 @@
               <h2>DES-G3-044 · Audit</h2>
               <span class="chip" data-state="in-review">In review</span>
             </div>
-            <p>Audit là nhật ký JSONL theo tháng trong <code>audit/</code>, chỉ ghi thêm, không bao giờ bị cắt, và đã được che bí mật (redact) trước khi ghi. Các nhóm bản ghi:</p>
+            <p>Audit là nhật ký JSONL theo tháng trong <code>audit/</code>, chỉ ghi thêm, không bao giờ bị cắt, và đã được che bí mật (redact) trước khi ghi — mọi giá trị bí mật đã đăng ký với bộ redactor (giá trị ngắn hơn 8 ký tự không đăng ký) bị thay bằng <code>[REDACTED]</code>. Các nhóm bản ghi:</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-audit">
               <table>
                 <caption id="bang-audit">Nhóm bản ghi audit</caption>
@@ -312,7 +313,7 @@
             </div>
             <ul>
               <li><strong>Phiên:</strong> giữ không giới hạn cho tới khi người dùng xóa. <code>session/delete</code> xóa nhật ký, các dòng chỉ mục và object CAS không còn được tham chiếu.</li>
-              <li><strong>CAS pre-image:</strong> giữ 30 ngày hoặc tối đa 2 GB mỗi profile, xóa cũ nhất trước; không bao giờ xóa object còn được ChangeSet chưa duyệt tham chiếu.</li>
+              <li><strong>CAS pre-image:</strong> giữ 30 ngày hoặc tối đa 2 GiB mỗi profile, xóa cũ nhất trước; không bao giờ xóa object còn được ChangeSet chưa duyệt xong tham chiếu (mọi ChangeSet không ở trạng thái <code>kept</code>/<code>reverted</code> — gồm <code>unreviewed</code>, <code>partial</code>, <code>conflict</code> — pin pre-image và post-image của từng tệp).</li>
               <li><strong>Output tool lớn trong CAS:</strong> đi theo session của nó.</li>
               <li><strong>Log:</strong> luân phiên 7 tệp × 10 MB.</li>
             </ul>
