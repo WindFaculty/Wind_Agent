@@ -101,7 +101,7 @@ pub fn read_text_range(
     let key = CacheKey {
         path: path.absolute.to_string_lossy().to_lowercase(),
         size,
-        mtime_ms,
+        mtime_ns: mtime_ns(&metadata),
     };
 
     let cached = workspace.read_cache().get(&key);
@@ -178,6 +178,17 @@ fn mtime_ms(metadata: &fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
+/// Full-resolution modification time (NTFS: 100 ns). Cache keys use it so a
+/// same-size rewrite inside one millisecond is never mistaken for "unchanged".
+fn mtime_ns(metadata: &fs::Metadata) -> u128 {
+    metadata
+        .modified()
+        .unwrap_or(SystemTime::UNIX_EPOCH)
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0)
+}
+
 fn version_token(sha256: &str, size: u64, mtime_ms: u64) -> VersionToken {
     VersionToken {
         sha256: sha256.to_string(),
@@ -210,7 +221,7 @@ pub(crate) fn read_file_with_version(
 struct CacheKey {
     path: String,
     size: u64,
-    mtime_ms: u64,
+    mtime_ns: u128,
 }
 
 struct CachedText {
@@ -733,7 +744,7 @@ mod tests {
         let key = |name: &str| CacheKey {
             path: name.to_string(),
             size: 0,
-            mtime_ms: 0,
+            mtime_ns: 0,
         };
         cache.put(key("a"), make("a"));
         cache.put(key("b"), make("b"));
