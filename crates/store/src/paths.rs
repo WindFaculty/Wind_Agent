@@ -86,6 +86,16 @@ impl ProfileRoot {
     pub fn logs_dir(&self) -> PathBuf {
         self.root.join("logs")
     }
+
+    /// Persistent Edge user-data-dir owned by WindAgent (`<profile>/browser/edge-profile`).
+    pub fn browser_profile_dir(&self) -> PathBuf {
+        self.root.join("browser").join("edge-profile")
+    }
+
+    /// Directory for browser downloads approved by the user (`<profile>/browser/downloads`).
+    pub fn browser_downloads_dir(&self) -> PathBuf {
+        self.root.join("browser").join("downloads")
+    }
 }
 
 /// Creates `<workspace>/.windagent/.gitignore` containing `*` when missing.

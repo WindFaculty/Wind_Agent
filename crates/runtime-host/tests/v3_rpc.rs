@@ -328,11 +328,42 @@ fn m2_stub_methods_return_the_documented_defaults() {
     assert_eq!(budgets["result"], json!({ "budgets": [] }), "{budgets}");
 
     let browser = host.request(5, "browser/status", json!({}));
-    assert_eq!(
-        browser["result"],
-        json!({ "installed": false, "profile_exists": false, "running": false, "runs": [] }),
+    let browser_result = browser["result"]
+        .as_object()
+        .expect("browser status object");
+    assert!(
+        browser_result
+            .get("installed")
+            .and_then(Value::as_bool)
+            .is_some(),
         "{browser}"
     );
+    assert_eq!(
+        browser_result
+            .get("profile_exists")
+            .and_then(Value::as_bool),
+        Some(false),
+        "{browser}"
+    );
+    assert_eq!(
+        browser_result.get("running").and_then(Value::as_bool),
+        Some(false),
+        "{browser}"
+    );
+    assert_eq!(
+        browser_result.get("runs").and_then(Value::as_array),
+        Some(&Vec::new()),
+        "{browser}"
+    );
+    if browser_result.get("installed").and_then(Value::as_bool) == Some(true) {
+        assert!(
+            browser_result
+                .get("edge_path")
+                .and_then(Value::as_str)
+                .is_some_and(|path| !path.is_empty()),
+            "{browser}"
+        );
+    }
 
     let listed = host.request(6, "providers/list", json!({}));
     let providers = listed["result"]["providers"]
@@ -347,21 +378,27 @@ fn m2_stub_methods_return_the_documented_defaults() {
     assert_eq!(ollama["auth"], "none");
     assert_eq!(ollama["builtin"], true);
 
-    // Operations that land in a later phase answer method-not-found.
+    // Implemented browser run controls reject unknown run ids with not_found.
     for (id, method, params) in [
-        (7, "ollama/pull", json!({ "model": "qwen3:4b" })),
-        (8, "browser/open_profile", json!({})),
-        (9, "browser/takeover", json!({ "run_id": "run-1" })),
-        (10, "browser/resume", json!({ "run_id": "run-1" })),
-        (11, "browser/stop", json!({ "run_id": "run-1" })),
+        (8, "browser/takeover", json!({ "run_id": "run-1" })),
+        (9, "browser/resume", json!({ "run_id": "run-1" })),
+        (10, "browser/stop", json!({ "run_id": "run-1" })),
     ] {
         let response = host.request(id, method, params);
         assert_eq!(
-            response.pointer("/error/code").and_then(Value::as_i64),
-            Some(-32601),
+            error_data_code(&response),
+            "not_found",
             "{method}: {response}"
         );
     }
+
+    // Operations that land in a later phase answer method-not-found.
+    let response = host.request(11, "ollama/pull", json!({ "model": "qwen3:4b" }));
+    assert_eq!(
+        response.pointer("/error/code").and_then(Value::as_i64),
+        Some(-32601),
+        "ollama/pull: {response}"
+    );
 
     host.close_input();
     assert!(host.wait_for_exit(Duration::from_secs(2)).is_some());

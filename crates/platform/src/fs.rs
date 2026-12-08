@@ -205,7 +205,7 @@ mod imp {
 }
 
 /// Remove the `\\?\` / `\\?\UNC\` verbatim prefixes from a canonical path.
-fn strip_verbatim(path: &Path) -> PathBuf {
+pub fn strip_verbatim(path: &Path) -> PathBuf {
     let display = path.as_os_str().to_string_lossy();
     if let Some(rest) = display.strip_prefix(r"\\?\UNC\") {
         PathBuf::from(format!(r"\\{rest}"))
