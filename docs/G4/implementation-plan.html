@@ -201,17 +201,17 @@
 F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước mọi giai đoạn còn lại)
         │
         ├─► F2 · Translate (IR + sáu bộ chuyển đổi)  [xong · merge 28be7614]
-        ├─► F3 · Router (lỗi · breaker · ngân sách)  [đang làm]
-        ├─► F4 · Ollama + decision client + auto model
-        ├─► F5 · Loopback + agent ngoài
-        ├─► F6 · Web search
-        ├─► F7 · Trình duyệt
-        ├─► F8 · Sandbox          F2–F8 chạy song song sau F1
+        ├─► F3 · Router (lỗi · breaker · ngân sách)  [xong · merge 3ffa7b77]
+        ├─► F4 · Ollama + decision client + auto model  [xong · merge 5c52750a]
+        ├─► F5 · Loopback + agent ngoài  [xong · merge a1e27ed6]
+        ├─► F6 · Web search  [xong · merge 5029d771]
+        ├─► F7 · Trình duyệt  [xong · merge 6cf89dc4, 171621e1]
+        ├─► F8 · Sandbox  [xong · merge d8669ac8]   F2–F8 chạy song song sau F1
         │
-        └─► F9 · UI shell  (sau F1, song song với F2–F8)  [đang làm: F9a khung]
+        └─► F9 · UI shell  (sau F1, song song với F2–F8)  [xong · merge b885f224, fa5910a9]
                 │
                 ▼
-        F10 · UI tính năng  (sau F3–F8 và F9)
+        F10 · UI tính năng  (sau F3–F8 và F9)  [đang làm]
                 │
                 ▼
         F11 · Tài liệu  (sau cùng)</code></pre>
@@ -233,14 +233,14 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
                   <tr><th scope="row"><a href="#TASK-G4-001">F0</a> · Vết còn lại của M1</th><td>Bốn vết còn lại của M1: timeout trước byte đầu được xếp vào lớp được thử lại; rename điền <code>old_path</code>; phiên con trên worktree lưu lại và mở lại được kèm <code>started_ms</code>/<code>finished_ms</code>; stop reason tiếng Việt — <span class="chip" data-state="done">Xong</span> (merge <code>6ef5d05</code>)</td><td>—</td><td><code>bun run check</code> + <code>bun run test</code> xanh khi merge — đã đạt</td></tr>
                   <tr><th scope="row"><a href="#TASK-G4-002">F1</a> · Giao thức và cài đặt</th><td>Bổ sung giao thức v3 và HostSettings: kiểu chung, biến thể session/update mới, <code>browser/update</code>, phương thức budgets/providers/ollama/browser, cài đặt mới, credential gemini/exa; sinh lại schema/TS; handler host trả mặc định — <span class="chip" data-state="done">Xong</span> (merge <code>d2cc3f7</code>)</td><td>F0</td><td>schema/TS sinh lại hai phía, drift check xanh trong <code>bun run check</code>, kiểu desktop biên dịch — đã đạt</td></tr>
                   <tr><th scope="row"><a href="#TASK-G4-003">F2</a> · Translate</th><td>Module <code>translate</code> trong crate gateway: IR chuẩn, sáu bộ chuyển đổi (request, response không stream, stream), cầu nối <code>apply_patch</code>; test vàng từ fixture WindRouter và hành vi LiteLLM/Ollama — <span class="chip" data-state="done">Xong</span> (merge <code>28be7614</code>)</td><td>F1</td><td>test vàng đạt; stream chuyển tiếp từng khung, không đệm — đã đạt; overhead &lt; 5 ms p95 (NFR-M2-001) đo ở F5 khi có cổng loopback</td></tr>
-                  <tr><th scope="row"><a href="#TASK-G4-004">F3</a> · Router</th><td>Lớp lỗi và thử lại trước byte đầu, circuit breaker theo <code>provider::model</code>, chuỗi failover, sổ ngân sách USD và bảng giá; <code>budgets/status</code>, <code>providers/test</code>, <code>usage/summary</code> cộng <code>cost_usd</code></td><td>F1</td><td>test lớp lỗi, breaker, failover, ngân sách đạt; ba phương thức chạy được</td></tr>
-                  <tr><th scope="row"><a href="#TASK-G4-005">F4</a> · Ollama và auto model</th><td>Adapter Ollama với khám phá danh mục, <code>ollama/pull</code>, <code>ollama/status</code>; decision client ba backend; auto model phát <code>RoutingDecided</code></td><td>F1</td><td>quyết định ≤ 400 ms p95 khi model ấm, fallback tất định &lt; 1 ms (NFR-M2-002); một model thường trú theo VRAM (NFR-M2-005)</td></tr>
-                  <tr><th scope="row"><a href="#TASK-G4-006">F5</a> · Loopback và agent ngoài</th><td>Cổng loopback trên 127.0.0.1 với token theo lượt chạy; nối Claude Code và Codex; chặn search native mà client khai báo</td><td>F1</td><td>e2e với mock upstream đạt; token 256-bit mỗi lượt, thu hồi khi agent thoát (NFR-M2-006)</td></tr>
-                  <tr><th scope="row"><a href="#TASK-G4-007">F6</a> · Web search</th><td>Tool <code>web_search</code> với backend Gemini grounding và Exa; khối kết quả dán nhãn không tin cậy kèm trích dẫn</td><td>F1</td><td>hai backend API hoạt động; nhãn untrusted và citation hiện trong chat</td></tr>
-                  <tr><th scope="row"><a href="#TASK-G4-008">F7</a> · Trình duyệt</th><td>Crate <code>browser</code> khởi chạy Edge với profile bền trong Job Object; mười tool trình duyệt; ba nhóm hỏi; sub-agent trình duyệt; <code>browser/*</code>; <code>browser/update</code></td><td>F1</td><td>launch tới trang đầu ≤ 3 s (NFR-M2-003); mười tool và năm phương thức browser hoạt động</td></tr>
-                  <tr><th scope="row"><a href="#TASK-G4-009">F8</a> · Sandbox</th><td>Restricted token + Job Object gắn lúc tạo tiến trình; ACL có nhật ký và dọn khi khởi động; TEMP/cache theo lượt chạy; lệnh tải mạng chạy <code>job_only</code></td><td>F1</td><td>overhead spawn ≤ 150 ms mỗi lệnh (NFR-M2-004); chuỗi công cụ build/test mẫu chạy được dưới restricted token</td></tr>
-                  <tr><th scope="row"><a href="#TASK-G4-010">F9</a> · UI shell</th><td>Làm lại khung UI: layout store, activity bar, side view, nhóm trung tâm, info pane, hai theme, bộ icon</td><td>F1 (song song với F2–F8)</td><td>chat ảo hóa cuộn 60 fps với 2.000 item, vẽ khung lần đầu ≤ 2 s (NFR-M2-007)</td></tr>
-                  <tr><th scope="row"><a href="#TASK-G4-011">F10</a> · UI tính năng</th><td>Tính năng UI trên nền F3–F8: model picker "Tự động" và tiêu đề lượt <code>RoutingDecided</code>, ngân sách/mức dùng, panel Ollama, tab Trình duyệt, kiểm tra khóa</td><td>F3–F8, F9</td><td>các tính năng chạy được với backend thật của F3–F8</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-004">F3</a> · Router</th><td>Lớp lỗi và thử lại trước byte đầu, circuit breaker theo <code>provider::model</code>, chuỗi failover, sổ ngân sách USD và bảng giá; <code>budgets/status</code>, <code>providers/test</code>, <code>usage/summary</code> cộng <code>cost_usd</code> — <span class="chip" data-state="done">Xong</span> (merge <code>3ffa7b77</code>)</td><td>F1</td><td>test lớp lỗi, breaker, failover, ngân sách đạt; ba phương thức chạy được</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-005">F4</a> · Ollama và auto model</th><td>Adapter Ollama với khám phá danh mục, <code>ollama/pull</code>, <code>ollama/status</code>; decision client ba backend; auto model phát <code>RoutingDecided</code> — <span class="chip" data-state="done">Xong</span> (merge <code>5c52750a</code>)</td><td>F1</td><td>quyết định ≤ 400 ms p95 khi model ấm, fallback tất định &lt; 1 ms (NFR-M2-002); một model thường trú theo VRAM (NFR-M2-005) — đo thật: tev1:4b ấm khoảng 145 ms mỗi câu, nạp lần đầu 6,7 s</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-006">F5</a> · Loopback và agent ngoài</th><td>Cổng loopback trên 127.0.0.1 với token theo lượt chạy; nối Claude Code và Codex; chặn search native mà client khai báo — <span class="chip" data-state="done">Xong</span> (merge <code>a1e27ed6</code>)</td><td>F1</td><td>e2e với mock upstream đạt; token 256-bit mỗi lượt, thu hồi khi agent thoát (NFR-M2-006) — overhead dịch p95 0,62–0,95 ms (NFR-M2-001); chạy thật Claude Code/Codex qua loopback để ở F11</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-007">F6</a> · Web search</th><td>Tool <code>web_search</code> với backend Gemini grounding và Exa; khối kết quả dán nhãn không tin cậy kèm trích dẫn — <span class="chip" data-state="done">Xong</span> (merge <code>5029d771</code>)</td><td>F1</td><td>hai backend API hoạt động; nhãn untrusted và citation hiện trong chat — gọi thật: Exa 1,7 s, Gemini grounding (gemini-2.5-flash-lite) 2,9 s; hiển thị citation ở F10</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-008">F7</a> · Trình duyệt</th><td>Crate <code>browser</code> khởi chạy Edge với profile bền trong Job Object; mười tool trình duyệt; ba nhóm hỏi; sub-agent trình duyệt; <code>browser/*</code>; <code>browser/update</code> — <span class="chip" data-state="done">Xong</span> (merge <code>6cf89dc4</code>, <code>171621e1</code>)</td><td>F1</td><td>launch tới trang đầu ≤ 3 s (NFR-M2-003); mười tool và năm phương thức browser hoạt động — đo headless: 995 ms</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-009">F8</a> · Sandbox</th><td>Restricted token + Job Object gắn lúc tạo tiến trình; ACL có nhật ký và dọn khi khởi động; TEMP/cache theo lượt chạy; lệnh tải mạng chạy <code>job_only</code> — <span class="chip" data-state="done">Xong</span> (merge <code>d8669ac8</code>)</td><td>F1</td><td>overhead spawn ≤ 150 ms mỗi lệnh (NFR-M2-004); chuỗi công cụ build/test mẫu chạy được dưới restricted token — đo release: spawn chênh &lt; 0,4 ms so với job_only; cấp quyền workspace lần đầu khoảng 280 ms cho 5.000 tệp (một lần), các lần sau khoảng 0,5 ms</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-010">F9</a> · UI shell</th><td>Làm lại khung UI: layout store, activity bar, side view, nhóm trung tâm, info pane, hai theme, bộ icon — <span class="chip" data-state="done">Xong</span> (merge <code>b885f224</code>, <code>fa5910a9</code>)</td><td>F1 (song song với F2–F8)</td><td>chat ảo hóa cuộn 60 fps với 2.000 item, vẽ khung lần đầu ≤ 2 s (NFR-M2-007)</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-011">F10</a> · UI tính năng</th><td>Tính năng UI trên nền F3–F8: model picker "Tự động" và tiêu đề lượt <code>RoutingDecided</code>, ngân sách/mức dùng, panel Ollama, tab Trình duyệt, kiểm tra khóa — <span class="chip" data-state="active">Đang làm</span></td><td>F3–F8, F9</td><td>các tính năng chạy được với backend thật của F3–F8</td></tr>
                   <tr><th scope="row"><a href="#TASK-G4-012">F11</a> · Tài liệu</th><td>Báo cáo triển khai M2, bằng chứng, lượt chạy nghiệm thu; cập nhật các trang G4 khớp mã</td><td>F0–F10</td><td>báo cáo viết xong kèm bằng chứng; tài liệu G4 khớp hiện trạng mã</td></tr>
                 </tbody>
               </table>
@@ -329,7 +329,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1</dd>
-                <dt>Trạng thái</dt><dd>đang làm trên nhánh worktree</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>3ffa7b77</code></dd>
               </dl>
               <p><strong>Mục tiêu:</strong> module router của gateway: xếp lỗi và thử lại trước byte đầu, failover theo chuỗi ứng viên lọc theo capability, circuit breaker theo <code>provider::model</code>, sổ ngân sách USD với bảng giá, cùng các phương thức đọc trạng thái cho UI.</p>
               <p><strong>Phạm vi:</strong> <code>crates/gateway</code> (router: breaker, chuỗi failover, sổ ngân sách); bảng giá nhỏ đóng kèm trong crate gateway; handler <code>budgets/status</code>, <code>providers/test</code> và <code>usage/summary</code> cộng <code>cost_usd</code>.</p>
@@ -352,7 +352,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1</dd>
-                <dt>Trạng thái</dt><dd>chưa bắt đầu</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>5c52750a</code></dd>
               </dl>
               <p><strong>Mục tiêu:</strong> adapter Ollama với khám phá danh mục và các phương thức <code>ollama/*</code>; decision client dùng chung cho ba backend; auto model chọn model theo từng lượt của người dùng và phát sự kiện <code>RoutingDecided</code>.</p>
               <p><strong>Phạm vi:</strong> <code>crates/gateway</code>: module <code>ollama</code> (<code>/api/chat</code> với <code>num_ctx</code> đặt tường minh, khám phá <code>/api/tags</code> + <code>/api/show</code>, <code>/api/ps</code>), module <code>decision</code> (Ollama <code>/v1/systemone</code>, OpenRouter <code>/api/alpha/decisions</code>, Gemini <code>v1beta/decisions</code>), module <code>auto</code> (hợp lệ → phân loại → tầng → model); handler <code>ollama/pull</code>, <code>ollama/status</code>; biến thể <code>RoutingDecided</code> ghi vào event log.</p>
@@ -375,7 +375,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1</dd>
-                <dt>Trạng thái</dt><dd>chưa bắt đầu</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>a1e27ed6</code></dd>
               </dl>
               <p><strong>Mục tiêu:</strong> cổng loopback của gateway phục vụ agent ngoài do WindAgent khởi chạy (Codex qua OpenAI Responses, Claude Code qua Anthropic Messages) với token theo từng lần chạy; nối hai CLI vào cổng; chặn tool search native mà client khai báo.</p>
               <p><strong>Phạm vi:</strong> <code>crates/gateway</code> (loopback: axum trên <code>127.0.0.1:0</code>, bearer theo lượt chạy, kiểm Origin, không CORS, bốn route <code>/v1/chat/completions</code>, <code>/v1/responses</code>, <code>/v1/messages</code>, <code>/v1/models</code>); nối Claude Code qua <code>ANTHROPIC_BASE_URL</code>/<code>ANTHROPIC_AUTH_TOKEN</code> và Codex qua override <code>-c model_providers.windagent</code>; tổng hợp khung kết quả native khi chặn search native (<code>web_search_call</code> cho Responses, <code>server_tool_use</code> + <code>web_search_tool_result</code> cho Messages).</p>
@@ -398,7 +398,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1</dd>
-                <dt>Trạng thái</dt><dd>chưa bắt đầu</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>5029d771</code></dd>
               </dl>
               <p><strong>Mục tiêu:</strong> tool <code>web_search</code> duy nhất dùng được cho agent chính lẫn sub-agent, với backend Gemini grounding và Exa chạy theo thứ tự cấu hình; kết quả dán nhãn không tin cậy kèm trích dẫn.</p>
               <p><strong>Phạm vi:</strong> <code>crates/agent/src/tools/web_search.rs</code>; backend mặc định <code>[gemini_grounding, exa]</code>, thêm <code>browser</code> khi trình duyệt điều khiển sẵn sàng (thuộc F7); khóa gemini/exa nhập qua <code>credentials/prompt</code> theo hợp đồng DES-G4-019.</p>
@@ -421,7 +421,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1</dd>
-                <dt>Trạng thái</dt><dd>chưa bắt đầu</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>6cf89dc4</code> (F7a) và <code>171621e1</code> (F7b)</dd>
               </dl>
               <p><strong>Mục tiêu:</strong> crate <code>browser</code> khởi chạy Microsoft Edge với profile bền trong Job Object riêng; snapshot accessibility có ref; mười tool trình duyệt cho agent chính; ba nhóm hỏi mới của policy; sub-agent trình duyệt do decision model lái; năm phương thức <code>browser/*</code> và khung hình <code>browser/update</code>.</p>
               <p><strong>Phạm vi:</strong> crate mới <code>crates/browser</code> (chromiumoxide 0.9.1: session manager, tab theo phiên, snapshot, hành động, settle, kiểm soát tải tệp, khung screencast); <code>crates/agent/src/tools/browser.rs</code>; <code>crates/agent/src/browser_agent.rs</code>; <code>crates/policy</code> cộng ba nhóm <code>browser_submit</code>/<code>browser_credential</code>/<code>browser_download</code>; <code>crates/platform</code> tra đường dẫn Edge qua registry App Paths / Program Files; handler <code>browser/status</code>, <code>open_profile</code>, <code>takeover</code>, <code>resume</code>, <code>stop</code>; notification <code>browser/update</code> với khung hình qua blob store.</p>
@@ -445,7 +445,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1</dd>
-                <dt>Trạng thái</dt><dd>chưa bắt đầu</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>d8669ac8</code></dd>
               </dl>
               <p><strong>Mục tiêu:</strong> backend mặc định restricted token + Job Object cho <code>run_command</code>: token rút từ token người dùng qua <code>CreateRestrictedToken</code>, Job gắn ngay lúc tạo tiến trình; ACL cấp quyền ghi workspace theo capability SID có nhật ký và dọn khi khởi động; TEMP/cache theo lượt chạy; lệnh tải mạng sau phê duyệt chạy Job Object thuần.</p>
               <p><strong>Phạm vi:</strong> <code>crates/platform</code> (restricted token <code>WRITE_RESTRICTED</code> + capability SID mỗi lần chạy, <code>PROC_THREAD_ATTRIBUTE_JOB_LIST</code>, ACL cấp/thu qua Win32 API kèm nhật ký, quét dọn ACE sót lúc khởi động sau crash); <code>crates/policy</code> (chọn backend theo từng lệnh: <code>restricted</code> mặc định, <code>job_only</code> cho nhóm <code>install_or_download</code>); thư mục scratch dưới profile cho <code>TEMP</code>/<code>TMP</code> và cache gói bắt buộc ghi được.</p>
@@ -469,7 +469,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1 (song song với F2–F8)</dd>
-                <dt>Trạng thái</dt><dd>đang làm trên nhánh worktree</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>b885f224</code> (F9a) và <code>fa5910a9</code> (F9b)</dd>
               </dl>
               <p><strong>Mục tiêu:</strong> thay khung giao diện desktop theo bố cục kiểu VS Code: activity bar + side view, hội thoại agent ở nhóm trung tâm với thanh tab trộn mọi loại nội dung, info pane bên phải, hai theme và bộ icon lucide; có thể bắt đầu ngay sau F1 và chạy song song với F2–F8.</p>
               <p><strong>Phạm vi:</strong> <code>apps/desktop/src</code>: <code>uiStore</code> trở thành layout store lưu qua cài đặt host <code>ui_layout</code> (JSON ≤ 64 KiB, host coi là dữ liệu mờ); <code>style.css</code> tách thành <code>tokens.css</code> cộng các tệp component; CSP <code>img-src</code> thêm <code>blob:</code>; ba gói npm mới: <code>lucide-react</code> 1.89.0, <code>react-resizable-panels</code> 4.27.2, <code>@tanstack/react-virtual</code> 3.14.32.</p>
@@ -491,7 +491,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F3–F8, F9</dd>
-                <dt>Trạng thái</dt><dd>chưa bắt đầu</dd>
+                <dt>Trạng thái</dt><dd>đang làm trên nhánh worktree (F10a, F10b)</dd>
               </dl>
               <p><strong>Mục tiêu:</strong> dựng các tính năng giao diện cần backend của F3–F8 trên khung F9: model picker với mục "Tự động", tiêu đề lượt mang lý do auto model, màn model/mức dùng/ngân sách/Ollama kèm kiểm tra khóa, tab Trình duyệt với live view và thẻ hỏi quyền inline cho ba nhóm trình duyệt.</p>
               <p><strong>Phạm vi:</strong> <code>apps/desktop/src</code>: composer và model picker; tiêu đề lượt đọc sự kiện <code>RoutingDecided</code>; màn model đọc <code>ollama/status</code>, <code>budgets/status</code> và <code>cost_usd</code> của <code>usage/summary</code>; nút "Kiểm tra khóa" gọi <code>providers/test</code> sau khi trim và kiểm tra định dạng; tab Trình duyệt đọc <code>browser/update</code>, <code>BrowserStep</code> và khung hình qua <code>blob/read</code>.</p>
