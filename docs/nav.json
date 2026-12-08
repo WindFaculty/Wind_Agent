@@ -90,6 +90,12 @@
       ]
     },
     {
+      "title": "G5 · Kiến trúc M3",
+      "pages": [
+        { "path": "docs/G5/oss-research.html", "title": "Nghiên cứu thị trường, OSS và câu hỏi M3" }
+      ]
+    },
+    {
       "title": "Quyết định kiến trúc",
       "pages": [
         { "path": "docs/adr/index.html", "title": "Sổ ADR" },
