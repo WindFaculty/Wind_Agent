@@ -3,11 +3,14 @@
 //! Every adapter translates from these types to a provider payload and back,
 //! so the agent loop never depends on a provider protocol.
 
+use std::future::Future;
+
 use futures_util::Stream;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_protocol::v3::{CallId, ModelRef};
 
+use crate::auto::{AutoResolution, AutoResolveInput};
 use crate::error::GatewayError;
 
 /// One model call requested by the agent loop.
@@ -203,4 +206,15 @@ pub trait ModelGateway {
         req: ModelRequest,
         cancel: CancellationToken,
     ) -> impl Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static;
+
+    /// Resolves `ModelRef::auto()` before the first model call of a turn.
+    fn resolve_auto(
+        &self,
+        _input: AutoResolveInput,
+    ) -> impl Future<Output = Result<AutoResolution, GatewayError>> + Send {
+        std::future::ready(Err(GatewayError::Client {
+            status: 400,
+            body: "Chế độ tự động (Auto) chưa được cấu hình trên gateway này.".to_string(),
+        }))
+    }
 }

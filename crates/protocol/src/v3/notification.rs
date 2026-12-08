@@ -369,6 +369,12 @@ pub enum HostUpdate {
     UsageRecorded {
         call_id: CallId,
     },
+    OllamaPull {
+        model: String,
+        completed: SafeU64,
+        total: SafeU64,
+        status: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

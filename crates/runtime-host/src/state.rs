@@ -376,6 +376,7 @@ impl HostState {
             profile_root.catalog_dir(),
             profile_root.logs_dir(),
             profile_root.audit_dir(),
+            profile_root.cache_dir(),
         ] {
             fs::create_dir_all(&directory)?;
         }
@@ -394,18 +395,50 @@ impl HostState {
         };
         let (usage_tx, mut usage_rx) = mpsc::unbounded_channel();
         let ledger = crate::budget::HostBudgetLedger::open(&profile_root.budget_ledger_path())?;
+        let mut gateway_config = GatewayConfig::new(
+            profile_root.catalog_dir().join("models.user.json"),
+            paths.profile,
+        )
+        .with_ledger(ledger)
+        .with_routing(settings.routing.clone())
+        .with_auto_model(settings.auto_model.clone())
+        .with_budgets(settings.budgets.clone())
+        .with_price_cache_path(profile_root.cache_dir().join("openrouter-prices.json"));
+        #[cfg(debug_assertions)]
+        {
+            if let Ok(base) = std::env::var("WINDAGENT_TEST_OLLAMA_BASE")
+                && !base.trim().is_empty()
+                && is_secure_base_url(base.trim())
+            {
+                gateway_config = gateway_config.with_ollama_base_url(base.trim());
+            }
+            if let Ok(url) = std::env::var("WINDAGENT_TEST_OPENROUTER_PRICES_URL")
+                && !url.trim().is_empty()
+                && is_secure_base_url(url.trim())
+            {
+                gateway_config = gateway_config.with_openrouter_prices_url(url.trim());
+            }
+            if std::env::var("WINDAGENT_TEST_DISABLE_GPU_PROBE")
+                .map(|value| value == "1")
+                .unwrap_or(false)
+            {
+                gateway_config = gateway_config.with_gpu_probe(false);
+            }
+        }
         let gateway = Gateway::new(
-            GatewayConfig::new(
-                profile_root.catalog_dir().join("models.user.json"),
-                paths.profile,
-            )
-            .with_ledger(ledger)
-            .with_routing(settings.routing.clone())
-            .with_budgets(settings.budgets.clone()),
+            gateway_config,
             Arc::clone(&credentials),
             Arc::new(HostUsageSink { tx: usage_tx }),
         )
         .map_err(|error| io::Error::other(error.to_string()))?;
+        if let Some(driver) = settings
+            .browser
+            .as_ref()
+            .and_then(|browser| browser.driver_decision.as_ref())
+            && driver.backend == windagent_protocol::v3::DecisionBackend::Ollama
+        {
+            gateway.track_decision_model(&driver.model);
+        }
         let usage_calls = Arc::new(Mutex::new(HashMap::new()));
         let state = Arc::new(Self {
             profile: paths.profile,
@@ -843,6 +876,12 @@ impl HostState {
 
         // (d) CAS garbage collection, pinned by unreviewed ChangeSets.
         self.collect_garbage().await;
+        if !test_credentials_enabled() {
+            let gateway = Arc::clone(&self.gateway);
+            tokio::spawn(async move {
+                let _ = gateway.refresh_openrouter_prices(false).await;
+            });
+        }
         self.notify_recovery("done", 0, 0).await;
         self.log.log("recovery_done", json!({}));
     }

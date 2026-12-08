@@ -61,6 +61,8 @@ impl HostProcess {
                 "--log-dir",
                 &logs.to_string_lossy(),
             ])
+            .env("WINDAGENT_TEST_OLLAMA_BASE", "http://127.0.0.1:1")
+            .env("WINDAGENT_TEST_DISABLE_GPU_PROBE", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -349,7 +351,6 @@ fn m2_stub_methods_return_the_documented_defaults() {
 
     // Operations that land in a later phase answer method-not-found.
     for (id, method, params) in [
-        (7, "ollama/pull", json!({ "model": "qwen3:4b" })),
         (8, "browser/open_profile", json!({})),
         (9, "browser/takeover", json!({ "run_id": "run-1" })),
         (10, "browser/resume", json!({ "run_id": "run-1" })),

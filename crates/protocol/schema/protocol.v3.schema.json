@@ -1636,6 +1636,35 @@
             "call_id"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "completed": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "model": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "total": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "type": {
+              "const": "ollama_pull",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "model",
+            "completed",
+            "total",
+            "status"
+          ],
+          "type": "object"
         }
       ]
     },

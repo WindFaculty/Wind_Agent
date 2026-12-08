@@ -12,16 +12,27 @@
 //! Catalog entries may carry their own `price`, which wins over this table.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::path::PathBuf;
+use std::sync::{Mutex, RwLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use windagent_protocol::v3::{
     Budget, BudgetPeriod, BudgetScope, BudgetState, BudgetStatus, ProviderId, SafeU64,
 };
 
+use crate::error::GatewayError;
+
 const BUNDLED_PRICES: &str = include_str!("prices.json");
 /// Amounts are tracked in micro-USD so no float ever touches money.
 pub const MICROS_PER_USD: u64 = 1_000_000;
+/// OpenRouter public catalog endpoint carrying per-token pricing.
+pub const OPENROUTER_MODELS_URL: &str = "https://openrouter.ai/api/v1/models";
+/// Minimum interval between OpenRouter pricing fetches (24 hours).
+pub const OPENROUTER_PRICE_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+const MAX_PRICES_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+const PRICE_FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Price {
@@ -52,7 +63,7 @@ fn per_token_cost(tokens: u64, micros_per_mtok: u64) -> u64 {
     u64::try_from(cost).unwrap_or(u64::MAX)
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PriceEntry {
     provider_id: String,
@@ -135,6 +146,329 @@ pub fn format_usd(micros: u64) -> String {
     let fraction = format!("{fraction:06}");
     let fraction = fraction.trim_end_matches('0');
     format!("{whole}.{fraction}")
+}
+
+/// Converts a per-token decimal USD string (as returned by OpenRouter
+/// `pricing.prompt` / `pricing.completion`, including scientific notation) into
+/// micro-USD per million tokens without floating-point rounding drift.
+///
+/// Negative values (such as OpenRouter's `"-1"` sentinel for dynamic routing)
+/// and malformed inputs return `None`.
+#[must_use]
+pub fn usd_per_token_to_micros_per_mtok(raw: &str) -> Option<u64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('-') || trimmed.starts_with('+') {
+        return None;
+    }
+    let (mantissa, exp) = match trimmed.find(['e', 'E']) {
+        Some(index) => {
+            let exp: i32 = trimmed[index + 1..].parse().ok()?;
+            if !(-30..=30).contains(&exp) {
+                return None;
+            }
+            (&trimmed[..index], exp)
+        }
+        None => (trimmed, 0),
+    };
+    let (whole, frac) = match mantissa.split_once('.') {
+        Some((whole, frac)) => (whole, frac),
+        None => (mantissa, ""),
+    };
+    if (whole.is_empty() && frac.is_empty())
+        || !whole.bytes().all(|byte| byte.is_ascii_digit())
+        || !frac.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    // 1 USD/token = 10^6 USD/mtok = 10^12 micro-USD/mtok.
+    let scale = exp
+        .checked_sub(i32::try_from(frac.len()).ok()?)?
+        .checked_add(12)?;
+    let combined = format!("{whole}{frac}");
+    let digits = combined.trim_start_matches('0');
+    if digits.is_empty() {
+        return Some(0);
+    }
+    if scale >= 0 {
+        let base: u128 = digits.parse().ok()?;
+        let factor = 10u128.checked_pow(u32::try_from(scale).ok()?)?;
+        let micros = base.checked_mul(factor)?;
+        u64::try_from(micros).ok()
+    } else {
+        let drop = usize::try_from(-scale).ok()?;
+        if drop >= digits.len() {
+            Some(0)
+        } else {
+            digits[..digits.len() - drop].parse().ok()
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenRouterModelsPayload {
+    #[serde(default)]
+    data: Vec<OpenRouterModelItem>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenRouterModelItem {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    pricing: Option<OpenRouterPricing>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenRouterPricing {
+    #[serde(default)]
+    prompt: Option<Value>,
+    #[serde(default)]
+    completion: Option<Value>,
+}
+
+fn pricing_field_as_string(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
+
+/// Parses OpenRouter `GET /api/v1/models` JSON into `model_id -> Price`.
+pub fn parse_openrouter_models_prices(
+    body: &[u8],
+) -> Result<BTreeMap<String, Price>, serde_json::Error> {
+    let payload: OpenRouterModelsPayload = serde_json::from_slice(body)?;
+    let mut prices = BTreeMap::new();
+    for item in payload.data {
+        let id = item.id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        let Some(pricing) = item.pricing else {
+            continue;
+        };
+        let Some(prompt_raw) = pricing_field_as_string(pricing.prompt.as_ref()) else {
+            continue;
+        };
+        let Some(completion_raw) = pricing_field_as_string(pricing.completion.as_ref()) else {
+            continue;
+        };
+        let Some(input_micros_per_mtok) = usd_per_token_to_micros_per_mtok(&prompt_raw) else {
+            continue;
+        };
+        let Some(output_micros_per_mtok) = usd_per_token_to_micros_per_mtok(&completion_raw) else {
+            continue;
+        };
+        prices.insert(
+            id.to_string(),
+            Price {
+                input_micros_per_mtok,
+                output_micros_per_mtok,
+            },
+        );
+    }
+    Ok(prices)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersistedPriceCache {
+    fetched_at_ms: u64,
+    entries: Vec<PriceEntry>,
+}
+
+#[derive(Debug, Default)]
+struct PriceCacheState {
+    fetched_at_ms: Option<u64>,
+    entries: BTreeMap<String, Price>,
+}
+
+/// 24-hour cached OpenRouter pricing store persisted in the profile cache dir.
+#[derive(Debug)]
+pub struct OpenRouterPriceCache {
+    cache_path: Option<PathBuf>,
+    models_url: String,
+    ttl: Duration,
+    state: RwLock<PriceCacheState>,
+}
+
+impl OpenRouterPriceCache {
+    #[must_use]
+    pub fn load(cache_path: Option<PathBuf>, models_url: String) -> Self {
+        Self::load_with_ttl(cache_path, models_url, OPENROUTER_PRICE_CACHE_TTL)
+    }
+
+    #[must_use]
+    pub fn load_with_ttl(cache_path: Option<PathBuf>, models_url: String, ttl: Duration) -> Self {
+        let mut state = PriceCacheState::default();
+        if let Some(path) = &cache_path
+            && let Ok(raw) = std::fs::read_to_string(path)
+            && let Ok(persisted) = serde_json::from_str::<PersistedPriceCache>(&raw)
+        {
+            state.fetched_at_ms = Some(persisted.fetched_at_ms);
+            for entry in persisted.entries {
+                if let (Some(input), Some(output)) = (
+                    parse_usd_micros(&entry.input_usd_per_mtok),
+                    parse_usd_micros(&entry.output_usd_per_mtok),
+                ) {
+                    state.entries.insert(
+                        entry.model_id,
+                        Price {
+                            input_micros_per_mtok: input,
+                            output_micros_per_mtok: output,
+                        },
+                    );
+                }
+            }
+        }
+        Self {
+            cache_path,
+            models_url,
+            ttl,
+            state: RwLock::new(state),
+        }
+    }
+
+    #[must_use]
+    pub fn get(&self, model_id: &str) -> Option<Price> {
+        self.state
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entries
+            .get(model_id)
+            .copied()
+    }
+
+    #[must_use]
+    pub fn is_stale(&self, now_ms: u64) -> bool {
+        let state = self
+            .state
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ttl_ms = u64::try_from(self.ttl.as_millis()).unwrap_or(u64::MAX);
+        state
+            .fetched_at_ms
+            .is_none_or(|fetched| now_ms.saturating_sub(fetched) >= ttl_ms)
+    }
+
+    #[must_use]
+    pub fn fetched_at_ms(&self) -> Option<u64> {
+        self.state
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .fetched_at_ms
+    }
+
+    /// Updates in-memory and on-disk cache from a raw OpenRouter `/api/v1/models` body.
+    /// Existing cache entries are untouched if parsing fails.
+    pub fn update_from_models_body(&self, body: &[u8], now_ms: u64) -> Result<usize, GatewayError> {
+        let parsed = parse_openrouter_models_prices(body).map_err(|error| {
+            GatewayError::Network(format!("invalid OpenRouter pricing payload: {error}"))
+        })?;
+        let count = parsed.len();
+        let persisted = PersistedPriceCache {
+            fetched_at_ms: now_ms,
+            entries: parsed
+                .iter()
+                .map(|(model_id, price)| PriceEntry {
+                    provider_id: "openrouter".to_string(),
+                    model_id: model_id.clone(),
+                    input_usd_per_mtok: format_usd(price.input_micros_per_mtok),
+                    output_usd_per_mtok: format_usd(price.output_micros_per_mtok),
+                })
+                .collect(),
+        };
+        if let Some(path) = &self.cache_path {
+            write_price_cache(path, &persisted)?;
+        }
+        let mut state = self
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.fetched_at_ms = Some(now_ms);
+        state.entries = parsed;
+        Ok(count)
+    }
+
+    /// Fetches OpenRouter pricing at most once per TTL (default 24 h).
+    /// Returns `Ok(true)` when a refresh succeeded, `Ok(false)` when still fresh.
+    /// On failure, any previously cached prices remain intact.
+    pub async fn refresh_if_stale(
+        &self,
+        client: &reqwest::Client,
+        now_ms: u64,
+        force: bool,
+    ) -> Result<bool, GatewayError> {
+        if !force && !self.is_stale(now_ms) {
+            return Ok(false);
+        }
+        if !crate::providers::is_secure_base_url(&self.models_url) {
+            return Err(GatewayError::Network(
+                "OpenRouter pricing URL is insecure".to_string(),
+            ));
+        }
+        let response =
+            tokio::time::timeout(PRICE_FETCH_TIMEOUT, client.get(&self.models_url).send())
+                .await
+                .map_err(|_| GatewayError::Timeout)?
+                .map_err(|error| GatewayError::from_reqwest(&error))?;
+        let status = response.status().as_u16();
+        let headers = response.headers().clone();
+        let body = tokio::time::timeout(PRICE_FETCH_TIMEOUT, response.bytes())
+            .await
+            .map_err(|_| GatewayError::Timeout)?
+            .map_err(|error| GatewayError::from_reqwest(&error))?;
+        if body.len() > MAX_PRICES_RESPONSE_BYTES {
+            return Err(GatewayError::Network(
+                "OpenRouter pricing response is too large".to_string(),
+            ));
+        }
+        if !(200..300).contains(&status) {
+            return Err(GatewayError::from_response(
+                status,
+                &headers,
+                &String::from_utf8_lossy(&body),
+            ));
+        }
+        self.update_from_models_body(&body, now_ms)?;
+        Ok(true)
+    }
+
+    /// Convenience wrapper using the current wall clock.
+    pub async fn refresh_if_stale_now(
+        &self,
+        client: &reqwest::Client,
+        force: bool,
+    ) -> Result<bool, GatewayError> {
+        self.refresh_if_stale(client, current_unix_ms(), force)
+            .await
+    }
+}
+
+fn write_price_cache(path: &PathBuf, cache: &PersistedPriceCache) -> Result<(), GatewayError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|error| {
+            GatewayError::Network(format!("cannot create price cache dir: {error}"))
+        })?;
+    }
+    let encoded = serde_json::to_string_pretty(cache)
+        .map_err(|error| GatewayError::Network(format!("cannot encode price cache: {error}")))?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, encoded)
+        .map_err(|error| GatewayError::Network(format!("cannot write price cache: {error}")))?;
+    std::fs::rename(&temp, path)
+        .map_err(|error| GatewayError::Network(format!("cannot commit price cache: {error}")))?;
+    Ok(())
+}
+
+fn current_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
 }
 
 /// Persisted reserve/settle rows. Implementations must survive a host restart
