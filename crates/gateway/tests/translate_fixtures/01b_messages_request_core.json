@@ -64,7 +64,7 @@
     "temperature": 0.4,
     "stream": true,
     "stream_options": {"include_usage": true},
-    "stop": ["s1", "s2", "s3", "s4", "s5"],
+    "stop": ["s1", "s2", "s3", "s4"],
     "tool_choice": "required",
     "tools": [
       {

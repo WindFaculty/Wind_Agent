@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod credentials;
 pub mod decision;
 pub mod error;
+pub mod loopback;
 pub mod ollama;
 pub mod providers;
 pub mod scheduler;
@@ -34,9 +35,14 @@ pub use decision::{
     DecisionResult, HttpDecisionClient,
 };
 pub use error::{GatewayError, parse_retry_after};
+pub use loopback::{
+    LoopbackGateway, LoopbackLease, LoopbackRun, MAX_REQUEST_BODY_BYTES, TOKEN_BYTES,
+};
 pub use ollama::{OllamaModelInfo, OllamaPullProgress};
 pub use providers::{DEFAULT_IDLE_TIMEOUT, Provider};
-pub use scheduler::{Gateway, GatewayConfig, NoopUsageSink, UsageRecord, UsageSink};
+pub use scheduler::{
+    CallMeta, Gateway, GatewayConfig, NoopUsageSink, UsageRecord, UsageSink, UsageSource,
+};
 pub use types::{
     FinishReason, ImageSource, Message, ModelEvent, ModelGateway, ModelRequest, Part,
     ReasoningEffort, RerouteCause, Role, ToolChoice, ToolKindIr, ToolSpec, Usage,

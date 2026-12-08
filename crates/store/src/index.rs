@@ -23,7 +23,7 @@ use crate::eventlog::{
 use crate::{Result, StoreError};
 
 /// Index schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 /// Checkpoint the WAL after this long without writes.
 pub const IDLE_CHECKPOINT: Duration = Duration::from_secs(60);
 
@@ -133,7 +133,8 @@ CREATE TABLE IF NOT EXISTS model_calls (
     reasoning_tokens INTEGER,
     cache_read_tokens INTEGER,
     cache_write_tokens INTEGER,
-    error TEXT
+    error TEXT,
+    source TEXT NOT NULL DEFAULT 'internal'
 );
 CREATE INDEX IF NOT EXISTS model_calls_session ON model_calls(session_id, started);
 CREATE INDEX IF NOT EXISTS model_calls_started ON model_calls(started);
@@ -641,8 +642,8 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
                 "INSERT OR IGNORE INTO model_calls \
                  (call_id, session_id, turn_id, provider_id, model_id, protocol, started, \
                   first_byte_ms, ended, input_tokens, output_tokens, reasoning_tokens, \
-                  cache_read_tokens, cache_write_tokens, error) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                  cache_read_tokens, cache_write_tokens, error, source) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 params![
                     payload.call_id.as_str(),
                     session_id,
@@ -658,7 +659,8 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
                     to_i64_opt(payload.reasoning_tokens),
                     to_i64_opt(payload.cache_read_tokens),
                     to_i64_opt(payload.cache_write_tokens),
-                    payload.error
+                    payload.error,
+                    payload.source.as_deref().unwrap_or("internal")
                 ],
             )?;
         }

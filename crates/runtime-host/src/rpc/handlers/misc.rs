@@ -602,7 +602,13 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     ]
     .into_iter()
     .flatten()
-    {
+    .chain(
+        params
+            .settings
+            .external_agents
+            .iter()
+            .filter_map(|entry| entry.model.as_ref()),
+    ) {
         super::validate_model(state, model).await?;
     }
     crate::state::save_settings(&state.profile_root, &params.settings)
@@ -614,6 +620,9 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     state
         .gateway
         .configure_auto_model(params.settings.auto_model.clone());
+    state
+        .loopback
+        .configure_web_search(params.settings.web_search.clone());
     if let Some(driver) = params
         .settings
         .browser

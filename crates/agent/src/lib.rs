@@ -24,7 +24,7 @@ pub use exec::{
     CommandResult, DEFAULT_TIMEOUT, ExecError, MAX_TIMEOUT, OutputPreview, OutputSink, RunSpec,
     RunStatus, Shell, ShellFlavor, run_command,
 };
-pub use external::ExternalContext;
+pub use external::{ExternalContext, ExternalLoopback};
 pub use permission::{PermissionBroker, WaitOutcome};
 pub use session::{
     DEFAULT_MAX_STEPS, Item, PreparedSummary, RESUME_NOTE, ReviewEvent, SNAPSHOT_PAGE_LIMIT,

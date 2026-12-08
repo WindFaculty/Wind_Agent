@@ -333,6 +333,8 @@ pub struct ModelCallFinished {
     pub stop_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// Any event type not understood by this build is preserved verbatim.

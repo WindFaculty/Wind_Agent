@@ -226,6 +226,22 @@ impl SearchClient {
         vec![SearchBackend::GeminiGrounding, SearchBackend::Exa]
     }
 
+    /// True when at least one enabled search backend has credentials ready and
+    /// can answer a query. Used by the loopback gateway to decide whether to
+    /// intercept or strip native hosted search tools (DES-G4-051).
+    #[must_use]
+    pub fn has_configured_backend(&self, settings: Option<&WebSearchSettings>) -> bool {
+        let backends = match settings {
+            Some(value) => value.backends.as_slice(),
+            None => &[SearchBackend::GeminiGrounding, SearchBackend::Exa][..],
+        };
+        backends.iter().any(|backend| match backend {
+            SearchBackend::GeminiGrounding => self.credentials.exists(&ProviderId::from("gemini")),
+            SearchBackend::Exa => self.credentials.exists(&ProviderId::from("exa")),
+            SearchBackend::Browser => false,
+        })
+    }
+
     /// Reads the current Gemini search quota state for today.
     pub fn gemini_quota_state(&self, state_path_override: Option<&Path>) -> GeminiSearchQuotaState {
         let today = self.today_key();
