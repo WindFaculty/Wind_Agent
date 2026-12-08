@@ -104,7 +104,13 @@ pub fn read_text_range(
         mtime_ns: mtime_ns(&metadata),
     };
 
-    let cached = workspace.read_cache().get(&key);
+    // A racy mtime cannot prove the file is unchanged: bypass the cache.
+    let racy = is_racy(&metadata);
+    let cached = if racy {
+        None
+    } else {
+        workspace.read_cache().get(&key)
+    };
     let cached = match cached {
         Some(cached) => cached,
         None => {
@@ -132,9 +138,11 @@ pub fn read_text_range(
                         bom,
                         version,
                     });
-                    workspace
-                        .read_cache()
-                        .put(key, std::sync::Arc::clone(&cached));
+                    if !racy {
+                        workspace
+                            .read_cache()
+                            .put(key, std::sync::Arc::clone(&cached));
+                    }
                     cached
                 }
             }
@@ -176,6 +184,20 @@ fn mtime_ms(metadata: &fs::Metadata) -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
         .unwrap_or(0)
+}
+
+/// Window inside which a file's mtime is too close to "now" to prove it has
+/// not changed since: NTFS stamps LastWriteTime from the coarse system clock
+/// (1-16 ms), so two same-size writes can share one mtime. Like git's
+/// "racily clean" rule, hashes taken inside this window are never reused.
+const RACY_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+
+fn is_racy(metadata: &fs::Metadata) -> bool {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+        .is_none_or(|age| age < RACY_WINDOW)
 }
 
 /// Full-resolution modification time (NTFS: 100 ns). Cache keys use it so a
