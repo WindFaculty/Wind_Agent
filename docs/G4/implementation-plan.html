@@ -97,6 +97,7 @@
         <li><a href="sandbox-m2.html">Sandbox và bảo mật M2</a></li>
         <li><a href="desktop-ui-m2.html">Giao diện desktop M2</a></li>
         <li><a href="implementation-plan.html" aria-current="page">Kế hoạch triển khai M2</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M2</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -166,7 +167,7 @@
         <header class="page-head">
           <p class="kicker">G4 · Kiến trúc M2</p>
           <h1>Kế hoạch triển khai M2</h1>
-          <p class="lede">Mười hai giai đoạn F0..F11 trên nhánh <code>feat/m2</code>, mỗi giai đoạn một worker trong git worktree với tiêu chí thoát rõ ràng, quan hệ tới các thực thể thiết kế <code>DES-G4/UI-G4/SEC-G4</code> và yêu cầu <code>REQ-M2/NFR-M2</code>, bảng truy vết yêu cầu vào giai đoạn và điều kiện tuyên bố M2 hoàn thành. F0–F10 đã merge; F11 đang triển khai (cập nhật tài liệu G4 khớp mã).</p>
+          <p class="lede">Mười hai giai đoạn F0..F11 trên nhánh <code>feat/m2</code>, mỗi giai đoạn một worker trong git worktree với tiêu chí thoát rõ ràng, quan hệ tới các thực thể thiết kế <code>DES-G4/UI-G4/SEC-G4</code> và yêu cầu <code>REQ-M2/NFR-M2</code>, bảng truy vết yêu cầu vào giai đoạn và điều kiện tuyên bố M2 hoàn thành. F0–F11 đã merge; kết quả nghiệm thu ở <a href="implementation-report.html">báo cáo triển khai M2</a>.</p>
           <!-- winddoc:sync meta -->
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-G4-009</code></dd></div>
@@ -214,7 +215,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
         F10 · UI tính năng  (sau F3–F8 và F9)  [xong · merge 7c61ee46, 0e6aa641]
                 │
                 ▼
-        F11 · Tài liệu  (sau cùng)  [đang làm]</code></pre>
+        F11 · Tài liệu  (sau cùng)  [xong]</code></pre>
             </figure>
             <div class="callout">
               <strong>Chạy song song</strong>
@@ -241,7 +242,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
                   <tr><th scope="row"><a href="#TASK-G4-009">F8</a> · Sandbox</th><td>Restricted token + Job Object gắn lúc tạo tiến trình; ACL bền có nhật ký và dọn ACE cũ khi khởi động; TEMP theo lượt chạy, cache gói bền; lệnh tải mạng chạy <code>job_only</code> — <span class="chip" data-state="done">Xong</span> (merge <code>d8669ac8</code>)</td><td>F1</td><td>overhead spawn ≤ 150 ms mỗi lệnh (NFR-M2-004); chuỗi công cụ build/test mẫu chạy được dưới restricted token — đo release: spawn chênh &lt; 0,4 ms so với job_only; cấp quyền workspace lần đầu khoảng 280 ms cho 5.000 tệp (một lần), các lần sau khoảng 0,5 ms</td></tr>
                   <tr><th scope="row"><a href="#TASK-G4-010">F9</a> · UI shell</th><td>Làm lại khung UI: layout store, activity bar, side view, nhóm trung tâm, info pane, hai theme, bộ icon — <span class="chip" data-state="done">Xong</span> (merge <code>b885f224</code>, <code>fa5910a9</code>)</td><td>F1 (song song với F2–F8)</td><td>chat ảo hóa cuộn 60 fps với 2.000 item, vẽ khung lần đầu ≤ 2 s (NFR-M2-007)</td></tr>
                   <tr><th scope="row"><a href="#TASK-G4-011">F10</a> · UI tính năng</th><td>Tính năng UI trên nền F3–F8: model picker "Tự động" và tiêu đề lượt <code>RoutingDecided</code>, ngân sách/mức dùng, panel Ollama, tab Trình duyệt, kiểm tra khóa — <span class="chip" data-state="done">Xong</span> (merge <code>7c61ee46</code>, <code>0e6aa641</code>)</td><td>F3–F8, F9</td><td>các tính năng chạy được với backend thật của F3–F8</td></tr>
-                  <tr><th scope="row"><a href="#TASK-G4-012">F11</a> · Tài liệu</th><td>Báo cáo triển khai M2, bằng chứng, lượt chạy nghiệm thu; cập nhật các trang G4 khớp mã — <span class="chip" data-state="active">Đang làm</span></td><td>F0–F10</td><td>báo cáo viết xong kèm bằng chứng; tài liệu G4 khớp hiện trạng mã</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-012">F11</a> · Tài liệu</th><td>Báo cáo triển khai M2, bằng chứng, lượt chạy nghiệm thu; cập nhật các trang G4 khớp mã — <span class="chip" data-state="done">Xong</span> (merge <code>0da0294</code>; <a href="implementation-report.html">báo cáo triển khai M2</a>)</td><td>F0–F10</td><td>báo cáo viết xong kèm bằng chứng; tài liệu G4 khớp hiện trạng mã — đã đạt</td></tr>
                 </tbody>
               </table>
             </div>
@@ -509,11 +510,11 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
             <section id="TASK-G4-012" class="entity" data-type="task" data-status="in-review">
               <div class="entity-head">
                 <h3>TASK-G4-012 · F11 · Tài liệu và nghiệm thu M2</h3>
-                <span class="chip" data-state="active">Đang làm</span>
+                <span class="chip" data-state="done">Xong</span>
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F0–F10</dd>
-                <dt>Trạng thái</dt><dd>đang làm: cập nhật các trang G4 khớp mã hiện tại</dd>
+                <dt>Trạng thái</dt><dd>trang G4 khớp mã (merge <code>0da0294</code>); nghiệm thu và bằng chứng trong <a href="implementation-report.html">báo cáo triển khai M2</a></dd>
               </dl>
               <p><strong>Mục tiêu:</strong> sau cùng, cập nhật tài liệu G4 khớp mã hiện tại và viết báo cáo triển khai M2 kèm bằng chứng và lượt chạy nghiệm thu.</p>
               <p><strong>Phạm vi:</strong> <code>docs/G4</code>: báo cáo triển khai M2, thư mục bằng chứng, cập nhật trang tổng quan và năm trang thiết kế theo hiện trạng mã sau F10.</p>
@@ -575,7 +576,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
         <!-- winddoc:sync pager -->
         <nav class="pager" aria-label="Trang trước và sau">
           <a class="prev" href="desktop-ui-m2.html"><span>← Trước</span>Giao diện desktop M2</a>
-          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+          <a class="next" href="implementation-report.html"><span>Tiếp →</span>Báo cáo triển khai M2</a>
         </nav>
         <footer class="doc-foot"><code>DOC-G4-009</code> · rev 1 · Nguồn: <code>docs/G4/implementation-plan.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->

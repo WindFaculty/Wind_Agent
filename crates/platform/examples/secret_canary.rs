@@ -1,8 +1,10 @@
 //! Secret canary for the M1 acceptance harness (TC-M1-018 complement).
 //!
-//! Reads the two Dev-provider keys through the platform crate and counts how
-//! many times each value appears in the given files/directories. Values are
-//! never printed or written anywhere; only counts are reported.
+//! Reads the Dev-provider keys (the two model providers of M1 plus the M2
+//! search keys) through the platform crate and counts how many times each
+//! value appears in the given files/directories. Values are never printed or
+//! written anywhere; only counts are reported. A key that is not stored is
+//! reported as absent and skipped.
 //!
 //! Usage:
 //!   cargo run -p windagent-platform --example secret_canary -- \
@@ -22,7 +24,7 @@ use std::{
 use windagent_platform::cred;
 use windagent_protocol::Profile;
 
-const PROVIDERS: [&str; 2] = ["nvidia", "openrouter"];
+const PROVIDERS: [&str; 4] = ["nvidia", "openrouter", "gemini", "exa"];
 const DUMMY_SECRET: &str = "windagent-m1-dummy-key";
 
 fn main() {

@@ -1,0 +1,40 @@
+M2 live checks with real services — feat/m2, Windows 11 x64 dev machine (RTX 5060 Laptop GPU 8 GB), 2026-12-08
+Keys came from Windows Credential Manager (WindAgentV2.Dev/*) and reached the host only over its stdio pipe; none is printed below
+(output filtered for nvapi-/sk-or-/AIza prefixes: 0 matches).
+
+== 1. External agents through the loopback gateway to NVIDIA (REQ-M2-001, REQ-M2-002, NFR-M2-006)
+Command: cargo test -p windagent-runtime-host --test agents_e2e live_ -- --ignored --nocapture --test-threads=1
+  Claude Code 2.1.337 (Anthropic Messages) and Codex CLI 0.167.0 (OpenAI Responses) are spawned by a parent turn; the gateway
+  translates to OpenAI Chat for nvidia/minimaxai/minimax-m3.1-flash. The child gets only the per-run loopback token.
+  LIVE claude_code subagent_finished after 3084 ms: {"jsonrpc":"2.0","method":"session/update","params":{"seq":11,"session_id":"58e32681-f2c5-4962-8e1c-1be4aa034316","update":{"child_session_id":"6ae8b1f7-37f5-466d-b9a1-06e5d35e2b25","finished_ms":1796745346908,"status":"completed","summary_item_id":"d57ffc79-4081-4825-ad7b-24eab8f7a17b","type":"subagent_finished"}}}
+  LIVE claude_code child agent_message_chunk: {"item_id":"d57ffc79-4081-4825-ad7b-24eab8f7a17b","text":"LOOPBACK-OK","type":"agent_message_chunk"}
+  LIVE claude_code child turn_completed: {"state":"completed","stop_reason":"end_turn","turn_id":"793ff18c-6052-4cf7-88c5-fef1bd6a874e","type":"turn_completed"}
+  LIVE claude_code usage by provider: [{"cache_tokens":0,"calls":1,"input_tokens":0,"key":"mock-1","output_tokens":0,"reasoning_tokens":0},{"cache_tokens":128,"calls":2,"cost_usd":"0","input_tokens":28237,"key":"nvidia","output_tokens":7,"reasoning_tokens":0}]
+  LIVE codex child agent_message_chunk: {"item_id":"31f51a27-db50-4888-a9d1-44fc0dbfe011","text":"[lỗi] Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  user (C:\\Users\\Admin\\.codex\\config.toml): `computer_use.windows.always_allowed_app_ids` is ignored.","type":"agent_message_chunk"}
+  LIVE codex child agent_message_chunk: {"item_id":"2c4f2d00-b1b1-4c56-8e33-b4ffe9da36be","text":"[lỗi] Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  user (C:\\Users\\Admin\\.codex\\config.toml): `computer_use.windows.always_allowed_app_ids` is ignored.","type":"agent_message_chunk"}
+  LIVE codex child agent_message_chunk: {"item_id":"39751e36-9061-4c85-9505-ef7c1dff9cc2","text":"[lỗi] Model metadata for `gpt-6.2-sol` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.","type":"agent_message_chunk"}
+  LIVE codex child agent_message_chunk: {"item_id":"cac62421-909c-48a6-8c5a-fbbaed9c5d96","text":"LOOPBACK-OK.","type":"agent_message_chunk"}
+  LIVE codex child turn_completed: {"state":"completed","stop_reason":"end_turn","turn_id":"1d49573c-3ec7-4087-826d-6a78ea7df35e","type":"turn_completed"}
+  LIVE codex usage by provider: [{"cache_tokens":0,"calls":1,"input_tokens":0,"key":"mock-1","output_tokens":0,"reasoning_tokens":0},{"cache_tokens":256,"calls":2,"cost_usd":"0","input_tokens":39022,"key":"nvidia","output_tokens":524,"reasoning_tokens":43}]
+  test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 73.63s
+  Note: Codex prints two warnings from the owner's ~/.codex/config.toml and missing model metadata; WindAgent shows them as
+  "[lỗi]" chunks although the turn completes (known limit). Codex took 69 s in this run and about 11 s in the first run of the day.
+
+== 2. Ollama decision model (REQ-M2-005, REQ-M2-006, NFR-M2-002, NFR-M2-005)
+Command: cargo run -p windagent-gateway --example local_smoke   (prompt column truncated to 40 chars)
+  status: OllamaStatusResult { running: true, version: Some("0.40.21"), gpu: Some(GpuInfo { name: "NVIDIA GeForce RTX 5060 Laptop GPU", vram_total_mib: SafeU64(8151), vram_used_mib: SafeU64(1526) }), loaded: [] }
+  chào bạn | det=DeterministicDecision { tier: Light, task_type: "chat", note: "Phân loại nhanh: lời chào / hội thoại ngắn." } | tev1:4b-q4_K_M 3790 ms -> {"task_type": Choice { choice: "chat", confidence: Some(0.998882662611631), probabilities: Some({"browse": 0.0004624924087453046, "chat": 0.9991061300893048, "c
+  Sửa lỗi panic trong hàm parse_config ở s | det=DeterministicDecision { tier: Standard, task_type: "edit", note: "Phân loại nhanh theo từ khóa tác vụ." } | tev1:4b-q4_K_M 129 ms -> {"task_type": Choice { choice: "code", confidence: Some(0.8723796391237978), probabilities: Some({"browse": 0.00020441405104379437, 
+  Tìm tin tức mới nhất về Tauri 2.13 | det=DeterministicDecision { tier: Standard, task_type: "research", note: "Phân loại nhanh theo từ khóa tác vụ." } | tev1:4b-q4_K_M 131 ms -> {"task_type": Choice { choice: "research", confidence: Some(0.9808248844078692), probabilities: Some({"browse": 0.007424264224208235
+  Mở trang vnexpress.net và đọc tiêu đề đầ | det=DeterministicDecision { tier: Standard, task_type: "browse", note: "Phân loại nhanh theo từ khóa tác vụ." } | tev1:4b-q4_K_M 128 ms -> {"task_type": Choice { choice: "browse", confidence: Some(0.9526022924604524), probabilities: Some({"browse": 0.962081833968
+  Design a migration plan for moving our s | det=DeterministicDecision { tier: Strong, task_type: "chat", note: "Phân loại nhanh: yêu cầu dài hoặc nhiều bước." } | tev1:4b-q4_K_M 132 ms -> {"task_type": Choice { choice: "code", confidence: Some(0.48909435330162165), probabilities: Some({"browse": 0.0013093452678048
+  First call includes the cold load (3.8 s here, 7.6 s in an earlier run); warm calls 128-132 ms (136-210 ms earlier).
+
+== 3. web_search on the real app (REQ-M2-007)
+  WB-M2-02 (m2-wb-acceptance.txt): backends [exa, gemini_grounding], max_results 8 -> 20 citations, source Exa, untrusted label shown.
+  Gemini grounding: the stored Dev key returns HTTP 400 (likely the doubled paste found in P3); the backend is skipped and Exa
+  answers. Gemini grounding was called live successfully in F6 (gemini-2.5-flash-lite, 2.9 s). Owner action: re-enter the key.
+
+== 4. Browser (REQ-M2-008) and key test (REQ-M2-013)
+  WB-M2-03: the agent opens https://example.com in Microsoft Edge (persistent WindAgent profile) and answers "Example Domain".
+  WB-M2-04: "Kiểm tra khóa" for nvidia -> "Kết nối tốt · 359 ms"; Ollama 0.40.21 and the GPU shown in the Ollama panel.

@@ -1,0 +1,61 @@
+M2 NFR measurements — feat/m2, Windows 11 x64 dev machine (RTX 5060 Laptop GPU 8 GB), 2026-12-08
+Raw outputs: target/m2-evidence/ (nfr-translation.txt, nfr-browser.txt, nfr-sandbox.txt, nfr/scroll.json, nfr/startup-1.json, nfr/startup-2.json)
+
+NFR-M2-001 · translation overhead < 5 ms p95 per request, streamed chunks forwarded at once
+  Test: cargo test -p windagent-gateway --test loopback translation_overhead -- --nocapture
+        (translation_overhead_p50_p95_within_budget: loopback gateway vs a direct call to the same local mock upstream)
+  loopback overhead [chat -> chat, stream]:      baseline_p50=0.287ms p50=0.553ms p95=0.887ms
+  loopback overhead [responses -> chat, stream]: baseline_p50=0.287ms p50=0.635ms p95=0.958ms
+  loopback overhead [messages -> chat, stream]:  baseline_p50=0.287ms p50=0.574ms p95=0.997ms
+  Result: p95 < 1 ms for all three client protocols — pass. Stream forwarding without buffering is covered by the F2 golden stream tests.
+
+NFR-M2-002 · auto model decision <= 400 ms p95 with a warm decision model; deterministic fallback < 1 ms; never blocks past the deadline
+  Real app, WB-M2-01 (scripts/m2/wb.ts): cold turn -> deterministic fallback 0 ms, tev1:4b-q4_K_M warmed in the background;
+    warm turn -> source decision_model, tier standard, task code, confidence 0.5855, 133 ms.
+  Live smoke (cargo run -p windagent-gateway --example local_smoke, m2-live.txt): tev1:4b-q4_K_M warm 128-210 ms per prompt over two runs,
+    first call (cold load) 3.8-7.6 s;
+    the cold path never waits for the load (deadline respected, deterministic answer instead).
+  Result: pass (warm 133-210 ms; fallback 0 ms).
+  Fixed during acceptance: the background warm-up used /api/generate, which Ollama refuses for decision models
+    ("does not support generate"); it now warms through /v1/systemone (commit c7e2f51c).
+
+NFR-M2-003 · browser: launch -> first page <= 3 s; snapshot <= 20,000 chars for the chat model; settle max 5 s, action timeout 30 s
+  Test: cargo test -p windagent-browser --test browser_integration -- --nocapture (headless Edge, temporary profile)
+  MEASURE launch_ms=287 launch_to_first_page_ms=1016 settle_ms=530 settle_why=quiet
+  MEASURE big_snapshot chars_before=38168 chars_after=1200
+  MEASURE active_settle why=cap elapsed_ms=5030
+  MEASURE job_containment in_job=16/16 (every Edge process inside the Job Object)
+  Result: first page 1.0 s; snapshot capped; settle capped at 5 s — pass.
+
+NFR-M2-004 · sandbox setup before a command (spawn + grant) <= 150 ms
+  Test: cargo test --release -p windagent-platform --test sandbox measure_restricted_spawn_and_setup -- --ignored --exact --nocapture
+  setup 5,000 files: first total = 328.8 ms, first grant = 314 ms, warm median = 0.52 ms
+  spawn median restricted = 22.73 ms, job_only = 22.38 ms (difference 0.35 ms)
+  Result: per-command overhead 0.35 ms + 0.52 ms warm check — pass. The one-time first grant of a new workspace (314 ms for 5,000 files)
+    is paid once per workspace because grants are persistent (DES-G4-071), not per command.
+
+NFR-M2-005 · VRAM: at most one decision model resident (tev1 q4 ~3.7 GB or nimble q4 ~6.0 GB) or one local chat model; keep_alive <= 10 min
+  Test: cargo test -p windagent-gateway --test auto (cold path: resident nimble:9b is unloaded with keep_alive 0 before tev1 is warmed with keep_alive "10m")
+  Live: /api/ps after the warm-up lists only tev1:4b-q4_K_M (size 3,907,916,922 bytes); unloading through /api/generate keep_alive 0 works for
+    decision models (done_reason "unload").
+  Result: pass.
+
+NFR-M2-006 · no key reaches external agents, the WebView, worker logs or the event log; gateway token random 256-bit, per run, revoked at exit
+  Tests: crates/gateway/tests/loopback.rs auth_origin_rejection_and_lifecycle_shutdown (bearer token and Origin checks, port closed with the run);
+    crates/agent/tests/external_agents.rs claude_loopback_env_is_injected_and_provider_keys_scrubbed and
+    codex_loopback_flags_and_env_are_injected_and_m1_unchanged_without_model (child gets the run token, never a provider key).
+  Live: real Claude Code 2.1.337 and Codex CLI 0.167.0 through the loopback to NVIDIA (m2-live.txt); the provider key reached the host only over
+    its stdio pipe and was never printed.
+  Secret canary over the acceptance profiles (nvidia, openrouter, gemini, exa keys): 0 occurrences of each across 1,776 files;
+    see m2-wb-acceptance.txt.
+  Result: pass.
+
+NFR-M2-007 · UI: virtualised chat scrolls at 60 fps with 2,000 items; first frame <= 2 s (M1 startup bound)
+  Scroll (release build, WebView2): bun scripts/m2/measure-ui.ts scroll --out target/m2-evidence/nfr/scroll.json
+    one session of 2,000 turns (4,000 items, twice the NFR size), 19 history pages loaded in 1,974 ms, every turn row reachable;
+    scrolled 214,077 px at 120 px per animation frame: 1,780 frames in 7,429 ms, mean 239.6 fps (240 Hz display),
+    frame gap p50 4.2 ms, p95 4.3 ms, p99 4.3 ms, max 16.6 ms, 0 frames over 25 ms — pass.
+  Startup (release build): bun scripts/m1/measure.ts startup (1,000 sessions x 200 events, index deleted to force a rebuild)
+    run 1: usable 406 ms, worst frame gap 91.7 ms during the rebuild, workspace ready 5,140 ms, index ready 5,142 ms — pass
+    run 2: usable 408 ms, worst frame gap 100.1 ms, workspace ready 5,049 ms, index ready 5,052 ms — pass
+    Note: "workspace ready" is later than in M1 (3.5 s) because the M2 start screen fills its recent list after the index rebuild.
