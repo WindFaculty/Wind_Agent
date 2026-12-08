@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ChangeSetSummary, SessionSummary } from "../../generated/protocol";
 import { createSessionStore, type SessionRecord } from "../../state/sessionStore";
-import { groupReviewSummaries } from "./reviewGroups";
+import { groupReviewSummaries, reviewTurnTitle } from "./reviewGroups";
 
 function changeset(
   id: string,
@@ -70,4 +70,16 @@ test("unknown sessions and turns get readable fallbacks", () => {
   const groups = groupReviewSummaries([changeset("cs-1", "s9", "t9", 1)], [], {});
   expect(groups[0]?.title).toBe("Phiên không rõ");
   expect(groups[0]?.turns[0]?.title).toBe("Thay đổi chưa rõ nội dung");
+});
+
+test("review turn titles are prompt excerpts, never raw ids", () => {
+  const records = {
+    s1: record("s1", "t1", "Sửa lỗi build và chạy lại kiểm thử toàn bộ dự án."),
+  };
+  expect(reviewTurnTitle(records.s1, "t1")).toBe(
+    "Sửa lỗi build và chạy lại kiểm thử toàn bộ dự án.",
+  );
+  expect(reviewTurnTitle(records.s1, "turn-unknown")).toBe("Thay đổi chưa rõ nội dung");
+  expect(reviewTurnTitle(records.s1, undefined)).toBe("Thay đổi chưa rõ nội dung");
+  expect(reviewTurnTitle(undefined, "t1")).toBe("Thay đổi chưa rõ nội dung");
 });

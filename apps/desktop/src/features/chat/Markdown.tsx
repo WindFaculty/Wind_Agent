@@ -1,4 +1,6 @@
-import { createElement, type ReactNode } from "react";
+import { Check, Copy } from "lucide-react";
+import { createElement, useState, type ReactNode } from "react";
+import { vi } from "../../i18n/vi";
 
 interface InlineState {
   nodes: ReactNode[];
@@ -61,6 +63,37 @@ function isBlockStart(line: string): boolean {
   );
 }
 
+function CodeBlock({ code, language }: { code: string; language: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div className="code-block-wrap">
+      <pre className="code-block" data-language={language || undefined}>
+        <code>{code}</code>
+      </pre>
+      <button
+        type="button"
+        className="ghost icon-button code-copy"
+        data-testid="copy-code"
+        aria-label={vi.markdown.copy}
+        title={vi.markdown.copy}
+        onClick={() => void copy()}
+      >
+        {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+      </button>
+    </div>
+  );
+}
+
 function renderBlocks(text: string): ReactNode[] {
   const lines = text.split(/\r?\n/);
   const blocks: ReactNode[] = [];
@@ -83,11 +116,7 @@ function renderBlocks(text: string): ReactNode[] {
         index += 1;
       }
       if (index < lines.length) index += 1;
-      blocks.push(
-        <pre key={`code-${key}`} className="code-block" data-language={language || undefined}>
-          <code>{code.join("\n")}</code>
-        </pre>,
-      );
+      blocks.push(<CodeBlock key={`code-${key}`} code={code.join("\n")} language={language} />);
       key += 1;
       continue;
     }
