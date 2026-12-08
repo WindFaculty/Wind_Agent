@@ -483,3 +483,20 @@ fn auto_model_ref_is_a_fixed_sentinel() {
     assert!(!model("openrouter", "auto").is_auto());
     assert!(!model("auto", "flint").is_auto());
 }
+
+#[test]
+fn tool_call_update_citations_round_trip() {
+    round_trip(&SessionUpdate::ToolCallUpdate {
+        tool_call_id: ToolCallId::from("call-1"),
+        status: ToolStatus::Completed,
+        output_preview: Some("ok".to_string()),
+        content_ref: None,
+        citations: Some(vec![SearchCitation {
+            n: SafeU64::new(1),
+            title: "Rust Docs".to_string(),
+            url: "https://doc.rust-lang.org/".to_string(),
+            date: Some("2026-12-01".to_string()),
+            backend: SearchBackend::Exa,
+        }]),
+    });
+}

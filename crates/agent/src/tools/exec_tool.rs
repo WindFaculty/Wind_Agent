@@ -122,6 +122,7 @@ impl Tool for RunCommand {
                         status: ToolStatus::Running,
                         output_preview: Some(preview.tail),
                         content_ref: None,
+                        citations: None,
                     };
                     let _ = session.emit_internal(update, Some(&turn_id)).await;
                 }

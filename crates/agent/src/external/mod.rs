@@ -511,6 +511,7 @@ impl ItemSink {
                         status,
                         output_preview: output.map(str::to_string),
                         content_ref: None,
+                        citations: None,
                     },
                     Some(&self.turn_id),
                 )
@@ -526,6 +527,7 @@ impl ItemSink {
                         text: output.unwrap_or_default().to_string(),
                         is_error: false,
                         content_ref: None,
+                        citations: None,
                     })
                     .await
                     .map_err(|error| ExternalError(error.to_string()))?;

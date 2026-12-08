@@ -11,13 +11,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use windagent_gateway::{ModelGateway, ToolSpec};
+use windagent_gateway::{CredentialSource, ModelGateway, ToolSpec};
 use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_protocol::v3::{
     CallId, ChangeSetFileChange, ChangeSource, ContentBlock, ErrorCode, HunkId, ItemId, ModelRef,
     PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy, Protocol,
     RequestId, SafeU64, SessionId, SessionItem, SessionUpdate, SessionUpdateNotification,
-    ToolCallId, TurnId, TurnState, VersionToken, WorkspaceId, WorkspaceUpdate,
+    ToolCallId, TurnId, TurnState, VersionToken, WebSearchSettings, WorkspaceId, WorkspaceUpdate,
 };
 use windagent_store::eventlog::{
     BrowserStep as StoredBrowserStep, ChangeSetFileEntry, Compaction as StoredCompaction,
@@ -239,6 +239,8 @@ pub struct Session {
     tools: Mutex<ToolRegistry>,
     subagent_service: Mutex<Option<Arc<dyn crate::subagent::SubagentService>>>,
     external_agents_used: Mutex<HashSet<String>>,
+    credentials: Mutex<Option<Arc<dyn CredentialSource>>>,
+    web_search_settings: Mutex<Option<WebSearchSettings>>,
     context_window: AtomicU64,
     max_steps: AtomicUsize,
     command_timeout_s: AtomicU64,
@@ -282,6 +284,8 @@ impl Session {
             tools: Mutex::new(ToolRegistry::m1()),
             subagent_service: Mutex::new(None),
             external_agents_used: Mutex::new(HashSet::new()),
+            credentials: Mutex::new(None),
+            web_search_settings: Mutex::new(None),
             context_window: AtomicU64::new(
                 params
                     .context_window
@@ -475,6 +479,8 @@ impl Session {
             tools: Mutex::new(ToolRegistry::m1()),
             subagent_service: Mutex::new(None),
             external_agents_used: Mutex::new(HashSet::new()),
+            credentials: Mutex::new(None),
+            web_search_settings: Mutex::new(None),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
@@ -622,6 +628,31 @@ impl Session {
         &self,
     ) -> Result<Option<Arc<dyn crate::subagent::SubagentService>>, SessionError> {
         Ok(self.lock(&self.subagent_service)?.clone())
+    }
+
+    pub fn set_credentials(&self, credentials: Arc<dyn CredentialSource>) {
+        if let Ok(mut slot) = self.credentials.lock() {
+            *slot = Some(credentials);
+        }
+    }
+
+    #[must_use]
+    pub fn credentials(&self) -> Option<Arc<dyn CredentialSource>> {
+        self.credentials.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    pub fn set_web_search_settings(&self, settings: Option<WebSearchSettings>) {
+        if let Ok(mut slot) = self.web_search_settings.lock() {
+            *slot = settings;
+        }
+    }
+
+    #[must_use]
+    pub fn web_search_settings(&self) -> Option<WebSearchSettings> {
+        self.web_search_settings
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
     }
 
     /// First external-agent use in this session (confirmed point 1).
@@ -804,6 +835,7 @@ impl Session {
                 status,
                 output_preview: output.map(str::to_string),
                 content_ref: None,
+                citations: None,
             },
             Some(turn_id),
         )
@@ -817,6 +849,7 @@ impl Session {
                 text: output.unwrap_or_default().to_string(),
                 is_error: false,
                 content_ref: None,
+                citations: None,
             })
             .await?;
         }
@@ -1980,11 +2013,13 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             status,
             output_preview,
             content_ref,
+            citations,
         } => StoredEvent::ToolCallUpdate(StoredToolCallUpdated {
             tool_call_id: tool_call_id.clone(),
             status: *status,
             output_preview: output_preview.clone(),
             content_ref: content_ref.clone(),
+            citations: citations.clone(),
         }),
         SessionUpdate::PermissionRequested {
             request_id,
@@ -2232,6 +2267,7 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
             status: payload.status,
             output_preview: payload.output_preview.clone(),
             content_ref: payload.content_ref.clone(),
+            citations: payload.citations.clone(),
         }),
         StoredEvent::PermissionRequested(payload) => Some(SessionUpdate::PermissionRequested {
             request_id: payload.request_id.clone(),

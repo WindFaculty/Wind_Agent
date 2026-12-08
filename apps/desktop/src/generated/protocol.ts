@@ -305,6 +305,7 @@ export type SessionUpdate =
       type: "tool_call";
     }
   | {
+      citations?: SearchCitation[];
       content_ref?: string;
       output_preview?: string;
       status: ToolStatus;
@@ -1314,6 +1315,17 @@ export interface RpcError {
   code: number;
   data: ErrorCode;
   message: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SearchCitation".
+ */
+export interface SearchCitation {
+  backend: SearchBackend;
+  date?: string;
+  n: SafeU64;
+  title: string;
+  url: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

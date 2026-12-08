@@ -418,6 +418,8 @@ impl SessionActor {
                 .map_err(|error| error.code())?;
         }
         session.set_command_timeout_s(settings.command_timeout_s.get());
+        session.set_credentials(Arc::clone(&state.credentials));
+        session.set_web_search_settings(settings.web_search.clone());
         let service = crate::subagents::HostSubagents::new(&state);
         session
             .set_subagent_service(service)
@@ -464,6 +466,8 @@ impl SessionActor {
         }
         session.set_command_timeout_s(settings.command_timeout_s.get());
         session.set_max_steps(settings.max_steps.get() as usize);
+        session.set_credentials(Arc::clone(&state.credentials));
+        session.set_web_search_settings(settings.web_search.clone());
         let service = crate::subagents::HostSubagents::new(&state);
         let _ = session.set_subagent_service(service);
         let _ = session.restore_reviews();

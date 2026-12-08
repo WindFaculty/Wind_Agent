@@ -595,6 +595,9 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
         session
             .session
             .set_max_steps(params.settings.max_steps.get() as usize);
+        session
+            .session
+            .set_web_search_settings(params.settings.web_search.clone());
     }
     to_value(SettingsUpdateResult {
         settings: params.settings,

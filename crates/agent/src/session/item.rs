@@ -1,7 +1,9 @@
 //! Session items: the durable model-context history (DES-G3-030 step 8).
 
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{ContentBlock, ContentRef, ItemId, ToolCallId, TurnId};
+use windagent_protocol::v3::{
+    ContentBlock, ContentRef, ItemId, SearchCitation, ToolCallId, TurnId,
+};
 
 pub const KIND_USER_MESSAGE: &str = "user_message";
 pub const KIND_AGENT_MESSAGE: &str = "agent_message";
@@ -56,6 +58,8 @@ pub enum Item {
         is_error: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         content_ref: Option<ContentRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        citations: Option<Vec<SearchCitation>>,
     },
     /// System note in the conversation, e.g. the resume warning.
     Note {
