@@ -237,6 +237,34 @@ async fn a_revert_of_a_revert_restores_the_change() {
     assert_eq!(fixture.text("a.txt"), "changed\n");
 }
 
+/// Regression: same-size rewrites inside one millisecond must not return a
+/// stale cached version (the read cache used to key on millisecond mtime).
+#[tokio::test]
+async fn rapid_same_size_rewrites_never_read_a_stale_version() {
+    let fixture = fixture();
+    fixture.write(
+        "a.txt", "v0
+",
+    );
+    for round in 1..=50 {
+        let base = fixture.read_text("a.txt").version;
+        let draft = ChangeSetDraft::new(fixture.workspace.clone())
+            .update(
+                "a.txt",
+                &base,
+                Edit::Text(format!(
+                    "v{}
+",
+                    round % 10
+                )),
+            )
+            .expect("base version is current")
+            .build()
+            .unwrap();
+        fixture.workspace.commit(draft).await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn turn_level_revert_applies_changesets_in_reverse_order() {
     let fixture = fixture();

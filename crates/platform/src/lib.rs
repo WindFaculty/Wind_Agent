@@ -9,6 +9,7 @@ pub mod edge;
 pub mod error;
 pub mod fs;
 pub mod job;
+pub mod sandbox;
 pub mod time;
 
 pub use error::PlatformError;

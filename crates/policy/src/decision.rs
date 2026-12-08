@@ -37,6 +37,8 @@ pub enum Decision {
 
 const REASON_DELETE: &str = "Thao tác xoá cần bạn xác nhận.";
 const REASON_INSTALL: &str = "Lệnh cài đặt hoặc tải xuống cần bạn xác nhận.";
+const REASON_NETWORK: &str =
+    "Chạy lệnh với mạng (network: true) bỏ sandbox restricted nên cần bạn xác nhận.";
 const REASON_OUTSIDE: &str = "Đường dẫn nằm ngoài workspace.";
 const REASON_GIT: &str = "Lệnh git đẩy từ xa hoặc đặt lại lịch sử cần bạn xác nhận.";
 const REASON_SECRET: &str = "Tệp được đánh dấu bí mật.";
@@ -150,6 +152,7 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
             cwd,
             workspace_root,
             secret_dirs,
+            network,
         } => {
             let classification = classify(
                 command_line,
@@ -178,13 +181,25 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
                     details,
                 };
             }
+            if *network {
+                matches.push(CommandMatch {
+                    category: PermissionCategory::InstallOrDownload,
+                    segment: "network: true".to_string(),
+                });
+            }
+            let details: Vec<String> = matches.iter().map(|item| item.segment.clone()).collect();
             let Some(chosen) = matches
                 .iter()
                 .min_by_key(|item| category_rank(item.category))
             else {
                 return Decision::Allow;
             };
-            ask(chosen.category, reason_for(chosen.category), details)
+            let reason = if *network && chosen.category == PermissionCategory::InstallOrDownload {
+                REASON_NETWORK
+            } else {
+                reason_for(chosen.category)
+            };
+            ask(chosen.category, reason, details)
         }
         Action::WebFetch {
             url,
@@ -562,6 +577,7 @@ mod tests {
                 cwd: facts(false, false, false),
                 workspace_root: root.clone(),
                 secret_dirs: Vec::new(),
+                network: false,
             },
             &Rules::default(),
         );
@@ -580,6 +596,7 @@ mod tests {
                 cwd: facts(true, false, false),
                 workspace_root: root.clone(),
                 secret_dirs: Vec::new(),
+                network: false,
             },
             &Rules::default(),
         );
@@ -599,6 +616,7 @@ mod tests {
                 cwd: facts(false, false, false),
                 workspace_root: root,
                 secret_dirs: Vec::new(),
+                network: false,
             },
             &Rules::default(),
         );
@@ -636,6 +654,7 @@ mod tests {
                     cwd: facts(true, false, false),
                     workspace_root: root,
                     secret_dirs: Vec::new(),
+                    network: false,
                 },
                 &rules
             ),
@@ -651,6 +670,29 @@ mod tests {
             ),
             Decision::Allow
         );
+    }
+
+    #[test]
+    fn network_true_asks_under_install_or_download() {
+        let decision = evaluate(
+            &Action::RunCommand {
+                command_line: "curl https://example.com".to_string(),
+                shell: Shell::Pwsh,
+                cwd: facts(true, false, false),
+                workspace_root: CanonicalPath::new(r"C:\workspace"),
+                secret_dirs: Vec::new(),
+                network: true,
+            },
+            &Rules::default(),
+        );
+        assert!(matches!(
+            decision,
+            Decision::Ask {
+                category: PermissionCategory::InstallOrDownload,
+                reason,
+                details,
+            } if reason == REASON_NETWORK && details.iter().any(|d| d == "network: true")
+        ));
     }
 
     #[test]
@@ -710,6 +752,7 @@ mod tests {
                 cwd: facts(true, false, false),
                 workspace_root: root,
                 secret_dirs: Vec::new(),
+                network: false,
             },
             &Rules::default(),
         );

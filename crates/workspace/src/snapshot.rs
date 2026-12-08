@@ -27,6 +27,8 @@ use crate::util::{new_changeset_id, sha256_hex};
 pub struct FileFingerprint {
     pub size: u64,
     pub mtime_ms: u64,
+    /// Full-resolution mtime used to decide whether the cached hash is still valid.
+    pub mtime_ns: u128,
     pub sha256: String,
 }
 
@@ -75,9 +77,10 @@ pub fn snapshot_with(
         let key = path_string(&relative);
         let size = metadata.len();
         let mtime_ms = mtime_ms(&metadata);
+        let mtime_ns = mtime_ns(&metadata);
         let sha256 = previous
             .and_then(|previous| previous.files.get(&key))
-            .filter(|fingerprint| fingerprint.size == size && fingerprint.mtime_ms == mtime_ms)
+            .filter(|fingerprint| fingerprint.size == size && fingerprint.mtime_ns == mtime_ns)
             .map(|fingerprint| fingerprint.sha256.clone())
             .unwrap_or_else(|| {
                 fs::read(&absolute)
@@ -89,6 +92,7 @@ pub fn snapshot_with(
             FileFingerprint {
                 size,
                 mtime_ms,
+                mtime_ns,
                 sha256,
             },
         );
@@ -273,6 +277,17 @@ fn mtime_ms(metadata: &fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
+/// Full-resolution modification time (NTFS: 100 ns). Cache keys use it so a
+/// same-size rewrite inside one millisecond is never mistaken for "unchanged".
+fn mtime_ns(metadata: &fs::Metadata) -> u128 {
+    metadata
+        .modified()
+        .unwrap_or(SystemTime::UNIX_EPOCH)
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,6 +296,7 @@ mod tests {
         FileFingerprint {
             size: 1,
             mtime_ms: 0,
+            mtime_ns: 0,
             sha256: hash.to_string(),
         }
     }

@@ -49,6 +49,37 @@ impl Classification {
     }
 }
 
+/// Which sandbox backend `run_command` should use (DES-G4-073).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxBackend {
+    Restricted,
+    JobOnly,
+}
+
+/// Restricted by default; job_only when the user configured it, when the
+/// command needs the network override, or when it is in a group that already
+/// passed the install/download or git-remote ask (Schannel HTTPS fails under
+/// the restricted token).
+#[must_use]
+pub fn sandbox_backend(
+    mode: windagent_protocol::v3::SandboxMode,
+    classification: &Classification,
+    network: bool,
+) -> SandboxBackend {
+    use windagent_protocol::v3::SandboxMode;
+    match mode {
+        SandboxMode::JobOnly => SandboxBackend::JobOnly,
+        SandboxMode::Restricted
+            if network
+                || classification.contains(PermissionCategory::InstallOrDownload)
+                || classification.contains(PermissionCategory::GitRemoteOrReset) =>
+        {
+            SandboxBackend::JobOnly
+        }
+        SandboxMode::Restricted => SandboxBackend::Restricted,
+    }
+}
+
 /// Classify one command line. Every category is reported at most once.
 #[must_use]
 pub fn classify(command_line: &str, shell: Shell, context: &CommandContext<'_>) -> Classification {
@@ -874,5 +905,43 @@ mod tests {
             &[PermissionCategory::GitRemoteOrReset],
         );
         assert_set("echo hi 2>&1", Shell::Cmd, &[]);
+    }
+
+    #[test]
+    fn sandbox_backend_follows_the_mode_and_the_network_commands() {
+        use super::{SandboxBackend, sandbox_backend};
+        use windagent_protocol::v3::SandboxMode;
+
+        let allow = Classification::default();
+        assert_eq!(
+            sandbox_backend(SandboxMode::Restricted, &allow, false),
+            SandboxBackend::Restricted
+        );
+        assert_eq!(
+            sandbox_backend(SandboxMode::Restricted, &allow, true),
+            SandboxBackend::JobOnly
+        );
+        assert_eq!(
+            sandbox_backend(SandboxMode::JobOnly, &allow, false),
+            SandboxBackend::JobOnly
+        );
+
+        for line in [
+            "npm install x",
+            "git clone https://example.com/x",
+            "git push",
+        ] {
+            let classification = run(line, Shell::Pwsh, &[]);
+            assert_eq!(
+                sandbox_backend(SandboxMode::Restricted, &classification, false),
+                SandboxBackend::JobOnly,
+                "{line}"
+            );
+        }
+        let plain = run("git status", Shell::Pwsh, &[]);
+        assert_eq!(
+            sandbox_backend(SandboxMode::Restricted, &plain, false),
+            SandboxBackend::Restricted
+        );
     }
 }

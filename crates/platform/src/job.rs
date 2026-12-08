@@ -95,21 +95,23 @@ mod imp {
             JobObjects::{
                 AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
                 JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_JOB_MEMORY,
-                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_UILIMIT_DESKTOP,
-                JOB_OBJECT_UILIMIT_GLOBALATOMS, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
-                JOBOBJECT_BASIC_UI_RESTRICTIONS, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-                JobObjectBasicAccountingInformation, JobObjectBasicUIRestrictions,
-                JobObjectExtendedLimitInformation, QueryInformationJobObject,
-                SetInformationJobObject, TerminateJobObject,
+                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+                JOB_OBJECT_UILIMIT_DESKTOP, JOB_OBJECT_UILIMIT_GLOBALATOMS,
+                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_UI_RESTRICTIONS,
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+                JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation,
+                QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
             },
             Pipes::CreatePipe,
             Threading::{
-                CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+                CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
+                CreateProcessAsUserW, CreateProcessW, CreateProcessWithTokenW,
                 DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess,
                 InitializeProcThreadAttributeList, OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
-                PROCESS_TERMINATE, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW,
-                STARTUPINFOW, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+                PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_INFORMATION,
+                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+                ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, TerminateProcess,
+                UpdateProcThreadAttribute, WaitForSingleObject,
             },
         },
     };
@@ -120,6 +122,40 @@ mod imp {
     /// A Job Object handle. Kernel job handles are safe to share between threads.
     pub struct Job {
         handle: HANDLE,
+        limits: JobLimits,
+    }
+
+    fn limit_info(
+        limits: &JobLimits,
+        process_memory_limit_bytes: Option<u64>,
+    ) -> Result<JOBOBJECT_EXTENDED_LIMIT_INFORMATION, PlatformError> {
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        if limits.kill_on_close {
+            info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        }
+        if let Some(limit) = limits.active_process_limit {
+            info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+            info.BasicLimitInformation.ActiveProcessLimit = limit;
+        }
+        if let Some(bytes) = limits.job_memory_limit_bytes {
+            info.JobMemoryLimit = usize::try_from(bytes).map_err(|_| {
+                PlatformError::invalid_argument(
+                    "Job Object memory limit",
+                    "limit does not fit on this platform",
+                )
+            })?;
+            info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
+        }
+        if let Some(bytes) = process_memory_limit_bytes {
+            info.ProcessMemoryLimit = usize::try_from(bytes).map_err(|_| {
+                PlatformError::invalid_argument(
+                    "Job Object process memory limit",
+                    "limit does not fit on this platform",
+                )
+            })?;
+            info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        }
+        Ok(info)
     }
 
     // SAFETY: Win32 job handles are kernel handles with no thread affinity.
@@ -134,24 +170,8 @@ mod imp {
             if handle.is_null() {
                 return Err(PlatformError::from_last_error("CreateJobObjectW"));
             }
-            let job = Self { handle };
-            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            if limits.kill_on_close {
-                info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            }
-            if let Some(limit) = limits.active_process_limit {
-                info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
-                info.BasicLimitInformation.ActiveProcessLimit = limit;
-            }
-            if let Some(bytes) = limits.job_memory_limit_bytes {
-                info.JobMemoryLimit = usize::try_from(bytes).map_err(|_| {
-                    PlatformError::invalid_argument(
-                        "Job Object memory limit",
-                        "limit does not fit on this platform",
-                    )
-                })?;
-                info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
-            }
+            let job = Self { handle, limits };
+            let info = limit_info(&limits, None)?;
             // SAFETY: `info` is a fully initialized structure of the declared size.
             let ok = unsafe {
                 SetInformationJobObject(
@@ -214,6 +234,31 @@ mod imp {
             // SAFETY: self.handle is a valid job handle.
             if unsafe { TerminateJobObject(self.handle, exit_code) } == 0 {
                 return Err(PlatformError::from_last_error("TerminateJobObject"));
+            }
+            Ok(())
+        }
+
+        /// Raw job handle for `PROC_THREAD_ATTRIBUTE_JOB_LIST` in this module.
+        pub(crate) fn raw_handle(&self) -> HANDLE {
+            self.handle
+        }
+
+        /// Cap committed memory of each process in the job (DES-G4-070).
+        /// Reapplies the creation limits because `SetInformationJobObject`
+        /// replaces the whole basic limit structure.
+        pub fn set_process_memory_limit(&self, bytes: u64) -> Result<(), PlatformError> {
+            let info = limit_info(&self.limits, Some(bytes))?;
+            // SAFETY: `info` is a fully initialized structure of the declared size.
+            let ok = unsafe {
+                SetInformationJobObject(
+                    self.handle,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const info).cast::<c_void>(),
+                    size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                )
+            };
+            if ok == 0 {
+                return Err(PlatformError::from_last_error("SetInformationJobObject"));
             }
             Ok(())
         }
@@ -641,7 +686,7 @@ mod imp {
         job: &Job,
         environment: Option<&[(OsString, OsString)]>,
     ) -> Result<ChildPipes, PlatformError> {
-        spawn_piped(spec, job, environment, false)
+        spawn_piped(spec, job, environment, false, None)
     }
 
     /// Same as [`spawn_in_job_piped`] with a writable stdin pipe (ACP stdio).
@@ -650,7 +695,18 @@ mod imp {
         job: &Job,
         environment: Option<&[(OsString, OsString)]>,
     ) -> Result<ChildPipes, PlatformError> {
-        spawn_piped(spec, job, environment, true)
+        spawn_piped(spec, job, environment, true, None)
+    }
+
+    /// Spawn with an already-restricted primary token. The job is attached
+    /// through `PROC_THREAD_ATTRIBUTE_JOB_LIST` before the process runs.
+    pub(crate) fn spawn_piped_with_token(
+        spec: &CommandSpec,
+        job: &Job,
+        environment: Option<&[(OsString, OsString)]>,
+        token: HANDLE,
+    ) -> Result<ChildPipes, PlatformError> {
+        spawn_piped(spec, job, environment, false, Some(token))
     }
 
     fn spawn_piped(
@@ -658,6 +714,7 @@ mod imp {
         job: &Job,
         environment: Option<&[(OsString, OsString)]>,
         stdin_pipe: bool,
+        restricted_token: Option<HANDLE>,
     ) -> Result<ChildPipes, PlatformError> {
         let mut command_line = build_command_line(spec);
         let current_dir = spec.current_dir.as_ref().map(|path| wide_path(path));
@@ -731,10 +788,17 @@ mod imp {
         };
 
         let child_handles: [HANDLE; 3] = [stdin_read.0, stdout_write.0, stderr_write.0];
+        let attach_job = restricted_token.is_some();
+        let attribute_count = if attach_job { 2 } else { 1 };
         let mut attribute_size = 0usize;
         // SAFETY: a null list with a valid size pointer queries the required size.
         unsafe {
-            InitializeProcThreadAttributeList(ptr::null_mut(), 1, 0, &raw mut attribute_size)
+            InitializeProcThreadAttributeList(
+                ptr::null_mut(),
+                attribute_count,
+                0,
+                &raw mut attribute_size,
+            )
         };
         if attribute_size == 0 {
             return Err(PlatformError::from_last_error(
@@ -745,7 +809,12 @@ mod imp {
         let attribute_list = attribute_buffer.as_mut_ptr().cast::<c_void>();
         // SAFETY: attribute_buffer is at least attribute_size bytes.
         if unsafe {
-            InitializeProcThreadAttributeList(attribute_list, 1, 0, &raw mut attribute_size)
+            InitializeProcThreadAttributeList(
+                attribute_list,
+                attribute_count,
+                0,
+                &raw mut attribute_size,
+            )
         } == 0
         {
             return Err(PlatformError::from_last_error(
@@ -768,6 +837,28 @@ mod imp {
         } == 0
         {
             return Err(PlatformError::from_last_error("UpdateProcThreadAttribute"));
+        }
+        let mut job_attached = false;
+        // The attribute list keeps a pointer to this array until the process
+        // is created, so it lives for the rest of the function.
+        let job_handles = [job.raw_handle()];
+        if attach_job {
+            // SAFETY: the attribute list accepts a one-element array of job
+            // handles; the array outlives the CreateProcess call below.
+            if unsafe {
+                UpdateProcThreadAttribute(
+                    attribute_list,
+                    0,
+                    PROC_THREAD_ATTRIBUTE_JOB_LIST as usize,
+                    job_handles.as_ptr().cast::<c_void>(),
+                    size_of::<[HANDLE; 1]>(),
+                    ptr::null_mut(),
+                    ptr::null(),
+                )
+            } != 0
+            {
+                job_attached = true;
+            }
         }
 
         let environment_block = environment.map(environment_block);
@@ -792,27 +883,74 @@ mod imp {
         let mut info = PROCESS_INFORMATION::default();
         // SAFETY: all buffers are live for the call; the process is created suspended.
         let ok = unsafe {
-            CreateProcessW(
-                ptr::null(),
-                command_line.as_mut_ptr(),
-                ptr::null(),
-                ptr::null(),
-                1,
-                flags,
-                environment_ptr,
-                current_dir
-                    .as_ref()
-                    .map_or(ptr::null(), |directory| directory.as_ptr()),
-                &startup.StartupInfo,
-                &mut info,
-            )
+            match restricted_token {
+                Some(token) => {
+                    let created = CreateProcessAsUserW(
+                        token,
+                        ptr::null(),
+                        command_line.as_mut_ptr(),
+                        ptr::null(),
+                        ptr::null(),
+                        1,
+                        flags,
+                        environment_ptr,
+                        current_dir
+                            .as_ref()
+                            .map_or(ptr::null(), |directory| directory.as_ptr()),
+                        &startup.StartupInfo,
+                        &mut info,
+                    );
+                    if created != 0 {
+                        1
+                    } else {
+                        let first = PlatformError::from_last_error("CreateProcessAsUserW");
+                        let created = CreateProcessWithTokenW(
+                            token,
+                            0,
+                            ptr::null(),
+                            command_line.as_mut_ptr(),
+                            flags,
+                            environment_ptr,
+                            current_dir
+                                .as_ref()
+                                .map_or(ptr::null(), |directory| directory.as_ptr()),
+                            &startup.StartupInfo,
+                            &mut info,
+                        );
+                        if created != 0 {
+                            1
+                        } else {
+                            let second = PlatformError::from_last_error("CreateProcessWithTokenW");
+                            return Err(PlatformError::new(
+                                "CreateProcessAsUserW",
+                                second.win32_code(),
+                                format!("{first}; fallback: {second}"),
+                            ));
+                        }
+                    }
+                }
+                None => CreateProcessW(
+                    ptr::null(),
+                    command_line.as_mut_ptr(),
+                    ptr::null(),
+                    ptr::null(),
+                    1,
+                    flags,
+                    environment_ptr,
+                    current_dir
+                        .as_ref()
+                        .map_or(ptr::null(), |directory| directory.as_ptr()),
+                    &startup.StartupInfo,
+                    &mut info,
+                ),
+            }
         };
         if ok == 0 {
             return Err(PlatformError::from_last_error("CreateProcessW"));
         }
         let process = OwnedKernelHandle(info.hProcess);
         let thread = OwnedKernelHandle(info.hThread);
-        if let Err(error) = job.assign_process_handle(process.0) {
+        if !job_attached && let Err(error) = job.assign_process_handle(process.0) {
             // SAFETY: the suspended process handle is valid and still owned here.
             unsafe { TerminateProcess(process.0, 1) };
             return Err(error);
@@ -910,6 +1048,10 @@ mod imp {
             Ok(())
         }
 
+        pub fn set_process_memory_limit(&self, _bytes: u64) -> Result<(), PlatformError> {
+            Err(PlatformError::unsupported("SetInformationJobObject"))
+        }
+
         pub fn active_processes(&self) -> Result<u32, PlatformError> {
             Ok(0)
         }
@@ -986,6 +1128,8 @@ mod imp {
     }
 }
 
+#[cfg(windows)]
+pub(crate) use imp::spawn_piped_with_token;
 pub use imp::{
     ChildPipes, Job, SpawnedProcess, descendant_pids, is_process_alive, spawn_in_job,
     spawn_in_job_piped, spawn_in_job_piped_stdin, spawn_process_in_job,
