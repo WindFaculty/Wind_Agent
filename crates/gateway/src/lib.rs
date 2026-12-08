@@ -11,6 +11,7 @@ pub mod error;
 pub mod providers;
 pub mod scheduler;
 pub mod sse;
+pub mod translate;
 pub mod types;
 
 pub use catalog::{CatalogError, CatalogModel, DEFAULT_CONTEXT_WINDOW, ModelCatalogEntry};
@@ -19,6 +20,6 @@ pub use error::{GatewayError, parse_retry_after};
 pub use providers::{DEFAULT_IDLE_TIMEOUT, Provider};
 pub use scheduler::{Gateway, GatewayConfig, NoopUsageSink, UsageRecord, UsageSink};
 pub use types::{
-    FinishReason, Message, ModelEvent, ModelGateway, ModelRequest, Part, ReasoningEffort, Role,
-    ToolChoice, ToolSpec, Usage,
+    FinishReason, ImageSource, Message, ModelEvent, ModelGateway, ModelRequest, Part,
+    ReasoningEffort, Role, ToolChoice, ToolKindIr, ToolSpec, Usage,
 };

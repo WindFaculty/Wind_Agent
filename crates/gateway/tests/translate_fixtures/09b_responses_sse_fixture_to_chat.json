@@ -1,0 +1,28 @@
+{
+  "name": "windrouter_responses_sse_fixture_to_chat",
+  "source": "windrouter tests/contract/fixtures/openai_responses_sse.json",
+  "transform": "responses_stream_to_chat",
+  "note": "Expected Chat stream a Responses->Chat gateway must emit. hermesllm has no Responses-upstream streaming arm.",
+  "input": {
+    "frames": [
+      {"event": "response.created", "data": {"type": "response.created", "response": {"id": "resp_test01", "object": "response", "status": "in_progress", "model": "gpt-test-model"}}},
+      {"event": "response.output_item.added", "data": {"type": "response.output_item.added", "output_index": 0, "item": {"type": "reasoning", "id": "rs_test01", "summary": []}}},
+      {"event": "response.output_item.added", "data": {"type": "response.output_item.added", "output_index": 1, "item": {"type": "function_call", "id": "fc_test01", "call_id": "call_test01", "name": "get_weather", "arguments": ""}}},
+      {"event": "response.function_call_arguments.delta", "data": {"type": "response.function_call_arguments.delta", "item_id": "fc_test01", "output_index": 1, "delta": "{\"city\""}},
+      {"event": "response.function_call_arguments.delta", "data": {"type": "response.function_call_arguments.delta", "item_id": "fc_test01", "output_index": 1, "delta": ": \"Hanoi\"}"}},
+      {"event": "response.output_item.done", "data": {"type": "response.output_item.done", "output_index": 1, "item": {"type": "function_call", "id": "fc_test01", "call_id": "call_test01", "name": "get_weather", "arguments": "{\"city\": \"Hanoi\"}", "status": "completed"}}},
+      {"event": "response.completed", "data": {"type": "response.completed", "response": {"id": "resp_test01", "status": "completed", "usage": {"input_tokens": 12, "output_tokens": 34, "total_tokens": 46}}}}
+    ]
+  },
+  "expected": {
+    "frames": [
+      {"data": {"id": "resp_test01", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "gpt-test-model", "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": null}]}},
+      {"data": {"id": "resp_test01", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "gpt-test-model", "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "call_test01", "type": "function", "function": {"name": "get_weather", "arguments": ""}}]}, "finish_reason": null}]}},
+      {"data": {"id": "resp_test01", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "gpt-test-model", "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\""}}]}, "finish_reason": null}]}},
+      {"data": {"id": "resp_test01", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "gpt-test-model", "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": ": \"Hanoi\"}"}}]}, "finish_reason": null}]}},
+      {"data": {"id": "resp_test01", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "gpt-test-model", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}},
+      {"data": {"id": "resp_test01", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "gpt-test-model", "choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 34, "total_tokens": 46}}},
+      {"data": "[DONE]"}
+    ]
+  }
+}

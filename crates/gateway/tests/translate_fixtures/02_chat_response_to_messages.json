@@ -1,0 +1,54 @@
+{
+  "name": "chat_response_thinking_tools_cache",
+  "source": "windrouter tests/unit/test_protocol_translation.py::test_response_translation_thinking_tools_and_errors",
+  "transform": "chat_response_to_messages",
+  "note": "WindRouter minimal response was given standard object/created/model fields so the case exercises translation, not serde defaults.",
+  "input": {
+    "id": "chatcmpl-1",
+    "object": "chat.completion",
+    "created": 1700000000,
+    "model": "chat-test-model",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "reasoning_content": "plan",
+          "content": "Calling tool",
+          "tool_calls": [
+            {
+              "id": "call_1",
+              "type": "function",
+              "function": {"name": "get_time", "arguments": "{\"city\":\"Hanoi\"}"}
+            }
+          ]
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 20,
+      "completion_tokens": 10,
+      "total_tokens": 30,
+      "prompt_tokens_details": {"cached_tokens": 4}
+    }
+  },
+  "expected": {
+    "id": "msg_chatcmpl-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-alias",
+    "content": [
+      {"type": "thinking", "thinking": "plan"},
+      {"type": "text", "text": "Calling tool"},
+      {"type": "tool_use", "id": "call_1", "name": "get_time", "input": {"city": "Hanoi"}}
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "usage": {
+      "input_tokens": 20,
+      "output_tokens": 10,
+      "cache_read_input_tokens": 4
+    }
+  }
+}

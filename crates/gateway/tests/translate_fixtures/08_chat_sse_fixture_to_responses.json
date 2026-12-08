@@ -1,0 +1,28 @@
+{
+  "name": "windrouter_chat_sse_fixture_to_responses",
+  "source": "windrouter tests/contract/fixtures/openai_chat_completions_sse.json",
+  "transform": "chat_stream_to_responses",
+  "note": "created added to chunks for hermesllm. Expected from ResponsesToChatCompletionsTranslator.translate_stream with client_model gpt-5-codex.",
+  "input": {
+    "frames": [
+      {"data": {"id": "chatcmpl-test01", "object": "chat.completion.chunk", "created": 1700000000, "model": "gpt-test-model", "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_test01", "type": "function", "function": {"name": "get_weather", "arguments": ""}}]}, "finish_reason": null}]}},
+      {"data": {"id": "chatcmpl-test01", "object": "chat.completion.chunk", "created": 1700000000, "model": "gpt-test-model", "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Hano"}}]}, "finish_reason": null}]}},
+      {"data": {"id": "chatcmpl-test01", "object": "chat.completion.chunk", "created": 1700000000, "model": "gpt-test-model", "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "i\"}"}}]}, "finish_reason": null}]}},
+      {"data": {"id": "chatcmpl-test01", "object": "chat.completion.chunk", "created": 1700000000, "model": "gpt-test-model", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}},
+      {"data": {"id": "chatcmpl-test01", "object": "chat.completion.chunk", "created": 1700000000, "model": "gpt-test-model", "choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 18, "total_tokens": 27}}},
+      {"data": "[DONE]"}
+    ]
+  },
+  "expected": {
+    "frames": [
+      {"event": "response.created", "data": {"type": "response.created", "response": {"id": "<generated:resp_>", "object": "response", "created_at": "<timestamp>", "status": "in_progress", "model": "gpt-5-codex", "output": [], "output_text": ""}}},
+      {"event": "response.in_progress", "data": {"type": "response.in_progress", "response": {"id": "<generated:resp_>", "object": "response", "created_at": "<timestamp>", "status": "in_progress", "model": "gpt-5-codex", "output": [], "output_text": ""}}},
+      {"event": "response.output_item.added", "data": {"type": "response.output_item.added", "output_index": 0, "item": {"id": "<generated:fc_>", "type": "function_call", "status": "in_progress", "call_id": "call_test01", "name": "get_weather", "arguments": ""}}},
+      {"event": "response.function_call_arguments.delta", "data": {"type": "response.function_call_arguments.delta", "item_id": "<generated:fc_>", "output_index": 0, "delta": "{\"city\": \"Hano"}},
+      {"event": "response.function_call_arguments.delta", "data": {"type": "response.function_call_arguments.delta", "item_id": "<generated:fc_>", "output_index": 0, "delta": "i\"}"}},
+      {"event": "response.function_call_arguments.done", "data": {"type": "response.function_call_arguments.done", "item_id": "<generated:fc_>", "output_index": 0, "arguments": "{\"city\": \"Hanoi\"}"}},
+      {"event": "response.output_item.done", "data": {"type": "response.output_item.done", "output_index": 0, "item": {"id": "<generated:fc_>", "type": "function_call", "status": "completed", "call_id": "call_test01", "name": "get_weather", "arguments": "{\"city\": \"Hanoi\"}"}}},
+      {"event": "response.completed", "data": {"type": "response.completed", "response": {"id": "<generated:resp_>", "object": "response", "created_at": "<timestamp>", "status": "completed", "model": "gpt-5-codex", "output": [{"id": "<generated:fc_>", "type": "function_call", "status": "completed", "call_id": "call_test01", "name": "get_weather", "arguments": "{\"city\": \"Hanoi\"}"}], "output_text": "", "usage": {"input_tokens": 9, "output_tokens": 18, "total_tokens": 27}}}}
+    ]
+  }
+}

@@ -22,13 +22,16 @@ pub struct ModelRequest {
     pub max_output_tokens: Option<u32>,
     pub temperature: Option<f32>,
     pub reasoning_effort: Option<ReasoningEffort>,
+    /// Provider stop sequences, in client order.
+    pub stop: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolChoice {
     Auto,
     None,
     Required,
+    Named(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +94,16 @@ pub enum Part {
         content: String,
         is_error: bool,
     },
+    Image {
+        media_type: String,
+        source: ImageSource,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageSource {
+    Base64(String),
+    Url(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,6 +112,17 @@ pub struct ToolSpec {
     pub description: String,
     /// JSON Schema of the tool arguments.
     pub parameters: Value,
+    pub kind: ToolKindIr,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum ToolKindIr {
+    /// A regular JSON-schema function tool.
+    #[default]
+    Function,
+    /// A freeform custom tool (Codex `apply_patch`); `format` is the client's
+    /// grammar hint.
+    Custom { format: Option<Value> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

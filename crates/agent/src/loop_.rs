@@ -211,6 +211,7 @@ impl Session {
                 max_output_tokens: None,
                 temperature: None,
                 reasoning_effort: None,
+                stop: Vec::new(),
             };
             let stream = self
                 .stream_model_call(

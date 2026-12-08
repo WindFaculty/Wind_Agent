@@ -1,0 +1,74 @@
+{
+  "name": "own_parallel_tool_calls",
+  "source": "own",
+  "transform": "chat_response_to_messages",
+  "note": "Two Chat tool_calls -> two Anthropic tool_use blocks in order.",
+  "ignore": [
+    "/id",
+    "/model",
+    "/usage",
+    "/stop_sequence"
+  ],
+  "input": {
+    "id": "chatcmpl_p1",
+    "object": "chat.completion",
+    "created": 1700000000,
+    "model": "chat-test-model",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call_a",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Hanoi\"}"
+              }
+            },
+            {
+              "id": "call_b",
+              "type": "function",
+              "function": {
+                "name": "get_time",
+                "arguments": "{\"tz\":\"UTC\"}"
+              }
+            }
+          ]
+        },
+        "finish_reason": "tool_calls"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 10,
+      "completion_tokens": 20,
+      "total_tokens": 30
+    }
+  },
+  "expected": {
+    "role": "assistant",
+    "type": "message",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "call_a",
+        "name": "get_weather",
+        "input": {
+          "city": "Hanoi"
+        }
+      },
+      {
+        "type": "tool_use",
+        "id": "call_b",
+        "name": "get_time",
+        "input": {
+          "tz": "UTC"
+        }
+      }
+    ],
+    "stop_reason": "tool_use"
+  }
+}

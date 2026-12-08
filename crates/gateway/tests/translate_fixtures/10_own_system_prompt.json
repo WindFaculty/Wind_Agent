@@ -1,0 +1,22 @@
+{
+  "name": "own_system_prompt_blocks",
+  "source": "own",
+  "transform": "messages_request_to_chat",
+  "note": "System blocks with cache_control. Expected: joined system text; cache marker is not representable in plain Chat and is dropped.",
+  "ignore": ["/model", "/max_tokens", "/max_completion_tokens", "/stream", "/temperature", "/top_p", "/tools", "/tool_choice", "/stop", "/stream_options"],
+  "input": {
+    "model": "m",
+    "max_tokens": 16,
+    "system": [
+      {"type": "text", "text": "Rule A", "cache_control": {"type": "ephemeral"}},
+      {"type": "text", "text": "Rule B"}
+    ],
+    "messages": [{"role": "user", "content": "hi"}]
+  },
+  "expected": {
+    "messages": [
+      {"role": "system", "content": "Rule A\nRule B"},
+      {"role": "user", "content": "hi"}
+    ]
+  }
+}
