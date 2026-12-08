@@ -1903,8 +1903,21 @@ impl Inner {
                                             &known,
                                         )
                                         .await;
-                                        let _ = ollama::warm_model(&client, &base_url, &warm_model)
-                                            .await;
+                                        // Decision models (tev1, nimble) only serve
+                                        // `/v1/systemone`; `/api/generate` refuses them
+                                        // ("does not support generate"), so warm through
+                                        // the same endpoint the classifier uses.
+                                        if let Ok(decider) =
+                                            HttpDecisionClient::ollama(&warm_model, Some(&base_url))
+                                        {
+                                            let request = crate::decision::DecisionRequest {
+                                                state: "warm-up".to_string(),
+                                                questions: crate::auto::classifier_questions(),
+                                                images: Vec::new(),
+                                                deadline: Duration::from_secs(60),
+                                            };
+                                            let _ = decider.decide(&request).await;
+                                        }
                                     });
                                     cold_note = Some(
                                         "Model phân loại cục bộ chưa nạp; dùng phân loại nhanh và đang nạp sẵn ở nền."

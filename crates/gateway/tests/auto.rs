@@ -431,6 +431,22 @@ async fn cold_ollama_classifier_uses_deterministic_and_warms_in_background_respe
                 },
             ),
         )
+        // Decision models are warmed through the endpoint they serve; Ollama
+        // refuses `/api/generate` loads for them ("does not support generate").
+        .route(
+            "/v1/systemone",
+            post(
+                |State(state): State<WarmMockState>, body: Bytes| async move {
+                    let payload: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                    state.generates.lock().unwrap().push(payload);
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(json!({ "answers": {} }).to_string()))
+                        .unwrap()
+                },
+            ),
+        )
         .with_state(state.clone());
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -489,6 +505,10 @@ async fn cold_ollama_classifier_uses_deterministic_and_warms_in_background_respe
             assert_eq!(seen[0]["keep_alive"], 0);
             assert_eq!(seen[1]["model"], "tev1:4b-q4_K_M");
             assert_eq!(seen[1]["keep_alive"], "10m");
+            assert_eq!(
+                seen[1]["state"], "warm-up",
+                "warm-up goes through /v1/systemone"
+            );
             break;
         }
         assert!(

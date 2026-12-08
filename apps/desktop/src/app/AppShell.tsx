@@ -26,13 +26,25 @@ import { closeCentreTab, restoreWorkspaceTabs } from "./tabsActions";
 const SIDE_VIEWS: ActivityView[] = ["explorer", "sessions", "review", "browser"];
 
 function saveLayout(json: string): void {
+  let host: ReturnType<typeof activeHost>;
   try {
-    const host = activeHost();
-    const settings = useSettingsStore.getState().settings;
-    void useSettingsStore.getState().save(host, { ...settings, ui_layout: json });
+    host = activeHost();
   } catch {
     // Host is not ready yet; the next layout change retries.
+    return;
   }
+  // settings/update replaces every field, so merge the layout into the host's
+  // current settings: a cached copy would revert changes saved elsewhere since
+  // startup (for example another panel's save still in flight).
+  void (async () => {
+    try {
+      await useSettingsStore.getState().load(host, true);
+    } catch {
+      // Keep the cached copy; load() records the error itself.
+    }
+    const settings = useSettingsStore.getState().settings;
+    await useSettingsStore.getState().save(host, { ...settings, ui_layout: json });
+  })();
 }
 
 export function AppShell() {

@@ -755,6 +755,14 @@ fn fs_write_is_rejected_while_a_turn_runs() {
         }),
     );
     assert_eq!(error_code(&blocked), "workspace_busy", "{blocked}");
+    // The desktop shows the edit lock from this notification (WB-10).
+    let lock = host
+        .workspace_updates(&workspace_id)
+        .into_iter()
+        .find(|update| update["update"]["type"] == "lock_changed");
+    let lock = lock.expect("lock_changed is sent while a turn runs");
+    assert_eq!(lock["update"]["locked"], true, "{lock}");
+    assert_eq!(lock["update"]["by_turn_id"], turn_id.as_str(), "{lock}");
     assert_eq!(
         blocked
             .pointer("/error/data/turn_id")
