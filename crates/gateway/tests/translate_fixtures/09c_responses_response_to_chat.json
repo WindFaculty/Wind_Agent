@@ -1,0 +1,35 @@
+{
+  "name": "responses_response_to_chat",
+  "source": "windrouter tests/contract/fixtures/openai_responses_sse.json (completed response shape)",
+  "transform": "responses_response_to_chat",
+  "note": "Expected Chat response for a Responses client payload. hermesllm has no Responses-response -> Chat conversion.",
+  "input": {
+    "id": "resp_test01",
+    "object": "response",
+    "created_at": 1700000000,
+    "status": "completed",
+    "model": "gpt-test-model",
+    "output": [
+      {"type": "function_call", "id": "fc_test01", "call_id": "call_test01", "name": "get_weather", "arguments": "{\"city\": \"Hanoi\"}", "status": "completed"}
+    ],
+    "usage": {"input_tokens": 12, "output_tokens": 34, "total_tokens": 46}
+  },
+  "expected": {
+    "id": "resp_test01",
+    "object": "chat.completion",
+    "created": "<timestamp>",
+    "model": "gpt-test-model",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [{"id": "call_test01", "type": "function", "function": {"name": "get_weather", "arguments": "{\"city\": \"Hanoi\"}"}}]
+        },
+        "finish_reason": "tool_calls"
+      }
+    ],
+    "usage": {"prompt_tokens": 12, "completion_tokens": 34, "total_tokens": 46}
+  }
+}

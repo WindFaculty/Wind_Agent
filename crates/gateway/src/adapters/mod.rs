@@ -14,7 +14,10 @@ use tokio_util::sync::CancellationToken;
 use crate::error::GatewayError;
 use crate::sse::{SseEvent, SseParser};
 
-pub(crate) enum Flow {
+/// Control flow of one upstream SSE frame; public so the translation
+/// conformance tests drive the same parser as `stream()`.
+#[doc(hidden)]
+pub enum Flow {
     Continue,
     Done,
 }

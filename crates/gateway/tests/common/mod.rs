@@ -800,6 +800,7 @@ pub fn request(fixture: &Fixture) -> ModelRequest {
         max_output_tokens: Some(128),
         temperature: None,
         reasoning_effort: None,
+        stop: Vec::new(),
     }
 }
 

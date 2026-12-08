@@ -1,0 +1,27 @@
+{
+  "name": "windrouter_chat_sse_fixture_to_messages",
+  "source": "windrouter tests/contract/fixtures/openai_chat_completions_sse.json",
+  "transform": "chat_stream_to_messages",
+  "note": "Fixture chunks have no created field; added 1700000000 because hermesllm ChatCompletionsStreamResponse requires it. Expected from AnthropicToOpenAITranslator.translate_stream with client_model claude-test-model.",
+  "input": {
+    "frames": [
+      {"data": {"id": "chatcmpl-test01", "object": "chat.completion.chunk", "created": 1700000000, "model": "gpt-test-model", "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_test01", "type": "function", "function": {"name": "get_weather", "arguments": ""}}]}, "finish_reason": null}]}},
+      {"data": {"id": "chatcmpl-test01", "object": "chat.completion.chunk", "created": 1700000000, "model": "gpt-test-model", "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\": \"Hano"}}]}, "finish_reason": null}]}},
+      {"data": {"id": "chatcmpl-test01", "object": "chat.completion.chunk", "created": 1700000000, "model": "gpt-test-model", "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "i\"}"}}]}, "finish_reason": null}]}},
+      {"data": {"id": "chatcmpl-test01", "object": "chat.completion.chunk", "created": 1700000000, "model": "gpt-test-model", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}},
+      {"data": {"id": "chatcmpl-test01", "object": "chat.completion.chunk", "created": 1700000000, "model": "gpt-test-model", "choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 18, "total_tokens": 27}}},
+      {"data": "[DONE]"}
+    ]
+  },
+  "expected": {
+    "frames": [
+      {"event": "message_start", "data": {"type": "message_start", "message": {"id": "<generated:msg_>", "type": "message", "role": "assistant", "model": "claude-test-model", "content": [], "stop_reason": null, "stop_sequence": null, "usage": {"input_tokens": 0, "output_tokens": 0}}}},
+      {"event": "content_block_start", "data": {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "call_test01", "name": "get_weather", "input": {}}}},
+      {"event": "content_block_delta", "data": {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "{\"city\": \"Hano"}}},
+      {"event": "content_block_delta", "data": {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "i\"}"}}},
+      {"event": "content_block_stop", "data": {"type": "content_block_stop", "index": 0}},
+      {"event": "message_delta", "data": {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": null}, "usage": {"input_tokens": 9, "output_tokens": 18}}},
+      {"event": "message_stop", "data": {"type": "message_stop"}}
+    ]
+  }
+}

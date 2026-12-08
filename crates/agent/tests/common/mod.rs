@@ -244,6 +244,7 @@ pub fn request_text(request: &ModelRequest) -> String {
                     text.push_str(value);
                     text.push('\n');
                 }
+                windagent_gateway::Part::Image { .. } => {}
             }
         }
     }

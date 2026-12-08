@@ -258,6 +258,7 @@ impl ToolRegistry {
                     name: manifest.name.clone(),
                     description: manifest.description.clone(),
                     parameters: manifest.parameters.clone(),
+                    kind: windagent_gateway::ToolKindIr::Function,
                 }
             })
             .collect()

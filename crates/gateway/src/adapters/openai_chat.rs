@@ -12,7 +12,8 @@ use zeroize::Zeroizing;
 use crate::error::GatewayError;
 use crate::providers::Provider;
 use crate::types::{
-    FinishReason, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice, ToolSpec, Usage,
+    FinishReason, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice, ToolKindIr, ToolSpec,
+    Usage,
 };
 
 use super::{Flow, drive_sse, parse_json, provider_error, send};
@@ -55,7 +56,8 @@ pub(crate) async fn stream(
     Ok(())
 }
 
-fn request_body(provider: &Provider, request: &ModelRequest) -> Value {
+#[doc(hidden)]
+pub fn request_body(provider: &Provider, request: &ModelRequest) -> Value {
     let mut body = Map::new();
     body.insert("model".into(), json!(request.model.model_id.as_str()));
     let mut messages = Vec::new();
@@ -72,20 +74,17 @@ fn request_body(provider: &Provider, request: &ModelRequest) -> Value {
     }
     if request.tools.is_empty() {
         if request.tool_choice != ToolChoice::Auto {
-            body.insert(
-                "tool_choice".into(),
-                json!(tool_choice(request.tool_choice)),
-            );
+            body.insert("tool_choice".into(), tool_choice(&request.tool_choice));
         }
     } else {
         body.insert("tools".into(), tools(&request.tools));
-        body.insert(
-            "tool_choice".into(),
-            json!(tool_choice(request.tool_choice)),
-        );
+        body.insert("tool_choice".into(), tool_choice(&request.tool_choice));
     }
     if let Some(max_tokens) = request.max_output_tokens {
         body.insert("max_tokens".into(), json!(max_tokens));
+    }
+    if !request.stop.is_empty() {
+        body.insert("stop".into(), json!(request.stop));
     }
     if let Some(temperature) = request.temperature {
         body.insert("temperature".into(), json!(temperature));
@@ -99,8 +98,7 @@ fn request_body(provider: &Provider, request: &ModelRequest) -> Value {
 fn push_messages(messages: &mut Vec<Value>, message: &Message) {
     match message.role {
         Role::User => {
-            let text = joined_text(message);
-            messages.push(json!({"role": "user", "content": text}));
+            messages.push(json!({"role": "user", "content": user_content(message)}));
         }
         Role::Assistant => {
             let mut entry = Map::new();
@@ -165,41 +163,78 @@ fn joined_text(message: &Message) -> String {
         .collect()
 }
 
+fn user_content(message: &Message) -> Value {
+    if !message
+        .parts
+        .iter()
+        .any(|part| matches!(part, Part::Image { .. }))
+    {
+        return json!(joined_text(message));
+    }
+    Value::Array(
+        message
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Text(text) => Some(json!({"type": "text", "text": text})),
+                Part::Image { media_type, source } => Some(json!({
+                    "type": "image_url",
+                    "image_url": {"url": crate::translate::apply_patch::image_url(media_type, source)},
+                })),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
 fn tools(tools: &[ToolSpec]) -> Value {
     Value::Array(
         tools
             .iter()
-            .map(|tool| {
-                json!({
+            .map(|tool| match &tool.kind {
+                ToolKindIr::Function => json!({
                     "type": "function",
                     "function": {
                         "name": tool.name,
                         "description": tool.description,
                         "parameters": tool.parameters,
                     },
-                })
+                }),
+                ToolKindIr::Custom { format } => {
+                    crate::translate::apply_patch::custom_tool_as_function(tool, format.clone())
+                }
             })
             .collect(),
     )
 }
 
-fn tool_choice(choice: ToolChoice) -> &'static str {
+fn tool_choice(choice: &ToolChoice) -> Value {
     match choice {
-        ToolChoice::Auto => "auto",
-        ToolChoice::None => "none",
-        ToolChoice::Required => "required",
+        ToolChoice::Auto => json!("auto"),
+        ToolChoice::None => json!("none"),
+        ToolChoice::Required => json!("required"),
+        ToolChoice::Named(name) => json!({"type": "function", "function": {"name": name}}),
     }
 }
 
+/// Shared by `stream()` and the translation conformance tests so both decode a
+/// frame identically.
+#[doc(hidden)]
 #[derive(Default)]
-struct ChatState {
+pub struct ChatState {
     started: bool,
     finish_emitted: bool,
     tool_started: BTreeSet<u32>,
 }
 
 impl ChatState {
-    fn dispatch(
+    #[doc(hidden)]
+    pub fn finish_emitted(&self) -> bool {
+        self.finish_emitted
+    }
+
+    #[doc(hidden)]
+    pub fn dispatch(
         &mut self,
         value: &Value,
         emit: &mut (dyn FnMut(ModelEvent) + Send),

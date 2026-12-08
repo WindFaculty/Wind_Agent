@@ -1,0 +1,34 @@
+{
+  "name": "windrouter_anthropic_sse_fixture_to_chat",
+  "source": "windrouter tests/contract/fixtures/anthropic_messages_sse.json",
+  "transform": "messages_stream_to_chat",
+  "note": "Reverse of WindRouter's implemented direction; expected is the Chat stream a Messages->Chat gateway must emit (role, reasoning_content, tool_calls, usage, [DONE]).",
+  "input": {
+    "frames": [
+      {"event": "ping", "data": {"type": "ping"}},
+      {"event": "message_start", "data": {"type": "message_start", "message": {"id": "msg_test01", "role": "assistant", "usage": {"input_tokens": 25, "cache_read_input_tokens": 1024, "cache_creation_input_tokens": 512, "output_tokens": 1}}}},
+      {"event": "content_block_start", "data": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}},
+      {"event": "content_block_delta", "data": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "Analyze the weather request before answering."}}},
+      {"event": "content_block_delta", "data": {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "sig_test_abc123"}}},
+      {"event": "content_block_stop", "data": {"type": "content_block_stop", "index": 0}},
+      {"event": "content_block_start", "data": {"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "toolu_test01", "name": "get_weather", "input": {}}}},
+      {"event": "content_block_delta", "data": {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": "{\"city\":"}}},
+      {"event": "content_block_delta", "data": {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": " \"Hanoi\"}"}}},
+      {"event": "content_block_stop", "data": {"type": "content_block_stop", "index": 1}},
+      {"event": "message_delta", "data": {"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 57}}},
+      {"event": "message_stop", "data": {"type": "message_stop"}}
+    ]
+  },
+  "expected": {
+    "frames": [
+      {"data": {"id": "<generated:msg_>", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "claude-test-model", "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": null}]}},
+      {"data": {"id": "<generated:msg_>", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "claude-test-model", "choices": [{"index": 0, "delta": {"reasoning_content": "Analyze the weather request before answering."}, "finish_reason": null}]}},
+      {"data": {"id": "<generated:msg_>", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "claude-test-model", "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "toolu_test01", "type": "function", "function": {"name": "get_weather", "arguments": ""}}]}, "finish_reason": null}]}},
+      {"data": {"id": "<generated:msg_>", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "claude-test-model", "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"city\":"}}]}, "finish_reason": null}]}},
+      {"data": {"id": "<generated:msg_>", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "claude-test-model", "choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": " \"Hanoi\"}"}}]}, "finish_reason": null}]}},
+      {"data": {"id": "<generated:msg_>", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "claude-test-model", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}},
+      {"data": {"id": "<generated:msg_>", "object": "chat.completion.chunk", "created": "<timestamp>", "model": "claude-test-model", "choices": [], "usage": {"prompt_tokens": 25, "completion_tokens": 57, "total_tokens": 82, "prompt_tokens_details": {"cached_tokens": 1024}}}},
+      {"data": "[DONE]"}
+    ]
+  }
+}

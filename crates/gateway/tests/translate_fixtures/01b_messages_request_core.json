@@ -1,0 +1,108 @@
+{
+  "name": "messages_request_core_without_server_tool",
+  "source": "windrouter tests/unit/test_protocol_translation.py::test_request_translation_messages_tools_images_and_headers (server tool removed)",
+  "transform": "messages_request_to_chat",
+  "note": "Same fixture with Anthropic server tool web_search_20250305 removed: hermesllm MessagesTool requires input_schema on every tool.",
+  "input": {
+    "model": "claude-sonnet-4",
+    "max_tokens": 512,
+    "temperature": 0.4,
+    "stop_sequences": ["s1", "s2", "s3", "s4", "s5"],
+    "system": [
+      {"type": "text", "text": "Sys A", "cache_control": {"type": "ephemeral"}},
+      {"type": "text", "text": "Sys B"}
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {"type": "text", "text": "Look at this"},
+          {
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/png", "data": "AQID"}
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {"type": "thinking", "thinking": "hidden", "signature": "sig"},
+          {"type": "text", "text": "Checking"},
+          {"type": "tool_use", "id": "toolu_1", "name": "read_file", "input": {"p": "a.py"}}
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_1",
+            "content": [{"type": "text", "text": "file body"}]
+          },
+          {"type": "text", "text": "Now summarize"}
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "read_file",
+        "description": "Read a file",
+        "input_schema": {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "type": "object",
+          "properties": {"p": {"type": "string"}},
+          "additionalProperties": false
+        }
+      }
+    ],
+    "tool_choice": {"type": "any"},
+    "stream": true
+  },
+  "expected": {
+    "model": "minimaxai/minimax-m3.1-flash",
+    "max_tokens": 512,
+    "temperature": 0.4,
+    "stream": true,
+    "stream_options": {"include_usage": true},
+    "stop": ["s1", "s2", "s3", "s4", "s5"],
+    "tool_choice": "required",
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "read_file",
+          "description": "Read a file",
+          "parameters": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "type": "object",
+            "properties": {"p": {"type": "string"}},
+            "additionalProperties": false
+          }
+        }
+      }
+    ],
+    "messages": [
+      {"role": "system", "content": "Sys A\nSys B"},
+      {
+        "role": "user",
+        "content": [
+          {"type": "text", "text": "Look at this"},
+          {"type": "image_url", "image_url": {"url": "data:image/png;base64,AQID"}}
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": "Checking",
+        "tool_calls": [
+          {
+            "id": "toolu_1",
+            "type": "function",
+            "function": {"name": "read_file", "arguments": "{\"p\":\"a.py\"}"}
+          }
+        ]
+      },
+      {"role": "tool", "tool_call_id": "toolu_1", "content": "file body"},
+      {"role": "user", "content": "Now summarize"}
+    ]
+  }
+}

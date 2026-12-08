@@ -1,0 +1,26 @@
+{
+  "name": "chat_stream_text_to_responses",
+  "source": "windrouter tests/integration/test_resilient_router.py::test_codex_responses_stream_translates_and_fails_over",
+  "transform": "chat_stream_to_responses",
+  "note": "created/model/object added to chunks. Expected full frame sequence transcribed from ResponsesToChatCompletionsTranslator.translate_stream.",
+  "input": {
+    "frames": [
+      {"data": {"id": "c2", "object": "chat.completion.chunk", "created": 1700000000, "model": "chat-test-model", "choices": [{"index": 0, "delta": {"content": "42"}, "finish_reason": null}]}},
+      {"data": {"id": "c2", "object": "chat.completion.chunk", "created": 1700000000, "model": "chat-test-model", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 6, "completion_tokens": 1, "total_tokens": 7}}},
+      {"data": "[DONE]"}
+    ]
+  },
+  "expected": {
+    "frames": [
+      {"event": "response.created", "data": {"type": "response.created", "response": {"id": "<generated:resp_>", "object": "response", "created_at": "<timestamp>", "status": "in_progress", "model": "auto", "output": [], "output_text": ""}}},
+      {"event": "response.in_progress", "data": {"type": "response.in_progress", "response": {"id": "<generated:resp_>", "object": "response", "created_at": "<timestamp>", "status": "in_progress", "model": "auto", "output": [], "output_text": ""}}},
+      {"event": "response.output_item.added", "data": {"type": "response.output_item.added", "output_index": 0, "item": {"id": "<generated:msg_>", "type": "message", "status": "in_progress", "role": "assistant", "content": []}}},
+      {"event": "response.content_part.added", "data": {"type": "response.content_part.added", "item_id": "<generated:msg_>", "output_index": 0, "content_index": 0, "part": {"type": "output_text", "text": "", "annotations": []}}},
+      {"event": "response.output_text.delta", "data": {"type": "response.output_text.delta", "item_id": "<generated:msg_>", "output_index": 0, "content_index": 0, "delta": "42"}},
+      {"event": "response.output_text.done", "data": {"type": "response.output_text.done", "item_id": "<generated:msg_>", "output_index": 0, "content_index": 0, "text": "42"}},
+      {"event": "response.content_part.done", "data": {"type": "response.content_part.done", "item_id": "<generated:msg_>", "output_index": 0, "content_index": 0, "part": {"type": "output_text", "text": "42", "annotations": []}}},
+      {"event": "response.output_item.done", "data": {"type": "response.output_item.done", "output_index": 0, "item": {"id": "<generated:msg_>", "type": "message", "status": "completed", "role": "assistant", "content": [{"type": "output_text", "text": "42", "annotations": []}]}}},
+      {"event": "response.completed", "data": {"type": "response.completed", "response": {"id": "<generated:resp_>", "object": "response", "created_at": "<timestamp>", "status": "completed", "model": "auto", "output": [{"id": "<generated:msg_>", "type": "message", "status": "completed", "role": "assistant", "content": [{"type": "output_text", "text": "42", "annotations": []}]}], "output_text": "42", "usage": {"input_tokens": 6, "output_tokens": 1, "total_tokens": 7}}}}
+    ]
+  }
+}
