@@ -69,6 +69,9 @@ export interface ToolCallState {
   argsPreview?: string;
   outputPreview?: string;
   contentRef?: string;
+  /** Wall clock from the live event stream; absent for replayed history. */
+  startedAt?: number;
+  finishedAt?: number;
 }
 
 export interface ChatItemState {
@@ -93,6 +96,9 @@ export interface TurnRecord {
   error?: string;
   routing?: RoutingDecision;
   startedSeq: number;
+  /** Wall clock from live events; history replays leave these unset. */
+  startedAt?: number;
+  finishedAt?: number;
   /** Created from a page that began mid-turn; merged when the real turn id appears. */
   synthetic?: boolean;
 }
@@ -117,6 +123,8 @@ export interface SessionRecord {
   oldestSeq?: number;
   loadingMore: boolean;
   loadError?: string;
+  /** True while a history page is replayed; timing fields stay unset then. */
+  replaying?: boolean;
 }
 
 export type SessionLoader = (afterSeq: number) => Promise<SessionLoadResult>;
@@ -249,9 +257,15 @@ function setItem(session: SessionRecord, seq: number, itemId: string, create: ()
   addItemToTurn(session, session.currentTurnId, itemId, seq);
 }
 
+/** Event timestamps only make sense for live updates, not replayed history. */
+function liveNow(session: SessionRecord): number | undefined {
+  return session.replaying === true ? undefined : Date.now();
+}
+
 function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate): void {
   switch (update.type) {
     case "turn_started": {
+      const startedAt = liveNow(session);
       if (!session.turns.some((turn) => turn.turnId === update.turn_id)) {
         const adopted = adoptSyntheticTurn(session, update.turn_id, seq);
         if (adopted === -1) {
@@ -262,6 +276,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
             calls: [],
             itemIds: [],
             startedSeq: seq,
+            ...(startedAt === undefined ? {} : { startedAt }),
           });
         } else {
           const turn = session.turns[adopted] as TurnRecord;
@@ -269,6 +284,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
             ...turn,
             parentTurnId: update.parent_turn_id,
             modelRef: update.model_ref,
+            ...(startedAt === undefined ? {} : { startedAt }),
           };
         }
       }
@@ -323,6 +339,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
       return;
     }
     case "tool_call": {
+      const startedAt = liveNow(session);
       setItem(session, seq, update.item_id, () => ({
         itemId: update.item_id,
         seq,
@@ -336,11 +353,19 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
           kind: update.kind,
           status: "pending",
           argsPreview: update.args_preview,
+          ...(startedAt === undefined ? {} : { startedAt }),
         },
       }));
       return;
     }
     case "tool_call_update": {
+      const finishedAt =
+        update.status === "completed" ||
+        update.status === "failed" ||
+        update.status === "denied" ||
+        update.status === "cancelled"
+          ? liveNow(session)
+          : undefined;
       const entry = Object.values(session.items).find(
         (item) => item.tool?.toolCallId === update.tool_call_id,
       );
@@ -360,6 +385,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
             status: update.status,
             outputPreview: update.output_preview,
             contentRef: update.content_ref,
+            ...(finishedAt === undefined ? {} : { finishedAt }),
           },
         }));
         return;
@@ -372,6 +398,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
           status: update.status,
           ...(update.output_preview === undefined ? {} : { outputPreview: update.output_preview }),
           ...(update.content_ref === undefined ? {} : { contentRef: update.content_ref }),
+          ...(finishedAt === undefined ? {} : { finishedAt }),
         },
       };
       return;
@@ -525,6 +552,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
       return;
     }
     case "turn_completed": {
+      const finishedAt = liveNow(session);
       let index = session.turns.findIndex((turn) => turn.turnId === update.turn_id);
       if (index === -1) {
         index = adoptSyntheticTurn(session, update.turn_id, seq);
@@ -538,6 +566,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
           state: update.state,
           stopReason: update.stop_reason,
           error: update.error,
+          ...(finishedAt === undefined ? {} : { finishedAt }),
         });
       } else {
         const turn = session.turns[index] as TurnRecord;
@@ -546,6 +575,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
           state: update.state,
           stopReason: update.stop_reason,
           error: update.error,
+          ...(finishedAt === undefined ? {} : { finishedAt }),
         });
       }
       // Permission approvals are single use and expire with the turn.
@@ -578,8 +608,14 @@ function applyHistoryPage(
       }
     : null;
   const ordered = [...items].sort((left, right) => Number(left.seq) - Number(right.seq));
-  for (const item of ordered) {
-    applyUpdate(session, Number(item.seq), item.update);
+  const wasReplaying = session.replaying;
+  session.replaying = true;
+  try {
+    for (const item of ordered) {
+      applyUpdate(session, Number(item.seq), item.update);
+    }
+  } finally {
+    session.replaying = wasReplaying;
   }
   sortSessionOrder(session);
   if (saved) {

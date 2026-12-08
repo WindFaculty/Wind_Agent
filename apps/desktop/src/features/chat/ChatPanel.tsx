@@ -1,10 +1,19 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { ArrowDown, FileText, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ContentBlock } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
-import { activeHost, historyLoader, loadMoreHistory, retryTurn } from "../../state/runtime";
+import {
+  activeHost,
+  historyLoader,
+  loadMoreHistory,
+  retryTurn,
+} from "../../state/runtime";
+import { useReviewStore } from "../../state/reviewStore";
 import {
   changesetsForTurn,
   useSessionStore,
+  type AppliedChangeSet,
   type ChatItemState,
   type PendingPermission,
   type TurnRecord,
@@ -15,23 +24,59 @@ import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
 import { SubagentCard } from "./SubagentCard";
 import { TodoList } from "./TodoList";
-import { ToolCallCard } from "./ToolCallCard";
+import { ToolCallRow } from "./ToolCallRow";
+import {
+  durationText,
+  formatTokenCount,
+  groupReadCalls,
+  isInterruptedTurn,
+  shouldCollapsePrompt,
+  shouldFollow,
+  toolRowSummary,
+  turnDurationMs,
+  turnHeaderModel,
+  turnStopReason,
+  turnUsage,
+} from "./turnFormat";
+
+const FOLLOW_THRESHOLD = 48;
+
+function UserText({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const collapsible = shouldCollapsePrompt(text);
+  return (
+    <>
+      <p className={`user-text${collapsible && !expanded ? " is-clamped" : ""}`}>{text}</p>
+      {collapsible ? (
+        <button
+          type="button"
+          className="ghost small user-text-toggle"
+          data-testid="user-text-toggle"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? vi.chat.showLess : vi.chat.showMore}
+        </button>
+      ) : null}
+    </>
+  );
+}
 
 function UserContent({ content }: { content: ContentBlock[] }) {
   return (
     <div className="user-content">
       {content.map((block, index) =>
         block.type === "text" ? (
-          <p className="user-text" key={index}>
-            {block.text}
-          </p>
+          <UserText key={index} text={block.text} />
         ) : (
           <div className="file-chip" key={index}>
-            {vi.chat.fileAttachment(
-              block.path,
-              block.range?.start_line ?? 1,
-              block.range?.end_line ?? block.range?.start_line ?? 1,
-            )}
+            <FileText size={12} aria-hidden="true" />
+            <span>
+              {vi.chat.fileAttachment(
+                block.path,
+                block.range?.start_line ?? 1,
+                block.range?.end_line ?? block.range?.start_line ?? 1,
+              )}
+            </span>
           </div>
         ),
       )}
@@ -44,25 +89,39 @@ function MessageItem({
   sessionId,
   itemId,
   modelRef,
+  streaming,
 }: {
   workspaceId: string;
   sessionId: string;
   itemId: string;
   modelRef?: import("../../generated/protocol").ModelRef;
+  streaming: boolean;
 }) {
   const item = useSessionStore((state) => state.sessions[sessionId]?.items[itemId]);
   if (!item) return null;
-  return <ItemBody workspaceId={workspaceId} item={item} modelRef={modelRef} />;
+  return (
+    <ItemBody
+      workspaceId={workspaceId}
+      sessionId={sessionId}
+      item={item}
+      modelRef={modelRef}
+      streaming={streaming}
+    />
+  );
 }
 
 function ItemBody({
   workspaceId,
+  sessionId,
   item,
   modelRef,
+  streaming,
 }: {
   workspaceId: string;
+  sessionId: string;
   item: ChatItemState;
   modelRef?: import("../../generated/protocol").ModelRef;
+  streaming: boolean;
 }) {
   if (item.kind === "user") {
     return (
@@ -81,22 +140,22 @@ function ItemBody({
     );
   }
   if (item.kind === "tool") {
-    return item.tool ? <ToolCallCard tool={item.tool} /> : null;
+    return item.tool ? (
+      <ToolCallRow tool={item.tool} workspaceId={workspaceId} sessionId={sessionId} />
+    ) : null;
   }
   if (item.kind === "subagent") {
     return item.subagent ? (
-      <SubagentCard
-        subagent={item.subagent}
-        workspaceId={workspaceId}
-        modelRef={modelRef}
-      />
+      <SubagentCard subagent={item.subagent} workspaceId={workspaceId} modelRef={modelRef} />
     ) : null;
   }
   return (
     <div className="message message-assistant">
       <span className="message-author">{vi.chat.assistant}</span>
       <Markdown text={item.text} />
-      {!item.complete ? <span className="streaming-dot" aria-hidden="true" /> : null}
+      {streaming && !item.complete ? (
+        <span className="streaming-dot" aria-hidden="true" />
+      ) : null}
     </div>
   );
 }
@@ -117,20 +176,18 @@ function TurnError({ sessionId, turn }: { sessionId: string; turn: TurnRecord })
     }
   }
 
-  const failed = turn.state === "failed" || turn.state === "failed_cleanup" || turn.state === "interrupted";
+  const interrupted = isInterruptedTurn(turn);
   return (
-    <div className="error-card" role="alert">
-      <strong>{failed ? vi.chat.turnFailed : vi.chat.turnCancelled}</strong>
+    <div className={`error-card${interrupted ? " is-warning" : ""}`} role="alert">
+      <strong>{interrupted ? vi.chat.turnInterrupted : vi.chat.turnFailed}</strong>
       {turn.error ? <p>{turn.error}</p> : null}
       <p className="muted">
         {vi.chat.stopReason}: {vi.chat.stopReasonLabel(turn.stopReason ?? "")}
       </p>
       {error ? <p className="error-text">{error}</p> : null}
-      {failed ? (
-        <button type="button" className="ghost small" onClick={() => void retry()} disabled={busy}>
-          {vi.chat.retry}
-        </button>
-      ) : null}
+      <button type="button" className="ghost small" onClick={() => void retry()} disabled={busy}>
+        {vi.chat.retry}
+      </button>
     </div>
   );
 }
@@ -142,11 +199,158 @@ function PendingPermissionCard({
   sessionId: string;
   requestId: string;
 }) {
-  const pending = useSessionStore(
-    (state) => state.sessions[sessionId]?.permissions[requestId],
-  );
+  const pending = useSessionStore((state) => state.sessions[sessionId]?.permissions[requestId]);
   if (!pending) return null;
   return <PermissionCard request={pending.request} />;
+}
+
+function LiveActivity({
+  sessionId,
+  turn,
+}: {
+  sessionId: string;
+  turn: TurnRecord;
+}) {
+  const items = useSessionStore((state) => state.sessions[sessionId]?.items);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const running = turn.itemIds
+    .map((itemId) => items?.[itemId])
+    .reverse()
+    .find(
+      (item) =>
+        item?.tool !== undefined &&
+        (item.tool.status === "pending" || item.tool.status === "running"),
+    );
+  let action: string = vi.chat.live.wait;
+  if (running?.tool) {
+    const summary = toolRowSummary(running.tool);
+    action = vi.chat.live.actions[running.tool.kind](summary.target);
+  } else if (turn.itemIds.some((itemId) => items?.[itemId]?.kind === "assistant")) {
+    action = vi.chat.live.respond;
+  }
+  const seconds = turn.startedAt === undefined ? 0 : Math.max(0, Math.floor((now - turn.startedAt) / 1000));
+  return (
+    <div className="live-activity" data-testid="live-activity" role="status">
+      <Loader2 size={13} className="tool-spin" aria-hidden="true" />
+      <span>{vi.chat.live.elapsed(action, seconds)}</span>
+    </div>
+  );
+}
+
+function turnChangedFiles(changesets: AppliedChangeSet[]) {
+  const files = new Map<
+    string,
+    { path: string; status: AppliedChangeSet["files"][number]["status"]; added: number; removed: number }
+  >();
+  for (const changeset of changesets) {
+    for (const file of changeset.files) {
+      const current = files.get(file.path);
+      files.set(file.path, {
+        path: file.path,
+        status: file.status,
+        added: (current?.added ?? 0) + Number(file.added),
+        removed: (current?.removed ?? 0) + Number(file.removed),
+      });
+    }
+  }
+  return [...files.values()];
+}
+
+const STATUS_LETTERS = { added: "A", modified: "M", deleted: "D", renamed: "R" } as const;
+
+function TurnChanges({
+  workspaceId,
+  sessionId,
+  turnId,
+  changesets,
+}: {
+  workspaceId: string;
+  sessionId: string;
+  turnId: string;
+  changesets: AppliedChangeSet[];
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const files = turnChangedFiles(changesets);
+
+  async function review(action: "keep" | "revert") {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await useReviewStore.getState().review(activeHost(), workspaceId, {
+        turn_id: turnId,
+        scope: "all",
+        targets: [],
+        action,
+      });
+      setMessage(action === "keep" ? vi.chat.keepTurnDone : vi.chat.revertTurnDone);
+    } catch {
+      setMessage(vi.chat.reviewTurnFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="turn-changes" data-testid="turn-changes">
+      <span className="turn-changes-label">{vi.chat.turnChanges}</span>
+      <ul className="turn-change-files">
+        {files.map((file) => (
+          <li key={file.path} className="turn-change-file" data-path={file.path}>
+            <span className={`file-status file-status-${file.status}`}>
+              {STATUS_LETTERS[file.status]}
+            </span>
+            <span className="file-path" title={file.path}>
+              {file.path}
+            </span>
+            <span className="muted">
+              +{file.added} / −{file.removed}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="turn-change-actions">
+        <button
+          type="button"
+          className="small"
+          data-testid="turn-review"
+          onClick={() =>
+            useUiStore.getState().openReview({
+              workspaceId,
+              sessionId,
+              turnId,
+              changesetId: changesets[0]?.changesetId,
+            })
+          }
+        >
+          {vi.chat.reviewTurn}
+        </button>
+        <button
+          type="button"
+          className="ghost small"
+          data-testid="turn-keep"
+          onClick={() => void review("keep")}
+          disabled={busy}
+        >
+          {vi.chat.keepTurn}
+        </button>
+        <button
+          type="button"
+          className="ghost small"
+          data-testid="turn-revert"
+          onClick={() => void review("revert")}
+          disabled={busy}
+        >
+          {vi.chat.revertTurn}
+        </button>
+      </div>
+      {message ? <span className="muted">{message}</span> : null}
+    </div>
+  );
 }
 
 function TurnView({
@@ -161,14 +365,14 @@ function TurnView({
   const turn = useSessionStore((state) =>
     state.sessions[sessionId]?.turns.find((candidate) => candidate.turnId === turnId),
   );
-  const pending = useSessionStore(
-    (state) => state.sessions[sessionId]?.permissions,
+  const pending = useSessionStore((state) => state.sessions[sessionId]?.permissions);
+  const allChangesets = useSessionStore((state) => state.sessions[sessionId]?.changesets);
+  const items = useSessionStore((state) => state.sessions[sessionId]?.items);
+  const running = useSessionStore(
+    (state) => state.sessions[sessionId]?.currentTurnId === turnId,
   );
-  const allChangesets = useSessionStore(
-    (state) => state.sessions[sessionId]?.changesets,
-  );
-  const changesets = changesetsForTurn(allChangesets, turnId);
   if (!turn) return null;
+  const changesets = changesetsForTurn(allChangesets, turnId);
   const showError =
     turn.state === "failed" ||
     turn.state === "failed_cleanup" ||
@@ -178,46 +382,65 @@ function TurnView({
     (entry): entry is [string, PendingPermission] => entry[1]?.turnId === turnId,
   );
   const rendered = new Set<string>();
+  const header = turnHeaderModel(turn);
+  const usage = turnUsage(turn);
+  const duration = durationText(turnDurationMs(turn));
+  const stopReason = turnStopReason(turn);
+  const entries = groupReadCalls(
+    turn.itemIds.map((itemId) => ({ itemId, item: items?.[itemId] })),
+  );
+  const lastItemId = turn.itemIds[turn.itemIds.length - 1];
+  const streamingItemId =
+    running && lastItemId !== undefined && items?.[lastItemId]?.kind === "assistant"
+      ? lastItemId
+      : undefined;
+
+  function permissionCards(itemId: string) {
+    const toolCallId = items?.[itemId]?.tool?.toolCallId;
+    const matching = permissions.filter(
+      ([, entry]) => toolCallId !== undefined && entry.request.tool_call_id === toolCallId,
+    );
+    for (const [requestId] of matching) rendered.add(requestId);
+    return matching.map(([requestId]) => (
+      <PendingPermissionCard key={requestId} sessionId={sessionId} requestId={requestId} />
+    ));
+  }
+
   return (
-    <article className="turn">
-      <div className="turn-models">
-        {turn.calls.length > 0
-          ? turn.calls.map((call) => (
-              <span className="model-badge" key={call.callId} title={call.protocol}>
-                {vi.chat.callBadge(call.providerId, call.modelId)}
-                {call.finished ? "" : "…"}
-              </span>
-            ))
-          : turn.modelRef
-            ? (
-                <span className="model-badge">
-                  {vi.chat.callBadge(turn.modelRef.provider_id, turn.modelRef.model_id)}
-                </span>
-              )
-            : null}
-      </div>
-      {turn.itemIds.map((itemId) => {
-        const item = useSessionStore.getState().sessions[sessionId]?.items[itemId];
-        const toolCallId = item?.tool?.toolCallId;
-        const matching = permissions.filter(
-          ([, entry]) => toolCallId !== undefined && entry.request.tool_call_id === toolCallId,
-        );
-        for (const [requestId] of matching) rendered.add(requestId);
+    <article className="turn" data-turn-id={turnId}>
+      <header className="turn-header" data-testid="turn-header">
+        <span className="turn-model" title={header.title || undefined}>
+          {header.label}
+        </span>
+        {usage ? (
+          <span className="turn-tokens">
+            {vi.chat.tokensInOut(formatTokenCount(usage.input), formatTokenCount(usage.output))}
+          </span>
+        ) : null}
+        {duration ? <span className="turn-duration">{duration}</span> : null}
+        {stopReason ? <span className="turn-stop">{stopReason}</span> : null}
+      </header>
+      {entries.map((entry) => {
+        if (entry.kind === "readGroup") {
+          return (
+            <ReadGroup
+              key={`group-${entry.itemIds[0]}`}
+              workspaceId={workspaceId}
+              sessionId={sessionId}
+              itemIds={entry.itemIds}
+            />
+          );
+        }
         return (
-          <div key={itemId} className="turn-item">
+          <div key={entry.itemId} className="turn-item">
             <MessageItem
               workspaceId={workspaceId}
               sessionId={sessionId}
-              itemId={itemId}
+              itemId={entry.itemId}
               modelRef={turn.modelRef}
+              streaming={entry.itemId === streamingItemId}
             />
-            {matching.map(([requestId]) => (
-              <PendingPermissionCard
-                key={requestId}
-                sessionId={sessionId}
-                requestId={requestId}
-              />
-            ))}
+            {permissionCards(entry.itemId)}
           </div>
         );
       })}
@@ -227,68 +450,98 @@ function TurnView({
           <PendingPermissionCard key={requestId} sessionId={sessionId} requestId={requestId} />
         ))}
       {changesets.length > 0 ? (
-        <div className="turn-changesets">
-          <span className="turn-changesets-label">{vi.chat.changesets}</span>
-          {changesets.map((changeset) => (
-            <button
-              key={changeset.changesetId}
-              type="button"
-              className="ghost small"
-              onClick={() =>
-                useUiStore.getState().openReview({
-                  workspaceId,
-                  sessionId,
-                  turnId,
-                  changesetId: changeset.changesetId,
-                })
-              }
-            >
-              {vi.chat.reviewChangeset} · {changeset.files.length}
-            </button>
-          ))}
-        </div>
+        <TurnChanges
+          workspaceId={workspaceId}
+          sessionId={sessionId}
+          turnId={turnId}
+          changesets={changesets}
+        />
       ) : null}
+      {running ? <LiveActivity sessionId={sessionId} turn={turn} /> : null}
       {showError ? <TurnError sessionId={sessionId} turn={turn} /> : null}
     </article>
   );
 }
 
-/** Distance from the bottom (px) that still counts as "following" the chat. */
-const FOLLOW_THRESHOLD = 48;
+function ReadGroup({
+  workspaceId,
+  sessionId,
+  itemIds,
+}: {
+  workspaceId: string;
+  sessionId: string;
+  itemIds: string[];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="tool-group" data-testid="tool-read-group">
+      <button
+        type="button"
+        className="tool-group-line"
+        data-testid="tool-read-group-toggle"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        <FileText size={13} aria-hidden="true" />
+        <span>{vi.chat.readGroup(itemIds.length)}</span>
+        <ArrowDown size={13} aria-hidden="true" className={expanded ? "tool-caret is-open" : "tool-caret"} />
+      </button>
+      {expanded
+        ? itemIds.map((itemId) => (
+            <ReadGroupItem
+              key={itemId}
+              workspaceId={workspaceId}
+              sessionId={sessionId}
+              itemId={itemId}
+            />
+          ))
+        : null}
+    </div>
+  );
+}
 
-/**
- * Keeps the chat pinned to the newest content while the user is at the
- * bottom; once they scroll up to read, streaming no longer moves the view.
- * A ResizeObserver on the content fires once per frame after layout, so
- * following costs no extra layout pass per streamed chunk (NFR-M1-001).
- */
-function useFollowBottom(sessionId: string | undefined) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const contentRef = useRef<HTMLDivElement | null>(null);
-  const following = useRef(true);
+function ReadGroupItem({
+  workspaceId,
+  sessionId,
+  itemId,
+}: {
+  workspaceId: string;
+  sessionId: string;
+  itemId: string;
+}) {
+  const item = useSessionStore((state) => state.sessions[sessionId]?.items[itemId]);
+  if (!item?.tool) return null;
+  return <ToolCallRow tool={item.tool} workspaceId={workspaceId} sessionId={sessionId} />;
+}
 
-  useEffect(() => {
-    const scroller = scrollRef.current;
-    const content = contentRef.current;
-    if (!scroller || !content) return;
-    following.current = true;
-    scroller.scrollTop = scroller.scrollHeight;
-    const onScroll = () => {
-      following.current =
-        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_THRESHOLD;
-    };
-    const observer = new ResizeObserver(() => {
-      if (following.current) scroller.scrollTop = scroller.scrollHeight;
-    });
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    observer.observe(content);
-    return () => {
-      scroller.removeEventListener("scroll", onScroll);
-      observer.disconnect();
-    };
-  }, [sessionId]);
-
-  return { scrollRef, contentRef };
+/** Session load errors and history controls stay outside the virtualised rows. */
+function ChatHistoryBar({
+  sessionId,
+  hasMoreBefore,
+  loadingMore,
+  loadError,
+}: {
+  sessionId: string;
+  hasMoreBefore: boolean;
+  loadingMore: boolean;
+  loadError?: string;
+}) {
+  if (!hasMoreBefore && !loadError) return null;
+  return (
+    <div className="chat-history-bar">
+      {loadError ? <span className="error-text">{vi.session.loadFailed}</span> : null}
+      {hasMoreBefore ? (
+        <button
+          type="button"
+          className="ghost small load-more"
+          onClick={() => void loadMoreHistory(sessionId)}
+          disabled={loadingMore}
+        >
+          {loadingMore ? vi.chat.loadingMore : vi.chat.loadMore}
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 export function ChatPanel({
@@ -301,9 +554,7 @@ export function ChatPanel({
   const turnIds = useSessionStore((state) =>
     state.sessions[sessionId]?.turns.map((turn) => turn.turnId).join("\n") ?? "",
   );
-  const compacting = useSessionStore(
-    (state) => state.sessions[sessionId]?.compacting != null,
-  );
+  const compacting = useSessionStore((state) => state.sessions[sessionId]?.compacting != null);
   const loadError = useSessionStore((state) => state.sessions[sessionId]?.loadError);
   const todo = useSessionStore((state) => state.sessions[sessionId]?.todo);
   const hasMoreBefore = useSessionStore(
@@ -315,6 +566,9 @@ export function ChatPanel({
   const streaming = useSessionStore(
     (state) => state.sessions[sessionId]?.currentTurnId !== undefined,
   );
+  const list = turnIds.length === 0 ? [] : turnIds.split("\n");
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [following, setFollowing] = useState(true);
 
   useEffect(() => {
     try {
@@ -326,38 +580,108 @@ export function ChatPanel({
       // Runtime host is not ready yet; the tab is restored later.
     }
   }, [sessionId]);
-  const { scrollRef, contentRef } = useFollowBottom(sessionId);
+
+  const virtualizer = useVirtualizer({
+    count: list.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 180,
+    overscan: 6,
+    getItemKey: (index) => list[index] ?? index,
+  });
+  const totalSize = virtualizer.getTotalSize();
+
+  useEffect(() => {
+    setFollowing(true);
+    if (list.length > 0) virtualizer.scrollToIndex(list.length - 1, { align: "end" });
+    // A session switch starts at the newest content.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!following || list.length === 0) return;
+    virtualizer.scrollToIndex(list.length - 1, { align: "end" });
+    // Dynamic row heights and streaming text change totalSize; follow them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [following, list.length, totalSize]);
+
+  function onScroll() {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const next = shouldFollow(
+      scroller.scrollHeight,
+      scroller.scrollTop,
+      scroller.clientHeight,
+      FOLLOW_THRESHOLD,
+    );
+    setFollowing((current) => (current === next ? current : next));
+  }
+
+  function jumpToBottom() {
+    setFollowing(true);
+    if (list.length > 0) virtualizer.scrollToIndex(list.length - 1, { align: "end" });
+  }
+
+  async function stress() {
+    if (!import.meta.env.DEV) return;
+    const module = await import("./devMock");
+    module.seedStressSession(sessionId, 2000);
+  }
 
   return (
     <section className="chat-panel" aria-label={vi.chat.ariaLabel}>
-      <div className="chat-scroll" ref={scrollRef}>
-        <div className="chat-content" ref={contentRef}>
-          {loadError ? <p className="error-text">{vi.session.loadFailed}</p> : null}
-          {hasMoreBefore ? (
-            <button
-              type="button"
-              className="ghost small load-more"
-              onClick={() => void loadMoreHistory(sessionId)}
-              disabled={loadingMore}
-            >
-              {loadingMore ? vi.chat.loadingMore : vi.chat.loadMore}
-            </button>
-          ) : null}
-          {turnIds.length === 0 ? (
+      <ChatHistoryBar
+        sessionId={sessionId}
+        hasMoreBefore={hasMoreBefore}
+        loadingMore={loadingMore}
+        loadError={loadError}
+      />
+      <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
+        {list.length === 0 ? (
+          <>
             <p className="empty-state">{vi.chat.empty}</p>
-          ) : (
-            turnIds.split("\n").map((turnId) => (
-              <TurnView
-                key={turnId}
-                workspaceId={workspaceId}
-                sessionId={sessionId}
-                turnId={turnId}
-              />
-            ))
-          )}
-          {compacting ? <div className="compaction-indicator">{vi.chat.compaction}</div> : null}
-        </div>
+            {import.meta.env.DEV ? (
+              <button
+                type="button"
+                className="ghost small dev-stress"
+                data-testid="dev-stress"
+                onClick={() => void stress()}
+              >
+                {vi.chat.devStress}
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <div className="chat-virtual" style={{ height: totalSize }}>
+            {virtualizer.getVirtualItems().map((row) => (
+              <div
+                key={row.key}
+                data-index={row.index}
+                ref={virtualizer.measureElement}
+                className="chat-virtual-row"
+                style={{ transform: `translateY(${row.start}px)` }}
+              >
+                <TurnView
+                  workspaceId={workspaceId}
+                  sessionId={sessionId}
+                  turnId={list[row.index] as string}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+        {compacting ? <div className="compaction-indicator">{vi.chat.compaction}</div> : null}
       </div>
+      {!following && list.length > 0 ? (
+        <button
+          type="button"
+          className="jump-bottom"
+          data-testid="jump-bottom"
+          onClick={jumpToBottom}
+        >
+          <ArrowDown size={14} aria-hidden="true" />
+          {vi.chat.scrollToBottom}
+        </button>
+      ) : null}
       {todo && todo.length > 0 && streaming ? <TodoList items={todo} /> : null}
       <Composer sessionId={sessionId} workspaceId={workspaceId} />
     </section>

@@ -9,6 +9,7 @@
     "lint": "oxlint --deny-warnings src vite.config.ts"
   },
   "dependencies": {
+    "@tanstack/react-virtual": "3.14.32",
     "@tauri-apps/api": "2.13.0",
     "lucide-react": "1.89.0",
     "monaco-editor": "0.58.0",

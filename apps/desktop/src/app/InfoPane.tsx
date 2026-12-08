@@ -1,4 +1,3 @@
-import type { FileChangeStatus } from "../generated/protocol";
 import { vi } from "../i18n/vi";
 import { useCatalogStore } from "../state/catalogStore";
 import { latestUsage, useSessionStore, type AppliedChangeSet } from "../state/sessionStore";
@@ -6,14 +5,9 @@ import { useUiStore, type InfoTab } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { SubagentCard } from "../features/chat/SubagentCard";
 import { TodoList } from "../features/chat/TodoList";
+import { reviewTurnTitle } from "../features/review/reviewGroups";
+import { fileStatusLetter } from "../features/review/stateLabels";
 import { contextUsagePercent } from "../features/workspace/StatusBar";
-
-const STATUS_LETTERS: Record<FileChangeStatus, string> = {
-  added: "A",
-  modified: "M",
-  deleted: "D",
-  renamed: "R",
-};
 
 const TABS: { key: InfoTab; label: string }[] = [
   { key: "changes", label: vi.info.tabs.changes },
@@ -26,6 +20,9 @@ const TABS: { key: InfoTab; label: string }[] = [
 function ChangesPanel({ sessionId, workspaceId }: { sessionId?: string; workspaceId: string }) {
   const changesets = useSessionStore((state) =>
     sessionId ? state.sessions[sessionId]?.changesets : undefined,
+  );
+  const record = useSessionStore((state) =>
+    sessionId ? state.sessions[sessionId] : undefined,
   );
   if (!sessionId) return <p className="muted">{vi.info.noSession}</p>;
   const list = changesets ?? [];
@@ -42,7 +39,7 @@ function ChangesPanel({ sessionId, workspaceId }: { sessionId?: string; workspac
       {[...byTurn.entries()].map(([turnId, entries]) => (
         <section className="info-change-group" key={turnId || "outside"}>
           <h4 className="info-section-title">
-            {turnId ? vi.info.turnChanges(turnId) : vi.info.noTurn}
+            {turnId ? reviewTurnTitle(record, turnId, vi.info.noTurn) : vi.info.noTurn}
           </h4>
           {entries.map((changeset) => (
             <div className="info-change" key={changeset.changesetId}>
@@ -67,7 +64,7 @@ function ChangesPanel({ sessionId, workspaceId }: { sessionId?: string; workspac
                 {changeset.files.map((file) => (
                   <li key={file.path}>
                     <span className={`file-status file-status-${file.status}`}>
-                      {STATUS_LETTERS[file.status]}
+                      {fileStatusLetter(file.status)}
                     </span>
                     <span className="file-path" title={file.path}>
                       {file.path}
