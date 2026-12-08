@@ -271,10 +271,24 @@ fn session_list_search_uses_item_previews() {
     );
     host.prompt(&session_id, "Nội dung về máy học lượng tử.");
     host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
-    let found = host.request(
-        "session/list",
-        json!({ "workspace_id": workspace_id, "query": "lượng tử" }),
-    );
+    // The SQLite index is a projection updated after the event log, so the
+    // item preview may land shortly after turn_completed on a loaded machine.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let found = loop {
+        let found = host.request(
+            "session/list",
+            json!({ "workspace_id": workspace_id, "query": "lượng tử" }),
+        );
+        let listed = found["result"]["sessions"]
+            .as_array()
+            .expect("sessions")
+            .iter()
+            .any(|session| session["session_id"].as_str() == Some(session_id.as_str()));
+        if listed || std::time::Instant::now() >= deadline {
+            break found;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
     let sessions = found["result"]["sessions"].as_array().expect("sessions");
     assert!(
         sessions
