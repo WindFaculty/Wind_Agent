@@ -4,9 +4,10 @@ import type {
   AgentInfo,
   ExternalAgentSetting,
   HostSettings,
+  StorageMode,
 } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
-import { activeHost } from "../../state/runtime";
+import { activeHost, setWorkspaceStorage } from "../../state/runtime";
 import { useHostStore } from "../../state/hostStore";
 import {
   DEFAULT_HOST_SETTINGS,
@@ -14,6 +15,8 @@ import {
   clampMaxSteps,
   useSettingsStore,
 } from "../../state/settingsStore";
+import { useUiStore } from "../../state/uiStore";
+import { useWorkspaceStore } from "../../state/workspaceStore";
 import { ModelSelectors } from "./ModelSelectors";
 
 function blankAgent(): AcpAgentConfig {
@@ -30,7 +33,7 @@ function mergeAgentSettings(
   });
 }
 
-export function SettingsView() {
+export function SettingsView({ workspaceId }: { workspaceId?: string }) {
   const version = useHostStore((state) => state.version);
   const profile = useHostStore((state) => state.profile);
   const mode = useHostStore((state) => state.mode);
@@ -39,12 +42,19 @@ export function SettingsView() {
   const error = useSettingsStore((state) => state.error);
   const load = useSettingsStore((state) => state.load);
   const save = useSettingsStore((state) => state.save);
+  const theme = useUiStore((state) => state.theme);
+  const density = useUiStore((state) => state.density);
+  const storageMode = useWorkspaceStore((state) =>
+    workspaceId ? state.workspaces[workspaceId]?.storageMode : undefined,
+  );
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [agentsLoading, setAgentsLoading] = useState(true);
   const [agentsError, setAgentsError] = useState<string | null>(null);
   const [draft, setDraft] = useState<HostSettings>(settings);
   const [saved, setSaved] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [storageBusy, setStorageBusy] = useState(false);
+  const [storageMessage, setStorageMessage] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -123,6 +133,20 @@ export function SettingsView() {
     setSaved(false);
   }
 
+  async function changeStorage(mode: StorageMode) {
+    if (!workspaceId) return;
+    setStorageBusy(true);
+    setStorageMessage(null);
+    try {
+      await setWorkspaceStorage(workspaceId, mode);
+      setStorageMessage(vi.history.storageChanged);
+    } catch {
+      setStorageMessage(vi.history.storageFailed);
+    } finally {
+      setStorageBusy(false);
+    }
+  }
+
   async function submit() {
     if (draft.max_steps <= 0) {
       setFieldError(vi.settings.invalidMaxSteps);
@@ -139,6 +163,7 @@ export function SettingsView() {
       summary_model: current.summary_model,
       max_steps: clampMaxSteps(draft.max_steps),
       command_timeout_s: clampCommandTimeout(draft.command_timeout_s),
+      ui_layout: useUiStore.getState().serialize(),
       external_agents: mergeAgentSettings(draft.external_agents, agents),
       acp_agents: draft.acp_agents
         .map((entry) => ({
@@ -194,6 +219,60 @@ export function SettingsView() {
           <dd>{mode === "mock" ? vi.settings.modeMock : vi.settings.modeTauri}</dd>
         </dl>
       </section>
+
+      <section className="panel">
+        <h2>{vi.appearance.title}</h2>
+        <div className="settings-fields">
+          <label>
+            <span>{vi.appearance.theme}</span>
+            <select
+              value={theme}
+              onChange={(event) =>
+                useUiStore
+                  .getState()
+                  .setTheme(event.target.value as "system" | "dark" | "light")
+              }
+            >
+              <option value="system">{vi.appearance.themeSystem}</option>
+              <option value="dark">{vi.appearance.themeDark}</option>
+              <option value="light">{vi.appearance.themeLight}</option>
+            </select>
+            <span className="muted">{vi.appearance.themeHint}</span>
+          </label>
+          <label>
+            <span>{vi.appearance.density}</span>
+            <select
+              value={density}
+              onChange={(event) =>
+                useUiStore
+                  .getState()
+                  .setDensity(event.target.value as "compact" | "comfortable")
+              }
+            >
+              <option value="compact">{vi.appearance.densityCompact}</option>
+              <option value="comfortable">{vi.appearance.densityComfortable}</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      {workspaceId ? (
+        <section className="panel">
+          <h2>{vi.history.storage}</h2>
+          <label className="storage-field">
+            <span>{vi.history.storage}</span>
+            <select
+              value={storageMode ?? "app_data"}
+              onChange={(event) => void changeStorage(event.target.value as StorageMode)}
+              disabled={storageBusy}
+            >
+              <option value="app_data">{vi.history.storageAppData}</option>
+              <option value="workspace">{vi.history.storageWorkspace}</option>
+            </select>
+          </label>
+          {storageMessage ? <p className="muted">{storageMessage}</p> : null}
+        </section>
+      ) : null}
 
       <section className="panel">
         <h2>{vi.settings.defaultModel}</h2>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ChangeSetFile, Hunk, ReviewConflict } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
+import { useResolvedTheme } from "../../state/uiStore";
 import { languageForPath, monaco } from "../editor/monaco";
 import { readContentRef } from "./blob";
 import { previewContent } from "./diff";
@@ -39,6 +40,11 @@ export function FileDiff({
   const hostRef = useRef<HTMLDivElement>(null);
   const [contents, setContents] = useState<DiffContents | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
+  const theme = useResolvedTheme();
+
+  useEffect(() => {
+    monaco.editor.setTheme(theme === "light" ? "vs" : "vs-dark");
+  }, [theme]);
 
   useEffect(() => {
     let live = true;

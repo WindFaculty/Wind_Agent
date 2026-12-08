@@ -489,7 +489,7 @@ async function measureMemory(options: Options): Promise<void> {
       () =>
         session.cdp
           .evaluate<number>(
-            `document.querySelectorAll('[data-testid="workspace-tab"]').length`,
+            `document.querySelectorAll('[data-testid="workspace-option"]').length`,
           )
           .then((count) => (count >= 3 ? count : null)),
       120_000,

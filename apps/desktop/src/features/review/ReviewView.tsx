@@ -11,27 +11,10 @@ import { useReviewStore } from "../../state/reviewStore";
 import { useUiStore } from "../../state/uiStore";
 import { FileDiff } from "./FileDiff";
 import { visibleWindow } from "./diff";
-import { reviewStateLabel } from "./stateLabels";
+import { reviewStateLabel, sourceLabel } from "./stateLabels";
 
 const ROW_HEIGHT = 360;
 const EMPTY_SUMMARIES: ChangeSetSummary[] = [];
-
-function sourceLabel(source: string): string {
-  switch (source) {
-    case "agent":
-      return vi.review.sourceAgent;
-    case "subagent":
-      return vi.review.sourceSubagent;
-    case "external_agent":
-      return vi.review.sourceExternal;
-    case "user":
-      return vi.review.sourceUser;
-    case "revert":
-      return vi.review.sourceRevert;
-    default:
-      return source;
-  }
-}
 
 function formatTime(ms: number): string {
   return new Date(Number(ms)).toLocaleString("vi-VN");
