@@ -78,7 +78,8 @@
       "title": "G4 · Kiến trúc M2",
       "pages": [
         { "path": "docs/G4/index.html", "title": "Tổng quan kiến trúc M2" },
-        { "path": "docs/G4/oss-research.html", "title": "Nghiên cứu OSS và câu hỏi M2" }
+        { "path": "docs/G4/oss-research.html", "title": "Nghiên cứu OSS và câu hỏi M2" },
+        { "path": "docs/G4/poc-results.html", "title": "Kết quả PoC M2" }
       ]
     },
     {
@@ -110,7 +111,13 @@
         { "path": "docs/adr/ADR-G3-006-workspace-engine-changeset.html", "title": "G3-006 · Workspace Engine" },
         { "path": "docs/adr/ADR-G3-007-monaco-editor-csp.html", "title": "G3-007 · Monaco và CSP" },
         { "path": "docs/adr/ADR-G3-008-concurrency-and-locking.html", "title": "G3-008 · Đồng thời và khóa sửa" },
-        { "path": "docs/adr/ADR-G3-009-schema-and-ts-types.html", "title": "G3-009 · Schema và kiểu TS" }
+        { "path": "docs/adr/ADR-G3-009-schema-and-ts-types.html", "title": "G3-009 · Schema và kiểu TS" },
+        { "path": "docs/adr/ADR-G4-001-loopback-gateway-translation.html", "title": "G4-001 · Cổng loopback và dịch giao thức" },
+        { "path": "docs/adr/ADR-G4-002-routing-failover-budgets.html", "title": "G4-002 · Định tuyến, failover, ngân sách" },
+        { "path": "docs/adr/ADR-G4-004-web-search.html", "title": "G4-004 · Web search đa backend" },
+        { "path": "docs/adr/ADR-G4-005-browser-control-cdp.html", "title": "G4-005 · Trình duyệt qua CDP gốc" },
+        { "path": "docs/adr/ADR-G4-006-command-sandbox.html", "title": "G4-006 · Sandbox cho lệnh chạy" },
+        { "path": "docs/adr/ADR-G4-007-desktop-shell-m2.html", "title": "G4-007 · Giao diện M2" }
       ]
     },
     {

@@ -90,6 +90,7 @@
       <ul>
         <li><a href="index.html">Tổng quan kiến trúc M2</a></li>
         <li><a href="oss-research.html" aria-current="page">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M2</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -120,6 +121,12 @@
         <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
         <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
         <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
       </ul>
       <h2>WindDoc</h2>
       <ul>
@@ -405,10 +412,10 @@
                 <caption id="caption-poc">Bốn PoC trước khi viết ADR-G4</caption>
                 <thead><tr><th scope="col">Mã</th><th scope="col">PoC</th><th scope="col">Quyết định phục vụ</th><th scope="col">Trạng thái</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row">P1</th><td>Chuỗi công cụ sandbox: chạy <code>cargo build</code>, <code>bun install</code>, <code>bun run test</code>, <code>git commit</code>, một lệnh ra mạng và một gọi loopback dưới (a) restricted token + Job Object, (b) AppContainer; ghi lại quyền cần và lỗi gặp.</td><td>DM2-09</td><td><span class="chip" data-state="not-run">Chưa chạy</span></td></tr>
-                  <tr><th scope="row">P2</th><td>Edge qua chromiumoxide: khởi chạy msedge với <code>--user-data-dir</code> bền; đo kích thước AX snapshot trên 3 trang; click/type/insertText; chặn tải tệp; chứa trong Job Object; khởi động lại còn cookie đăng nhập; thử khi Edge của chủ dự án đang chạy.</td><td>DM2-08</td><td><span class="chip" data-state="not-run">Chưa chạy</span></td></tr>
-                  <tr><th scope="row">P3</th><td>Ollama trên RTX 5060: độ trễ decision model (lạnh/ấm) cho phân loại tầng qua <code>/v1/systemone</code> trên 20 prompt mẫu; model chat lớp 4B gọi tool thành công và cùng tồn trên VRAM. Cần tải model — hỏi chủ dự án trước; chủ dự án chỉ cho phép các decision model và yêu cầu dùng decision model cho cả việc điều khiển trình duyệt.</td><td>DM2-06</td><td><span class="chip" data-state="not-run">Chưa chạy</span></td></tr>
-                  <tr><th scope="row">P4</th><td>Dịch giao thức: biến đổi hermesllm đối chiếu fixture hợp đồng của WindRouter (Responses→Chat, Messages→Chat, kèm stream) để quyết định port hay viết lại.</td><td>DM2-02</td><td><span class="chip" data-state="not-run">Chưa chạy</span></td></tr>
+                  <tr><th scope="row">P1</th><td>Chuỗi công cụ sandbox: chạy <code>cargo build</code>, <code>bun install</code>, <code>bun run test</code>, <code>git commit</code>, một lệnh ra mạng và một gọi loopback dưới (a) restricted token + Job Object, (b) AppContainer; ghi lại quyền cần và lỗi gặp.</td><td>DM2-09</td><td><span class="chip" data-state="done">Xong</span> — <a data-ref="POC-G4-001" data-relation="references" href="poc-results.html#POC-G4-001">kết quả POC-G4-001</a></td></tr>
+                  <tr><th scope="row">P2</th><td>Edge qua chromiumoxide: khởi chạy msedge với <code>--user-data-dir</code> bền; đo kích thước AX snapshot trên 3 trang; click/type/insertText; chặn tải tệp; chứa trong Job Object; khởi động lại còn cookie đăng nhập; thử khi Edge của chủ dự án đang chạy.</td><td>DM2-08</td><td><span class="chip" data-state="done">Xong</span> — <a data-ref="POC-G4-002" data-relation="references" href="poc-results.html#POC-G4-002">kết quả POC-G4-002</a></td></tr>
+                  <tr><th scope="row">P3</th><td>Ollama trên RTX 5060: độ trễ decision model (lạnh/ấm) cho phân loại tầng qua <code>/v1/systemone</code> trên 20 prompt mẫu; model chat lớp 4B gọi tool thành công và cùng tồn trên VRAM. Cần tải model — hỏi chủ dự án trước; chủ dự án chỉ cho phép các decision model và yêu cầu dùng decision model cho cả việc điều khiển trình duyệt.</td><td>DM2-06</td><td><span class="chip" data-state="active">Đang đo</span> — <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">spot check POC-G4-003</a></td></tr>
+                  <tr><th scope="row">P4</th><td>Dịch giao thức: biến đổi hermesllm đối chiếu fixture hợp đồng của WindRouter (Responses→Chat, Messages→Chat, kèm stream) để quyết định port hay viết lại.</td><td>DM2-02</td><td><span class="chip" data-state="done">Xong</span> — <a data-ref="POC-G4-004" data-relation="references" href="poc-results.html#POC-G4-004">kết quả POC-G4-004</a></td></tr>
                 </tbody>
               </table>
             </div>
@@ -477,7 +484,7 @@
         <!-- winddoc:sync pager -->
         <nav class="pager" aria-label="Trang trước và sau">
           <a class="prev" href="index.html"><span>← Trước</span>Tổng quan kiến trúc M2</a>
-          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+          <a class="next" href="poc-results.html"><span>Tiếp →</span>Kết quả PoC M2</a>
         </nav>
         <footer class="doc-foot"><code>DOC-G4-002</code> · rev 1 · Nguồn: <code>docs/G4/oss-research.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->

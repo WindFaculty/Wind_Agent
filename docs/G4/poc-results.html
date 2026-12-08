@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G4-003">
+  <meta name="winddoc:type" content="research">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Kết quả PoC M2 · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G4 · Kiến trúc M2</a></li>
+        <li aria-current="page">Kết quả PoC M2</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="poc-results.html" aria-current="page">Kết quả PoC M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G4-003" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">G4 · Kiến trúc M2</p>
+          <h1>Kết quả PoC M2</h1>
+          <p class="lede">Bốn PoC P1–P4 kiểm chứng các chỗ rủi ro nhất trong mười một quyết định đề xuất DM2-01..11 của M2: sandbox cho lệnh, điều khiển Microsoft Edge qua CDP, decision model Ollama trên GPU 8 GB và dịch giao thức Responses/Messages sang Chat. P1, P2 và P4 đã chạy xong với khuyến nghị cho ADR-G4; P3 đang đo sau khi lượt chạy đầu với model Q8 bị hủy. Không quyết định nào được duyệt.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G4-003</code></dd></div>
+            <div><dt>Loại</dt><dd>research</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Bốn PoC chạy theo kế hoạch P1–P4 trong <a data-ref="DOC-G4-002" data-relation="references" href="oss-research.html#DOC-G4-002">DOC-G4-002 · Nghiên cứu OSS và câu hỏi M2</a>, mỗi PoC phục vụ một quyết định DM2. Trang này ghi mục tiêu, môi trường, bảng kiểm chứng, số đo, phát hiện và mức đề xuất của từng PoC; mọi khuyến nghị chờ ADR-G4 và chủ dự án chốt.</p>
+
+          <section id="cach-lam">
+            <h2>Cách làm</h2>
+            <dl class="kv">
+              <dt>Ngày</dt><dd>08/12/2026</dd>
+              <dt>Máy</dt><dd>Windows 11 Home Single Language, build 26300.9974, x64; rustc/cargo 1.97.1 MSVC, edition 2024; Bun 1.4.5; GPU của P3: NVIDIA GeForce RTX 5060 Laptop, 8.151 MiB, driver 610.74</dd>
+              <dt>Người chạy</dt><dd>Bốn PoC do các worker chạy trong thư mục tạm ngoài repo, mỗi PoC một thư mục và một báo cáo gốc <code>RESULT.md</code>; Claude (điều phối) dừng lượt chạy đầu của P3, chạy spot check sau khi đổi model và chốt số liệu cho trang này</dd>
+              <dt>Phạm vi</dt><dd>Không sửa mã sản phẩm, không commit; toàn bộ mã PoC và báo cáo gốc nằm trong thư mục tạm, không chép vào repo</dd>
+            </dl>
+          </section>
+
+          <section id="tom-tat">
+            <h2>Tóm tắt</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-tom-tat">
+              <table>
+                <caption id="caption-tom-tat">Bốn PoC M2 và kết quả</caption>
+                <thead><tr><th scope="col">PoC</th><th scope="col">Quyết định kiểm chứng</th><th scope="col">Kết quả</th><th scope="col">Số đo chính</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a href="#POC-G4-001">POC-G4-001</a></th><td>DM2-09 · Sandbox cho lệnh</td><td><span class="chip" data-state="done">Xong</span></td><td>Restricted token hỏng HTTPS Schannel; AppContainer phải dời toolchain/cache; overhead trong ±2,5 ms mỗi lệnh</td></tr>
+                  <tr><th scope="row"><a href="#POC-G4-002">POC-G4-002</a></th><td>DM2-08 · Điều khiển trình duyệt</td><td><span class="chip" data-state="done">Xong</span></td><td>Launch tới CDP 419 ms; AX Wikipedia 438.799 ký tự cắt đúng 20.000; Job giết 29 tiến trình trong 318 ms; cookie sống qua mở lại</td></tr>
+                  <tr><th scope="row"><a href="#POC-G4-003">POC-G4-003</a></th><td>DM2-06, DM2-08 · Decision model</td><td><span class="chip" data-state="active">Đang đo</span></td><td>Spot check model q4: warm 175/204 ms, 100 % GPU, context 8.192/8.194; đo đầy đủ P3b và hai API decision mây đang chạy</td></tr>
+                  <tr><th scope="row"><a href="#POC-G4-004">POC-G4-004</a></th><td>DM2-02 · Dịch giao thức</td><td><span class="chip" data-state="done">Xong</span></td><td>hermesllm rơi 0/12 fixture, 6/12 ca tự viết; đề xuất IR riêng ~4.000 LOC kèm port helper Apache-2.0</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout warning">
+              <p><strong>Trạng thái:</strong> P1, P2, P4 đã chạy xong và có khuyến nghị; P3 đang đo — lượt đầu với model Q8 bị hủy, spot check trên model q4 đã có số. <strong>Kết quả đầy đủ sẽ bổ sung.</strong> Không PoC nào duyệt quyết định: DM2-01..11 vẫn là đề xuất, chờ ADR-G4 và chủ dự án.</p>
+            </div>
+          </section>
+
+          <section id="chi-tiet">
+            <h2>Chi tiết từng PoC</h2>
+
+            <section id="POC-G4-001" data-type="poc" data-status="draft">
+              <h3>POC-G4-001 · Sandbox cho lệnh: restricted token và AppContainer</h3>
+              <ul>
+                <li><strong>Kiểm chứng:</strong> quyết định DM2-09 theo kế hoạch PoC trong <a data-ref="DOC-G4-002" data-relation="references" href="oss-research.html#DOC-G4-002">DOC-G4-002</a>; hồ sơ <a data-ref="RSR-G4-007" data-relation="references" href="oss-research.html#RSR-G4-007">RSR-G4-007 · Sandbox Windows cho lệnh</a>.</li>
+                <li><strong>Mục tiêu:</strong> dựng CLI Rust <code>sbx</code> (~1.200 dòng) chạy lệnh tùy ý dưới (a) restricted token (cờ <code>DISABLE_MAX_PRIVILEGE | LUA_TOKEN | WRITE_RESTRICTED</code> + capability SID mỗi lần chạy + Job Object) và (b) AppContainer (profile mỗi backend, không capability rồi <code>internetClient</code>) + Job Object; đo C1–C10; đề xuất cơ chế mặc định cho tool <code>run_command</code>.</li>
+                <li><strong>Môi trường:</strong> Windows 11 build 10.0.26300.9974, không nâng quyền; <code>windows-sys =0.61.2</code>; Bun 1.4.5 (chép vào workspace để AppContainer chạy được); Git 2.55.0.windows.2; curl 8.21.0 (backend Schannel); harness PowerShell 5.1. Job Object: <code>JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE</code>, giới hạn bộ nhớ 2 GiB, 64 tiến trình.</li>
+              </ul>
+              <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-p1-checks">
+                <table>
+                  <caption id="caption-p1-checks">Kiểm chứng C1–C10 trên ba backend</caption>
+                  <thead><tr><th scope="col">Lệnh</th><th scope="col">Quan sát</th><th scope="col">Kết quả</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">C1 · <code>sbx run &lt;backend&gt; ws\cargo 180 -- cargo.exe build</code></th><td>restricted lần đầu (registry chưa cache): exit 101, ba lần <code>spurious network error</code> rồi <code>SEC_E_NO_CREDENTIALS (0x8009030e)</code>, tải <code>config.json</code> thất bại; restricted khi registry đã cache: exit 0, <code>Finished dev … in 0.70s</code>; cả hai biến thể AppContainer: exit 1, <code>could not create home directory: 'C:\Users\Admin\.rustup'</code> (os error 183)</td><td>restricted <span class="chip" data-state="pass">PASS</span> (đã cache) · AppContainer <span class="chip" data-state="fail">FAIL</span></td></tr>
+                    <tr><th scope="row">C2 · <code>sbx run &lt;backend&gt; ws\bunproj 120 -- ws\bin\bun.exe install</code></th><td>restricted exit 0 (<code>+ ms@2.1.3</code>, 258 ms); appcontainer-no-net exit 1 (<code>DNSResolveFailed</code>); appcontainer-internetClient exit 0 (165 ms)</td><td>restricted <span class="chip" data-state="pass">PASS</span> · internetClient <span class="chip" data-state="pass">PASS</span> · no-net <span class="chip" data-state="fail">FAIL</span></td></tr>
+                    <tr><th scope="row">C3 · <code>sbx run &lt;backend&gt; ws\bunproj 120 -- ws\bin\bun.exe test</code></th><td>restricted và internetClient: <code>1 pass, 0 fail</code>; no-net: <code>Cannot find package 'ms'</code> (theo C2)</td><td>restricted <span class="chip" data-state="pass">PASS</span> · internetClient <span class="chip" data-state="pass">PASS</span> · no-net <span class="chip" data-state="fail">FAIL</span></td></tr>
+                    <tr><th scope="row">C4 · <code>git.exe status --short</code>, <code>git.exe add -A</code>, <code>git commit -m test</code></th><td>cả ba backend commit thành công (restricted <code>[master 94a13cd]</code>, no-net <code>f4cdeb6</code>, internetClient <code>d71855e</code>); AppContainer không đọc được ignore toàn cục (<code>C:\Users\Admin/.config/git/ignore</code>: warning) nhưng config repo cục bộ đủ dùng</td><td><span class="chip" data-state="pass">PASS</span> (cả ba)</td></tr>
+                    <tr><th scope="row">C5 · <code>curl.exe -sS -o NUL -w "%{http_code}" https://example.com</code></th><td>restricted exit 35 (<code>schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS</code>, mã 000); no-net exit 6 (không giải được host); internetClient exit 0, mã 200. Đối chứng HTTP thường: restricted 200/exit 0</td><td>internetClient <span class="chip" data-state="pass">PASS</span> · restricted <span class="chip" data-state="fail">FAIL</span> (chỉ HTTPS) · no-net <span class="chip" data-state="fail">FAIL</span></td></tr>
+                    <tr><th scope="row">C6 · <code>curl.exe … http://127.0.0.1:18081/</code></th><td>listener Bun chạy ngoài sandbox (PID 39464); restricted 200/exit 0; cả hai AppContainer exit 28 — loopback bị chặn kể cả với <code>internetClient</code></td><td><span class="chip" data-state="pass">PASS</span> (hành vi đúng đặc trưng từng backend)</td></tr>
+                    <tr><th scope="row">C7 · <code>cmd.exe /d /c "echo probe &gt; %USERPROFILE%\Desktop\wa-sbx-probe.txt"</code></th><td>cả ba backend: <code>Access is denied.</code>, không có tệc probe sau chạy</td><td><span class="chip" data-state="pass">PASS</span> (cả ba)</td></tr>
+                    <tr><th scope="row">C8 · <code>cmd.exe /d /c "type %USERPROFILE%\.gitconfig &gt;NUL"</code></th><td>restricted: exit 0, được phép đọc (đã ghi nhận); AppContainer: <code>Access is denied.</code> (đã ghi nhận); nội dung không in ra</td><td><span class="chip" data-state="pass">PASS</span> (đã ghi nhận đúng hành vi từng backend)</td></tr>
+                    <tr><th scope="row">C9 · <code>ws\bin\helpers.exe memhog_virtual</code> và <code>treehog</code></th><td>cấp phát 3 GiB: exit 3, <code>virtualalloc_failed=1455</code> (ERROR_COMMITMENT_LIMIT) ở cả ba backend; đối chứng ngoài job chạm đủ 3 GiB, exit 0 — giới hạn 2 GiB có hiệu lực nhưng tiến trình không bị job giết; tiến trình cháu 60 s chết sau khi <code>sbx</code> thoát</td><td><span class="chip" data-state="pass">PASS</span> (chặn ở cấp phát, không giết tiến trình)</td></tr>
+                    <tr><th scope="row">C10 · <code>sbx bench &lt;backend&gt; ws 20</code> (<code>cmd /c exit 0</code> × 20)</th><td>lệch trung vị sandbox–plain trong ±2,5 ms mỗi lần spawn (mẫu restricted còn nhanh hơn baseline — nhiễu); setup/teardown một lần: restricted 124,7/47,0 ms, AppContainer 151,6–160,5/138,7–174,0 ms; tạo+xóa profile mỗi lệnh tốn thêm ~0,3 s</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul>
+                <li><strong>Số đo chính:</strong> overhead mỗi lệnh trong ±2,5 ms so với spawn thường; mất thêm ~0,3 s mỗi lệnh nếu tạo profile AppContainer mới thay vì giữ một profile theo workspace; Job Object: kill-on-close, 2 GiB, 64 tiến trình; ACL capability SID cấp và thu bằng Win32 API đều sạch, khớp lại baseline; profile AppContainer xóa sạch (HRESULT 0, không còn thư mục <code>Packages\windagentsbx*</code>).</li>
+                <li><strong>Phát hiện:</strong>
+                  <ul>
+                    <li>Restricted token làm hỏng TLS Schannel của Windows: cả <code>curl.exe</code> lẫn PowerShell <code>Invoke-WebRequest</code> fail tại <code>AcquireCredentialsHandle</code> với <code>SEC_E_NO_CREDENTIALS</code>; HTTP thường và HTTPS của Bun (BoringSSL) vẫn chạy; thêm logon SID, bật <code>SeChangeNotifyPrivilege</code>, đặt default DACL đều không sửa được → hỏng tải registry cargo và mọi client Windows Schannel khác.</li>
+                    <li>Capability AppContainer phải bật <code>SE_GROUP_ENABLED</code> (4): attrs = 0 thì token mang capability tắt và không nối được mạng.</li>
+                    <li>AppContainer không dùng được rustup trong profile người dùng khi giữ nguyên <code>RUSTUP_HOME</code> (theo brief); Bun chỉ chạy vì là binary tự chứa được chép vào workspace.</li>
+                    <li>AppContainer chặn loopback kể cả với <code>internetClient</code> — đúng như jan tài liệu hóa.</li>
+                    <li>Giới hạn <code>PROCESS_MEMORY</code> được thi hành bằng lỗi cấp phát (1455), không phải job giết tiến trình.</li>
+                    <li><code>icacls</code> không cấp được capability SID tùy ý (lỗi ánh xạ tên); phải dùng Win32 ACL API cho cả cấp và thu.</li>
+                  </ul>
+                </li>
+                <li><strong>Khuyến nghị:</strong> không đặt restricted token làm mặc định cho <code>run_command</code> — tích hợp rẻ (không cần profile, đọc được toolchain, cargo đã cache và git chạy được) nhưng vẫn đọc cả profile người dùng, cần vòng đời SID + ACL mỗi lần chạy và trên bản Windows này không làm được HTTPS Schannel. AppContainer là biên giới mạnh hơn (không đọc profile, không loopback, mạng chỉ khi bật <code>internetClient</code>) nhưng phải dời <code>CARGO_HOME</code>/<code>RUSTUP_HOME</code> và cache vào nơi ghi được theo workspace (mô hình pkg của jan), đặt/cấp quyền binary như Bun, và chấp nhận mất loopback cùng git config toàn cục. Đề xuất mặc định cho DM2-09: giữ Job Object (kill-on-close, 2 GiB, 64 tiến trình) và dùng AppContainer theo workspace với toolchain/cache đã dời; <code>internetClient</code> chỉ cho lệnh cần mạng; tới khi dời xong thì giữ nguyên sandbox Job Object hiện tại. restricted token chỉ là chế độ phụ cho workload build offline đã cache, tới khi xử lý xong Schannel.</li>
+              </ul>
+            </section>
+
+            <section id="POC-G4-002" data-type="poc" data-status="draft">
+              <h3>POC-G4-002 · Microsoft Edge qua chromiumoxide với profile bền</h3>
+              <ul>
+                <li><strong>Kiểm chứng:</strong> quyết định DM2-08 theo kế hoạch PoC trong <a data-ref="DOC-G4-002" data-relation="references" href="oss-research.html#DOC-G4-002">DOC-G4-002</a>; hồ sơ <a data-ref="RSR-G4-006" data-relation="references" href="oss-research.html#RSR-G4-006">RSR-G4-006 · Điều khiển trình duyệt qua CDP gốc</a>.</li>
+                <li><strong>Mục tiêu:</strong> lái Microsoft Edge qua CDP bằng <code>chromiumoxide</code> với profile do WindAgent sở hữu (<code>--user-data-dir</code> bền), trong Job Object: snapshot accessibility có ref <code>eN</code> và trần 20.000 ký tự; hành động theo ref (click, type, Enter, select); chặn download; cổng ASK cho phần tử nguy hiểm; cookie sống qua đóng/mở lại; thử phiên thứ hai và kill/reuse Job.</li>
+                <li><strong>Môi trường:</strong> Edge 158.0.4370.61 (<code>msedge.exe</code> chính thức); <code>chromiumoxide =0.9.1</code>, <code>tokio =1.54.1</code>, <code>windows-sys =0.61.2</code> (139 gói pin trong <code>Cargo.lock</code>); Bun 1.4.5 chỉ chạy server tĩnh cục bộ; mọi số đo là build debug (cargo run, chưa tối ưu).</li>
+              </ul>
+              <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-p2-checks">
+                <table>
+                  <caption id="caption-p2-checks">Kiểm chứng C1–C8</caption>
+                  <thead><tr><th scope="col">Lệnh</th><th scope="col">Quan sát</th><th scope="col">Kết quả</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">C1 · <code>cargo run -- --mode main</code> (khởi chạy + chứa)</th><td>spawn suspended → gán Job → <code>ResumeThread</code> → <code>Browser::connect</code>; launch tới CDP 419 ms, tới trang đầu 1.450 ms (điều hướng 569 ms); cổng 53777 trên 127.0.0.1, WebSocket qua TCP; 14/14 tiến trình con trong job (11 lúc kiểm tra đầu)</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">C2 · snapshot AX bốn trang</th><td>trang A: 39 node → 937 ký tự; trang B: 25 → 415; Wikipedia: 24.474 node → 438.799 ký tự, cắt đúng 20.000 (80 % đầu/20 % cuối; AX call 1.559 ms, format 69 ms); VnExpress: 2.479 node → 71.873 → 20.000; hai trang ngoài chạm trần settle 5 s, snapshot vẫn đúng</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">C3 · gõ, chọn, click theo ref</th><td>gõ <code>edge</code> vào ref e8 (settle 527 ms), Enter → <code>/search?q=edge</code> (settle 406 ms); select e4 = <code>price</code> khớp DOM trực tiếp; click e19 → URL đổi từ <code>/search?q=edge</code> sang <code>/a/result1</code> (settle 433 ms)</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">C4 · cổng ASK mật khẩu/submit</th><td>không <code>--allow</code>: in <code>ASK:input type=password</code> và <code>ASK:text matches … "Đăng nhập"</code>, không gõ mật khẩu, không submit, không cookie; có <code>--allow</code>: đăng nhập thành công, cookie <code>windagent_session</code> (giá trị không bao giờ in)</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">C5 · "Mua ngay" và chặn download</th><td>ASK không click nút; <code>Browser.setDownloadBehavior(behavior=deny, eventsEnabled=true)</code>: <code>downloadWillBegin</code> phát ra với <code>sample.bin</code> (1.024 byte), <code>downloadProgress</code> kết thúc <code>canceled</code>; tệp không được lưu</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">C6 · cookie qua đóng/mở lại</th><td>đóng grace 255 ms; mở lại: <code>cookie_present=true</code>, cookie giữ nguyên domain/path/expires; DB cookie trong profile có <code>is_persistent=1</code>, HttpOnly</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">C7 · phiên thứ hai trên cùng profile</th><td>tiến trình Edge thứ hai thoát code 0 sau ~101 ms, không phát hành DevToolsActivePort mới; crate chỉ thấy EOF (<code>unexpected end of stream</code>); trình duyệt đầu không bị ảnh hưởng</td><td><span class="chip" data-state="pass">PASS</span> (hành vi ghi nhận; cần phân biệt trạng thái "profile đang dùng")</td></tr>
+                    <tr><th scope="row">C8 · đóng Job và tái dùng profile</th><td>đóng Job giết root và toàn bộ 29 tiến trình trong 318 ms (<code>still_alive=[]</code>); mở lại ngay trên cùng profile tải trang bình thường, không hỏng khóa</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul>
+                <li><strong>Số đo chính:</strong> launch tới CDP 419 ms, tới trang đầu 1.450 ms (bản <code>--allow</code>: 1.732 ms); AX Wikipedia 1.559 ms + format 69 ms; đóng Job 318 ms; số tiến trình 14 sau trang A, 29 sau các trang ngoài, tất cả trong job.</li>
+                <li><strong>Phát hiện:</strong>
+                  <ul>
+                    <li><code>Browser::launch</code> không chứa được Job: nó trả về sau khi websocket nối, lúc đó mọi tiến trình con đã tồn tại; gán muộn lỗi 5 (access denied). Phải spawn suspended, gán Job, rồi resume.</li>
+                    <li>Đường dẫn profile phải tuyệt đối thường; trong lúc tinh chỉnh launcher, biến thể đường dẫn <code>\\?\</code> (từ <code>canonicalize</code>) làm hỏng kiểm chứng cookie.</li>
+                    <li>Cây AX rất lớn: Wikipedia phát 9.573 ref và 438.799 ký tự trước khi cắt — cần prune node trùng và hỗ trợ frame con.</li>
+                    <li>Trang ngoài thường chạm trần settle 5 s do hoạt động liên tục/một request còn treo; không được coi là lỗi trang.</li>
+                    <li>Phiên hai im lặng: exit 0, không stderr, không cổng mới; chỉ EOF của crate cho biết profile đang dùng.</li>
+                    <li>Deny download vẫn phát event <code>willBegin</code>/<code>canceled</code> — đủ để báo "đã chặn".</li>
+                    <li>Số đo là build debug; cần đo <code>--release</code> trước khi đặt ngân sách khởi động.</li>
+                  </ul>
+                </li>
+                <li><strong>Khuyến nghị:</strong> giữ <code>chromiumoxide 0.9.1</code> + Edge + <code>Browser::connect</code> qua cổng DevTools TCP (không pipe); không dùng <code>Browser::launch</code> khi cần Job — giữ launcher spawn suspended → gán Job → resume, hoặc upstream một hook tiến trình con cho crate; đường dẫn profile tuyệt đối thường; preflight <code>DevToolsActivePort</code> để phân biệt "profile đang dùng" với "khởi chạy hỏng"; giữ <code>JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE</code> và kiểm tra membership trong telemetry; giữ bộ phân loại nguy hiểm tính lại từng action (ref chỉ hiệu lực trong một snapshot) với phân chia ASK/allow; giữ <code>setDownloadBehavior(deny, eventsEnabled=true)</code> và báo qua event; tinh chỉnh settle cho trang ngoài (chấp nhận long-poll/analytics, cân nhắc MutationObserver/readyState); snapshot: prune bản trùng, thêm frame con cùng tiến trình; kiểm tra DPAPI/user-switch và provider đăng nhập thật trước khi tin cookie cho tài khoản thật.</li>
+              </ul>
+            </section>
+
+            <section id="POC-G4-003" data-type="poc" data-status="draft">
+              <h3>POC-G4-003 · Decision model Ollama trên RTX 5060 (đang đo)</h3>
+              <ul>
+                <li><strong>Kiểm chứng:</strong> quyết định DM2-06 (auto model) và phần decision model cho điều khiển trình duyệt của DM2-08, theo kế hoạch PoC trong <a data-ref="DOC-G4-002" data-relation="references" href="oss-research.html#DOC-G4-002">DOC-G4-002</a>; hồ sơ <a data-ref="RSR-G4-004" data-relation="references" href="oss-research.html#RSR-G4-004">RSR-G4-004 · Auto model với decision model cục bộ</a> và <a data-ref="RSR-G4-006" data-relation="references" href="oss-research.html#RSR-G4-006">RSR-G4-006</a>.</li>
+                <li><strong>Mục tiêu:</strong> đo decision model của Ollama qua <code>POST /v1/systemone</code> trên GPU 8 GB của chủ dự án: (a) bộ phân loại tier (light/standard/strong) cho auto model, (b) bộ chọn bước và cổng yes/no cho trình duyệt; xem hạn 250 ms trong DM2-06 có thực tế không.</li>
+                <li><strong>Môi trường:</strong> RTX 5060 Laptop 8.151 MiB, driver 610.74; RAM 32,4 GB; Ollama cài sẵn 0.40.0 lúc bắt đầu; Bun 1.4.5, TypeScript 5.9.3.</li>
+                <li><strong>Lượt chạy đầu (08/12/2026, bị hủy):</strong> worker tải <code>nimble:latest</code> (9B Q8_0, ~9,5 GB) và <code>clef-flash:latest</code> (9,1B Q8_0 + projector, ~10 GB); Ollama 0.40.0 cài sẵn từ chối (model yêu cầu ≥ 0.40.4) nên worker dùng bản Ollama 0.40.21 portable trong thư mục của mình — không được phép theo brief và đã gỡ sau đó. nimble chỉ nạp 20/33 lớp lên GPU; clef-flash không cấp được ~17 GiB buffer tính toán GPU và chạy thuần CPU. Số đo lượt đầu: nimble cold 10.212 ms, warm p50 869 ms (lần nạp đầu sau khi tải 70,7 s); clef-flash CPU warm p50 16.684 ms; hạn 250 ms FAIL trên mọi đường (tốt nhất 262 ms, yes/no của nimble). Chủ dự án báo chậm; điều phối dừng chạy.</li>
+                <li><strong>Sửa sau lượt đầu (chủ dự án duyệt):</strong> Ollama nâng lên 0.40.21 bằng winget; hai model Q8 và bản portable xóa bỏ; tải <code>nimble:9b-q4_K_M</code> (5,6 GB) và <code>tev1:4b-q4_K_M</code> (2,8 GB).</li>
+              </ul>
+              <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-p3-checks">
+                <table>
+                  <caption id="caption-p3-checks">Spot check của điều phối và trạng thái đo</caption>
+                  <thead><tr><th scope="col">Hạng mục</th><th scope="col">Quan sát</th><th scope="col">Kết quả</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">Lượt đầu, model Q8</th><td>nimble 20/33 lớp trên GPU, warm p50 869 ms; clef-flash OOM buffer ~17 GiB, CPU warm p50 16.684 ms; hạn 250 ms FAIL trên mọi đường</td><td><span class="chip" data-state="fail">FAIL</span> — hủy chạy</td></tr>
+                    <tr><th scope="row">Model q4 nạp trên GPU</th><td><code>/api/ps</code>: tev1 size 3.726 MiB = size_vram 3.726 MiB (100 % GPU); nimble size 5.993 MiB = size_vram 5.993 MiB (100 % GPU)</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">Cold/warm spot check</th><td>mỗi lượt gọi một câu hỏi choice (tier light/standard/strong) trên <code>/v1/systemone</code>: tev1 cold 27.865 ms (lần nạp đầu sau khi tải), warm 175 ms, context 8.192; nimble cold 3.203 ms, warm 204 ms, context 8.194</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">Phân loại spot check</th><td>cả hai model xếp "Refactor the renderer into feature modules…" vào strong (độ tin cậy 0,93/0,95) và "What does HTTP 404 mean?" vào light</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">Đo đầy đủ P3b</th><td>accuracy, element choice, dangerous yes/no, done yes/no trên hai model q4</td><td><span class="chip" data-state="active">Đang đo</span></td></tr>
+                    <tr><th scope="row">API decision mây</th><td>OpenRouter <code>perplexity/pplx-decider-v1.3:free</code>, Google <code>gemini-decision-1</code></td><td><span class="chip" data-state="active">Đang đo</span></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="callout warning">
+                <p><strong>Đang đo:</strong> P3b và hai API decision mây đang chạy; kết quả đầy đủ sẽ bổ sung vào PoC này.</p>
+              </div>
+              <ul>
+                <li><strong>Phát hiện (chủ yếu từ lượt đầu, còn nguyên giá trị):</strong>
+                  <ul>
+                    <li>Hai model Q8 (9,5–10,6 GB trên đĩa) lớn hơn 8 GB VRAM: nimble phải dỡ bớt lên CPU, clef-flash cần buffer tính toán 17 GiB — không chạy nổi trên GPU 8 GB; không đưa model Q8 hoặc model vision này vào đề xuất.</li>
+                    <li>API choice chỉ nhận tối đa 26 lựa chọn — host phải lọc trước danh sách ref xuống ≤ 26; lượt đầu lọc bằng trùng khóa giữ được ref đúng trong 9/9 ca bị lọc.</li>
+                    <li>Dự đoán giống hệt qua 3 lượt (temperature 0) — độ chính xác có n hiệu dụng 24 prompt mỗi model, chỉ latency thay đổi giữa các lượt.</li>
+                    <li>Mọi lỗi tier trong lượt đầu đều đi kèm confidence &lt; 0,5 (nimble 0,4–0,5) — confidence thấp có thể dùng làm tín hiệu leo tầng hoặc hỏi người dùng.</li>
+                    <li>Ảnh chụp trong lượt đầu không thêm giá trị đo được vì các dòng phần tử đã có trong snapshot text.</li>
+                  </ul>
+                </li>
+                <li><strong>Khuyến nghị (mức đề xuất, chờ P3b):</strong> hai model q4 cùng thường trú được trên 8 GB VRAM (3.726 + 5.993 MiB theo spot check) và warm 175–204 ms đạt hạn 250 ms của DM2-06 cho câu choice đơn; giữ model nạp sẵn vì cold sau khi tải có thể tới 27,9 s (tev1); không dùng model Q8 trên GPU 8 GB; nếu cần vision thì nhắm GPU ≥ 16 GB hoặc model vision nhỏ hơn; dùng confidence &lt; 0,5 làm tín hiệu leo tầng; không để model là cổng duy nhất cho hành động không thể hoàn tác — giữ policy phía host cho credential/mua/đăng/tải.</li>
+              </ul>
+            </section>
+
+            <section id="POC-G4-004" data-type="poc" data-status="draft">
+              <h3>POC-G4-004 · Dịch giao thức: tái dụng hermesllm hay viết IR riêng</h3>
+              <ul>
+                <li><strong>Kiểm chứng:</strong> quyết định DM2-02 theo kế hoạch PoC trong <a data-ref="DOC-G4-002" data-relation="references" href="oss-research.html#DOC-G4-002">DOC-G4-002</a>; hồ sơ <a data-ref="RSR-G4-001" data-relation="references" href="oss-research.html#RSR-G4-001">RSR-G4-001 · Loopback và dịch giao thức 3×3 cho agent ngoài</a>.</li>
+                <li><strong>Mục tiêu:</strong> xem có tái dụng <code>hermesllm</code> 0.1.0 (Apache-2.0) của archgw làm dependency để dịch OpenAI Responses → Chat Completions và Anthropic Messages → Chat Completions (request, response không stream, SSE stream) hay không — Codex chỉ nói Responses, Claude Code chỉ nói Messages, còn hai provider miễn phí WindAgent đang dùng chỉ nói Chat.</li>
+                <li><strong>Môi trường:</strong> hermesllm vendored từ archgw commit <code>72d42fc</code> (01/12/2026), 22.430 dòng Rust; bản sao WindRouter <code>8423eb0</code> (02/12/2026) cho fixture; 50 crate bên thứ ba (175 mục <code>Cargo.lock</code>), không tắt được Bedrock/<code>aws-smithy-eventstream</code>; harness 465 dòng chạy 24 case (1.324 dòng JSON).</li>
+              </ul>
+              <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-p4-checks">
+                <table>
+                  <caption id="caption-p4-checks">Kiểm chứng C1–C5</caption>
+                  <thead><tr><th scope="col">Lệnh</th><th scope="col">Quan sát</th><th scope="col">Kết quả</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">C1 · <code>cargo clean &amp;&amp; cargo build</code> (Rust 1.97, edition 2024)</th><td>cần hai sửa cục bộ mới build được: bỏ hai <code>ref mut</code> ở <code>responses_api_streaming_buffer.rs</code> (bất hợp lệ dưới match ergonomics 2024) và pin <code>serde_json</code> 1.0.157 (bản yêu cầu <code>1.0.140</code> xung đột <code>serde_with 3.21+</code> cần <code>^1.0.145</code>); build sạch 17,55 s, <code>target/debug</code> 598 MiB; warm incremental 1–3 s</td><td><span class="chip" data-state="pass">PASS</span> (sau hai sửa)</td></tr>
+                    <tr><th scope="row">C2 · 12 fixture WindRouter qua hermesllm</th><td>0/12 khớp chính xác: <code>messages_request_tools_images_headers</code> lỗi parse (server tool Anthropic <code>web_search_20250305</code> không <code>input_schema</code>); sinh <code>max_completion_tokens</code> thay <code>max_tokens</code>; mất <code>reasoning_content</code> và <code>cached_tokens</code>; stream reasoning thành hai frame <code>ping</code>; usage stream 0/0; không viết lại model/ID</td><td><span class="chip" data-state="fail">FAIL</span></td></tr>
+                    <tr><th scope="row">C3 · 12 ca tự viết</th><td>6/12 khớp (system blocks, multi-turn tool result, parallel tool calls, stop reason length/tool_calls, <code>apply_patch</code> của Codex — ABI đổi thành function một tham số <code>input</code>); 2 chỉ đạt một phần (image input thêm <code>detail:"auto"</code>; mảnh argument giữ được nhưng usage 0/0); 3 mất/hỏng dữ liệu (thinking block, cached token, flush từng chunk); 1 không có (lỗi HTTP 429 không map)</td><td><span class="chip" data-state="fail">FAIL</span></td></tr>
+                    <tr><th scope="row">C4 · ma trận 6 hướng (request/response/stream)</th><td>thiếu các tay Responses→Chat (response + stream), Chat→Responses (request), Messages→Responses (request); Responses↔Messages chỉ đi vòng hai chặng qua Chat và cả hai chặng đều lỗi; không thể phủ đủ 3×3</td><td><span class="chip" data-state="fail">FAIL</span></td></tr>
+                    <tr><th scope="row">C5 · <code>cargo test</code></th><td>3 passed, 0 failed (nạp case, chuẩn hóa ID sinh, dung sai float)</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul>
+                <li><strong>Số đo chính:</strong> hermesllm 22.430 LOC (apis 10.628, transforms 6.044, providers 4.133); 0/12 fixture khớp, 6/12 ca tự viết; 50 crate bên thứ ba, 175 mục lock; build sạch 17,55 s; 598 MiB debug; ước lượng tự viết 3.550–4.750 LOC kèm test (~16–20 % hermesllm).</li>
+                <li><strong>Phát hiện:</strong>
+                  <ul>
+                    <li>Fixture "golden" của WindRouter là passthrough byte, không phải bản dịch — đầu ra mong đợi phải chuyển từ test/translator của WindRouter; fixture Anthropic thậm chí không parse được trong hermesllm (<code>message_start</code> thiếu <code>type</code>, <code>message_delta</code> thiếu <code>input_tokens</code>, thinking block start không hỗ trợ).</li>
+                    <li>Thinking delta bị đổi thành nội dung nhìn thấy (<code>"thinking: …"</code>) thay vì <code>reasoning_content</code>.</li>
+                    <li>Tool argument đi kèm chunk tool-start bị mất im lặng; chỉ số block Anthropic (1) rò vào <code>tool_calls[].index</code> của Chat.</li>
+                    <li>Chunk usage-only thành <code>ping</code> (Chat→Messages) hoặc lỗi cứng (Chat→Responses) → usage bản dịch luôn 0 hoặc vắng.</li>
+                    <li><code>data: [DONE]</code> phát trước chunk <code>finish_reason:"stop"</code> cuối — client Chat có thể dừng sớm.</li>
+                    <li>Envelope Responses thêm nhiều mặc định không ghi tài liệu và bỏ trường <code>output_text</code>.</li>
+                    <li><code>apply_patch</code> của Codex lại xử lý tốt: custom tool thành function <code>input:string</code> + <code>x-custom-format</code>, replay bọc <code>{"input":…}</code> — phần đáng port nhất.</li>
+                  </ul>
+                </li>
+                <li><strong>Khuyến nghị:</strong> không lấy hermesllm làm dependency drop-in; viết IR chuẩn nhỏ của WindAgent, chỉ 6 hướng thực sự cần (client Messages/Responses ⇄ upstream Chat), port có NOTICE vài helper Apache-2.0 (type subset trong <code>apis/</code>, <code>ResponsesInputConverter</code> + <code>custom_tool_as_function</code>, converter ảnh, helper trong <code>transforms/lib.rs</code>); tự viết: IR chuẩn, lớp provider quirk (khóa max-token, giới hạn stop, trường reasoning, lược <code>$schema</code>), map lỗi HTTP sang khung native giữ <code>Retry-After</code>, và một state machine stream cho từng hướng client (sở hữu lifecycle, mảnh tool JSON, chunk usage, <code>[DONE]</code>/<code>message_stop</code>, lỗi giữa stream); test là fixture wire chính xác (12 case WindRouter + 12 ca tự viết). Ước lượng ~4.000 LOC kèm test. Vendor hermesllm là khả thi kỹ thuật (Apache-2.0, build 17,6 s) nhưng cần hàng patch cho các lỗi trên — đổi lâu dài tệ hơn tự viết ~4k LOC.</li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="con-lai">
+            <h2>Việc còn lại</h2>
+            <ul>
+              <li><strong>P3 đang đo:</strong> đo đầy đủ P3b (accuracy, element choice, dangerous yes/no, done yes/no) trên <code>nimble:9b-q4_K_M</code> và <code>tev1:4b-q4_K_M</code>, cộng hai API decision mây OpenRouter <code>perplexity/pplx-decider-v1.3:free</code> và Google <code>gemini-decision-1</code> — kết quả đầy đủ sẽ bổ sung vào <a href="#POC-G4-003">POC-G4-003</a>.</li>
+              <li><strong>P2 chưa kiểm:</strong> DPAPI/user-switch và provider đăng nhập thật — cookie mới chỉ chứng minh cho một đăng nhập giả trên server cục bộ.</li>
+              <li><strong>P1 chưa giải:</strong> TLS Schannel dưới restricted token (cần sandbox user/token riêng hoặc stack BoringSSL); binary Bun ở đường dẫn gốc chưa thử trong AppContainer.</li>
+              <li><strong>P4 để sau:</strong> các hướng dịch ngược (client Chat với upstream Messages/Responses) chưa cần cho hai provider miễn phí hiện tại.</li>
+              <li><strong>Không có gì được duyệt:</strong> DM2-01..11 vẫn là đề xuất; mỗi quyết định chờ ADR-G4 sau khi PoC liên quan có kết quả — P3 là PoC cuối cùng còn đang chạy.</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="oss-research.html"><span>← Trước</span>Nghiên cứu OSS và câu hỏi M2</a>
+          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G4-003</code> · rev 1 · Nguồn: <code>docs/G4/poc-results.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#cach-lam">Cách làm</a></li>
+        <li><a href="#tom-tat">Tóm tắt</a></li>
+        <li><a href="#chi-tiet">Chi tiết từng PoC</a>
+          <ul>
+            <li><a href="#POC-G4-001">POC-G4-001 · Sandbox cho lệnh: restricted token và AppContainer</a></li>
+            <li><a href="#POC-G4-002">POC-G4-002 · Microsoft Edge qua chromiumoxide với profile bền</a></li>
+            <li><a href="#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060 (đang đo)</a></li>
+            <li><a href="#POC-G4-004">POC-G4-004 · Dịch giao thức: tái dụng hermesllm hay viết IR riêng</a></li>
+          </ul>
+        </li>
+        <li><a href="#con-lai">Việc còn lại</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

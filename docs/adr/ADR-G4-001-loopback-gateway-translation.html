@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-041">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR-G4-001 · Cổng loopback và dịch giao thức cho agent ngoài · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Quyết định kiến trúc</a></li>
+        <li aria-current="page">G4-001 · Cổng loopback và dịch giao thức</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Sổ ADR</a></li>
+        <li><a href="ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="ADR-G4-001-loopback-gateway-translation.html" aria-current="page">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ADR-041" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G4 Architecture Decision Record</p>
+          <h1>ADR-G4-001 · Cổng loopback và dịch giao thức cho agent ngoài</h1>
+          <p class="lede">Mở một cổng gateway trên 127.0.0.1 chỉ phục vụ agent ngoài do WindAgent khởi chạy (Codex, Claude Code), bảo vệ bằng bearer token ngẫu nhiên theo lần chạy, kèm tầng dịch ba giao thức trong crate <code>gateway</code>: một IR chuẩn, decoder cho ba giao thức client và encoder cho ba giao thức upstream.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ADR-041</code></dd></div>
+            <div><dt>Loại</dt><dd>adr</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ADR-G4-001" data-type="adr" data-status="in-review">
+            <h2>Trạng thái và định danh quyết định</h2>
+            <dl class="metadata">
+              <div><dt>Decision ID</dt><dd><code>ADR-G4-001</code> (Document <code>DOC-ADR-041</code>)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">Chờ duyệt văn bản</span> · hướng quyết định theo câu trả lời của chủ dự án ngày 08/12/2026 và PoC G4</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-MODEL-001</code> · <code>MOD-EXEC-001</code></dd></div>
+            </dl>
+
+            <h3 id="context">Bối cảnh</h3>
+            <p>M2 mở gateway ra ngoài theo Q-M2-01 và Q-M2-13: cổng loopback chỉ phục vụ agent ngoài do WindAgent khởi chạy, token tạm theo từng lần chạy, cổng đóng khi không còn agent ngoài nào đang chạy. Ở M1, agent ngoài dùng đăng nhập riêng của chúng — theo ranh giới ADR-G3-004, khóa provider nằm trong runtime host — nên chúng không dùng được danh mục model, model miễn phí hay model cục bộ của WindAgent.</p>
+            <p>Ba giao thức không khớp nhau: Codex CLI chỉ nói OpenAI Responses — tùy chọn <code>wire_api="chat"</code> đã bị gỡ khỏi Codex (RSR-G4-001); Claude Code chỉ nói Anthropic Messages và tự nối <code>/v1/messages</code> vào <code>ANTHROPIC_BASE_URL</code>; còn các provider của chủ dự án (NVIDIA, OpenRouter) chỉ hỗ trợ Chat Completions. WindRouter mới cài hai hướng dịch Messages→Chat và Responses→Chat; bốn hướng chéo còn lại của ma trận 3×3 trả lỗi 503 vì chưa có bộ dịch. Phần còn lại phải tự viết trong crate <code>gateway</code>. Phát hiện chi tiết ghi trong RSR-G4-001.</p>
+
+            <h3 id="assumptions">Giả định</h3>
+            <ul>
+              <li>Codex CLI giữ nguyên giao thức Responses và cách cấu hình provider hiện tại; Claude Code giữ nguyên giao thức Messages và cơ chế <code>ANTHROPIC_BASE_URL</code>. Nếu một trong hai công cụ đổi giao thức dây hoặc cách cấu hình provider, quyết định được xem xét lại.</li>
+              <li>Chưa provider nào của chủ dự án cung cấp gốc Responses hoặc Messages; khi có provider như vậy, tầng dịch cho hướng đó không còn cần thiết.</li>
+              <li>Ước lượng ~4.000 dòng (kể cả test) lấy từ PoC P4 đủ làm cơ sở lập kế hoạch; P4 đo khoảng 3.500–4.750 dòng, khối lượng thực có thể chênh lệch trong khoảng đó.</li>
+            </ul>
+
+            <h3 id="alternatives">Phương án đã cân nhắc</h3>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="adrg4-1-alt">
+              <table>
+                <caption id="adrg4-1-alt">So sánh phương án nối agent ngoài qua gateway</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Phương án</th>
+                    <th scope="col">Nội dung</th>
+                    <th scope="col">Đánh giá</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">A · IR chuẩn tự viết trong crate <code>gateway</code> (chọn)</th>
+                    <td>Một IR chuẩn trong crate <code>gateway</code>; port có chọn lọc mã Apache-2.0 của <code>hermesllm</code> (archgw) kèm tệp NOTICE.</td>
+                    <td>Một tiến trình, một chủ giữ khóa theo ADR-G3-004; kiểm soát trọn vòng đời stream và quirk của từng provider. Chi phí tự viết ~4.000 dòng kể cả test theo đo đếm của P4.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">B · Phụ thuộc <code>hermesllm</code> nguyên trạng</th>
+                    <td>Lấy <code>hermesllm</code> làm dependency, dịch Responses/Messages qua các hàm biến đổi có sẵn của nó.</td>
+                    <td>P4 loại: 0/12 ca fixture dịch chính xác và lỗi trên mọi đường stream bắt buộc — thinking thành text nhìn thấy, usage bằng 0 trong stream đã dịch, mất tool argument đi cùng chunk tên tool, có thể phát <code>[DONE]</code> trước chunk <code>finish_reason</code> cuối; bản vendored cần 2 sửa edition-2024 mới build được và kéo theo 50 crate bên thứ ba.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">C · Chạy WindRouter (Python) làm sidecar</th>
+                    <td>Gateway Python chạy cạnh runtime host, agent ngoài gọi qua HTTP loopback.</td>
+                    <td>Đã loại từ ADR-G3-004: phải đóng gói CPython 3.14 kèm dependency vào bộ cài, gateway cần Django và cơ sở dữ liệu để đọc cấu hình, thêm một tiến trình giữ khóa API.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">D · Giữ agent ngoài trên đăng nhập riêng</th>
+                    <td>Không mở cổng; agent ngoài tự mang khóa provider của chính chúng như M1.</td>
+                    <td>Giữ nguyên hiện trạng M1: agent ngoài không dùng được danh mục model, model miễn phí và model cục bộ của WindAgent, trái với Q-M2-01 và Q-M2-13.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 id="decision">Quyết định</h3>
+            <ol>
+              <li><strong>Cổng loopback theo vòng đời agent ngoài.</strong> Runtime host mở một listener của gateway trên <code>127.0.0.1</code> với cổng ngẫu nhiên do hệ điều hành gán, chỉ khi còn ít nhất một agent ngoài do WindAgent khởi chạy đang chạy; cổng đóng khi agent cuối cùng kết thúc. Không bao giờ bind giao diện mạng khác.</li>
+              <li><strong>Token theo lần chạy.</strong> Mỗi lần chạy agent ngoài được phát một bearer token ngẫu nhiên (tối thiểu 32 byte, base64url) chỉ giữ trong bộ nhớ host, gắn với đúng lần chạy đó (session, turn, lần chạy sub-agent) và thu hồi khi lần chạy kết thúc. Request thiếu token hợp lệ trả 401. Phiên được suy ra từ token, không bao giờ từ header <code>x-*</code>. Request mang header <code>Origin</code> không thuộc loopback trả 403. Không phát header CORS. Thân request tối đa 16 MiB. Mọi gợi ý định tuyến do client gửi lên đều bị bỏ.</li>
+              <li><strong>Endpoint.</strong> <code>POST /v1/chat/completions</code>, <code>POST /v1/responses</code>, <code>POST /v1/messages</code> và <code>GET /v1/models</code> — danh sách model trả về chỉ gồm alias trong danh mục được phép cho lần chạy đó. Tên model agent yêu cầu được phân giải qua danh mục WindAgent, kể cả alias <code>auto</code> (xem ADR-G4-003).</li>
+              <li><strong>Nối Codex và Claude Code.</strong> Codex nhận một provider sinh sẵn qua override <code>-c</code>: <code>model_provider</code>, <code>model_providers.windagent.base_url=http://127.0.0.1:&lt;port&gt;/v1</code>, <code>wire_api="responses"</code> và <code>env_key</code> trỏ một biến môi trường WindAgent giữ token. Claude Code nhận <code>ANTHROPIC_BASE_URL=http://127.0.0.1:&lt;port&gt;</code> và <code>ANTHROPIC_AUTH_TOKEN=&lt;token&gt;</code> trong môi trường tiến trình con đã được làm sạch. Không khóa API provider nào đến tay agent ngoài.</li>
+              <li><strong>Một IR chuẩn, ba decoder vào, ba encoder ra.</strong> Tầng dịch nằm trong crate <code>gateway</code> với một IR chuẩn: decoder đầu vào cho ba giao thức client (Chat Completions, Responses, Messages), encoder đầu ra cho ba giao thức upstream. Mỗi giao thức client có một máy trạng thái stream riêng lo sự kiện vòng đời, JSON tool-call từng phần, chunk usage và khung kết thúc đúng giao thức — Chat là <code>data: [DONE]</code>, Anthropic là <code>message_delta</code> mang usage cuối rồi <code>message_stop</code>, Responses là <code>response.completed</code>/<code>response.incomplete</code>; lỗi giữa stream phát thành khung lỗi native của chính giao thức đó. Các đường identity (cùng giao thức hai đầu) chuyển tiếp nguyên bản.</li>
+              <li><strong>Thinking và custom tool.</strong> Nội dung thinking/reasoning chỉ được phát lại khi upstream cùng họ provider; sang họ khác thì bỏ kèm một dấu hiệu nhìn thấy. Custom tool freeform <code>apply_patch</code> của Codex được ánh xạ thành function tool với tham số <code>input: string</code> (kèm mô tả định dạng) khi upstream không hỗ trợ custom tool, và tool call được phát lại dạng <code>{"input": ...}</code> — mẫu này đã kiểm chứng trong P4. Hosted search tool xử lý theo ADR-G4-004.</li>
+              <li><strong>Hạch toán như gọi nội bộ.</strong> Cuộc gọi qua loopback được đo usage, đóng góp circuit breaker, trừ ngân sách và ghi audit y như gọi nội bộ, quy về lần chạy agent ngoài.</li>
+              <li><strong>Tái sử dụng mã Apache-2.0, không lấy dependency.</strong> Port có chọn lọc các định nghĩa kiểu của <code>hermesllm</code>, <code>ResponsesInputConverter</code> và logic custom-tool, kèm tệp NOTICE; <code>hermesllm</code> không trở thành dependency. P4 ghi nhận các lỗi bản vendored phải tự xử lý khi viết lại: cần 2 sửa edition-2024; thinking delta thành text nhìn thấy; tool argument gửi trong cùng chunk với tên tool bị bỏ; stream đã dịch phát usage bằng 0; có thể phát <code>[DONE]</code> trước chunk <code>finish_reason</code> cuối. Khối lượng ước tính ~4.000 dòng kể cả test. Fixture nghiệm thu: 12 ca dịch của WindRouter cộng 12 ca của P4, đối chiếu chính xác từng khung trên dây.</li>
+            </ol>
+
+            <h3 id="consequences">Hệ quả</h3>
+            <ul>
+              <li>Runtime host thêm listener loopback và registry token theo lần chạy; crate gateway thêm decoder, encoder và máy trạng thái stream cho từng giao thức client.</li>
+              <li>Agent ngoài dùng được mọi model trong danh mục WindAgent, kể cả model miễn phí và model cục bộ, bằng chính khóa của chủ dự án nằm trong host.</li>
+              <li>Cổng loopback là bề mặt tấn công mới trên máy; giảm thiểu bằng token theo lần chạy, từ chối <code>Origin</code> ngoài loopback và cổng chỉ sống trong lúc agent ngoài chạy.</li>
+            </ul>
+
+            <h3 id="affected-ids">ID bị ảnh hưởng</h3>
+            <ul>
+              <li><a data-ref="ADR-G3-004" data-relation="references" href="ADR-G3-004-rust-model-gateway.html#ADR-G3-004">ADR-G3-004 · Model gateway Rust thay WindRouter</a></li>
+              <li><a data-ref="DES-G3-050" data-relation="references" href="../G3/model-gateway.html#DES-G3-050">DES-G3-050 · Kiểu chuẩn và trait ModelGateway</a> · <a data-ref="DES-G3-051" data-relation="references" href="../G3/model-gateway.html#DES-G3-051">DES-G3-051 · Ba adapter gọi ra</a> · <a data-ref="DES-G3-052" data-relation="references" href="../G3/model-gateway.html#DES-G3-052">DES-G3-052 · Lập lịch, lỗi và thử lại</a> · <a data-ref="DES-G3-053" data-relation="references" href="../G3/model-gateway.html#DES-G3-053">DES-G3-053 · Provider và danh mục model</a> · <a data-ref="DES-G3-054" data-relation="references" href="../G3/model-gateway.html#DES-G3-054">DES-G3-054 · Credential và mức dùng</a></li>
+              <li><a data-ref="MOD-MODEL-001" data-relation="references" href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001 · Model Gateway</a> · <a data-ref="MOD-EXEC-001" data-relation="references" href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001 · Goal &amp; Agent Execution Runtime</a></li>
+              <li>Phụ thuộc: <a data-ref="ADR-G4-002" data-relation="references" href="ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
+              <li>Liên quan: <a data-ref="ADR-G4-003" data-relation="references" href="ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a> · <a data-ref="ADR-G4-004" data-relation="references" href="ADR-G4-004-web-search.html#ADR-G4-004">ADR-G4-004 · Web search đa backend</a></li>
+            </ul>
+
+            <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
+            <p>Xem xét lại quyết định này nếu Codex hoặc Claude Code đổi giao thức dây hoặc cách cấu hình provider, hoặc khi một provider cung cấp gốc Responses/Messages khiến tầng dịch không còn cần thiết.</p>
+
+            <h3 id="evidence">Bằng chứng &amp; nghiên cứu</h3>
+            <ul>
+              <li><a data-ref="RSR-G4-001" data-relation="justified-by" href="../G4/oss-research.html#RSR-G4-001">RSR-G4-001 · Loopback và dịch giao thức 3×3 cho agent ngoài</a></li>
+              <li><a data-ref="POC-G4-004" data-relation="justified-by" href="../G4/poc-results.html#POC-G4-004">POC-G4-004 · PoC dịch giao thức (P4) đối chiếu fixture WindRouter</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="ADR-G3-009-schema-and-ts-types.html"><span>← Trước</span>G3-009 · Schema và kiểu TS</a>
+          <a class="next" href="ADR-G4-002-routing-failover-budgets.html"><span>Tiếp →</span>G4-002 · Định tuyến, failover, ngân sách</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ADR-041</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G4-001-loopback-gateway-translation.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ADR-G4-001">Trạng thái và định danh quyết định</a>
+          <ul>
+            <li><a href="#context">Bối cảnh</a></li>
+            <li><a href="#assumptions">Giả định</a></li>
+            <li><a href="#alternatives">Phương án đã cân nhắc</a></li>
+            <li><a href="#decision">Quyết định</a></li>
+            <li><a href="#consequences">Hệ quả</a></li>
+            <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+            <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
+            <li><a href="#evidence">Bằng chứng &amp; nghiên cứu</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

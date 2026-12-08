@@ -90,6 +90,7 @@
       <ul>
         <li><a href="index.html" aria-current="page">Tổng quan kiến trúc M2</a></li>
         <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M2</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -120,6 +121,12 @@
         <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
         <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
         <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
       </ul>
       <h2>WindDoc</h2>
       <ul>
@@ -212,7 +219,7 @@
                   <tr><th scope="row">DOC-G4-001 · Trang này (tổng quan M2)</th><td><span class="chip" data-state="draft">Draft</span></td></tr>
                   <tr><th scope="row">DOC-G4-002 · <a data-ref="DOC-G4-002" data-relation="references" href="oss-research.html#DOC-G4-002">Nghiên cứu OSS và câu hỏi M2</a></th><td><span class="chip" data-state="draft">Draft</span></td></tr>
                   <tr><th scope="row">ADR-G4 cho DM2-01..11</th><td><span class="chip" data-state="planned">Chưa có</span></td></tr>
-                  <tr><th scope="row">Kết quả PoC P1–P4</th><td><span class="chip" data-state="planned">Chưa có</span></td></tr>
+                  <tr><th scope="row">Kết quả PoC P1–P4 · <a data-ref="DOC-G4-003" data-relation="references" href="poc-results.html#DOC-G4-003">DOC-G4-003</a></th><td><span class="chip" data-state="draft">Draft</span> — P1, P2, P4 xong; P3 đang đo</td></tr>
                   <tr><th scope="row">Thiết kế kiến trúc M2</th><td><span class="chip" data-state="planned">Chưa có</span></td></tr>
                   <tr><th scope="row">Kế hoạch triển khai M2</th><td><span class="chip" data-state="planned">Chưa có</span></td></tr>
                 </tbody>
@@ -224,7 +231,7 @@
             <h2>Quy trình G4</h2>
             <ol class="flow">
               <li><strong>Nghiên cứu</strong><span>xong 08/12/2026: 18 dự án OSS, sáu vòng hỏi đáp, DM2-01..11 và PoC P1–P4 đề xuất</span></li>
-              <li><strong>ADR/PoC</strong><span>đang làm: chốt DM2-01..11 bằng ADR-G4, chạy PoC P1–P4</span></li>
+              <li><strong>ADR/PoC</strong><span>đang làm: chốt DM2-01..11 bằng ADR-G4; PoC P1, P2, P4 xong, P3 đang đo — xem <a href="poc-results.html">Kết quả PoC M2</a></span></li>
               <li><strong>Thiết kế</strong><span>chưa có: trang kiến trúc M2, định nghĩa REQ-M2/NFR-M2</span></li>
               <li><strong>Kế hoạch</strong><span>chưa có: kế hoạch triển khai M2</span></li>
               <li><strong>Triển khai</strong><span>trên nhánh feat/m2</span></li>
