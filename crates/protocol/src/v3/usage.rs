@@ -36,6 +36,13 @@ pub struct UsageGroup {
     pub reasoning_tokens: SafeU64,
     pub cache_tokens: SafeU64,
     pub calls: SafeU64,
+    /// Decimal string; absent until cost accounting lands.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub cost_usd: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -40,6 +40,10 @@ export function describeSessionUpdate(update: SessionUpdate): string {
       return `compaction ${update.tokens_before} -> ${update.tokens_after} tokens`;
     case "todo_updated":
       return `${update.items.length} todo items`;
+    case "routing_decided":
+      return `routing ${update.turn_id} -> ${update.chosen.model_id} (${update.cause})`;
+    case "browser_step":
+      return `browser ${update.run_id} #${update.step} ${update.action}`;
     case "subagent_started":
       return `subagent ${update.child_session_id} (${update.agent})`;
     case "subagent_finished":

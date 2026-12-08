@@ -9,12 +9,37 @@ export type AgentsListResult = AgentInfo[];
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AuthKind".
  */
-export type AuthKind = "bearer" | "x-api-key";
+export type AuthKind = ("bearer" | "x-api-key") | "none";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "DecisionBackend".
+ */
+export type DecisionBackend = "ollama" | "openrouter" | "gemini";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SafeU64".
  */
 export type SafeU64 = number;
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BrowserRunState".
+ */
+export type BrowserRunState = "running" | "waiting_owner" | "paused" | "closed";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BudgetPeriod".
+ */
+export type BudgetPeriod = "day" | "month";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BudgetScope".
+ */
+export type BudgetScope = "total" | "provider";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BudgetState".
+ */
+export type BudgetState = "ok" | "warn" | "exceeded";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ReviewState".
@@ -138,6 +163,21 @@ export type ErrorCode =
 export type TreeEntryKind = "file" | "directory";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HealthState".
+ */
+export type HealthState = "healthy" | "degraded" | "open" | "unknown";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SandboxMode".
+ */
+export type SandboxMode = "restricted" | "job_only";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SearchBackend".
+ */
+export type SearchBackend = "gemini_grounding" | "exa" | "browser";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "Profile".
  */
 export type Profile = "dev" | "production";
@@ -173,12 +213,17 @@ export type HostUpdate =
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "Protocol".
  */
-export type Protocol = "openai_chat" | "openai_responses" | "anthropic_messages";
+export type Protocol = ("openai_chat" | "openai_responses" | "anthropic_messages") | "ollama";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ModelEffective".
  */
 export type ModelEffective = "next_call";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ModelTier".
+ */
+export type ModelTier = "light" | "standard" | "strong";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "PermissionCategory".
@@ -190,7 +235,10 @@ export type PermissionCategory =
   | "git_remote_or_reset"
   | "secret_file"
   | "external_agent"
-  | "private_network";
+  | "private_network"
+  | "browser_submit"
+  | "browser_credential"
+  | "browser_download";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "PermissionDecision".
@@ -206,6 +254,16 @@ export type PermissionExpiry = "turn_end";
  * via the `definition` "PermissionResolvedBy".
  */
 export type PermissionResolvedBy = "user" | "cancel";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RoutingCause".
+ */
+export type RoutingCause = "auto" | "failover" | "budget_downgrade" | "escalation";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RoutingSource".
+ */
+export type RoutingSource = "decision_model" | "deterministic" | "none";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SessionUpdate".
@@ -310,6 +368,30 @@ export type SessionUpdate =
       type: "todo_updated";
     }
   | {
+      cause: RoutingCause;
+      chosen: ModelRef;
+      classifier?: ModelRef;
+      confidence?: string;
+      latency_ms: SafeU64;
+      note?: string;
+      source: RoutingSource;
+      task_type?: string;
+      tier?: ModelTier;
+      turn_id: string;
+      type: "routing_decided";
+    }
+  | {
+      action: string;
+      note?: string;
+      ok: boolean;
+      run_id: string;
+      step: SafeU64;
+      target?: string;
+      tool_call_id: string;
+      type: "browser_step";
+      url: string;
+    }
+  | {
       agent: string;
       child_session_id: string;
       started_ms?: SafeU64;
@@ -335,7 +417,7 @@ export type SessionUpdate =
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ToolKind".
  */
-export type ToolKind = "read" | "edit" | "exec" | "net" | "agent" | "other";
+export type ToolKind = "read" | "edit" | "exec" | "net" | "agent" | "search" | "browser" | "other";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ToolStatus".
@@ -418,6 +500,42 @@ export interface AgentInfo {
 export interface AgentsListParams {}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AutoModelSettings".
+ */
+export interface AutoModelSettings {
+  classifier?: DecisionBackendRef;
+  deadline_ms: SafeU64;
+  tiers: ModelTiers;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "DecisionBackendRef".
+ */
+export interface DecisionBackendRef {
+  backend: DecisionBackend;
+  model: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ModelTiers".
+ */
+export interface ModelTiers {
+  light: ModelRef[];
+  standard: ModelRef[];
+  strong: ModelRef[];
+}
+/**
+ * Provider/model pair used to select a model call.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ModelRef".
+ */
+export interface ModelRef {
+  model_id: string;
+  provider_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "BlobReadParams".
  */
 export interface BlobReadParams {
@@ -432,6 +550,129 @@ export interface BlobReadParams {
 export interface BlobReadResult {
   content: string;
   total_len: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BreakerSettings".
+ */
+export interface BreakerSettings {
+  cooldown_s: SafeU64;
+  failures: SafeU64;
+  window_s: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BrowserOpenProfileParams".
+ */
+export interface BrowserOpenProfileParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BrowserOpenProfileResult".
+ */
+export interface BrowserOpenProfileResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BrowserRunInfo".
+ */
+export interface BrowserRunInfo {
+  run_id: string;
+  session_id: string;
+  state: BrowserRunState;
+  url?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BrowserRunParams".
+ */
+export interface BrowserRunParams {
+  run_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BrowserRunResult".
+ */
+export interface BrowserRunResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BrowserSettings".
+ */
+export interface BrowserSettings {
+  driver_decision?: DecisionBackendRef;
+  enabled: boolean;
+  max_steps: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BrowserStatusParams".
+ */
+export interface BrowserStatusParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BrowserStatusResult".
+ */
+export interface BrowserStatusResult {
+  edge_path?: string;
+  installed: boolean;
+  profile_exists: boolean;
+  running: boolean;
+  runs: BrowserRunInfo[];
+}
+/**
+ * One streamed browser frame for a session; `frame` is a CAS blob id.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BrowserUpdate".
+ */
+export interface BrowserUpdate {
+  frame?: string;
+  run_id: string;
+  session_id: string;
+  state: BrowserRunState;
+  title?: string;
+  url: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "Budget".
+ */
+export interface Budget {
+  id: string;
+  /**
+   * Decimal string, USD.
+   */
+  limit_usd: string;
+  period: BudgetPeriod;
+  provider_id?: string;
+  scope: BudgetScope;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BudgetStatus".
+ */
+export interface BudgetStatus {
+  id: string;
+  /**
+   * Decimal strings; the host never rounds money internally.
+   */
+  limit_usd: string;
+  period: BudgetPeriod;
+  provider_id?: string;
+  reserved_usd: string;
+  scope: BudgetScope;
+  spent_usd: string;
+  state: BudgetState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BudgetsStatusParams".
+ */
+export interface BudgetsStatusParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BudgetsStatusResult".
+ */
+export interface BudgetsStatusResult {
+  budgets: BudgetStatus[];
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -514,16 +755,6 @@ export interface ChangesetGetResult {
   tool_call_id?: string;
   turn_id?: string;
   workspace_id: string;
-}
-/**
- * Provider/model pair used to select a model call.
- *
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "ModelRef".
- */
-export interface ModelRef {
-  model_id: string;
-  provider_id: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -648,6 +879,7 @@ export interface CredentialsStatusParams {}
 export interface ExternalAgentSetting {
   agent: string;
   enabled: boolean;
+  model?: ModelRef;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -750,6 +982,15 @@ export interface FsWriteResult {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "GpuInfo".
+ */
+export interface GpuInfo {
+  name: string;
+  vram_total_mib: SafeU64;
+  vram_used_mib: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "HealthParams".
  */
 export interface HealthParams {}
@@ -772,12 +1013,49 @@ export interface HostInfo {
  */
 export interface HostSettings {
   acp_agents: AcpAgentConfig[];
+  auto_model?: AutoModelSettings;
+  browser?: BrowserSettings;
+  /**
+   * Empty means budgets are off.
+   */
+  budgets?: Budget[];
   command_timeout_s: SafeU64;
   default_model?: ModelRef;
   external_agents: ExternalAgentSetting[];
   max_steps: SafeU64;
+  routing?: RoutingSettings;
+  sandbox?: SandboxSettings;
   summary_model?: ModelRef;
+  /**
+   * Persisted Monaco layout; the host caps it at 64 KiB.
+   */
+  ui_layout?: string;
+  web_search?: WebSearchSettings;
   worktree_check_command?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RoutingSettings".
+ */
+export interface RoutingSettings {
+  breaker: BreakerSettings;
+  fallback_chain: ModelRef[];
+  free_first: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SandboxSettings".
+ */
+export interface SandboxSettings {
+  mode: SandboxMode;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WebSearchSettings".
+ */
+export interface WebSearchSettings {
+  backends: SearchBackend[];
+  max_results: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -846,13 +1124,36 @@ export interface InitializeResult {
 export interface ModelCatalogEntry {
   context_window?: SafeU64;
   display_name: string;
+  free?: boolean;
   has_key: boolean;
+  health?: ModelHealth;
+  local?: boolean;
   max_output_tokens?: SafeU64;
   model_id: string;
+  price?: ModelPrice;
   protocol: Protocol;
   provider_id: string;
   supports_reasoning: boolean;
   supports_tools: boolean;
+  vram_mib?: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ModelHealth".
+ */
+export interface ModelHealth {
+  retry_at_ms?: SafeU64;
+  state: HealthState;
+}
+/**
+ * Decimal strings avoid floating-point drift in prices.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ModelPrice".
+ */
+export interface ModelPrice {
+  input_usd_per_mtok: string;
+  output_usd_per_mtok: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -879,6 +1180,42 @@ export interface ModelsRefreshParams {
  */
 export interface ModelsRefreshResult {
   models: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OllamaLoaded".
+ */
+export interface OllamaLoaded {
+  model: string;
+  size_vram_mib: SafeU64;
+  until_ms?: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OllamaPullParams".
+ */
+export interface OllamaPullParams {
+  model: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OllamaPullResult".
+ */
+export interface OllamaPullResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OllamaStatusParams".
+ */
+export interface OllamaStatusParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "OllamaStatusResult".
+ */
+export interface OllamaStatusResult {
+  gpu?: GpuInfo;
+  loaded: OllamaLoaded[];
+  running: boolean;
+  version?: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -930,6 +1267,22 @@ export interface ProvidersRemoveParams {
  * via the `definition` "ProvidersRemoveResult".
  */
 export interface ProvidersRemoveResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ProvidersTestParams".
+ */
+export interface ProvidersTestParams {
+  provider_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ProvidersTestResult".
+ */
+export interface ProvidersTestResult {
+  error_code?: string;
+  latency_ms?: SafeU64;
+  ok: boolean;
+}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ProvidersUpsertParams".
@@ -1194,6 +1547,10 @@ export interface ShutdownResult {}
 export interface UsageGroup {
   cache_tokens: SafeU64;
   calls: SafeU64;
+  /**
+   * Decimal string; absent until cost accounting lands.
+   */
+  cost_usd?: string;
   input_tokens: SafeU64;
   key: string;
   output_tokens: SafeU64;

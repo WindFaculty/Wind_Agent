@@ -789,6 +789,9 @@ fn category_rank(category: PermissionCategory) -> u8 {
         PermissionCategory::SecretFile => 4,
         PermissionCategory::ExternalAgent => 5,
         PermissionCategory::PrivateNetwork => 6,
+        PermissionCategory::BrowserSubmit => 7,
+        PermissionCategory::BrowserDownload => 8,
+        PermissionCategory::BrowserCredential => 9,
     }
 }
 

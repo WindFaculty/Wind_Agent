@@ -162,12 +162,33 @@ string_id!(ContentRef);
 string_id!(HunkId);
 string_id!(ClientRequestId);
 
+/// Provider id of the `auto` sentinel model.
+pub const AUTO_PROVIDER_ID: &str = "auto";
+/// Model id of the `auto` sentinel model.
+pub const AUTO_MODEL_ID: &str = "auto";
+
 /// Provider/model pair used to select a model call.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelRef {
     pub provider_id: ProviderId,
     pub model_id: ModelId,
+}
+
+impl ModelRef {
+    /// Sentinel that asks the host to route each turn automatically.
+    #[must_use]
+    pub fn auto() -> Self {
+        Self {
+            provider_id: ProviderId::from(AUTO_PROVIDER_ID),
+            model_id: ModelId::from(AUTO_MODEL_ID),
+        }
+    }
+
+    #[must_use]
+    pub fn is_auto(&self) -> bool {
+        self.provider_id.as_str() == AUTO_PROVIDER_ID && self.model_id.as_str() == AUTO_MODEL_ID
+    }
 }
 
 /// Version token of a file, used for optimistic concurrency.
@@ -192,6 +213,8 @@ pub enum Protocol {
     OpenaiChat,
     OpenaiResponses,
     AnthropicMessages,
+    /// Local Ollama runtime; models arrive through discovery.
+    Ollama,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -202,6 +225,8 @@ pub enum ToolKind {
     Exec,
     Net,
     Agent,
+    Search,
+    Browser,
     Other,
 }
 
@@ -236,6 +261,9 @@ pub enum PermissionCategory {
     SecretFile,
     ExternalAgent,
     PrivateNetwork,
+    BrowserSubmit,
+    BrowserCredential,
+    BrowserDownload,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -290,6 +318,8 @@ pub enum AuthKind {
     Bearer,
     #[serde(rename = "x-api-key")]
     XApiKey,
+    /// No key is read for this provider (local runtime).
+    None,
 }
 
 /// Schema transform that turns `Option<T>` schemas into optional non-nullable fields.

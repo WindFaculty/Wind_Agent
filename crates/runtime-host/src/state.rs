@@ -54,6 +54,10 @@ pub const JOURNAL_RETENTION_DAYS: u64 = 7;
 pub const MAX_STEPS_LIMIT: u64 = 10_000;
 /// Upper bound for `settings.command_timeout_s`.
 pub const COMMAND_TIMEOUT_LIMIT_S: u64 = 1800;
+/// Upper bound for `settings.ui_layout` (64 KiB).
+pub const UI_LAYOUT_LIMIT_BYTES: usize = 64 * 1024;
+const AUTO_MODEL_DEADLINE_MS_RANGE: std::ops::RangeInclusive<u64> = 50..=5000;
+const BROWSER_MAX_STEPS_RANGE: std::ops::RangeInclusive<u64> = 1..=200;
 const MAX_HOST_LOG_BYTES: u64 = 10 * 1024 * 1024;
 const HOST_LOG_BACKUPS: usize = 6;
 const SETTINGS_FILE: &str = "settings.json";
@@ -948,6 +952,13 @@ pub fn default_settings() -> HostSettings {
         worktree_check_command: None,
         external_agents: Vec::new(),
         acp_agents: Vec::new(),
+        budgets: Vec::new(),
+        routing: None,
+        auto_model: None,
+        web_search: None,
+        browser: None,
+        sandbox: None,
+        ui_layout: None,
     }
 }
 
@@ -1002,7 +1013,41 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
             return Err(format!("ACP agent trùng tên: {}", agent.name));
         }
     }
+    if settings
+        .ui_layout
+        .as_ref()
+        .is_some_and(|layout| layout.len() > UI_LAYOUT_LIMIT_BYTES)
+    {
+        return Err(format!("ui_layout vượt quá {UI_LAYOUT_LIMIT_BYTES} byte"));
+    }
+    for budget in &settings.budgets {
+        if budget.id.trim().is_empty() {
+            return Err("budget.id không được rỗng".to_string());
+        }
+        if !non_negative_decimal(&budget.limit_usd) {
+            return Err(format!("budget {} limit_usd không hợp lệ", budget.id));
+        }
+    }
+    if let Some(auto_model) = &settings.auto_model
+        && !(AUTO_MODEL_DEADLINE_MS_RANGE).contains(&auto_model.deadline_ms.get())
+    {
+        return Err("auto_model.deadline_ms phải từ 50 đến 5000".to_string());
+    }
+    if let Some(browser) = &settings.browser
+        && !(BROWSER_MAX_STEPS_RANGE).contains(&browser.max_steps.get())
+    {
+        return Err("browser.max_steps phải từ 1 đến 200".to_string());
+    }
     Ok(())
+}
+
+/// Plain decimal USD amount; negative and non-numeric values are rejected.
+fn non_negative_decimal(value: &str) -> bool {
+    let trimmed = value.trim();
+    !trimmed.is_empty()
+        && trimmed
+            .parse::<f64>()
+            .is_ok_and(|amount| amount.is_finite() && amount >= 0.0)
 }
 
 pub fn save_settings(root: &ProfileRoot, settings: &HostSettings) -> io::Result<()> {
@@ -1084,6 +1129,9 @@ pub fn secure_base_url(base_url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windagent_protocol::v3::{
+        AutoModelSettings, BrowserSettings, Budget, BudgetPeriod, BudgetScope, ModelTiers,
+    };
 
     #[test]
     fn log_dates_are_real_utc_dates() {
@@ -1102,5 +1150,54 @@ mod tests {
         let mut long_timeout = defaults;
         long_timeout.command_timeout_s = SafeU64::new(1801);
         assert!(validate_settings(&long_timeout).is_err());
+    }
+
+    #[test]
+    fn settings_validation_covers_the_m2_fields() {
+        let mut settings = default_settings();
+        settings.ui_layout = Some("x".repeat(UI_LAYOUT_LIMIT_BYTES + 1));
+        assert!(validate_settings(&settings).is_err());
+        settings.ui_layout = Some("x".repeat(UI_LAYOUT_LIMIT_BYTES));
+        assert!(validate_settings(&settings).is_ok());
+
+        settings.budgets = vec![Budget {
+            id: "daily".to_string(),
+            scope: BudgetScope::Total,
+            provider_id: None,
+            period: BudgetPeriod::Day,
+            limit_usd: "-0.01".to_string(),
+        }];
+        assert!(validate_settings(&settings).is_err());
+        settings.budgets[0].limit_usd = "0".to_string();
+        assert!(validate_settings(&settings).is_ok());
+        settings.budgets[0].limit_usd = "not money".to_string();
+        assert!(validate_settings(&settings).is_err());
+        settings.budgets.clear();
+
+        settings.auto_model = Some(AutoModelSettings {
+            classifier: None,
+            deadline_ms: SafeU64::new(49),
+            tiers: ModelTiers {
+                light: Vec::new(),
+                standard: Vec::new(),
+                strong: Vec::new(),
+            },
+        });
+        assert!(validate_settings(&settings).is_err());
+        settings
+            .auto_model
+            .as_mut()
+            .expect("auto model")
+            .deadline_ms = SafeU64::new(50);
+        assert!(validate_settings(&settings).is_ok());
+
+        settings.browser = Some(BrowserSettings {
+            enabled: true,
+            driver_decision: None,
+            max_steps: SafeU64::new(201),
+        });
+        assert!(validate_settings(&settings).is_err());
+        settings.browser.as_mut().expect("browser").max_steps = SafeU64::new(200);
+        assert!(validate_settings(&settings).is_ok());
     }
 }

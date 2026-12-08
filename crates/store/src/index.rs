@@ -659,6 +659,8 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
         | StoredEvent::CompactionStarted(_)
         | StoredEvent::Compaction(_)
         | StoredEvent::TodoUpdated(_)
+        | StoredEvent::RoutingDecided(_)
+        | StoredEvent::BrowserStep(_)
         | StoredEvent::Raw(_) => {}
     }
 
@@ -865,6 +867,7 @@ fn protocol_str(protocol: windagent_protocol::v3::Protocol) -> &'static str {
         Protocol::OpenaiChat => "openai_chat",
         Protocol::OpenaiResponses => "openai_responses",
         Protocol::AnthropicMessages => "anthropic_messages",
+        Protocol::Ollama => "ollama",
     }
 }
 
