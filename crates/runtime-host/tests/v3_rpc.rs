@@ -120,13 +120,17 @@ impl HostProcess {
     }
 
     fn initialize(&mut self) -> Value {
+        self.initialize_with(&["workspace", "session"])
+    }
+
+    fn initialize_with(&mut self, capabilities: &[&str]) -> Value {
         self.request(
             1,
             "initialize",
             json!({
                 "protocol_versions": [3],
                 "client_info": { "name": "v3-rpc-test", "version": "0.1.0" },
-                "requested_capabilities": ["workspace", "session"],
+                "requested_capabilities": capabilities,
             }),
         )
     }
@@ -305,4 +309,177 @@ fn shutdown_completes_within_deadline_and_exits_zero() {
         elapsed < Duration::from_millis(2500),
         "shutdown took {elapsed:?}"
     );
+}
+
+#[test]
+fn m2_stub_methods_return_the_documented_defaults() {
+    let temp = TempDirGuard::new("windagent-v3-m2-stubs");
+    let mut host = HostProcess::spawn(temp.path());
+    host.initialize_with(&["models", "usage", "browser"]);
+
+    let tested = host.request(2, "providers/test", json!({ "provider_id": "nvidia" }));
+    assert_eq!(
+        tested["result"],
+        json!({ "ok": false, "error_code": "not_implemented" }),
+        "{tested}"
+    );
+
+    let ollama = host.request(3, "ollama/status", json!({}));
+    assert_eq!(
+        ollama["result"],
+        json!({ "running": false, "loaded": [] }),
+        "{ollama}"
+    );
+
+    let budgets = host.request(4, "budgets/status", json!({}));
+    assert_eq!(budgets["result"], json!({ "budgets": [] }), "{budgets}");
+
+    let browser = host.request(5, "browser/status", json!({}));
+    assert_eq!(
+        browser["result"],
+        json!({ "installed": false, "profile_exists": false, "running": false, "runs": [] }),
+        "{browser}"
+    );
+
+    let listed = host.request(6, "providers/list", json!({}));
+    let providers = listed["result"]["providers"]
+        .as_array()
+        .expect("providers array");
+    let ollama = providers
+        .iter()
+        .find(|provider| provider["id"] == "ollama")
+        .expect("built-in ollama provider");
+    assert_eq!(ollama["protocol"], "ollama");
+    assert_eq!(ollama["base_url"], "http://127.0.0.1:11434");
+    assert_eq!(ollama["auth"], "none");
+    assert_eq!(ollama["builtin"], true);
+
+    // Operations that land in a later phase answer method-not-found.
+    for (id, method, params) in [
+        (7, "ollama/pull", json!({ "model": "qwen3:4b" })),
+        (8, "browser/open_profile", json!({})),
+        (9, "browser/takeover", json!({ "run_id": "run-1" })),
+        (10, "browser/resume", json!({ "run_id": "run-1" })),
+        (11, "browser/stop", json!({ "run_id": "run-1" })),
+    ] {
+        let response = host.request(id, method, params);
+        assert_eq!(
+            response.pointer("/error/code").and_then(Value::as_i64),
+            Some(-32601),
+            "{method}: {response}"
+        );
+    }
+
+    host.close_input();
+    assert!(host.wait_for_exit(Duration::from_secs(2)).is_some());
+}
+
+#[test]
+fn m2_settings_validation_rejects_out_of_range_values() {
+    let temp = TempDirGuard::new("windagent-v3-m2-settings");
+    let mut host = HostProcess::spawn(temp.path());
+    host.initialize_with(&["settings"]);
+    let initial = host.request(2, "settings/get", json!({}));
+    let settings = initial["result"]["settings"].clone();
+
+    let mut oversized = settings.clone();
+    oversized["ui_layout"] = json!("x".repeat(64 * 1024 + 1));
+    let rejected = host.request(3, "settings/update", json!({ "settings": oversized }));
+    assert_eq!(error_data_code(&rejected), "invalid_params", "{rejected}");
+
+    let mut negative_budget = settings.clone();
+    negative_budget["budgets"] = json!([{
+        "id": "daily",
+        "scope": "total",
+        "period": "day",
+        "limit_usd": "-1"
+    }]);
+    let rejected = host.request(4, "settings/update", json!({ "settings": negative_budget }));
+    assert_eq!(error_data_code(&rejected), "invalid_params", "{rejected}");
+
+    let mut quick_deadline = settings.clone();
+    quick_deadline["auto_model"] = json!({
+        "deadline_ms": 49,
+        "tiers": { "light": [], "standard": [], "strong": [] }
+    });
+    let rejected = host.request(5, "settings/update", json!({ "settings": quick_deadline }));
+    assert_eq!(error_data_code(&rejected), "invalid_params", "{rejected}");
+
+    let mut many_steps = settings.clone();
+    many_steps["browser"] = json!({ "enabled": true, "max_steps": 201 });
+    let rejected = host.request(6, "settings/update", json!({ "settings": many_steps }));
+    assert_eq!(error_data_code(&rejected), "invalid_params", "{rejected}");
+
+    let mut acceptable = settings;
+    acceptable["budgets"] = json!([{
+        "id": "daily",
+        "scope": "total",
+        "period": "day",
+        "limit_usd": "5.25"
+    }]);
+    acceptable["auto_model"] = json!({
+        "deadline_ms": 500,
+        "tiers": { "light": [], "standard": [], "strong": [] }
+    });
+    acceptable["browser"] = json!({ "enabled": true, "max_steps": 40 });
+    acceptable["ui_layout"] = json!("x".repeat(64 * 1024));
+    let accepted = host.request(7, "settings/update", json!({ "settings": acceptable }));
+    assert!(accepted.get("error").is_none(), "{accepted}");
+}
+
+#[test]
+fn m1_settings_file_on_disk_loads_with_defaults() {
+    let temp = TempDirGuard::new("windagent-v3-m1-settings");
+    let config = temp.path().join("config");
+    fs::create_dir_all(&config).expect("create config dir");
+    fs::write(
+        config.join("settings.json"),
+        r#"{
+            "default_model": { "provider_id": "nvidia", "model_id": "minimax" },
+            "summary_model": { "provider_id": "nvidia", "model_id": "minimax" },
+            "max_steps": 120,
+            "command_timeout_s": 90,
+            "external_agents": [{ "agent": "codex", "enabled": true }],
+            "acp_agents": []
+        }"#,
+    )
+    .expect("write M1 settings");
+
+    let mut host = HostProcess::spawn(temp.path());
+    host.initialize_with(&["settings"]);
+    let response = host.request(2, "settings/get", json!({}));
+    let settings = &response["result"]["settings"];
+    assert_eq!(settings["max_steps"], 120, "{response}");
+    assert_eq!(settings["command_timeout_s"], 90, "{response}");
+    assert_eq!(settings["budgets"], json!([]), "{response}");
+    assert!(settings.get("routing").is_none(), "{response}");
+    assert!(settings.get("auto_model").is_none(), "{response}");
+    assert!(settings.get("web_search").is_none(), "{response}");
+    assert!(settings.get("browser").is_none(), "{response}");
+    assert!(settings.get("sandbox").is_none(), "{response}");
+    assert!(settings.get("ui_layout").is_none(), "{response}");
+    assert!(
+        settings["external_agents"][0].get("model").is_none(),
+        "{response}"
+    );
+}
+
+#[test]
+fn credentials_status_includes_search_keys_and_needs_no_ollama_lookup() {
+    let temp = TempDirGuard::new("windagent-v3-credentials");
+    let mut host = HostProcess::spawn(temp.path());
+    host.initialize_with(&["models", "credentials"]);
+    let response = host.request(2, "credentials/status", json!({}));
+    let statuses = response["result"].as_array().expect("statuses array");
+    for id in ["gemini", "exa"] {
+        assert!(
+            statuses.iter().any(|status| status["provider_id"] == id),
+            "missing {id}: {response}"
+        );
+    }
+    let ollama = statuses
+        .iter()
+        .find(|status| status["provider_id"] == "ollama")
+        .expect("ollama status");
+    assert_eq!(ollama["has_key"], true);
 }

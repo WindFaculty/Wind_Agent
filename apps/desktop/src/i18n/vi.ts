@@ -10,6 +10,7 @@ const stopReasons: Record<string, string> = {
   shutdown: "Ứng dụng đóng giữa lượt",
   interrupted: "Gián đoạn",
   error: "Lỗi",
+  budget_exhausted: "Hết ngân sách, không còn model phù hợp",
 };
 
 export const vi = {
@@ -131,6 +132,8 @@ export const vi = {
       exec: "Chạy lệnh",
       net: "Mạng",
       agent: "Agent con",
+      search: "Tìm kiếm",
+      browser: "Trình duyệt",
       other: "Khác",
     },
     toolStatus: {
@@ -181,6 +184,9 @@ export const vi = {
       secret_file: "Tệp bí mật",
       external_agent: "Agent bên ngoài",
       private_network: "Mạng nội bộ",
+      browser_submit: "Gửi biểu mẫu / mua / đăng",
+      browser_credential: "Nhập mật khẩu hoặc OTP",
+      browser_download: "Tải tệp từ trình duyệt",
     },
   },
   todo: {
@@ -322,10 +328,12 @@ export const vi = {
       openai_chat: "OpenAI Chat Completions",
       openai_responses: "OpenAI Responses",
       anthropic_messages: "Anthropic Messages",
+      ollama: "Ollama (cục bộ)",
     },
     authKinds: {
       bearer: "Bearer",
       "x-api-key": "x-api-key",
+      none: "Không cần khóa",
     },
     defaultModel: "Model mặc định",
     summaryModel: "Model tóm tắt",

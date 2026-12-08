@@ -268,7 +268,7 @@ impl ModelCatalog {
                     max_output_tokens: model.max_output_tokens,
                     supports_tools: model.supports_tools,
                     supports_reasoning: model.supports_reasoning,
-                    has_key: credentials.exists(provider_id),
+                    has_key: provider.auth == AuthKind::None || credentials.exists(provider_id),
                 })
             })
             .collect()
@@ -441,6 +441,7 @@ pub(crate) async fn fetch_remote_models(
         request = match provider.auth {
             AuthKind::Bearer => request.bearer_auth(key),
             AuthKind::XApiKey => request.header("x-api-key", key),
+            AuthKind::None => request,
         };
     }
 

@@ -27,6 +27,7 @@ pub const CAPABILITIES: &[&str] = &[
     "settings",
     "agents",
     "blob",
+    "browser",
 ];
 
 /// Capability that is always available and therefore not negotiated.

@@ -13,7 +13,10 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use windagent_protocol::Profile;
 use windagent_protocol::redaction::register_secret;
-use windagent_protocol::v3::{CallId, ErrorCode, ModelId, ModelRef, Protocol, ProviderId};
+use windagent_protocol::v3::{
+    AuthKind, CallId, ErrorCode, ModelId, ModelRef, Protocol, ProviderId,
+};
+use zeroize::Zeroizing;
 
 use crate::adapters;
 use crate::catalog::{
@@ -199,11 +202,14 @@ impl Gateway {
             .inner
             .client_for(&provider)
             .map_err(CatalogError::Provider)?;
-        let key = self
-            .inner
-            .credentials
-            .read(provider_id)
-            .map_err(CatalogError::Provider)?;
+        let key = if provider.auth == AuthKind::None {
+            None
+        } else {
+            self.inner
+                .credentials
+                .read(provider_id)
+                .map_err(CatalogError::Provider)?
+        };
         if let Some(key) = &key {
             register_secret(key);
         }
@@ -371,10 +377,13 @@ impl Inner {
         let mut attempt = 0u32;
         loop {
             attempt += 1;
-            let key = self
-                .credentials
-                .read(&resolved.provider.id)?
-                .ok_or(GatewayError::Auth)?;
+            let key = if resolved.provider.auth == AuthKind::None {
+                Zeroizing::new(String::new())
+            } else {
+                self.credentials
+                    .read(&resolved.provider.id)?
+                    .ok_or(GatewayError::Auth)?
+            };
             register_secret(key.as_str());
             let mut emit = |event: ModelEvent| {
                 if context.first_byte_ms.is_none() {
@@ -419,6 +428,11 @@ impl Inner {
                         &mut emit,
                     )
                     .await
+                }
+                Protocol::Ollama => {
+                    return Err(GatewayError::Network(
+                        "the Ollama adapter is not implemented yet".to_string(),
+                    ));
                 }
             };
             match result {

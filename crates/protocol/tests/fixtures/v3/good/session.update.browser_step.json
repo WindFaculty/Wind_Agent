@@ -1,0 +1,15 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 18,
+  "update": {
+    "type": "browser_step",
+    "tool_call_id": "tc-demo-0001",
+    "run_id": "run-demo-0001",
+    "step": 3,
+    "action": "click",
+    "target": "button[type=submit]",
+    "url": "https://example.com/checkout",
+    "ok": true,
+    "note": "chờ trang ổn định"
+  }
+}

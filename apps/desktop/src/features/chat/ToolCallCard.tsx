@@ -10,6 +10,8 @@ const KIND_ICONS: Record<ToolCallState["kind"], string> = {
   exec: "▶",
   net: "🌐",
   agent: "🤖",
+  search: "🔎",
+  browser: "🧭",
   other: "•",
 };
 

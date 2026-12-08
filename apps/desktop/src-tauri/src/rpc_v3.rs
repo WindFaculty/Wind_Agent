@@ -25,18 +25,19 @@ use windagent_platform::job::Job;
 use windagent_protocol::{
     JSON_RPC,
     v3::{
-        BlobReadParams, CAPABILITIES, ChangesetGetParams, ChangesetListParams,
+        BlobReadParams, BrowserOpenProfileParams, BrowserRunParams, BrowserStatusParams,
+        BudgetsStatusParams, CAPABILITIES, ChangesetGetParams, ChangesetListParams,
         ChangesetReviewParams, ClientMethod, CredentialsDeleteParams, CredentialsPromptParams,
         CredentialsStatusParams, DEFAULT_MAX_FRAME_BYTES, ErrorCode, FsReadParams, FsSearchParams,
         FsTreeParams, FsWriteParams, HOST_UPDATE, HealthParams, HostStatusParams, InitializeResult,
-        ModelsListParams, ModelsRefreshParams, PermissionRespondParams, ProviderId,
-        ProvidersListParams, ProvidersRemoveParams, ProvidersUpsertParams, SESSION_UPDATE,
-        SHUTDOWN, SafeU64, SessionCancelParams, SessionCompactParams, SessionDeleteParams,
-        SessionListParams, SessionLoadParams, SessionNewParams, SessionPromptParams,
-        SessionRenameParams, SessionResumeParams, SessionSetModelParams, SettingsGetParams,
-        SettingsUpdateParams, UsageSummaryParams, WORKSPACE_UPDATE, WorkspaceCloseParams,
-        WorkspaceListParams, WorkspaceOpenParams, WorkspaceSetStorageParams, read_frame,
-        write_frame,
+        ModelsListParams, ModelsRefreshParams, OllamaPullParams, OllamaStatusParams,
+        PermissionRespondParams, ProviderId, ProvidersListParams, ProvidersRemoveParams,
+        ProvidersTestParams, ProvidersUpsertParams, SESSION_UPDATE, SHUTDOWN, SafeU64,
+        SessionCancelParams, SessionCompactParams, SessionDeleteParams, SessionListParams,
+        SessionLoadParams, SessionNewParams, SessionPromptParams, SessionRenameParams,
+        SessionResumeParams, SessionSetModelParams, SettingsGetParams, SettingsUpdateParams,
+        UsageSummaryParams, WORKSPACE_UPDATE, WorkspaceCloseParams, WorkspaceListParams,
+        WorkspaceOpenParams, WorkspaceSetStorageParams, read_frame, write_frame,
     },
 };
 
@@ -158,6 +159,15 @@ pub fn prepare_params(
         ClientMethod::ProvidersList => typed_params::<ProvidersListParams>(params),
         ClientMethod::ProvidersUpsert => typed_params::<ProvidersUpsertParams>(params),
         ClientMethod::ProvidersRemove => typed_params::<ProvidersRemoveParams>(params),
+        ClientMethod::ProvidersTest => typed_params::<ProvidersTestParams>(params),
+        ClientMethod::OllamaStatus => typed_params::<OllamaStatusParams>(params),
+        ClientMethod::OllamaPull => typed_params::<OllamaPullParams>(params),
+        ClientMethod::BudgetsStatus => typed_params::<BudgetsStatusParams>(params),
+        ClientMethod::BrowserStatus => typed_params::<BrowserStatusParams>(params),
+        ClientMethod::BrowserOpenProfile => typed_params::<BrowserOpenProfileParams>(params),
+        ClientMethod::BrowserTakeover | ClientMethod::BrowserResume | ClientMethod::BrowserStop => {
+            typed_params::<BrowserRunParams>(params)
+        }
         ClientMethod::CredentialsPrompt => {
             let Value::Object(mut object) = params else {
                 return Err(RpcErrorDto::invalid_params("Tham số không hợp lệ."));

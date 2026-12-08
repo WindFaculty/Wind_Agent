@@ -1,0 +1,23 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 17,
+  "update": {
+    "type": "routing_decided",
+    "turn_id": "turn-demo-0001",
+    "chosen": {
+      "provider_id": "openrouter",
+      "model_id": "recursive/flint-v1.1:free"
+    },
+    "cause": "auto",
+    "tier": "standard",
+    "task_type": "code_edit",
+    "source": "decision_model",
+    "classifier": {
+      "provider_id": "ollama",
+      "model_id": "qwen3:4b"
+    },
+    "confidence": "0.82",
+    "latency_ms": 120,
+    "note": "ngân sách còn dư"
+  }
+}

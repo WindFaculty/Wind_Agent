@@ -49,6 +49,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, misc::register_models);
     register_group(&mut router, misc::register_credentials);
     register_group(&mut router, misc::register_usage);
+    register_group(&mut router, misc::register_browser);
     register_group(&mut router, misc::register_settings);
     register_group(&mut router, misc::register_agents);
     register_group(&mut router, misc::register_blob);

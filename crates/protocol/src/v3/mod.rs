@@ -4,6 +4,8 @@
 //! (`crates/protocol/schema/protocol.v3.schema.json`) and the generated
 //! TypeScript (`apps/desktop/src/generated/protocol.ts`).
 
+pub mod browser;
+pub mod budgets;
 pub mod changeset;
 pub mod codec;
 pub mod common;
@@ -19,6 +21,8 @@ pub mod settings;
 pub mod usage;
 pub mod workspace;
 
+pub use browser::*;
+pub use budgets::*;
 pub use changeset::*;
 pub use codec::{read_frame, write_frame};
 pub use common::*;
@@ -101,6 +105,24 @@ pub enum ClientMethod {
     ProvidersUpsert,
     #[serde(rename = "providers/remove")]
     ProvidersRemove,
+    #[serde(rename = "providers/test")]
+    ProvidersTest,
+    #[serde(rename = "ollama/status")]
+    OllamaStatus,
+    #[serde(rename = "ollama/pull")]
+    OllamaPull,
+    #[serde(rename = "budgets/status")]
+    BudgetsStatus,
+    #[serde(rename = "browser/status")]
+    BrowserStatus,
+    #[serde(rename = "browser/open_profile")]
+    BrowserOpenProfile,
+    #[serde(rename = "browser/takeover")]
+    BrowserTakeover,
+    #[serde(rename = "browser/resume")]
+    BrowserResume,
+    #[serde(rename = "browser/stop")]
+    BrowserStop,
     #[serde(rename = "credentials/prompt")]
     CredentialsPrompt,
     #[serde(rename = "credentials/delete")]
@@ -154,6 +176,15 @@ impl ClientMethod {
             Self::ProvidersList => PROVIDERS_LIST,
             Self::ProvidersUpsert => PROVIDERS_UPSERT,
             Self::ProvidersRemove => PROVIDERS_REMOVE,
+            Self::ProvidersTest => PROVIDERS_TEST,
+            Self::OllamaStatus => OLLAMA_STATUS,
+            Self::OllamaPull => OLLAMA_PULL,
+            Self::BudgetsStatus => BUDGETS_STATUS,
+            Self::BrowserStatus => BROWSER_STATUS,
+            Self::BrowserOpenProfile => BROWSER_OPEN_PROFILE,
+            Self::BrowserTakeover => BROWSER_TAKEOVER,
+            Self::BrowserResume => BROWSER_RESUME,
+            Self::BrowserStop => BROWSER_STOP,
             Self::CredentialsPrompt => CREDENTIALS_PROMPT,
             Self::CredentialsDelete => CREDENTIALS_DELETE,
             Self::CredentialsStatus => CREDENTIALS_STATUS,
@@ -206,7 +237,16 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::ModelsRefresh
         | ClientMethod::ProvidersList
         | ClientMethod::ProvidersUpsert
-        | ClientMethod::ProvidersRemove => "models",
+        | ClientMethod::ProvidersRemove
+        | ClientMethod::ProvidersTest
+        | ClientMethod::OllamaStatus
+        | ClientMethod::OllamaPull => "models",
+        ClientMethod::BudgetsStatus => "usage",
+        ClientMethod::BrowserStatus
+        | ClientMethod::BrowserOpenProfile
+        | ClientMethod::BrowserTakeover
+        | ClientMethod::BrowserResume
+        | ClientMethod::BrowserStop => "browser",
         ClientMethod::CredentialsPrompt
         | ClientMethod::CredentialsDelete
         | ClientMethod::CredentialsStatus => "credentials",
@@ -255,6 +295,15 @@ mod tests {
             ClientMethod::ProvidersList,
             ClientMethod::ProvidersUpsert,
             ClientMethod::ProvidersRemove,
+            ClientMethod::ProvidersTest,
+            ClientMethod::OllamaStatus,
+            ClientMethod::OllamaPull,
+            ClientMethod::BudgetsStatus,
+            ClientMethod::BrowserStatus,
+            ClientMethod::BrowserOpenProfile,
+            ClientMethod::BrowserTakeover,
+            ClientMethod::BrowserResume,
+            ClientMethod::BrowserStop,
             ClientMethod::CredentialsPrompt,
             ClientMethod::CredentialsDelete,
             ClientMethod::CredentialsStatus,
@@ -279,6 +328,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 39);
+        assert_eq!(names.len(), 48);
     }
 }

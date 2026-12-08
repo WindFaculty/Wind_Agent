@@ -30,6 +30,31 @@ pub enum ModelEffective {
     NextCall,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingCause {
+    Auto,
+    Failover,
+    BudgetDowngrade,
+    Escalation,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelTier {
+    Light,
+    Standard,
+    Strong,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingSource {
+    DecisionModel,
+    Deterministic,
+    None,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TokenUsage {
@@ -160,6 +185,63 @@ pub enum SessionUpdate {
     },
     TodoUpdated {
         items: Vec<TodoItem>,
+    },
+    RoutingDecided {
+        turn_id: TurnId,
+        chosen: ModelRef,
+        cause: RoutingCause,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        tier: Option<ModelTier>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        task_type: Option<String>,
+        source: RoutingSource,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        classifier: Option<ModelRef>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        confidence: Option<String>,
+        latency_ms: SafeU64,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        note: Option<String>,
+    },
+    BrowserStep {
+        tool_call_id: ToolCallId,
+        run_id: String,
+        step: SafeU64,
+        action: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        target: Option<String>,
+        url: String,
+        ok: bool,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        note: Option<String>,
     },
     SubagentStarted {
         child_session_id: SessionId,

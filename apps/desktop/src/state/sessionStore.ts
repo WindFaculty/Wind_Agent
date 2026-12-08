@@ -15,6 +15,8 @@ import type {
 } from "../generated/protocol";
 
 export type PermissionRequested = Extract<SessionUpdate, { type: "permission_requested" }>;
+export type RoutingDecision = Extract<SessionUpdate, { type: "routing_decided" }>;
+export type BrowserStep = Extract<SessionUpdate, { type: "browser_step" }>;
 
 export interface PendingPermission {
   request: PermissionRequested;
@@ -38,6 +40,11 @@ export interface ModelCallState {
   stopReason?: string;
   error?: string;
   usage?: TokenUsage;
+}
+
+export interface BrowserStepRecord {
+  seq: number;
+  step: BrowserStep;
 }
 
 export type ChatItemKind = "user" | "assistant" | "reasoning" | "tool" | "subagent";
@@ -84,6 +91,7 @@ export interface TurnRecord {
   state?: TurnState;
   stopReason?: string;
   error?: string;
+  routing?: RoutingDecision;
   startedSeq: number;
   /** Created from a page that began mid-turn; merged when the real turn id appears. */
   synthetic?: boolean;
@@ -104,6 +112,7 @@ export interface SessionRecord {
   compacting: { tokensBefore: number } | null;
   permissions: Record<string, PendingPermission>;
   changesets: AppliedChangeSet[];
+  browserSteps: BrowserStepRecord[];
   hasMoreBefore: boolean;
   oldestSeq?: number;
   loadingMore: boolean;
@@ -137,6 +146,7 @@ function emptySession(sessionId: string): SessionRecord {
     compacting: null,
     permissions: {},
     changesets: [],
+    browserSteps: [],
     hasMoreBefore: false,
     loadingMore: false,
   };
@@ -151,6 +161,7 @@ function cloneSession(session: SessionRecord): SessionRecord {
     todo: [...session.todo],
     permissions: { ...session.permissions },
     changesets: [...session.changesets],
+    browserSteps: [...session.browserSteps],
   };
 }
 
@@ -213,6 +224,7 @@ function sortSessionOrder(session: SessionRecord): void {
     );
   }
   session.changesets.sort((left, right) => left.seq - right.seq);
+  session.browserSteps.sort((left, right) => left.seq - right.seq);
 }
 
 function replaceTurn(session: SessionRecord, index: number, turn: TurnRecord): void {
@@ -417,6 +429,26 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
       return;
     case "todo_updated":
       session.todo = update.items;
+      return;
+    case "routing_decided": {
+      let index = session.turns.findIndex((turn) => turn.turnId === update.turn_id);
+      if (index === -1) index = adoptSyntheticTurn(session, update.turn_id, seq);
+      if (index === -1) {
+        session.turns.push({
+          turnId: update.turn_id,
+          calls: [],
+          itemIds: [],
+          routing: update,
+          startedSeq: seq,
+        });
+        return;
+      }
+      const turn = session.turns[index] as TurnRecord;
+      replaceTurn(session, index, { ...turn, routing: update });
+      return;
+    }
+    case "browser_step":
+      session.browserSteps.push({ seq, step: update });
       return;
     case "permission_requested":
       session.permissions[update.request_id] = {

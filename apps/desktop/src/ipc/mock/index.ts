@@ -212,6 +212,14 @@ const BUILTIN_PROVIDERS: ProviderInfo[] = [
     auth: "x-api-key",
     builtin: true,
   },
+  {
+    id: "ollama",
+    name: "Ollama",
+    protocol: "ollama",
+    base_url: "http://127.0.0.1:11434",
+    auth: "none",
+    builtin: true,
+  },
 ];
 
 const CUSTOM_PROVIDER: ProviderInfo = {
@@ -1057,6 +1065,7 @@ export function createMockHost(): HostClient {
         { agent: "claude_code", enabled: false },
       ],
       acp_agents: [],
+      budgets: [],
     },
     providers: [...BUILTIN_PROVIDERS, { ...CUSTOM_PROVIDER }],
     credentials: {
@@ -1064,7 +1073,10 @@ export function createMockHost(): HostClient {
       openrouter: false,
       openai: false,
       anthropic: true,
+      ollama: true,
       "local-llm": false,
+      gemini: false,
+      exa: false,
     },
     pendingPermissions: new Map(),
     expiredPermissions: new Set(),
@@ -1543,6 +1555,46 @@ export function createMockHost(): HostClient {
       delete state.credentials[params.id];
       emitHostUpdate(state, { type: "catalog_changed" });
       return {};
+    },
+
+    "providers/test": () => ({ ok: false, error_code: "not_implemented" }),
+
+    "ollama/status": () => ({ running: false, loaded: [] }),
+
+    "ollama/pull": () => {
+      throw new RpcCallError({ code: -32601, message: "Method not found" });
+    },
+
+    "budgets/status": () => ({
+      budgets: (state.settings.budgets ?? []).map((budget) => ({
+        ...budget,
+        spent_usd: "0",
+        reserved_usd: "0",
+        state: "ok",
+      })),
+    }),
+
+    "browser/status": () => ({
+      installed: false,
+      profile_exists: false,
+      running: false,
+      runs: [],
+    }),
+
+    "browser/open_profile": () => {
+      throw new RpcCallError({ code: -32601, message: "Method not found" });
+    },
+
+    "browser/takeover": () => {
+      throw new RpcCallError({ code: -32601, message: "Method not found" });
+    },
+
+    "browser/resume": () => {
+      throw new RpcCallError({ code: -32601, message: "Method not found" });
+    },
+
+    "browser/stop": () => {
+      throw new RpcCallError({ code: -32601, message: "Method not found" });
     },
 
     "credentials/prompt": async (params) => {

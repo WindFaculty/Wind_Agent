@@ -6,15 +6,18 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use windagent_gateway::Provider;
 use windagent_protocol::v3::{
-    AGENTS_LIST, AgentInfo, AgentsListParams, AgentsListResult, BLOB_READ, BlobReadParams,
-    BlobReadResult, CREDENTIALS_DELETE, CREDENTIALS_PROMPT, CREDENTIALS_STATUS, CredentialStatus,
+    AGENTS_LIST, AgentInfo, AgentsListParams, AgentsListResult, AuthKind, BLOB_READ,
+    BROWSER_STATUS, BUDGETS_STATUS, BlobReadParams, BlobReadResult, BrowserStatusParams,
+    BrowserStatusResult, BudgetState, BudgetStatus, BudgetsStatusParams, BudgetsStatusResult,
+    CREDENTIALS_DELETE, CREDENTIALS_PROMPT, CREDENTIALS_STATUS, CredentialStatus,
     CredentialsDeleteParams, CredentialsDeleteResult, CredentialsPromptParams,
     CredentialsPromptResult, CredentialsStatusParams, CredentialsStatusResult, ErrorCode,
     MODELS_LIST, MODELS_REFRESH, ModelsListParams, ModelsListResult, ModelsRefreshParams,
-    ModelsRefreshResult, PROVIDERS_LIST, PROVIDERS_REMOVE, PROVIDERS_UPSERT, ProviderId,
-    ProviderInfo, ProvidersListParams, ProvidersListResult, ProvidersRemoveParams,
-    ProvidersRemoveResult, ProvidersUpsertParams, ProvidersUpsertResult, SETTINGS_GET,
-    SETTINGS_UPDATE, SettingsGetParams, SettingsGetResult, SettingsUpdateParams,
+    ModelsRefreshResult, OLLAMA_STATUS, OllamaStatusParams, OllamaStatusResult, PROVIDERS_LIST,
+    PROVIDERS_REMOVE, PROVIDERS_TEST, PROVIDERS_UPSERT, ProviderId, ProviderInfo,
+    ProvidersListParams, ProvidersListResult, ProvidersRemoveParams, ProvidersRemoveResult,
+    ProvidersTestParams, ProvidersTestResult, ProvidersUpsertParams, ProvidersUpsertResult,
+    SETTINGS_GET, SETTINGS_UPDATE, SettingsGetParams, SettingsGetResult, SettingsUpdateParams,
     SettingsUpdateResult, USAGE_SUMMARY, UsageGroup, UsageGroupBy, UsageSummaryParams,
     UsageSummaryResult,
 };
@@ -22,6 +25,10 @@ use windagent_store::{AuditKind, AuditRecord, Sha256Hex};
 
 use super::{HandlerResult, HostContext, catalog_error, parse, safe, to_value};
 use crate::rpc::Router;
+
+/// Keys that belong to search/decision backends, not model providers.
+const KEY_ONLY_CREDENTIALS: [&str; 2] = ["gemini", "exa"];
+
 pub(crate) fn register_models(router: &mut Router) {
     router.register(MODELS_LIST, "models", |ctx, params| {
         Box::pin(models_list(ctx, params))
@@ -37,6 +44,12 @@ pub(crate) fn register_models(router: &mut Router) {
     });
     router.register(PROVIDERS_REMOVE, "models", |ctx, params| {
         Box::pin(providers_remove(ctx, params))
+    });
+    router.register(PROVIDERS_TEST, "models", |ctx, params| {
+        Box::pin(providers_test(ctx, params))
+    });
+    router.register(OLLAMA_STATUS, "models", |ctx, params| {
+        Box::pin(ollama_status(ctx, params))
     });
 }
 
@@ -55,6 +68,15 @@ pub(crate) fn register_credentials(router: &mut Router) {
 pub(crate) fn register_usage(router: &mut Router) {
     router.register(USAGE_SUMMARY, "usage", |ctx, params| {
         Box::pin(usage_summary(ctx, params))
+    });
+    router.register(BUDGETS_STATUS, "usage", |ctx, params| {
+        Box::pin(budgets_status(ctx, params))
+    });
+}
+
+pub(crate) fn register_browser(router: &mut Router) {
+    router.register(BROWSER_STATUS, "browser", |ctx, params| {
+        Box::pin(browser_status(ctx, params))
     });
 }
 
@@ -96,6 +118,11 @@ async fn models_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             supports_tools: entry.supports_tools,
             supports_reasoning: entry.supports_reasoning,
             has_key: entry.has_key,
+            free: false,
+            local: entry.protocol == windagent_protocol::v3::Protocol::Ollama,
+            price: None,
+            health: None,
+            vram_mib: None,
         })
         .collect();
     to_value(ModelsListResult { models })
@@ -200,6 +227,37 @@ async fn providers_remove(ctx: Arc<HostContext>, params: Value) -> HandlerResult
     to_value(ProvidersRemoveResult {})
 }
 
+async fn providers_test(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: ProvidersTestParams = parse(params)?;
+    // Probing lands in the gateway phase; the contract is stable now.
+    to_value(ProvidersTestResult {
+        ok: false,
+        latency_ms: None,
+        error_code: Some("not_implemented".to_string()),
+    })
+}
+
+async fn ollama_status(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: OllamaStatusParams = parse(params)?;
+    to_value(OllamaStatusResult {
+        running: false,
+        version: None,
+        gpu: None,
+        loaded: Vec::new(),
+    })
+}
+
+async fn browser_status(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: BrowserStatusParams = parse(params)?;
+    to_value(BrowserStatusResult {
+        installed: false,
+        edge_path: None,
+        profile_exists: false,
+        running: false,
+        runs: Vec::new(),
+    })
+}
+
 fn provider_display(state: &HostContext, provider: &ProviderId) -> String {
     state
         .state()
@@ -220,11 +278,30 @@ fn provider_known(state: &HostContext, provider: &ProviderId) -> bool {
         .any(|entry| &entry.id == provider)
 }
 
+fn credential_known(state: &HostContext, provider: &ProviderId) -> bool {
+    provider_known(state, provider)
+        || KEY_ONLY_CREDENTIALS
+            .iter()
+            .any(|name| provider.as_str() == *name)
+}
+
+fn provider_needs_no_key(state: &HostContext, provider: &ProviderId) -> bool {
+    state
+        .state()
+        .gateway
+        .providers()
+        .into_iter()
+        .any(|entry| &entry.id == provider && entry.auth == AuthKind::None)
+}
+
 async fn credentials_prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CredentialsPromptParams = parse(params)?;
     let state = ctx.state();
-    if !provider_known(&ctx, &params.provider_id) {
+    if !credential_known(&ctx, &params.provider_id) {
         return Err(ErrorCode::NotFound);
+    }
+    if provider_needs_no_key(&ctx, &params.provider_id) {
+        return Err(ErrorCode::InvalidParams);
     }
     let target = windagent_platform::cred::target(state.profile, params.provider_id.as_str());
     if state.test_credentials.is_some() {
@@ -300,15 +377,23 @@ async fn credentials_delete(ctx: Arc<HostContext>, params: Value) -> HandlerResu
 async fn credentials_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: CredentialsStatusParams = parse(params)?;
     let state = ctx.state();
-    let statuses: Vec<CredentialStatus> = state
+    let mut statuses: Vec<CredentialStatus> = state
         .gateway
         .providers()
         .into_iter()
         .map(|provider| CredentialStatus {
-            has_key: state.credentials.exists(&provider.id),
+            has_key: provider.auth == AuthKind::None || state.credentials.exists(&provider.id),
             provider_id: provider.id,
         })
         .collect();
+    for name in KEY_ONLY_CREDENTIALS {
+        let provider_id = ProviderId::from(name);
+        let has_key = state.credentials.exists(&provider_id);
+        statuses.push(CredentialStatus {
+            provider_id,
+            has_key,
+        });
+    }
     to_value(CredentialsStatusResult(statuses))
 }
 
@@ -338,9 +423,30 @@ async fn usage_summary(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             reasoning_tokens: safe(row.reasoning_tokens),
             cache_tokens: safe(row.cache_tokens),
             calls: safe(row.calls),
+            cost_usd: None,
         })
         .collect();
     to_value(UsageSummaryResult { groups })
+}
+
+async fn budgets_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: BudgetsStatusParams = parse(params)?;
+    let settings = ctx.state().settings_snapshot();
+    let budgets = settings
+        .budgets
+        .iter()
+        .map(|budget| BudgetStatus {
+            id: budget.id.clone(),
+            scope: budget.scope,
+            provider_id: budget.provider_id.clone(),
+            period: budget.period,
+            limit_usd: budget.limit_usd.clone(),
+            spent_usd: "0".to_string(),
+            reserved_usd: "0".to_string(),
+            state: BudgetState::Ok,
+        })
+        .collect();
+    to_value(BudgetsStatusResult { budgets })
 }
 
 async fn settings_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {

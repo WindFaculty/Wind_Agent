@@ -7,6 +7,7 @@ export const DEFAULT_HOST_SETTINGS: HostSettings = {
   command_timeout_s: 120,
   external_agents: [],
   acp_agents: [],
+  budgets: [],
 };
 
 const MAX_COMMAND_TIMEOUT_SECONDS = 1800;

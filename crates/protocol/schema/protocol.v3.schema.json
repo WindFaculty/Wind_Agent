@@ -57,11 +57,39 @@
       "type": "array"
     },
     "AuthKind": {
-      "enum": [
-        "bearer",
-        "x-api-key"
+      "oneOf": [
+        {
+          "enum": [
+            "bearer",
+            "x-api-key"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "No key is read for this provider (local runtime).",
+          "type": "string"
+        }
+      ]
+    },
+    "AutoModelSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "classifier": {
+          "$ref": "#/$defs/DecisionBackendRef"
+        },
+        "deadline_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "tiers": {
+          "$ref": "#/$defs/ModelTiers"
+        }
+      },
+      "required": [
+        "deadline_ms",
+        "tiers"
       ],
-      "type": "string"
+      "type": "object"
     },
     "BlobReadParams": {
       "additionalProperties": false,
@@ -96,6 +124,275 @@
       "required": [
         "content",
         "total_len"
+      ],
+      "type": "object"
+    },
+    "BreakerSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "cooldown_s": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "failures": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "window_s": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "failures",
+        "window_s",
+        "cooldown_s"
+      ],
+      "type": "object"
+    },
+    "BrowserOpenProfileParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "BrowserOpenProfileResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "BrowserRunInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/BrowserRunState"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "session_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "BrowserRunParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "BrowserRunResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "BrowserRunState": {
+      "enum": [
+        "running",
+        "waiting_owner",
+        "paused",
+        "closed"
+      ],
+      "type": "string"
+    },
+    "BrowserSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "driver_decision": {
+          "$ref": "#/$defs/DecisionBackendRef"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_steps": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "enabled",
+        "max_steps"
+      ],
+      "type": "object"
+    },
+    "BrowserStatusParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "BrowserStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "edge_path": {
+          "type": "string"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "profile_exists": {
+          "type": "boolean"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/BrowserRunInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "installed",
+        "profile_exists",
+        "running",
+        "runs"
+      ],
+      "type": "object"
+    },
+    "BrowserUpdate": {
+      "additionalProperties": false,
+      "description": "One streamed browser frame for a session; `frame` is a CAS blob id.",
+      "properties": {
+        "frame": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/BrowserRunState"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "run_id",
+        "url",
+        "state"
+      ],
+      "type": "object"
+    },
+    "Budget": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "limit_usd": {
+          "description": "Decimal string, USD.",
+          "type": "string"
+        },
+        "period": {
+          "$ref": "#/$defs/BudgetPeriod"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/BudgetScope"
+        }
+      },
+      "required": [
+        "id",
+        "scope",
+        "period",
+        "limit_usd"
+      ],
+      "type": "object"
+    },
+    "BudgetPeriod": {
+      "enum": [
+        "day",
+        "month"
+      ],
+      "type": "string"
+    },
+    "BudgetScope": {
+      "enum": [
+        "total",
+        "provider"
+      ],
+      "type": "string"
+    },
+    "BudgetState": {
+      "enum": [
+        "ok",
+        "warn",
+        "exceeded"
+      ],
+      "type": "string"
+    },
+    "BudgetStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "limit_usd": {
+          "description": "Decimal strings; the host never rounds money internally.",
+          "type": "string"
+        },
+        "period": {
+          "$ref": "#/$defs/BudgetPeriod"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "reserved_usd": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/BudgetScope"
+        },
+        "spent_usd": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/BudgetState"
+        }
+      },
+      "required": [
+        "id",
+        "scope",
+        "period",
+        "limit_usd",
+        "spent_usd",
+        "reserved_usd",
+        "state"
+      ],
+      "type": "object"
+    },
+    "BudgetsStatusParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "BudgetsStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "budgets": {
+          "items": {
+            "$ref": "#/$defs/BudgetStatus"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "budgets"
       ],
       "type": "object"
     },
@@ -521,6 +818,30 @@
       },
       "type": "array"
     },
+    "DecisionBackend": {
+      "enum": [
+        "ollama",
+        "openrouter",
+        "gemini"
+      ],
+      "type": "string"
+    },
+    "DecisionBackendRef": {
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/DecisionBackend"
+        },
+        "model": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "backend",
+        "model"
+      ],
+      "type": "object"
+    },
     "ErrorCode": {
       "oneOf": [
         {
@@ -821,6 +1142,9 @@
         },
         "enabled": {
           "type": "boolean"
+        },
+        "model": {
+          "$ref": "#/$defs/ModelRef"
         }
       },
       "required": [
@@ -1063,6 +1387,26 @@
       ],
       "type": "object"
     },
+    "GpuInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "vram_total_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "vram_used_mib": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "name",
+        "vram_total_mib",
+        "vram_used_mib"
+      ],
+      "type": "object"
+    },
     "HealthParams": {
       "additionalProperties": false,
       "type": "object"
@@ -1070,6 +1414,15 @@
     "HealthResult": {
       "additionalProperties": false,
       "type": "object"
+    },
+    "HealthState": {
+      "enum": [
+        "healthy",
+        "degraded",
+        "open",
+        "unknown"
+      ],
+      "type": "string"
     },
     "HostInfo": {
       "additionalProperties": false,
@@ -1096,6 +1449,20 @@
           },
           "type": "array"
         },
+        "auto_model": {
+          "$ref": "#/$defs/AutoModelSettings"
+        },
+        "browser": {
+          "$ref": "#/$defs/BrowserSettings"
+        },
+        "budgets": {
+          "default": [],
+          "description": "Empty means budgets are off.",
+          "items": {
+            "$ref": "#/$defs/Budget"
+          },
+          "type": "array"
+        },
         "command_timeout_s": {
           "$ref": "#/$defs/SafeU64"
         },
@@ -1111,8 +1478,21 @@
         "max_steps": {
           "$ref": "#/$defs/SafeU64"
         },
+        "routing": {
+          "$ref": "#/$defs/RoutingSettings"
+        },
+        "sandbox": {
+          "$ref": "#/$defs/SandboxSettings"
+        },
         "summary_model": {
           "$ref": "#/$defs/ModelRef"
+        },
+        "ui_layout": {
+          "description": "Persisted Monaco layout; the host caps it at 64 KiB.",
+          "type": "string"
+        },
+        "web_search": {
+          "$ref": "#/$defs/WebSearchSettings"
         },
         "worktree_check_command": {
           "type": "string"
@@ -1405,7 +1785,18 @@
         "display_name": {
           "type": "string"
         },
+        "free": {
+          "default": false,
+          "type": "boolean"
+        },
         "has_key": {
+          "type": "boolean"
+        },
+        "health": {
+          "$ref": "#/$defs/ModelHealth"
+        },
+        "local": {
+          "default": false,
           "type": "boolean"
         },
         "max_output_tokens": {
@@ -1413,6 +1804,9 @@
         },
         "model_id": {
           "type": "string"
+        },
+        "price": {
+          "$ref": "#/$defs/ModelPrice"
         },
         "protocol": {
           "$ref": "#/$defs/Protocol"
@@ -1425,6 +1819,9 @@
         },
         "supports_tools": {
           "type": "boolean"
+        },
+        "vram_mib": {
+          "$ref": "#/$defs/SafeU64"
         }
       },
       "required": [
@@ -1444,6 +1841,38 @@
       ],
       "type": "string"
     },
+    "ModelHealth": {
+      "additionalProperties": false,
+      "properties": {
+        "retry_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "state": {
+          "$ref": "#/$defs/HealthState"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "ModelPrice": {
+      "additionalProperties": false,
+      "description": "Decimal strings avoid floating-point drift in prices.",
+      "properties": {
+        "input_usd_per_mtok": {
+          "type": "string"
+        },
+        "output_usd_per_mtok": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "input_usd_per_mtok",
+        "output_usd_per_mtok"
+      ],
+      "type": "object"
+    },
     "ModelRef": {
       "additionalProperties": false,
       "description": "Provider/model pair used to select a model call.",
@@ -1458,6 +1887,43 @@
       "required": [
         "provider_id",
         "model_id"
+      ],
+      "type": "object"
+    },
+    "ModelTier": {
+      "enum": [
+        "light",
+        "standard",
+        "strong"
+      ],
+      "type": "string"
+    },
+    "ModelTiers": {
+      "additionalProperties": false,
+      "properties": {
+        "light": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "standard": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "strong": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "light",
+        "standard",
+        "strong"
       ],
       "type": "object"
     },
@@ -1501,6 +1967,70 @@
       ],
       "type": "object"
     },
+    "OllamaLoaded": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "size_vram_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "until_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "model",
+        "size_vram_mib"
+      ],
+      "type": "object"
+    },
+    "OllamaPullParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "type": "object"
+    },
+    "OllamaPullResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "OllamaStatusParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "OllamaStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "gpu": {
+          "$ref": "#/$defs/GpuInfo"
+        },
+        "loaded": {
+          "items": {
+            "$ref": "#/$defs/OllamaLoaded"
+          },
+          "type": "array"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "running",
+        "loaded"
+      ],
+      "type": "object"
+    },
     "PermissionCategory": {
       "enum": [
         "delete",
@@ -1509,7 +2039,10 @@
         "git_remote_or_reset",
         "secret_file",
         "external_agent",
-        "private_network"
+        "private_network",
+        "browser_submit",
+        "browser_credential",
+        "browser_download"
       ],
       "type": "string"
     },
@@ -1565,12 +2098,21 @@
       "type": "string"
     },
     "Protocol": {
-      "enum": [
-        "openai_chat",
-        "openai_responses",
-        "anthropic_messages"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "openai_chat",
+            "openai_responses",
+            "anthropic_messages"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "ollama",
+          "description": "Local Ollama runtime; models arrive through discovery.",
+          "type": "string"
+        }
+      ]
     },
     "ProviderInfo": {
       "additionalProperties": false,
@@ -1637,6 +2179,36 @@
     },
     "ProvidersRemoveResult": {
       "additionalProperties": false,
+      "type": "object"
+    },
+    "ProvidersTestParams": {
+      "additionalProperties": false,
+      "properties": {
+        "provider_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id"
+      ],
+      "type": "object"
+    },
+    "ProvidersTestResult": {
+      "additionalProperties": false,
+      "properties": {
+        "error_code": {
+          "type": "string"
+        },
+        "latency_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok"
+      ],
       "type": "object"
     },
     "ProvidersUpsertParams": {
@@ -1741,6 +2313,46 @@
       ],
       "type": "string"
     },
+    "RoutingCause": {
+      "enum": [
+        "auto",
+        "failover",
+        "budget_downgrade",
+        "escalation"
+      ],
+      "type": "string"
+    },
+    "RoutingSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "breaker": {
+          "$ref": "#/$defs/BreakerSettings"
+        },
+        "fallback_chain": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "free_first": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "free_first",
+        "fallback_chain",
+        "breaker"
+      ],
+      "type": "object"
+    },
+    "RoutingSource": {
+      "enum": [
+        "decision_model",
+        "deterministic",
+        "none"
+      ],
+      "type": "string"
+    },
     "RpcError": {
       "additionalProperties": false,
       "description": "JSON-RPC error object for protocol v3.",
@@ -1767,6 +2379,33 @@
       "maximum": 9007199254740991,
       "minimum": 0,
       "type": "integer"
+    },
+    "SandboxMode": {
+      "enum": [
+        "restricted",
+        "job_only"
+      ],
+      "type": "string"
+    },
+    "SandboxSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/SandboxMode"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
+    "SearchBackend": {
+      "enum": [
+        "gemini_grounding",
+        "exa",
+        "browser"
+      ],
+      "type": "string"
     },
     "SessionCancelParams": {
       "additionalProperties": false,
@@ -2500,6 +3139,97 @@
         {
           "additionalProperties": false,
           "properties": {
+            "cause": {
+              "$ref": "#/$defs/RoutingCause"
+            },
+            "chosen": {
+              "$ref": "#/$defs/ModelRef"
+            },
+            "classifier": {
+              "$ref": "#/$defs/ModelRef"
+            },
+            "confidence": {
+              "type": "string"
+            },
+            "latency_ms": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "note": {
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/RoutingSource"
+            },
+            "task_type": {
+              "type": "string"
+            },
+            "tier": {
+              "$ref": "#/$defs/ModelTier"
+            },
+            "turn_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "routing_decided",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "turn_id",
+            "chosen",
+            "cause",
+            "source",
+            "latency_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            },
+            "run_id": {
+              "type": "string"
+            },
+            "step": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "target": {
+              "type": "string"
+            },
+            "tool_call_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "browser_step",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tool_call_id",
+            "run_id",
+            "step",
+            "action",
+            "url",
+            "ok"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
             "agent": {
               "type": "string"
             },
@@ -2708,6 +3438,8 @@
         "exec",
         "net",
         "agent",
+        "search",
+        "browser",
         "other"
       ],
       "type": "string"
@@ -2752,6 +3484,10 @@
         },
         "calls": {
           "$ref": "#/$defs/SafeU64"
+        },
+        "cost_usd": {
+          "description": "Decimal string; absent until cost accounting lands.",
+          "type": "string"
         },
         "input_tokens": {
           "$ref": "#/$defs/SafeU64"
@@ -2837,6 +3573,25 @@
         "sha256",
         "size",
         "mtime_ms"
+      ],
+      "type": "object"
+    },
+    "WebSearchSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "backends": {
+          "items": {
+            "$ref": "#/$defs/SearchBackend"
+          },
+          "type": "array"
+        },
+        "max_results": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "backends",
+        "max_results"
       ],
       "type": "object"
     },
