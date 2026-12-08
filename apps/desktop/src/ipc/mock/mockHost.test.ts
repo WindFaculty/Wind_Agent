@@ -106,18 +106,21 @@ test("session/cancel stops the stream and completes the turn as cancelled", asyn
   });
 });
 
-test("mock host exposes the F1 stubs for budgets, ollama and browser", async () => {
+test("mock host exposes budgets, Ollama state and provider probes", async () => {
   const host = createMockHost();
   const budgets = await host.call("budgets/status", {});
-  expect(budgets).toEqual({ budgets: [] });
+  expect(budgets.budgets.length).toBeGreaterThan(0);
+  expect(budgets.budgets.map((budget) => budget.id)).toContain("budget-total-day");
+  expect(budgets.budgets.some((budget) => budget.state !== "ok")).toBe(true);
 
   const settings = await host.call("settings/get", {});
   await host.call("settings/update", {
     settings: {
       ...settings.settings,
       budgets: [
+        ...(settings.settings.budgets ?? []),
         {
-          id: "daily",
+          id: "daily-extra",
           scope: "total",
           period: "day",
           limit_usd: "5",
@@ -126,22 +129,20 @@ test("mock host exposes the F1 stubs for budgets, ollama and browser", async () 
     },
   });
   const withBudget = await host.call("budgets/status", {});
-  expect(withBudget.budgets).toEqual([
-    {
-      id: "daily",
-      scope: "total",
-      period: "day",
-      limit_usd: "5",
-      spent_usd: "0",
-      reserved_usd: "0",
-      state: "ok",
-    },
-  ]);
+  expect(withBudget.budgets.some((budget) => budget.id === "daily-extra")).toBe(true);
 
-  expect(await host.call("ollama/status", {})).toEqual({ running: false, loaded: [] });
+  const ollama = await host.call("ollama/status", {});
+  expect(ollama.running).toBe(true);
+  expect(ollama.gpu?.name).toBe("NVIDIA GeForce RTX 4070");
+  expect(ollama.loaded).toHaveLength(1);
+
   expect(await host.call("providers/test", { provider_id: "nvidia" })).toEqual({
+    ok: true,
+    latency_ms: 180,
+  });
+  expect(await host.call("providers/test", { provider_id: "exa" })).toMatchObject({
     ok: false,
-    error_code: "not_implemented",
+    error_code: "auth",
   });
   expect(await host.call("browser/status", {})).toEqual({
     installed: false,
@@ -149,4 +150,35 @@ test("mock host exposes the F1 stubs for budgets, ollama and browser", async () 
     running: false,
     runs: [],
   });
+});
+
+test("mock Ollama pull streams progress and adds the model to the catalogue", async () => {
+  const host = createMockHost();
+  const updates: UpdateEnvelope[] = [];
+  host.subscribe((envelope) => updates.push(envelope));
+  await host.call("ollama/pull", { model: "llama3.2:1b" });
+  const pulls = updates.filter(
+    (envelope) =>
+      envelope.method === "host/update" && envelope.params.update.type === "ollama_pull",
+  );
+  expect(pulls.length).toBeGreaterThanOrEqual(4);
+  expect(
+    pulls.some(
+      (envelope) =>
+        envelope.method === "host/update" &&
+        envelope.params.update.type === "ollama_pull" &&
+        envelope.params.update.completed === 100 &&
+        envelope.params.update.status === "success",
+    ),
+  ).toBe(true);
+  expect(
+    updates.some(
+      (envelope) =>
+        envelope.method === "host/update" &&
+        envelope.params.update.type === "catalog_changed",
+    ),
+  ).toBe(true);
+  const models = await host.call("models/list", {});
+  const pulled = models.models.find((model) => model.model_id === "llama3.2:1b");
+  expect(pulled?.local).toBe(true);
 });

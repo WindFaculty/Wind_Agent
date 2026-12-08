@@ -98,6 +98,7 @@ interface MockState {
   pendingPermissions: Map<string, PendingPermission>;
   expiredPermissions: Set<string>;
   usage: UsageRecord[];
+  pulledModels: ModelCatalogEntry[];
   subscribers: Set<(update: UpdateEnvelope) => void>;
   opening: number;
   turns: number;
@@ -135,6 +136,18 @@ const MODELS: ModelCatalogEntry[] = [
     supports_tools: true,
     supports_reasoning: true,
     has_key: false,
+    free: true,
+  },
+  {
+    provider_id: "openrouter",
+    model_id: "perplexity/pplx-decider-v1.3:free",
+    display_name: "Perplexity Decider (free)",
+    protocol: "openai_chat",
+    context_window: 32_768,
+    supports_tools: false,
+    supports_reasoning: false,
+    has_key: false,
+    free: true,
   },
   {
     provider_id: "openai",
@@ -176,6 +189,20 @@ const MODELS: ModelCatalogEntry[] = [
     supports_tools: false,
     supports_reasoning: false,
     has_key: false,
+    local: true,
+    vram_mib: 3_072,
+  },
+  {
+    provider_id: "ollama",
+    model_id: "qwen2.5-coder:7b",
+    display_name: "Qwen 2.5 Coder 7B",
+    protocol: "ollama",
+    context_window: 32_768,
+    supports_tools: true,
+    supports_reasoning: false,
+    has_key: false,
+    local: true,
+    vram_mib: 5_120,
   },
 ];
 
@@ -1047,6 +1074,38 @@ function reviewOne(
   return { reverted, touched, conflicts };
 }
 
+function mockModelHealth(model: ModelCatalogEntry): ModelCatalogEntry["health"] {
+  switch (model.provider_id) {
+    case "openai":
+      return { state: "open", retry_at_ms: Date.now() + 10 * 60_000 };
+    case "nvidia":
+    case "openrouter":
+      return { state: "healthy" };
+    case "anthropic":
+      return { state: "degraded" };
+    default:
+      return { state: "unknown" };
+  }
+}
+
+function budgetSpent(
+  state: MockState,
+  budget: NonNullable<HostSettings["budgets"]>[number],
+): number {
+  const now = Date.now();
+  const start =
+    budget.period === "day"
+      ? new Date(now).toISOString().slice(0, 10)
+      : new Date(now - 29 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  let spent = 0;
+  for (const record of state.usage) {
+    if (record.day < start) continue;
+    if (budget.scope === "provider" && record.providerId !== budget.provider_id) continue;
+    spent += record.costUsd;
+  }
+  return spent;
+}
+
 export function createMockHost(): HostClient {
   const state: MockState = {
     workspaces: new Map(),
@@ -1065,7 +1124,37 @@ export function createMockHost(): HostClient {
         { agent: "claude_code", enabled: false },
       ],
       acp_agents: [],
-      budgets: [],
+      budgets: [
+        { id: "budget-total-day", scope: "total", period: "day", limit_usd: "1.5" },
+        {
+          id: "budget-nvidia-day",
+          scope: "provider",
+          provider_id: "nvidia",
+          period: "day",
+          limit_usd: "0.4",
+        },
+      ],
+      routing: {
+        free_first: true,
+        fallback_chain: [
+          { provider_id: "openrouter", model_id: "recursive/flint-v1.1:free" },
+        ],
+        breaker: { failures: 5, window_s: 60, cooldown_s: 60 },
+      },
+      auto_model: {
+        classifier: { backend: "ollama", model: "qwen2.5-coder:7b" },
+        deadline_ms: 400,
+        tiers: {
+          light: [
+            { provider_id: "openrouter", model_id: "recursive/flint-v1.1:free" },
+            { provider_id: "ollama", model_id: "qwen2.5-coder:7b" },
+          ],
+          standard: [
+            { provider_id: "nvidia", model_id: "minimaxai/minimax-m3.1-flash" },
+          ],
+          strong: [{ provider_id: "anthropic", model_id: "claude-sonnet-4.5" }],
+        },
+      },
     },
     providers: [...BUILTIN_PROVIDERS, { ...CUSTOM_PROVIDER }],
     credentials: {
@@ -1081,6 +1170,7 @@ export function createMockHost(): HostClient {
     pendingPermissions: new Map(),
     expiredPermissions: new Set(),
     usage: buildUsageRecords(Date.now()),
+    pulledModels: [],
     subscribers: new Set(),
     opening: 0,
     turns: 20,
@@ -1507,9 +1597,10 @@ export function createMockHost(): HostClient {
     },
 
     "models/list": () => ({
-      models: MODELS.map((model) => ({
+      models: [...MODELS, ...state.pulledModels].map((model) => ({
         ...model,
         has_key: state.credentials[model.provider_id] ?? false,
+        health: mockModelHealth(model),
       })),
     }),
 
@@ -1518,7 +1609,7 @@ export function createMockHost(): HostClient {
         const provider = state.providers.find((entry) => entry.id === params.provider_id);
         if (!provider) throw mockError("Provider không tồn tại", { code: "not_found" });
       }
-      const count = MODELS.filter(
+      const count = [...MODELS, ...state.pulledModels].filter(
         (model) => params.provider_id === undefined || model.provider_id === params.provider_id,
       ).length;
       emitHostUpdate(state, { type: "catalog_changed" });
@@ -1557,21 +1648,81 @@ export function createMockHost(): HostClient {
       return {};
     },
 
-    "providers/test": () => ({ ok: false, error_code: "not_implemented" }),
+    "providers/test": (params) => {
+      const known =
+        state.providers.some((provider) => provider.id === params.provider_id) ||
+        params.provider_id === "gemini" ||
+        params.provider_id === "exa";
+      if (!known) throw mockError("Provider không tồn tại", { code: "not_found" });
+      if (!(state.credentials[params.provider_id] ?? false)) {
+        return { ok: false, latency_ms: 12, error_code: "auth" };
+      }
+      return { ok: true, latency_ms: 180 };
+    },
 
-    "ollama/status": () => ({ running: false, loaded: [] }),
+    "ollama/status": () => ({
+      running: true,
+      version: "0.6.2",
+      gpu: {
+        name: "NVIDIA GeForce RTX 4070",
+        vram_total_mib: 12_282,
+        vram_used_mib: 5_120,
+      },
+      loaded: [
+        {
+          model: "qwen2.5-coder:7b",
+          size_vram_mib: 5_120,
+          until_ms: Date.now() + 5 * 60_000,
+        },
+      ],
+    }),
 
-    "ollama/pull": () => {
-      throw new RpcCallError({ code: -32601, message: "Method not found" });
+    "ollama/pull": async (params) => {
+      const model = params.model.trim();
+      if (model.length === 0) throw mockError("Tên model rỗng", { code: "invalid_params" });
+      const total = 100;
+      const steps: [number, string][] = [
+        [0, "pulling manifest"],
+        [40, "downloading"],
+        [100, "verifying"],
+        [100, "success"],
+      ];
+      for (const [completed, status] of steps) {
+        emitHostUpdate(state, { type: "ollama_pull", model, completed, total, status });
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      }
+      const exists = [...MODELS, ...state.pulledModels].some(
+        (entry) => entry.provider_id === "ollama" && entry.model_id === model,
+      );
+      if (!exists) {
+        state.pulledModels.push({
+          provider_id: "ollama",
+          model_id: model,
+          display_name: model,
+          protocol: "ollama",
+          supports_tools: true,
+          supports_reasoning: false,
+          has_key: false,
+          local: true,
+          vram_mib: 4_096,
+        });
+      }
+      emitHostUpdate(state, { type: "catalog_changed" });
+      return {};
     },
 
     "budgets/status": () => ({
-      budgets: (state.settings.budgets ?? []).map((budget) => ({
-        ...budget,
-        spent_usd: "0",
-        reserved_usd: "0",
-        state: "ok",
-      })),
+      budgets: (state.settings.budgets ?? []).map((budget) => {
+        const spent = budgetSpent(state, budget);
+        const limit = Number(budget.limit_usd);
+        const ratio = limit > 0 ? spent / limit : spent > 0 ? 2 : 0;
+        return {
+          ...budget,
+          spent_usd: spent.toFixed(4),
+          reserved_usd: "0",
+          state: ratio >= 1 ? "exceeded" : ratio >= 0.8 ? "warn" : "ok",
+        };
+      }),
     }),
 
     "browser/status": () => ({
