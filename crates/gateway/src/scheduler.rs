@@ -19,6 +19,7 @@ use windagent_protocol::v3::{
     AuthKind, AutoModelSettings, BrowserSettings, Budget, BudgetStatus, CallId, DecisionBackend,
     DecisionBackendRef, ErrorCode, HealthState, ModelHealth, ModelId, ModelPrice, ModelRef,
     OllamaStatusResult, Protocol, ProviderId, ProvidersTestResult, RoutingSettings, SafeU64,
+    SessionId, TurnId,
 };
 use zeroize::Zeroizing;
 
@@ -60,9 +61,40 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const GEMINI_PROBE_BASE: &str = "https://generativelanguage.googleapis.com";
 const EXA_PROBE_BASE: &str = "https://api.exa.ai";
 
+/// Origin of a gateway call for usage accounting and audit (DES-G4-022).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageSource {
+    #[default]
+    Internal,
+    ExternalAgent,
+}
+
+impl UsageSource {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Internal => "internal",
+            Self::ExternalAgent => "external_agent",
+        }
+    }
+}
+
+/// Optional attribution attached to a gateway call (used by the loopback
+/// gateway to attribute external-agent calls to a child session and turn).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CallMeta {
+    pub source: UsageSource,
+    pub session_id: Option<SessionId>,
+    pub turn_id: Option<TurnId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsageRecord {
     pub call_id: CallId,
+    pub source: UsageSource,
+    pub session_id: Option<SessionId>,
+    pub turn_id: Option<TurnId>,
     pub provider_id: ProviderId,
     pub model_id: ModelId,
     pub protocol: Option<Protocol>,
@@ -825,12 +857,29 @@ impl Gateway {
         req: ModelRequest,
         cancel: CancellationToken,
     ) -> impl Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static {
+        self.stream_with_meta(req, CallMeta::default(), cancel)
+    }
+
+    /// Starts one model call with explicit usage attribution metadata (e.g.
+    /// `UsageSource::ExternalAgent` for loopback gateway calls).
+    pub fn stream_with_meta(
+        &self,
+        req: ModelRequest,
+        meta: CallMeta,
+        cancel: CancellationToken,
+    ) -> impl Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static {
         let (sender, receiver) = mpsc::unbounded_channel();
         let inner = Arc::clone(&self.inner);
         tokio::spawn(async move {
-            inner.run(req, cancel, sender).await;
+            inner.run(req, meta, cancel, sender).await;
         });
         ChannelStream { receiver }
+    }
+
+    /// Returns the credential source owned by this gateway.
+    #[must_use]
+    pub fn credentials(&self) -> Arc<dyn CredentialSource> {
+        Arc::clone(&self.inner.credentials)
     }
 
     fn routing(&self) -> RoutingConfig {
@@ -997,6 +1046,7 @@ impl Inner {
     async fn run(
         &self,
         req: ModelRequest,
+        meta: CallMeta,
         cancel: CancellationToken,
         sender: mpsc::UnboundedSender<Result<ModelEvent, GatewayError>>,
     ) {
@@ -1012,6 +1062,9 @@ impl Inner {
         let (outcome, actual) = self.call(&req, &mut context, &mut protocol).await;
         let record = UsageRecord {
             call_id: req.call_id.clone(),
+            source: meta.source,
+            session_id: meta.session_id,
+            turn_id: meta.turn_id,
             provider_id: actual.provider_id.clone(),
             model_id: actual.model_id.clone(),
             protocol,

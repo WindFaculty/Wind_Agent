@@ -1,4 +1,4 @@
-import { Bot, Columns2, Cpu, File, GitPullRequest, Save, Settings, X } from "lucide-react";
+import { Bot, Columns2, Cpu, File, GitPullRequest, Save, Settings, Terminal, X } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import type { SessionSummary } from "../generated/protocol";
 import { vi } from "../i18n/vi";
@@ -131,12 +131,43 @@ function FileTabLabel({ workspaceId, path }: { workspaceId: string; path: string
   );
 }
 
+function OutputTabLabel({ tab }: { tab: CentreTab }) {
+  const entry = useUiStore((state) => (tab.ref ? state.outputs[tab.ref] : undefined));
+  return (
+    <>
+      <Terminal size={14} aria-hidden="true" />
+      <span className="centre-tab-text">
+        {entry ? vi.tabs.outputTitle(entry.title) : vi.tabs.output}
+      </span>
+    </>
+  );
+}
+
+function OutputTabView({ tab }: { tab: CentreTab }) {
+  const entry = useUiStore((state) => (tab.ref ? state.outputs[tab.ref] : undefined));
+  if (!entry) return <p className="empty-state">{vi.tabs.outputGone}</p>;
+  return (
+    <div className="output-view" data-testid="output-view">
+      <header className="output-view-header">
+        <Terminal size={13} aria-hidden="true" />
+        <span>{entry.title}</span>
+      </header>
+      <pre className="output-content" tabIndex={0}>
+        {entry.content}
+      </pre>
+    </div>
+  );
+}
+
 function TabLabel({ workspaceId, tab }: { workspaceId: string; tab: CentreTab }) {
   if (tab.kind === "session" && tab.ref) {
     return <SessionTabLabel workspaceId={workspaceId} tab={tab} />;
   }
   if (tab.kind === "file" && tab.ref) {
     return <FileTabLabel workspaceId={workspaceId} path={tab.ref} />;
+  }
+  if (tab.kind === "output") {
+    return <OutputTabLabel tab={tab} />;
   }
   if (tab.kind === "review") {
     return (
@@ -334,7 +365,9 @@ function CentreGroupView({
           </div>
         ) : null}
         {active?.kind === "output" ? (
-          <p className="empty-state">{vi.tabs.emptyTitle}</p>
+          <div className="centre-panel" data-testid="centre-tab-panel">
+            <OutputTabView tab={active} />
+          </div>
         ) : null}
       </div>
     </section>

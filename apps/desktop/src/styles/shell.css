@@ -337,9 +337,11 @@
 .info-section-title {
   margin: var(--space-2) 0 var(--space-1);
   font-size: var(--font-12);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-weight: 600;
   color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .info-change-group + .info-change-group {

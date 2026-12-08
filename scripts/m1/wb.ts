@@ -685,6 +685,11 @@ async function wb05MultiFileReview(ctx: ScenarioContext): Promise<void> {
       await showSideView(app, "review", '[data-testid="review-list"]');
       await app.cdp.waitForSelector('[data-testid="changeset-item"]', 60_000);
       await app.cdp.click('[data-testid="changeset-item"]');
+      await app.cdp.waitForSelector(
+        '[data-testid="review-file"][data-path="src/main.js"]',
+        60_000,
+      );
+      await app.cdp.click('[data-testid="review-file"][data-path="src/main.js"]');
       await app.cdp.waitForSelector('[data-testid="file-diff"]', 60_000);
       await app.cdp.waitForSelector(
         '[data-testid="file-diff"][data-path="src/main.js"] [data-testid="hunk-revert"]',

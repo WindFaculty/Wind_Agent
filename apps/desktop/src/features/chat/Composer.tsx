@@ -1,10 +1,21 @@
+import { FileText, Paperclip, Send, Square } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 import type { ContentBlock, ModelRef } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { useCatalogStore } from "../../state/catalogStore";
 import { useEditorStore } from "../../state/editorStore";
 import { cancelSession, sendPrompt, setSessionModel } from "../../state/runtime";
-import { useSessionStore } from "../../state/sessionStore";
+import { latestUsage, useSessionStore } from "../../state/sessionStore";
+import { contextUsagePercent } from "../workspace/StatusBar";
+import {
+  AUTO_MODEL,
+  autoModelOptionValue,
+  healthLabel,
+  modelOptionLabel,
+  modelOptionValue,
+  modelPickerGroups,
+  parseModelOptionValue,
+} from "./turnFormat";
 
 interface Attachment {
   path: string;
@@ -12,26 +23,63 @@ interface Attachment {
   endLine: number;
 }
 
-function modelKey(model: ModelRef): string {
-  return `${model.provider_id}|${model.model_id}`;
+function ContextRing({ percent }: { percent: number | null }) {
+  const value = Math.min(100, Math.max(0, percent ?? 0));
+  return (
+    <span
+      className="context-indicator"
+      data-testid="context-ring"
+      title={percent === null ? vi.chat.contextUnknown : vi.chat.contextRing(percent)}
+      role="img"
+      aria-label={percent === null ? vi.chat.contextUnknown : vi.chat.contextRing(percent)}
+    >
+      <span className="context-ring">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <circle className="context-ring-track" cx="10" cy="10" r="8" />
+          {value > 0 ? (
+            <circle
+              className="context-ring-value"
+              cx="10"
+              cy="10"
+              r="8"
+              pathLength={100}
+              strokeDasharray={`${value} ${100 - value}`}
+            />
+          ) : null}
+        </svg>
+      </span>
+      <span className="context-ring-label" data-testid="context-ring-label">
+        {percent === null ? vi.chat.contextDash : vi.chat.contextPercent(percent)}
+      </span>
+    </span>
+  );
 }
 
 export function Composer({ sessionId, workspaceId }: { sessionId: string; workspaceId: string }) {
   const models = useCatalogStore((state) => state.models);
   const modelRef = useSessionStore((state) => state.sessions[sessionId]?.modelRef);
-  const streaming = useSessionStore(
-    (state) => state.sessions[sessionId]?.currentTurnId !== undefined,
-  );
+  const session = useSessionStore((state) => state.sessions[sessionId]);
+  const streaming = session?.currentTurnId !== undefined;
+  const selection = useEditorStore((state) => state.selection);
   const [text, setText] = useState("");
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const selected = modelRef ?? models[0];
-  const value = selected ? modelKey(selected) : "";
+  const groups = modelPickerGroups(models);
+  const value = modelRef ? modelOptionValue(modelRef) : autoModelOptionValue();
+  const entry =
+    modelRef === undefined
+      ? undefined
+      : models.find(
+          (candidate) =>
+            candidate.provider_id === modelRef.provider_id &&
+            candidate.model_id === modelRef.model_id,
+        );
+  const percent = contextUsagePercent(latestUsage(session), entry?.context_window);
+  const attachable = selection !== null && selection.workspaceId === workspaceId;
 
   function attachSelection() {
-    const selection = useEditorStore.getState().selection;
     if (!selection || selection.workspaceId !== workspaceId) return;
     setAttachment({
       path: selection.path,
@@ -55,7 +103,7 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
     setBusy(true);
     setError(null);
     try {
-      await sendPrompt(sessionId, content, modelRef);
+      await sendPrompt(sessionId, content, modelRef ?? AUTO_MODEL);
       setText("");
       setAttachment(null);
     } catch {
@@ -66,6 +114,11 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Escape" && streaming) {
+      event.preventDefault();
+      void cancel();
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void send();
@@ -73,11 +126,10 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
   }
 
   function changeModel(next: string) {
-    const [providerId, ...rest] = next.split("|");
-    const modelId = rest.join("|");
-    if (!providerId || !modelId) return;
+    const ref: ModelRef | null = parseModelOptionValue(next);
+    if (!ref) return;
     setError(null);
-    void setSessionModel(sessionId, { provider_id: providerId, model_id: modelId }).catch(() => {
+    void setSessionModel(sessionId, ref).catch(() => {
       setError(vi.chat.modelChangeFailed);
     });
   }
@@ -94,13 +146,15 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
   return (
     <div className="composer">
       {attachment ? (
-        <div className="attachment-chip">
+        <div className="attachment-chip" data-testid="composer-attachment">
+          <FileText size={13} aria-hidden="true" />
           <span>{vi.chat.fileAttachment(attachment.path, attachment.startLine, attachment.endLine)}</span>
           <button
             type="button"
-            className="ghost small"
+            className="ghost icon-button"
             onClick={() => setAttachment(null)}
             aria-label={vi.chat.removeAttachment}
+            title={vi.chat.removeAttachment}
           >
             ×
           </button>
@@ -116,35 +170,74 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
       />
       {error ? <p className="error-text">{error}</p> : null}
       <div className="composer-row">
+        <button
+          type="button"
+          className="ghost icon-button"
+          data-testid="composer-attach"
+          onClick={attachSelection}
+          disabled={!attachable}
+          aria-label={vi.chat.attachTooltip}
+          title={vi.chat.attachTooltip}
+        >
+          <Paperclip size={15} aria-hidden="true" />
+        </button>
         <select
           className="model-picker"
+          data-testid="model-picker"
           aria-label={vi.chat.model}
           value={value}
           onChange={(event) => changeModel(event.target.value)}
-          disabled={models.length === 0}
         >
-          {models.length === 0 ? <option value="">{vi.chat.noModel}</option> : null}
-          {models.map((model) => (
-            <option key={modelKey(model)} value={modelKey(model)}>
-              {model.display_name}
-            </option>
-          ))}
+          {groups.map((group) =>
+            group.auto ? (
+              group.entries.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {modelOptionLabel(option)}
+                </option>
+              ))
+            ) : (
+              <optgroup key={group.key} label={group.providerId}>
+                {group.entries.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {modelOptionLabel(option)}
+                  </option>
+                ))}
+              </optgroup>
+            ),
+          )}
         </select>
-        <button type="button" className="ghost small" onClick={attachSelection}>
-          {vi.chat.attaching}
-        </button>
+        {entry?.health ? (
+          <span
+            className={`health-dot health-${entry.health.state}`}
+            data-testid="model-health"
+            title={healthLabel(entry.health.state)}
+            aria-label={healthLabel(entry.health.state)}
+            role="img"
+          />
+        ) : null}
+        <ContextRing percent={percent} />
         {streaming ? (
-          <button type="button" className="danger" onClick={() => void cancel()}>
-            {vi.chat.cancel}
+          <button
+            type="button"
+            className="danger icon-button"
+            data-testid="composer-stop"
+            onClick={() => void cancel()}
+            aria-label={vi.chat.cancelTurn}
+            title={vi.chat.cancelTurn}
+          >
+            <Square size={14} aria-hidden="true" />
           </button>
         ) : (
           <button
             type="button"
-            className="primary"
+            className="primary icon-button"
+            data-testid="composer-send"
             onClick={() => void send()}
             disabled={busy || (text.trim().length === 0 && !attachment)}
+            aria-label={busy ? vi.chat.sending : vi.chat.send}
+            title={busy ? vi.chat.sending : vi.chat.send}
           >
-            {busy ? vi.chat.sending : vi.chat.send}
+            <Send size={14} aria-hidden="true" />
           </button>
         )}
       </div>

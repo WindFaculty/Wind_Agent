@@ -1,7 +1,9 @@
+import { Bot, ExternalLink, Loader2 } from "lucide-react";
 import type { ModelRef } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { selectSession } from "../../state/runtime";
 import { useSessionStore, type SubagentState } from "../../state/sessionStore";
+import { shortModelName } from "./turnFormat";
 
 function agentLabel(agent: string): string {
   if (agent === "internal") return vi.chat.subagent.agentInternal;
@@ -39,9 +41,7 @@ export function SubagentCard({
   workspaceId: string;
   modelRef?: ModelRef;
 }) {
-  const childModel = useSessionStore(
-    (state) => state.sessions[subagent.childSessionId]?.modelRef,
-  );
+  const childModel = useSessionStore((state) => state.sessions[subagent.childSessionId]?.modelRef);
   const finalText = useSessionStore((state) => {
     if (subagent.summaryItemId === undefined) return undefined;
     return state.sessions[subagent.childSessionId]?.items[subagent.summaryItemId]?.text;
@@ -49,43 +49,48 @@ export function SubagentCard({
   const elapsed = subagentDurationLabel(subagent);
   const model = childModel ?? modelRef;
   const status = statusLabel(subagent.status);
+  const running = subagent.status === "running";
   return (
-    <article className={`subagent-card subagent-${subagent.status}`}>
-      <header className="subagent-card-header">
-        <span className="subagent-icon" aria-hidden="true">
-          🤖
-        </span>
-        <span className="subagent-agent">{agentLabel(subagent.agent)}</span>
+    <article className={`subagent-card subagent-${subagent.status}`} data-testid="subagent-card">
+      <div className="subagent-row">
+        {running ? (
+          <Loader2 size={13} className="tool-spin" aria-hidden="true" />
+        ) : (
+          <Bot size={13} aria-hidden="true" />
+        )}
+        <strong className="subagent-agent">{agentLabel(subagent.agent)}</strong>
         {subagent.version ? (
-          <span className="subagent-version">
-            {vi.chat.subagent.version(subagent.version)}
+          <span className="subagent-version">{vi.chat.subagent.version(subagent.version)}</span>
+        ) : null}
+        <span className={`subagent-status subagent-status-${subagent.status}`}>{status}</span>
+        {model ? (
+          <span className="subagent-model" title={vi.chat.callBadge(model.provider_id, model.model_id)}>
+            {shortModelName(model.model_id)}
           </span>
         ) : null}
-        <span className={`subagent-status subagent-status-${subagent.status}`}>
-          {status}
-        </span>
-      </header>
-      <p className="subagent-task">{subagent.task}</p>
-      <p className="subagent-meta">
-        {model
-          ? `${vi.chat.subagent.model}: ${vi.chat.callBadge(model.provider_id, model.model_id)}`
-          : null}
-        {model && elapsed ? " · " : null}
-        {elapsed}
-      </p>
-      {finalText ? (
-        <div className="subagent-final">
-          <span className="tool-label">{vi.chat.subagent.finalMessage}</span>
-          <pre className="subagent-final-text">{finalText}</pre>
-        </div>
+        {elapsed ? <span className="muted">{elapsed}</span> : null}
+        <button
+          type="button"
+          className="ghost icon-button"
+          data-testid="subagent-open"
+          aria-label={vi.chat.subagent.open}
+          title={vi.chat.subagent.open}
+          onClick={() => void selectSession(workspaceId, subagent.childSessionId)}
+        >
+          <ExternalLink size={13} aria-hidden="true" />
+        </button>
+      </div>
+      {subagent.task ? (
+        <p className="subagent-task" title={subagent.task}>
+          {subagent.task}
+        </p>
       ) : null}
-      <button
-        type="button"
-        className="ghost small"
-        onClick={() => void selectSession(workspaceId, subagent.childSessionId)}
-      >
-        {vi.chat.subagent.open}
-      </button>
+      {finalText ? (
+        <details className="subagent-final">
+          <summary>{vi.chat.subagent.finalMessage}</summary>
+          <pre className="subagent-final-text">{finalText}</pre>
+        </details>
+      ) : null}
     </article>
   );
 }

@@ -84,7 +84,18 @@ pub fn request_body(provider: &Provider, request: &ModelRequest) -> Value {
         body.insert("max_tokens".into(), json!(max_tokens));
     }
     if !request.stop.is_empty() {
-        body.insert("stop".into(), json!(request.stop));
+        // OpenAI Chat Completions accepts at most 4 stop sequences.
+        let stop = if request.stop.len() > 4 {
+            #[cfg(debug_assertions)]
+            eprintln!(
+                "windagent-gateway: openai_chat upstream caps stop sequences at 4 (truncating {} -> 4)",
+                request.stop.len()
+            );
+            &request.stop[..4]
+        } else {
+            &request.stop[..]
+        };
+        body.insert("stop".into(), json!(stop));
     }
     if let Some(temperature) = request.temperature {
         body.insert("temperature".into(), json!(temperature));

@@ -166,7 +166,7 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
                 return (
                   <div
                     key={session.session_id}
-                    className={`session-row${session.session_id === activeSession ? " is-active" : ""}`}
+                    className={`session-row${session.session_id === activeSession ? " is-active" : ""}${deletingId === session.session_id ? " is-confirming" : ""}`}
                     style={{ paddingLeft: `${row.depth * 14}px` }}
                   >
                     {renamingId === session.session_id ? (
@@ -232,6 +232,7 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
                           <button
                             type="button"
                             className="ghost icon-button"
+                            data-testid="rename-session"
                             aria-label={vi.sessions.rename}
                             title={vi.sessions.rename}
                             onClick={() => {
@@ -247,6 +248,7 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
                               <button
                                 type="button"
                                 className="danger small"
+                                data-testid="confirm-delete-session"
                                 onClick={() => void remove(session)}
                                 disabled={busyId === session.session_id}
                               >
@@ -255,6 +257,7 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
                               <button
                                 type="button"
                                 className="ghost small"
+                                data-testid="cancel-delete-session"
                                 onClick={() => setDeletingId(null)}
                               >
                                 {vi.models.cancel}
@@ -263,7 +266,8 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
                           ) : (
                             <button
                               type="button"
-                              className="ghost icon-button danger"
+                              className="ghost icon-button"
+                              data-testid="delete-session"
                               aria-label={vi.sessions.delete}
                               title={vi.sessions.delete}
                               onClick={() => setDeletingId(session.session_id)}

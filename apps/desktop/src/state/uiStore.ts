@@ -36,6 +36,12 @@ export interface CentreTab {
   ref?: string;
 }
 
+export interface OutputEntry {
+  id: string;
+  title: string;
+  content: string;
+}
+
 export interface CentreGroup {
   tabs: CentreTab[];
   activeTabId?: string;
@@ -68,6 +74,8 @@ export interface UiStoreState extends WorkspaceLayout {
   layouts: Record<string, WorkspaceLayout>;
   hydrated: boolean;
   reviewTarget: ReviewTarget | null;
+  /** Read-only tool output shown in output tabs; in-memory only. */
+  outputs: Record<string, OutputEntry>;
   setActivity(view: ActivityView): void;
   showActivity(view: ActivityView): void;
   toggleSide(): void;
@@ -84,6 +92,7 @@ export interface UiStoreState extends WorkspaceLayout {
   openSessionTab(workspaceId: string, sessionId: string): void;
   openFileTab(workspaceId: string, path: string): void;
   openReview(target: ReviewTarget): void;
+  openOutputTab(workspaceId: string, title: string, content: string): void;
   openModelsTab(): void;
   openSettingsTab(): void;
   activateTab(groupIndex: number, tabId: string): void;
@@ -103,6 +112,13 @@ export const INFO_MIN = 280;
 export const INFO_MAX = 560;
 export const MAX_UI_LAYOUT_BYTES = 64 * 1024;
 export const UI_LAYOUT_VERSION = 1 as const;
+
+let outputCounter = 0;
+
+function nextOutputId(): string {
+  outputCounter += 1;
+  return `${Date.now().toString(36)}-${outputCounter}`;
+}
 
 const ACTIVITIES: ActivityView[] = [
   "explorer",
@@ -369,6 +385,14 @@ export function serializeUiLayout(state: UiStoreState): string {
   return JSON.stringify({ ...data, workspaces: state.activeWorkspaceId ? { [state.activeWorkspaceId]: layout } : {} });
 }
 
+/** True when the session's chat tab is the visible tab of any centre group. */
+export function isSessionTabVisible(groups: readonly CentreGroup[], sessionId: string): boolean {
+  return groups.some((group) => {
+    const active = group.tabs.find((tab) => tab.id === group.activeTabId);
+    return active?.kind === "session" && active.ref === sessionId;
+  });
+}
+
 export function resolveTheme(
   setting: ThemeSetting,
   prefersLight: boolean,
@@ -405,6 +429,7 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
   layouts: {},
   hydrated: false,
   reviewTarget: null,
+  outputs: {},
 
   setActivity(view) {
     set(withLayout(get(), { activity: view }));
@@ -497,6 +522,18 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
         ...(ref === undefined ? {} : { ref }),
       }),
       reviewTarget: target,
+    });
+  },
+
+  openOutputTab(workspaceId, title, content) {
+    if (get().activeWorkspaceId !== workspaceId) get().switchWorkspace(workspaceId);
+    const id = `output:${nextOutputId()}`;
+    set({
+      ...withOpenTab(get(), { id, kind: "output", ref: id }),
+      outputs: {
+        ...get().outputs,
+        [id]: { id, title, content },
+      },
     });
   },
 

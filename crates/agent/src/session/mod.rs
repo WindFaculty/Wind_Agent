@@ -2157,6 +2157,7 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             cache_write_tokens: None,
             stop_reason: Some(stop_reason.clone()),
             error: error.clone(),
+            source: None,
         }),
         SessionUpdate::ModelChanged { model_ref, .. } => {
             StoredEvent::ModelChanged(StoredModelChanged {
@@ -2660,6 +2661,7 @@ impl Session {
             cache_write_tokens: usage.and_then(|usage| usage.cache_write),
             stop_reason: Some(snapshot.stop_reason.clone()),
             error: snapshot.error.clone(),
+            source: Some("internal".to_string()),
         });
         let update = SessionUpdate::ModelCallFinished {
             call_id: call_id.clone(),
@@ -2673,6 +2675,63 @@ impl Session {
             }),
             stop_reason: snapshot.stop_reason.clone(),
             error: snapshot.error.clone(),
+        };
+        self.emit_update(event, update, Some(turn_id)).await?;
+        Ok(())
+    }
+
+    /// Persists one model call executed on behalf of an external coding agent
+    /// through the loopback gateway (`source = "external_agent"`, DES-G4-022).
+    pub async fn persist_external_model_call(
+        &self,
+        record: &windagent_gateway::UsageRecord,
+        turn_id: &TurnId,
+    ) -> Result<(), SessionError> {
+        let protocol = record
+            .protocol
+            .unwrap_or(windagent_protocol::v3::Protocol::OpenaiChat);
+        let stop_reason = if record.error.is_some() {
+            "error".to_string()
+        } else {
+            "end_turn".to_string()
+        };
+        let error = record.error.as_ref().map(|code| code.as_str().to_string());
+        let event = StoredEvent::ModelCallFinished(StoredModelCallFinished {
+            call_id: record.call_id.clone(),
+            turn_id: turn_id.clone(),
+            provider_id: record.provider_id.clone(),
+            model_id: record.model_id.clone(),
+            protocol,
+            started: i64::try_from(record.started_ms).unwrap_or(i64::MAX),
+            first_byte_ms: record.first_byte_ms,
+            ended: i64::try_from(record.ended_ms).unwrap_or(i64::MAX),
+            input_tokens: record.input_tokens,
+            output_tokens: record.output_tokens,
+            reasoning_tokens: record.reasoning_tokens,
+            cache_read_tokens: record.cache_read_tokens,
+            cache_write_tokens: record.cache_write_tokens,
+            stop_reason: Some(stop_reason.clone()),
+            error: error.clone(),
+            source: Some(record.source.as_str().to_string()),
+        });
+        let usage = (record.input_tokens.is_some() || record.output_tokens.is_some()).then(|| {
+            windagent_protocol::v3::TokenUsage {
+                input_tokens: SafeU64::saturating(record.input_tokens.unwrap_or(0)),
+                output_tokens: SafeU64::saturating(record.output_tokens.unwrap_or(0)),
+                reasoning_tokens: SafeU64::saturating(record.reasoning_tokens.unwrap_or(0)),
+                cache_tokens: SafeU64::saturating(
+                    record
+                        .cache_read_tokens
+                        .unwrap_or(0)
+                        .saturating_add(record.cache_write_tokens.unwrap_or(0)),
+                ),
+            }
+        });
+        let update = SessionUpdate::ModelCallFinished {
+            call_id: record.call_id.clone(),
+            usage,
+            stop_reason,
+            error,
         };
         self.emit_update(event, update, Some(turn_id)).await?;
         Ok(())

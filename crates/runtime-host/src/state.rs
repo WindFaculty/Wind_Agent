@@ -22,11 +22,12 @@ use serde_json::json;
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::{
-    Gateway, GatewayConfig, MemoryCredentials, PlatformCredentials,
+    Gateway, GatewayConfig, LoopbackGateway, MemoryCredentials, PlatformCredentials, UsageSource,
     catalog::ModelCatalogEntry,
     credentials::CredentialSource,
     providers::is_secure_base_url,
     scheduler::{UsageRecord, UsageSink},
+    search::{SearchClient, SearchClientConfig},
 };
 use windagent_protocol::{
     Profile,
@@ -351,6 +352,7 @@ pub struct HostState {
     pub objects: ObjectStore,
     pub audit: Arc<AuditLog>,
     pub gateway: Arc<Gateway>,
+    pub loopback: Arc<LoopbackGateway>,
     pub credentials: Arc<dyn CredentialSource>,
     pub test_credentials: Option<Arc<MemoryCredentials>>,
     pub registry: Arc<WorkspaceRegistry>,
@@ -460,6 +462,22 @@ impl HostState {
         {
             gateway.track_decision_model(&driver.model);
         }
+        let gateway = Arc::new(gateway);
+        let search_config = SearchClientConfig::default().with_gemini_state_path(
+            profile_root
+                .root()
+                .join("usage")
+                .join("gemini_search_quota.json"),
+        );
+        let search_client = Arc::new(SearchClient::with_config(
+            Arc::clone(&credentials),
+            search_config,
+        ));
+        let loopback = Arc::new(LoopbackGateway::with_search(
+            Arc::clone(&gateway),
+            search_client,
+            settings.web_search.clone(),
+        ));
         let usage_calls = Arc::new(Mutex::new(HashMap::new()));
         let state = Arc::new(Self {
             profile: paths.profile,
@@ -467,7 +485,8 @@ impl HostState {
             profile_root: profile_root.clone(),
             objects,
             audit: Arc::clone(&audit),
-            gateway: Arc::new(gateway),
+            gateway,
+            loopback,
             credentials,
             test_credentials,
             registry: Arc::new(WorkspaceRegistry::with_audit(
@@ -495,6 +514,25 @@ impl HostState {
         let routing_calls = Arc::clone(&usage_calls);
         tokio::spawn(async move {
             while let Some(record) = usage_rx.recv().await {
+                if record.source == UsageSource::ExternalAgent {
+                    if let (Some(session_id), Some(turn_id)) = (&record.session_id, &record.turn_id)
+                        && let Some(actor) = routing_state.session(session_id)
+                    {
+                        let _ = actor
+                            .session
+                            .persist_external_model_call(&record, turn_id)
+                            .await;
+                        actor.notify_index();
+                    }
+                    if let Some(notifier) = routing_state.notifier() {
+                        notifier
+                            .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded {
+                                call_id: record.call_id.clone(),
+                            })
+                            .await;
+                    }
+                    continue;
+                }
                 let session = routing_calls
                     .lock()
                     .ok()
@@ -972,6 +1010,7 @@ impl HostState {
     pub async fn shutdown(&self) {
         self.log.log("shutdown_started", json!({}));
         self.shutdown.cancel();
+        self.loopback.shutdown_all();
         let sessions: Vec<Arc<SessionActor>> = self
             .sessions
             .read()

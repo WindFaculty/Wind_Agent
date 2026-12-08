@@ -703,3 +703,138 @@ fn tc_m1_009_real_codex_creates_a_reviewable_changeset() {
             && params["update"]["source"] == "external_agent"
     }));
 }
+
+#[test]
+fn external_agent_with_model_uses_loopback_and_records_usage() {
+    let scripts = tempfile::tempdir().expect("scripts");
+    write_script(
+        scripts.path(),
+        "claude.cmd",
+        r#"@echo off
+if "%~1"=="--version" (
+  echo 2.1.337 Claude Code
+  exit /b 0
+)
+if "%~1"=="--help" (
+  echo --print --output-format stream-json --permission-mode acceptEdits --verbose
+  exit /b 0
+)
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0claude_call.ps1"
+exit /b %ERRORLEVEL%
+"#,
+    );
+    write_script(
+        scripts.path(),
+        "claude_call.ps1",
+        r#"$ErrorActionPreference = "Stop"
+$base = $env:ANTHROPIC_BASE_URL
+$token = $env:ANTHROPIC_AUTH_TOKEN
+if (-not $base -or -not $token) { throw "missing loopback env" }
+Set-Content -Path "loopback_url.txt" -Value $base -NoNewline
+$body = @{
+  model = "sonnet"
+  max_tokens = 64
+  stream = $false
+  messages = @(@{ role = "user"; content = "hello loopback" })
+} | ConvertTo-Json -Depth 10 -Compress
+$resp = Invoke-RestMethod -Uri "$base/v1/messages" -Method Post -Headers @{ "x-api-key" = $token; "anthropic-version" = "2023-06-01" } -ContentType "application/json" -Body $body
+$text = $resp.content[0].text
+Set-Content -Path "loopback_reply.txt" -Value $text -NoNewline
+Write-Output '{"type":"result","subtype":"success","result":"loopback e2e done","is_error":false}'
+"#,
+    );
+
+    let parent_provider = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "spawn_agent",
+            spawn_call("claude_code", "gọi loopback", "mock-1", isolation_shared()),
+        )]),
+        MockStep::Text("xong".to_string()),
+    ]);
+    let external_upstream =
+        MockProvider::start(vec![MockStep::Text("reply-through-loopback".to_string())]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[
+        ("mock-1".to_string(), parent_provider.port),
+        ("mock-2".to_string(), external_upstream.port),
+    ]);
+    let workspace = WorkspaceFixture::new(&[("a.txt", "a\n")]);
+    let system_path = std::env::var("PATH").unwrap_or_default();
+    let path = format!("{};{system_path}", scripts.path().to_string_lossy());
+    let mut host = HostProcess::spawn_with_env(&profile, true, &[("PATH", path)]);
+    host.initialize();
+    set_credential(&mut host, "mock-1");
+    set_credential(&mut host, "mock-2");
+
+    // Configure claude_code to route through the loopback gateway to mock-2.
+    let current = host.request("settings/get", json!({}));
+    let mut settings = current["result"]["settings"].clone();
+    settings["external_agents"] = json!([{
+        "agent": "claude_code",
+        "enabled": true,
+        "model": { "provider_id": "mock-2", "model_id": "mock-2" }
+    }]);
+    let updated = host.request("settings/update", json!({ "settings": settings }));
+    assert!(
+        updated.get("error").is_none(),
+        "settings/update failed: {updated}"
+    );
+
+    let workspace_id = host.open_workspace(workspace.path());
+    let session = host.new_session(&workspace_id, "mock-1");
+    host.prompt(&session, "chạy claude qua loopback");
+    let permission = host
+        .wait_for_session_update(&session, Duration::from_secs(20), |update| {
+            update["type"] == "permission_requested"
+        })
+        .expect("permission");
+    allow_permission(&mut host, &permission);
+    host.wait_for_turn_completed(&session, Duration::from_secs(45));
+
+    // Verify the external agent actually called the loopback gateway and
+    // received the translated reply from mock-2.
+    let reply = std::fs::read_to_string(workspace.path().join("loopback_reply.txt"))
+        .expect("loopback_reply.txt");
+    assert_eq!(reply, "reply-through-loopback");
+
+    // Verify loopback stopped after the external agent exited.
+    let loopback_url = std::fs::read_to_string(workspace.path().join("loopback_url.txt"))
+        .expect("loopback_url.txt");
+    let port: u16 = loopback_url
+        .trim()
+        .rsplit(':')
+        .next()
+        .expect("port")
+        .parse()
+        .expect("u16 port");
+    assert!(
+        std::net::TcpStream::connect(("127.0.0.1", port)).is_err(),
+        "loopback port {port} should be closed after external agent exits"
+    );
+
+    // Verify usage/summary recorded the external_agent call against mock-2.
+    let mut found_external_usage = false;
+    for _ in 0..20 {
+        let summary = host.request(
+            "usage/summary",
+            json!({
+                "from": 0,
+                "to": 4_102_444_800_000u64,
+                "group_by": "provider"
+            }),
+        );
+        if let Some(groups) = summary["result"]["groups"].as_array()
+            && groups
+                .iter()
+                .any(|g| g["key"] == "mock-2" && g["calls"].as_u64().unwrap_or(0) >= 1)
+        {
+            found_external_usage = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        found_external_usage,
+        "usage/summary must include external_agent call on mock-2"
+    );
+}

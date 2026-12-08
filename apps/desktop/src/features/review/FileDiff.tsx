@@ -6,7 +6,7 @@ import { useResolvedTheme } from "../../state/uiStore";
 import { languageForPath, monaco } from "../editor/monaco";
 import { readContentRef } from "./blob";
 import { previewContent } from "./diff";
-import { renameLabel, reviewStateLabel } from "./stateLabels";
+import { fileStatusLetter, renameLabel, reviewStateLabel } from "./stateLabels";
 
 interface FileDiffProps {
   workspaceId: string;
@@ -118,6 +118,7 @@ export function FileDiff({
   }, [contents, sideBySide, file.path]);
 
   const fileConflict = conflicts.find((conflict) => conflict.path === file.path);
+  const showingSkeleton = contents === null && readError === null && !file.binary;
 
   return (
     <section className="file-diff" data-testid="file-diff" data-path={file.path}>
@@ -127,7 +128,7 @@ export function FileDiff({
         ) : (
           <strong className="file-diff-path">{file.path}</strong>
         )}
-        <span className="badge">{file.status}</span>
+        <span className="badge file-diff-status">{fileStatusLetter(file.status)}</span>
         <span className={`badge review-state-${file.review_state}`}>
           {reviewStateLabel(file.review_state)}
         </span>
@@ -136,12 +137,13 @@ export function FileDiff({
         ) : null}
         <span className="muted">{vi.review.fileStats(Number(file.added), Number(file.removed))}</span>
         <span className="file-diff-actions">
-          <button type="button" className="ghost small" onClick={onKeepFile} disabled={busy}>
+          <button type="button" className="ghost small" data-testid="file-keep" onClick={onKeepFile} disabled={busy}>
             {vi.review.keepFile}
           </button>
           <button
             type="button"
             className="ghost small danger"
+            data-testid="file-revert"
             onClick={onRevertFile}
             disabled={busy}
           >
@@ -160,6 +162,12 @@ export function FileDiff({
       ) : null}
       {readError ? (
         <p className="muted file-fallback">{readError}</p>
+      ) : showingSkeleton ? (
+        <div className="diff-skeleton" aria-busy="true" data-testid="diff-skeleton" aria-label={vi.review.skeletonLabel}>
+          {Array.from({ length: 8 }, (_, index) => (
+            <span key={index} style={{ width: `${55 + ((index * 17) % 40)}%` }} />
+          ))}
+        </div>
       ) : (
         <div className="file-diff-host" ref={hostRef} />
       )}
@@ -176,36 +184,38 @@ export function FileDiff({
                 data-testid="hunk-row"
                 data-hunk-id={hunk.hunk_id}
               >
-                <span className="hunk-range">
-                  {hunk.old_start}:{hunk.old_lines} → {hunk.new_start}:{hunk.new_lines}
-                </span>
-                <span className={`badge review-state-${hunk.review_state}`}>
-                  {reviewStateLabel(hunk.review_state)}
-                </span>
-                {hunkConflict ? (
-                  <span className="badge badge-conflict">{vi.review.conflict}</span>
-                ) : null}
+                <div className="hunk-head">
+                  <span className="hunk-range">
+                    {hunk.old_start}:{hunk.old_lines} → {hunk.new_start}:{hunk.new_lines}
+                  </span>
+                  <span className={`badge review-state-${hunk.review_state}`}>
+                    {reviewStateLabel(hunk.review_state)}
+                  </span>
+                  {hunkConflict ? (
+                    <span className="badge badge-conflict">{vi.review.conflict}</span>
+                  ) : null}
+                  <span className="hunk-actions">
+                    <button
+                      type="button"
+                      className="ghost small"
+                      data-testid="hunk-keep"
+                      onClick={() => onKeepHunk(hunk)}
+                      disabled={busy}
+                    >
+                      {vi.review.keep}
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost small danger"
+                      data-testid="hunk-revert"
+                      onClick={() => onRevertHunk(hunk)}
+                      disabled={busy}
+                    >
+                      {vi.review.revert}
+                    </button>
+                  </span>
+                </div>
                 <pre className="hunk-preview">{hunk.preview}</pre>
-                <span className="hunk-actions">
-                  <button
-                    type="button"
-                    className="ghost small"
-                    data-testid="hunk-keep"
-                    onClick={() => onKeepHunk(hunk)}
-                    disabled={busy}
-                  >
-                    {vi.review.keep}
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost small danger"
-                    data-testid="hunk-revert"
-                    onClick={() => onRevertHunk(hunk)}
-                    disabled={busy}
-                  >
-                    {vi.review.revert}
-                  </button>
-                </span>
                 {hunkConflict?.reason ? (
                   <span className="hunk-conflict-reason error-text">{hunkConflict.reason}</span>
                 ) : null}
