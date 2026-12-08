@@ -184,7 +184,7 @@
             <div class="entity-head">
               <h2>DES-G4-050 · Tool web_search</h2>
             </div>
-            <p>M2 thêm một tool tìm kiếm duy nhất <code>web_search { query, max_results?, recency_days?, domains? }</code> dùng được cho agent chính lẫn sub-agent; tool read-only, không nằm trong danh sách phải hỏi. Backend chạy lần lượt theo thứ tự cấu hình trong <code>settings.web_search.backends</code>, mặc định <code>[gemini_grounding, exa]</code> và thêm <code>browser</code> khi được bật; số kết quả mặc định theo <code>settings.web_search.max_results</code> (8). Backend thiếu khóa hoặc vượt hạn mức bị bỏ qua, tool vẫn trả kết quả từ các backend còn lại. Mỗi truy vấn được ghi vào nhật ký sự kiện và qua lọc đỏ secret trước khi rời host.</p>
+            <p>M2 thêm một tool tìm kiếm duy nhất <code>web_search { query, max_results?, recency_days?, include_domains?, exclude_domains? }</code> dùng được cho agent chính lẫn sub-agent; tool read-only, không nằm trong danh sách phải hỏi. Backend chạy lần lượt theo thứ tự cấu hình trong <code>settings.web_search.backends</code>, mặc định <code>[gemini_grounding, exa]</code> và thêm <code>browser</code> khi được bật; số kết quả mặc định theo <code>settings.web_search.max_results</code> (8). Backend thiếu khóa hoặc vượt hạn mức bị bỏ qua, tool vẫn trả kết quả từ các backend còn lại. Mỗi truy vấn được ghi vào nhật ký sự kiện và qua lọc đỏ secret trước khi rời host.</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-backend-search">
               <table>
                 <caption id="bang-backend-search">Ba backend của tool web_search</caption>
@@ -317,7 +317,7 @@
             <div class="entity-head">
               <h2>DES-G4-055 · Sub-agent trình duyệt dùng decision model</h2>
             </div>
-            <p>Hai driver cấu hình được: agent chính gọi trực tiếp bộ tool của <a href="#DES-G4-054">DES-G4-054</a>, hoặc sub-agent trình duyệt (<code>spawn_agent</code> kind <code>browser</code>, vòng lặp trong <code>crates/agent/src/browser_agent.rs</code>) chạy thay việc lái từng bước. Decision model cấu hình qua <code>settings.browser.driver_decision</code> (kiểu <code>DecisionBackendRef { backend: ollama|openrouter|gemini, model }</code>): mặc định là <code>ollama nimble:9b-q4_K_M</code> khi có model cục bộ, không thì <code>gemini-decision-1</code> khi có khóa, không thì none.</p>
+            <p>Hai driver cấu hình được: agent chính gọi trực tiếp bộ tool của <a href="#DES-G4-054">DES-G4-054</a>, hoặc sub-agent trình duyệt (<code>spawn_agent</code> kind <code>browser</code>, vòng lặp trong <code>crates/agent/src/browser_agent.rs</code>) chạy thay việc lái từng bước. Decision model cấu hình qua <code>settings.browser.driver_decision</code> (kiểu <code>DecisionBackendRef { backend: ollama|openrouter|gemini, model }</code>): mặc định là <code>ollama nimble:9b-q4_K_M</code> khi có model cục bộ, không thì none — khi đó sub-agent trình duyệt không khả dụng và agent chính lái trình duyệt trực tiếp; backend mây như <code>gemini-decision-1</code> chỉ khi chủ dự án chọn trong cài đặt.</p>
             <figure class="code">
               <figcaption>Vòng lặp mỗi bước của sub-agent trình duyệt</figcaption>
               <pre><code>1. quan sát  — snapshot ≤ 6.000 ký tự (decision model cục bộ)
@@ -338,7 +338,7 @@ thoát vòng lặp:
               <li>governed-by <a data-ref="ADR-G4-005" data-relation="governed-by" href="../adr/ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a></li>
               <li>governed-by <a data-ref="SEC-G4-014" data-relation="governed-by" href="sandbox-m2.html#SEC-G4-014">SEC-G4-014 · Decision model mây nhận nội dung trang và prompt</a></li>
               <li>references <a data-ref="REQ-M2-008" data-relation="references" href="index.html#REQ-M2-008">REQ-M2-008 · Điều khiển Microsoft Edge với profile WindAgent bền</a></li>
-              <li>references <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060 (đang đo)</a></li>
+              <li>references <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">POC-G4-003 · Decision model trên RTX 5060 và API đám mây</a></li>
             </ul>
           </section>
 
@@ -346,7 +346,7 @@ thoát vòng lặp:
             <div class="entity-head">
               <h2>DES-G4-056 · Khung hình trực tiếp và tiếp quản</h2>
             </div>
-            <p>Mỗi lượt chạy trình duyệt phát notification <code>browser/update</code> (không lưu vào event log): <code>{ session_id, run_id, url, title, frame: Option&lt;BlobRef&gt;, state: running|waiting_owner|paused|closed }</code>. Khung hình là JPEG rộng tối đa 1280 px, tối đa 4 fps, lưu trong blob store với TTL ngắn; desktop đọc qua <code>blob/read</code> rồi hiển thị dưới URL <code>blob:</code> — CSP <code>img-src</code> thêm <code>blob:</code>.</p>
+            <p>Mỗi lượt chạy trình duyệt phát notification <code>browser/update</code> (không lưu vào event log): <code>{ session_id, run_id, url, title, frame: Option&lt;ContentRef&gt;, state: running|waiting_owner|paused|closed }</code>. Khung hình là JPEG rộng tối đa 1280 px, tối đa 4 fps, lưu trong blob store với TTL ngắn; desktop đọc qua <code>blob/read</code> rồi hiển thị dưới URL <code>blob:</code> — CSP <code>img-src</code> thêm <code>blob:</code>.</p>
             <p>Ba method tiếp quản lượt chạy: <code>browser/takeover { run_id }</code> đưa cửa sổ Edge lên phía trước và tạm dừng lượt chạy — thẻ phê duyệt của nhóm <code>browser_credential</code> dùng đúng đường này để chủ dự án tự gõ mật khẩu/OTP; <code>browser/resume { run_id }</code> tiếp tục; <code>browser/stop { run_id }</code> dừng hẳn.</p>
             <p>Mỗi bước chạy được ghi bền vào event log dưới dạng session update <code>BrowserStep { tool_call_id, run_id, step, action, target, url, ok, note }</code> — đây là bản audit, khác với <code>browser/update</code> chỉ để hiển thị.</p>
             <ul class="relations">

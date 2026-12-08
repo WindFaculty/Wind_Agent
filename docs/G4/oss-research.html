@@ -307,7 +307,7 @@
             <h3 id="muc-2">2 · Failover, circuit breaker và ngân sách (R2, R3, R10)</h3>
             <ul>
               <li>Failover chỉ trước byte đầu tiên tới client: TensorZero peek đúng một chunk trước khi trả stream (<code>model.rs:1077-1081</code>).</li>
-              <li>Breaker theo khóa <code>provider::model</code>: 5 lỗi / 60 s phục hồi / chuỗi timeout, một probe half-open duy nhất (crate <code>litellm-circuit-breaker</code>, MIT; WindRouter có <code>routing/circuit_breaker.py</code> kèm test single-flight). Lỗi 4xx chỉ làm cooldown với 429/401/402/408/404 (<code>litellm/router-core/src/health.rs:86-95</code>).</li>
+              <li>Breaker theo khóa <code>provider::model</code>: 5 lỗi / 60 s phục hồi / chuỗi timeout, một probe half-open duy nhất (crate <code>litellm-circuit-breaker</code>, MIT; WindRouter có <code>routing/circuit_breaker.py</code> kèm test single-flight). Lỗi 4xx chỉ làm cooldown với 429/408 (đã chốt ở ADR-G4-002; bản nghiên cứu ban đầu liệt kê thêm 401/402/404 — <code>litellm/router-core/src/health.rs:86-95</code>).</li>
               <li>Ngân sách là bộ đếm reserve-upfront rồi settle-to-actual; kiểm tra pre-request của WindRouter truyền <code>0.0</code> nên vượt ngân sách chỉ bị phát hiện sau khi chi, và khi vượt gateway chỉ trả 429 (R10: <code>bridge.py:480-484</code>). Bảng giá nên là bảng nhỏ đóng kèm cộng ghi đè theo model; model cục bộ và miễn phí tính 0.</li>
               <li>Usage stream của Anthropic có ba bẫy: <code>message_start</code> chỉ là con trỏ (usage chưa đủ), usage thật nằm ở <code>message_delta</code>, token cache tính riêng (<code>litellm_core_utils/streaming_chunk_builder_utils.py:1112-1140</code>).</li>
             </ul>
@@ -324,7 +324,7 @@
             <h3 id="muc-4">4 · Auto model (R3, R4, R10)</h3>
             <ul>
               <li>Hai tầng: tầng 1 tính hợp lệ bằng Rust (capability, cửa sổ ngữ cảnh, breaker, ngân sách, dư địa miễn phí); tầng 2 dùng model phân loại cục bộ nhỏ chỉ để phá thế ngang giữa 3–6 ứng viên. Đầu ra là tầng năng lực, không phải quyết định giá; host ánh xạ tầng sang model rẻ nhất hợp lệ, ưu tiên miễn phí và cục bộ.</li>
-              <li>Ứng viên cho tầng 2: decision model của Ollama (Nimble) qua <code>POST /v1/systemone</code> trả xác suất nhãn và độ tin cậy; Arch-Router 1.5B của archgw (log demo ghi 203–327 ms — suy đoán vì không ghi phần cứng); fallback tất định dưới 1 ms (heuristic của LiteLLM; cascade regex + bảng an toàn + bộ 52 ca của WindRouter <code>benchmarks/decision_eval/dataset.json</code>). Hạn chót 250 ms rồi rơi về fallback.</li>
+              <li>Ứng viên cho tầng 2: decision model của Ollama (Nimble) qua <code>POST /v1/systemone</code> trả xác suất nhãn và độ tin cậy; Arch-Router 1.5B của archgw (log demo ghi 203–327 ms — suy đoán vì không ghi phần cứng); fallback tất định dưới 1 ms (heuristic của LiteLLM; cascade regex + bảng an toàn + bộ 52 ca của WindRouter <code>benchmarks/decision_eval/dataset.json</code>). Hạn chót 250 ms rồi rơi về fallback (đề xuất trước ADR; ADR-G4-003 chốt 400 ms).</li>
               <li>Ghim model cho cả lượt của người dùng (giữ prompt cache và vòng tool ổn định); chỉ định tuyến lại khi lỗi, cạn ngân sách hoặc người dùng leo tầng. Ghi một sự kiện routing-decision và hiển thị trong chat. Bỏ mọi gợi ý định tuyến do agent ngoài gửi lên gateway.</li>
               <li>Decision Brain của WindRouter hiện không chạy: backend Ollama không bao giờ được dựng trong production và gateway không gọi engine (<code>decision/ollama_client.py:144-252</code>, <code>bridge.py:253-279</code> — R10).</li>
             </ul>
@@ -341,7 +341,7 @@
             <ul>
               <li>Chrome/Edge từ chối remote debugging trên profile mặc định (<code>chrome-devtools-mcp/docs/advanced-usage.md:155</code>), nên “dùng tài khoản của chủ dự án” phải đi qua profile WindAgent bền theo Q-M2-21; copy profile thật không khả thi khi Edge đang chạy vì tệp Cookies bị khóa.</li>
               <li>Cả hai hướng browser (R5, R6) đều khuyến nghị CDP gốc trên chromiumoxide 0.9.1: crate phủ mọi method CDP mà các MCP server dùng, tokio-native, edition 2024, MIT OR Apache-2.0 (<code>chromiumoxide/Cargo.toml:3-8</code>). MCP server kéo theo Node, 25–70 schema tool, snapshot không trần, tool kiểu RCE bật mặc định (<code>browser_run_code_unsafe</code> của playwright-mcp, <code>evaluate_script</code> của chrome-devtools-mcp), telemetry bật mặc định (usage stats/CrUX của chrome-devtools-mcp) và chrome-devtools-mcp không hỗ trợ Edge (<code>README.md:31</code>).</li>
-              <li>Mô hình snapshot: cây accessibility, một dòng mỗi node kèm ref (<code>e&lt;N&gt;</code> ánh xạ backend node id, mất hiệu lực khi điều hướng — mẫu refs của opencode), ngân sách 20.000 ký tự cắt đầu/cuối cho model mây (<code>opencode/packages/plugin-browser/src/rpc.ts:202-210</code>), khoảng 3.000 ký tự cho model cục bộ; screenshot có trần; chờ ổn định bằng im lặng DOM/mạng, không sleep cố định (mạng im ≥ 80 ms, trần 3 s của browser-use <code>browser_use/ax.py:420-460</code>).</li>
+              <li>Mô hình snapshot: cây accessibility, một dòng mỗi node kèm ref (<code>e&lt;N&gt;</code> ánh xạ backend node id, mất hiệu lực khi điều hướng — mẫu refs của opencode), ngân sách 20.000 ký tự cắt đầu/cuối cho model mây (<code>opencode/packages/plugin-browser/src/rpc.ts:202-210</code>), khoảng 3.000 ký tự cho model cục bộ (ADR-G4-005 chốt 6.000); screenshot có trần; chờ ổn định bằng im lặng DOM/mạng, không sleep cố định (mạng im ≥ 80 ms, trần 3 s của browser-use <code>browser_use/ax.py:420-460</code>).</li>
               <li>Không thư viện nào chặn thao tác nguy hiểm, nên policy Rust của WindAgent phải chặn lúc chạy, nối dài ask-list năm nhóm của <a data-ref="REQ-M1-005" data-relation="references" href="../G3/index.html#REQ-M1-005">REQ-M1-005</a> và <a data-ref="ADR-G3-005" data-relation="references" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005</a>: submit form/đăng/bán, trường mật khẩu/OTP và tải tệp, dựa trên role/tên phần tử đã phân giải, điều hướng đang chờ và <code>Browser.setDownloadBehavior</code>.</li>
               <li>Nhập bí mật qua action phía host không đưa giá trị vào transcript (mẫu <code>sensitive_data</code> của browser-use, gõ từng ký tự trên đúng tên miền); văn bản thường dùng <code>Input.insertText</code>.</li>
               <li>Tiến trình trình duyệt chạy trong Job Object riêng, nối qua pipe hoặc cổng loopback ngẫu nhiên, sống ngắn; cổng CDP không có xác thực nên phải đóng cùng phiên.</li>
@@ -400,7 +400,7 @@
                   <tr><th scope="row">DM2-03</th><td>Định tuyến và lớp lỗi</td><td>Breaker theo <code>provider::model</code>; lớp lỗi gồm timeout trước byte đầu được thử lại hoặc failover (vết M1, sửa <a data-ref="DES-G3-052" data-relation="references" href="../G3/model-gateway.html#DES-G3-052">DES-G3-052</a>); failover chỉ trước byte đầu tiên tới client; chuỗi fallback.</td></tr>
                   <tr><th scope="row">DM2-04</th><td>Ngân sách</td><td>Tắt mặc định; đơn vị USD; phạm vi tổng và theo provider; chu kỳ ngày hoặc tháng; reserve rồi settle; bảng giá đóng kèm cộng ghi đè, miễn phí/cục bộ bằng 0; khi vượt, auto model hạ xuống miễn phí/cục bộ và chat báo; chỉ chặn khi không còn model hợp lệ; có UI ngân sách.</td></tr>
                   <tr><th scope="row">DM2-05</th><td>Provider Ollama</td><td>Nói <code>/api/chat</code> gốc; khám phá danh mục; supervisor quản lý tiến trình; một model chat thường trú trên 8 GB; pull kèm tiến độ.</td></tr>
-                  <tr><th scope="row">DM2-06</th><td>Auto model</td><td>Tầng hợp lệ tính bằng Rust → decision model cục bộ (Nimble qua <code>/v1/systemone</code>; PoC xác nhận độ trễ) với hạn chót 250 ms → fallback tất định; tầng năng lực ánh xạ sang model rẻ nhất hợp lệ, miễn phí/cục bộ trước; ghim model theo lượt người dùng; sự kiện routing-decision hiển thị trong chat.</td></tr>
+                  <tr><th scope="row">DM2-06</th><td>Auto model</td><td>Tầng hợp lệ tính bằng Rust → decision model cục bộ (Nimble qua <code>/v1/systemone</code>; PoC xác nhận độ trễ) với hạn chót 250 ms (đề xuất trước ADR; ADR-G4-003 chốt 400 ms) → fallback tất định; tầng năng lực ánh xạ sang model rẻ nhất hợp lệ, miễn phí/cục bộ trước; ghim model theo lượt người dùng; sự kiện routing-decision hiển thị trong chat.</td></tr>
                   <tr><th scope="row">DM2-07</th><td>Web search</td><td>Một tool <code>web_search</code> với backend <code>gemini_grounding</code>, <code>exa</code>, <code>browser</code>; gateway chặn search native của agent ngoài; nhãn nội dung không tin cậy; bộ đếm gói miễn phí.</td></tr>
                   <tr><th scope="row">DM2-08</th><td>Điều khiển trình duyệt</td><td>CDP gốc (chromiumoxide 0.9.1) lái Microsoft Edge với profile WindAgent bền; Job Object riêng; snapshot accessibility với ref và trần; nhóm ask-list mới cho submit/đăng/mua, credential/OTP và tải tệp; gõ bí mật ngoài transcript; driver là agent chính hoặc sub-agent trình duyệt (model cấu hình được); không có client MCP trong M2.</td></tr>
                   <tr><th scope="row">DM2-09</th><td>Sandbox cho lệnh</td><td>Quyết bằng PoC <a href="#ke-hoach-poc">P1</a>; ứng viên: restricted token + Job Object làm mặc định, AppContainer làm tầng không-mạng.</td></tr>
@@ -413,7 +413,7 @@
 
           <section id="ke-hoach-poc">
             <h2>Kế hoạch PoC (P1–P4)</h2>
-            <p>Bốn PoC kiểm chứng các chỗ rủi ro nhất của đề xuất; chưa PoC nào được chạy.</p>
+            <p>Bốn PoC kiểm chứng các chỗ rủi ro nhất của đề xuất; P1–P4 đã chạy xong, kết quả ghi trong <a data-ref="DOC-G4-003" data-relation="references" href="poc-results.html#DOC-G4-003">Kết quả PoC M2</a>.</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-poc">
               <table>
                 <caption id="caption-poc">Bốn PoC trước khi viết ADR-G4</caption>
@@ -436,7 +436,7 @@
               <li>playwright-mcp chỉ là shim: phần cài đặt nằm trong monorepo Playwright, không có trong bản sao, nên nhận định về nội bộ Playwright mang tính suy đoán.</li>
               <li>Ollama trên máy chủ dự án là bản cài 0.40.0; các API đọc ở HEAD (capabilities trong <code>/api/tags</code>, <code>/v1/responses</code>, <code>/v1/messages</code>) có thể chưa có trong bản này — phải probe <code>/api/version</code> trước khi dùng.</li>
               <li>Khẳng định “khớp 8 GB” về model cục bộ suy ra từ mặc định bậc VRAM của Ollama và heuristic của Jan, chưa đo trên máy; độ trễ Arch-Router 203–327 ms lấy từ log demo tháng 5/2025 không ghi phần cứng, có thể là bản hosted.</li>
-              <li>PoC P3 cần tải model: chờ chủ dự án xác nhận, hiện chỉ cho phép decision model; độ trễ thực của <code>/v1/systemone</code> trên RTX 5060 chưa đo.</li>
+              <li>PoC P3 cần tải model: chủ dự án đã xác nhận (chỉ cho phép decision model) và PoC đã chạy xong — độ trễ thực của <code>/v1/systemone</code> trên RTX 5060 đo trong <a href="poc-results.html#POC-G4-003">POC-G4-003</a>.</li>
               <li>DM2-01..11 chưa được duyệt; mọi quyết định chờ ADR-G4 sau khi PoC liên quan có kết quả.</li>
             </ul>
           </section>
@@ -458,7 +458,7 @@
             </section>
             <section id="RSR-G4-004" data-type="research" data-status="draft">
               <h3>RSR-G4-004 · Auto model với decision model cục bộ</h3>
-              <p>Hai tầng: hợp lệ tính bằng Rust, phá thế ngang bằng decision model Ollama với hạn chót 250 ms và fallback tất định; WindRouter hiện không chạy Decision Brain trong production. Kết luận ở <a href="#muc-4">mục 4</a>.</p>
+              <p>Hai tầng: hợp lệ tính bằng Rust, phá thế ngang bằng decision model Ollama với hạn chót 250 ms (đề xuất trước ADR; ADR-G4-003 chốt 400 ms) và fallback tất định; WindRouter hiện không chạy Decision Brain trong production. Kết luận ở <a href="#muc-4">mục 4</a>.</p>
             </section>
             <section id="RSR-G4-005" data-type="research" data-status="draft">
               <h3>RSR-G4-005 · Web search đa backend</h3>
@@ -482,7 +482,7 @@
             <h2>Bước tiếp theo</h2>
             <ol class="steps">
               <li><strong>Chốt quyết định.</strong> Ghi ADR-G4 draft cho DM2-01..11 sau khi PoC liên quan có kết quả; mỗi ADR nối justified-by về RSR-G4-001..008 tương ứng.</li>
-              <li><strong>Chạy PoC P1–P4.</strong> Ghi kết quả vào một trang PoC của G4 (chưa có); các dòng hiện ghi Chưa chạy cho tới khi có bằng chứng.</li>
+              <li><strong>Chạy PoC P1–P4.</strong> Đã chạy xong; kết quả ghi trong trang <a href="poc-results.html">Kết quả PoC M2</a>.</li>
               <li><strong>Thiết kế kiến trúc M2.</strong> Định nghĩa REQ-M2/NFR-M2 ở bước này, kèm thiết kế từng module mở rộng.</li>
               <li><strong>Kế hoạch và triển khai.</strong> Viết kế hoạch triển khai M2 rồi triển khai trên nhánh <code>feat/m2</code>, chạy thẳng như M1 (Q-M2-20).</li>
             </ol>

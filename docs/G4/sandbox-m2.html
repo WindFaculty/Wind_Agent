@@ -193,7 +193,7 @@
                 <tbody>
                   <tr><th scope="row">Spawn sandbox / spawn thường (trung vị)</th><td>20,04 ms / 22,17 ms — lệch −2,13 ms; mẫu thứ hai 12,38 ms / 11,69 ms. Kết quả nhất quán: chênh lệch trong ±2,5 ms mỗi lần spawn.</td></tr>
                   <tr><th scope="row">Setup/teardown ACL một lần mỗi lượt chạy</th><td>124,7 ms / 47,0 ms.</td></tr>
-                  <tr><th scope="row">So với NFR-M2-004</th><td>Tổng nằm trong hạn ≤ 150 ms mỗi lệnh (NFR-M2-004 lấy đúng số này làm tiêu chí).</td></tr>
+                  <tr><th scope="row">So với NFR-M2-004</th><td>Theo NFR-M2-004, khởi tạo sandbox trước khi lệnh chạy (spawn + cấp quyền) ≤ 150 ms (NFR-M2-004 lấy đúng số này làm tiêu chí); phần dọn (gỡ ACL, 47,0 ms) chạy sau khi lệnh kết thúc và không tính vào độ trễ khởi chạy.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -340,15 +340,15 @@
 
             <section id="SEC-G4-014" data-type="security" data-status="in-review">
               <h3>SEC-G4-014 · Decision model mây nhận nội dung trang và prompt</h3>
-              <p><strong>Mục tiêu:</strong> làm rõ đường dữ liệu rời máy khi decision backend là mây: dữ liệu chỉ rời máy khi backend mây được cấu hình; mặc định là model cục bộ.</p>
+              <p><strong>Mục tiêu:</strong> làm rõ đường dữ liệu rời máy khi decision backend là mây: dữ liệu chỉ rời máy khi chủ dự án chọn backend mây trong cài đặt; mặc định là model cục bộ, không có model cục bộ thì none chứ không âm thầm chuyển sang mây.</p>
               <p><strong>Cơ chế:</strong></p>
               <ul>
-                <li>Backend quyết định khai báo qua <code>DecisionBackendRef { backend: ollama|openrouter|gemini, model }</code>. Driver trình duyệt mặc định <code>ollama nimble:9b-q4_K_M</code> khi có model cục bộ, không thì <code>gemini-decision-1</code> khi có khóa, không thì none; classifier auto model mặc định <code>ollama tev1:4b-q4_K_M</code> khi có, không thì deterministic.</li>
+                <li>Backend quyết định khai báo qua <code>DecisionBackendRef { backend: ollama|openrouter|gemini, model }</code>. Driver trình duyệt mặc định <code>ollama nimble:9b-q4_K_M</code> khi có model cục bộ, không thì none — khi đó sub-agent trình duyệt không khả dụng và agent chính lái trình duyệt trực tiếp; backend mây như <code>gemini-decision-1</code> chỉ dùng khi chủ dự án chọn trong cài đặt; classifier auto model mặc định <code>ollama tev1:4b-q4_K_M</code> khi có, không thì deterministic.</li>
                 <li>Khi backend mây chạy: câu hỏi chọn phần tử của sub-agent trình duyệt (dẫn xuất từ snapshot trang) và câu hỏi tier/task_type của auto model (trên prompt người dùng + tóm tắt ngữ cảnh ≤ 2.000 ký tự) rời máy tới endpoint mây — Gemini gọi <code>v1beta/decisions</code> với khóa trong header <code>x-goog-api-key</code>, OpenRouter gọi <code>/api/alpha/decisions</code>.</li>
                 <li>Khóa lấy từ Credential Manager qua harness của PoC và không bao giờ in ra log; câu hỏi gửi đi là choice/yes-no trên ref và prompt, giá trị gõ chỉ đến từ map <code>fields</code> của agent cha theo DES-G4-055.</li>
               </ul>
               <p>Số đo P3b và P3-cloud: model cục bộ <code>tev1:4b-q4_K_M</code> accuracy 0,958 (phần A), p50 141 ms, VRAM 3,7 GB, cold ~2,6 s; <code>nimble:9b-q4_K_M</code> accuracy 0,917, p50 235 ms, VRAM 6,0 GB. Backend mây <code>gemini-decision-1</code>: accuracy 1,000 ở phần A (p50 373 ms), chọn phần tử C4 1,000 (p50 576 ms), cổng an toàn C5 0,917, "task done" C6 1,000, không lỗi 429 trong ~100 yêu cầu. <code>perplexity/pplx-decider-v1.3:free</code> của OpenRouter accuracy 1,000 nhưng dính HTTP 429 sau 92 yêu cầu — chỉ dùng làm tie-breaker thỉnh thoảng, không làm driver từng bước.</p>
-              <p><strong>Giới hạn đã biết:</strong> khi cấu hình backend mây, nội dung trang và prompt rời máy — chủ dự án kiểm soát bằng cấu hình và khóa của mình. Trên GPU 8 GB, hai model cục bộ không cùng thường trú với một model chat (NFR-M2-005: tối đa một decision model ≤ 3,8 GB và không gì khác, hoặc một model chat cục bộ; <code>keep_alive</code> ≤ 10 phút).</p>
+              <p><strong>Giới hạn đã biết:</strong> khi cấu hình backend mây, nội dung trang và prompt rời máy — chủ dự án kiểm soát bằng cấu hình và khóa của mình. Trên GPU 8 GB, hai model cục bộ không cùng thường trú với một model chat (NFR-M2-005: tối đa một decision model thường trú tại một thời điểm — tev1 q4 ≈ 3,7 GB hoặc nimble q4 ≈ 6,0 GB — hoặc một model chat cục bộ; decision model được dỡ trước khi nạp model chat cục bộ; <code>keep_alive</code> ≤ 10 phút).</p>
               <p><strong>Kiểm chứng:</strong> chưa quyết định ở G4.</p>
               <ul>
                 <li><strong>Quan hệ:</strong>
@@ -356,7 +356,7 @@
                   <a data-ref="REQ-M2-006" data-relation="references" href="index.html#REQ-M2-006">REQ-M2-006 · Auto model theo loại tác vụ/độ khó</a> ·
                   <a data-ref="REQ-M2-008" data-relation="references" href="index.html#REQ-M2-008">REQ-M2-008 · sub-agent trình duyệt dùng decision model</a> ·
                   <a data-ref="NFR-M2-005" data-relation="references" href="index.html#NFR-M2-005">NFR-M2-005 · VRAM: tối đa một decision model thường trú trên 8 GB</a> ·
-                  <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060 (đang đo)</a> ·
+                  <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">POC-G4-003 · Decision model trên RTX 5060 và API đám mây</a> ·
                   <a data-ref="DES-G4-055" data-relation="references" href="web-and-browser.html#DES-G4-055">DES-G4-055 · sub-agent trình duyệt hỏi decision model</a>.
                 </li>
               </ul>
