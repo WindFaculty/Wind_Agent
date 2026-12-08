@@ -69,6 +69,7 @@
         { "path": "docs/G3/desktop-ui.html", "title": "Giao diện desktop" },
         { "path": "docs/G3/security.html", "title": "Bảo mật và quyền M1" },
         { "path": "docs/G3/implementation-plan.html", "title": "Kế hoạch triển khai M1" },
+        { "path": "docs/G3/implementation-report.html", "title": "Báo cáo triển khai M1" },
         { "path": "docs/G3/oss-research.html", "title": "Nghiên cứu OSS và câu hỏi" },
         { "path": "docs/G3/poc-results.html", "title": "Kết quả PoC" }
       ]
