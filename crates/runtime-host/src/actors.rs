@@ -19,8 +19,8 @@ use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
 use windagent_agent::{NoopWorkspaceSink, Session, SessionLoadParams, SessionParams, UpdateSink};
 use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, ErrorCode, SessionUpdate, SessionUpdateNotification, StorageMode,
-    TurnId, WorkspaceId, WorkspaceUpdate, WorkspaceUpdateNotification,
+    ChangeSetId, ChangeSource, ErrorCode, SessionId, SessionUpdate, SessionUpdateNotification,
+    StorageMode, TurnId, WorkspaceId, WorkspaceUpdate, WorkspaceUpdateNotification,
 };
 use windagent_store::{
     ProfileRoot, ensure_workspace_gitignore,
@@ -341,17 +341,60 @@ impl SessionActor {
         model_ref: windagent_protocol::v3::ModelRef,
         title: Option<String>,
     ) -> Result<Arc<Self>, ErrorCode> {
+        let log_dir = workspace.session_log_dir()?;
+        Self::create_in(
+            state,
+            Arc::clone(&workspace.workspace),
+            model_ref,
+            title,
+            SessionKind::Main,
+            None,
+            log_dir,
+        )
+        .await
+    }
+
+    /// Creates a sub-agent child session: own log, own notification stream and
+    /// index rows, with `parent_session_id` set (DES-G3-033).
+    pub async fn create_child(
+        state: Arc<HostState>,
+        workspace: Arc<Workspace>,
+        model_ref: windagent_protocol::v3::ModelRef,
+        title: Option<String>,
+        parent_session_id: SessionId,
+        log_dir: Option<PathBuf>,
+    ) -> Result<Arc<Self>, ErrorCode> {
+        Self::create_in(
+            state,
+            workspace,
+            model_ref,
+            title,
+            SessionKind::Subagent,
+            Some(parent_session_id),
+            log_dir,
+        )
+        .await
+    }
+
+    async fn create_in(
+        state: Arc<HostState>,
+        workspace: Arc<Workspace>,
+        model_ref: windagent_protocol::v3::ModelRef,
+        title: Option<String>,
+        kind: SessionKind,
+        parent_session_id: Option<SessionId>,
+        log_dir: Option<PathBuf>,
+    ) -> Result<Arc<Self>, ErrorCode> {
         let settings = state.settings_snapshot();
         let sink = Arc::new(HostUpdateSink {
             state: Arc::clone(&state),
         });
-        let log_dir = workspace.session_log_dir()?;
         let session = Session::create(SessionParams {
-            workspace: Arc::clone(&workspace.workspace),
+            workspace: Arc::clone(&workspace),
             model_ref: model_ref.clone(),
             title,
-            kind: SessionKind::Main,
-            parent_session_id: None,
+            kind,
+            parent_session_id,
             sink,
             workspace_sink: Arc::new(NoopWorkspaceSink),
             log_path: None,
@@ -368,10 +411,14 @@ impl SessionActor {
                 .map_err(|error| error.code())?;
         }
         session.set_command_timeout_s(settings.command_timeout_s.get());
+        let service = crate::subagents::HostSubagents::new(&state);
+        session
+            .set_subagent_service(service)
+            .map_err(|error| error.code())?;
         let actor = Arc::new(Self {
             state,
             session,
-            workspace_id: workspace.workspace.id().clone(),
+            workspace_id: workspace.id().clone(),
             prompt_ids: Mutex::new(HashMap::new()),
             index_notify: Arc::new(tokio::sync::Notify::new()),
             indexer: Mutex::new(None),
@@ -410,6 +457,8 @@ impl SessionActor {
         }
         session.set_command_timeout_s(settings.command_timeout_s.get());
         session.set_max_steps(settings.max_steps.get() as usize);
+        let service = crate::subagents::HostSubagents::new(&state);
+        let _ = session.set_subagent_service(service);
         let _ = session.restore_reviews();
         let actor = Arc::new(Self {
             state,
@@ -492,10 +541,23 @@ impl SessionActor {
     /// Requests cancellation of the running turn and waits up to 1.5 s for it
     /// to close (cooperative; the process deadline is enforced by shutdown).
     pub async fn cancel_running(&self) {
+        self.stop_running(false).await;
+    }
+
+    /// Host shutdown: the running turn ends `interrupted` and stays resumable.
+    pub async fn interrupt_running(&self) {
+        self.stop_running(true).await;
+    }
+
+    async fn stop_running(&self, shutdown: bool) {
         let Ok(Some(turn_id)) = self.session.active_turn() else {
             return;
         };
-        let _ = self.session.cancel(Some(&turn_id)).await;
+        let _ = if shutdown {
+            self.session.interrupt_for_shutdown(Some(&turn_id)).await
+        } else {
+            self.session.cancel(Some(&turn_id)).await
+        };
         let deadline = Instant::now() + Duration::from_millis(1500);
         while Instant::now() < deadline {
             match self.session.active_turn() {

@@ -164,8 +164,8 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
             ask(chosen.category, reason_for(chosen.category), details)
         }
         Action::WebFetch {
+            url,
             resolved_addrs: addresses,
-            ..
         } => {
             let non_public: Vec<&IpAddr> = addresses
                 .iter()
@@ -174,14 +174,13 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
             if non_public.is_empty() {
                 Decision::Allow
             } else {
-                ask(
-                    PermissionCategory::PrivateNetwork,
-                    REASON_PRIVATE_NETWORK,
-                    non_public
-                        .iter()
-                        .map(|address| address.to_string())
-                        .collect(),
-                )
+                let mut details = vec![url.clone()];
+                details.extend(non_public.iter().map(|address| address.to_string()));
+                Decision::Ask {
+                    category: PermissionCategory::PrivateNetwork,
+                    reason: REASON_PRIVATE_NETWORK.to_string(),
+                    details,
+                }
             }
         }
         Action::SpawnAgent {
@@ -406,7 +405,7 @@ mod tests {
             Decision::Ask {
                 category: PermissionCategory::PrivateNetwork,
                 reason: REASON_PRIVATE_NETWORK.to_string(),
-                details: vec!["127.0.0.1".to_string()],
+                details: vec!["http://localhost".to_string(), "127.0.0.1".to_string()],
             }
         );
         assert!(matches!(

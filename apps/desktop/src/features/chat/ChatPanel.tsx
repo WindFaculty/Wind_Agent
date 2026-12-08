@@ -14,6 +14,7 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { PermissionCard } from "../permissions/PermissionCard";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
+import { SubagentCard } from "./SubagentCard";
 import { TodoList } from "./TodoList";
 import { ToolCallCard } from "./ToolCallCard";
 
@@ -39,13 +40,31 @@ function UserContent({ content }: { content: ContentBlock[] }) {
   );
 }
 
-function MessageItem({ sessionId, itemId }: { sessionId: string; itemId: string }) {
+function MessageItem({
+  workspaceId,
+  sessionId,
+  itemId,
+  modelRef,
+}: {
+  workspaceId: string;
+  sessionId: string;
+  itemId: string;
+  modelRef?: import("../../generated/protocol").ModelRef;
+}) {
   const item = useSessionStore((state) => state.sessions[sessionId]?.items[itemId]);
   if (!item) return null;
-  return <ItemBody item={item} />;
+  return <ItemBody workspaceId={workspaceId} item={item} modelRef={modelRef} />;
 }
 
-function ItemBody({ item }: { item: ChatItemState }) {
+function ItemBody({
+  workspaceId,
+  item,
+  modelRef,
+}: {
+  workspaceId: string;
+  item: ChatItemState;
+  modelRef?: import("../../generated/protocol").ModelRef;
+}) {
   if (item.kind === "user") {
     return (
       <div className="message message-user">
@@ -64,6 +83,15 @@ function ItemBody({ item }: { item: ChatItemState }) {
   }
   if (item.kind === "tool") {
     return item.tool ? <ToolCallCard tool={item.tool} /> : null;
+  }
+  if (item.kind === "subagent") {
+    return item.subagent ? (
+      <SubagentCard
+        subagent={item.subagent}
+        workspaceId={workspaceId}
+        modelRef={modelRef}
+      />
+    ) : null;
   }
   return (
     <div className="message message-assistant">
@@ -122,7 +150,15 @@ function PendingPermissionCard({
   return <PermissionCard request={pending.request} />;
 }
 
-function TurnView({ sessionId, turnId }: { sessionId: string; turnId: string }) {
+function TurnView({
+  workspaceId,
+  sessionId,
+  turnId,
+}: {
+  workspaceId: string;
+  sessionId: string;
+  turnId: string;
+}) {
   const turn = useSessionStore((state) =>
     state.sessions[sessionId]?.turns.find((candidate) => candidate.turnId === turnId),
   );
@@ -170,7 +206,12 @@ function TurnView({ sessionId, turnId }: { sessionId: string; turnId: string }) 
         for (const [requestId] of matching) rendered.add(requestId);
         return (
           <div key={itemId} className="turn-item">
-            <MessageItem sessionId={sessionId} itemId={itemId} />
+            <MessageItem
+              workspaceId={workspaceId}
+              sessionId={sessionId}
+              itemId={itemId}
+              modelRef={turn.modelRef}
+            />
             {matching.map(([requestId]) => (
               <PendingPermissionCard
                 key={requestId}
@@ -264,7 +305,12 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
               <p className="empty-state">{vi.chat.empty}</p>
             ) : (
               turnIds.split("\n").map((turnId) => (
-                <TurnView key={turnId} sessionId={sessionId} turnId={turnId} />
+                <TurnView
+                  key={turnId}
+                  workspaceId={workspaceId}
+                  sessionId={sessionId}
+                  turnId={turnId}
+                />
               ))
             )}
             {compacting ? <div className="compaction-indicator">{vi.chat.compaction}</div> : null}

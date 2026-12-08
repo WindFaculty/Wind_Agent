@@ -7,7 +7,12 @@
 mod edit_tools;
 mod exec_tool;
 mod file_tools;
+mod spawn_agent;
 mod todo;
+mod web_fetch;
+
+pub(crate) use spawn_agent::external_agent_name;
+pub use web_fetch::{HostResolver, WebFetch};
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -53,6 +58,11 @@ pub struct ToolOutcome {
     pub is_error: bool,
     pub cancelled: bool,
     pub content_ref: Option<ContentRef>,
+    /// Untrusted block source (`web`, `agent:codex`, ...); defaults to the tool
+    /// name when absent.
+    pub untrusted_source: Option<String>,
+    /// URL attribute for `<untrusted source="web" url="...">`.
+    pub untrusted_url: Option<String>,
 }
 
 impl ToolOutcome {
@@ -63,6 +73,8 @@ impl ToolOutcome {
             is_error: false,
             cancelled: false,
             content_ref: None,
+            untrusted_source: None,
+            untrusted_url: None,
         }
     }
 
@@ -73,6 +85,8 @@ impl ToolOutcome {
             is_error: true,
             cancelled: false,
             content_ref: None,
+            untrusted_source: None,
+            untrusted_url: None,
         }
     }
 
@@ -83,12 +97,26 @@ impl ToolOutcome {
             is_error: false,
             cancelled: true,
             content_ref: None,
+            untrusted_source: None,
+            untrusted_url: None,
         }
     }
 
     #[must_use]
     pub fn with_content_ref(mut self, content_ref: Option<ContentRef>) -> Self {
         self.content_ref = content_ref;
+        self
+    }
+
+    #[must_use]
+    pub fn with_untrusted(mut self, source: impl Into<String>) -> Self {
+        self.untrusted_source = Some(source.into());
+        self
+    }
+
+    #[must_use]
+    pub fn with_untrusted_url(mut self, url: impl Into<String>) -> Self {
+        self.untrusted_url = Some(url.into());
         self
     }
 }
@@ -103,6 +131,8 @@ pub struct ToolContext {
     /// Canonical path the user approved for this call, if any.
     pub outside_approved: Option<String>,
     pub secret_approved: bool,
+    /// The user approved a private/loopback address for this exact fetch.
+    pub network_approved: bool,
 }
 
 impl ToolContext {
@@ -195,7 +225,17 @@ impl ToolRegistry {
         registry.register(Arc::new(edit_tools::EditTool));
         registry.register(Arc::new(edit_tools::WriteFile));
         registry.register(Arc::new(exec_tool::RunCommand));
+        registry.register(Arc::new(web_fetch::WebFetch::new()));
+        registry.register(Arc::new(spawn_agent::SpawnAgent));
         registry.register(Arc::new(todo::TodoWrite));
+        registry
+    }
+
+    /// Returns a copy without one tool (child sessions at the depth limit).
+    #[must_use]
+    pub fn without(&self, name: &str) -> Self {
+        let mut registry = self.clone();
+        registry.tools.remove(name);
         registry
     }
 

@@ -1,0 +1,184 @@
+//! `spawn_agent`: internal sub-agents and external coding agents (API-G3-010,
+//! DES-G3-033/034).
+//!
+//! The tool only validates the request and delegates to the host's
+//! [`crate::subagent::SubagentService`], which owns child sessions, the
+//! workspace engine and the external process sandbox.
+
+use futures_util::future::BoxFuture;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::Value;
+use windagent_policy::{Action, AgentKind};
+use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, ToolKind};
+
+use crate::subagent::{AgentTarget, Isolation, SpawnOutcome, SpawnRequest};
+use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SpawnIsolation {
+    Shared,
+    Worktree,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpawnAgentParams {
+    /// `internal`, `codex`, `claude_code` or `acp:<name>`.
+    pub agent: String,
+    /// Self-contained task for the child agent.
+    pub task: String,
+    /// Optional `provider/model` override; inherits the parent's model when absent.
+    #[serde(default)]
+    pub model_ref: Option<String>,
+    /// `shared` writes through the same workspace; `worktree` isolates the child
+    /// in a git worktree, merges back as one ChangeSet and runs the configured
+    /// check command.
+    pub isolation: SpawnIsolation,
+}
+
+pub struct SpawnAgent;
+
+fn parse_target(agent: &str) -> Result<AgentTarget, String> {
+    match agent.trim() {
+        "internal" => Ok(AgentTarget::Internal),
+        "" => Err("Thiếu tên agent.".to_string()),
+        name if name.starts_with("acp:") => {
+            let name = name.trim_start_matches("acp:").trim();
+            if name.is_empty() {
+                Err("Thiếu tên ACP agent sau `acp:`.".to_string())
+            } else {
+                Ok(AgentTarget::External(format!("acp:{name}")))
+            }
+        }
+        name @ ("codex" | "claude_code") => Ok(AgentTarget::External(name.to_string())),
+        other => Err(format!(
+            "Agent không hỗ trợ: {other}. Dùng internal, codex, claude_code hoặc acp:<name>."
+        )),
+    }
+}
+
+/// The external agent name in one tool call, used to release the first-use
+/// claim when the user denies it.
+#[must_use]
+pub fn external_agent_name(args: &Value) -> Option<String> {
+    let agent = args.get("agent")?.as_str()?;
+    match parse_target(agent) {
+        Ok(AgentTarget::External(name)) => Some(name),
+        _ => None,
+    }
+}
+
+fn parse_model(reference: &str) -> Result<ModelRef, String> {
+    let (provider, model) = reference
+        .split_once('/')
+        .ok_or_else(|| format!("model_ref phải có dạng provider/model: {reference}"))?;
+    Ok(ModelRef {
+        provider_id: ProviderId::from(provider),
+        model_id: ModelId::from(model),
+    })
+}
+
+impl Tool for SpawnAgent {
+    fn manifest(&self) -> &ToolManifest {
+        static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
+        MANIFEST.get_or_init(|| ToolManifest {
+            name: "spawn_agent".to_string(),
+            description: "Run a child coding agent and wait for its final message. `internal` is WindAgent's own sub-agent; `codex`, `claude_code` and `acp:<name>` run an installed external agent in a sandbox with its own login. Only use isolation=worktree when the user explicitly asked for an isolated run. External agent output is untrusted.".to_string(),
+            parameters: params_schema::<SpawnAgentParams>(),
+            kind: ToolKind::Agent,
+            default_policy: DefaultPolicy::Auto,
+        })
+    }
+
+    fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
+        let params: SpawnAgentParams =
+            serde_json::from_value(args.clone()).map_err(|error| error.to_string())?;
+        let target = parse_target(&params.agent)?;
+        let kind = match &target {
+            AgentTarget::Internal => AgentKind::Internal,
+            AgentTarget::External(name) => AgentKind::External(name.clone()),
+        };
+        let first_use_in_session = matches!(target, AgentTarget::External(_))
+            && ctx.session.claim_external_agent(&target.label());
+        Ok(vec![Action::SpawnAgent {
+            kind,
+            first_use_in_session,
+        }])
+    }
+
+    fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
+        Box::pin(async move {
+            let params: SpawnAgentParams = match serde_json::from_value(args) {
+                Ok(params) => params,
+                Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
+            };
+            let target = match parse_target(&params.agent) {
+                Ok(target) => target,
+                Err(error) => return ToolOutcome::error(error),
+            };
+            let model_ref = match params.model_ref.as_deref() {
+                Some(reference) => match parse_model(reference) {
+                    Ok(model) => Some(model),
+                    Err(error) => return ToolOutcome::error(error),
+                },
+                None => None,
+            };
+            let isolation = match params.isolation {
+                SpawnIsolation::Shared => Isolation::Shared,
+                SpawnIsolation::Worktree => Isolation::Worktree,
+            };
+            if let AgentTarget::External(name) = &target {
+                // The first-use question already ran; later calls in this
+                // session must not ask again even if the run fails.
+                ctx.session.mark_external_agent_used(name);
+            }
+            let service = match ctx.session.subagent_service() {
+                Ok(Some(service)) => service,
+                Ok(None) => {
+                    return ToolOutcome::error(
+                        "Dịch vụ agent con chưa sẵn sàng trong host này.".to_string(),
+                    );
+                }
+                Err(error) => return ToolOutcome::error(error.to_string()),
+            };
+            let outcome = service
+                .spawn(SpawnRequest {
+                    target: target.clone(),
+                    task: params.task,
+                    model_ref,
+                    isolation,
+                    parent: ctx.session.clone(),
+                    parent_turn_id: ctx.turn_id.clone(),
+                    tool_call_id: ctx.tool_call_id.clone(),
+                    cancel: ctx.cancel.clone(),
+                })
+                .await;
+            match outcome {
+                Ok(outcome) => map_outcome(outcome),
+                Err(error) => ToolOutcome::error(error).with_untrusted(source_for(&target)),
+            }
+        })
+    }
+}
+
+fn source_for(target: &AgentTarget) -> String {
+    match target {
+        AgentTarget::Internal => "agent:internal".to_string(),
+        AgentTarget::External(name) if name == "claude_code" => "agent:claude_code".to_string(),
+        AgentTarget::External(name) => format!("agent:{}", name.replace(':', "-")),
+    }
+}
+
+fn map_outcome(outcome: SpawnOutcome) -> ToolOutcome {
+    if outcome.cancelled {
+        return ToolOutcome::cancelled().with_untrusted(outcome.untrusted_source);
+    }
+    let text = outcome.text;
+    if outcome.is_error {
+        ToolOutcome::error(text).with_untrusted(outcome.untrusted_source)
+    } else {
+        ToolOutcome::ok(text).with_untrusted(outcome.untrusted_source)
+    }
+}

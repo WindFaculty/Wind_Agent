@@ -9,11 +9,13 @@
 
 pub mod context;
 pub mod exec;
+pub mod external;
 pub mod loop_;
 pub mod permission;
 pub mod prompt;
 pub mod session;
 pub mod sink;
+pub mod subagent;
 pub mod tools;
 pub mod turn;
 
@@ -22,6 +24,7 @@ pub use exec::{
     CommandResult, DEFAULT_TIMEOUT, ExecError, MAX_TIMEOUT, OutputPreview, OutputSink, RunSpec,
     RunStatus, Shell, ShellFlavor, run_command,
 };
+pub use external::ExternalContext;
 pub use permission::{PermissionBroker, WaitOutcome};
 pub use session::{
     DEFAULT_MAX_STEPS, Item, PreparedSummary, RESUME_NOTE, ReviewEvent, SNAPSHOT_PAGE_LIMIT,
@@ -30,5 +33,6 @@ pub use session::{
 pub use sink::{
     MemorySink, MemoryWorkspaceSink, NoopSink, NoopWorkspaceSink, UpdateSink, WorkspaceSink,
 };
+pub use subagent::{AgentTarget, Isolation, SpawnOutcome, SpawnRequest, SubagentService};
 pub use tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolRegistry};
 pub use turn::{ActiveTurn, TurnOutcome, TurnRecord};

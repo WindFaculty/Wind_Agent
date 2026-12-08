@@ -60,7 +60,10 @@ impl Tool for ApplyPatch {
             };
             let known: HashMap<String, VersionToken> = ctx.session.version_map();
             let draft = ChangeSetDraft::new(ctx.workspace.clone()).meta(ChangeSetMeta {
-                source: windagent_protocol::v3::ChangeSource::Agent,
+                source: ctx
+                    .session
+                    .change_source()
+                    .unwrap_or(windagent_protocol::v3::ChangeSource::Agent),
                 session_id: Some(ctx.session.id().clone()),
                 turn_id: Some(ctx.turn_id.clone()),
                 tool_call_id: Some(ctx.tool_call_id.clone()),
@@ -149,7 +152,10 @@ impl Tool for EditTool {
                 );
             };
             let draft = ChangeSetDraft::new(ctx.workspace.clone()).meta(ChangeSetMeta {
-                source: windagent_protocol::v3::ChangeSource::Agent,
+                source: ctx
+                    .session
+                    .change_source()
+                    .unwrap_or(windagent_protocol::v3::ChangeSource::Agent),
                 session_id: Some(ctx.session.id().clone()),
                 turn_id: Some(ctx.turn_id.clone()),
                 tool_call_id: Some(ctx.tool_call_id.clone()),
@@ -226,7 +232,10 @@ impl Tool for WriteFile {
                 Err(error) => return ToolOutcome::error(error.to_string()),
             };
             let draft = ChangeSetDraft::new(ctx.workspace.clone()).meta(ChangeSetMeta {
-                source: windagent_protocol::v3::ChangeSource::Agent,
+                source: ctx
+                    .session
+                    .change_source()
+                    .unwrap_or(windagent_protocol::v3::ChangeSource::Agent),
                 session_id: Some(ctx.session.id().clone()),
                 turn_id: Some(ctx.turn_id.clone()),
                 tool_call_id: Some(ctx.tool_call_id.clone()),

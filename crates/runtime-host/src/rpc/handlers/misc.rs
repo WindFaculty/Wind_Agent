@@ -1,11 +1,10 @@
 //! Catalog, credentials, usage, settings, external agents and blob handlers
 //! (API-G3-007..009, F6b settings group).
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 use windagent_gateway::Provider;
-use windagent_platform::job::{CommandSpec, Job, JobLimits, spawn_in_job_piped};
 use windagent_protocol::v3::{
     AGENTS_LIST, AgentInfo, AgentsListParams, AgentsListResult, BLOB_READ, BlobReadParams,
     BlobReadResult, CREDENTIALS_DELETE, CREDENTIALS_PROMPT, CREDENTIALS_STATUS, CredentialStatus,
@@ -429,77 +428,16 @@ async fn agents_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             name: config.name.clone(),
             command: config.command.clone(),
             version: None,
-            enabled: true,
+            enabled: enabled(&config.name),
         });
     }
     to_value(AgentsListResult(agents))
 }
 
-/// Runs `<command> --version` inside its own Job Object with a 5 s deadline.
-/// Returns the command and its version (the version may be unknown when the
-/// probe fails but the executable is on PATH).
+/// Shared external-agent detection (same code path as the adapters).
 fn detect_agent(command: &str) -> Option<(String, Option<String>)> {
-    let program = find_on_path(command)?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(probe_version(program));
-    });
-    let version = rx.recv_timeout(Duration::from_secs(6)).ok().flatten();
-    Some((command.to_string(), version))
-}
-
-fn find_on_path(command: &str) -> Option<std::path::PathBuf> {
-    let candidate = std::path::PathBuf::from(command);
-    if candidate.is_file() {
-        return Some(candidate);
-    }
-    let name = if cfg!(windows) && !command.to_ascii_lowercase().ends_with(".exe") {
-        format!("{command}.exe")
-    } else {
-        command.to_string()
-    };
-    std::env::var_os("PATH")
-        .into_iter()
-        .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
-        .map(|directory| directory.join(&name))
-        .find(|candidate| candidate.is_file())
-}
-
-fn probe_version(program: std::path::PathBuf) -> Option<String> {
-    let job = Job::create(JobLimits {
-        kill_on_close: true,
-        active_process_limit: Some(8),
-        job_memory_limit_bytes: None,
-        ui_restrictions: false,
-    })
-    .ok()?;
-    let spec = CommandSpec::new(program).arg("--version");
-    let mut child = spawn_in_job_piped(&spec, &job, None).ok()?;
-    let stdout = child.take_stdout();
-    let stderr = child.take_stderr();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            _ => {
-                let _ = job.terminate(1);
-                return None;
-            }
-        }
-    }
-    let mut text = String::new();
-    for mut pipe in [stdout, stderr].into_iter().flatten() {
-        use std::io::Read as _;
-        let mut buffer = Vec::new();
-        let _ = pipe.read_to_end(&mut buffer);
-        text.push_str(&String::from_utf8_lossy(&buffer));
-    }
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
-    let line: String = line.chars().take(120).collect();
-    Some(line)
+    windagent_agent::external::detect(command)
+        .map(|(_, version)| (command.to_string(), Some(version.raw)))
 }
 
 async fn blob_read(ctx: Arc<HostContext>, params: Value) -> HandlerResult {

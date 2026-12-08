@@ -743,7 +743,25 @@ function seedDemoSessions(
     {
       type: "agent_message_chunk",
       item_id: "item-demo-1-assistant",
-      text: "Tôi đã cập nhật `src/main.ts` và `src/app.ts`.",
+      text: "Tôi giao phần kiểm tra cho Codex CLI và tổng hợp kết quả.",
+    },
+    {
+      type: "subagent_started",
+      child_session_id: "sess-demo-codex",
+      agent: "codex",
+      version: "0.48.2",
+      task: "Rà soát src/app.ts và báo lỗi build.",
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: "item-demo-1-codex",
+      text: "Codex đã rà soát xong.",
+    },
+    {
+      type: "subagent_finished",
+      child_session_id: "sess-demo-codex",
+      status: "completed",
+      summary_item_id: "item-codex-1-assistant",
     },
     ...(first ? [changesetEvents(first)] : []),
     { type: "turn_completed", turn_id: "turn-demo-1", state: "completed", stop_reason: "end_turn" },
@@ -757,6 +775,23 @@ function seedDemoSessions(
       type: "agent_message_chunk",
       item_id: "item-demo-2-assistant",
       text: "Tôi đã thêm `peek()`, đổi `drain(limit)` và tạo ghi chú duyệt.",
+    },
+    {
+      type: "subagent_started",
+      child_session_id: "sess-demo-child",
+      agent: "internal",
+      task: "Thêm hàm peek cho Queue và viết test.",
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: "item-demo-2-subagent",
+      text: "Agent con đã hoàn tất phần Queue.",
+    },
+    {
+      type: "subagent_finished",
+      child_session_id: "sess-demo-child",
+      status: "completed",
+      summary_item_id: "item-demo-child-assistant",
     },
     ...(second ? [changesetEvents(second)] : []),
     { type: "turn_completed", turn_id: "turn-demo-2", state: "completed", stop_reason: "end_turn" },
@@ -778,6 +813,44 @@ function seedDemoSessions(
       turn_id: "turn-demo-3",
       state: "interrupted",
       stop_reason: "interrupted",
+    },
+  ]);
+  seedSession(state, workspace, "sess-demo-child", "Agent con: Queue.peek", now - 450_000, [
+    { type: "turn_started", turn_id: "turn-demo-child", model_ref: MODEL_REF },
+    {
+      type: "user_message",
+      item_id: "item-demo-child-user",
+      content: [{ type: "text", text: "Thêm hàm peek cho Queue và viết test." }],
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: "item-demo-child-assistant",
+      text: "Đã thêm `peek()` và test tương ứng.",
+    },
+    {
+      type: "turn_completed",
+      turn_id: "turn-demo-child",
+      state: "completed",
+      stop_reason: "end_turn",
+    },
+  ]);
+  seedSession(state, workspace, "sess-demo-codex", "Agent ngoài: Codex", now - 500_000, [
+    { type: "turn_started", turn_id: "turn-demo-codex", model_ref: MODEL_REF },
+    {
+      type: "user_message",
+      item_id: "item-demo-codex-user",
+      content: [{ type: "text", text: "Rà soát src/app.ts và báo lỗi build." }],
+    },
+    {
+      type: "agent_message_chunk",
+      item_id: "item-codex-1-assistant",
+      text: "Không có lỗi build; đã kiểm tra src/app.ts.",
+    },
+    {
+      type: "turn_completed",
+      turn_id: "turn-demo-codex",
+      state: "completed",
+      stop_reason: "end_turn",
     },
   ]);
   seedSession(state, workspace, "sess-demo-3", "Viết tài liệu", now - 900_000, [

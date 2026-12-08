@@ -345,6 +345,8 @@ pub struct HostState {
     pub sessions: RwLock<HashMap<SessionId, Arc<SessionActor>>>,
     pub settings: RwLock<HostSettings>,
     pub settings_lock: tokio::sync::Mutex<()>,
+    /// Serialises worktree merges across sub-agent children.
+    pub subagent_lock: tokio::sync::Mutex<()>,
     pub index: Arc<IndexHandle>,
     pub log: Arc<HostLog>,
     pub shutdown: CancellationToken,
@@ -415,6 +417,7 @@ impl HostState {
             sessions: RwLock::new(HashMap::new()),
             settings: RwLock::new(settings),
             settings_lock: tokio::sync::Mutex::new(()),
+            subagent_lock: tokio::sync::Mutex::new(()),
             index: Arc::new(IndexHandle::default()),
             log: Arc::new(HostLog::new(profile_root.logs_dir())),
             shutdown: CancellationToken::new(),
@@ -899,7 +902,7 @@ impl HostState {
             .unwrap_or_default();
         let mut cancels = Vec::new();
         for session in &sessions {
-            cancels.push(session.cancel_running());
+            cancels.push(session.interrupt_running());
         }
         let _ = tokio::time::timeout(
             Duration::from_secs(1),

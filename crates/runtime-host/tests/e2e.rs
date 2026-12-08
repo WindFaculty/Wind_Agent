@@ -865,7 +865,7 @@ fn shutdown_with_a_running_turn_finishes_within_deadline() {
         "debug/set_test_credential",
         json!({ "provider_id": "mock", "value": "wa-shutdown-key-123456" }),
     );
-    host.prompt(&session_id, "Bắt đầu.");
+    let turn_id = host.prompt(&session_id, "Bắt đầu.");
     host.wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
         update["type"] == "agent_message_chunk"
     })
@@ -883,4 +883,25 @@ fn shutdown_with_a_running_turn_finishes_within_deadline() {
         "shutdown took {:?}",
         started.elapsed()
     );
+    // Closing the app is not a user cancel: the turn stays resumable (WB-04).
+    let finished = host
+        .session_updates(&session_id)
+        .into_iter()
+        .find(|params| {
+            params["update"]["type"] == "turn_completed"
+                && params["update"]["turn_id"].as_str() == Some(turn_id.as_str())
+        })
+        .expect("turn_completed before exit");
+    assert_eq!(finished["update"]["state"], "interrupted", "{finished}");
+    assert_eq!(finished["update"]["stop_reason"], "shutdown", "{finished}");
+
+    let mut restarted = HostProcess::spawn(&profile);
+    restarted.initialize();
+    let resumed = restarted.request(
+        "session/resume",
+        json!({ "session_id": session_id, "interrupted_turn_id": turn_id }),
+    );
+    assert!(resumed.get("error").is_none(), "{resumed}");
+    let _ = restarted.request("session/cancel", json!({ "session_id": session_id }));
+    assert_eq!(restarted.shutdown().code(), Some(0));
 }

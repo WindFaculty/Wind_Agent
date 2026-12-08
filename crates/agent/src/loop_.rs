@@ -139,7 +139,11 @@ impl Session {
 
     async fn close_cancelled(&self, turn_id: &TurnId) -> Result<TurnOutcome, SessionError> {
         self.acknowledge_cancel(turn_id).await?;
-        let finish = self.finish_turn(turn_id, TurnState::Cancelled, "cancelled", None);
+        let finish = if self.is_shutting_down() {
+            self.finish_turn(turn_id, TurnState::Interrupted, "shutdown", None)
+        } else {
+            self.finish_turn(turn_id, TurnState::Cancelled, "cancelled", None)
+        };
         match tokio::time::timeout(CLEANUP_TIMEOUT, finish).await {
             Ok(result) => result,
             Err(_) => {
@@ -473,13 +477,38 @@ impl Session {
                 self.append_tool_result(turn_id, &result).await?;
             }
         }
-        for runtime in others {
-            let result = self.execute_one(turn_id, &runtime, cancel).await?;
+        let mut index = 0usize;
+        while index < others.len() {
+            // Up to three consecutive `spawn_agent` calls of one step run in
+            // parallel (DES-G3-033); every other non-read tool stays
+            // sequential in model order.
+            if is_spawn_agent(&others[index]) {
+                let mut end = index + 1;
+                while end < others.len() && end - index < 3 && is_spawn_agent(&others[end]) {
+                    end += 1;
+                }
+                let futures = others[index..end]
+                    .iter()
+                    .map(|runtime| self.execute_one(turn_id, runtime, cancel));
+                let results = futures_util::future::join_all(futures).await;
+                for result in results {
+                    let result = result?;
+                    if result.outcome.cancelled {
+                        self.emit_tool_cancelled(turn_id, &result.call).await?;
+                        return Ok(ToolBatchEnd::Cancelled);
+                    }
+                    self.append_tool_result(turn_id, &result).await?;
+                }
+                index = end;
+                continue;
+            }
+            let result = self.execute_one(turn_id, &others[index], cancel).await?;
             if result.outcome.cancelled {
                 self.emit_tool_cancelled(turn_id, &result.call).await?;
                 return Ok(ToolBatchEnd::Cancelled);
             }
             self.append_tool_result(turn_id, &result).await?;
+            index += 1;
         }
         Ok(ToolBatchEnd::Continue)
     }
@@ -528,6 +557,7 @@ impl Session {
             cancel: cancel.clone(),
             outside_approved: None,
             secret_approved: false,
+            network_approved: false,
         };
         let actions = match tool.actions(&runtime.args, &base_ctx) {
             Ok(actions) => actions,
@@ -544,6 +574,7 @@ impl Session {
             match evaluate(action, &rules) {
                 Decision::Allow => {}
                 Decision::Deny { reason } => {
+                    release_spawn_claim(self, &runtime.call.tool, &runtime.args);
                     return Ok(tool_result(
                         runtime,
                         ToolOutcome::error(format!("Bị chặn bởi chính sách: {reason}")),
@@ -563,6 +594,7 @@ impl Session {
         }
         let mut outside_approved = None;
         let mut secret_approved = false;
+        let mut network_approved = false;
         if !asks.is_empty() {
             asks.sort_by_key(|ask| category_rank(ask.category));
             let chosen = asks.first().cloned().unwrap_or(Ask {
@@ -622,6 +654,7 @@ impl Session {
                     .await?;
                     secret_approved = chosen.category == PermissionCategory::SecretFile;
                     outside_approved = chosen.outside.clone();
+                    network_approved = chosen.category == PermissionCategory::PrivateNetwork;
                 }
                 crate::permission::WaitOutcome::Deny => {
                     self.emit_permission_resolved(
@@ -631,6 +664,7 @@ impl Session {
                         turn_id,
                     )
                     .await?;
+                    release_spawn_claim(self, &runtime.call.tool, &runtime.args);
                     return Ok(tool_result(
                         runtime,
                         ToolOutcome::error("Người dùng từ chối".to_string()),
@@ -644,6 +678,7 @@ impl Session {
                         turn_id,
                     )
                     .await?;
+                    release_spawn_claim(self, &runtime.call.tool, &runtime.args);
                     return Ok(tool_result(runtime, ToolOutcome::cancelled()));
                 }
             }
@@ -660,6 +695,7 @@ impl Session {
             cancel: cancel.clone(),
             outside_approved,
             secret_approved,
+            network_approved,
         };
         let mut outcome = tool.execute(&ctx, runtime.args.clone()).await;
         if cancel.is_cancelled() {
@@ -674,7 +710,13 @@ impl Session {
         result: &ToolRunResult,
     ) -> Result<(), SessionError> {
         let path = path_attribute(&result.call.arguments);
-        let wrapped = wrap_untrusted(&result.tool_name, path.as_deref(), &result.outcome.text);
+        let wrapped = wrap_untrusted(
+            &result.tool_name,
+            path.as_deref(),
+            &result.outcome.text,
+            result.outcome.untrusted_source.as_deref(),
+            result.outcome.untrusted_url.as_deref(),
+        );
         let (inline, content_ref) = fit_inline(
             self,
             &wrapped,
@@ -723,6 +765,18 @@ fn tool_result(runtime: &CallRuntime, outcome: ToolOutcome) -> ToolRunResult {
         call: runtime.call.clone(),
         tool_name: runtime.call.tool.clone(),
         outcome,
+    }
+}
+
+fn is_spawn_agent(runtime: &CallRuntime) -> bool {
+    runtime.call.tool == "spawn_agent"
+}
+
+fn release_spawn_claim(session: &Session, tool: &str, args: &Value) {
+    if tool == "spawn_agent"
+        && let Some(name) = crate::tools::external_agent_name(args)
+    {
+        session.release_external_agent(&name);
     }
 }
 
@@ -800,15 +854,23 @@ fn path_attribute(arguments: &str) -> Option<String> {
 
 /// Marks tool output as untrusted data (SEC-G3-007).
 #[must_use]
-pub(crate) fn wrap_untrusted(tool: &str, path: Option<&str>, text: &str) -> String {
+pub(crate) fn wrap_untrusted(
+    tool: &str,
+    path: Option<&str>,
+    text: &str,
+    source: Option<&str>,
+    url: Option<&str>,
+) -> String {
     let escaped = text.replace("</untrusted>", "&lt;/untrusted&gt;");
-    match path {
-        Some(path) => format!(
-            "<untrusted source=\"tool:{tool}\" path=\"{}\">\n{escaped}\n</untrusted>",
-            path.replace('"', "&quot;")
-        ),
-        None => format!("<untrusted source=\"tool:{tool}\">\n{escaped}\n</untrusted>"),
+    let source = source.map_or_else(|| format!("tool:{tool}"), str::to_string);
+    let mut attributes = format!("source=\"{}\"", source.replace('"', "&quot;"));
+    if let Some(path) = path {
+        attributes.push_str(&format!(" path=\"{}\"", path.replace('"', "&quot;")));
     }
+    if let Some(url) = url {
+        attributes.push_str(&format!(" url=\"{}\"", url.replace('"', "&quot;")));
+    }
+    format!("<untrusted {attributes}>\n{escaped}\n</untrusted>")
 }
 
 /// Keeps inline tool text at `limit` bytes and stores the full text in the CAS

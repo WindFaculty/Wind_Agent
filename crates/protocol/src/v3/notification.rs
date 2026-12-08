@@ -165,6 +165,12 @@ pub enum SessionUpdate {
         child_session_id: SessionId,
         agent: String,
         task: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        version: Option<String>,
     },
     SubagentFinished {
         child_session_id: SessionId,
