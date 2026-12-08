@@ -1,0 +1,33 @@
+{
+  "name": "chat_response_reasoning_to_responses",
+  "source": "windrouter tests/integration/test_resilient_router.py::test_responses_translator_request_and_response_roundtrip (response half)",
+  "transform": "chat_response_to_responses",
+  "note": "WindRouter minimal response enriched with standard object/created/model. Expected envelope from WindRouter: reasoning item + message item + top-level output_text.",
+  "input": {
+    "id": "chatcmpl_99",
+    "object": "chat.completion",
+    "created": 1700000000,
+    "model": "chat-test-model",
+    "choices": [
+      {
+        "index": 0,
+        "message": {"role": "assistant", "reasoning": "simple math", "content": "4"},
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15}
+  },
+  "expected": {
+    "id": "resp_chatcmpl_99",
+    "object": "response",
+    "created_at": "<timestamp>",
+    "status": "completed",
+    "model": "auto",
+    "output": [
+      {"id": "<generated:rs_>", "type": "reasoning", "summary": [{"type": "summary_text", "text": "simple math"}]},
+      {"id": "<generated:msg_>", "type": "message", "status": "completed", "role": "assistant", "content": [{"type": "output_text", "text": "4", "annotations": []}]}
+    ],
+    "output_text": "4",
+    "usage": {"input_tokens": 12, "output_tokens": 3, "total_tokens": 15}
+  }
+}

@@ -1,0 +1,204 @@
+{
+  "name": "own_stream_per_chunk_flush",
+  "source": "own",
+  "transform": "chat_stream_to_messages",
+  "note": "Same chunks as own_streaming_partial_tool_json, but the buffer is flushed after every upstream event like a real gateway.",
+  "input": {
+    "frames": [
+      {
+        "data": {
+          "id": "c3",
+          "object": "chat.completion.chunk",
+          "created": 1700000000,
+          "model": "chat-test-model",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_p",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": ""
+                    }
+                  }
+                ]
+              },
+              "finish_reason": null
+            }
+          ]
+        }
+      },
+      {
+        "data": {
+          "id": "c3",
+          "object": "chat.completion.chunk",
+          "created": 1700000000,
+          "model": "chat-test-model",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"city\":"
+                    }
+                  }
+                ]
+              },
+              "finish_reason": null
+            }
+          ]
+        }
+      },
+      {
+        "data": {
+          "id": "c3",
+          "object": "chat.completion.chunk",
+          "created": 1700000000,
+          "model": "chat-test-model",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": " \"Hanoi\"}"
+                    }
+                  }
+                ]
+              },
+              "finish_reason": null
+            }
+          ]
+        }
+      },
+      {
+        "data": {
+          "id": "c3",
+          "object": "chat.completion.chunk",
+          "created": 1700000000,
+          "model": "chat-test-model",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {},
+              "finish_reason": "tool_calls"
+            }
+          ]
+        }
+      },
+      {
+        "data": {
+          "id": "c3",
+          "object": "chat.completion.chunk",
+          "created": 1700000000,
+          "model": "chat-test-model",
+          "choices": [],
+          "usage": {
+            "prompt_tokens": 21,
+            "completion_tokens": 7,
+            "total_tokens": 28
+          }
+        }
+      },
+      {
+        "data": "[DONE]"
+      }
+    ]
+  },
+  "expected": {
+    "frames": [
+      {
+        "event": "message_start",
+        "data": {
+          "type": "message_start",
+          "message": {
+            "id": "<generated:msg_>",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-test-model",
+            "content": [],
+            "stop_reason": null,
+            "stop_sequence": null,
+            "usage": {
+              "input_tokens": 0,
+              "output_tokens": 0
+            }
+          }
+        }
+      },
+      {
+        "event": "content_block_start",
+        "data": {
+          "type": "content_block_start",
+          "index": 0,
+          "content_block": {
+            "type": "tool_use",
+            "id": "call_p",
+            "name": "get_weather",
+            "input": {}
+          }
+        }
+      },
+      {
+        "event": "content_block_delta",
+        "data": {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "input_json_delta",
+            "partial_json": "{\"city\":"
+          }
+        }
+      },
+      {
+        "event": "content_block_delta",
+        "data": {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "input_json_delta",
+            "partial_json": " \"Hanoi\"}"
+          }
+        }
+      },
+      {
+        "event": "content_block_stop",
+        "data": {
+          "type": "content_block_stop",
+          "index": 0
+        }
+      },
+      {
+        "event": "message_delta",
+        "data": {
+          "type": "message_delta",
+          "delta": {
+            "stop_reason": "tool_use",
+            "stop_sequence": null
+          },
+          "usage": {
+            "input_tokens": 21,
+            "output_tokens": 7
+          }
+        }
+      },
+      {
+        "event": "message_stop",
+        "data": {
+          "type": "message_stop"
+        }
+      }
+    ]
+  },
+  "flush_per_chunk": true
+}

@@ -10,7 +10,8 @@ use tokio_util::sync::CancellationToken;
 use crate::error::GatewayError;
 use crate::providers::Provider;
 use crate::types::{
-    FinishReason, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice, ToolSpec, Usage,
+    FinishReason, ImageSource, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice,
+    ToolKindIr, ToolSpec, Usage,
 };
 use windagent_protocol::v3::AuthKind;
 use zeroize::Zeroizing;
@@ -67,7 +68,8 @@ pub(crate) async fn stream(
     Ok(())
 }
 
-fn request_body(request: &ModelRequest) -> Value {
+#[doc(hidden)]
+pub fn request_body(request: &ModelRequest) -> Value {
     let mut body = Map::new();
     body.insert("model".into(), json!(request.model.model_id.as_str()));
     if !request.system.is_empty() {
@@ -77,14 +79,15 @@ fn request_body(request: &ModelRequest) -> Value {
     body.insert("stream".into(), Value::Bool(true));
     if !request.tools.is_empty() {
         body.insert("tools".into(), tools(&request.tools));
-        body.insert(
-            "tool_choice".into(),
-            json!(tool_choice(request.tool_choice)),
-        );
+        body.insert("tool_choice".into(), tool_choice(&request.tool_choice));
     } else if request.tool_choice != ToolChoice::Auto {
+        body.insert("tool_choice".into(), tool_choice(&request.tool_choice));
+    }
+    if !request.stop.is_empty() {
+        // Anthropic accepts at most four stop sequences.
         body.insert(
-            "tool_choice".into(),
-            json!(tool_choice(request.tool_choice)),
+            "stop_sequences".into(),
+            json!(&request.stop[..request.stop.len().min(4)]),
         );
     }
 
@@ -155,6 +158,16 @@ fn user_blocks(message: &Message, blocks: &mut Vec<Value>) {
                 "content": content,
                 "is_error": is_error,
             })),
+            Part::Image { media_type, source } => blocks.push(match source {
+                ImageSource::Base64(data) => json!({
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": media_type, "data": data},
+                }),
+                ImageSource::Url(url) => json!({
+                    "type": "image",
+                    "source": {"type": "url", "url": url},
+                }),
+            }),
             _ => {}
         }
     }
@@ -200,26 +213,34 @@ fn tools(tools: &[ToolSpec]) -> Value {
         tools
             .iter()
             .map(|tool| {
+                let input_schema = match &tool.kind {
+                    ToolKindIr::Function => tool.parameters.clone(),
+                    ToolKindIr::Custom { format } => {
+                        crate::translate::apply_patch::custom_parameters(format.as_ref())
+                    }
+                };
                 json!({
                     "name": tool.name,
                     "description": tool.description,
-                    "input_schema": tool.parameters,
+                    "input_schema": input_schema,
                 })
             })
             .collect(),
     )
 }
 
-fn tool_choice(choice: ToolChoice) -> Value {
+fn tool_choice(choice: &ToolChoice) -> Value {
     match choice {
         ToolChoice::Auto => json!({"type": "auto"}),
         ToolChoice::None => json!({"type": "none"}),
         ToolChoice::Required => json!({"type": "any"}),
+        ToolChoice::Named(name) => json!({"type": "tool", "name": name}),
     }
 }
 
+#[doc(hidden)]
 #[derive(Default)]
-struct MessageState {
+pub struct MessageState {
     started: bool,
     finish_emitted: bool,
     tool_started: BTreeSet<u32>,
@@ -230,7 +251,13 @@ struct MessageState {
 }
 
 impl MessageState {
-    fn dispatch(
+    #[doc(hidden)]
+    pub fn finish_emitted(&self) -> bool {
+        self.finish_emitted
+    }
+
+    #[doc(hidden)]
+    pub fn dispatch(
         &mut self,
         kind: &str,
         value: &Value,

@@ -96,6 +96,7 @@
         <li><a href="web-and-browser.html">Web search và trình duyệt</a></li>
         <li><a href="sandbox-m2.html">Sandbox và bảo mật M2</a></li>
         <li><a href="desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M2</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -248,7 +249,7 @@
                     <li><code>icacls</code> không cấp được capability SID tùy ý (lỗi ánh xạ tên); phải dùng Win32 ACL API cho cả cấp và thu.</li>
                   </ul>
                 </li>
-                <li><strong>Khuyến nghị:</strong> không đặt restricted token làm mặc định cho <code>run_command</code> — tích hợp rẻ (không cần profile, đọc được toolchain, cargo đã cache và git chạy được) nhưng vẫn đọc cả profile người dùng, cần vòng đời SID + ACL mỗi lần chạy và trên bản Windows này không làm được HTTPS Schannel. AppContainer là biên giới mạnh hơn (không đọc profile, không loopback, mạng chỉ khi bật <code>internetClient</code>) nhưng phải dời <code>CARGO_HOME</code>/<code>RUSTUP_HOME</code> và cache vào nơi ghi được theo workspace (mô hình pkg của jan), đặt/cấp quyền binary như Bun, và chấp nhận mất loopback cùng git config toàn cục. Đề xuất mặc định cho DM2-09: giữ Job Object (kill-on-close, 2 GiB, 64 tiến trình) và dùng AppContainer theo workspace với toolchain/cache đã dời; <code>internetClient</code> chỉ cho lệnh cần mạng; tới khi dời xong thì giữ nguyên sandbox Job Object hiện tại. restricted token chỉ là chế độ phụ cho workload build offline đã cache, tới khi xử lý xong Schannel.</li>
+                <li><strong>Khuyến nghị:</strong> không đặt restricted token làm mặc định cho <code>run_command</code> — tích hợp rẻ (không cần profile, đọc được toolchain, cargo đã cache và git chạy được) nhưng vẫn đọc cả profile người dùng, cần vòng đời SID + ACL mỗi lần chạy và trên bản Windows này không làm được HTTPS Schannel. AppContainer là biên giới mạnh hơn (không đọc profile, không loopback, mạng chỉ khi bật <code>internetClient</code>) nhưng phải dời <code>CARGO_HOME</code>/<code>RUSTUP_HOME</code> và cache vào nơi ghi được theo workspace (mô hình pkg của jan), đặt/cấp quyền binary như Bun, và chấp nhận mất loopback cùng git config toàn cục. Đề xuất mặc định cho DM2-09: giữ Job Object (kill-on-close, 2 GiB, 64 tiến trình) và dùng AppContainer theo workspace với toolchain/cache đã dời; <code>internetClient</code> chỉ cho lệnh cần mạng; tới khi dời xong thì giữ nguyên sandbox Job Object hiện tại. restricted token chỉ là chế độ phụ cho workload build offline đã cache, tới khi xử lý xong Schannel. Quyết định cuối ở ADR-G4-006 chọn restricted token + Job Object làm mặc định (lý do ghi trong ADR).</li>
               </ul>
             </section>
 

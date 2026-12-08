@@ -96,6 +96,7 @@
         <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
         <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
         <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -235,7 +236,7 @@
             <ol>
               <li><strong>Lớp được thử lại trước byte đầu.</strong> Thêm timeout trước byte đầu vào nhóm được thử lại, cạnh <code>rate_limited</code>, <code>overloaded</code>, <code>network</code> và server 5xx. Mỗi ứng viên được thử lại tối đa 2 lần với backoff tôn trọng <code>Retry-After</code>; hết lượt thì failover sang ứng viên kế. Sau khi byte đầu đã phát tới vòng lặp agent hoặc client loopback, không bao giờ thử lại hay failover; phát lỗi lên trên.</li>
               <li><strong>Chuỗi ứng viên.</strong> Ứng viên đến từ quyết định auto model (ADR-G4-003) hoặc, với model cố định, từ các mục danh mục của cùng model trên provider khác cộng các fallback do chủ dự án cấu hình; khi ngân sách đòi hỏi, ứng viên miễn phí và cục bộ đứng trước.</li>
-              <li><strong>Circuit breaker theo <code>provider::model</code>, mở rộng breaker sẵn có.</strong> Mở sau 5 lỗi provider liên tiếp hoặc 3 timeout byte đầu trong 60 s; giữ mở 60 s; half-open cho đúng một probe. Lỗi 4xx chỉ tính khi là 429 hoặc 408; lỗi auth không bao giờ mở breaker. Trạng thái giữ trong bộ nhớ và hiển thị trong màn hình model.</li>
+              <li><strong>Circuit breaker theo <code>provider::model</code>, mở rộng breaker sẵn có.</strong> Mở sau 5 lỗi provider trong cửa sổ 60 s, hoặc 3 timeout trước byte đầu liên tiếp; giữ mở 60 s; half-open cho đúng một probe. Lỗi 4xx chỉ tính khi là 429 hoặc 408; lỗi auth không bao giờ mở breaker. Trạng thái giữ trong bộ nhớ và hiển thị trong màn hình model.</li>
               <li><strong>Ngân sách tắt mặc định.</strong> Ngân sách chỉ bật khi chủ dự án đặt giới hạn; đơn vị USD; phạm vi tổng và theo provider; chu kỳ ngày hoặc tháng theo giờ địa phương. Trước mỗi cuộc gọi, reserve một ước lượng bằng input tokens nhân giá input cộng max output tokens nhân giá output; sau cuộc gọi settle theo usage thật; cuộc gọi thất bại thì release. Giá lấy từ bảng nhỏ đóng kèm cho model danh mục cộng ghi đè của chủ dự án trong settings; model miễn phí và model cục bộ có giá 0.</li>
               <li><strong>Hạ cấp khi vượt ngân sách.</strong> Khi một cuộc gọi sẽ vượt giới hạn, các ứng viên trả phí bị loại khỏi chuỗi: lượt tiếp tục trên model miễn phí hoặc cục bộ và chat hiển thị một sự kiện định tuyến nêu model cũ, model mới và lý do. Không còn model hợp lệ nào thì lượt thất bại với lỗi hết ngân sách rõ ràng, kèm hành động nâng giới hạn hoặc đổi model.</li>
               <li><strong>UI ngân sách.</strong> Mỗi phạm vi một dòng: giới hạn, đã chi, còn lại, chu kỳ và thời điểm reset. Màn hình mức dùng giữ nguyên số cuộc gọi và token, thêm chi phí.</li>

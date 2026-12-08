@@ -84,7 +84,8 @@
         { "path": "docs/G4/model-gateway-m2.html", "title": "Model gateway M2" },
         { "path": "docs/G4/web-and-browser.html", "title": "Web search và trình duyệt" },
         { "path": "docs/G4/sandbox-m2.html", "title": "Sandbox và bảo mật M2" },
-        { "path": "docs/G4/desktop-ui-m2.html", "title": "Giao diện desktop M2" }
+        { "path": "docs/G4/desktop-ui-m2.html", "title": "Giao diện desktop M2" },
+        { "path": "docs/G4/implementation-plan.html", "title": "Kế hoạch triển khai M2" }
       ]
     },
     {

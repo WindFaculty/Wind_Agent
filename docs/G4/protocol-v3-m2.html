@@ -96,6 +96,7 @@
         <li><a href="web-and-browser.html">Web search và trình duyệt</a></li>
         <li><a href="sandbox-m2.html">Sandbox và bảo mật M2</a></li>
         <li><a href="desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M2</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -356,8 +357,8 @@
                 <caption id="bang-subagent">Trường mới của hai biến thể sub-agent</caption>
                 <thead><tr><th scope="col">Biến thể</th><th scope="col">Trường mới</th><th scope="col">Kiểu</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row"><code>SubagentStarted</code> (wire <code>subagent_started</code>)</th><td><code>started_ms</code></td><td>SafeU64</td></tr>
-                  <tr><th scope="row"><code>SubagentFinished</code> (wire <code>subagent_finished</code>)</th><td><code>finished_ms</code></td><td>SafeU64</td></tr>
+                  <tr><th scope="row"><code>SubagentStarted</code> (wire <code>subagent_started</code>)</th><td><code>started_ms</code></td><td><code>Option&lt;SafeU64&gt;</code></td></tr>
+                  <tr><th scope="row"><code>SubagentFinished</code> (wire <code>subagent_finished</code>)</th><td><code>finished_ms</code></td><td><code>Option&lt;SafeU64&gt;</code></td></tr>
                 </tbody>
               </table>
             </div>
@@ -435,8 +436,8 @@
                   <tr><th scope="row"><code>session_id</code></th><td>SessionId</td><td>Phiên chứa run trình duyệt</td></tr>
                   <tr><th scope="row"><code>run_id</code></th><td>—</td><td>Lần chạy trình duyệt</td></tr>
                   <tr><th scope="row"><code>url</code></th><td>String</td><td>Trang hiện tại</td></tr>
-                  <tr><th scope="row"><code>title</code></th><td>String</td><td>Tiêu đề trang hiện tại</td></tr>
-                  <tr><th scope="row"><code>frame</code></th><td><code>Option&lt;BlobRef&gt;</code></td><td>Khung hình JPEG ≤ 1280 px rộng, ≤ 4 fps, trong blob store TTL ngắn</td></tr>
+                  <tr><th scope="row"><code>title</code></th><td><code>Option&lt;String&gt;</code></td><td>Tiêu đề trang hiện tại</td></tr>
+                  <tr><th scope="row"><code>frame</code></th><td><code>Option&lt;ContentRef&gt;</code></td><td>Khung hình JPEG ≤ 1280 px rộng, ≤ 4 fps, trong blob store TTL ngắn</td></tr>
                   <tr><th scope="row"><code>state</code></th><td><code>running|waiting_owner|paused|closed</code></td><td>Trạng thái run</td></tr>
                 </tbody>
               </table>
@@ -508,7 +509,7 @@
                 <caption id="bang-ollama">Hai phương thức ollama</caption>
                 <thead><tr><th scope="col">Phương thức</th><th scope="col">Tham số</th><th scope="col">Kết quả</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row"><code>ollama/pull</code></th><td><code>{ model }</code></td><td>Tiến trình qua <code>host/update</code> <code>{ kind:"ollama_pull", model, completed, total, status }</code></td></tr>
+                  <tr><th scope="row"><code>ollama/pull</code></th><td><code>{ model }</code></td><td>Tiến trình qua <code>host/update</code> <code>{ type:"ollama_pull", model, completed, total, status }</code> — HostUpdate gắn nhãn bằng trường <code>type</code>, biến thể <code>OllamaPull</code> thêm ở pha F4</td></tr>
                   <tr><th scope="row"><code>ollama/status</code></th><td>—</td><td><code>{ running, version, gpu: { name, vram_total_mib, vram_used_mib }, loaded: [{ model, size_vram_mib, until_ms }] }</code></td></tr>
                 </tbody>
               </table>
@@ -551,13 +552,13 @@
               <h2>DES-G4-015 · usage/summary cộng cost_usd</h2>
               <span class="chip" data-state="in-review">In review</span>
             </div>
-            <p>Kết quả nhóm của <code>usage/summary</code> thêm <code>cost_usd: String</code>: chi phí mỗi nhóm tính theo bảng giá của gateway; model miễn phí và model cục bộ có giá 0.</p>
+            <p>Kết quả nhóm của <code>usage/summary</code> thêm <code>cost_usd: Option&lt;String&gt;</code>: chi phí mỗi nhóm tính theo bảng giá của gateway; model miễn phí và model cục bộ có giá 0.</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-usage">
               <table>
                 <caption id="bang-usage">Bổ sung của usage/summary</caption>
                 <thead><tr><th scope="col">Phương thức</th><th scope="col">Bổ sung</th><th scope="col">Kiểu</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row"><code>usage/summary</code> (kết quả nhóm)</th><td><code>cost_usd</code></td><td>String</td></tr>
+                  <tr><th scope="row"><code>usage/summary</code> (kết quả nhóm)</th><td><code>cost_usd</code></td><td><code>Option&lt;String&gt;</code></td></tr>
                 </tbody>
               </table>
             </div>
@@ -636,7 +637,7 @@
                 <thead><tr><th scope="col">Trường</th><th scope="col">Kiểu</th><th scope="col">Mặc định / giá trị</th></tr></thead>
                 <tbody>
                   <tr><th scope="row"><code>browser.enabled</code></th><td>bool</td><td><code>true</code></td></tr>
-                  <tr><th scope="row"><code>browser.driver_decision</code></th><td><code>Option&lt;DecisionBackendRef&gt;</code></td><td>Ollama <code>nimble:9b-q4_K_M</code> khi có mặt, không có thì <code>gemini-decision-1</code> khi có khóa, không thì <code>none</code></td></tr>
+                  <tr><th scope="row"><code>browser.driver_decision</code></th><td><code>Option&lt;DecisionBackendRef&gt;</code></td><td>Ollama <code>nimble:9b-q4_K_M</code> khi có mặt, không có thì <code>none</code> — khi đó sub-agent trình duyệt không khả dụng và agent chính lái trình duyệt trực tiếp; backend mây như <code>gemini-decision-1</code> chỉ khi chủ dự án chọn trong cài đặt</td></tr>
                   <tr><th scope="row"><code>browser.max_steps</code></th><td>số nguyên</td><td>40</td></tr>
                   <tr><th scope="row"><code>sandbox.mode</code></th><td>enum</td><td><code>restricted</code> (mặc định) hoặc <code>job_only</code></td></tr>
                   <tr><th scope="row"><code>ExternalAgentSetting.model</code></th><td><code>Option&lt;ModelRef&gt;</code></td><td>Không có = agent ngoài dùng đăng nhập riêng như M1; có mặt (kể cả <code>auto</code>) = đi qua cổng loopback</td></tr>

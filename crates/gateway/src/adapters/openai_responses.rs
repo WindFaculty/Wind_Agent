@@ -12,7 +12,8 @@ use zeroize::Zeroizing;
 use crate::error::GatewayError;
 use crate::providers::Provider;
 use crate::types::{
-    FinishReason, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice, ToolSpec, Usage,
+    FinishReason, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice, ToolKindIr, ToolSpec,
+    Usage,
 };
 
 use super::{Flow, drive_sse, parse_json, provider_error, send};
@@ -61,7 +62,8 @@ pub(crate) async fn stream(
     Ok(())
 }
 
-fn request_body(request: &ModelRequest) -> Value {
+#[doc(hidden)]
+pub fn request_body(request: &ModelRequest) -> Value {
     let mut body = Map::new();
     body.insert("model".into(), json!(request.model.model_id.as_str()));
     if !request.system.is_empty() {
@@ -75,17 +77,11 @@ fn request_body(request: &ModelRequest) -> Value {
     body.insert("stream".into(), Value::Bool(true));
     if request.tools.is_empty() {
         if request.tool_choice != ToolChoice::Auto {
-            body.insert(
-                "tool_choice".into(),
-                json!(tool_choice(request.tool_choice)),
-            );
+            body.insert("tool_choice".into(), tool_choice(&request.tool_choice));
         }
     } else {
         body.insert("tools".into(), tools(&request.tools));
-        body.insert(
-            "tool_choice".into(),
-            json!(tool_choice(request.tool_choice)),
-        );
+        body.insert("tool_choice".into(), tool_choice(&request.tool_choice));
     }
     if let Some(max_output) = request.max_output_tokens {
         body.insert("max_output_tokens".into(), json!(max_output));
@@ -102,10 +98,25 @@ fn request_body(request: &ModelRequest) -> Value {
 fn push_message(input: &mut Vec<Value>, message: &Message) {
     match message.role {
         Role::User => {
-            let text = joined_text(message);
+            let content: Vec<Value> = message
+                .parts
+                .iter()
+                .filter_map(|part| match part {
+                    Part::Text(text) => Some(json!({"type": "input_text", "text": text})),
+                    Part::Image { media_type, source } => Some(json!({
+                        "type": "input_image",
+                        "image_url": crate::translate::apply_patch::image_url(media_type, source),
+                    })),
+                    _ => None,
+                })
+                .collect();
             input.push(json!({
                 "role": "user",
-                "content": [{"type": "input_text", "text": text}],
+                "content": if content.is_empty() {
+                    vec![json!({"type": "input_text", "text": ""})]
+                } else {
+                    content
+                },
             }));
         }
         Role::Assistant => {
@@ -166,28 +177,41 @@ fn tools(tools: &[ToolSpec]) -> Value {
     Value::Array(
         tools
             .iter()
-            .map(|tool| {
-                json!({
+            .map(|tool| match &tool.kind {
+                ToolKindIr::Function => json!({
                     "type": "function",
                     "name": tool.name,
                     "description": tool.description,
                     "parameters": tool.parameters,
-                })
+                }),
+                ToolKindIr::Custom { format } => {
+                    let mut entry = json!({
+                        "type": "custom",
+                        "name": tool.name,
+                        "description": tool.description,
+                    });
+                    if let Some(format) = format {
+                        entry["format"] = format.clone();
+                    }
+                    entry
+                }
             })
             .collect(),
     )
 }
 
-fn tool_choice(choice: ToolChoice) -> &'static str {
+fn tool_choice(choice: &ToolChoice) -> Value {
     match choice {
-        ToolChoice::Auto => "auto",
-        ToolChoice::None => "none",
-        ToolChoice::Required => "required",
+        ToolChoice::Auto => json!("auto"),
+        ToolChoice::None => json!("none"),
+        ToolChoice::Required => json!("required"),
+        ToolChoice::Named(name) => json!({"type": "function", "name": name}),
     }
 }
 
+#[doc(hidden)]
 #[derive(Default)]
-struct ResponseState {
+pub struct ResponseState {
     started: bool,
     finish_emitted: bool,
     tool_started: BTreeSet<u32>,
@@ -195,7 +219,13 @@ struct ResponseState {
 }
 
 impl ResponseState {
-    fn dispatch(
+    #[doc(hidden)]
+    pub fn finish_emitted(&self) -> bool {
+        self.finish_emitted
+    }
+
+    #[doc(hidden)]
+    pub fn dispatch(
         &mut self,
         kind: &str,
         value: &Value,
@@ -288,6 +318,7 @@ impl ResponseState {
                         .get("output_index")
                         .and_then(Value::as_u64)
                         .unwrap_or(0) as u32;
+                    self.arguments_seen.insert(index);
                     emit(ModelEvent::ToolCallArgsDelta {
                         index,
                         delta: delta.to_string(),

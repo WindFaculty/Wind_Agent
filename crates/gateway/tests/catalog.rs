@@ -204,6 +204,7 @@ fn unknown_model_is_reported_as_a_provider_error_and_still_records_usage() {
         max_output_tokens: None,
         temperature: None,
         reasoning_effort: None,
+        stop: Vec::new(),
     };
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let (events, error) = runtime.block_on(async {

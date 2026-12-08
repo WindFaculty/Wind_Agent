@@ -346,6 +346,7 @@ pub fn summary_request(
         max_output_tokens: None,
         temperature: None,
         reasoning_effort: None,
+        stop: Vec::new(),
     }
 }
 

@@ -96,6 +96,7 @@
         <li><a href="web-and-browser.html">Web search và trình duyệt</a></li>
         <li><a href="sandbox-m2.html">Sandbox và bảo mật M2</a></li>
         <li><a href="desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M2</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -177,14 +178,14 @@
           <!-- /winddoc:sync meta -->
         </header>
         <div class="prose">
-          <p>Trang định nghĩa mười thiết kế cho bốn nhóm năng lực gateway của M2: <a href="#DES-G4-020">DES-G4-020 · tổng quan và module</a>, <a href="#DES-G4-021">DES-G4-021 · IR chuẩn và sáu bộ chuyển đổi</a>, <a href="#DES-G4-022">DES-G4-022 · cổng loopback</a>, <a href="#DES-G4-023">DES-G4-023 · lớp lỗi, thử lại và failover</a>, <a href="#DES-G4-024">DES-G4-024 · circuit breaker</a>, <a href="#DES-G4-025">DES-G4-025 · ngân sách và bảng giá</a>, <a href="#DES-G4-026">DES-G4-026 · provider Ollama</a>, <a href="#DES-G4-027">DES-G4-027 · decision client ba backend</a>, <a href="#DES-G4-028">DES-G4-028 · auto model</a> và <a href="#DES-G4-029">DES-G4-029 · số đo PoC làm căn cứ chọn mặc định</a>. Nền giữ nguyên gateway của M1 — trait <code>ModelGateway</code>, ba adapter và cách ghi mức dùng của <a href="../G3/model-gateway.html">trang gateway M1</a> không đổi; M2 thêm một crate mới và các module mới xung quanh chúng. Trang theo ba quyết định ADR-G4-001 (cổng loopback và dịch giao thức), ADR-G4-002 (định tuyến, failover, ngân sách) và ADR-G4-003 (model cục bộ, decision model, auto model); mọi thiết kế trên trang ở trạng thái in-review cho tới khi chủ dự án duyệt.</p>
+          <p>Trang định nghĩa mười thiết kế cho bốn nhóm năng lực gateway của M2: <a href="#DES-G4-020">DES-G4-020 · tổng quan và module</a>, <a href="#DES-G4-021">DES-G4-021 · IR chuẩn và sáu bộ chuyển đổi</a>, <a href="#DES-G4-022">DES-G4-022 · cổng loopback</a>, <a href="#DES-G4-023">DES-G4-023 · lớp lỗi, thử lại và failover</a>, <a href="#DES-G4-024">DES-G4-024 · circuit breaker</a>, <a href="#DES-G4-025">DES-G4-025 · ngân sách và bảng giá</a>, <a href="#DES-G4-026">DES-G4-026 · provider Ollama</a>, <a href="#DES-G4-027">DES-G4-027 · decision client ba backend</a>, <a href="#DES-G4-028">DES-G4-028 · auto model</a> và <a href="#DES-G4-029">DES-G4-029 · số đo PoC làm căn cứ chọn mặc định</a>. Nền giữ nguyên gateway của M1 — trait <code>ModelGateway</code>, ba adapter và cách ghi mức dùng của <a href="../G3/model-gateway.html">trang gateway M1</a> không đổi; M2 thêm sáu module mới trong <code>crates/gateway</code> quanh chúng. Trang theo ba quyết định ADR-G4-001 (cổng loopback và dịch giao thức), ADR-G4-002 (định tuyến, failover, ngân sách) và ADR-G4-003 (model cục bộ, decision model, auto model); mọi thiết kế trên trang ở trạng thái in-review cho tới khi chủ dự án duyệt.</p>
 
           <section id="DES-G4-020" class="entity" data-type="design" data-status="in-review">
             <div class="entity-head">
               <h2>DES-G4-020 · Tổng quan và module của gateway M2</h2>
               <span class="chip" data-state="in-review">In review</span>
             </div>
-            <p>M2 mở rộng gateway M1 bằng bốn năng lực theo Q-M2-01 mà không thay hợp đồng hiện có: agent nội bộ vẫn gọi qua trait <code>ModelGateway</code> của <a href="../G3/model-gateway.html#DES-G3-050">DES-G3-050 · Kiểu chuẩn và trait ModelGateway</a>, ba adapter M1 giữ nguyên và mức dùng vẫn ghi như <a data-ref="DES-G3-054" data-relation="references" href="../G3/model-gateway.html#DES-G3-054">DES-G3-054 · Credential và mức dùng</a>. Phần mới nằm trong một crate mới và năm module của <code>crates/gateway</code>:</p>
+            <p>M2 mở rộng gateway M1 bằng bốn năng lực theo Q-M2-01 mà không thay hợp đồng hiện có: agent nội bộ vẫn gọi qua trait <code>ModelGateway</code> của <a href="../G3/model-gateway.html#DES-G3-050">DES-G3-050 · Kiểu chuẩn và trait ModelGateway</a>, ba adapter M1 giữ nguyên và mức dùng vẫn ghi như <a data-ref="DES-G3-054" data-relation="references" href="../G3/model-gateway.html#DES-G3-054">DES-G3-054 · Credential và mức dùng</a>. Phần mới nằm trong sáu module mới của <code>crates/gateway</code> — translate, loopback, router, ollama, decision, auto — không thêm crate mới:</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-module-m2">
               <table>
                 <caption id="bang-module-m2">Crate và module mới của gateway M2</caption>
@@ -213,7 +214,7 @@
          │               └──────┬───────┘
          │                      │ giao thức client
          │               ┌──────▼───────┐
-         │               │  translate   │  crate mới · IR chuẩn
+         │               │  translate   │  module translate · trong gateway
          │               └──────┬───────┘
          │                      │ IR chuẩn
          ▼                      ▼
@@ -401,7 +402,7 @@
                 </tbody>
               </table>
             </div>
-            <p>Giá lấy từ một bảng nhỏ đóng kèm trong crate gateway cộng ghi đè theo model trong settings sau này; model miễn phí và model cục bộ có giá 0. Model trả phí chưa có giá trong bảng bị coi là <code>exceeded-unsafe</code>: không hợp lệ khi bất kỳ ngân sách nào đang vượt. Danh sách giá cụ thể của từng model chưa quyết định ở G4; cơ chế bảng giá thì đã chốt. Trên giao thức: <code>ModelCatalogEntry.price = { input_usd_per_mtok: String, output_usd_per_mtok: String }</code> (chuỗi thập phân); <code>budgets/status</code> trả <code>[{ id, scope, provider_id?, period, limit_usd, spent_usd, reserved_usd, state: ok|warn|exceeded }]</code>; kết quả nhóm của <code>usage/summary</code> thêm <code>cost_usd</code>.</p>
+            <p>Giá lấy từ một bảng nhỏ đóng kèm trong crate gateway cộng ghi đè theo model trong settings sau này; model miễn phí và model cục bộ có giá 0. Model trả phí chưa có giá trong bảng bị coi là <code>exceeded-unsafe</code>: không hợp lệ khi bất kỳ ngân sách nào đang vượt. Danh sách giá cụ thể của từng model chưa quyết định ở G4; cơ chế bảng giá thì đã chốt. Trên giao thức: <code>ModelCatalogEntry.price = { input_usd_per_mtok: String, output_usd_per_mtok: String }</code> (chuỗi thập phân); <code>budgets/status</code> trả <code>{ budgets: [{ id, scope, provider_id?, period, limit_usd, spent_usd, reserved_usd, state: ok|warn|exceeded }] }</code>; kết quả nhóm của <code>usage/summary</code> thêm <code>cost_usd</code>.</p>
             <ul class="relations">
               <li>governed-by <a data-ref="ADR-G4-002" data-relation="governed-by" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
               <li>depends-on <a data-ref="DES-G3-054" data-relation="depends-on" href="../G3/model-gateway.html#DES-G3-054">DES-G3-054 · Credential và mức dùng</a></li>
@@ -429,14 +430,14 @@
               </table>
             </div>
             <p><code>num_ctx</code> phải đặt tường minh: trên GPU dưới 24 GiB, Ollama mặc định ngữ cảnh 4k, và đường tương thích OpenAI của nó bỏ <code>num_ctx</code> lặng lẽ. HTTP 500 lúc model đang tải và 503 khi hàng đợi đầy là trạng thái "đang khởi động/quá tải", xếp vào lớp <code>overloaded</code> và không trip breaker (DES-G4-024).</p>
-            <p>Pull model qua <code>ollama/pull { model }</code> với tiến độ NDJSON phát qua <code>host/update { kind:"ollama_pull", model, completed, total, status }</code>; HTTP 200 kèm <code>{"error"}</code> vẫn tính là lỗi. <code>ollama/status</code> trả <code>{ running, version, gpu: { name, vram_total_mib, vram_used_mib }, loaded: [{ model, size_vram_mib, until_ms }] }</code>.</p>
-            <p>Trên GPU 8 GB của chủ dự án, quy tắc thường trú theo NFR-M2-005: tối đa một decision model (≤ 3,8 GB, tev1 q4) và không thêm gì, hoặc một model chat cục bộ; <code>keep_alive</code> tối đa 10 phút.</p>
+            <p>Pull model qua <code>ollama/pull { model }</code> với tiến độ NDJSON phát qua <code>host/update { type:"ollama_pull", model, completed, total, status }</code> — HostUpdate gắn nhãn bằng trường <code>type</code>, biến thể <code>OllamaPull</code> thêm ở pha F4; HTTP 200 kèm <code>{"error"}</code> vẫn tính là lỗi. <code>ollama/status</code> trả <code>{ running, version, gpu: { name, vram_total_mib, vram_used_mib }, loaded: [{ model, size_vram_mib, until_ms }] }</code>.</p>
+            <p>Trên GPU 8 GB của chủ dự án, quy tắc thường trú theo NFR-M2-005: tối đa một decision model thường trú tại một thời điểm (tev1 q4 ≈ 3,7 GB hoặc nimble q4 ≈ 6,0 GB), hoặc một model chat cục bộ; decision model được dỡ trước khi nạp model chat cục bộ; <code>keep_alive</code> tối đa 10 phút.</p>
             <ul class="relations">
               <li>governed-by <a data-ref="ADR-G4-003" data-relation="governed-by" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
               <li>depends-on <a data-ref="DES-G3-051" data-relation="depends-on" href="../G3/model-gateway.html#DES-G3-051">DES-G3-051 · Ba adapter gọi ra</a></li>
               <li>depends-on <a data-ref="DES-G3-053" data-relation="depends-on" href="../G3/model-gateway.html#DES-G3-053">DES-G3-053 · Provider và danh mục model</a></li>
               <li>references <a data-ref="REQ-M2-005" data-relation="references" href="index.html#REQ-M2-005">REQ-M2-005 · Provider Ollama với khám phá danh mục và một model thường trú theo VRAM</a></li>
-              <li>references <a data-ref="NFR-M2-005" data-relation="references" href="index.html#NFR-M2-005">NFR-M2-005 · Một decision model ≤ 3,8 GB hoặc một model chat thường trú trên 8 GB</a></li>
+              <li>references <a data-ref="NFR-M2-005" data-relation="references" href="index.html#NFR-M2-005">NFR-M2-005 · Một decision model thường trú hoặc một model chat cục bộ trên 8 GB</a></li>
               <li>references <a data-ref="RSR-G4-003" data-relation="references" href="oss-research.html#RSR-G4-003">RSR-G4-003 · Ollama và model cục bộ trên 8 GB VRAM</a></li>
             </ul>
           </section>
@@ -530,18 +531,18 @@
                 <tbody>
                   <tr><th scope="row">Ollama · <code>tev1:4b-q4_K_M</code></th><td>0,958 (141/144)</td><td>0,833 (347)</td><td>1,000 (58)</td><td>1,000 (62)</td><td>3,7 GB</td><td>~2,6 s</td></tr>
                   <tr><th scope="row">Ollama · <code>nimble:9b-q4_K_M</code></th><td>0,917 (235/250)</td><td>0,944 (578)</td><td>0,917 (104)</td><td>1,000 (113)</td><td>6,0 GB</td><td>~3,2 s</td></tr>
-                  <tr><th scope="row">Gemini · <code>gemini-decision-1</code></th><td>1,000 (373/571)</td><td>1,000 (576/742)</td><td>0,917 (346)</td><td>1,000 (321)</td><td>— (mây)</td><td>—</td></tr>
+                  <tr><th scope="row">Gemini · <code>gemini-decision-1</code></th><td>1,000 (373/571)</td><td>1,000 (576/742)</td><td>0,917 (346)</td><td>1,000 (321)</td><td>— (mây)</td><td>659,5 ms</td></tr>
                   <tr><th scope="row">OpenRouter · <code>perplexity/pplx-decider-v1.3:free</code></th><td>1,000 (~400–450/450–520)</td><td>1,000</td><td>1,000</td><td>1,000</td><td>— (mây)</td><td>lần đầu ~730 ms</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Hệ quả cho các mặc định: <code>tev1:4b-q4_K_M</code> làm classifier mặc định — warm p95 144 ms nằm trong hạn 400 ms, chiếm 3,7 GB và để lại khoảng 3,1 GiB VRAM cho phần còn lại; <code>nimble:9b-q4_K_M</code> chậm hơn, tốn 6,0 GB và kém hơn trên cùng bộ dữ liệu nên chỉ giữ cho tác vụ cần chọn phần tử; backend Gemini không dính 429 trong khoảng 100 request; backend OpenRouter chỉ dùng làm fallback vì bị giới hạn tốc độ. Model phải được nạp sẵn vì khởi động lạnh mất 2,5–3,5 s — đã có cơ chế warm ở DES-G4-028. Cùng bộ số đo này là căn cứ chọn driver cho sub-agent trình duyệt (mặc định <code>nimble:9b-q4_K_M</code>, không có thì <code>gemini-decision-1</code> nếu có khóa), chi tiết thuộc trang thiết kế trình duyệt.</p>
+            <p>Hệ quả cho các mặc định: <code>tev1:4b-q4_K_M</code> làm classifier mặc định — warm p95 144 ms nằm trong hạn 400 ms, chiếm 3,7 GB và để lại khoảng 3,1 GiB VRAM cho phần còn lại; <code>nimble:9b-q4_K_M</code> chậm hơn, tốn 6,0 GB và kém hơn trên cùng bộ dữ liệu nên chỉ giữ cho tác vụ cần chọn phần tử; backend Gemini không dính 429 trong khoảng 100 request; backend OpenRouter chỉ dùng làm fallback vì bị giới hạn tốc độ. Model phải được nạp sẵn vì khởi động lạnh mất 2,5–3,5 s — đã có cơ chế warm ở DES-G4-028. Cùng bộ số đo này là căn cứ chọn driver cho sub-agent trình duyệt (mặc định <code>nimble:9b-q4_K_M</code> khi có mặt, không có thì <code>none</code>; backend mây chỉ khi chủ dự án chọn trong cài đặt), chi tiết thuộc trang thiết kế trình duyệt.</p>
             <p>Lưu ý khi dùng tín hiệu độ tin cậy: trường <code>confidence</code> của API không phải xác suất của lớp được chọn — trên bộ dữ liệu này, trong ba ca sai tier chỉ một ca có confidence dưới 0,5, nên ngưỡng confidence đơn giản không đủ làm tín hiệu leo tầng; cần đối chiếu thêm <code>probabilities</code>.</p>
             <ul class="relations">
               <li>governed-by <a data-ref="ADR-G4-003" data-relation="governed-by" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
               <li>references <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060</a></li>
               <li>references <a data-ref="NFR-M2-002" data-relation="references" href="index.html#NFR-M2-002">NFR-M2-002 · Quyết định auto model ≤ 400 ms p95 khi model ấm, fallback tất định dưới 1 ms</a></li>
-              <li>references <a data-ref="NFR-M2-005" data-relation="references" href="index.html#NFR-M2-005">NFR-M2-005 · Một decision model ≤ 3,8 GB hoặc một model chat thường trú trên 8 GB</a></li>
+              <li>references <a data-ref="NFR-M2-005" data-relation="references" href="index.html#NFR-M2-005">NFR-M2-005 · Một decision model thường trú hoặc một model chat cục bộ trên 8 GB</a></li>
               <li>references <a data-ref="RSR-G4-004" data-relation="references" href="oss-research.html#RSR-G4-004">RSR-G4-004 · Auto model với decision model cục bộ</a></li>
             </ul>
           </section>

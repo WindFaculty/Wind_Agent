@@ -1,0 +1,46 @@
+{
+  "name": "own_usage_cache_tokens",
+  "source": "own",
+  "transform": "chat_response_to_messages",
+  "note": "Chat prompt_tokens_details.cached_tokens -> Anthropic cache_read_input_tokens.",
+  "ignore": [
+    "/id",
+    "/model",
+    "/stop_sequence",
+    "/content",
+    "/stop_reason"
+  ],
+  "input": {
+    "id": "chatcmpl_u1",
+    "object": "chat.completion",
+    "created": 1700000000,
+    "model": "chat-test-model",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "ok"
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 100,
+      "completion_tokens": 20,
+      "total_tokens": 120,
+      "prompt_tokens_details": {
+        "cached_tokens": 80
+      }
+    }
+  },
+  "expected": {
+    "role": "assistant",
+    "type": "message",
+    "usage": {
+      "input_tokens": 100,
+      "output_tokens": 20,
+      "cache_read_input_tokens": 80
+    }
+  }
+}
