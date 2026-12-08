@@ -1042,6 +1042,11 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
     {
         return Err("browser.max_steps phải từ 1 đến 200".to_string());
     }
+    if let Some(web_search) = &settings.web_search
+        && !(1..=20).contains(&web_search.max_results.get())
+    {
+        return Err("web_search.max_results phải từ 1 đến 20".to_string());
+    }
     Ok(())
 }
 
@@ -1202,6 +1207,21 @@ mod tests {
         });
         assert!(validate_settings(&settings).is_err());
         settings.browser.as_mut().expect("browser").max_steps = SafeU64::new(200);
+        assert!(validate_settings(&settings).is_ok());
+
+        settings.web_search = Some(windagent_protocol::v3::WebSearchSettings {
+            backends: vec![
+                windagent_protocol::v3::SearchBackend::GeminiGrounding,
+                windagent_protocol::v3::SearchBackend::Exa,
+            ],
+            max_results: SafeU64::new(21),
+        });
+        assert!(validate_settings(&settings).is_err());
+        settings
+            .web_search
+            .as_mut()
+            .expect("web_search")
+            .max_results = SafeU64::new(8);
         assert!(validate_settings(&settings).is_ok());
     }
 }

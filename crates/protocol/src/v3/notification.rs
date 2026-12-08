@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::v3::changeset::ChangeSetFileChange;
 use crate::v3::common::*;
 use crate::v3::session::ContentBlock;
+use crate::v3::settings::SearchBackend;
 
 pub const SESSION_UPDATE: &str = "session/update";
 pub const WORKSPACE_UPDATE: &str = "workspace/update";
@@ -72,6 +73,21 @@ pub struct TodoItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SearchCitation {
+    pub n: SafeU64,
+    pub title: String,
+    pub url: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub date: Option<String>,
+    pub backend: SearchBackend,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SessionUpdate {
     TurnStarted {
@@ -123,6 +139,12 @@ pub enum SessionUpdate {
             deserialize_with = "optional::deserialize"
         )]
         content_ref: Option<ContentRef>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        citations: Option<Vec<SearchCitation>>,
     },
     PermissionRequested {
         request_id: RequestId,

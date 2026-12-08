@@ -203,7 +203,7 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
                 }
             }
         },
-        Action::Other => Decision::Allow,
+        Action::WebSearch | Action::Other => Decision::Allow,
     }
 }
 
@@ -604,5 +604,18 @@ mod tests {
             evaluate(&action, &Rules::default()),
             evaluate(&action, &Rules::default())
         );
+    }
+
+    #[test]
+    fn web_search_needs_no_approval_even_with_deny_rules() {
+        let rules = Rules {
+            deny_path_globs: vec![r"C:\workspace\*".to_string()],
+            deny_command_prefixes: vec!["curl".to_string()],
+        };
+        assert_eq!(
+            evaluate(&Action::WebSearch, &Rules::default()),
+            Decision::Allow
+        );
+        assert_eq!(evaluate(&Action::WebSearch, &rules), Decision::Allow);
     }
 }

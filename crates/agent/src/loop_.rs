@@ -601,6 +601,7 @@ impl Session {
                 status: ToolStatus::Cancelled,
                 output_preview: None,
                 content_ref: None,
+                citations: None,
             },
             Some(turn_id),
         )
@@ -794,11 +795,12 @@ impl Session {
             result.outcome.untrusted_source.as_deref(),
             result.outcome.untrusted_url.as_deref(),
         );
+        let inline_limit = result.outcome.inline_limit.unwrap_or(INLINE_TOOL_LIMIT);
         let (inline, content_ref) = fit_inline(
             self,
             &wrapped,
             result.outcome.content_ref.clone(),
-            INLINE_TOOL_LIMIT,
+            inline_limit,
         )?;
         self.complete_item(Item::ToolResult {
             item_id: new_item_id(),
@@ -808,6 +810,7 @@ impl Session {
             text: inline.clone(),
             is_error: result.outcome.is_error,
             content_ref: content_ref.clone(),
+            citations: result.outcome.citations.clone(),
         })
         .await?;
         let status = if result.outcome.is_error {
@@ -821,6 +824,7 @@ impl Session {
                 status,
                 output_preview: Some(truncate_chars(&inline, 400)),
                 content_ref,
+                citations: result.outcome.citations.clone(),
             },
             Some(turn_id),
         )
@@ -909,6 +913,9 @@ fn tool_title(name: &str, args: &Value) -> String {
     }
     if let Some(command) = args.get("command").and_then(Value::as_str) {
         return format!("{name}: {}", truncate_chars(command, 80));
+    }
+    if let Some(query) = args.get("query").and_then(Value::as_str) {
+        return format!("{name}: {}", truncate_chars(query, 80));
     }
     name.to_string()
 }
