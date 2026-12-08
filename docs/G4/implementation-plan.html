@@ -166,7 +166,7 @@
         <header class="page-head">
           <p class="kicker">G4 · Kiến trúc M2</p>
           <h1>Kế hoạch triển khai M2</h1>
-          <p class="lede">Mười hai giai đoạn F0..F11 trên nhánh <code>feat/m2</code>, mỗi giai đoạn một worker trong git worktree với tiêu chí thoát rõ ràng, quan hệ tới các thực thể thiết kế <code>DES-G4/UI-G4/SEC-G4</code> và yêu cầu <code>REQ-M2/NFR-M2</code>, bảng truy vết yêu cầu vào giai đoạn và điều kiện tuyên bố M2 hoàn thành. F0 đã merge (commit <code>6ef5d05</code>); F1 đang triển khai.</p>
+          <p class="lede">Mười hai giai đoạn F0..F11 trên nhánh <code>feat/m2</code>, mỗi giai đoạn một worker trong git worktree với tiêu chí thoát rõ ràng, quan hệ tới các thực thể thiết kế <code>DES-G4/UI-G4/SEC-G4</code> và yêu cầu <code>REQ-M2/NFR-M2</code>, bảng truy vết yêu cầu vào giai đoạn và điều kiện tuyên bố M2 hoàn thành. F0–F10 đã merge; F11 đang triển khai (cập nhật tài liệu G4 khớp mã).</p>
           <!-- winddoc:sync meta -->
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-G4-009</code></dd></div>
@@ -211,10 +211,10 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
         └─► F9 · UI shell  (sau F1, song song với F2–F8)  [xong · merge b885f224, fa5910a9]
                 │
                 ▼
-        F10 · UI tính năng  (sau F3–F8 và F9)  [đang làm]
+        F10 · UI tính năng  (sau F3–F8 và F9)  [xong · merge 7c61ee46, 0e6aa641]
                 │
                 ▼
-        F11 · Tài liệu  (sau cùng)</code></pre>
+        F11 · Tài liệu  (sau cùng)  [đang làm]</code></pre>
             </figure>
             <div class="callout">
               <strong>Chạy song song</strong>
@@ -238,10 +238,10 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
                   <tr><th scope="row"><a href="#TASK-G4-006">F5</a> · Loopback và agent ngoài</th><td>Cổng loopback trên 127.0.0.1 với token theo lượt chạy; nối Claude Code và Codex; chặn search native mà client khai báo — <span class="chip" data-state="done">Xong</span> (merge <code>a1e27ed6</code>)</td><td>F1</td><td>e2e với mock upstream đạt; token 256-bit mỗi lượt, thu hồi khi agent thoát (NFR-M2-006) — overhead dịch p95 0,62–0,95 ms (NFR-M2-001); chạy thật Claude Code/Codex qua loopback để ở F11</td></tr>
                   <tr><th scope="row"><a href="#TASK-G4-007">F6</a> · Web search</th><td>Tool <code>web_search</code> với backend Gemini grounding và Exa; khối kết quả dán nhãn không tin cậy kèm trích dẫn — <span class="chip" data-state="done">Xong</span> (merge <code>5029d771</code>)</td><td>F1</td><td>hai backend API hoạt động; nhãn untrusted và citation hiện trong chat — gọi thật: Exa 1,7 s, Gemini grounding (gemini-2.5-flash-lite) 2,9 s; hiển thị citation ở F10</td></tr>
                   <tr><th scope="row"><a href="#TASK-G4-008">F7</a> · Trình duyệt</th><td>Crate <code>browser</code> khởi chạy Edge với profile bền trong Job Object; mười tool trình duyệt; ba nhóm hỏi; sub-agent trình duyệt; <code>browser/*</code>; <code>browser/update</code> — <span class="chip" data-state="done">Xong</span> (merge <code>6cf89dc4</code>, <code>171621e1</code>)</td><td>F1</td><td>launch tới trang đầu ≤ 3 s (NFR-M2-003); mười tool và năm phương thức browser hoạt động — đo headless: 995 ms</td></tr>
-                  <tr><th scope="row"><a href="#TASK-G4-009">F8</a> · Sandbox</th><td>Restricted token + Job Object gắn lúc tạo tiến trình; ACL có nhật ký và dọn khi khởi động; TEMP/cache theo lượt chạy; lệnh tải mạng chạy <code>job_only</code> — <span class="chip" data-state="done">Xong</span> (merge <code>d8669ac8</code>)</td><td>F1</td><td>overhead spawn ≤ 150 ms mỗi lệnh (NFR-M2-004); chuỗi công cụ build/test mẫu chạy được dưới restricted token — đo release: spawn chênh &lt; 0,4 ms so với job_only; cấp quyền workspace lần đầu khoảng 280 ms cho 5.000 tệp (một lần), các lần sau khoảng 0,5 ms</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-009">F8</a> · Sandbox</th><td>Restricted token + Job Object gắn lúc tạo tiến trình; ACL bền có nhật ký và dọn ACE cũ khi khởi động; TEMP theo lượt chạy, cache gói bền; lệnh tải mạng chạy <code>job_only</code> — <span class="chip" data-state="done">Xong</span> (merge <code>d8669ac8</code>)</td><td>F1</td><td>overhead spawn ≤ 150 ms mỗi lệnh (NFR-M2-004); chuỗi công cụ build/test mẫu chạy được dưới restricted token — đo release: spawn chênh &lt; 0,4 ms so với job_only; cấp quyền workspace lần đầu khoảng 280 ms cho 5.000 tệp (một lần), các lần sau khoảng 0,5 ms</td></tr>
                   <tr><th scope="row"><a href="#TASK-G4-010">F9</a> · UI shell</th><td>Làm lại khung UI: layout store, activity bar, side view, nhóm trung tâm, info pane, hai theme, bộ icon — <span class="chip" data-state="done">Xong</span> (merge <code>b885f224</code>, <code>fa5910a9</code>)</td><td>F1 (song song với F2–F8)</td><td>chat ảo hóa cuộn 60 fps với 2.000 item, vẽ khung lần đầu ≤ 2 s (NFR-M2-007)</td></tr>
-                  <tr><th scope="row"><a href="#TASK-G4-011">F10</a> · UI tính năng</th><td>Tính năng UI trên nền F3–F8: model picker "Tự động" và tiêu đề lượt <code>RoutingDecided</code>, ngân sách/mức dùng, panel Ollama, tab Trình duyệt, kiểm tra khóa — <span class="chip" data-state="active">Đang làm</span></td><td>F3–F8, F9</td><td>các tính năng chạy được với backend thật của F3–F8</td></tr>
-                  <tr><th scope="row"><a href="#TASK-G4-012">F11</a> · Tài liệu</th><td>Báo cáo triển khai M2, bằng chứng, lượt chạy nghiệm thu; cập nhật các trang G4 khớp mã</td><td>F0–F10</td><td>báo cáo viết xong kèm bằng chứng; tài liệu G4 khớp hiện trạng mã</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-011">F10</a> · UI tính năng</th><td>Tính năng UI trên nền F3–F8: model picker "Tự động" và tiêu đề lượt <code>RoutingDecided</code>, ngân sách/mức dùng, panel Ollama, tab Trình duyệt, kiểm tra khóa — <span class="chip" data-state="done">Xong</span> (merge <code>7c61ee46</code>, <code>0e6aa641</code>)</td><td>F3–F8, F9</td><td>các tính năng chạy được với backend thật của F3–F8</td></tr>
+                  <tr><th scope="row"><a href="#TASK-G4-012">F11</a> · Tài liệu</th><td>Báo cáo triển khai M2, bằng chứng, lượt chạy nghiệm thu; cập nhật các trang G4 khớp mã — <span class="chip" data-state="active">Đang làm</span></td><td>F0–F10</td><td>báo cáo viết xong kèm bằng chứng; tài liệu G4 khớp hiện trạng mã</td></tr>
                 </tbody>
               </table>
             </div>
@@ -325,7 +325,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
             <section id="TASK-G4-004" class="entity" data-type="task" data-status="in-review">
               <div class="entity-head">
                 <h3>TASK-G4-004 · F3 · Router: lỗi, breaker, ngân sách</h3>
-                <span class="chip" data-state="active">Đang làm</span>
+                <span class="chip" data-state="done">Xong</span>
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1</dd>
@@ -348,7 +348,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
             <section id="TASK-G4-005" class="entity" data-type="task" data-status="in-review">
               <div class="entity-head">
                 <h3>TASK-G4-005 · F4 · Ollama, decision client và auto model</h3>
-                <span class="chip" data-state="planned">Chưa bắt đầu</span>
+                <span class="chip" data-state="done">Xong</span>
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1</dd>
@@ -371,7 +371,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
             <section id="TASK-G4-006" class="entity" data-type="task" data-status="in-review">
               <div class="entity-head">
                 <h3>TASK-G4-006 · F5 · Cổng loopback và agent ngoài</h3>
-                <span class="chip" data-state="planned">Chưa bắt đầu</span>
+                <span class="chip" data-state="done">Xong</span>
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1</dd>
@@ -394,7 +394,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
             <section id="TASK-G4-007" class="entity" data-type="task" data-status="in-review">
               <div class="entity-head">
                 <h3>TASK-G4-007 · F6 · Tool web_search</h3>
-                <span class="chip" data-state="planned">Chưa bắt đầu</span>
+                <span class="chip" data-state="done">Xong</span>
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1</dd>
@@ -417,7 +417,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
             <section id="TASK-G4-008" class="entity" data-type="task" data-status="in-review">
               <div class="entity-head">
                 <h3>TASK-G4-008 · F7 · Trình duyệt và sub-agent trình duyệt</h3>
-                <span class="chip" data-state="planned">Chưa bắt đầu</span>
+                <span class="chip" data-state="done">Xong</span>
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1</dd>
@@ -441,14 +441,14 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
             <section id="TASK-G4-009" class="entity" data-type="task" data-status="in-review">
               <div class="entity-head">
                 <h3>TASK-G4-009 · F8 · Sandbox lệnh</h3>
-                <span class="chip" data-state="planned">Chưa bắt đầu</span>
+                <span class="chip" data-state="done">Xong</span>
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1</dd>
                 <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>d8669ac8</code></dd>
               </dl>
-              <p><strong>Mục tiêu:</strong> backend mặc định restricted token + Job Object cho <code>run_command</code>: token rút từ token người dùng qua <code>CreateRestrictedToken</code>, Job gắn ngay lúc tạo tiến trình; ACL cấp quyền ghi workspace theo capability SID có nhật ký và dọn khi khởi động; TEMP/cache theo lượt chạy; lệnh tải mạng sau phê duyệt chạy Job Object thuần.</p>
-              <p><strong>Phạm vi:</strong> <code>crates/platform</code> (restricted token <code>WRITE_RESTRICTED</code> + capability SID mỗi lần chạy, <code>PROC_THREAD_ATTRIBUTE_JOB_LIST</code>, ACL cấp/thu qua Win32 API kèm nhật ký, quét dọn ACE sót lúc khởi động sau crash); <code>crates/policy</code> (chọn backend theo từng lệnh: <code>restricted</code> mặc định, <code>job_only</code> cho nhóm <code>install_or_download</code>); thư mục scratch dưới profile cho <code>TEMP</code>/<code>TMP</code> và cache gói bắt buộc ghi được.</p>
+              <p><strong>Mục tiêu:</strong> backend mặc định restricted token + Job Object cho <code>run_command</code>: token rút từ token người dùng qua <code>CreateRestrictedToken</code>, Job gắn ngay lúc tạo tiến trình; ACL cấp quyền ghi workspace theo capability SID ổn định, bền và có nhật ký, dọn ACE cũ khi khởi động; TEMP theo lượt chạy, cache gói bền; lệnh tải mạng sau phê duyệt chạy Job Object thuần.</p>
+              <p><strong>Phạm vi:</strong> <code>crates/platform</code> (restricted token <code>WRITE_RESTRICTED</code> + capability SID ổn định theo workspace, <code>PROC_THREAD_ATTRIBUTE_JOB_LIST</code>, ACL cấp/thu qua Win32 API kèm nhật ký, quét dọn ACE sót lúc khởi động sau crash); <code>crates/policy</code> (chọn backend theo từng lệnh: <code>restricted</code> mặc định, <code>job_only</code> cho nhóm <code>install_or_download</code>/<code>git_remote_or_reset</code> hoặc khi lệnh bật <code>network</code>); thư mục scratch dưới profile cho <code>TEMP</code>/<code>TMP</code> và cache gói ghi được.</p>
               <p><strong>Kiểm thử thêm:</strong> overhead spawn ≤ 150 ms mỗi lệnh (P1 đo chênh lệch trong ±2,5 ms so với spawn thường); ghi ngoài workspace bị từ chối; trần bộ nhớ và số tiến trình có hiệu lực; ACL thu về đúng baseline của thư mục cha sau teardown và dọn sạch sau crash; <code>bun install</code> và <code>bun test</code> chạy được dưới restricted token khi TEMP/cache chuyển hướng; <code>curl</code> HTTPS qua Schannel hỏng dưới restricted token nên lệnh tải mạng chạy <code>job_only</code>.</p>
               <p><strong>Tiêu chí thoát:</strong> NFR-M2-004 đạt; chuỗi công cụ build/test mẫu chạy trọn dưới restricted token.</p>
               <p><strong>Rủi ro:</strong> restricted token vẫn đọc được gần như toàn bộ profile người dùng — lớp dự phòng là nhóm phải hỏi <code>secret_file</code> của M1 (SEC-G4-012); danh sách cache nào của sản phẩm được chuyển hướng chưa quyết định ở G4 (DES-G4-072); AppContainer không dùng trong M2 vì chặn loopback và không đọc được toolchain (DES-G4-074).</p>
@@ -465,7 +465,7 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
             <section id="TASK-G4-010" class="entity" data-type="task" data-status="in-review">
               <div class="entity-head">
                 <h3>TASK-G4-010 · F9 · Làm lại khung UI</h3>
-                <span class="chip" data-state="active">Đang làm</span>
+                <span class="chip" data-state="done">Xong</span>
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F1 (song song với F2–F8)</dd>
@@ -487,11 +487,11 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
             <section id="TASK-G4-011" class="entity" data-type="task" data-status="in-review">
               <div class="entity-head">
                 <h3>TASK-G4-011 · F10 · Tính năng UI trên F3–F8</h3>
-                <span class="chip" data-state="planned">Chưa bắt đầu</span>
+                <span class="chip" data-state="done">Xong</span>
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F3–F8, F9</dd>
-                <dt>Trạng thái</dt><dd>đang làm trên nhánh worktree (F10a, F10b)</dd>
+                <dt>Trạng thái</dt><dd>đã merge vào <code>feat/m2</code>, commit <code>7c61ee46</code> (F10b) và <code>0e6aa641</code> (F10a)</dd>
               </dl>
               <p><strong>Mục tiêu:</strong> dựng các tính năng giao diện cần backend của F3–F8 trên khung F9: model picker với mục "Tự động", tiêu đề lượt mang lý do auto model, màn model/mức dùng/ngân sách/Ollama kèm kiểm tra khóa, tab Trình duyệt với live view và thẻ hỏi quyền inline cho ba nhóm trình duyệt.</p>
               <p><strong>Phạm vi:</strong> <code>apps/desktop/src</code>: composer và model picker; tiêu đề lượt đọc sự kiện <code>RoutingDecided</code>; màn model đọc <code>ollama/status</code>, <code>budgets/status</code> và <code>cost_usd</code> của <code>usage/summary</code>; nút "Kiểm tra khóa" gọi <code>providers/test</code> sau khi trim và kiểm tra định dạng; tab Trình duyệt đọc <code>browser/update</code>, <code>BrowserStep</code> và khung hình qua <code>blob/read</code>.</p>
@@ -509,11 +509,11 @@ F1 · Giao thức và cài đặt  [xong · merge d2cc3f7] (đứng trước m�
             <section id="TASK-G4-012" class="entity" data-type="task" data-status="in-review">
               <div class="entity-head">
                 <h3>TASK-G4-012 · F11 · Tài liệu và nghiệm thu M2</h3>
-                <span class="chip" data-state="planned">Chưa bắt đầu</span>
+                <span class="chip" data-state="active">Đang làm</span>
               </div>
               <dl class="kv">
                 <dt>Phụ thuộc</dt><dd>F0–F10</dd>
-                <dt>Trạng thái</dt><dd>chưa bắt đầu</dd>
+                <dt>Trạng thái</dt><dd>đang làm: cập nhật các trang G4 khớp mã hiện tại</dd>
               </dl>
               <p><strong>Mục tiêu:</strong> sau cùng, cập nhật tài liệu G4 khớp mã hiện tại và viết báo cáo triển khai M2 kèm bằng chứng và lượt chạy nghiệm thu.</p>
               <p><strong>Phạm vi:</strong> <code>docs/G4</code>: báo cáo triển khai M2, thư mục bằng chứng, cập nhật trang tổng quan và năm trang thiết kế theo hiện trạng mã sau F10.</p>
