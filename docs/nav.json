@@ -79,7 +79,12 @@
       "pages": [
         { "path": "docs/G4/index.html", "title": "Tổng quan kiến trúc M2" },
         { "path": "docs/G4/oss-research.html", "title": "Nghiên cứu OSS và câu hỏi M2" },
-        { "path": "docs/G4/poc-results.html", "title": "Kết quả PoC M2" }
+        { "path": "docs/G4/poc-results.html", "title": "Kết quả PoC M2" },
+        { "path": "docs/G4/protocol-v3-m2.html", "title": "Bổ sung giao thức v3" },
+        { "path": "docs/G4/model-gateway-m2.html", "title": "Model gateway M2" },
+        { "path": "docs/G4/web-and-browser.html", "title": "Web search và trình duyệt" },
+        { "path": "docs/G4/sandbox-m2.html", "title": "Sandbox và bảo mật M2" },
+        { "path": "docs/G4/desktop-ui-m2.html", "title": "Giao diện desktop M2" }
       ]
     },
     {
@@ -114,6 +119,7 @@
         { "path": "docs/adr/ADR-G3-009-schema-and-ts-types.html", "title": "G3-009 · Schema và kiểu TS" },
         { "path": "docs/adr/ADR-G4-001-loopback-gateway-translation.html", "title": "G4-001 · Cổng loopback và dịch giao thức" },
         { "path": "docs/adr/ADR-G4-002-routing-failover-budgets.html", "title": "G4-002 · Định tuyến, failover, ngân sách" },
+        { "path": "docs/adr/ADR-G4-003-local-models-auto-model.html", "title": "G4-003 · Model cục bộ và auto model" },
         { "path": "docs/adr/ADR-G4-004-web-search.html", "title": "G4-004 · Web search đa backend" },
         { "path": "docs/adr/ADR-G4-005-browser-control-cdp.html", "title": "G4-005 · Trình duyệt qua CDP gốc" },
         { "path": "docs/adr/ADR-G4-006-command-sandbox.html", "title": "G4-006 · Sandbox cho lệnh chạy" },

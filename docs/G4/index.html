@@ -91,6 +91,11 @@
         <li><a href="index.html" aria-current="page">Tổng quan kiến trúc M2</a></li>
         <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
         <li><a href="poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="desktop-ui-m2.html">Giao diện desktop M2</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -123,6 +128,7 @@
         <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
         <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
         <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
         <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
         <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
         <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
@@ -159,7 +165,7 @@
         <header class="page-head">
           <p class="kicker">G4 · Kiến trúc M2</p>
           <h1>Tổng quan kiến trúc M2</h1>
-          <p class="lede">Trang mở đầu cho mốc M2: mục tiêu, phạm vi, trạng thái văn bản và quy trình của gate G4. M1 đã hoàn thành; M2 đang ở bước nghiên cứu xong — mười một quyết định còn là đề xuất, chờ ADR và PoC. Yêu cầu REQ-M2/NFR-M2 sẽ được định nghĩa ở bước thiết kế, chưa có trong trang này.</p>
+          <p class="lede">Trang mở đầu cho mốc M2: mục tiêu, phạm vi, trạng thái văn bản và quy trình của gate G4. M1 đã hoàn thành; M2 đang ở bước nghiên cứu xong — mười một quyết định còn là đề xuất, chờ ADR và PoC. Yêu cầu M2 (<code>REQ-M2-001..013</code>, <code>NFR-M2-001..007</code>) được định nghĩa ở mục "Yêu cầu M2" của trang này.</p>
           <!-- winddoc:sync meta -->
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-G4-001</code></dd></div>
@@ -209,6 +215,299 @@
             </ul>
           </section>
 
+          <section id="yeu-cau-m2">
+            <h2>Yêu cầu M2</h2>
+            <p>M2 có mười ba yêu cầu chức năng và bảy yêu cầu phi chức năng, chốt từ câu trả lời của chủ dự án (Q-M2-01..24), kết quả nghiên cứu <code>RSR-G4-001..008</code> và bốn PoC. Mỗi yêu cầu nối tới các thực thể thiết kế đặc tả nó trên các trang thiết kế G4: giao thức (<code>DES-G4-001..019</code>), model gateway (<code>DES-G4-020..049</code>), web và trình duyệt (<code>DES-G4-050..069</code>), sandbox (<code>DES-G4-070..079</code>) và giao diện (<code>UI-G4-001..039</code>). Mọi thực thể giữ trạng thái in-review cho tới khi chủ dự án duyệt.</p>
+            <h3 id="yeu-cau-chuc-nang-m2">Yêu cầu chức năng M2 (<code>REQ-M2-001..013</code>)</h3>
+
+            <section id="REQ-M2-001" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-001 · Cổng loopback cho agent ngoài do WindAgent khởi chạy</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Cổng loopback của gateway phục vụ agent ngoài do WindAgent khởi chạy (Codex CLI qua OpenAI Responses, Claude Code qua Anthropic Messages), token theo từng lần chạy; cổng chỉ mở khi một agent như vậy đang chạy. (Q-M2-01, Q-M2-13)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-018" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-018">DES-G4-018 · HostSettings: browser, sandbox, agent ngoài và ui_layout</a>, <a data-ref="DES-G4-022" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-022">DES-G4-022 · Cổng loopback</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-001" data-relation="references" href="oss-research.html#RSR-G4-001">RSR-G4-001 · Loopback và dịch giao thức 3×3 cho agent ngoài</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-001" data-relation="references" href="../adr/ADR-G4-001-loopback-gateway-translation.html#ADR-G4-001">ADR-G4-001 · Cổng loopback và dịch giao thức cho agent ngoài</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M2-002" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-002 · Dịch giao thức 3×3</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Dịch giao thức 3×3 giữa OpenAI Chat Completions, OpenAI Responses và Anthropic Messages: request, response và stream. (Q-M2-01)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-021" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-021">DES-G4-021 · IR chuẩn và sáu bộ chuyển đổi</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-001" data-relation="references" href="oss-research.html#RSR-G4-001">RSR-G4-001 · Loopback và dịch giao thức 3×3 cho agent ngoài</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-001" data-relation="references" href="../adr/ADR-G4-001-loopback-gateway-translation.html#ADR-G4-001">ADR-G4-001 · Cổng loopback và dịch giao thức cho agent ngoài</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M2-003" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-003 · Failover trước byte đầu và circuit breaker</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Failover trước byte đầu cộng circuit breaker theo từng <code>provider::model</code>; timeout trước byte đầu được xếp vào lớp được thử lại (vết còn lại của M1). (Q-M2-01, Q-M2-03)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-023" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-023">DES-G4-023 · Lớp lỗi, thử lại và failover</a>, <a data-ref="DES-G4-024" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-024">DES-G4-024 · Circuit breaker</a>, <a data-ref="DES-G4-016" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-016">DES-G4-016 · HostSettings: budgets và routing</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-002" data-relation="references" href="oss-research.html#RSR-G4-002">RSR-G4-002 · Failover, circuit breaker và ngân sách</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-002" data-relation="references" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M2-004" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-004 · Ngân sách USD</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Ngân sách tính bằng USD (tổng và theo provider, theo ngày hoặc tháng); tắt cho tới khi chủ dự án đặt giới hạn; vượt ngân sách thì chuyển sang model miễn phí/cục bộ và nói rõ trong chat; chỉ chặn khi không còn model nào hợp lệ. (Q-M2-14, Q-M2-23)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-025" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-025">DES-G4-025 · Ngân sách và bảng giá</a>, <a data-ref="DES-G4-016" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-016">DES-G4-016 · HostSettings: budgets và routing</a>, <a data-ref="DES-G4-011" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-011">DES-G4-011 · budgets/status</a>, <a data-ref="DES-G4-006" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-006">DES-G4-006 · Biến thể RoutingDecided</a>, <a data-ref="DES-G4-009" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-009">DES-G4-009 · stop_reason budget_exhausted và old_path của rename</a>, <a data-ref="UI-G4-005" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-005">UI-G4-005 · Hội thoại: tiêu đề lượt và lý do auto model</a>, <a data-ref="UI-G4-015" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-015">UI-G4-015 · Model, mức dùng, ngân sách, Ollama và kiểm tra khóa</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-002" data-relation="references" href="oss-research.html#RSR-G4-002">RSR-G4-002 · Failover, circuit breaker và ngân sách</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-002" data-relation="references" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M2-005" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-005 · Provider Ollama và model cục bộ</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Provider Ollama (model cục bộ) với khám phá danh mục và một model thường trú theo VRAM. (Q-M2-01, Q-M2-08)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-026" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-026">DES-G4-026 · Provider Ollama</a>, <a data-ref="DES-G4-002" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-002">DES-G4-002 · Provider Ollama và AuthKind::None</a>, <a data-ref="DES-G4-004" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-004">DES-G4-004 · Trường danh mục model</a>, <a data-ref="DES-G4-013" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-013">DES-G4-013 · ollama/pull và ollama/status</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-003" data-relation="references" href="oss-research.html#RSR-G4-003">RSR-G4-003 · Ollama và model cục bộ trên 8 GB VRAM</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-003" data-relation="references" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M2-006" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-006 · Auto model</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Auto model: mỗi lượt của người dùng chọn model theo loại và độ khó tác vụ, ưu tiên model miễn phí/cục bộ, theo sức khỏe của provider; hiển thị quyết định ra chat. (Q-M2-15)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-028" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-028">DES-G4-028 · Auto model</a>, <a data-ref="DES-G4-027" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-027">DES-G4-027 · Decision client ba backend</a>, <a data-ref="DES-G4-005" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-005">DES-G4-005 · Model ref dự phòng auto</a>, <a data-ref="DES-G4-006" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-006">DES-G4-006 · Biến thể RoutingDecided</a>, <a data-ref="UI-G4-005" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-005">UI-G4-005 · Hội thoại: tiêu đề lượt và lý do auto model</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-004" data-relation="references" href="oss-research.html#RSR-G4-004">RSR-G4-004 · Auto model với decision model cục bộ</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-003" data-relation="references" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M2-007" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-007 · Tool web_search</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Tool <code>web_search</code> với các backend Gemini grounding, Exa và trình duyệt; kết quả dán nhãn không tin cậy kèm trích dẫn. (Q-M2-06, Q-M2-12, Q-M2-19)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-050" data-relation="specified-by" href="web-and-browser.html#DES-G4-050">DES-G4-050 · Tool web_search</a>, <a data-ref="DES-G4-003" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-003">DES-G4-003 · Kiểu tool và nhóm quyền mới</a>, <a data-ref="DES-G4-017" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-017">DES-G4-017 · HostSettings: auto_model và web_search</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-005" data-relation="references" href="oss-research.html#RSR-G4-005">RSR-G4-005 · Web search đa backend</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-004" data-relation="references" href="../adr/ADR-G4-004-web-search.html#ADR-G4-004">ADR-G4-004 · Web search đa backend</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M2-008" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-008 · Điều khiển trình duyệt Microsoft Edge</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Điều khiển Microsoft Edge với profile WindAgent bền; công cụ trình duyệt cho agent chính và cho sub-agent trình duyệt do decision model lái. (Q-M2-07, Q-M2-10, Q-M2-21, Q-M2-22)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-052" data-relation="specified-by" href="web-and-browser.html#DES-G4-052">DES-G4-052 · Crate browser và vòng đời Edge</a>, <a data-ref="DES-G4-054" data-relation="specified-by" href="web-and-browser.html#DES-G4-054">DES-G4-054 · Bộ công cụ trình duyệt</a>, <a data-ref="DES-G4-055" data-relation="specified-by" href="web-and-browser.html#DES-G4-055">DES-G4-055 · Sub-agent trình duyệt</a>, <a data-ref="DES-G4-003" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-003">DES-G4-003 · Kiểu tool và nhóm quyền mới</a>, <a data-ref="UI-G4-014" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-014">UI-G4-014 · Tab Trình duyệt và view Trình duyệt</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-006" data-relation="references" href="oss-research.html#RSR-G4-006">RSR-G4-006 · Điều khiển trình duyệt qua CDP gốc</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-005" data-relation="references" href="../adr/ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M2-009" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-009 · Hỏi trước các thao tác nhạy cảm của trình duyệt</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Hỏi trước khi submit/post/mua ở trình duyệt, khi nhập credential/OTP (chủ dự án gõ) và khi tải tệp về. (Q-M2-11)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-003" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-003">DES-G4-003 · Kiểu tool và nhóm quyền mới</a>, <a data-ref="UI-G4-008" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-008">UI-G4-008 · Thẻ hỏi quyền inline</a></li>
+                <li>Bảo mật: <a data-ref="SEC-G4-002" data-relation="references" href="web-and-browser.html#SEC-G4-002">SEC-G4-002 · Ba nhóm hỏi mới của trình duyệt</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-006" data-relation="references" href="oss-research.html#RSR-G4-006">RSR-G4-006 · Điều khiển trình duyệt qua CDP gốc</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-005" data-relation="references" href="../adr/ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M2-010" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-010 · Sandbox lệnh bằng restricted token</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Sandbox cho lệnh chạy: restricted token + Job Object làm mặc định. (Q-M2-02, Q-M2-16)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-070" data-relation="specified-by" href="sandbox-m2.html#DES-G4-070">DES-G4-070 · Backend restricted token + Job Object</a>, <a data-ref="DES-G4-071" data-relation="specified-by" href="sandbox-m2.html#DES-G4-071">DES-G4-071 · ACL có nhật ký và dọn khi khởi động</a>, <a data-ref="DES-G4-072" data-relation="specified-by" href="sandbox-m2.html#DES-G4-072">DES-G4-072 · TEMP và cache theo lần chạy</a>, <a data-ref="DES-G4-073" data-relation="specified-by" href="sandbox-m2.html#DES-G4-073">DES-G4-073 · Lệnh cần mạng HTTPS</a>, <a data-ref="DES-G4-018" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-018">DES-G4-018 · HostSettings: browser, sandbox, agent ngoài và ui_layout</a></li>
+                <li>Bằng chứng: <a data-ref="POC-G4-001" data-relation="references" href="poc-results.html#POC-G4-001">POC-G4-001 · Sandbox cho lệnh: restricted token và AppContainer</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-007" data-relation="references" href="oss-research.html#RSR-G4-007">RSR-G4-007 · Sandbox Windows cho lệnh</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-006" data-relation="references" href="../adr/ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · Sandbox cho lệnh chạy</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M2-011" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-011 · Khung giao diện desktop M2</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Khung UI: activity bar + side view, agent ở giữa, pane thông tin bên phải; chat và output tool gọn; duyệt thay đổi trong tab; theme sáng/tối. (Q-M2-04, Q-M2-05, Q-M2-17, Q-M2-24)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="UI-G4-001" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-001">UI-G4-001 · Bố cục khung</a>, <a data-ref="UI-G4-002" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-002">UI-G4-002 · Thanh hoạt động và side view</a>, <a data-ref="UI-G4-003" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-003">UI-G4-003 · Nhóm trung tâm và tab</a>, <a data-ref="UI-G4-004" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-004">UI-G4-004 · Khung thông tin bên phải</a>, <a data-ref="UI-G4-006" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-006">UI-G4-006 · Dòng công cụ và nhóm đọc</a>, <a data-ref="UI-G4-011" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-011">UI-G4-011 · Duyệt thay đổi</a>, <a data-ref="UI-G4-016" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-016">UI-G4-016 · Hệ thị giác</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-008" data-relation="references" href="oss-research.html#RSR-G4-008">RSR-G4-008 · Giao diện desktop M2 và rà soát U1–U22</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Bố cục và hệ thiết kế giao diện M2</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M2-012" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-012 · Vết còn lại của M1</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Vết còn lại của M1: thao tác rename có <code>old_path</code>; phiên con trên worktree mở lại được, kèm mốc thời gian của sub-agent; stop reason tiếng Việt. (Q-M2-03)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-007" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-007">DES-G4-007 · Mốc thời gian của sub-agent</a>, <a data-ref="DES-G4-009" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-009">DES-G4-009 · stop_reason budget_exhausted và old_path của rename</a>, <a data-ref="UI-G4-013" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-013">UI-G4-013 · View Phiên</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M2-013" class="entity" data-type="requirement" data-status="in-review">
+              <div class="entity-head">
+                <h3>REQ-M2-013 · Vệ sinh khóa khi nhập</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Vệ sinh khóa khi nhập: trim, kiểm tra định dạng theo từng provider, nút "Kiểm tra khóa" thử trực tiếp (phát hiện ở P3: khóa Gemini bị dán hai lần, 78 ký tự).</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-012" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-012">DES-G4-012 · providers/test</a>, <a data-ref="DES-G4-019" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-019">DES-G4-019 · Credential cho gemini và exa</a>, <a data-ref="UI-G4-015" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-015">UI-G4-015 · Model, mức dùng, ngân sách, Ollama và kiểm tra khóa</a></li>
+                <li>Bảo mật: <a data-ref="SEC-G4-013" data-relation="references" href="sandbox-m2.html#SEC-G4-013">SEC-G4-013 · Vệ sinh khóa khi nhập</a></li>
+                <li>Bằng chứng: <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060</a></li>
+              </ul>
+            </section>
+
+            <h3 id="yeu-cau-phi-chuc-nang-m2">Yêu cầu phi chức năng M2 (<code>NFR-M2-001..007</code>)</h3>
+
+            <section id="NFR-M2-001" class="entity" data-type="nfr" data-status="in-review">
+              <div class="entity-head">
+                <h3>NFR-M2-001 · Độ cao thêm của lớp dịch giao thức</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Độ cao thêm khi dịch giao thức ở gateway &lt; 5 ms p95 mỗi request, không tính upstream; chunk stream được chuyển tiếp ngay, không đệm cả response.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-021" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-021">DES-G4-021 · IR chuẩn và sáu bộ chuyển đổi</a>, <a data-ref="DES-G4-022" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-022">DES-G4-022 · Cổng loopback</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-001" data-relation="references" href="oss-research.html#RSR-G4-001">RSR-G4-001 · Loopback và dịch giao thức 3×3 cho agent ngoài</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-001" data-relation="references" href="../adr/ADR-G4-001-loopback-gateway-translation.html#ADR-G4-001">ADR-G4-001 · Cổng loopback và dịch giao thức cho agent ngoài</a></li>
+              </ul>
+            </section>
+
+            <section id="NFR-M2-002" class="entity" data-type="nfr" data-status="in-review">
+              <div class="entity-head">
+                <h3>NFR-M2-002 · Độ trễ quyết định auto model</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Quyết định định tuyến của auto model ≤ 400 ms p95 khi decision model đã warm; fallback tất định &lt; 1 ms; không bao giờ chặn lượt lâu hơn deadline.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-028" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-028">DES-G4-028 · Auto model</a>, <a data-ref="DES-G4-027" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-027">DES-G4-027 · Decision client ba backend</a>, <a data-ref="DES-G4-017" data-relation="specified-by" href="protocol-v3-m2.html#DES-G4-017">DES-G4-017 · HostSettings: auto_model và web_search</a></li>
+                <li>Bằng chứng: <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-004" data-relation="references" href="oss-research.html#RSR-G4-004">RSR-G4-004 · Auto model với decision model cục bộ</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-003" data-relation="references" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
+              </ul>
+            </section>
+
+            <section id="NFR-M2-003" class="entity" data-type="nfr" data-status="in-review">
+              <div class="entity-head">
+                <h3>NFR-M2-003 · Độ trễ và giới hạn của trình duyệt</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Trình duyệt: launch → trang đầu ≤ 3 s; snapshot ≤ 20.000 ký tự cho model chat; mọi hành động trình duyệt có giới hạn (settle tối đa 5 s, timeout hành động 30 s).</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-052" data-relation="specified-by" href="web-and-browser.html#DES-G4-052">DES-G4-052 · Crate browser và vòng đời Edge</a>, <a data-ref="DES-G4-053" data-relation="specified-by" href="web-and-browser.html#DES-G4-053">DES-G4-053 · Snapshot và tham chiếu phần tử</a></li>
+                <li>Bằng chứng: <a data-ref="POC-G4-002" data-relation="references" href="poc-results.html#POC-G4-002">POC-G4-002 · Microsoft Edge qua chromiumoxide với profile bền</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-006" data-relation="references" href="oss-research.html#RSR-G4-006">RSR-G4-006 · Điều khiển trình duyệt qua CDP gốc</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-005" data-relation="references" href="../adr/ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a></li>
+              </ul>
+            </section>
+
+            <section id="NFR-M2-004" class="entity" data-type="nfr" data-status="in-review">
+              <div class="entity-head">
+                <h3>NFR-M2-004 · Độ cao thêm khi spawn lệnh sandbox</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Độ cao thêm khi spawn bằng restricted token ≤ 150 ms mỗi lệnh; PoC P1 đo chênh lệch median trong ±2,5 ms mỗi lần spawn.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-070" data-relation="specified-by" href="sandbox-m2.html#DES-G4-070">DES-G4-070 · Backend restricted token + Job Object</a></li>
+                <li>Bằng chứng: <a data-ref="POC-G4-001" data-relation="references" href="poc-results.html#POC-G4-001">POC-G4-001 · Sandbox cho lệnh: restricted token và AppContainer</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-007" data-relation="references" href="oss-research.html#RSR-G4-007">RSR-G4-007 · Sandbox Windows cho lệnh</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-006" data-relation="references" href="../adr/ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · Sandbox cho lệnh chạy</a></li>
+              </ul>
+            </section>
+
+            <section id="NFR-M2-005" class="entity" data-type="nfr" data-status="in-review">
+              <div class="entity-head">
+                <h3>NFR-M2-005 · Ngân sách VRAM 8 GB</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>VRAM: tối đa một decision model (≤ 3,8 GB, tev1 q4) và không thêm model nào khác, hoặc một model chat cục bộ, thường trú trên 8 GB; <code>keep_alive</code> ≤ 10 phút.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-026" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-026">DES-G4-026 · Provider Ollama</a>, <a data-ref="DES-G4-028" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-028">DES-G4-028 · Auto model</a></li>
+                <li>Bằng chứng: <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-003" data-relation="references" href="oss-research.html#RSR-G4-003">RSR-G4-003 · Ollama và model cục bộ trên 8 GB VRAM</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-003" data-relation="references" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
+              </ul>
+            </section>
+
+            <section id="NFR-M2-006" class="entity" data-type="nfr" data-status="in-review">
+              <div class="entity-head">
+                <h3>NFR-M2-006 · Khóa không lọt ra ngoài</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>Không một khóa nào lọt tới agent ngoài, WebView, log worker hay event log; token của gateway ngẫu nhiên 256-bit, theo từng lần chạy, thu hồi khi agent kết thúc.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G4-022" data-relation="specified-by" href="model-gateway-m2.html#DES-G4-022">DES-G4-022 · Cổng loopback</a></li>
+                <li>Bảo mật: <a data-ref="SEC-G4-010" data-relation="references" href="sandbox-m2.html#SEC-G4-010">SEC-G4-010 · Ranh giới khóa ở gateway loopback</a>, <a data-ref="SEC-G4-011" data-relation="references" href="sandbox-m2.html#SEC-G4-011">SEC-G4-011 · Token theo từng lượt chạy</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-001" data-relation="references" href="oss-research.html#RSR-G4-001">RSR-G4-001 · Loopback và dịch giao thức 3×3 cho agent ngoài</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-001" data-relation="references" href="../adr/ADR-G4-001-loopback-gateway-translation.html#ADR-G4-001">ADR-G4-001 · Cổng loopback và dịch giao thức cho agent ngoài</a></li>
+              </ul>
+            </section>
+
+            <section id="NFR-M2-007" class="entity" data-type="nfr" data-status="in-review">
+              <div class="entity-head">
+                <h3>NFR-M2-007 · Hiệu năng giao diện</h3>
+                <span class="chip" data-state="in-review">In review</span>
+              </div>
+              <p>UI: danh sách chat virtualised, cuộn 60 fps với 2.000 item; vẽ khung lần đầu ≤ 2 s (giữ mốc khởi động của M1).</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="UI-G4-001" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-001">UI-G4-001 · Bố cục khung</a>, <a data-ref="UI-G4-019" data-relation="specified-by" href="desktop-ui-m2.html#UI-G4-019">UI-G4-019 · Ghi chú triển khai UI</a></li>
+                <li>Nghiên cứu: <a data-ref="RSR-G4-008" data-relation="references" href="oss-research.html#RSR-G4-008">RSR-G4-008 · Giao diện desktop M2 và rà soát U1–U22</a></li>
+                <li>Quyết định: <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Bố cục và hệ thiết kế giao diện M2</a></li>
+              </ul>
+            </section>
+          </section>
+
           <section id="van-ban-g4">
             <h2>Văn bản G4</h2>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-van-ban-g4">
@@ -218,9 +517,9 @@
                 <tbody>
                   <tr><th scope="row">DOC-G4-001 · Trang này (tổng quan M2)</th><td><span class="chip" data-state="draft">Draft</span></td></tr>
                   <tr><th scope="row">DOC-G4-002 · <a data-ref="DOC-G4-002" data-relation="references" href="oss-research.html#DOC-G4-002">Nghiên cứu OSS và câu hỏi M2</a></th><td><span class="chip" data-state="draft">Draft</span></td></tr>
-                  <tr><th scope="row">ADR-G4 cho DM2-01..11</th><td><span class="chip" data-state="planned">Chưa có</span></td></tr>
-                  <tr><th scope="row">Kết quả PoC P1–P4 · <a data-ref="DOC-G4-003" data-relation="references" href="poc-results.html#DOC-G4-003">DOC-G4-003</a></th><td><span class="chip" data-state="draft">Draft</span> — P1, P2, P4 xong; P3 đang đo</td></tr>
-                  <tr><th scope="row">Thiết kế kiến trúc M2</th><td><span class="chip" data-state="planned">Chưa có</span></td></tr>
+                  <tr><th scope="row">ADR-G4-001..007 · <a href="../adr/index.html">Sổ ADR</a></th><td><span class="chip" data-state="in-review">In review</span></td></tr>
+                  <tr><th scope="row">Kết quả PoC P1–P4 · <a data-ref="DOC-G4-003" data-relation="references" href="poc-results.html#DOC-G4-003">DOC-G4-003</a></th><td><span class="chip" data-state="draft">Draft</span> — P1–P4 xong</td></tr>
+                  <tr><th scope="row">Thiết kế M2 · <a href="protocol-v3-m2.html">giao thức</a>, <a href="model-gateway-m2.html">model gateway</a>, <a href="web-and-browser.html">web và trình duyệt</a>, <a href="sandbox-m2.html">sandbox và bảo mật</a>, <a href="desktop-ui-m2.html">giao diện</a></th><td><span class="chip" data-state="in-review">In review</span></td></tr>
                   <tr><th scope="row">Kế hoạch triển khai M2</th><td><span class="chip" data-state="planned">Chưa có</span></td></tr>
                 </tbody>
               </table>
@@ -231,10 +530,10 @@
             <h2>Quy trình G4</h2>
             <ol class="flow">
               <li><strong>Nghiên cứu</strong><span>xong 08/12/2026: 18 dự án OSS, sáu vòng hỏi đáp, DM2-01..11 và PoC P1–P4 đề xuất</span></li>
-              <li><strong>ADR/PoC</strong><span>đang làm: chốt DM2-01..11 bằng ADR-G4; PoC P1, P2, P4 xong, P3 đang đo — xem <a href="poc-results.html">Kết quả PoC M2</a></span></li>
-              <li><strong>Thiết kế</strong><span>chưa có: trang kiến trúc M2, định nghĩa REQ-M2/NFR-M2</span></li>
+              <li><strong>ADR/PoC</strong><span>xong 08/12/2026: ADR-G4-001..007 chờ duyệt; PoC P1–P4 xong — xem <a href="poc-results.html">Kết quả PoC M2</a></span></li>
+              <li><strong>Thiết kế</strong><span>xong bản chờ duyệt: REQ-M2/NFR-M2 trên trang này và năm trang thiết kế M2</span></li>
               <li><strong>Kế hoạch</strong><span>chưa có: kế hoạch triển khai M2</span></li>
-              <li><strong>Triển khai</strong><span>trên nhánh feat/m2</span></li>
+              <li><strong>Triển khai</strong><span>trên nhánh feat/m2; F0 (bốn việc tồn đọng M1) đã xong</span></li>
             </ol>
             <p>Chủ dự án chọn cách chạy thẳng tới triển khai như M1 (Q-M2-20); mỗi văn bản vẫn chờ chủ dự án duyệt trạng thái.</p>
           </section>
@@ -259,6 +558,32 @@
           </ul>
         </li>
         <li><a href="#ngoai-pham-vi">Ngoài phạm vi M2</a></li>
+        <li><a href="#yeu-cau-m2">Yêu cầu M2</a>
+          <ul>
+            <li><a href="#yeu-cau-chuc-nang-m2">Yêu cầu chức năng M2 (REQ-M2-001..013)</a></li>
+            <li><a href="#REQ-M2-001">REQ-M2-001 · Cổng loopback cho agent ngoài do WindAgent khởi chạy</a></li>
+            <li><a href="#REQ-M2-002">REQ-M2-002 · Dịch giao thức 3×3</a></li>
+            <li><a href="#REQ-M2-003">REQ-M2-003 · Failover trước byte đầu và circuit breaker</a></li>
+            <li><a href="#REQ-M2-004">REQ-M2-004 · Ngân sách USD</a></li>
+            <li><a href="#REQ-M2-005">REQ-M2-005 · Provider Ollama và model cục bộ</a></li>
+            <li><a href="#REQ-M2-006">REQ-M2-006 · Auto model</a></li>
+            <li><a href="#REQ-M2-007">REQ-M2-007 · Tool web_search</a></li>
+            <li><a href="#REQ-M2-008">REQ-M2-008 · Điều khiển trình duyệt Microsoft Edge</a></li>
+            <li><a href="#REQ-M2-009">REQ-M2-009 · Hỏi trước các thao tác nhạy cảm của trình duyệt</a></li>
+            <li><a href="#REQ-M2-010">REQ-M2-010 · Sandbox lệnh bằng restricted token</a></li>
+            <li><a href="#REQ-M2-011">REQ-M2-011 · Khung giao diện desktop M2</a></li>
+            <li><a href="#REQ-M2-012">REQ-M2-012 · Vết còn lại của M1</a></li>
+            <li><a href="#REQ-M2-013">REQ-M2-013 · Vệ sinh khóa khi nhập</a></li>
+            <li><a href="#yeu-cau-phi-chuc-nang-m2">Yêu cầu phi chức năng M2 (NFR-M2-001..007)</a></li>
+            <li><a href="#NFR-M2-001">NFR-M2-001 · Độ cao thêm của lớp dịch giao thức</a></li>
+            <li><a href="#NFR-M2-002">NFR-M2-002 · Độ trễ quyết định auto model</a></li>
+            <li><a href="#NFR-M2-003">NFR-M2-003 · Độ trễ và giới hạn của trình duyệt</a></li>
+            <li><a href="#NFR-M2-004">NFR-M2-004 · Độ cao thêm khi spawn lệnh sandbox</a></li>
+            <li><a href="#NFR-M2-005">NFR-M2-005 · Ngân sách VRAM 8 GB</a></li>
+            <li><a href="#NFR-M2-006">NFR-M2-006 · Khóa không lọt ra ngoài</a></li>
+            <li><a href="#NFR-M2-007">NFR-M2-007 · Hiệu năng giao diện</a></li>
+          </ul>
+        </li>
         <li><a href="#van-ban-g4">Văn bản G4</a></li>
         <li><a href="#quy-trinh">Quy trình G4</a></li>
       </ul>

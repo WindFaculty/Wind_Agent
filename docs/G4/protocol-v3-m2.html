@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G4-004">
+  <meta name="winddoc:type" content="design">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Bổ sung giao thức v3 cho M2 · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G4 · Kiến trúc M2</a></li>
+        <li aria-current="page">Bổ sung giao thức v3</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="protocol-v3-m2.html" aria-current="page">Bổ sung giao thức v3</a></li>
+        <li><a href="model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="desktop-ui-m2.html">Giao diện desktop M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G4-004" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G4 · Thiết kế M2</p>
+          <h1>Bổ sung giao thức v3 cho M2</h1>
+          <p class="lede">Phần giao thức v3 thêm cho M2 theo bảy ADR-G4: nguyên tắc cộng thêm, kiểu chung (provider Ollama, tool search/browser, nhóm quyền trình duyệt, trường danh mục model, model ref auto), biến thể session/update mới, thông báo browser/update với khung hình qua blob, các phương thức budgets/providers/ollama/browser, phần bổ sung HostSettings và credential cho gemini/exa. Trang giữ trạng thái in-review cho tới khi chủ dự án duyệt.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G4-004</code></dd></div>
+            <div><dt>Loại</dt><dd>design</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Trang định nghĩa mười chín thiết kế chia bảy nhóm: nguyên tắc bổ sung (<a href="#DES-G4-001">DES-G4-001</a>); kiểu chung (<a href="#DES-G4-002">DES-G4-002</a>–<a href="#DES-G4-005">DES-G4-005</a>); biến thể <code>session/update</code> mới (<a href="#DES-G4-006">DES-G4-006</a>–<a href="#DES-G4-009">DES-G4-009</a>); thông báo <code>browser/update</code> và khung hình qua blob (<a href="#DES-G4-010">DES-G4-010</a>); phương thức mới (<a href="#DES-G4-011">DES-G4-011</a>–<a href="#DES-G4-015">DES-G4-015</a>); HostSettings bổ sung (<a href="#DES-G4-016">DES-G4-016</a>–<a href="#DES-G4-018">DES-G4-018</a>); credential cho gemini/exa (<a href="#DES-G4-019">DES-G4-019</a>). Toàn bộ theo các quyết định ADR-G4-001..007; phần bổ sung giao thức rơi vào pha F1 (sinh lại schema/TS theo <a data-ref="ADR-G3-009" data-relation="references" href="../adr/ADR-G3-009-schema-and-ts-types.html#ADR-G3-009">ADR-G3-009</a>), riêng hai vết còn lại của M1 (mốc thời gian sub-agent, <code>old_path</code> của rename) làm ở pha F0. Các yêu cầu được đặc tả ở <a data-ref="REQ-M2-001" data-relation="references" href="index.html#REQ-M2-001">REQ-M2-001</a>…<a data-ref="REQ-M2-013" data-relation="references" href="index.html#REQ-M2-013">REQ-M2-013</a> và <a data-ref="NFR-M2-001" data-relation="references" href="index.html#NFR-M2-001">NFR-M2-001</a>…<a data-ref="NFR-M2-007" data-relation="references" href="index.html#NFR-M2-007">NFR-M2-007</a>.</p>
+
+          <section id="DES-G4-001" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-001 · Nguyên tắc bổ sung của giao thức</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Giao thức giữ nguyên phiên bản <strong>v3</strong> và chỉ được bổ sung theo kiểu cộng thêm (additive): mọi trường mới đều tùy chọn với <code>#[serde(default)]</code>, mọi giá trị enum mới là giá trị cộng thêm. Desktop và host nằm trong cùng một bản build nên <code>deny_unknown_fields</code> được giữ nguyên; JSON Schema và kiểu TypeScript sinh lại cho cả hai phía theo cơ chế của ADR-G3-009. Nguyên tắc dưới áp cho mọi bổ sung ở trang này.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-nguyen-tac">
+              <table>
+                <caption id="bang-nguyen-tac">Nguyên tắc bổ sung giao thức ở M2</caption>
+                <thead><tr><th scope="col">Nguyên tắc</th><th scope="col">Nội dung</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Phiên bản</th><td>Protocol giữ nguyên v3; M2 không có v4.</td></tr>
+                  <tr><th scope="row">Trường mới</th><td>Tùy chọn, khai báo <code>#[serde(default)]</code>.</td></tr>
+                  <tr><th scope="row">Giá trị enum mới</th><td>Cộng thêm, không đổi ý nghĩa của giá trị cũ.</td></tr>
+                  <tr><th scope="row">Trường lạ</th><td><code>deny_unknown_fields</code> giữ nguyên vì desktop và host cùng một bản build.</td></tr>
+                  <tr><th scope="row">Schema và kiểu TS</th><td>Sinh lại cả hai phía theo ADR-G3-009; các bổ sung trang này thuộc pha F1.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>references <a data-ref="ADR-G3-001" data-relation="references" href="../adr/ADR-G3-001-protocol-v3-acp.html#ADR-G3-001">ADR-G3-001 · Protocol v3 theo từ vựng ACP</a></li>
+              <li>references <a data-ref="ADR-G3-009" data-relation="references" href="../adr/ADR-G3-009-schema-and-ts-types.html#ADR-G3-009">ADR-G3-009 · Schema hợp đồng và sinh kiểu TypeScript</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-002" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-002 · Provider Ollama và AuthKind::None</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Hai kiểu enum của gateway thêm giá trị cho model cục bộ: <code>Protocol</code> thêm <code>Ollama</code> (API native) và <code>AuthKind</code> thêm <code>None</code> cho provider cục bộ không cần khóa. Provider tích hợp sẵn <code>ollama</code> dùng cặp giá trị này.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-kieu-chung">
+              <table>
+                <caption id="bang-kieu-chung">Kiểu chung và provider tích hợp ollama</caption>
+                <thead><tr><th scope="col">Thành phần</th><th scope="col">Bổ sung</th><th scope="col">Ghi chú</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>Protocol</code></th><td><code>Ollama</code> — API native của Ollama</td><td>Enum khai báo <code>rename_all = "snake_case"</code> trong mã hiện tại nên giá trị wire là <code>ollama</code></td></tr>
+                  <tr><th scope="row"><code>AuthKind</code></th><td><code>None</code> — provider cục bộ</td><td>Giá trị wire <code>none</code></td></tr>
+                  <tr><th scope="row">Provider tích hợp</th><td><code>ollama</code></td><td>Base <code>http://127.0.0.1:11434</code>, auth <code>none</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-003" data-relation="governed-by" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
+              <li>references <a data-ref="REQ-M2-005" data-relation="references" href="index.html#REQ-M2-005">REQ-M2-005 · Provider Ollama và model cục bộ</a></li>
+              <li>references <a data-ref="API-G3-007" data-relation="references" href="../G3/protocol-v3.html#API-G3-007">API-G3-007 · Model và provider</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-003" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-003 · Kiểu tool và nhóm quyền mới</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p><code>ToolKind</code> thêm hai giá trị cho tool mới của M2: <code>Search</code> cho <code>web_search</code> và <code>Browser</code> cho bộ tool điều khiển trình duyệt. <code>PermissionCategory</code> thêm ba nhóm hỏi cho thao tác nhạy cảm của trình duyệt; lớp policy của host xử lý cả ba nhóm này.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-tool-quyen">
+              <table>
+                <caption id="bang-tool-quyen">Giá trị enum mới của ToolKind và PermissionCategory</caption>
+                <thead><tr><th scope="col">Kiểu</th><th scope="col">Giá trị mới</th><th scope="col">Giá trị wire</th><th scope="col">Dùng cho</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>ToolKind</code></th><td><code>Search</code></td><td><code>search</code></td><td>Tool <code>web_search</code></td></tr>
+                  <tr><th scope="row"><code>ToolKind</code></th><td><code>Browser</code></td><td><code>browser</code></td><td>Bộ tool điều khiển trình duyệt</td></tr>
+                  <tr><th scope="row"><code>PermissionCategory</code></th><td><code>BrowserSubmit</code></td><td><code>browser_submit</code></td><td>Hỏi trước submit/post/mua ở trình duyệt</td></tr>
+                  <tr><th scope="row"><code>PermissionCategory</code></th><td><code>BrowserCredential</code></td><td><code>browser_credential</code></td><td>Hỏi trước khi nhập credential/OTP</td></tr>
+                  <tr><th scope="row"><code>PermissionCategory</code></th><td><code>BrowserDownload</code></td><td><code>browser_download</code></td><td>Hỏi trước khi tải tệp về</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-004" data-relation="governed-by" href="../adr/ADR-G4-004-web-search.html#ADR-G4-004">ADR-G4-004 · Web search đa backend</a></li>
+              <li>governed-by <a data-ref="ADR-G4-005" data-relation="governed-by" href="../adr/ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a></li>
+              <li>references <a data-ref="REQ-M2-007" data-relation="references" href="index.html#REQ-M2-007">REQ-M2-007 · Tool web_search</a></li>
+              <li>references <a data-ref="REQ-M2-008" data-relation="references" href="index.html#REQ-M2-008">REQ-M2-008 · Điều khiển trình duyệt Microsoft Edge</a></li>
+              <li>references <a data-ref="REQ-M2-009" data-relation="references" href="index.html#REQ-M2-009">REQ-M2-009 · Hỏi trước các thao tác nhạy cảm của trình duyệt</a></li>
+              <li>references <a data-ref="ADR-G3-005" data-relation="references" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động mặc định, phê duyệt có chọn lọc và cô lập credential</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-004" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-004 · Trường danh mục model</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p><code>ModelCatalogEntry</code> thêm năm trường phục vụ auto model, ngân sách và model cục bộ; các trường của M1 giữ nguyên. Giá là chuỗi thập phân; sức khỏe model có bốn trạng thái kèm mốc thời gian thử lại.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-danh-muc">
+              <table>
+                <caption id="bang-danh-muc">Trường mới của ModelCatalogEntry</caption>
+                <thead><tr><th scope="col">Trường</th><th scope="col">Kiểu</th><th scope="col">Mặc định</th><th scope="col">Nội dung</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>free</code></th><td><code>bool</code></td><td><code>false</code></td><td>Model miễn phí</td></tr>
+                  <tr><th scope="row"><code>local</code></th><td><code>bool</code></td><td><code>false</code></td><td>Model cục bộ</td></tr>
+                  <tr><th scope="row"><code>price</code></th><td><code>Option&lt;ModelPrice&gt;</code></td><td>không có</td><td><code>ModelPrice { input_usd_per_mtok: String, output_usd_per_mtok: String }</code>, giá dạng chuỗi thập phân</td></tr>
+                  <tr><th scope="row"><code>health</code></th><td><code>Option&lt;ModelHealth&gt;</code></td><td>không có</td><td><code>ModelHealth { state: healthy|degraded|open|unknown, retry_at_ms: Option&lt;SafeU64&gt; }</code></td></tr>
+                  <tr><th scope="row"><code>vram_mib</code></th><td><code>Option&lt;SafeU64&gt;</code></td><td>không có</td><td>Chỉ dùng cho model cục bộ (local only)</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-002" data-relation="governed-by" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
+              <li>governed-by <a data-ref="ADR-G4-003" data-relation="governed-by" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
+              <li>references <a data-ref="REQ-M2-004" data-relation="references" href="index.html#REQ-M2-004">REQ-M2-004 · Ngân sách USD</a></li>
+              <li>references <a data-ref="REQ-M2-005" data-relation="references" href="index.html#REQ-M2-005">REQ-M2-005 · Provider Ollama và model cục bộ</a></li>
+              <li>references <a data-ref="REQ-M2-006" data-relation="references" href="index.html#REQ-M2-006">REQ-M2-006 · Auto model</a></li>
+              <li>references <a data-ref="API-G3-007" data-relation="references" href="../G3/protocol-v3.html#API-G3-007">API-G3-007 · Model và provider</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-005" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-005 · Model ref dự phòng auto</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Model ref <code>{provider_id:"auto", model_id:"auto"}</code> là giá trị dự phòng của auto model; host nhận giá trị này ở ba nơi và tự chọn model theo quyết định định tuyến thay vì gọi một model cố định.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-auto-ref">
+              <table>
+                <caption id="bang-auto-ref">Nơi nhận model ref auto</caption>
+                <thead><tr><th scope="col">Nơi nhận</th><th scope="col">Thuộc phương thức/trường</th><th scope="col">Ghi chú</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>session/set_model</code></th><td>API-G3-004 · Phiên và lượt</td><td>Đặt model của phiên thành auto</td></tr>
+                  <tr><th scope="row"><code>session/prompt</code></th><td>API-G3-004 · Phiên và lượt</td><td><code>model_ref</code> tùy chọn theo lượt</td></tr>
+                  <tr><th scope="row"><code>default_model</code></th><td><code>HostSettings</code> (API-G3-011 · Cài đặt)</td><td>Model mặc định của host</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-003" data-relation="governed-by" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
+              <li>references <a data-ref="REQ-M2-001" data-relation="references" href="index.html#REQ-M2-001">REQ-M2-001 · Cổng loopback cho agent ngoài do WindAgent khởi chạy</a></li>
+              <li>references <a data-ref="REQ-M2-006" data-relation="references" href="index.html#REQ-M2-006">REQ-M2-006 · Auto model</a></li>
+              <li>references <a data-ref="API-G3-004" data-relation="references" href="../G3/protocol-v3.html#API-G3-004">API-G3-004 · Phiên và lượt</a></li>
+              <li>references <a data-ref="API-G3-011" data-relation="references" href="../G3/protocol-v3.html#API-G3-011">API-G3-011 · Cài đặt</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-006" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-006 · Biến thể RoutingDecided</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p><code>RoutingDecided</code> là biến thể mới của <code>session/update</code>: ghi lại quyết định định tuyến của lượt — model được chọn, nguyên nhân (auto, failover, hạ cấp vì ngân sách, leo tầng), tầng và nguồn quyết định. Biến thể được ghi vào event log và hiển thị làm lý do ở tiêu đề lượt.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-routing">
+              <table>
+                <caption id="bang-routing">Trường của RoutingDecided</caption>
+                <thead><tr><th scope="col">Trường</th><th scope="col">Kiểu</th><th scope="col">Bắt buộc</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>turn_id</code></th><td>TurnId</td><td>có</td></tr>
+                  <tr><th scope="row"><code>chosen</code></th><td>ModelRef</td><td>có</td></tr>
+                  <tr><th scope="row"><code>cause</code></th><td><code>auto|failover|budget_downgrade|escalation</code></td><td>có</td></tr>
+                  <tr><th scope="row"><code>tier</code></th><td><code>Option&lt;light|standard|strong&gt;</code></td><td>không</td></tr>
+                  <tr><th scope="row"><code>task_type</code></th><td><code>Option&lt;String&gt;</code></td><td>không</td></tr>
+                  <tr><th scope="row"><code>source</code></th><td><code>decision_model|deterministic|none</code></td><td>có</td></tr>
+                  <tr><th scope="row"><code>classifier</code></th><td><code>Option&lt;ModelRef&gt;</code></td><td>không</td></tr>
+                  <tr><th scope="row"><code>confidence</code></th><td><code>Option&lt;f64 biểu diễn dạng chuỗi&gt;</code></td><td>không</td></tr>
+                  <tr><th scope="row"><code>latency_ms</code></th><td>SafeU64</td><td>có</td></tr>
+                  <tr><th scope="row"><code>note</code></th><td><code>Option&lt;String&gt;</code></td><td>không</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-002" data-relation="governed-by" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
+              <li>governed-by <a data-ref="ADR-G4-003" data-relation="governed-by" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
+              <li>references <a data-ref="REQ-M2-004" data-relation="references" href="index.html#REQ-M2-004">REQ-M2-004 · Ngân sách USD</a></li>
+              <li>references <a data-ref="REQ-M2-006" data-relation="references" href="index.html#REQ-M2-006">REQ-M2-006 · Auto model</a></li>
+              <li>references <a data-ref="EVT-G3-001" data-relation="references" href="../G3/protocol-v3.html#EVT-G3-001">EVT-G3-001 · Cập nhật phiên (session/update)</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-007" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-007 · Mốc thời gian của sub-agent</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Hai biến thể sub-agent của <code>session/update</code> thêm mốc thời gian để phiên con trên worktree lưu lại và mở lại được: <code>SubagentStarted</code> thêm <code>started_ms</code>, <code>SubagentFinished</code> thêm <code>finished_ms</code>. Đây là vết còn lại của M1, làm ở pha F0.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-subagent">
+              <table>
+                <caption id="bang-subagent">Trường mới của hai biến thể sub-agent</caption>
+                <thead><tr><th scope="col">Biến thể</th><th scope="col">Trường mới</th><th scope="col">Kiểu</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>SubagentStarted</code> (wire <code>subagent_started</code>)</th><td><code>started_ms</code></td><td>SafeU64</td></tr>
+                  <tr><th scope="row"><code>SubagentFinished</code> (wire <code>subagent_finished</code>)</th><td><code>finished_ms</code></td><td>SafeU64</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>references <a data-ref="REQ-M2-012" data-relation="references" href="index.html#REQ-M2-012">REQ-M2-012 · Vết còn lại của M1</a></li>
+              <li>references <a data-ref="EVT-G3-001" data-relation="references" href="../G3/protocol-v3.html#EVT-G3-001">EVT-G3-001 · Cập nhật phiên (session/update)</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-008" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-008 · Biến thể BrowserStep</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p><code>BrowserStep</code> là biến thể mới của <code>session/update</code>, ghi lại từng bước của run trình duyệt để audit: công cụ gọi, lần chạy, số bước, hành động, đích, URL và kết quả. Biến thể được ghi vào event log (persisted).</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-browser-step">
+              <table>
+                <caption id="bang-browser-step">Trường của BrowserStep</caption>
+                <thead><tr><th scope="col">Trường</th><th scope="col">Kiểu</th><th scope="col">Ghi chú</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>tool_call_id</code></th><td>ToolCallId</td><td>Tool call sinh ra bước này</td></tr>
+                  <tr><th scope="row"><code>run_id</code></th><td>—</td><td>Lần chạy trình duyệt</td></tr>
+                  <tr><th scope="row"><code>step</code></th><td>SafeU64</td><td>Số thứ tự của bước</td></tr>
+                  <tr><th scope="row"><code>action</code></th><td>String</td><td>Hành động đã thực hiện</td></tr>
+                  <tr><th scope="row"><code>target</code></th><td><code>Option&lt;String&gt;</code></td><td>Đích của hành động</td></tr>
+                  <tr><th scope="row"><code>url</code></th><td>String</td><td>Trang khi thực hiện bước</td></tr>
+                  <tr><th scope="row"><code>ok</code></th><td>bool</td><td>Bước thành công hay không</td></tr>
+                  <tr><th scope="row"><code>note</code></th><td><code>Option&lt;String&gt;</code></td><td>Ghi chú kèm theo</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-005" data-relation="governed-by" href="../adr/ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a></li>
+              <li>references <a data-ref="REQ-M2-008" data-relation="references" href="index.html#REQ-M2-008">REQ-M2-008 · Điều khiển trình duyệt Microsoft Edge</a></li>
+              <li>references <a data-ref="EVT-G3-001" data-relation="references" href="../G3/protocol-v3.html#EVT-G3-001">EVT-G3-001 · Cập nhật phiên (session/update)</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-009" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-009 · stop_reason budget_exhausted và old_path của rename</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Hai bổ sung nhỏ: <code>TurnCompleted.stop_reason</code> thêm giá trị <code>budget_exhausted</code> — lượt kết thúc khi vượt ngân sách mà không còn model nào hợp lệ; và mục tệp của ChangeSet điền <code>old_path</code> cho thao tác rename (vết còn lại của M1, làm ở pha F0).</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-stop-reason">
+              <table>
+                <caption id="bang-stop-reason">Hai bổ sung của stop_reason và ChangeSet</caption>
+                <thead><tr><th scope="col">Đối tượng</th><th scope="col">Bổ sung</th><th scope="col">Giá trị</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>TurnCompleted.stop_reason</code></th><td>Giá trị mới của stop_reason</td><td><code>budget_exhausted</code></td></tr>
+                  <tr><th scope="row">Mục tệp của ChangeSet</th><td>Trường điền cho rename</td><td><code>old_path</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-002" data-relation="governed-by" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
+              <li>references <a data-ref="REQ-M2-004" data-relation="references" href="index.html#REQ-M2-004">REQ-M2-004 · Ngân sách USD</a></li>
+              <li>references <a data-ref="REQ-M2-012" data-relation="references" href="index.html#REQ-M2-012">REQ-M2-012 · Vết còn lại của M1</a></li>
+              <li>references <a data-ref="EVT-G3-001" data-relation="references" href="../G3/protocol-v3.html#EVT-G3-001">EVT-G3-001 · Cập nhật phiên (session/update)</a></li>
+              <li>references <a data-ref="API-G3-006" data-relation="references" href="../G3/protocol-v3.html#API-G3-006">API-G3-006 · ChangeSet</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-010" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-010 · Thông báo browser/update và khung hình qua blob</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p><code>browser/update</code> là notification mới host phát lên UI, <strong>không</strong> ghi vào event log (not persisted): báo trạng thái của run trình duyệt kèm khung hình hiện tại. Khung hình JPEG rộng tối đa 1280 px, tối đa 4 fps, lưu trong blob store với TTL ngắn; desktop đọc qua <code>blob/read</code> rồi hiển thị bằng URL <code>blob:</code>, CSP <code>img-src</code> thêm <code>blob:</code>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-browser-update">
+              <table>
+                <caption id="bang-browser-update">Trường của browser/update</caption>
+                <thead><tr><th scope="col">Trường</th><th scope="col">Kiểu</th><th scope="col">Ghi chú</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>session_id</code></th><td>SessionId</td><td>Phiên chứa run trình duyệt</td></tr>
+                  <tr><th scope="row"><code>run_id</code></th><td>—</td><td>Lần chạy trình duyệt</td></tr>
+                  <tr><th scope="row"><code>url</code></th><td>String</td><td>Trang hiện tại</td></tr>
+                  <tr><th scope="row"><code>title</code></th><td>String</td><td>Tiêu đề trang hiện tại</td></tr>
+                  <tr><th scope="row"><code>frame</code></th><td><code>Option&lt;BlobRef&gt;</code></td><td>Khung hình JPEG ≤ 1280 px rộng, ≤ 4 fps, trong blob store TTL ngắn</td></tr>
+                  <tr><th scope="row"><code>state</code></th><td><code>running|waiting_owner|paused|closed</code></td><td>Trạng thái run</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-005" data-relation="governed-by" href="../adr/ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a></li>
+              <li>references <a data-ref="REQ-M2-008" data-relation="references" href="index.html#REQ-M2-008">REQ-M2-008 · Điều khiển trình duyệt Microsoft Edge</a></li>
+              <li>references <a data-ref="API-G3-009" data-relation="references" href="../G3/protocol-v3.html#API-G3-009">API-G3-009 · Mức dùng và agent ngoài</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-011" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-011 · budgets/status</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Phương thức mới <code>budgets/status</code> cho UI đọc trạng thái từng hạn mức: tổng hoặc theo provider, theo ngày hoặc tháng, kèm số đã chi và số đang giữ trước.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-budgets-status">
+              <table>
+                <caption id="bang-budgets-status">Trường của từng mục trong kết quả budgets/status</caption>
+                <thead><tr><th scope="col">Trường</th><th scope="col">Kiểu</th><th scope="col">Ghi chú</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>id</code></th><td>—</td><td>Id của hạn mức</td></tr>
+                  <tr><th scope="row"><code>scope</code></th><td><code>total|provider</code></td><td>Phạm vi hạn mức</td></tr>
+                  <tr><th scope="row"><code>provider_id</code></th><td>tùy chọn</td><td>Có khi scope là provider</td></tr>
+                  <tr><th scope="row"><code>period</code></th><td><code>day|month</code></td><td>Kỳ hạn mức</td></tr>
+                  <tr><th scope="row"><code>limit_usd</code></th><td>—</td><td>Giới hạn (USD)</td></tr>
+                  <tr><th scope="row"><code>spent_usd</code></th><td>—</td><td>Đã chi (USD)</td></tr>
+                  <tr><th scope="row"><code>reserved_usd</code></th><td>—</td><td>Đang giữ trước (USD)</td></tr>
+                  <tr><th scope="row"><code>state</code></th><td><code>ok|warn|exceeded</code></td><td>Trạng thái hạn mức</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-002" data-relation="governed-by" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
+              <li>references <a data-ref="REQ-M2-004" data-relation="references" href="index.html#REQ-M2-004">REQ-M2-004 · Ngân sách USD</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-012" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-012 · providers/test</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Phương thức mới <code>providers/test</code> thử khóa trực tiếp với provider (live key test) và trả về kết quả kèm độ trễ. Đây là nền cho nút "Kiểm tra khóa" của REQ-M2-013.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-providers-test">
+              <table>
+                <caption id="bang-providers-test">Phương thức providers/test</caption>
+                <thead><tr><th scope="col">Phương thức</th><th scope="col">Tham số</th><th scope="col">Kết quả</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>providers/test</code></th><td><code>{ provider_id }</code></td><td><code>{ ok, latency_ms, error_code? }</code> — thử khóa trực tiếp</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>references <a data-ref="REQ-M2-013" data-relation="references" href="index.html#REQ-M2-013">REQ-M2-013 · Vệ sinh khóa khi nhập</a></li>
+              <li>references <a data-ref="API-G3-008" data-relation="references" href="../G3/protocol-v3.html#API-G3-008">API-G3-008 · Credential</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-013" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-013 · ollama/pull và ollama/status</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Hai phương thức mới cho Ollama: <code>ollama/pull</code> kéo model cục bộ về máy, tiến trình phát lên UI qua <code>host/update</code>; <code>ollama/status</code> báo daemon đang chạy, phiên bản, GPU và các model đang nạp.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-ollama">
+              <table>
+                <caption id="bang-ollama">Hai phương thức ollama</caption>
+                <thead><tr><th scope="col">Phương thức</th><th scope="col">Tham số</th><th scope="col">Kết quả</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>ollama/pull</code></th><td><code>{ model }</code></td><td>Tiến trình qua <code>host/update</code> <code>{ kind:"ollama_pull", model, completed, total, status }</code></td></tr>
+                  <tr><th scope="row"><code>ollama/status</code></th><td>—</td><td><code>{ running, version, gpu: { name, vram_total_mib, vram_used_mib }, loaded: [{ model, size_vram_mib, until_ms }] }</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-003" data-relation="governed-by" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
+              <li>references <a data-ref="REQ-M2-005" data-relation="references" href="index.html#REQ-M2-005">REQ-M2-005 · Provider Ollama và model cục bộ</a></li>
+              <li>references <a data-ref="EVT-G3-003" data-relation="references" href="../G3/protocol-v3.html#EVT-G3-003">EVT-G3-003 · Cập nhật host (host/update)</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-014" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-014 · browser/status, open_profile, takeover, resume, stop</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Năm phương thức trình duyệt: đọc trạng thái, mở profile để đăng nhập tay, đưa cửa sổ lên trước và tạm dừng run, tiếp tục run và dừng run.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-browser-methods">
+              <table>
+                <caption id="bang-browser-methods">Năm phương thức browser</caption>
+                <thead><tr><th scope="col">Phương thức</th><th scope="col">Tham số</th><th scope="col">Hành vi</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>browser/status</code></th><td>—</td><td>Trả <code>{ installed, edge_path?, profile_exists, running, runs: [...] }</code></td></tr>
+                  <tr><th scope="row"><code>browser/open_profile</code></th><td>—</td><td>Mở Edge trên profile WindAgent để đăng nhập tay; không thực hiện hành động CDP</td></tr>
+                  <tr><th scope="row"><code>browser/takeover</code></th><td><code>{ run_id }</code></td><td>Đưa cửa sổ trình duyệt lên trước, tạm dừng run</td></tr>
+                  <tr><th scope="row"><code>browser/resume</code></th><td><code>{ run_id }</code></td><td>Tiếp tục run đã tạm dừng</td></tr>
+                  <tr><th scope="row"><code>browser/stop</code></th><td><code>{ run_id }</code></td><td>Dừng run</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-005" data-relation="governed-by" href="../adr/ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a></li>
+              <li>references <a data-ref="REQ-M2-008" data-relation="references" href="index.html#REQ-M2-008">REQ-M2-008 · Điều khiển trình duyệt Microsoft Edge</a></li>
+              <li>references <a data-ref="REQ-M2-009" data-relation="references" href="index.html#REQ-M2-009">REQ-M2-009 · Hỏi trước các thao tác nhạy cảm của trình duyệt</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-015" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-015 · usage/summary cộng cost_usd</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Kết quả nhóm của <code>usage/summary</code> thêm <code>cost_usd: String</code>: chi phí mỗi nhóm tính theo bảng giá của gateway; model miễn phí và model cục bộ có giá 0.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-usage">
+              <table>
+                <caption id="bang-usage">Bổ sung của usage/summary</caption>
+                <thead><tr><th scope="col">Phương thức</th><th scope="col">Bổ sung</th><th scope="col">Kiểu</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>usage/summary</code> (kết quả nhóm)</th><td><code>cost_usd</code></td><td>String</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-002" data-relation="governed-by" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
+              <li>references <a data-ref="REQ-M2-004" data-relation="references" href="index.html#REQ-M2-004">REQ-M2-004 · Ngân sách USD</a></li>
+              <li>references <a data-ref="API-G3-009" data-relation="references" href="../G3/protocol-v3.html#API-G3-009">API-G3-009 · Mức dùng và agent ngoài</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-016" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-016 · HostSettings: budgets và routing</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p><code>HostSettings</code> thêm hai nhóm: <code>budgets</code> — danh sách hạn mức, danh sách rỗng nghĩa là ngân sách tắt; và <code>routing</code> — ưu tiên model miễn phí, chuỗi fallback và tham số circuit breaker.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-settings-routing">
+              <table>
+                <caption id="bang-settings-routing">Cài đặt budgets và routing</caption>
+                <thead><tr><th scope="col">Trường</th><th scope="col">Kiểu</th><th scope="col">Mặc định</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>budgets</code></th><td><code>Vec&lt;Budget { id, scope, provider_id?, period, limit_usd }&gt;</code></td><td>Rỗng (= tắt)</td></tr>
+                  <tr><th scope="row"><code>routing.free_first</code></th><td>bool</td><td><code>true</code></td></tr>
+                  <tr><th scope="row"><code>routing.fallback_chain</code></th><td><code>Vec&lt;ModelRef&gt;</code></td><td>Danh sách fallback do người dùng cấu hình</td></tr>
+                  <tr><th scope="row"><code>routing.breaker.failures</code></th><td>số nguyên</td><td>5</td></tr>
+                  <tr><th scope="row"><code>routing.breaker.window_s</code></th><td>số nguyên</td><td>60</td></tr>
+                  <tr><th scope="row"><code>routing.breaker.cooldown_s</code></th><td>số nguyên</td><td>60</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-002" data-relation="governed-by" href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a></li>
+              <li>references <a data-ref="REQ-M2-003" data-relation="references" href="index.html#REQ-M2-003">REQ-M2-003 · Failover trước byte đầu và circuit breaker</a></li>
+              <li>references <a data-ref="REQ-M2-004" data-relation="references" href="index.html#REQ-M2-004">REQ-M2-004 · Ngân sách USD</a></li>
+              <li>references <a data-ref="API-G3-011" data-relation="references" href="../G3/protocol-v3.html#API-G3-011">API-G3-011 · Cài đặt</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-017" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-017 · HostSettings: auto_model và web_search</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p><code>HostSettings</code> thêm <code>auto_model</code> — backend phân loại, deadline và ba tầng model — và <code>web_search</code> — danh sách backend theo thứ tự thử và số kết quả tối đa. Kiểu <code>DecisionBackendRef { backend: ollama|openrouter|gemini, model }</code> chọn backend ra quyết định.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-settings-auto">
+              <table>
+                <caption id="bang-settings-auto">Cài đặt auto_model và web_search</caption>
+                <thead><tr><th scope="col">Trường</th><th scope="col">Kiểu</th><th scope="col">Mặc định</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>auto_model.classifier</code></th><td><code>Option&lt;DecisionBackendRef&gt;</code></td><td>Ollama <code>tev1:4b-q4_K_M</code> khi có mặt; không có thì <code>none</code> → tất định</td></tr>
+                  <tr><th scope="row"><code>auto_model.deadline_ms</code></th><td>số nguyên</td><td>400</td></tr>
+                  <tr><th scope="row"><code>auto_model.tiers</code></th><td><code>{ light: Vec&lt;ModelRef&gt;, standard: Vec&lt;ModelRef&gt;, strong: Vec&lt;ModelRef&gt; }</code></td><td>Ba tầng model</td></tr>
+                  <tr><th scope="row"><code>web_search.backends</code></th><td><code>Vec&lt;gemini_grounding|exa|browser&gt;</code></td><td><code>[gemini_grounding, exa]</code></td></tr>
+                  <tr><th scope="row"><code>web_search.max_results</code></th><td>số nguyên</td><td>8</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-003" data-relation="governed-by" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a></li>
+              <li>governed-by <a data-ref="ADR-G4-004" data-relation="governed-by" href="../adr/ADR-G4-004-web-search.html#ADR-G4-004">ADR-G4-004 · Web search đa backend</a></li>
+              <li>references <a data-ref="REQ-M2-006" data-relation="references" href="index.html#REQ-M2-006">REQ-M2-006 · Auto model</a></li>
+              <li>references <a data-ref="REQ-M2-007" data-relation="references" href="index.html#REQ-M2-007">REQ-M2-007 · Tool web_search</a></li>
+              <li>references <a data-ref="API-G3-011" data-relation="references" href="../G3/protocol-v3.html#API-G3-011">API-G3-011 · Cài đặt</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-018" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-018 · HostSettings: browser, sandbox, agent ngoài và ui_layout</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Bốn nhóm cài đặt còn lại: <code>browser</code> — bật/tắt, backend lái và số bước tối đa; <code>sandbox</code> — chế độ chạy lệnh; <code>ExternalAgentSetting.model</code> — chọn agent ngoài đi qua cổng loopback hay dùng đăng nhập riêng; <code>ui_layout</code> — chuỗi JSON bố cục do desktop giữ.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-settings-browser">
+              <table>
+                <caption id="bang-settings-browser">Cài đặt browser, sandbox, agent ngoài và ui_layout</caption>
+                <thead><tr><th scope="col">Trường</th><th scope="col">Kiểu</th><th scope="col">Mặc định / giá trị</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>browser.enabled</code></th><td>bool</td><td><code>true</code></td></tr>
+                  <tr><th scope="row"><code>browser.driver_decision</code></th><td><code>Option&lt;DecisionBackendRef&gt;</code></td><td>Ollama <code>nimble:9b-q4_K_M</code> khi có mặt, không có thì <code>gemini-decision-1</code> khi có khóa, không thì <code>none</code></td></tr>
+                  <tr><th scope="row"><code>browser.max_steps</code></th><td>số nguyên</td><td>40</td></tr>
+                  <tr><th scope="row"><code>sandbox.mode</code></th><td>enum</td><td><code>restricted</code> (mặc định) hoặc <code>job_only</code></td></tr>
+                  <tr><th scope="row"><code>ExternalAgentSetting.model</code></th><td><code>Option&lt;ModelRef&gt;</code></td><td>Không có = agent ngoài dùng đăng nhập riêng như M1; có mặt (kể cả <code>auto</code>) = đi qua cổng loopback</td></tr>
+                  <tr><th scope="row"><code>ui_layout</code></th><td><code>Option&lt;String&gt;</code></td><td>JSON do desktop giữ, tối đa 64 KiB, host không diễn giải</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-001" data-relation="governed-by" href="../adr/ADR-G4-001-loopback-gateway-translation.html#ADR-G4-001">ADR-G4-001 · Cổng loopback và dịch giao thức cho agent ngoài</a></li>
+              <li>governed-by <a data-ref="ADR-G4-005" data-relation="governed-by" href="../adr/ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a></li>
+              <li>governed-by <a data-ref="ADR-G4-006" data-relation="governed-by" href="../adr/ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · Sandbox cho lệnh chạy</a></li>
+              <li>governed-by <a data-ref="ADR-G4-007" data-relation="governed-by" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Bố cục và hệ thiết kế giao diện M2</a></li>
+              <li>references <a data-ref="REQ-M2-001" data-relation="references" href="index.html#REQ-M2-001">REQ-M2-001 · Cổng loopback cho agent ngoài do WindAgent khởi chạy</a></li>
+              <li>references <a data-ref="REQ-M2-008" data-relation="references" href="index.html#REQ-M2-008">REQ-M2-008 · Điều khiển trình duyệt Microsoft Edge</a></li>
+              <li>references <a data-ref="REQ-M2-010" data-relation="references" href="index.html#REQ-M2-010">REQ-M2-010 · Sandbox lệnh bằng restricted token</a></li>
+              <li>references <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · Khung giao diện desktop M2</a></li>
+              <li>references <a data-ref="API-G3-011" data-relation="references" href="../G3/protocol-v3.html#API-G3-011">API-G3-011 · Cài đặt</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-019" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-019 · Credential cho gemini và exa</h2>
+              <span class="chip" data-state="in-review">In review</span>
+            </div>
+            <p>Hai id <code>gemini</code> và <code>exa</code> vào danh sách credential: <code>credentials/prompt</code> nhận cả hai id. Đây là "search provider", không phải model provider; tên target trong Credential Manager WindAgent dựng như với provider khác.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-credential">
+              <table>
+                <caption id="bang-credential">Credential mới cho hai search provider</caption>
+                <thead><tr><th scope="col">Id</th><th scope="col">Vai trò</th><th scope="col">Ghi chú</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>gemini</code></th><td>Search provider (không phải model provider)</td><td>Khóa dùng cho backend Gemini grounding của web_search</td></tr>
+                  <tr><th scope="row"><code>exa</code></th><td>Search provider (không phải model provider)</td><td>Khóa dùng cho backend Exa của web_search</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-004" data-relation="governed-by" href="../adr/ADR-G4-004-web-search.html#ADR-G4-004">ADR-G4-004 · Web search đa backend</a></li>
+              <li>references <a data-ref="REQ-M2-007" data-relation="references" href="index.html#REQ-M2-007">REQ-M2-007 · Tool web_search</a></li>
+              <li>references <a data-ref="REQ-M2-013" data-relation="references" href="index.html#REQ-M2-013">REQ-M2-013 · Vệ sinh khóa khi nhập</a></li>
+              <li>references <a data-ref="API-G3-008" data-relation="references" href="../G3/protocol-v3.html#API-G3-008">API-G3-008 · Credential</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="poc-results.html"><span>← Trước</span>Kết quả PoC M2</a>
+          <a class="next" href="model-gateway-m2.html"><span>Tiếp →</span>Model gateway M2</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G4-004</code> · rev 1 · Nguồn: <code>docs/G4/protocol-v3-m2.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#DES-G4-001">DES-G4-001 · Nguyên tắc bổ sung của giao thức</a></li>
+        <li><a href="#DES-G4-002">DES-G4-002 · Provider Ollama và AuthKind::None</a></li>
+        <li><a href="#DES-G4-003">DES-G4-003 · Kiểu tool và nhóm quyền mới</a></li>
+        <li><a href="#DES-G4-004">DES-G4-004 · Trường danh mục model</a></li>
+        <li><a href="#DES-G4-005">DES-G4-005 · Model ref dự phòng auto</a></li>
+        <li><a href="#DES-G4-006">DES-G4-006 · Biến thể RoutingDecided</a></li>
+        <li><a href="#DES-G4-007">DES-G4-007 · Mốc thời gian của sub-agent</a></li>
+        <li><a href="#DES-G4-008">DES-G4-008 · Biến thể BrowserStep</a></li>
+        <li><a href="#DES-G4-009">DES-G4-009 · stop_reason budget_exhausted và old_path của rename</a></li>
+        <li><a href="#DES-G4-010">DES-G4-010 · Thông báo browser/update và khung hình qua blob</a></li>
+        <li><a href="#DES-G4-011">DES-G4-011 · budgets/status</a></li>
+        <li><a href="#DES-G4-012">DES-G4-012 · providers/test</a></li>
+        <li><a href="#DES-G4-013">DES-G4-013 · ollama/pull và ollama/status</a></li>
+        <li><a href="#DES-G4-014">DES-G4-014 · browser/status, open_profile, takeover, resume, stop</a></li>
+        <li><a href="#DES-G4-015">DES-G4-015 · usage/summary cộng cost_usd</a></li>
+        <li><a href="#DES-G4-016">DES-G4-016 · HostSettings: budgets và routing</a></li>
+        <li><a href="#DES-G4-017">DES-G4-017 · HostSettings: auto_model và web_search</a></li>
+        <li><a href="#DES-G4-018">DES-G4-018 · HostSettings: browser, sandbox, agent ngoài và ui_layout</a></li>
+        <li><a href="#DES-G4-019">DES-G4-019 · Credential cho gemini và exa</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

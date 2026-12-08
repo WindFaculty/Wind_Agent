@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G4-007">
+  <meta name="winddoc:type" content="design">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Sandbox lệnh chạy và bảo mật M2 · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G4 · Kiến trúc M2</a></li>
+        <li aria-current="page">Sandbox và bảo mật M2</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="sandbox-m2.html" aria-current="page">Sandbox và bảo mật M2</a></li>
+        <li><a href="desktop-ui-m2.html">Giao diện desktop M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G4-007" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G4 · Thiết kế M2</p>
+          <h1>Sandbox lệnh chạy và bảo mật M2</h1>
+          <p class="lede">Năm thiết kế backend sandbox cho <code>run_command</code> của M2 theo ADR-G4-006: restricted token + Job Object gắn ngay lúc tạo tiến trình, chu trình ACL có nhật ký và dọn khi khởi động, TEMP/cache theo lần chạy, lệnh cần tải mạng chạy Job Object thuần vì HTTPS Schannel hỏng, và việc không dùng AppContainer; kèm năm cơ chế bảo mật: ranh giới khóa ở cổng loopback, token chỉ sống theo lượt chạy, rủi ro còn lại của restricted token, vệ sinh khóa khi nhập và đường dữ liệu của decision model mây.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G4-007</code></dd></div>
+            <div><dt>Loại</dt><dd>design</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Trang đặc tả <a href="#DES-G4-070">DES-G4-070 · backend restricted token và Job Object</a>, <a href="#DES-G4-071">DES-G4-071 · cấp quyền ACL có nhật ký</a>, <a href="#DES-G4-072">DES-G4-072 · TEMP và cache theo lần chạy</a>, <a href="#DES-G4-073">DES-G4-073 · lệnh cần tải mạng</a>, <a href="#DES-G4-074">DES-G4-074 · không dùng AppContainer trong M2</a>, cùng năm thực thể bảo mật <code>SEC-G4-010..014</code> ở cuối trang — trong đó ranh giới khóa và token của cổng loopback theo <a href="../adr/ADR-G4-001-loopback-gateway-translation.html">ADR-G4-001</a>, phần sandbox theo <a href="../adr/ADR-G4-006-command-sandbox.html">ADR-G4-006</a>. Bằng chứng chính là <a href="poc-results.html#POC-G4-001">POC-G4-001</a> (restricted token so với AppContainer) và <a href="poc-results.html#POC-G4-003">POC-G4-003</a> (decision model). Các thiết kế đang <span class="chip" data-state="in-review">In review</span> chờ chủ dự án duyệt; mọi số đo lấy theo báo cáo gốc của PoC.</p>
+
+          <section id="DES-G4-070" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-070 · Backend restricted token và Job Object</h2>
+            </div>
+            <p>Backend mặc định của <code>run_command</code> trong M2 là restricted token + Job Object gắn ngay lúc tạo tiến trình; không bao giờ cần nâng quyền. Token rút từ token người dùng hiện tại qua <code>CreateRestrictedToken</code> với cờ <code>DISABLE_MAX_PRIVILEGE | LUA_TOKEN | WRITE_RESTRICTED</code>, danh sách restricting SID gồm một capability SID ngẫu nhiên dạng <code>S-1-5-21-*</code> sinh cho lần chạy (kèm token logon SID và <code>Everyone</code> theo mẫu Codex mà PoC P1 dựng lại); PoC còn đặt default DACL theo logon SID và bật <code>SeChangeNotifyPrivilege</code>. Tiến trình sinh suspended và Job Object gắn ngay lúc tạo qua <code>PROC_THREAD_ATTRIBUTE_JOB_LIST</code>, nên mọi tiến trình cháu đều nằm trong job.</p>
+            <p>Job Object giữ <code>JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE</code>, trần bộ nhớ tiến trình và trần số tiến trình; timeout và trần output giữ nguyên như M1. PoC P1 đặt trần bộ nhớ tiến trình 2 GiB và 64 tiến trình: cấp phát 3 GiB bị Windows từ chối với <code>ERROR_COMMITMENT_LIMIT</code> (1455) — trần có hiệu lực nhưng thi hành bằng lỗi cấp phát, không phải job giết tiến trình; tiến trình cháu 60 s chết sau khi job đóng. Ghi ngoài workspace bị từ chối (P1 C7: ghi ra Desktop trả <code>Access is denied.</code>). Chi tiết flags của PoC là bằng chứng tham chiếu; giá trị trần chốt cho sản phẩm chưa quyết định ở G4.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-overhead-p1">
+              <table>
+                <caption id="bang-overhead-p1">Overhead của backend restricted, số đo PoC P1 (C10, 20 lần <code>cmd /c exit 0</code>)</caption>
+                <thead><tr><th scope="col">Hạng mục</th><th scope="col">Số đo</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Spawn sandbox / spawn thường (trung vị)</th><td>20,04 ms / 22,17 ms — lệch −2,13 ms; mẫu thứ hai 12,38 ms / 11,69 ms. Kết quả nhất quán: chênh lệch trong ±2,5 ms mỗi lần spawn.</td></tr>
+                  <tr><th scope="row">Setup/teardown ACL một lần mỗi lượt chạy</th><td>124,7 ms / 47,0 ms.</td></tr>
+                  <tr><th scope="row">So với NFR-M2-004</th><td>Tổng nằm trong hạn ≤ 150 ms mỗi lệnh (NFR-M2-004 lấy đúng số này làm tiêu chí).</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-006" data-relation="governed-by" href="../adr/ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · Sandbox cho lệnh chạy</a></li>
+              <li>depends-on <a data-ref="DES-G4-071" data-relation="depends-on" href="#DES-G4-071">DES-G4-071 · Cấp quyền ACL có nhật ký và dọn khi khởi động</a></li>
+              <li>references <a data-ref="REQ-M2-010" data-relation="references" href="index.html#REQ-M2-010">REQ-M2-010 · Sandbox lệnh: restricted token + Job Object mặc định</a></li>
+              <li>references <a data-ref="NFR-M2-004" data-relation="references" href="index.html#NFR-M2-004">NFR-M2-004 · Overhead spawn restricted token ≤ 150 ms mỗi lệnh</a></li>
+              <li>references <a data-ref="POC-G4-001" data-relation="references" href="poc-results.html#POC-G4-001">POC-G4-001 · Sandbox cho lệnh: restricted token và AppContainer</a></li>
+              <li>references <a data-ref="SEC-G3-006" data-relation="references" href="../G3/security.html#SEC-G3-006">SEC-G3-006 · Sandbox tiến trình</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-071" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-071 · Cấp quyền ACL có nhật ký và dọn khi khởi động</h2>
+            </div>
+            <p>Workspace được cấp quyền ghi cho capability SID của lần chạy — ACE <code>FILE_ALL_ACCESS</code> với <code>OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE</code>, lan tới mục con đã tồn tại. Mọi sửa ACL được ghi vào event log; ACE gỡ khi hết lượt chạy; host quét và dọn ACE sót lúc khởi động sau crash, nên một lần chạy chết giữa chừng không để lại quyền thừa trong workspace.</p>
+            <p><code>icacls</code> không cấp được SID capability tùy ý (nó thử ánh xạ tên và báo lỗi), nên cấp và thu đều qua Win32 ACL API (<code>GetNamedSecurityInfoW</code>/<code>SetEntriesInAclW</code>/<code>SetNamedSecurityInfoW</code>). P1 xác nhận cả hai chiều chạy sạch: sau mỗi teardown, <code>icacls</code> không còn SID của lần chạy và ACL khớp lại đúng baseline của thư mục cha.</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-006" data-relation="governed-by" href="../adr/ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · Sandbox cho lệnh chạy</a></li>
+              <li>references <a data-ref="REQ-M2-010" data-relation="references" href="index.html#REQ-M2-010">REQ-M2-010 · Sandbox lệnh: restricted token + Job Object mặc định</a></li>
+              <li>references <a data-ref="POC-G4-001" data-relation="references" href="poc-results.html#POC-G4-001">POC-G4-001 · ACL cấp/thu qua Win32 API, khớp lại baseline</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-072" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-072 · TEMP và cache theo lần chạy</h2>
+            </div>
+            <p><code>TEMP</code>/<code>TMP</code> và các cache gói bắt buộc phải ghi được chuyển hướng vào một thư mục scratch của lần chạy, đặt dưới profile. PoC P1 đặt <code>TEMP</code>/<code>TMP</code> vào <code>scratch\&lt;lượt chạy&gt;</code>, <code>CARGO_TARGET_DIR</code> vào workspace, <code>BUN_INSTALL_CACHE_DIR</code> và <code>npm_config_cache</code> vào scratch, giữ nguyên <code>CARGO_HOME</code>/<code>RUSTUP_HOME</code>; với cách này <code>bun install</code> và <code>bun test</code> PASS dưới restricted token (bun dùng BoringSSL nên HTTPS của nó chạy bình thường).</p>
+            <p>Danh sách cache nào của sản phẩm được chuyển hướng chưa quyết định ở G4; PoC chốt cơ chế, danh sách cụ thể cho từng công cụ đi theo từng backend khi triển khai.</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-006" data-relation="governed-by" href="../adr/ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · Sandbox cho lệnh chạy</a></li>
+              <li>references <a data-ref="REQ-M2-010" data-relation="references" href="index.html#REQ-M2-010">REQ-M2-010 · Sandbox lệnh: restricted token + Job Object mặc định</a></li>
+              <li>references <a data-ref="POC-G4-001" data-relation="references" href="poc-results.html#POC-G4-001">POC-G4-001 · chuyển hướng TEMP/cache trong harness</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-073" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-073 · Lệnh cần tải mạng</h2>
+            </div>
+            <p>Lệnh cần tải gói từ mạng đã thuộc nhóm phải hỏi <code>install_or_download</code> của M1; sau phê duyệt, M2 chạy các lệnh này với Job Object thuần (mode <code>job_only</code>) thay vì restricted token, vì HTTPS qua Schannel hỏng dưới restricted token; các lệnh khác vẫn chạy restricted. Cấu hình <code>settings.sandbox.mode</code> nhận <code>restricted</code> (mặc định) hoặc <code>job_only</code>; policy quyết backend theo từng lệnh — bộ phân loại lệnh của M1 giữ nguyên việc nhận diện nhóm tải gói.</p>
+            <p>PoC P1: <code>curl</code> HTTPS exit 35 với <code>schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS (0x8009030e)</code>, còn HTTP thường trả 200; HTTPS của bun (BoringSSL) chạy bình thường; <code>cargo build</code> lần đầu (registry chưa cache) FAIL vì tải registry đi qua Schannel, còn khi registry đã cache thì PASS. P1 đã thử thêm logon SID, bật <code>SeChangeNotifyPrivilege</code>, đặt default DACL và giữ nguyên privileges mà HTTPS vẫn hỏng — lỗi nằm ở đường SSPI khi có danh sách restricting SID.</p>
+            <p>Đây là giới hạn đã biết của M2: gộp lệnh tải mạng về backend restricted chỉ khi có giải pháp thực tế (token/tài khoản sandbox riêng hoặc bộ tool BoringSSL), theo điều kiện xem xét lại của ADR-G4-006.</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-006" data-relation="governed-by" href="../adr/ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · Sandbox cho lệnh chạy</a></li>
+              <li>references <a data-ref="REQ-M2-010" data-relation="references" href="index.html#REQ-M2-010">REQ-M2-010 · Sandbox lệnh: restricted token + Job Object mặc định</a></li>
+              <li>references <a data-ref="SEC-G3-002" data-relation="references" href="../G3/security.html#SEC-G3-002">SEC-G3-002 · Danh sách phải hỏi và bộ phân loại lệnh</a></li>
+              <li>references <a data-ref="POC-G4-001" data-relation="references" href="poc-results.html#POC-G4-001">POC-G4-001 · Schannel HTTPS hỏng dưới restricted token (C1/C5)</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G4-074" class="entity" data-type="design" data-status="in-review">
+            <div class="entity-head">
+              <h2>DES-G4-074 · Không dùng AppContainer trong M2</h2>
+            </div>
+            <p>AppContainer không dùng cho lệnh trong M2. Lý do theo PoC P1: nó chặn loopback — cần cho cổng loopback của gateway (<a href="../adr/ADR-G4-001-loopback-gateway-translation.html">ADR-G4-001</a>) và cho Ollama — kể cả khi cấp capability <code>internetClient</code>; và nó không đọc được toolchain trong profile người dùng (<code>cargo</code> FAIL vì rustup không dùng được <code>C:\Users\Admin\.rustup</code> — <code>could not create home directory</code>, os error 183 — ở cả hai biến thể no-net và internetClient). Sau này AppContainer có thể thành tầng "không mạng, không bí mật" sau khi dời <code>CARGO_HOME</code>/<code>RUSTUP_HOME</code> và cache gói vào nơi ghi được, hoặc cấp cho container quyền đọc toolchain.</p>
+            <p>Số đo và hành vi P1 của hai biến thể AppContainer: không có mạng khi thiếu capability <code>internetClient</code> (DNS không giải được); capability phải đặt <code>SE_GROUP_ENABLED</code> (4) thì mạng mới chạy — attrs 0 cho token mang capability tắt; profile người dùng không đọc được (C8 <code>Access is denied.</code>); git commit chạy được kèm cảnh báo không đọc được ignore toàn cục; tạo+xóa profile mỗi lệnh tốn thêm ~0,3 s. Overhead spawn (C10, trung vị): appcontainer-no-net 21,74 ms so với 19,36 ms thường (+2,38 ms); appcontainer-internetClient 12,80 ms so với 12,29 ms (+0,51 ms).</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G4-006" data-relation="governed-by" href="../adr/ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · Sandbox cho lệnh chạy</a></li>
+              <li>references <a data-ref="REQ-M2-010" data-relation="references" href="index.html#REQ-M2-010">REQ-M2-010 · Sandbox lệnh: restricted token + Job Object mặc định</a></li>
+              <li>references <a data-ref="RSR-G4-007" data-relation="references" href="oss-research.html#RSR-G4-007">RSR-G4-007 · Sandbox Windows cho lệnh</a></li>
+              <li>references <a data-ref="POC-G4-001" data-relation="references" href="poc-results.html#POC-G4-001">POC-G4-001 · AppContainer chặn loopback và không đọc được profile</a></li>
+            </ul>
+          </section>
+
+          <section id="cac-co-che-bao-mat">
+            <h2>Năm cơ chế bảo mật</h2>
+            <p>Năm thực thể dưới đây là phần bảo mật M2 của trang này — ranh giới khóa và token của cổng loopback theo ADR-G4-001, phần sandbox theo ADR-G4-006, và hai cơ chế dữ liệu (vệ sinh khóa, decision model mây). Tham chiếu chéo dùng liên kết cùng trang; kế hoạch kiểm thử M2 chưa viết nên ca kiểm chứng chưa quyết định ở G4.</p>
+
+            <section id="SEC-G4-010" data-type="security" data-status="in-review">
+              <h3>SEC-G4-010 · Ranh giới khóa ở cổng loopback</h3>
+              <p><strong>Mục tiêu:</strong> agent ngoài (Codex CLI, Claude Code) gọi model qua cổng loopback của WindAgent mà không bao giờ nhận được khóa provider của WindAgent.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li>Cổng bind <code>127.0.0.1</code> với cổng ngẫu nhiên (<code>127.0.0.1:0</code>), chỉ mở khi có agent ngoài do WindAgent khởi chạy đang chạy; ngừng lắng nghe khi lượt chạy cuối kết thúc.</li>
+                <li>Agent ngoài xác thực bằng token của lượt chạy — Claude Code nhận qua biến môi trường <code>ANTHROPIC_AUTH_TOKEN</code>, Codex qua <code>env_key</code> <code>WINDAGENT_GATEWAY_TOKEN</code> trong mục <code>model_providers</code> sinh cho nó — không bao giờ nhận khóa provider của WindAgent.</li>
+                <li>Session suy từ token, ánh xạ (session, turn, model ref); routing hint của client và các header <code>x-*</code> bị bỏ qua.</li>
+                <li>Cổng kiểm tra Origin, không bật CORS.</li>
+                <li>Khóa provider đọc từ Credential Manager bởi host đúng lúc gọi và giữ trong bộ đệm zeroising như M1; usage và ngân sách ghi như lời gọi nội bộ, nguồn <code>external_agent</code>.</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> cổng nhìn thấy được bởi tiến trình cục bộ trong lúc mở; mọi request phải mang token hợp lệ của lượt chạy mới được phục vụ. NFR-M2-006: không khóa nào tới agent ngoài, WebView, log worker hay event log.</p>
+              <p><strong>Kiểm chứng:</strong> chưa quyết định ở G4.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-001" data-relation="references" href="../adr/ADR-G4-001-loopback-gateway-translation.html#ADR-G4-001">ADR-G4-001 · Cổng loopback và dịch giao thức cho agent ngoài</a> ·
+                  <a data-ref="REQ-M2-001" data-relation="references" href="index.html#REQ-M2-001">REQ-M2-001 · Cổng loopback cho agent ngoài do WindAgent khởi chạy</a> ·
+                  <a data-ref="NFR-M2-006" data-relation="references" href="index.html#NFR-M2-006">NFR-M2-006 · không khóa nào tới agent ngoài, WebView, log; token 256-bit mỗi lượt</a> ·
+                  <a data-ref="SEC-G3-005" data-relation="references" href="../G3/security.html#SEC-G3-005">SEC-G3-005 · Credential và redaction</a> ·
+                  <a data-ref="SEC-G3-009" data-relation="references" href="../G3/security.html#SEC-G3-009">SEC-G3-009 · Mạng</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G4-011" data-type="security" data-status="in-review">
+              <h3>SEC-G4-011 · Token chỉ sống theo lượt chạy</h3>
+              <p><strong>Mục tiêu:</strong> token của cổng loopback không dùng lại được cho lượt chạy hay session khác.</p>
+              <p><strong>Cơ chế:</strong> token là 32 byte ngẫu nhiên mã hóa base64url (256-bit theo NFR-M2-006), sinh cho đúng một lượt chạy agent ngoài và ánh xạ (session, turn, model ref); bị thu hồi khi agent thoát; cổng ngừng lắng nghe khi lượt chạy cuối kết thúc, nên token chết theo cổng.</p>
+              <p><strong>Giới hạn đã biết:</strong> token chỉ cô lập đường gọi model qua cổng; công cụ của agent ngoài vẫn chạy qua công cụ riêng của nó và không đi qua danh sách phải hỏi của WindAgent — giới hạn này SEC-G3-008 đã ghi nhận từ M1 và M2 không đổi.</p>
+              <p><strong>Kiểm chứng:</strong> chưa quyết định ở G4.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-001" data-relation="references" href="../adr/ADR-G4-001-loopback-gateway-translation.html#ADR-G4-001">ADR-G4-001 · token mỗi lượt chạy</a> ·
+                  <a data-ref="REQ-M2-001" data-relation="references" href="index.html#REQ-M2-001">REQ-M2-001 · cổng chỉ mở khi có agent ngoài chạy</a> ·
+                  <a data-ref="NFR-M2-006" data-relation="references" href="index.html#NFR-M2-006">NFR-M2-006 · token thu hồi khi agent thoát</a> ·
+                  <a data-ref="SEC-G3-008" data-relation="references" href="../G3/security.html#SEC-G3-008">SEC-G3-008 · Agent ngoài</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G4-012" data-type="security" data-status="in-review">
+              <h3>SEC-G4-012 · Rủi ro còn lại của restricted token</h3>
+              <p><strong>Mục tiêu:</strong> ghi nhận rõ restricted token không phải biên giới tuyệt đối, và giữ lớp dự phòng cho phần nó không chặn được.</p>
+              <p><strong>Cơ chế:</strong> restricted token vẫn đọc được tệp trong profile người dùng — PoC P1 C8 đọc <code>%USERPROFILE%\.gitconfig</code> thành công (exit 0, nội dung không in ra); ghi ra ngoài workspace bị từ chối (C7); HTTPS Schannel hỏng nên lệnh tải mạng chạy backend khác (<a href="#DES-G4-073">DES-G4-073</a>). Lớp dự phòng: tool tệp của agent giữ nguyên nhóm phải hỏi <code>secret_file</code> với danh sách mẫu tệp bí mật của M1, nên đường đọc tệp trực tiếp vẫn bị hỏi trước khi đọc.</p>
+              <p><strong>Giới hạn đã biết:</strong> lệnh chạy dưới restricted token đọc được gần như toàn bộ profile người dùng; nhận diện tệp bí mật theo tên (SEC-G3-004) là best-effort, không theo nội dung.</p>
+              <p><strong>Kiểm chứng:</strong> chưa quyết định ở G4.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-006" data-relation="references" href="../adr/ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · rủi ro còn lại: token đọc được profile người dùng</a> ·
+                  <a data-ref="REQ-M2-010" data-relation="references" href="index.html#REQ-M2-010">REQ-M2-010 · Sandbox lệnh</a> ·
+                  <a data-ref="POC-G4-001" data-relation="references" href="poc-results.html#POC-G4-001">POC-G4-001 · C8 đọc .gitconfig được phép</a> ·
+                  <a data-ref="SEC-G3-004" data-relation="references" href="../G3/security.html#SEC-G3-004">SEC-G3-004 · Đường dẫn và tệp bí mật</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G4-013" data-type="security" data-status="in-review">
+              <h3>SEC-G4-013 · Vệ sinh khóa khi nhập</h3>
+              <p><strong>Mục tiêu:</strong> khóa nhập vào Credential Manager phải là khóa thật, đúng định dạng của provider, không dính lỗi dán.</p>
+              <p><strong>Cơ chế:</strong> khi nhập khóa qua hộp thoại credential của M1, host trim giá trị và kiểm tra định dạng theo từng provider — luật hiện mới chốt cho khóa Google: dài 39 ký tự, bắt đầu bằng <code>AIza…</code>. Nút "Kiểm tra khóa" chạy method <code>providers/test { provider_id }</code> gọi thử trực tiếp provider rồi trả <code>{ ok, latency_ms, error_code? }</code>. Động cơ là phát hiện của PoC P3: khóa <code>gemini</code> trong <code>WindAgentV2.Dev/gemini</code> bị dán hai lần (78 ký tự, hai nửa 39 ký tự giống hệt nhau) — phép đo phải cắt dùng nửa đầu, và khóa phải nhập lại.</p>
+              <p><strong>Giới hạn đã biết:</strong> luật định dạng của từng provider (ngoài khóa Google) chưa quyết định ở G4; provider chưa có luật định dạng chỉ được kiểm tra bằng lệnh thử.</p>
+              <p><strong>Kiểm chứng:</strong> chưa quyết định ở G4.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="REQ-M2-013" data-relation="references" href="index.html#REQ-M2-013">REQ-M2-013 · Vệ sinh nhập khóa: trim, kiểm tra định dạng, kiểm tra khóa trực tiếp</a> ·
+                  <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">POC-G4-003 · phát hiện khóa dán hai lần trong P3</a> ·
+                  <a data-ref="DES-G3-054" data-relation="references" href="../G3/model-gateway.html#DES-G3-054">DES-G3-054 · Credential và mức dùng</a> ·
+                  <a data-ref="API-G3-008" data-relation="references" href="../G3/protocol-v3.html#API-G3-008">API-G3-008 · Credential</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G4-014" data-type="security" data-status="in-review">
+              <h3>SEC-G4-014 · Decision model mây nhận nội dung trang và prompt</h3>
+              <p><strong>Mục tiêu:</strong> làm rõ đường dữ liệu rời máy khi decision backend là mây: dữ liệu chỉ rời máy khi backend mây được cấu hình; mặc định là model cục bộ.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li>Backend quyết định khai báo qua <code>DecisionBackendRef { backend: ollama|openrouter|gemini, model }</code>. Driver trình duyệt mặc định <code>ollama nimble:9b-q4_K_M</code> khi có model cục bộ, không thì <code>gemini-decision-1</code> khi có khóa, không thì none; classifier auto model mặc định <code>ollama tev1:4b-q4_K_M</code> khi có, không thì deterministic.</li>
+                <li>Khi backend mây chạy: câu hỏi chọn phần tử của sub-agent trình duyệt (dẫn xuất từ snapshot trang) và câu hỏi tier/task_type của auto model (trên prompt người dùng + tóm tắt ngữ cảnh ≤ 2.000 ký tự) rời máy tới endpoint mây — Gemini gọi <code>v1beta/decisions</code> với khóa trong header <code>x-goog-api-key</code>, OpenRouter gọi <code>/api/alpha/decisions</code>.</li>
+                <li>Khóa lấy từ Credential Manager qua harness của PoC và không bao giờ in ra log; câu hỏi gửi đi là choice/yes-no trên ref và prompt, giá trị gõ chỉ đến từ map <code>fields</code> của agent cha theo DES-G4-055.</li>
+              </ul>
+              <p>Số đo P3b và P3-cloud: model cục bộ <code>tev1:4b-q4_K_M</code> accuracy 0,958 (phần A), p50 141 ms, VRAM 3,7 GB, cold ~2,6 s; <code>nimble:9b-q4_K_M</code> accuracy 0,917, p50 235 ms, VRAM 6,0 GB. Backend mây <code>gemini-decision-1</code>: accuracy 1,000 ở phần A (p50 373 ms), chọn phần tử C4 1,000 (p50 576 ms), cổng an toàn C5 0,917, "task done" C6 1,000, không lỗi 429 trong ~100 yêu cầu. <code>perplexity/pplx-decider-v1.3:free</code> của OpenRouter accuracy 1,000 nhưng dính HTTP 429 sau 92 yêu cầu — chỉ dùng làm tie-breaker thỉnh thoảng, không làm driver từng bước.</p>
+              <p><strong>Giới hạn đã biết:</strong> khi cấu hình backend mây, nội dung trang và prompt rời máy — chủ dự án kiểm soát bằng cấu hình và khóa của mình. Trên GPU 8 GB, hai model cục bộ không cùng thường trú với một model chat (NFR-M2-005: tối đa một decision model ≤ 3,8 GB và không gì khác, hoặc một model chat cục bộ; <code>keep_alive</code> ≤ 10 phút).</p>
+              <p><strong>Kiểm chứng:</strong> chưa quyết định ở G4.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-003" data-relation="references" href="../adr/ADR-G4-003-local-models-auto-model.html#ADR-G4-003">ADR-G4-003 · Model cục bộ, decision model và auto model</a> ·
+                  <a data-ref="REQ-M2-006" data-relation="references" href="index.html#REQ-M2-006">REQ-M2-006 · Auto model theo loại tác vụ/độ khó</a> ·
+                  <a data-ref="REQ-M2-008" data-relation="references" href="index.html#REQ-M2-008">REQ-M2-008 · sub-agent trình duyệt dùng decision model</a> ·
+                  <a data-ref="NFR-M2-005" data-relation="references" href="index.html#NFR-M2-005">NFR-M2-005 · VRAM: tối đa một decision model thường trú trên 8 GB</a> ·
+                  <a data-ref="POC-G4-003" data-relation="references" href="poc-results.html#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060 (đang đo)</a> ·
+                  <a data-ref="DES-G4-055" data-relation="references" href="web-and-browser.html#DES-G4-055">DES-G4-055 · sub-agent trình duyệt hỏi decision model</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="web-and-browser.html"><span>← Trước</span>Web search và trình duyệt</a>
+          <a class="next" href="desktop-ui-m2.html"><span>Tiếp →</span>Giao diện desktop M2</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G4-007</code> · rev 1 · Nguồn: <code>docs/G4/sandbox-m2.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#DES-G4-070">DES-G4-070 · Backend restricted token và Job Object</a></li>
+        <li><a href="#DES-G4-071">DES-G4-071 · Cấp quyền ACL có nhật ký và dọn khi khởi động</a></li>
+        <li><a href="#DES-G4-072">DES-G4-072 · TEMP và cache theo lần chạy</a></li>
+        <li><a href="#DES-G4-073">DES-G4-073 · Lệnh cần tải mạng</a></li>
+        <li><a href="#DES-G4-074">DES-G4-074 · Không dùng AppContainer trong M2</a></li>
+        <li><a href="#cac-co-che-bao-mat">Năm cơ chế bảo mật</a>
+          <ul>
+            <li><a href="#SEC-G4-010">SEC-G4-010 · Ranh giới khóa ở cổng loopback</a></li>
+            <li><a href="#SEC-G4-011">SEC-G4-011 · Token chỉ sống theo lượt chạy</a></li>
+            <li><a href="#SEC-G4-012">SEC-G4-012 · Rủi ro còn lại của restricted token</a></li>
+            <li><a href="#SEC-G4-013">SEC-G4-013 · Vệ sinh khóa khi nhập</a></li>
+            <li><a href="#SEC-G4-014">SEC-G4-014 · Decision model mây nhận nội dung trang và prompt</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

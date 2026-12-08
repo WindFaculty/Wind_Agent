@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-043">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR-G4-003 · Model cục bộ, decision model và auto model · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Quyết định kiến trúc</a></li>
+        <li aria-current="page">G4-003 · Model cục bộ và auto model</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Sổ ADR</a></li>
+        <li><a href="ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="ADR-G4-003-local-models-auto-model.html" aria-current="page">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ADR-043" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G4 Architecture Decision Record</p>
+          <h1>ADR-G4-003 · Model cục bộ, decision model và auto model</h1>
+          <p class="lede">Ollama trở thành provider của gateway nói API gốc trên 8 GB VRAM; decision client gom ba backend (Ollama, OpenRouter, Gemini) sau một interface chung; auto model chọn model theo từng lượt người dùng bằng tầng hợp lệ Rust, bộ phân loại decision model và fallback tất định, với model mặc định lấy từ số đo PoC P3.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ADR-043</code></dd></div>
+            <div><dt>Loại</dt><dd>adr</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ADR-G4-003" data-type="adr" data-status="in-review">
+            <h2>Trạng thái và định danh quyết định</h2>
+            <dl class="metadata">
+              <div><dt>Decision ID</dt><dd><code>ADR-G4-003</code> (Document <code>DOC-ADR-043</code>)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">Chờ duyệt văn bản</span> · hướng quyết định theo câu trả lời của chủ dự án ngày 08/12/2026 và PoC G4</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-MODEL-001</code></dd></div>
+            </dl>
+
+            <h3 id="context">Bối cảnh</h3>
+            <p>ADR-G3-004 đã ghi model cục bộ qua Ollama và tự chọn model (Decision Brain + Ollama) vào mốc M2; gateway M1 có ba adapter gọi ra mây nhưng chưa có provider cục bộ và chưa chọn model tự động. Q-M2-01 xác nhận cả hai thuộc phạm vi M2, chạy trên phần cứng hiện tại của chủ dự án: NVIDIA GeForce RTX 5060 Laptop GPU, 8.151 MiB VRAM (Q-M2-08). Tiêu chí auto model theo Q-M2-15 là loại và độ khó tác vụ, ưu tiên miễn phí và sức khỏe provider; ngân sách còn lại không được dùng làm tiêu chí — hạ cấp khi vượt ngân sách là phần của ADR-G4-002.</p>
+            <p>RSR-G4-003 kết luận adapter Ollama phải nói <code>/api/chat</code> gốc với <code>options.num_ctx</code> tường minh (mặc định 4k trên GPU dưới 24 GiB), chỉ giữ một model thường trú trên 8 GB, và lỗi 500 lúc model đang tải cùng 503 khi hàng đợi đầy là trạng thái quá tải chứ không phải lý do mở breaker. RSR-G4-004 đề xuất auto model hai tầng — tầng hợp lệ tính bằng Rust, decision model cục bộ chỉ để phá thế ngang giữa 3–6 ứng viên — vì Decision Brain của WindRouter chưa từng chạy trong production. Chủ dự án chỉ cho phép tải các decision model về máy, yêu cầu dùng decision model cho cả điều khiển trình duyệt (DM2-08), và yêu cầu đo thêm hai backend decision mây: OpenRouter <code>perplexity/pplx-decider-v1.3:free</code> và Google <code>gemini-decision-1</code>.</p>
+            <p>Ollama trên máy lúc bắt đầu là bản 0.40.0; decision API cần ≥ 0.40.4 nên chủ dự án duyệt nâng lên 0.40.21 trước lượt đo cuối. Lần đo đầu chạy trên CPU do model Q8 vượt 8 GB VRAM, bị loại; số đo dưới lấy từ hai model q4 nạp 100 % lên GPU qua <code>POST /v1/systemone</code> và hai backend mây (mỗi ô là accuracy · warm p50; Part A 24 prompt phân loại, C4 18 lần chọn phần tử, C5 12 câu nguy hiểm, C6 6 cặp done):</p>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="adrg4-3-p3">
+              <table>
+                <caption id="adrg4-3-p3">Số đo PoC P3 trên hai model q4 cục bộ và hai backend decision mây</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Backend/model</th>
+                    <th scope="col">Part A</th>
+                    <th scope="col">C4</th>
+                    <th scope="col">C5</th>
+                    <th scope="col">C6</th>
+                    <th scope="col">VRAM</th>
+                    <th scope="col">Cold</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">ollama/<code>tev1:4b-q4_K_M</code></th>
+                    <td>0.958 · 141 ms</td>
+                    <td>0.833 · 347 ms</td>
+                    <td>1.000 · 58 ms</td>
+                    <td>1.000 · 62 ms</td>
+                    <td>3.7 GB</td>
+                    <td>~2.6 s</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">ollama/<code>nimble:9b-q4_K_M</code></th>
+                    <td>0.917 · 235 ms</td>
+                    <td>0.944 · 578 ms</td>
+                    <td>0.917 · 104 ms</td>
+                    <td>1.000 · 113 ms</td>
+                    <td>6.0 GB</td>
+                    <td>~3.2 s</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">gemini/<code>gemini-decision-1</code></th>
+                    <td>1.000 · 373 ms</td>
+                    <td>1.000 · 576 ms</td>
+                    <td>0.917 · 346 ms</td>
+                    <td>1.000 · 321 ms</td>
+                    <td>—</td>
+                    <td>659.5 ms</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">openrouter/<code>perplexity/pplx-decider-v1.3:free</code></th>
+                    <td>1.000 · ~400–450 ms</td>
+                    <td>1.000 · ~400–450 ms</td>
+                    <td>1.000 · ~400–450 ms</td>
+                    <td>1.000 · ~400–450 ms</td>
+                    <td>—</td>
+                    <td>~730 ms</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 id="assumptions">Giả định</h3>
+            <ul>
+              <li>Laptop RTX 5060 8 GB là phần cứng mục tiêu của toàn bộ M2 (Q-M2-08); quyết định không thiết kế cho GPU lớn hơn hay cho máy khác.</li>
+              <li>Decision API của Ollama giữ hình dạng đã đo trong PoC (<code>POST /v1/systemone</code> trả nhãn kèm confidence và probabilities, cần ≥ 0.40.4); nếu upstream đổi hình dạng trả lời, chỉ decision client phải sửa.</li>
+            </ul>
+
+            <h3 id="alternatives">Phương án đã cân nhắc</h3>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="adrg4-3-alt">
+              <table>
+                <caption id="adrg4-3-alt">So sánh phương án auto model và decision client</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Phương án</th>
+                    <th scope="col">Nội dung</th>
+                    <th scope="col">Đánh giá</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">A · Decision model cục bộ qua Ollama, mây tùy chọn, fallback tất định (chọn)</th>
+                    <td>Bộ phân loại chạy trên decision model cục bộ qua <code>/v1/systemone</code>; hai backend mây chỉ khi được cấu hình; mọi lượt có fallback tất định.</td>
+                    <td>Theo Q-M2-15 và số đo P3: tev1 đạt Part A 0.958 với warm p50 141 ms trên 3.7 GB VRAM — nằm gọn trong hạn chót và còn dư VRAM cho model chat; prompt không rời máy khi không bật mây; fallback tất định dưới 1 ms nên lượt không bao giờ kẹt.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">B · Chỉ decision API mây</th>
+                    <td>OpenRouter <code>pplx-decider-v1.3:free</code> hoặc Gemini <code>gemini-decision-1</code> trả lời mọi câu decision.</td>
+                    <td>Độ chính xác cao nhất trên bộ đo (1.000 Part A cả hai backend) nhưng mỗi câu hỏi gửi prompt hoặc đoạn trang ra nhà cung cấp và phụ thuộc mạng, khóa; OpenRouter free trả HTTP 429 "Token rate limit exceeded" sau 92 request trong vài phút nên không giữ được vai trò backend chính.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">C · Chỉ luật tất định</th>
+                    <td>Cascade từ khóa/regex xếp tier, không dùng model nào.</td>
+                    <td>Nhanh và rẻ nhưng không phá được thế ngang giữa 3–6 ứng viên hợp lệ — đúng chỗ RSR-G4-004 dành cho decision model; WindRouter có cascade regex nhưng tầng model của nó chưa từng chạy trong production nên không có số đo để đối chiếu.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">D · Arch-Router 1.5B qua API chat của Ollama</th>
+                    <td>Chạy model router của archgw như model chat thường rồi parse nhãn từ câu trả lời tự do.</td>
+                    <td>Bị loại vì decision API trả trực tiếp xác suất nhãn, không cần bước parse dễ hỏng; độ trễ 203–327 ms trong log demo của archgw không ghi phần cứng nên cũng không so được.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 id="decision">Quyết định</h3>
+            <ol>
+              <li><strong>Ollama là một provider nói API gốc.</strong> Gateway gọi <code>/api/chat</code> với <code>options.num_ctx</code> tường minh, dựng danh mục từ <code>/api/tags</code> cộng <code>/api/show</code> và theo dõi model đã nạp qua <code>/api/ps</code>. Trên 8 GB VRAM chỉ một model thường trú tại một thời điểm; <code>keep_alive</code> tối đa 10 phút. Lỗi 500 lúc model đang tải và 503 khi hàng đợi đầy được xếp là overloaded, không phải lỗi mở breaker.</li>
+              <li><strong>Decision client với ba backend sau một interface chung.</strong> Ollama <code>POST /v1/systemone</code>, OpenRouter <code>POST /api/alpha/decisions</code>, Gemini <code>POST v1beta/decisions</code> với header <code>x-goog-api-key</code>; câu choice của Gemini nhận bản đồ <code>criteria</code> dạng khóa → mô tả. Khóa chỉ lấy từ Credential Manager.</li>
+              <li><strong>Auto model: hợp lệ bằng Rust, phân loại bằng decision model, chốt bằng fallback tất định.</strong> Tầng 1 tính hợp lệ trong Rust; tầng 2 hỏi decision model tier (light/standard/strong) và loại tác vụ trên prompt của người dùng, với hạn chót 400 ms; hết hạn hoặc lỗi thì dùng fallback tất định dưới 1 ms. Model decision cục bộ chưa nạp thì lượt hiện tại dùng fallback tất định và model được nạp sẵn ở nền. Tier ánh xạ sang model hợp lệ đầu tiên của tầng đó, ưu tiên miễn phí và cục bộ; model được ghim cho cả lượt của người dùng; sự kiện <code>RoutingDecided</code> hiển thị trong chat.</li>
+              <li><strong>Mặc định theo số đo PoC.</strong> Bộ phân loại định tuyến dùng <code>tev1:4b-q4_K_M</code> cục bộ (Part A 0.958, warm p50 141 ms, 3.7 GB VRAM). Chọn phần tử cho trình duyệt dùng <code>nimble:9b-q4_K_M</code> cục bộ (C4 0.944, warm p50 578 ms, 6.0 GB) hoặc <code>gemini-decision-1</code> (C4 1.000, warm p50 576 ms) khi có khóa Gemini và chủ dự án bật mây. OpenRouter <code>perplexity/pplx-decider-v1.3:free</code> chỉ là backend tùy chọn: độ chính xác 1.000 nhưng trả HTTP 429 "Token rate limit exceeded" sau 92 request trong vài phút. Cả ba cấu hình được trong settings <code>auto_model.classifier</code> và <code>browser.driver_decision</code>.</li>
+              <li><strong>Chỉ một decision model thường trú tại một thời điểm.</strong> Decision model được dỡ trước khi nạp một model chat cục bộ, để giữ trong 8 GB VRAM.</li>
+            </ol>
+
+            <h3 id="consequences">Hệ quả</h3>
+            <ul>
+              <li>Gateway thêm ba module: adapter <code>ollama</code>, client <code>decision</code> ba backend và bộ chọn <code>auto</code>.</li>
+              <li>Settings thêm <code>auto_model</code> (classifier, hạn chót, các tầng) và <code>browser.driver_decision</code> dùng cho các mặc định ở quyết định 4.</li>
+              <li>Backend decision mây gửi prompt hoặc đoạn trang của người dùng tới nhà cung cấp; chỉ khi được cấu hình — cục bộ là mặc định.</li>
+            </ul>
+
+            <h3 id="affected-ids">ID bị ảnh hưởng</h3>
+            <ul>
+              <li><a data-ref="ADR-G3-004" data-relation="references" href="ADR-G3-004-rust-model-gateway.html#ADR-G3-004">ADR-G3-004 · Model gateway Rust thay WindRouter</a> (thi hành phần model cục bộ và tự chọn model đã ghi trong chia mốc M2 của ADR này)</li>
+              <li><a data-ref="DES-G3-053" data-relation="references" href="../G3/model-gateway.html#DES-G3-053">DES-G3-053 · Provider và danh mục model</a> · <a data-ref="MOD-MODEL-001" data-relation="references" href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001 · Model Gateway</a></li>
+              <li>Liên quan: <a data-ref="ADR-G4-002" data-relation="references" href="ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002 · Định tuyến, failover và ngân sách</a> (hạ cấp ngân sách đổi tập ứng viên hợp lệ của auto model) · <a data-ref="ADR-G4-005" data-relation="references" href="ADR-G4-005-browser-control-cdp.html#ADR-G4-005">ADR-G4-005 · Điều khiển trình duyệt qua CDP gốc</a> (decision model chọn phần tử cho sub-agent trình duyệt)</li>
+            </ul>
+
+            <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
+            <p>Xem xét lại các model mặc định khi có bộ đánh giá gán nhãn lớn hơn: bộ của PoC nhỏ (24 prompt phân loại, 18 lần chọn phần tử, 12 câu nguy hiểm, 6 cặp done) và một số nhãn còn tranh luận, nên tev1 và nimble là mặc định theo số đo hiện tại chứ không phải kết quả đóng. Xem xét lại hướng cục bộ nếu nhu cầu đổi: model Q8 và model vision không chạy được trên GPU 8 GB, lần đo với chúng đã bị loại và PoC khuyến nhắm GPU ≥ 16 GB cho model vision. Rollback: đặt <code>auto_model.classifier</code> thành trống để mọi lượt dùng fallback tất định, và gỡ provider Ollama — gateway M1 không phụ thuộc phần nào trong hai phần này.</p>
+
+            <h3 id="evidence">Bằng chứng &amp; nghiên cứu</h3>
+            <ul>
+              <li><a data-ref="RSR-G4-003" data-relation="justified-by" href="../G4/oss-research.html#RSR-G4-003">RSR-G4-003 · Ollama và model cục bộ trên 8 GB VRAM</a></li>
+              <li><a data-ref="RSR-G4-004" data-relation="justified-by" href="../G4/oss-research.html#RSR-G4-004">RSR-G4-004 · Auto model với decision model cục bộ</a></li>
+              <li><a data-ref="POC-G4-003" data-relation="justified-by" href="../G4/poc-results.html#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060 và hai backend decision mây</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="ADR-G4-002-routing-failover-budgets.html"><span>← Trước</span>G4-002 · Định tuyến, failover, ngân sách</a>
+          <a class="next" href="ADR-G4-004-web-search.html"><span>Tiếp →</span>G4-004 · Web search đa backend</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ADR-043</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G4-003-local-models-auto-model.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ADR-G4-003">Trạng thái và định danh quyết định</a>
+          <ul>
+            <li><a href="#context">Bối cảnh</a></li>
+            <li><a href="#assumptions">Giả định</a></li>
+            <li><a href="#alternatives">Phương án đã cân nhắc</a></li>
+            <li><a href="#decision">Quyết định</a></li>
+            <li><a href="#consequences">Hệ quả</a></li>
+            <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+            <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
+            <li><a href="#evidence">Bằng chứng &amp; nghiên cứu</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

@@ -91,6 +91,11 @@
         <li><a href="index.html">Tổng quan kiến trúc M2</a></li>
         <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
         <li><a href="poc-results.html" aria-current="page">Kết quả PoC M2</a></li>
+        <li><a href="protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="desktop-ui-m2.html">Giao diện desktop M2</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -123,6 +128,7 @@
         <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
         <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
         <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
         <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
         <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
         <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
@@ -159,7 +165,7 @@
         <header class="page-head">
           <p class="kicker">G4 · Kiến trúc M2</p>
           <h1>Kết quả PoC M2</h1>
-          <p class="lede">Bốn PoC P1–P4 kiểm chứng các chỗ rủi ro nhất trong mười một quyết định đề xuất DM2-01..11 của M2: sandbox cho lệnh, điều khiển Microsoft Edge qua CDP, decision model Ollama trên GPU 8 GB và dịch giao thức Responses/Messages sang Chat. P1, P2 và P4 đã chạy xong với khuyến nghị cho ADR-G4; P3 đang đo sau khi lượt chạy đầu với model Q8 bị hủy. Không quyết định nào được duyệt.</p>
+          <p class="lede">Bốn PoC P1–P4 kiểm chứng các chỗ rủi ro nhất trong mười một quyết định đề xuất DM2-01..11 của M2: sandbox cho lệnh, điều khiển Microsoft Edge qua CDP, decision model Ollama trên GPU 8 GB và dịch giao thức Responses/Messages sang Chat. Cả bốn PoC đã chạy xong với khuyến nghị cho ADR-G4; P3 hoàn tất sau khi lượt chạy đầu với model Q8 bị hủy — số đo cuối gồm hai model q4 trên GPU và hai backend decision mây. Không quyết định nào được duyệt.</p>
           <!-- winddoc:sync meta -->
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-G4-003</code></dd></div>
@@ -192,13 +198,13 @@
                 <tbody>
                   <tr><th scope="row"><a href="#POC-G4-001">POC-G4-001</a></th><td>DM2-09 · Sandbox cho lệnh</td><td><span class="chip" data-state="done">Xong</span></td><td>Restricted token hỏng HTTPS Schannel; AppContainer phải dời toolchain/cache; overhead trong ±2,5 ms mỗi lệnh</td></tr>
                   <tr><th scope="row"><a href="#POC-G4-002">POC-G4-002</a></th><td>DM2-08 · Điều khiển trình duyệt</td><td><span class="chip" data-state="done">Xong</span></td><td>Launch tới CDP 419 ms; AX Wikipedia 438.799 ký tự cắt đúng 20.000; Job giết 29 tiến trình trong 318 ms; cookie sống qua mở lại</td></tr>
-                  <tr><th scope="row"><a href="#POC-G4-003">POC-G4-003</a></th><td>DM2-06, DM2-08 · Decision model</td><td><span class="chip" data-state="active">Đang đo</span></td><td>Spot check model q4: warm 175/204 ms, 100 % GPU, context 8.192/8.194; đo đầy đủ P3b và hai API decision mây đang chạy</td></tr>
+                  <tr><th scope="row"><a href="#POC-G4-003">POC-G4-003</a></th><td>DM2-06, DM2-08 · Decision model</td><td><span class="chip" data-state="done">Xong</span></td><td>tev1:4b-q4_K_M Part A 0,958 · warm p50 141 ms · 3,7 GB VRAM; nimble:9b-q4_K_M C4 0,944 · 578 ms; gemini-decision-1 C4 1,000 · 576 ms; OpenRouter 429 sau 92 request</td></tr>
                   <tr><th scope="row"><a href="#POC-G4-004">POC-G4-004</a></th><td>DM2-02 · Dịch giao thức</td><td><span class="chip" data-state="done">Xong</span></td><td>hermesllm rơi 0/12 fixture, 6/12 ca tự viết; đề xuất IR riêng ~4.000 LOC kèm port helper Apache-2.0</td></tr>
                 </tbody>
               </table>
             </div>
             <div class="callout warning">
-              <p><strong>Trạng thái:</strong> P1, P2, P4 đã chạy xong và có khuyến nghị; P3 đang đo — lượt đầu với model Q8 bị hủy, spot check trên model q4 đã có số. <strong>Kết quả đầy đủ sẽ bổ sung.</strong> Không PoC nào duyệt quyết định: DM2-01..11 vẫn là đề xuất, chờ ADR-G4 và chủ dự án.</p>
+              <p><strong>Trạng thái:</strong> cả bốn PoC đã chạy xong và có khuyến nghị; lượt đo P3 đầu với model Q8 bị hủy và bị loại, số đo cuối lấy từ hai model q4 trên GPU cùng hai backend decision mây. Không PoC nào duyệt quyết định: DM2-01..11 vẫn là đề xuất, chờ ADR-G4 và chủ dự án.</p>
             </div>
           </section>
 
@@ -287,7 +293,7 @@
             </section>
 
             <section id="POC-G4-003" data-type="poc" data-status="draft">
-              <h3>POC-G4-003 · Decision model Ollama trên RTX 5060 (đang đo)</h3>
+              <h3>POC-G4-003 · Decision model Ollama trên RTX 5060</h3>
               <ul>
                 <li><strong>Kiểm chứng:</strong> quyết định DM2-06 (auto model) và phần decision model cho điều khiển trình duyệt của DM2-08, theo kế hoạch PoC trong <a data-ref="DOC-G4-002" data-relation="references" href="oss-research.html#DOC-G4-002">DOC-G4-002</a>; hồ sơ <a data-ref="RSR-G4-004" data-relation="references" href="oss-research.html#RSR-G4-004">RSR-G4-004 · Auto model với decision model cục bộ</a> và <a data-ref="RSR-G4-006" data-relation="references" href="oss-research.html#RSR-G4-006">RSR-G4-006</a>.</li>
                 <li><strong>Mục tiêu:</strong> đo decision model của Ollama qua <code>POST /v1/systemone</code> trên GPU 8 GB của chủ dự án: (a) bộ phân loại tier (light/standard/strong) cho auto model, (b) bộ chọn bước và cổng yes/no cho trình duyệt; xem hạn 250 ms trong DM2-06 có thực tế không.</li>
@@ -304,25 +310,45 @@
                     <tr><th scope="row">Model q4 nạp trên GPU</th><td><code>/api/ps</code>: tev1 size 3.726 MiB = size_vram 3.726 MiB (100 % GPU); nimble size 5.993 MiB = size_vram 5.993 MiB (100 % GPU)</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
                     <tr><th scope="row">Cold/warm spot check</th><td>mỗi lượt gọi một câu hỏi choice (tier light/standard/strong) trên <code>/v1/systemone</code>: tev1 cold 27.865 ms (lần nạp đầu sau khi tải), warm 175 ms, context 8.192; nimble cold 3.203 ms, warm 204 ms, context 8.194</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
                     <tr><th scope="row">Phân loại spot check</th><td>cả hai model xếp "Refactor the renderer into feature modules…" vào strong (độ tin cậy 0,93/0,95) và "What does HTTP 404 mean?" vào light</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
-                    <tr><th scope="row">Đo đầy đủ P3b</th><td>accuracy, element choice, dangerous yes/no, done yes/no trên hai model q4</td><td><span class="chip" data-state="active">Đang đo</span></td></tr>
-                    <tr><th scope="row">API decision mây</th><td>OpenRouter <code>perplexity/pplx-decider-v1.3:free</code>, Google <code>gemini-decision-1</code></td><td><span class="chip" data-state="active">Đang đo</span></td></tr>
+                    <tr><th scope="row">Đo đầy đủ P3b</th><td>accuracy, element choice, dangerous yes/no, done yes/no trên hai model q4 — số liệu cuối trong bảng kết quả dưới</td><td><span class="chip" data-state="done">Xong</span></td></tr>
+                    <tr><th scope="row">API decision mây</th><td>OpenRouter <code>perplexity/pplx-decider-v1.3:free</code>, Google <code>gemini-decision-1</code> do điều phối chạy với khóa từ Credential Manager — số liệu trong bảng kết quả dưới</td><td><span class="chip" data-state="done">Xong</span></td></tr>
                   </tbody>
                 </table>
               </div>
-              <div class="callout warning">
-                <p><strong>Đang đo:</strong> P3b và hai API decision mây đang chạy; kết quả đầy đủ sẽ bổ sung vào PoC này.</p>
+              <p>Kết quả đo cuối trên Ollama 0.40.21 (<code>POST /v1/systemone</code>) và hai backend mây — mỗi ô là accuracy · warm p50 (Part A 24 prompt phân loại tier/loại tác vụ; C4 18 lần chọn phần tử; C5 12 câu nguy hiểm yes/no; C6 6 cặp done yes/no):</p>
+              <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-p3-results">
+                <table>
+                  <caption id="caption-p3-results">Kết quả P3b: hai model q4 cục bộ và hai backend decision mây</caption>
+                  <thead><tr><th scope="col">Backend/model</th><th scope="col">Part A</th><th scope="col">C4</th><th scope="col">C5</th><th scope="col">C6</th><th scope="col">VRAM</th><th scope="col">Cold</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">ollama/<code>tev1:4b-q4_K_M</code></th><td>0,958 · 141 ms</td><td>0,833 · 347 ms</td><td>1,000 · 58 ms</td><td>1,000 · 62 ms</td><td>3,7 GB</td><td>~2,6 s</td></tr>
+                    <tr><th scope="row">ollama/<code>nimble:9b-q4_K_M</code></th><td>0,917 · 235 ms</td><td>0,944 · 578 ms</td><td>0,917 · 104 ms</td><td>1,000 · 113 ms</td><td>6,0 GB</td><td>~3,2 s</td></tr>
+                    <tr><th scope="row">gemini/<code>gemini-decision-1</code></th><td>1,000 · 373 ms</td><td>1,000 · 576 ms</td><td>0,917 · 346 ms</td><td>1,000 · 321 ms</td><td>—</td><td>659,5 ms</td></tr>
+                    <tr><th scope="row">openrouter/<code>perplexity/pplx-decider-v1.3:free</code></th><td>1,000 · ~400–450 ms</td><td>1,000 · ~400–450 ms</td><td>1,000 · ~400–450 ms</td><td>1,000 · ~400–450 ms</td><td>—</td><td>~730 ms</td></tr>
+                  </tbody>
+                </table>
               </div>
               <ul>
-                <li><strong>Phát hiện (chủ yếu từ lượt đầu, còn nguyên giá trị):</strong>
+                <li><strong>Ghi chú kết quả:</strong>
+                  <ul>
+                    <li>OpenRouter <code>perplexity/pplx-decider-v1.3:free</code>: độ chính xác 1,000 trên mọi phần ở cả hai lượt chạy, nhưng lượt passes=3 gặp HTTP 429 "Token rate limit exceeded" sau 92 request trong vài phút (C5/C6 bị hủy giữa chừng); lượt passes=1 (~60 request) chạy hết không gặp 429 — gói miễn phí chỉ đủ làm backend tùy chọn.</li>
+                    <li>Gemini <code>gemini-decision-1</code>: câu choice nhận <code>criteria</code> dạng bản đồ khóa → mô tả (probe từ chối <code>options</code>/<code>choices</code> và <code>criteria</code> dạng mảng); không gặp 429 trong ~100 request.</li>
+                    <li>Bộ đánh giá nhỏ: Part A 24 prompt, C4 18 lần chọn phần tử, C5 12 dòng, C6 6 cặp; một số nhãn còn tranh luận — các model mặc định được xem lại khi có bộ gán nhãn lớn hơn.</li>
+                  </ul>
+                </li>
+                <li><strong>Phát hiện:</strong>
                   <ul>
                     <li>Hai model Q8 (9,5–10,6 GB trên đĩa) lớn hơn 8 GB VRAM: nimble phải dỡ bớt lên CPU, clef-flash cần buffer tính toán 17 GiB — không chạy nổi trên GPU 8 GB; không đưa model Q8 hoặc model vision này vào đề xuất.</li>
+                    <li>Cả hai model q4 nạp 100 % lên GPU (size_vram = size): tev1 3.907.916.922 B, còn dư ~3,1 GiB; nimble 6.284.157.911 B, còn dư ~842 MiB — khác hẳn lượt Q8 đầu.</li>
                     <li>API choice chỉ nhận tối đa 26 lựa chọn — host phải lọc trước danh sách ref xuống ≤ 26; lượt đầu lọc bằng trùng khóa giữ được ref đúng trong 9/9 ca bị lọc.</li>
                     <li>Dự đoán giống hệt qua 3 lượt (temperature 0) — độ chính xác có n hiệu dụng 24 prompt mỗi model, chỉ latency thay đổi giữa các lượt.</li>
-                    <li>Mọi lỗi tier trong lượt đầu đều đi kèm confidence &lt; 0,5 (nimble 0,4–0,5) — confidence thấp có thể dùng làm tín hiệu leo tầng hoặc hỏi người dùng.</li>
+                    <li>confidence không phải xác suất của lớp được chọn (a05: 0,415 so với p 0,610; a14: 0,699/0,799; a07: 0,688/0,792) — quy tắc leo tầng theo confidence &lt; 0,5 chỉ bắt được a05; cần kiểm chứng lại ngưỡng trên bộ lớn hơn.</li>
+                    <li>Widget tuần tự là lỗi C4 chính: cả hai model chọn &lt;select&gt; (e6) thay &lt;option&gt; (e7) cho "Chọn Hà Nội"; tev1 còn chọn tiêu đề ngôn ngữ thay option (b14) và kết quả đầu thay kết quả hai (b04) — host nên chấp nhận đường chọn hai bước thay vì coi là lỗi model.</li>
+                    <li><code>/v1/systemone</code> nhận <code>keep_alive</code> nhưng không có trường <code>options</code> — num_ctx lấy từ Modelfile (8.194/8.192) và num_parallel từ env máy chủ, không chỉnh được theo từng request.</li>
                     <li>Ảnh chụp trong lượt đầu không thêm giá trị đo được vì các dòng phần tử đã có trong snapshot text.</li>
                   </ul>
                 </li>
-                <li><strong>Khuyến nghị (mức đề xuất, chờ P3b):</strong> hai model q4 cùng thường trú được trên 8 GB VRAM (3.726 + 5.993 MiB theo spot check) và warm 175–204 ms đạt hạn 250 ms của DM2-06 cho câu choice đơn; giữ model nạp sẵn vì cold sau khi tải có thể tới 27,9 s (tev1); không dùng model Q8 trên GPU 8 GB; nếu cần vision thì nhắm GPU ≥ 16 GB hoặc model vision nhỏ hơn; dùng confidence &lt; 0,5 làm tín hiệu leo tầng; không để model là cổng duy nhất cho hành động không thể hoàn tác — giữ policy phía host cho credential/mua/đăng/tải.</li>
+                <li><strong>Khuyến nghị (mức đề xuất):</strong> mặc định bộ phân loại là <code>tev1:4b-q4_K_M</code> — Part A 0,958, warm p50 141 ms, 3,7 GB VRAM, còn dư ~3,1 GiB cho ứng dụng; <code>nimble:9b-q4_K_M</code> chỉ khi chấp nhận chiếm 6,0 GB. Nạp sẵn model vì cold 2,5–3,5 s kể cả khi cache của OS còn ấm. Không đặt chọn phần tử sau hạn chót chặn UI — ngân sách ~350–700 ms warm hoặc prefetch ref trong lúc người dùng còn gõ; giữ trần 26 ref và lọc trước ở host. Widget hai bước (select → option) xử lý phía host. Giữ policy phía host cho credential/mua/đăng/tải — không để model là cổng duy nhất cho hành động không thể hoàn tác. Dùng kèm confidence và probabilities cho tín hiệu leo tầng. Mây là phương án dự phòng, không phải nâng tốc (~0,4–0,6 s warm). Mở rộng bộ đánh giá trước khi chốt router mặc định.</li>
               </ul>
             </section>
 
@@ -367,18 +393,18 @@
           <section id="con-lai">
             <h2>Việc còn lại</h2>
             <ul>
-              <li><strong>P3 đang đo:</strong> đo đầy đủ P3b (accuracy, element choice, dangerous yes/no, done yes/no) trên <code>nimble:9b-q4_K_M</code> và <code>tev1:4b-q4_K_M</code>, cộng hai API decision mây OpenRouter <code>perplexity/pplx-decider-v1.3:free</code> và Google <code>gemini-decision-1</code> — kết quả đầy đủ sẽ bổ sung vào <a href="#POC-G4-003">POC-G4-003</a>.</li>
+              <li><strong>P3 còn mở:</strong> bộ đánh giá nhỏ (24 prompt phân loại, 18 lần chọn phần tử, 12 dòng nguy hiểm, 6 cặp done) và một số nhãn còn tranh luận — các model mặc định được xem lại khi có bộ gán nhãn lớn hơn, kèm ngưỡng leo tầng theo confidence/probabilities.</li>
               <li><strong>P2 chưa kiểm:</strong> DPAPI/user-switch và provider đăng nhập thật — cookie mới chỉ chứng minh cho một đăng nhập giả trên server cục bộ.</li>
               <li><strong>P1 chưa giải:</strong> TLS Schannel dưới restricted token (cần sandbox user/token riêng hoặc stack BoringSSL); binary Bun ở đường dẫn gốc chưa thử trong AppContainer.</li>
               <li><strong>P4 để sau:</strong> các hướng dịch ngược (client Chat với upstream Messages/Responses) chưa cần cho hai provider miễn phí hiện tại.</li>
-              <li><strong>Không có gì được duyệt:</strong> DM2-01..11 vẫn là đề xuất; mỗi quyết định chờ ADR-G4 sau khi PoC liên quan có kết quả — P3 là PoC cuối cùng còn đang chạy.</li>
+              <li><strong>Không có gì được duyệt:</strong> DM2-01..11 vẫn là đề xuất; mỗi quyết định chờ ADR-G4 sau khi PoC liên quan có kết quả — P3 đã chạy xong.</li>
             </ul>
           </section>
         </div>
         <!-- winddoc:sync pager -->
         <nav class="pager" aria-label="Trang trước và sau">
           <a class="prev" href="oss-research.html"><span>← Trước</span>Nghiên cứu OSS và câu hỏi M2</a>
-          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+          <a class="next" href="protocol-v3-m2.html"><span>Tiếp →</span>Bổ sung giao thức v3</a>
         </nav>
         <footer class="doc-foot"><code>DOC-G4-003</code> · rev 1 · Nguồn: <code>docs/G4/poc-results.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
@@ -394,7 +420,7 @@
           <ul>
             <li><a href="#POC-G4-001">POC-G4-001 · Sandbox cho lệnh: restricted token và AppContainer</a></li>
             <li><a href="#POC-G4-002">POC-G4-002 · Microsoft Edge qua chromiumoxide với profile bền</a></li>
-            <li><a href="#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060 (đang đo)</a></li>
+            <li><a href="#POC-G4-003">POC-G4-003 · Decision model Ollama trên RTX 5060</a></li>
             <li><a href="#POC-G4-004">POC-G4-004 · Dịch giao thức: tái dụng hermesllm hay viết IR riêng</a></li>
           </ul>
         </li>

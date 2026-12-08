@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G4-008">
+  <meta name="winddoc:type" content="design">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Giao diện desktop M2 · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G4 · Kiến trúc M2</a></li>
+        <li aria-current="page">Giao diện desktop M2</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="desktop-ui-m2.html" aria-current="page">Giao diện desktop M2</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G4-008" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G4 · Thiết kế M2</p>
+          <h1>Giao diện desktop M2</h1>
+          <p class="lede">Đặc tả giao diện desktop cho mốc M2 theo hướng của chủ dự án — kiểu VS Code nhưng gọn hơn: thanh hoạt động, side view, hội thoại agent ở vùng trung tâm, khung thông tin bên phải — kèm hội thoại gọn, duyệt thay đổi trong tab, tab Trình duyệt, hệ thị giác hai theme và ghi chú triển khai.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G4-008</code></dd></div>
+            <div><dt>Loại</dt><dd>design</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="vi-tri">
+            <h2>Vị trí trong thiết kế M2</h2>
+            <p>Trang đặc tả giao diện desktop của mốc M2, thay <a href="../G3/desktop-ui.html">trang giao diện desktop M1</a>. Hướng bố cục do chủ dự án chọn: kiểu VS Code nhưng bớt công cụ thừa — cây tệp và hai pane để nhìn agent cùng thông tin liên quan, phần còn lại do thiết kế quyết định (Q-M2-17); agent pane ở vùng trung tâm, tệp mở thành tab cùng nhóm hoặc split, khung thông tin bên phải, thanh hoạt động kèm side view (Q-M2-24). Đặc tả được viết sau khi rà soát 22 vấn đề U1–U22 của giao diện M1 trên ảnh chụp nghiệm thu ở độ phân giải 1150×850 — hồ sơ rà soát ở <a href="oss-research.html#RSR-G4-008">RSR-G4-008 · Giao diện desktop M2 và rà soát U1–U22</a>; bảng đối chiếu từng vấn đề nằm ở cuối trang.</p>
+            <p>Giao diện giữ tiếng Việt qua <code>src/i18n/vi.ts</code>, chỉ chạy trên Windows 11. Cửa sổ tối thiểu 1100×720; hai độ phân giải mục tiêu khi thiết kế là 1440×900 và 1150×850. Tám màn hình <code>UI-G3-001..008</code> của M1 được thay bằng 19 thực thể dưới đây; mỗi thực thể khai báo quan hệ <code>references</code> tới màn hình M1 mà nó thay thế.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-tong-quan">
+              <table>
+                <caption id="caption-tong-quan">19 thực thể giao diện M2</caption>
+                <thead><tr><th scope="col">Thực thể</th><th scope="col">Trạng thái</th><th scope="col">Nội dung</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a href="#UI-G4-001">UI-G4-001 · Bố cục khung</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Activity bar, side view, nhóm trung tâm, info pane, thanh trạng thái; lưu trong <code>ui_layout</code></td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-002">UI-G4-002 · Thanh hoạt động và side view</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Sáu mục điều hướng kèm badge và bộ chuyển workspace</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-003">UI-G4-003 · Nhóm trung tâm và tab</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Tab phiên, tệp, duyệt, model, cài đặt trong một thanh; split nhóm thứ hai</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-004">UI-G4-004 · Khung thông tin bên phải</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Năm tab Thay đổi, Kế hoạch, Tác tử con, Trình duyệt, Ngữ cảnh</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-005">UI-G4-005 · Hội thoại: tiêu đề lượt và lý do auto model</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Một dòng tiêu đề mỗi lượt, tin nhắn gọn, thay đổi của lượt</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-006">UI-G4-006 · Dòng công cụ và nhóm đọc</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Tool call một dòng, output 30 dòng cuối, gộp các lần đọc tệp</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-007">UI-G4-007 · Dòng hoạt động trực tiếp và nút dừng</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Hành động hiện tại kèm thời gian; nút Stop thay Send</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-008">UI-G4-008 · Thẻ hỏi quyền inline</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Quyền M1 giữ nguyên, thêm ba nhóm hỏi trên trình duyệt</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-009">UI-G4-009 · Composer và chọn model</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Soạn nhiều dòng, đính kèm vùng chọn, @file, mục đầu "Tự động"</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-010">UI-G4-010 · Tiêu đề phiên tự động</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Từ prompt đầu tiên, 60 ký tự, phía host; sửa bằng double-click</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-011">UI-G4-011 · Duyệt thay đổi</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Danh sách ChangeSet theo lượt, Monaco diff, hành động hunk, audit thu gọn</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-012">UI-G4-012 · Cây tệp và tìm nhanh</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Icon kiểu tệp, màu git, badge bí mật, ô lọc, Ctrl+P</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-013">UI-G4-013 · View Phiên</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Danh sách phiên gộp lịch sử, nhóm theo thời gian, phiên con lồng</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-014">UI-G4-014 · Tab Trình duyệt và view Trình duyệt</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Live view, step log, yêu cầu chờ, nút Tiếp quản/Tiếp tục/Dừng</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-015">UI-G4-015 · Model, mức dùng, ngân sách, Ollama và kiểm tra khóa</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Provider hàng gọn, Ollama, auto model, thanh mức dùng, ngân sách</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-016">UI-G4-016 · Hệ thị giác</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Theme tối/sáng, token, thang chữ, density, icon lucide, nút</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-017">UI-G4-017 · Bàn phím</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Mười một phím tắt của shell M2</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-018">UI-G4-018 · Khả năng truy cập</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Focus ring, mọi hành động với bàn phím, trạng thái kèm icon và chữ</td></tr>
+                  <tr><th scope="row"><a href="#UI-G4-019">UI-G4-019 · Ghi chú triển khai</a></th><td><span class="chip" data-state="in-review">In review</span></td><td>Layout store, dependency mới, tách CSS, CSP, test id</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="khung">
+            <h2>Khung cửa sổ và điều hướng</h2>
+            <p>Bốn thực thể dưới đây thay khung cửa sổ M1: hết tab trên cùng chuyển cả trang (U1), hết ba cột cố định (U2) và hết hàng tab workspace chiếm cả hàng (U3).</p>
+
+            <section id="UI-G4-001" data-type="ui" data-status="in-review">
+              <h3>UI-G4-001 · Bố cục khung</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> khung cửa sổ chính của M2: thanh hoạt động, side view, nhóm trung tâm, khung thông tin bên phải và thanh trạng thái; thay bố cục ba cột cố định của M1 (U2) và trạng thái lưu bền theo workspace.</li>
+                <li><strong>Thành phần:</strong>
+                  <figure class="code">
+                    <figcaption>Bố cục cửa sổ chính M2</figcaption>
+                    <pre><code>┌──┬────────────┬───────────────────────────────┬──────────────┐
+│A │ Side view  │ Nhóm trung tâm (tab)          │ Info pane    │
+│c │ (Tệp /     │ [● Phiên: Sửa lỗi build ×]    │ [Thay đổi]   │
+│t │  Phiên /   │ [main.rs ×] [Duyệt lượt 4 ×]  │ [Kế hoạch]   │
+│i │  Duyệt /   │                               │ [Tác tử con] │
+│v │  Trình     │  hội thoại agent (vùng chính)  │ [Trình duyệt]│
+│i │  duyệt)    │                               │ [Ngữ cảnh]   │
+│t │            │  composer                     │              │
+│y │            │                               │              │
+├──┴────────────┴───────────────────────────────┴──────────────┤
+│ thanh trạng thái: host ● · model · ngữ cảnh · ngân sách · ws  │
+└──────────────────────────────────────────────────────────────┘</code></pre>
+                  </figure>
+                  <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-vung-khung">
+                    <table>
+                      <caption id="caption-vung-khung">Năm vùng của khung cửa sổ</caption>
+                      <thead><tr><th scope="col">Vùng</th><th scope="col">Kích thước và điều khiển</th></tr></thead>
+                      <tbody>
+                        <tr><th scope="row">Thanh hoạt động (activity bar)</th><td>44 px, icon + tooltip + badge số (UI-G4-002)</td></tr>
+                        <tr><th scope="row">Side view</th><td>mặc định 260 px, kéo được 200–480 px, thu gọn được bằng Ctrl+B</td></tr>
+                        <tr><th scope="row">Nhóm trung tâm</th><td>chiếm phần còn lại; thanh tab trộn mọi loại nội dung, split được bằng Ctrl+\ (UI-G4-003)</td></tr>
+                        <tr><th scope="row">Khung thông tin (info pane)</th><td>mặc định 340 px, kéo được 280–560 px, thu gọn được bằng Ctrl+Alt+B (UI-G4-004)</td></tr>
+                        <tr><th scope="row">Thanh trạng thái</th><td>trạng thái host · model · phần trăm ngữ cảnh · ngân sách · workspace</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </li>
+                <li><strong>Lưu bền:</strong> kích thước pane, trạng thái thu gọn, tab đang mở và split lưu theo workspace trong cài đặt của host, không dùng localStorage nên sống qua reset WebView. Nơi lưu là <code>ui_layout</code> trong <code>HostSettings</code>: chuỗi JSON tối đa 64 KiB do desktop định nghĩa, host coi là dữ liệu mờ và không đọc nội dung.</li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · shell UI: activity bar, agent ở giữa, info pane, hai theme</a> ·
+                  <a data-ref="UI-G3-001" data-relation="references" href="../G3/desktop-ui.html#UI-G3-001">UI-G3-001 · Khung cửa sổ và workspace</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G4-002" data-type="ui" data-status="in-review">
+              <h3>UI-G4-002 · Thanh hoạt động và side view</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> điều hướng sáu mục và chuyển workspace mà không rời hội thoại; thay hàng tab workspace của M1 (U3).</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Thanh hoạt động rộng 44 px, mỗi mục là icon kèm tooltip và badge số: <strong>Tệp</strong> (cây tệp), <strong>Phiên</strong> (danh sách phiên gộp cả lịch sử), <strong>Duyệt</strong> (ChangeSet chờ duyệt, badge là số ChangeSet đang mở), <strong>Trình duyệt</strong> (các lần chạy trình duyệt), khoảng trống, <strong>Model &amp; mức dùng</strong>, <strong>Cài đặt</strong>. Bấm vào mục đang bật sẽ thu gọn side view (hành vi VS Code).</li>
+                    <li>Side view có hàng đầu là tiêu đề view và bộ chuyển workspace: dropdown liệt kê workspace gần đây cộng mục "Mở thư mục…". Bộ chuyển này thay hàng WorkspaceTabs và tên workspace lặp ở thanh trên của M1.</li>
+                    <li>Model &amp; mức dùng và Cài đặt mở thành tab ở nhóm trung tâm, không phải trang riêng, nên hội thoại không bao giờ bị tháo khỏi cây DOM và các model Monaco giữ sống như hiện tại.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · shell UI: activity bar, agent ở giữa, info pane, hai theme</a> ·
+                  <a data-ref="UI-G3-001" data-relation="references" href="../G3/desktop-ui.html#UI-G3-001">UI-G3-001 · Khung cửa sổ và workspace</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G4-003" data-type="ui" data-status="in-review">
+              <h3>UI-G4-003 · Nhóm trung tâm và tab</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> một thanh tab trộn mọi loại nội dung trong cùng vùng trung tâm; hội thoại agent là vùng chính, tệp và duyệt mở cạnh nó.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Một thanh tab cho cả nhóm: tab phiên (icon agent, chấm trạng thái chạy / chờ duyệt / xong / lỗi), tab tệp (icon tệp, chấm dirty), tab duyệt, tab model, tab cài đặt.</li>
+                    <li>Split phải bằng Ctrl+\ tạo nhóm thứ hai, ví dụ agent bên trái và tệp bên phải.</li>
+                    <li>Không tệp nào mở và không phiên nào tồn tại thì nhóm hiện trạng thái trống có nút "Phiên mới" và danh sách phiên gần đây, không bao giờ là cột editor trống như M1 (U2).</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · shell UI: activity bar, agent ở giữa, info pane, hai theme</a> ·
+                  <a data-ref="UI-G3-003" data-relation="references" href="../G3/desktop-ui.html#UI-G3-003">UI-G3-003 · Editor</a> ·
+                  <a data-ref="UI-G3-006" data-relation="references" href="../G3/desktop-ui.html#UI-G3-006">UI-G3-006 · Quản lý model và provider</a> ·
+                  <a data-ref="UI-G3-008" data-relation="references" href="../G3/desktop-ui.html#UI-G3-008">UI-G3-008 · Cài đặt</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G4-004" data-type="ui" data-status="in-review">
+              <h3>UI-G4-004 · Khung thông tin bên phải</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> thông tin liên quan tới phiên đang hoạt động luôn hiển thị cạnh hội thoại.</li>
+                <li><strong>Thành phần:</strong> năm tab theo tab phiên đang hoạt động:
+                  <ul>
+                    <li><strong>Thay đổi:</strong> các tệp phiên này đã sửa kèm số dòng +/−; bấm một tệp mở tab diff ở nhóm trung tâm.</li>
+                    <li><strong>Kế hoạch:</strong> danh sách todo từ <code>todo_write</code>, cập nhật trực tiếp trong lúc agent chạy (di chuyển khỏi khu vực chat của M1).</li>
+                    <li><strong>Tác tử con:</strong> thẻ hiện trạng thái, thời lượng, model và worktree; nút mở phiên con. Thời lượng lấy từ <code>started_ms</code>/<code>finished_ms</code> mà M2 thêm vào <code>SubagentStarted</code>/<code>SubagentFinished</code>.</li>
+                    <li><strong>Trình duyệt:</strong> live view của lần chạy trình duyệt (UI-G4-014).</li>
+                    <li><strong>Ngữ cảnh:</strong> đồng hồ ngữ cảnh, token mỗi lượt, sự kiện compaction, model, chi phí và mức dùng của phiên; chi phí từ <code>cost_usd</code> mà M2 thêm vào kết quả <code>usage/summary</code>.</li>
+                  </ul>
+                </li>
+                <li><strong>Khi tab trung tâm là tệp:</strong> khung thông tin vẫn giữ phiên hoạt động cuối cùng, không mất nội dung.</li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · shell UI: activity bar, agent ở giữa, info pane, hai theme</a> ·
+                  <a data-ref="UI-G3-002" data-relation="references" href="../G3/desktop-ui.html#UI-G3-002">UI-G3-002 · Bảng chat</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="hoi-thoai">
+            <h2>Hội thoại với agent</h2>
+            <p>Sáu thực thể dưới đây làm lại khu vực chat của M1: hết badge model chồng đống (U6), hết card lớn (U7), hết hộp cuộn lồng (U8) và thêm chỉ báo hoạt động trực tiếp (U9).</p>
+
+            <section id="UI-G4-005" data-type="ui" data-status="in-review">
+              <h3>UI-G4-005 · Hội thoại: tiêu đề lượt và lý do auto model</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> hội thoại gọn: mỗi lượt một dòng tiêu đề thay cho badge model của từng lần gọi (U6); quyết định auto model hiện rõ lý do.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Tiêu đề lượt: một dòng gọn gồm tên model (dạng ngắn, đủ khi hover) hoặc "Tự động → &lt;model&gt;" kèm lý do auto model khi hover; token vào/ra; thời lượng; stop reason bằng tiếng Việt (vết còn lại của M1).</li>
+                    <li>Tin nhắn người dùng: 14 px trên nền panel dịu, không dùng card lớn; prompt dài hơn 8 dòng thu gọn với "Xem thêm"; đính kèm hiển thị dạng chip có icon tệp và vùng dòng.</li>
+                    <li>Văn bản assistant: 14 px Markdown; code block có nút copy; chiều dài dòng tối đa khoảng 90 ký tự ở pane rộng.</li>
+                    <li>Cuối mỗi lượt có thay đổi: danh sách tệp gọn (icon, path, +/−) kèm nút "Duyệt" (mở tab duyệt), "Giữ tất cả" và "Hoàn tác lượt" (U11).</li>
+                  </ul>
+                </li>
+                <li><strong>Nguồn dữ liệu:</strong> dòng tiêu đề lấy từ sự kiện <code>RoutingDecided</code> được lưu trong event log: <code>cause</code> là <code>auto</code> / <code>failover</code> / <code>budget_downgrade</code> / <code>escalation</code>, kèm <code>tier</code> (light/standard/strong), <code>task_type</code>, <code>source</code> (<code>decision_model</code> / <code>deterministic</code> / <code>none</code>), <code>classifier</code>, <code>confidence</code>, <code>latency_ms</code> và <code>note</code> khi có. Vượt ngân sách thì model tự chuyển sang miễn phí/cục bộ và hội thoại báo ngay tại tiêu đề lượt với lý do <code>budget_downgrade</code>.</li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · shell UI: activity bar, agent ở giữa, info pane, hai theme</a> ·
+                  <a data-ref="REQ-M2-004" data-relation="references" href="index.html#REQ-M2-004">REQ-M2-004 · ngân sách USD, vượt thì hạ cấp model</a> ·
+                  <a data-ref="REQ-M2-006" data-relation="references" href="index.html#REQ-M2-006">REQ-M2-006 · auto model theo lượt, hiện quyết định</a> ·
+                  <a data-ref="REQ-M2-012" data-relation="references" href="index.html#REQ-M2-012">REQ-M2-012 · vết còn lại của M1</a> ·
+                  <a data-ref="UI-G3-002" data-relation="references" href="../G3/desktop-ui.html#UI-G3-002">UI-G3-002 · Bảng chat</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G4-006" data-type="ui" data-status="in-review">
+              <h3>UI-G4-006 · Dòng công cụ và nhóm đọc</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> tool call hiện trạng thái ở mức một dòng, không vùng cuộn lồng trong chat (U8).</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Mỗi tool call một dòng: icon trạng thái (spinner / ✓ / ✕ / ⏸ hỏi), động từ và đích dạng monospace (ví dụ <code>run_command  cargo test -p gateway</code>), thời lượng, exit code hoặc số dòng +/− với sửa tệp.</li>
+                    <li>Mở rộng inline: output hiện 30 dòng cuối kèm "Mở toàn bộ" mở tab output chỉ đọc ở nhóm trung tâm.</li>
+                    <li>Các lần đọc/liệt kê/tìm liên tiếp gộp thành một dòng "Đã đọc 6 tệp", mở rộng ra được.</li>
+                    <li>Kết quả <code>web_search</code> của M2 (ToolKind <code>Search</code>) cũng hiển thị trong hội thoại dưới dạng dòng tool.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · shell UI: activity bar, agent ở giữa, info pane, hai theme</a> ·
+                  <a data-ref="REQ-M2-007" data-relation="references" href="index.html#REQ-M2-007">REQ-M2-007 · tool web_search đa backend</a> ·
+                  <a data-ref="UI-G3-002" data-relation="references" href="../G3/desktop-ui.html#UI-G3-002">UI-G3-002 · Bảng chat</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G4-007" data-type="ui" data-status="in-review">
+              <h3>UI-G4-007 · Dòng hoạt động trực tiếp và nút dừng</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> cho thấy agent đang làm gì và dừng được ngay (U9).</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Cuối lượt đang chạy có dòng hoạt động trực tiếp: hành động hiện tại kèm thời gian trôi, ví dụ "Đang chạy cargo test · 12 s".</li>
+                    <li>Nút Stop thay nút Send trong composer khi lượt đang chạy; Esc cũng dừng lượt khi composer đang focus.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · shell UI: activity bar, agent ở giữa, info pane, hai theme</a> ·
+                  <a data-ref="UI-G3-002" data-relation="references" href="../G3/desktop-ui.html#UI-G3-002">UI-G3-002 · Bảng chat</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G4-008" data-type="ui" data-status="in-review">
+              <h3>UI-G4-008 · Thẻ hỏi quyền inline</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> hỏi người dùng duyệt đúng một lần cho thao tác phải hỏi, ngay tại vị trí trong hội thoại; mở rộng sang các thao tác trên trình duyệt.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Thẻ inline tại điểm xảy ra trong hội thoại, viền accent, icon nhóm và lý do bằng tiếng Việt dễ hiểu; nút "Cho phép một lần" (primary) và "Từ chối".</li>
+                    <li>Với yêu cầu trên trình duyệt, thẻ hiện origin của trang và phần tử/hành động, ví dụ submit form trên <code>accounts.example.com</code>.</li>
+                    <li>Chỉ hiện toast khi tab phiên không hiển thị.</li>
+                    <li>Các nhóm M1 giữ nguyên: <code>delete</code>, <code>install_or_download</code>, <code>outside_workspace</code>, <code>git_remote_or_reset</code>, <code>secret_file</code>, <code>external_agent</code>, <code>private_network</code>; M2 thêm <code>BrowserSubmit</code>, <code>BrowserCredential</code>, <code>BrowserDownload</code>.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-009" data-relation="references" href="index.html#REQ-M2-009">REQ-M2-009 · hỏi trước submit, credential, download trên trình duyệt</a> ·
+                  <a data-ref="UI-G3-005" data-relation="references" href="../G3/desktop-ui.html#UI-G3-005">UI-G3-005 · Hỏi quyền</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G4-009" data-type="ui" data-status="in-review">
+              <h3>UI-G4-009 · Composer và chọn model</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> soạn prompt và chọn model tại chỗ, hết cắt tên model và thiếu đồng hồ ngữ cảnh của M1 (U10).</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Composer nhiều dòng: Enter gửi, Shift+Enter xuống dòng.</li>
+                    <li>Bên trái: nút icon "Đính kèm vùng chọn" (kèm tooltip) và mention <code>@file</code>.</li>
+                    <li>Bên phải: model picker, vành ngữ cảnh và nút Send/Stop.</li>
+                    <li>Model picker hiện đủ tên model, nhóm theo provider, mục đầu là "Tự động"; mỗi model kèm tag miễn phí/cục bộ và chấm sức khỏe.</li>
+                    <li>Vành ngữ cảnh đổ dần theo phần trăm đã dùng, tooltip hiện số phần trăm.</li>
+                  </ul>
+                </li>
+                <li><strong>Nguồn dữ liệu:</strong> tag và chấm sức khỏe lấy từ các trường M2 của <code>ModelCatalogEntry</code>: <code>free</code>, <code>local</code> và <code>health</code> (trạng thái <code>healthy</code>/<code>degraded</code>/<code>open</code>/<code>unknown</code>). Mục "Tự động" gửi model ref đặt biệt <code>{provider_id:"auto", model_id:"auto"}</code>, được <code>session/set_model</code> và <code>session/prompt</code> chấp nhận.</li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-006" data-relation="references" href="index.html#REQ-M2-006">REQ-M2-006 · auto model theo lượt, hiện quyết định</a> ·
+                  <a data-ref="UI-G3-002" data-relation="references" href="../G3/desktop-ui.html#UI-G3-002">UI-G3-002 · Bảng chat</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G4-010" data-type="ui" data-status="in-review">
+              <h3>UI-G4-010 · Tiêu đề phiên tự động</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> phiên có tên mô tả ngay từ đầu, hết tên "Phiên 1" không ý nghĩa của M1 (U4).</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Tiêu đề sinh tự động từ prompt đầu tiên của phiên: 60 ký tự đầu, đã cắt khoảng trắng thừa; tính phía host, không gọi model.</li>
+                    <li>Sửa được bằng double-click.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="UI-G3-007" data-relation="references" href="../G3/desktop-ui.html#UI-G3-007">UI-G3-007 · Lịch sử phiên</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="duyet">
+            <h2>Duyệt thay đổi</h2>
+
+            <section id="UI-G4-011" data-type="ui" data-status="in-review">
+              <h3>UI-G4-011 · Duyệt thay đổi</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> duyệt ChangeSet sau khi agent ghi, mở thành tab cạnh hội thoại thay vì trang riêng (U1); sửa bốn điểm yếu màn duyệt M1 (U12–U15).</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Side view Duyệt: ChangeSet chờ duyệt nhóm theo phiên rồi theo lượt; tiêu đề là trích prompt, thời gian tương đối và nguồn (agent / sub-agent / agent ngoài / revert), thay cho ID thô (U12).</li>
+                    <li>Tab duyệt ở nhóm trung tâm: bên trái là danh sách tệp với chữ trạng thái A/M/D/R, cặp <code>old → new</code> với rename và số dòng +/−; bên phải là Monaco diff editor theo theme tối của ứng dụng, bật/tắt giữa side-by-side và inline.</li>
+                    <li>Hành động hunk "Giữ / Hoàn tác hunk" đặt trong gutter và đầu hunk, luôn hiển thị; hành động tệp đặt ở đầu tệp; hành động lượt là nút thường trên thanh công cụ của tab (U13).</li>
+                    <li>Chi tiết audit (id session/turn/tool-call, hash) thu gọn dưới nhãn "Chi tiết kiểm toán" (U14).</li>
+                    <li>Diff tải với khung skeleton, không bao giờ là hộp trống (U15).</li>
+                  </ul>
+                </li>
+                <li><strong>Nguồn dữ liệu:</strong> rename hiển thị được nhờ M2 điền <code>old_path</code> cho bản ghi tệp của ChangeSet (vết còn lại của M1).</li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · shell UI: activity bar, agent ở giữa, info pane, hai theme</a> ·
+                  <a data-ref="REQ-M2-012" data-relation="references" href="index.html#REQ-M2-012">REQ-M2-012 · vết còn lại của M1</a> ·
+                  <a data-ref="UI-G3-004" data-relation="references" href="../G3/desktop-ui.html#UI-G3-004">UI-G3-004 · Duyệt ChangeSet</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="tep-phien">
+            <h2>Cây tệp và phiên</h2>
+
+            <section id="UI-G4-012" data-type="ui" data-status="in-review">
+              <h3>UI-G4-012 · Cây tệp và tìm nhanh</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> cây tệp có icon và màu trạng thái, hết bullet và ký tự glyph của M1 (U20).</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Icon kiểu tệp theo bộ lucide, màu theo loại tệp; thư mục có chevron mở/đóng.</li>
+                    <li>Màu trạng thái git M/A/D/U trên tên tệp; badge "Bí mật" giữ nguyên từ M1.</li>
+                    <li>Tệp agent vừa sửa có chấm đánh dấu cho tới khi được duyệt.</li>
+                    <li>Ô lọc đặt trên đầu cây; Ctrl+P mở tìm nhanh (quick open).</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · shell UI: activity bar, agent ở giữa, info pane, hai theme</a> ·
+                  <a data-ref="UI-G3-001" data-relation="references" href="../G3/desktop-ui.html#UI-G3-001">UI-G3-001 · Khung cửa sổ và workspace</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G4-013" data-type="ui" data-status="in-review">
+              <h3>UI-G4-013 · View Phiên</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> một nơi cho phiên hiện tại lẫn lịch sử, thay màn "Lịch sử" trang riêng của M1 (U18) và danh sách phiên chèn dưới cây tệp (U4).</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Ô tìm kiếm và danh sách phiên: tiêu đề, chấm trạng thái, thời gian tương đối, model, số thay đổi +.</li>
+                    <li>Nhóm theo thời gian: Hôm nay / 7 ngày / Cũ hơn.</li>
+                    <li>Phiên con (sub-agent) lồng dưới phiên cha; mở lại được sau khi khởi động lại ứng dụng (vết còn lại của M1).</li>
+                    <li>Cài đặt vị trí lưu chuyển sang tab Cài đặt, hết mục chọn lệch chỗ ở đầu trang lịch sử (U18).</li>
+                  </ul>
+                </li>
+                <li><strong>Nguồn dữ liệu:</strong> phiên con tải lại được nhờ M2 lưu kèm thời gian <code>started_ms</code>/<code>finished_ms</code> của sub-agent.</li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · shell UI: activity bar, agent ở giữa, info pane, hai theme</a> ·
+                  <a data-ref="REQ-M2-012" data-relation="references" href="index.html#REQ-M2-012">REQ-M2-012 · vết còn lại của M1</a> ·
+                  <a data-ref="UI-G3-001" data-relation="references" href="../G3/desktop-ui.html#UI-G3-001">UI-G3-001 · Khung cửa sổ và workspace</a> ·
+                  <a data-ref="UI-G3-007" data-relation="references" href="../G3/desktop-ui.html#UI-G3-007">UI-G3-007 · Lịch sử phiên</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="trinh-duyet">
+            <h2>Trình duyệt</h2>
+
+            <section id="UI-G4-014" data-type="ui" data-status="in-review">
+              <h3>UI-G4-014 · Tab Trình duyệt và view Trình duyệt</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> theo dõi lần chạy trình duyệt của phiên: xem trang đang ở, từng bước đã làm và yêu cầu đang chờ người dùng.</li>
+                <li><strong>Tab Trình duyệt (info pane, theo phiên):</strong>
+                  <ul>
+                    <li>URL và tiêu đề trang hiện tại.</li>
+                    <li>Live view: khung screencast CDP hoặc ảnh chụp định kỳ, 2–4 fps, vẽ từ URL <code>blob:</code> — CSP <code>img-src</code> thêm <code>blob:</code>; khung JPEG rộng tối đa 1280 px, lưu trong blob store với TTL ngắn, desktop đọc qua <code>blob/read</code>.</li>
+                    <li>Step log: mỗi bước ghi hành động của decision model, phần tử đích và kết quả; dữ liệu từ <code>BrowserStep</code> (step, action, target, url, ok, note) lưu trong event log phục vụ audit.</li>
+                    <li>Yêu cầu trình duyệt đang chờ (submit / credential / download) được nổi bật.</li>
+                    <li>Nút "Tiếp quản" đưa cửa sổ Edge lên trước và tạm dừng agent (<code>browser/takeover</code>), "Tiếp tục" (<code>browser/resume</code>), "Dừng" (<code>browser/stop</code>).</li>
+                    <li>Trạng thái chạy đến qua <code>browser/update</code>: <code>running</code> / <code>waiting_owner</code> / <code>paused</code> / <code>closed</code>; sự kiện này không lưu vào event log.</li>
+                  </ul>
+                </li>
+                <li><strong>View Trình duyệt (side view):</strong>
+                  <ul>
+                    <li>Trạng thái profile: chỉ hiện "đã có hồ sơ / chưa" cho profile Edge của WindAgent; danh sách site đã đăng nhập đọc từ profile không hiển thị.</li>
+                    <li>Nút "Mở hồ sơ để đăng nhập" mở Edge với profile WindAgent để chủ dự án đăng nhập tay (<code>browser/open_profile</code>, không phát hành động CDP).</li>
+                    <li>Các lần chạy trình duyệt gần đây; trạng thái cài đặt và chạy lấy từ <code>browser/status</code>.</li>
+                  </ul>
+                </li>
+                <li><strong>Ghi chú:</strong> PoC trình duyệt (POC-G4-002) khuyến nghị phân biệt rõ trạng thái "profile đang dùng": tiến trình Edge thứ hai trên cùng profile thoát im lặng với code 0, nên cần kiểm tra trước cổng DevTools để báo "profile đang dùng" thay vì "khởi chạy hỏng".</li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-008" data-relation="references" href="index.html#REQ-M2-008">REQ-M2-008 · điều khiển Edge với profile WindAgent bền</a> ·
+                  <a data-ref="REQ-M2-009" data-relation="references" href="index.html#REQ-M2-009">REQ-M2-009 · hỏi trước submit, credential, download trên trình duyệt</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="model-ngan-sach">
+            <h2>Model, mức dùng và ngân sách</h2>
+
+            <section id="UI-G4-015" data-type="ui" data-status="in-review">
+              <h3>UI-G4-015 · Model, mức dùng, ngân sách, Ollama và kiểm tra khóa</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> quản lý provider, model cục bộ, mức dùng và ngân sách trong tab của nhóm trung tâm, thay trang model dày của M1 (U16, U17).</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Provider dạng hàng gọn: chấm trạng thái, trạng thái khóa, số model; hành động gom trong menu overflow "Nhập khóa / Kiểm tra / Xóa khóa".</li>
+                    <li>Mục local (Ollama): mức phù hợp GPU/VRAM và trạng thái đã nạp; dữ liệu từ <code>ollama/status</code> (running, version, gpu gồm name, vram_total_mib, vram_used_mib, và loaded gồm model, size_vram_mib, until_ms); kéo model qua <code>ollama/pull</code> với tiến độ phát qua <code>host/update</code>.</li>
+                    <li>Cài đặt auto model: model classifier, thứ tự decision backend và công tắc free-first (lưu trong cài đặt <code>auto_model</code> và <code>routing</code>).</li>
+                    <li>Mức dùng: thanh theo provider chia theo ngày, kèm token và chi phí; chi phí từ <code>cost_usd</code> của <code>usage/summary</code>.</li>
+                    <li>Ngân sách: tắt mặc định; chủ dự án nhập hạn ngày/tháng theo provider hoặc cho tổng; ứng dụng hiển thị đúng văn bản hành vi khi vượt: "chuyển sang model miễn phí/cục bộ, chặn khi hết". Trạng thái mỗi ngân sách từ <code>budgets/status</code>: scope total/provider, period day/month, limit_usd, spent_usd, reserved_usd, state ok/warn/exceeded.</li>
+                    <li>Khóa vẫn nhập trong hộp thoại Windows native; UI hiển thị kết quả kiểm tra: cắt khoảng trắng thừa, kiểm tra định dạng theo provider và gọi thử trực tiếp (<code>providers/test</code> trả ok, latency_ms, error_code khi lỗi). Yêu cầu này xuất phát từ phát hiện trong P3: khóa Gemini lưu trong Credential Manager bị dán đôi, 78 ký tự gồm hai nửa 39 ký tự giống nhau (khóa Google đúng 39 ký tự, bắt đầu bằng "AIza").</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-004" data-relation="references" href="index.html#REQ-M2-004">REQ-M2-004 · ngân sách USD, vượt thì hạ cấp model</a> ·
+                  <a data-ref="REQ-M2-006" data-relation="references" href="index.html#REQ-M2-006">REQ-M2-006 · auto model theo lượt, hiện quyết định</a> ·
+                  <a data-ref="REQ-M2-013" data-relation="references" href="index.html#REQ-M2-013">REQ-M2-013 · trim, kiểm tra định dạng, thử khóa khi nhập</a> ·
+                  <a data-ref="UI-G3-006" data-relation="references" href="../G3/desktop-ui.html#UI-G3-006">UI-G3-006 · Quản lý model và provider</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="thi-giac">
+            <h2>Thị giác, bàn phím và truy cập</h2>
+
+            <section id="UI-G4-016" data-type="ui" data-status="in-review">
+              <h3>UI-G4-016 · Hệ thị giác</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> hệ hiển thị nhất quán cho toàn shell: hai theme, token màu, thang chữ, density, icon và nút; hết editor trắng trong app tối (U19), hết một cỡ chữ cho mọi thứ (U21) và hết giao diện không icon (U22).</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Theme: tối là mặc định, có theme sáng; theo cài đặt Windows trừ khi người dùng ghi đè; theme Monaco đi theo (<code>vs-dark</code> / <code>vs</code>).</li>
+                    <li>Token màu: xám trung tính, một accent xanh, màu ngữ nghĩa success/warn/danger; lưới khoảng cách 4 px; bo góc 6 px; viền 1 px.</li>
+                    <li>Thang chữ: 12 px (thanh trạng thái, meta), 13 px (UI mặc định, cây, dòng tool), 14 px (văn bản hội thoại), 16 px (tiêu đề view); chữ monospace Cascadia Mono (dự phòng Consolas) cho path, lệnh và mã.</li>
+                    <li>Density: compact / comfortable, cao hàng 22 / 28 px.</li>
+                    <li>Icon: bộ lucide — giấy phép ISC, các React component tree-shaken — dùng cho activity bar, dòng tool, kiểu tệp và nút; nút thuần chữ chỉ dành cho hành động primary/secondary trong hộp thoại.</li>
+                    <li>Nút: primary dạng filled, secondary dạng outlined, ghost icon button; đỏ destructive chỉ khi có bước xác nhận.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a> ·
+                  <a data-ref="REQ-M2-011" data-relation="references" href="index.html#REQ-M2-011">REQ-M2-011 · shell UI: activity bar, agent ở giữa, info pane, hai theme</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G4-017" data-type="ui" data-status="in-review">
+              <h3>UI-G4-017 · Bàn phím</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> đầy đủ phím tắt cho bố cục mới; đặc tả M1 hầu như không định nghĩa phím tắt cho từng màn hình.</li>
+                <li><strong>Thành phần:</strong>
+                  <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-phim">
+                    <table>
+                      <caption id="caption-phim">Phím tắt của shell M2</caption>
+                      <thead><tr><th scope="col">Phím</th><th scope="col">Việc làm</th></tr></thead>
+                      <tbody>
+                        <tr><th scope="row"><kbd>Ctrl+B</kbd></th><td>thu/giãn side view</td></tr>
+                        <tr><th scope="row"><kbd>Ctrl+Alt+B</kbd></th><td>thu/giãn info pane</td></tr>
+                        <tr><th scope="row"><kbd>Ctrl+Shift+E</kbd></th><td>mở side view Tệp</td></tr>
+                        <tr><th scope="row"><kbd>Ctrl+Shift+H</kbd></th><td>mở side view Phiên</td></tr>
+                        <tr><th scope="row"><kbd>Ctrl+Shift+R</kbd></th><td>mở side view Duyệt</td></tr>
+                        <tr><th scope="row"><kbd>Ctrl+L</kbd></th><td>đưa focus vào composer</td></tr>
+                        <tr><th scope="row"><kbd>Ctrl+N</kbd></th><td>phiên mới</td></tr>
+                        <tr><th scope="row"><kbd>Ctrl+P</kbd></th><td>tìm nhanh (quick open)</td></tr>
+                        <tr><th scope="row"><kbd>Ctrl+\</kbd></th><td>split nhóm trung tâm</td></tr>
+                        <tr><th scope="row"><kbd>Ctrl+W</kbd></th><td>đóng tab hiện tại</td></tr>
+                        <tr><th scope="row"><kbd>Esc</kbd></th><td>dừng lượt đang chạy (khi composer đang focus)</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G4-018" data-type="ui" data-status="in-review">
+              <h3>UI-G4-018 · Khả năng truy cập</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> shell dùng được hoàn toàn bằng bàn phím và thông tin không phụ thuộc màu.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Vòng focus nhìn thấy trên mọi thành phần tương tác.</li>
+                    <li>Mọi hành động đều với bàn phím được.</li>
+                    <li>Trạng thái không truyền tải chỉ bằng màu: luôn kèm icon và chữ.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="trien-khai">
+            <h2>Ghi chú triển khai</h2>
+
+            <section id="UI-G4-019" data-type="ui" data-status="in-review">
+              <h3>UI-G4-019 · Ghi chú triển khai</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> ghi lại thay đổi phía mã frontend cần cho shell mới, không thuộc về thực thể giao diện nào ở trên.</li>
+                <li><strong>Dependency mới</strong> (giấy phép kiểm tra trên npm registry ngày 08/12/2026):
+                  <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-dep">
+                    <table>
+                      <caption id="caption-dep">Ba gói npm thêm cho shell M2</caption>
+                      <thead><tr><th scope="col">Gói</th><th scope="col">Phiên bản</th><th scope="col">Giấy phép</th><th scope="col">Ghi chú</th></tr></thead>
+                      <tbody>
+                        <tr><th scope="row"><code>lucide-react</code></th><td>1.89.0</td><td>ISC</td><td>không có dependency</td></tr>
+                        <tr><th scope="row"><code>react-resizable-panels</code></th><td>4.27.2</td><td>MIT</td><td>không có dependency</td></tr>
+                        <tr><th scope="row"><code>@tanstack/react-virtual</code></th><td>3.14.32</td><td>MIT</td><td>phụ thuộc <code>@tanstack/virtual-core</code>; dùng cho danh sách chat ảo hóa</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  Cả ba nhận React 19; không thêm UI framework nào khác.
+                </li>
+                <li><strong>Layout store:</strong> <code>uiStore</code> trở thành layout store: giữ view hoạt động, kích thước và hiện/ẩn của side view và info pane, các nhóm trung tâm với tab theo thứ tự (kind: <code>session</code> | <code>file</code> | <code>review</code> | <code>output</code> | <code>models</code> | <code>settings</code>) và tab active của từng nhóm; lưu qua cài đặt host <code>ui_layout</code>.</li>
+                <li><strong>CSS:</strong> <code>style.css</code> hiện tại tách thành <code>tokens.css</code> cộng các tệp component; dùng biến CSS cho cả hai theme.</li>
+                <li><strong>CSP:</strong> chỉ thêm <code>blob:</code> vào <code>img-src</code> (cho live view trình duyệt).</li>
+                <li><strong>Test:</strong> giữ các test id cũ khi có thể; cập nhật script Playwright/WB theo bố cục mới.</li>
+                <li><strong>Hiệu năng:</strong> chat ảo hóa phải đạt yêu cầu hiệu năng của NFR-M2-007 (định nghĩa ở trang tổng quan M2): cuộn 60 fps ở 2.000 item và shell vẽ khung đầu trong 2 s.</li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Giao diện M2</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="van-de-m1">
+            <h2>Vấn đề M1 được xử lý</h2>
+            <p>Đối chiếu 22 vấn đề U1–U22 ghi nhận khi rà soát giao diện M1 (trên ảnh chụp nghiệm thu M1 ở độ phân giải 1150×850) với thực thể M2 xử lý từng vấn đề.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-van-de-m1">
+              <table>
+                <caption id="caption-van-de-m1">U1–U22 và thực thể xử lý</caption>
+                <thead><tr><th scope="col">Vấn đề</th><th scope="col">Thực thể xử lý</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">U1 · tab trên cùng (Workspace/Duyệt/Lịch sử/Model/Cài đặt) chuyển cả trang, mở Duyệt hay Lịch sử là rời khỏi hội thoại</th><td><a href="#UI-G4-002">UI-G4-002</a>, <a href="#UI-G4-003">UI-G4-003</a></td></tr>
+                  <tr><th scope="row">U2 · ba cột cố định không kéo được; cột editor trống khi không mở tệp; chat bị chật</th><td><a href="#UI-G4-001">UI-G4-001</a>, <a href="#UI-G4-003">UI-G4-003</a></td></tr>
+                  <tr><th scope="row">U3 · hàng tab workspace chiếm cả hàng 56 px cho một mục; tên workspace lặp ở góc phải</th><td><a href="#UI-G4-002">UI-G4-002</a></td></tr>
+                  <tr><th scope="row">U4 · danh sách phiên chèn dưới cây tệp; tên "Phiên 1" không mô tả; không có trạng thái và thời gian từng phiên</th><td><a href="#UI-G4-010">UI-G4-010</a>, <a href="#UI-G4-013">UI-G4-013</a></td></tr>
+                  <tr><th scope="row">U5 · thanh công cụ editor chỉ có nút "Lưu"; không breadcrumb; chỉ báo dirty chỉ có trên tab</th><td><a href="#UI-G4-003">UI-G4-003</a> (chấm dirty trên tab tệp); breadcrumb chưa quyết định ở G4</td></tr>
+                  <tr><th scope="row">U6 · badge model chồng đống đầu lượt ("nvidia/minimaxai/…" ×4)</th><td><a href="#UI-G4-005">UI-G4-005</a></td></tr>
+                  <tr><th scope="row">U7 · tin nhắn là card lớn 16 px, padding dày; prompt dài không thu gọn</th><td><a href="#UI-G4-005">UI-G4-005</a></td></tr>
+                  <tr><th scope="row">U8 · thẻ tool và hộp output có thanh cuộn lồng trong chat; không thấy trạng thái/thời lượng/exit code ngay</th><td><a href="#UI-G4-006">UI-G4-006</a></td></tr>
+                  <tr><th scope="row">U9 · không chỉ báo agent đang làm gì; không thấy todo</th><td><a href="#UI-G4-007">UI-G4-007</a>, <a href="#UI-G4-004">UI-G4-004</a></td></tr>
+                  <tr><th scope="row">U10 · composer cắt tên model; nút "Đính kèm vùng chọn" rộng; không có đồng hồ ngữ cảnh cạnh composer; vị trí nút dừng không rõ</th><td><a href="#UI-G4-009">UI-G4-009</a>, <a href="#UI-G4-007">UI-G4-007</a></td></tr>
+                  <tr><th scope="row">U11 · tóm tắt thay đổi của lượt chỉ là một dòng nhỏ; không mở diff cạnh chat</th><td><a href="#UI-G4-005">UI-G4-005</a>, <a href="#UI-G4-011">UI-G4-011</a></td></tr>
+                  <tr><th scope="row">U12 · tiêu đề duyệt là ID thô ("Lượt 43430bd0-…")</th><td><a href="#UI-G4-011">UI-G4-011</a></td></tr>
+                  <tr><th scope="row">U13 · nút hành động lượt wrap thành pill ba dòng trong cột trái hẹp</th><td><a href="#UI-G4-011">UI-G4-011</a></td></tr>
+                  <tr><th scope="row">U14 · khối audit (UUID session/turn/tool-call, hash) chiếm đầu trang chi tiết</th><td><a href="#UI-G4-011">UI-G4-011</a></td></tr>
+                  <tr><th scope="row">U15 · phần thân diff là hộp trống cho tới khi cuộn/tải xong</th><td><a href="#UI-G4-011">UI-G4-011</a></td></tr>
+                  <tr><th scope="row">U16 · trang model lặp tiêu đề "Model và provider"; card provider cao ba nút, trạng thái khóa xa nút hành động</th><td><a href="#UI-G4-015">UI-G4-015</a></td></tr>
+                  <tr><th scope="row">U17 · mức dùng chỉ một bảng đơn điệu; không có ngân sách, không có thanh theo provider, không có chi phí</th><td><a href="#UI-G4-015">UI-G4-015</a></td></tr>
+                  <tr><th scope="row">U18 · Lịch sử là trang riêng cho một danh sách; select vị trí lưu đặt lệch khỏi ô tìm</th><td><a href="#UI-G4-013">UI-G4-013</a></td></tr>
+                  <tr><th scope="row">U19 · Monaco dùng theme sáng trong app tối (editor trắng trên nền tối)</th><td><a href="#UI-G4-016">UI-G4-016</a></td></tr>
+                  <tr><th scope="row">U20 · cây tệp dùng bullet "·" và glyph "▸"; không icon kiểu tệp; không màu trạng thái git</th><td><a href="#UI-G4-012">UI-G4-012</a></td></tr>
+                  <tr><th scope="row">U21 · một cỡ chữ 16 px cho mọi thứ; không thang monospace cho path/lệnh; nút cùng trọng lượng, primary không nổi</th><td><a href="#UI-G4-016">UI-G4-016</a></td></tr>
+                  <tr><th scope="row">U22 · không có theme sáng, không có density, không có icon ở bất kỳ đâu</th><td><a href="#UI-G4-016">UI-G4-016</a> (icon: <a href="#UI-G4-002">UI-G4-002</a>, <a href="#UI-G4-012">UI-G4-012</a>)</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="sandbox-m2.html"><span>← Trước</span>Sandbox và bảo mật M2</a>
+          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G4-008</code> · rev 1 · Nguồn: <code>docs/G4/desktop-ui-m2.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#vi-tri">Vị trí trong thiết kế M2</a></li>
+        <li><a href="#khung">Khung cửa sổ và điều hướng</a>
+          <ul>
+            <li><a href="#UI-G4-001">UI-G4-001 · Bố cục khung</a></li>
+            <li><a href="#UI-G4-002">UI-G4-002 · Thanh hoạt động và side view</a></li>
+            <li><a href="#UI-G4-003">UI-G4-003 · Nhóm trung tâm và tab</a></li>
+            <li><a href="#UI-G4-004">UI-G4-004 · Khung thông tin bên phải</a></li>
+          </ul>
+        </li>
+        <li><a href="#hoi-thoai">Hội thoại với agent</a>
+          <ul>
+            <li><a href="#UI-G4-005">UI-G4-005 · Hội thoại: tiêu đề lượt và lý do auto model</a></li>
+            <li><a href="#UI-G4-006">UI-G4-006 · Dòng công cụ và nhóm đọc</a></li>
+            <li><a href="#UI-G4-007">UI-G4-007 · Dòng hoạt động trực tiếp và nút dừng</a></li>
+            <li><a href="#UI-G4-008">UI-G4-008 · Thẻ hỏi quyền inline</a></li>
+            <li><a href="#UI-G4-009">UI-G4-009 · Composer và chọn model</a></li>
+            <li><a href="#UI-G4-010">UI-G4-010 · Tiêu đề phiên tự động</a></li>
+          </ul>
+        </li>
+        <li><a href="#duyet">Duyệt thay đổi</a>
+          <ul>
+            <li><a href="#UI-G4-011">UI-G4-011 · Duyệt thay đổi</a></li>
+          </ul>
+        </li>
+        <li><a href="#tep-phien">Cây tệp và phiên</a>
+          <ul>
+            <li><a href="#UI-G4-012">UI-G4-012 · Cây tệp và tìm nhanh</a></li>
+            <li><a href="#UI-G4-013">UI-G4-013 · View Phiên</a></li>
+          </ul>
+        </li>
+        <li><a href="#trinh-duyet">Trình duyệt</a>
+          <ul>
+            <li><a href="#UI-G4-014">UI-G4-014 · Tab Trình duyệt và view Trình duyệt</a></li>
+          </ul>
+        </li>
+        <li><a href="#model-ngan-sach">Model, mức dùng và ngân sách</a>
+          <ul>
+            <li><a href="#UI-G4-015">UI-G4-015 · Model, mức dùng, ngân sách, Ollama và kiểm tra khóa</a></li>
+          </ul>
+        </li>
+        <li><a href="#thi-giac">Thị giác, bàn phím và truy cập</a>
+          <ul>
+            <li><a href="#UI-G4-016">UI-G4-016 · Hệ thị giác</a></li>
+            <li><a href="#UI-G4-017">UI-G4-017 · Bàn phím</a></li>
+            <li><a href="#UI-G4-018">UI-G4-018 · Khả năng truy cập</a></li>
+          </ul>
+        </li>
+        <li><a href="#trien-khai">Ghi chú triển khai</a>
+          <ul>
+            <li><a href="#UI-G4-019">UI-G4-019 · Ghi chú triển khai</a></li>
+          </ul>
+        </li>
+        <li><a href="#van-de-m1">Vấn đề M1 được xử lý</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
