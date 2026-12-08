@@ -418,6 +418,17 @@ impl SessionActor {
                 .map_err(|error| error.code())?;
         }
         session.set_command_timeout_s(settings.command_timeout_s.get());
+        session.set_credentials(Arc::clone(&state.credentials));
+        session.set_web_search_settings(settings.web_search.clone());
+        session.set_gateway(Arc::clone(&state.gateway));
+        session.set_browser_settings(settings.browser.clone());
+        session.set_browser_manager(Arc::clone(&state.browser));
+        let browser_enabled = settings
+            .browser
+            .as_ref()
+            .map(|browser| browser.enabled)
+            .unwrap_or(true);
+        let _ = session.set_browser_enabled(browser_enabled);
         let service = crate::subagents::HostSubagents::new(&state);
         session
             .set_subagent_service(service)
@@ -464,6 +475,17 @@ impl SessionActor {
         }
         session.set_command_timeout_s(settings.command_timeout_s.get());
         session.set_max_steps(settings.max_steps.get() as usize);
+        session.set_credentials(Arc::clone(&state.credentials));
+        session.set_web_search_settings(settings.web_search.clone());
+        session.set_gateway(Arc::clone(&state.gateway));
+        session.set_browser_settings(settings.browser.clone());
+        session.set_browser_manager(Arc::clone(&state.browser));
+        let browser_enabled = settings
+            .browser
+            .as_ref()
+            .map(|browser| browser.enabled)
+            .unwrap_or(true);
+        let _ = session.set_browser_enabled(browser_enabled);
         let service = crate::subagents::HostSubagents::new(&state);
         let _ = session.set_subagent_service(service);
         let _ = session.restore_reviews();
@@ -582,6 +604,7 @@ impl SessionActor {
 
     pub async fn close(&self) {
         self.stop_indexer();
+        self.state.browser.stop_session(self.session.id()).await;
         let _ = self.session.flush().await;
         let _ = self.session.close().await;
     }

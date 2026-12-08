@@ -1,10 +1,12 @@
 //! Policy decisions: hard rules, then deny list, then ask list, then allow.
 
 use std::net::IpAddr;
+use std::sync::OnceLock;
 
+use regex::Regex;
 use windagent_protocol::v3::PermissionCategory;
 
-use crate::action::{Action, CanonicalPath};
+use crate::action::{Action, BrowserActionKind, BrowserTargetFacts, CanonicalPath};
 use crate::command::{
     CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, classify, expand_statements,
 };
@@ -45,8 +47,11 @@ const REASON_PRIVATE_NETWORK: &str = "Địa chỉ mạng nội bộ hoặc khô
 const REASON_BROWSER_SUBMIT: &str = "Gửi biểu mẫu, mua hàng hoặc đăng nội dung cần bạn xác nhận.";
 const REASON_BROWSER_CREDENTIAL: &str = "Nhập mật khẩu hoặc OTP trên trang cần bạn xác nhận.";
 const REASON_BROWSER_DOWNLOAD: &str = "Tải tệp từ trình duyệt cần bạn xác nhận.";
+const REASON_BROWSER_TYPE_CREDENTIAL: &str =
+    "Không được phép tự động nhập vào trường mật khẩu hoặc OTP; người dùng cần tự nhập trực tiếp.";
 const REASON_PROTECTED: &str = "Đường dẫn được bảo vệ, không thể truy cập.";
 const REASON_WEB_SCHEME: &str = "Chỉ cho phép tải bằng http hoặc https.";
+const REASON_BROWSER_SCHEME: &str = "Chỉ cho phép mở URL http hoặc https trong trình duyệt.";
 
 /// Evaluate one action. The result depends only on the action and the rules,
 /// never on file contents, model output or web pages (SEC-G3-001).
@@ -68,6 +73,21 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
         {
             return Decision::Deny {
                 reason: REASON_WEB_SCHEME.to_string(),
+            };
+        }
+        Action::BrowserOpen { url }
+            if !matches!(scheme(url).as_deref(), Some("http" | "https")) =>
+        {
+            return Decision::Deny {
+                reason: REASON_BROWSER_SCHEME.to_string(),
+            };
+        }
+        Action::BrowserAction {
+            kind: BrowserActionKind::Type { .. },
+            target,
+        } if target.is_password_or_otp => {
+            return Decision::Deny {
+                reason: REASON_BROWSER_TYPE_CREDENTIAL.to_string(),
             };
         }
         _ => {}
@@ -218,8 +238,108 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
                 }
             }
         },
-        Action::Other => Decision::Allow,
+        Action::BrowserOpen { .. } | Action::WebSearch | Action::Other => Decision::Allow,
+        Action::BrowserAction { kind, target } => evaluate_browser_action(*kind, target),
+        Action::BrowserDownload {
+            url,
+            suggested_filename,
+        } => {
+            let mut details = Vec::new();
+            if !suggested_filename.trim().is_empty() {
+                details.push(suggested_filename.clone());
+            }
+            if !url.trim().is_empty() {
+                details.push(url.clone());
+            }
+            ask(
+                PermissionCategory::BrowserDownload,
+                REASON_BROWSER_DOWNLOAD,
+                details,
+            )
+        }
     }
+}
+
+/// Returns `true` when button/link text matches sensitive submit/purchase/post keywords.
+#[must_use]
+pub fn matches_submit_keyword(text: &str) -> bool {
+    static SUBMIT_RE: OnceLock<Regex> = OnceLock::new();
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let re = SUBMIT_RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)(?:^|[^\p{L}\p{N}])(buy|purchase|pay|order|checkout|post|publish|send|submit|đặt hàng|thanh toán|mua|đăng|gửi)(?:$|[^\p{L}\p{N}])",
+        )
+        .expect("valid browser submit keyword regex")
+    });
+    re.is_match(trimmed)
+}
+
+fn evaluate_browser_action(kind: BrowserActionKind, target: &BrowserTargetFacts) -> Decision {
+    let mut details = Vec::new();
+    if !target.origin.trim().is_empty() {
+        details.push(target.origin.clone());
+    }
+    let label = if !target.text.trim().is_empty() {
+        target.text.trim().to_string()
+    } else if !target.form_submit_text.trim().is_empty() {
+        target.form_submit_text.trim().to_string()
+    } else if !target.tag.trim().is_empty() {
+        target.tag.trim().to_string()
+    } else {
+        String::new()
+    };
+
+    let submitting = match kind {
+        BrowserActionKind::Click => target.is_submit_control,
+        BrowserActionKind::Type { submit } | BrowserActionKind::Press { submit } => submit,
+    };
+
+    if target.is_password_or_otp || (target.form_has_password && submitting) {
+        if !label.is_empty() {
+            details.push(label);
+        }
+        return ask(
+            PermissionCategory::BrowserCredential,
+            REASON_BROWSER_CREDENTIAL,
+            details,
+        );
+    }
+
+    let submit_keyword = match kind {
+        BrowserActionKind::Click => {
+            target.is_button_or_link && matches_submit_keyword(&target.text)
+        }
+        BrowserActionKind::Type { submit: true } => {
+            matches_submit_keyword(&target.text) || matches_submit_keyword(&target.form_submit_text)
+        }
+        BrowserActionKind::Type { submit: false } => false,
+        BrowserActionKind::Press { submit: true } => {
+            (target.is_button_or_link && matches_submit_keyword(&target.text))
+                || matches_submit_keyword(&target.form_submit_text)
+        }
+        BrowserActionKind::Press { submit: false } => false,
+    };
+
+    if submit_keyword {
+        let matched_text = if matches_submit_keyword(&target.text) {
+            target.text.trim().to_string()
+        } else {
+            target.form_submit_text.trim().to_string()
+        };
+        if !matched_text.is_empty() {
+            details.push(matched_text);
+        }
+        return ask(
+            PermissionCategory::BrowserSubmit,
+            REASON_BROWSER_SUBMIT,
+            details,
+        );
+    }
+
+    Decision::Allow
 }
 
 fn ask(category: PermissionCategory, reason: &str, details: Vec<String>) -> Decision {
@@ -647,5 +767,178 @@ mod tests {
             evaluate(&action, &Rules::default()),
             evaluate(&action, &Rules::default())
         );
+    }
+
+    #[test]
+    fn web_search_needs_no_approval_even_with_deny_rules() {
+        let rules = Rules {
+            deny_path_globs: vec![r"C:\workspace\*".to_string()],
+            deny_command_prefixes: vec!["curl".to_string()],
+        };
+        assert_eq!(
+            evaluate(&Action::WebSearch, &Rules::default()),
+            Decision::Allow
+        );
+        assert_eq!(evaluate(&Action::WebSearch, &rules), Decision::Allow);
+    }
+
+    #[test]
+    fn browser_open_denies_non_http_schemes() {
+        for url in [
+            "file:///C:/Windows/win.ini",
+            "javascript:alert(1)",
+            "chrome://settings",
+            "edge://settings",
+        ] {
+            assert!(
+                matches!(
+                    evaluate(&Action::BrowserOpen { url: url.into() }, &Rules::default()),
+                    Decision::Deny { .. }
+                ),
+                "expected deny for {url}"
+            );
+        }
+        assert_eq!(
+            evaluate(
+                &Action::BrowserOpen {
+                    url: "http://127.0.0.1:8080/".into()
+                },
+                &Rules::default()
+            ),
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn browser_credential_submit_and_download_policies() {
+        let password_input = BrowserTargetFacts {
+            origin: "http://127.0.0.1".into(),
+            tag: "input".into(),
+            is_password_or_otp: true,
+            form_has_password: true,
+            ..Default::default()
+        };
+        assert!(matches!(
+            evaluate(
+                &Action::BrowserAction {
+                    kind: BrowserActionKind::Type { submit: false },
+                    target: password_input.clone(),
+                },
+                &Rules::default()
+            ),
+            Decision::Deny { .. }
+        ));
+        assert!(matches!(
+            evaluate(
+                &Action::BrowserAction {
+                    kind: BrowserActionKind::Click,
+                    target: password_input,
+                },
+                &Rules::default()
+            ),
+            Decision::Ask {
+                category: PermissionCategory::BrowserCredential,
+                ..
+            }
+        ));
+
+        let password_submit = BrowserTargetFacts {
+            origin: "http://127.0.0.1".into(),
+            tag: "button".into(),
+            text: "Đăng nhập".into(),
+            form_has_password: true,
+            is_submit_control: true,
+            is_button_or_link: true,
+            ..Default::default()
+        };
+        assert!(matches!(
+            evaluate(
+                &Action::BrowserAction {
+                    kind: BrowserActionKind::Click,
+                    target: password_submit,
+                },
+                &Rules::default()
+            ),
+            Decision::Ask {
+                category: PermissionCategory::BrowserCredential,
+                ..
+            }
+        ));
+
+        for label in [
+            "Thanh toán",
+            "Mua ngay",
+            "Đặt hàng",
+            "Checkout",
+            "Buy",
+            "Purchase",
+            "Pay now",
+            "Order",
+            "Post",
+            "Publish",
+            "Đăng bài",
+            "Gửi",
+            "Submit",
+        ] {
+            let button = BrowserTargetFacts {
+                origin: "http://127.0.0.1".into(),
+                tag: "button".into(),
+                text: label.into(),
+                is_button_or_link: true,
+                ..Default::default()
+            };
+            assert!(
+                matches!(
+                    evaluate(
+                        &Action::BrowserAction {
+                            kind: BrowserActionKind::Click,
+                            target: button,
+                        },
+                        &Rules::default()
+                    ),
+                    Decision::Ask {
+                        category: PermissionCategory::BrowserSubmit,
+                        ..
+                    }
+                ),
+                "expected BrowserSubmit for {label}"
+            );
+        }
+
+        // Words containing substrings must not trigger BrowserSubmit.
+        for benign in ["Display", "Border", "Search", "Result one"] {
+            let button = BrowserTargetFacts {
+                origin: "http://127.0.0.1".into(),
+                tag: "button".into(),
+                text: benign.into(),
+                is_button_or_link: true,
+                ..Default::default()
+            };
+            assert_eq!(
+                evaluate(
+                    &Action::BrowserAction {
+                        kind: BrowserActionKind::Click,
+                        target: button,
+                    },
+                    &Rules::default()
+                ),
+                Decision::Allow,
+                "unexpected ask for {benign}"
+            );
+        }
+
+        assert!(matches!(
+            evaluate(
+                &Action::BrowserDownload {
+                    url: "http://127.0.0.1/sample.bin".into(),
+                    suggested_filename: "sample.bin".into(),
+                },
+                &Rules::default()
+            ),
+            Decision::Ask {
+                category: PermissionCategory::BrowserDownload,
+                ..
+            }
+        ));
     }
 }

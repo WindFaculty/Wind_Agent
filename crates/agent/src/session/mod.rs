@@ -11,13 +11,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use windagent_gateway::{ModelGateway, ToolSpec};
+use windagent_gateway::{CredentialSource, DecisionClient, Gateway, ModelGateway, ToolSpec};
 use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_protocol::v3::{
-    CallId, ChangeSetFileChange, ChangeSource, ContentBlock, ErrorCode, HunkId, ItemId, ModelRef,
-    PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy, Protocol,
-    RequestId, SafeU64, SessionId, SessionItem, SessionUpdate, SessionUpdateNotification,
-    ToolCallId, TurnId, TurnState, VersionToken, WorkspaceId, WorkspaceUpdate,
+    BrowserSettings, CallId, ChangeSetFileChange, ChangeSource, ContentBlock, ErrorCode, HunkId,
+    ItemId, ModelRef, PermissionCategory, PermissionDecision, PermissionExpiry,
+    PermissionResolvedBy, Protocol, RequestId, SafeU64, SessionId, SessionItem, SessionUpdate,
+    SessionUpdateNotification, ToolCallId, TurnId, TurnState, VersionToken, WebSearchSettings,
+    WorkspaceId, WorkspaceUpdate,
 };
 use windagent_store::eventlog::{
     BrowserStep as StoredBrowserStep, ChangeSetFileEntry, Compaction as StoredCompaction,
@@ -239,6 +240,12 @@ pub struct Session {
     tools: Mutex<ToolRegistry>,
     subagent_service: Mutex<Option<Arc<dyn crate::subagent::SubagentService>>>,
     external_agents_used: Mutex<HashSet<String>>,
+    credentials: Mutex<Option<Arc<dyn CredentialSource>>>,
+    web_search_settings: Mutex<Option<WebSearchSettings>>,
+    browser_settings: Mutex<Option<BrowserSettings>>,
+    browser_decision_client: Mutex<Option<Arc<dyn DecisionClient>>>,
+    gateway: Mutex<Option<Arc<Gateway>>>,
+    browser_manager: Mutex<Option<Arc<windagent_browser::BrowserManager>>>,
     context_window: AtomicU64,
     max_steps: AtomicUsize,
     command_timeout_s: AtomicU64,
@@ -282,6 +289,12 @@ impl Session {
             tools: Mutex::new(ToolRegistry::m1()),
             subagent_service: Mutex::new(None),
             external_agents_used: Mutex::new(HashSet::new()),
+            credentials: Mutex::new(None),
+            web_search_settings: Mutex::new(None),
+            browser_settings: Mutex::new(None),
+            browser_decision_client: Mutex::new(None),
+            gateway: Mutex::new(None),
+            browser_manager: Mutex::new(None),
             context_window: AtomicU64::new(
                 params
                     .context_window
@@ -475,6 +488,12 @@ impl Session {
             tools: Mutex::new(ToolRegistry::m1()),
             subagent_service: Mutex::new(None),
             external_agents_used: Mutex::new(HashSet::new()),
+            credentials: Mutex::new(None),
+            web_search_settings: Mutex::new(None),
+            browser_settings: Mutex::new(None),
+            browser_decision_client: Mutex::new(None),
+            gateway: Mutex::new(None),
+            browser_manager: Mutex::new(None),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
@@ -622,6 +641,94 @@ impl Session {
         &self,
     ) -> Result<Option<Arc<dyn crate::subagent::SubagentService>>, SessionError> {
         Ok(self.lock(&self.subagent_service)?.clone())
+    }
+
+    pub fn set_credentials(&self, credentials: Arc<dyn CredentialSource>) {
+        if let Ok(mut slot) = self.credentials.lock() {
+            *slot = Some(credentials);
+        }
+    }
+
+    #[must_use]
+    pub fn credentials(&self) -> Option<Arc<dyn CredentialSource>> {
+        self.credentials.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    pub fn set_web_search_settings(&self, settings: Option<WebSearchSettings>) {
+        if let Ok(mut slot) = self.web_search_settings.lock() {
+            *slot = settings;
+        }
+    }
+
+    #[must_use]
+    pub fn web_search_settings(&self) -> Option<WebSearchSettings> {
+        self.web_search_settings
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    pub fn set_browser_manager(&self, manager: Arc<windagent_browser::BrowserManager>) {
+        if let Ok(mut slot) = self.browser_manager.lock() {
+            *slot = Some(manager);
+        }
+    }
+
+    #[must_use]
+    pub fn browser_manager(&self) -> Option<Arc<windagent_browser::BrowserManager>> {
+        self.browser_manager
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    pub fn set_browser_settings(&self, settings: Option<BrowserSettings>) {
+        if let Ok(mut slot) = self.browser_settings.lock() {
+            *slot = settings;
+        }
+    }
+
+    #[must_use]
+    pub fn browser_settings(&self) -> Option<BrowserSettings> {
+        self.browser_settings
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    pub fn set_browser_decision_client(&self, client: Arc<dyn DecisionClient>) {
+        if let Ok(mut slot) = self.browser_decision_client.lock() {
+            *slot = Some(client);
+        }
+    }
+
+    #[must_use]
+    pub fn browser_decision_client(&self) -> Option<Arc<dyn DecisionClient>> {
+        self.browser_decision_client
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    pub fn set_gateway(&self, gateway: Arc<Gateway>) {
+        if let Ok(mut slot) = self.gateway.lock() {
+            *slot = Some(gateway);
+        }
+    }
+
+    #[must_use]
+    pub fn gateway(&self) -> Option<Arc<Gateway>> {
+        self.gateway.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    pub fn set_browser_enabled(&self, enabled: bool) -> Result<(), SessionError> {
+        let mut tools = self.lock(&self.tools)?;
+        if enabled {
+            tools.register_browser_tools();
+        } else {
+            tools.unregister_browser_tools();
+        }
+        Ok(())
     }
 
     /// First external-agent use in this session (confirmed point 1).
@@ -804,6 +911,7 @@ impl Session {
                 status,
                 output_preview: output.map(str::to_string),
                 content_ref: None,
+                citations: None,
             },
             Some(turn_id),
         )
@@ -817,6 +925,7 @@ impl Session {
                 text: output.unwrap_or_default().to_string(),
                 is_error: false,
                 content_ref: None,
+                citations: None,
             })
             .await?;
         }
@@ -1980,11 +2089,13 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             status,
             output_preview,
             content_ref,
+            citations,
         } => StoredEvent::ToolCallUpdate(StoredToolCallUpdated {
             tool_call_id: tool_call_id.clone(),
             status: *status,
             output_preview: output_preview.clone(),
             content_ref: content_ref.clone(),
+            citations: citations.clone(),
         }),
         SessionUpdate::PermissionRequested {
             request_id,
@@ -2046,6 +2157,7 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             cache_write_tokens: None,
             stop_reason: Some(stop_reason.clone()),
             error: error.clone(),
+            source: None,
         }),
         SessionUpdate::ModelChanged { model_ref, .. } => {
             StoredEvent::ModelChanged(StoredModelChanged {
@@ -2232,6 +2344,7 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
             status: payload.status,
             output_preview: payload.output_preview.clone(),
             content_ref: payload.content_ref.clone(),
+            citations: payload.citations.clone(),
         }),
         StoredEvent::PermissionRequested(payload) => Some(SessionUpdate::PermissionRequested {
             request_id: payload.request_id.clone(),
@@ -2548,6 +2661,7 @@ impl Session {
             cache_write_tokens: usage.and_then(|usage| usage.cache_write),
             stop_reason: Some(snapshot.stop_reason.clone()),
             error: snapshot.error.clone(),
+            source: Some("internal".to_string()),
         });
         let update = SessionUpdate::ModelCallFinished {
             call_id: call_id.clone(),
@@ -2561,6 +2675,63 @@ impl Session {
             }),
             stop_reason: snapshot.stop_reason.clone(),
             error: snapshot.error.clone(),
+        };
+        self.emit_update(event, update, Some(turn_id)).await?;
+        Ok(())
+    }
+
+    /// Persists one model call executed on behalf of an external coding agent
+    /// through the loopback gateway (`source = "external_agent"`, DES-G4-022).
+    pub async fn persist_external_model_call(
+        &self,
+        record: &windagent_gateway::UsageRecord,
+        turn_id: &TurnId,
+    ) -> Result<(), SessionError> {
+        let protocol = record
+            .protocol
+            .unwrap_or(windagent_protocol::v3::Protocol::OpenaiChat);
+        let stop_reason = if record.error.is_some() {
+            "error".to_string()
+        } else {
+            "end_turn".to_string()
+        };
+        let error = record.error.as_ref().map(|code| code.as_str().to_string());
+        let event = StoredEvent::ModelCallFinished(StoredModelCallFinished {
+            call_id: record.call_id.clone(),
+            turn_id: turn_id.clone(),
+            provider_id: record.provider_id.clone(),
+            model_id: record.model_id.clone(),
+            protocol,
+            started: i64::try_from(record.started_ms).unwrap_or(i64::MAX),
+            first_byte_ms: record.first_byte_ms,
+            ended: i64::try_from(record.ended_ms).unwrap_or(i64::MAX),
+            input_tokens: record.input_tokens,
+            output_tokens: record.output_tokens,
+            reasoning_tokens: record.reasoning_tokens,
+            cache_read_tokens: record.cache_read_tokens,
+            cache_write_tokens: record.cache_write_tokens,
+            stop_reason: Some(stop_reason.clone()),
+            error: error.clone(),
+            source: Some(record.source.as_str().to_string()),
+        });
+        let usage = (record.input_tokens.is_some() || record.output_tokens.is_some()).then(|| {
+            windagent_protocol::v3::TokenUsage {
+                input_tokens: SafeU64::saturating(record.input_tokens.unwrap_or(0)),
+                output_tokens: SafeU64::saturating(record.output_tokens.unwrap_or(0)),
+                reasoning_tokens: SafeU64::saturating(record.reasoning_tokens.unwrap_or(0)),
+                cache_tokens: SafeU64::saturating(
+                    record
+                        .cache_read_tokens
+                        .unwrap_or(0)
+                        .saturating_add(record.cache_write_tokens.unwrap_or(0)),
+                ),
+            }
+        });
+        let update = SessionUpdate::ModelCallFinished {
+            call_id: record.call_id.clone(),
+            usage,
+            stop_reason,
+            error,
         };
         self.emit_update(event, update, Some(turn_id)).await?;
         Ok(())

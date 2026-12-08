@@ -267,6 +267,15 @@ fn m2_protocol_types_round_trip_through_serde() {
         model: "qwen3:4b".to_string(),
     });
     round_trip(&OllamaPullResult {});
+    round_trip(&HostUpdateNotification {
+        seq: SafeU64::new(7),
+        update: HostUpdate::OllamaPull {
+            model: "qwen3:4b".to_string(),
+            completed: SafeU64::new(512),
+            total: SafeU64::new(1024),
+            status: "pulling digest".to_string(),
+        },
+    });
 
     round_trip(&ModelCatalogEntry {
         provider_id: ProviderId::from("ollama"),
@@ -482,4 +491,21 @@ fn auto_model_ref_is_a_fixed_sentinel() {
     assert_eq!(auto.model_id.as_str(), "auto");
     assert!(!model("openrouter", "auto").is_auto());
     assert!(!model("auto", "flint").is_auto());
+}
+
+#[test]
+fn tool_call_update_citations_round_trip() {
+    round_trip(&SessionUpdate::ToolCallUpdate {
+        tool_call_id: ToolCallId::from("call-1"),
+        status: ToolStatus::Completed,
+        output_preview: Some("ok".to_string()),
+        content_ref: None,
+        citations: Some(vec![SearchCitation {
+            n: SafeU64::new(1),
+            title: "Rust Docs".to_string(),
+            url: "https://doc.rust-lang.org/".to_string(),
+            date: Some("2026-12-01".to_string()),
+            backend: SearchBackend::Exa,
+        }]),
+    });
 }

@@ -182,6 +182,7 @@ pub fn model_call_finished(session: &SessionId, seq: u64, turn: &TurnId, ts: i64
             cache_write_tokens: Some(7),
             stop_reason: Some("stop".to_string()),
             error: None,
+            source: None,
         }),
         ts,
     )

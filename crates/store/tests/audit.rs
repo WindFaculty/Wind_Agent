@@ -69,6 +69,7 @@ async fn audit_kinds_use_the_documented_snake_case_names() {
         AuditKind::Changeset,
         AuditKind::Command,
         AuditKind::WebFetch,
+        AuditKind::WebSearch,
         AuditKind::Permission,
         AuditKind::ExternalAgent,
         AuditKind::Credential,
@@ -91,6 +92,7 @@ async fn audit_kinds_use_the_documented_snake_case_names() {
             "changeset",
             "command",
             "web_fetch",
+            "web_search",
             "permission",
             "external_agent",
             "credential"

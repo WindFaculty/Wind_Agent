@@ -30,6 +30,32 @@ pub const CODEX_MAJORS: &[u64] = &[0, 1];
 pub const CLAUDE_MAJORS: &[u64] = &[1, 2];
 pub const ACP_PROTOCOL_VERSION: u64 = 1;
 pub const STDERR_TAIL_BYTES: usize = 8 * 1024;
+/// Environment variable carrying the per-run loopback bearer token for Codex.
+pub const CODEX_TOKEN_ENV: &str = "WINDAGENT_GATEWAY_TOKEN";
+
+/// Loopback gateway connection details injected into an external agent process
+/// when `ExternalAgentSetting.model` is configured (DES-G4-022).
+#[derive(Clone, PartialEq, Eq)]
+pub struct ExternalLoopback {
+    /// Loopback base URL without trailing slash (`http://127.0.0.1:<port>`).
+    pub base_url: String,
+    /// Ephemeral 256-bit base64url bearer token for this run only.
+    pub token: String,
+    /// Model alias exported to the external CLI (routing always uses the
+    /// server-side token mapping regardless of the alias sent by the CLI).
+    pub model_alias: String,
+}
+
+impl std::fmt::Debug for ExternalLoopback {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ExternalLoopback")
+            .field("base_url", &self.base_url)
+            .field("token", &"[REDACTED]")
+            .field("model_alias", &self.model_alias)
+            .finish()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentVersion {
@@ -79,6 +105,9 @@ pub struct ExternalContext {
     pub turn_id: TurnId,
     pub workspace: Arc<windagent_workspace::registry::Workspace>,
     pub acp: Option<AcpAgentConfig>,
+    /// Present when `ExternalAgentSetting.model` is set (route through the
+    /// loopback gateway); `None` preserves M1 own-login behaviour.
+    pub loopback: Option<ExternalLoopback>,
 }
 
 /// One executable found on PATH, possibly a `.cmd`/`.bat` shim (npm installs
@@ -356,6 +385,7 @@ fn clone_context(ctx: &ExternalContext) -> ExternalContext {
         turn_id: ctx.turn_id.clone(),
         workspace: Arc::clone(&ctx.workspace),
         acp: ctx.acp.clone(),
+        loopback: ctx.loopback.clone(),
     }
 }
 
@@ -389,13 +419,62 @@ pub async fn run(ctx: ExternalContext) -> Result<ExternalRunResult, ExternalErro
 /// keeps it as a trailing `stdin:` entry.
 #[must_use]
 pub fn launch_args(agent: &str, task: &str, cwd: &std::path::Path) -> Vec<String> {
+    launch_args_with_loopback(agent, task, cwd, None)
+}
+
+/// CLI arguments including optional loopback gateway overrides (never contains
+/// the bearer token, which is passed via environment variable only).
+#[must_use]
+pub fn launch_args_with_loopback(
+    agent: &str,
+    task: &str,
+    cwd: &std::path::Path,
+    loopback: Option<&ExternalLoopback>,
+) -> Vec<String> {
     let mut args = match agent {
-        "codex" => codex_args(cwd),
+        "codex" => codex_args(cwd, loopback, false),
         "claude_code" => claude_args(),
         _ => return vec!["acp".to_string()],
     };
     args.push(format!("stdin:{task}"));
     args
+}
+
+/// Loopback environment variables injected on top of the scrubbed environment
+/// when `ExternalAgentSetting.model` is set (DES-G4-022).
+///
+/// Verified against locally installed CLIs:
+/// - Claude Code 2.1.337: `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`,
+///   `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`,
+///   `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`,
+///   `ANTHROPIC_SMALL_FAST_MODEL`.
+/// - Codex CLI 0.167.0: `WINDAGENT_GATEWAY_TOKEN` referenced via
+///   `model_providers.windagent.env_key`.
+#[must_use]
+pub fn loopback_env_vars(agent: &str, loopback: &ExternalLoopback) -> Vec<(String, String)> {
+    match agent {
+        "claude_code" => {
+            let alias = if loopback.model_alias.trim().is_empty() {
+                "sonnet".to_string()
+            } else {
+                loopback.model_alias.clone()
+            };
+            vec![
+                (
+                    "ANTHROPIC_BASE_URL".to_string(),
+                    loopback.base_url.trim_end_matches('/').to_string(),
+                ),
+                ("ANTHROPIC_AUTH_TOKEN".to_string(), loopback.token.clone()),
+                ("ANTHROPIC_MODEL".to_string(), alias.clone()),
+                ("ANTHROPIC_DEFAULT_SONNET_MODEL".to_string(), alias.clone()),
+                ("ANTHROPIC_DEFAULT_OPUS_MODEL".to_string(), alias.clone()),
+                ("ANTHROPIC_DEFAULT_HAIKU_MODEL".to_string(), alias.clone()),
+                ("ANTHROPIC_SMALL_FAST_MODEL".to_string(), alias),
+            ]
+        }
+        "codex" => vec![(CODEX_TOKEN_ENV.to_string(), loopback.token.clone())],
+        _ => Vec::new(),
+    }
 }
 
 /// Runs a known executable (used by tests to bypass PATH discovery).
@@ -511,6 +590,7 @@ impl ItemSink {
                         status,
                         output_preview: output.map(str::to_string),
                         content_ref: None,
+                        citations: None,
                     },
                     Some(&self.turn_id),
                 )
@@ -526,6 +606,7 @@ impl ItemSink {
                         text: output.unwrap_or_default().to_string(),
                         is_error: false,
                         content_ref: None,
+                        citations: None,
                     })
                     .await
                     .map_err(|error| ExternalError(error.to_string()))?;
@@ -561,17 +642,40 @@ fn kind_of(value: &str) -> ToolKind {
 // Codex CLI
 // ---------------------------------------------------------------------------
 
-/// `-` makes Codex read the task from stdin.
-fn codex_args(cwd: &Path) -> Vec<String> {
-    vec![
+/// `-` makes Codex read the task from stdin. When `loopback` is set, adds
+/// `-c` TOML overrides pointing Codex at the loopback Responses endpoint
+/// (`model_providers.windagent` + `model_provider=windagent`) with `env_key`
+/// referencing `WINDAGENT_GATEWAY_TOKEN`.
+fn codex_args(cwd: &Path, loopback: Option<&ExternalLoopback>, via_cmd: bool) -> Vec<String> {
+    let mut args = vec![
         "exec".to_string(),
         "--json".to_string(),
         "--sandbox".to_string(),
         "workspace-write".to_string(),
         "-C".to_string(),
         cwd.to_string_lossy().into_owned(),
-        "-".to_string(),
-    ]
+    ];
+    if let Some(loopback) = loopback {
+        let base_url = format!("{}/v1", loopback.base_url.trim_end_matches('/'));
+        // cmd.exe `.cmd` shims strip embedded double quotes in `quote_cmd_arg`;
+        // TOML v1.0 literal strings ('...') preserve exact semantics there,
+        // while direct `.exe` launches pass standard double-quoted TOML strings.
+        let provider_table = if via_cmd {
+            format!(
+                "model_providers.windagent={{ name='WindAgent', base_url='{base_url}', wire_api='responses', env_key='{CODEX_TOKEN_ENV}' }}"
+            )
+        } else {
+            format!(
+                "model_providers.windagent={{ name=\"WindAgent\", base_url=\"{base_url}\", wire_api=\"responses\", env_key=\"{CODEX_TOKEN_ENV}\" }}"
+            )
+        };
+        args.push("-c".to_string());
+        args.push(provider_table);
+        args.push("-c".to_string());
+        args.push("model_provider=windagent".to_string());
+    }
+    args.push("-".to_string());
+    args
 }
 
 async fn run_codex_with(
@@ -579,7 +683,7 @@ async fn run_codex_with(
     found: FoundCommand,
     _version: AgentVersion,
 ) -> Result<ExternalRunResult, ExternalError> {
-    let args = codex_args(&ctx.cwd);
+    let args = codex_args(&ctx.cwd, ctx.loopback.as_ref(), found.via_cmd);
     let spec = command_spec(&found, &args, &ctx.cwd);
     run_lines_async(ctx, spec, parse_codex_line).await
 }
@@ -886,7 +990,17 @@ async fn run_lines_async(
         ui_restrictions: true,
     })
     .map_err(|error| ExternalError(error.to_string()))?;
-    let environment = scrubbed_environment_vars();
+    let mut environment = scrubbed_environment_vars();
+    if let Some(loopback) = &ctx.loopback {
+        let extra = loopback_env_vars(&ctx.agent, loopback);
+        for (key, value) in extra {
+            environment.retain(|(existing, _)| !existing.eq_ignore_ascii_case(&key));
+            environment.push((
+                std::ffi::OsString::from(key),
+                std::ffi::OsString::from(value),
+            ));
+        }
+    }
     // The task travels through stdin, never through the command line: a
     // `.cmd` shim would let cmd.exe expand `%VAR%` and cut at newlines.
     let mut child = spawn_in_job_piped_stdin(&spec, &job, Some(&environment))

@@ -1,7 +1,9 @@
 //! Call scheduling: provider resolution, credentials, retries before the first
-//! byte, the per-provider circuit breaker and usage accounting (DES-G3-052).
+//! byte, failover, the `provider::model` circuit breaker, USD budgets and usage
+//! accounting (DES-G4-023..025).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, RwLock};
@@ -14,18 +16,35 @@ use tokio_util::sync::CancellationToken;
 use windagent_protocol::Profile;
 use windagent_protocol::redaction::register_secret;
 use windagent_protocol::v3::{
-    AuthKind, CallId, ErrorCode, ModelId, ModelRef, Protocol, ProviderId,
+    AuthKind, AutoModelSettings, BrowserSettings, Budget, BudgetStatus, CallId, DecisionBackend,
+    DecisionBackendRef, ErrorCode, HealthState, ModelHealth, ModelId, ModelPrice, ModelRef,
+    OllamaStatusResult, Protocol, ProviderId, ProvidersTestResult, RoutingSettings, SafeU64,
+    SessionId, TurnId,
 };
 use zeroize::Zeroizing;
 
 use crate::adapters;
+use crate::auto::{
+    AutoResolution, AutoResolveInput, DEFAULT_AUTO_DEADLINE_MS, EligibleModel, TierPools,
+    default_classifier, resolve_with_classifier,
+};
+use crate::budget::{
+    BudgetLedger, MemoryBudgetLedger, OPENROUTER_MODELS_URL, OpenRouterPriceCache, Price,
+    PriceTable, Reservation, budget_applies, budget_statuses, format_usd, parse_usd_micros,
+    period_key,
+};
 use crate::catalog::{
-    CatalogError, ModelCatalog, ModelCatalogEntry, ResolvedModel, fetch_remote_models,
+    CatalogError, CatalogModel, ModelCatalog, ModelCatalogEntry, ResolvedModel, fetch_remote_models,
 };
 use crate::credentials::{CredentialSource, PlatformCredentials};
+use crate::decision::{DecisionClient, HttpDecisionClient};
 use crate::error::GatewayError;
+use crate::ollama::{
+    self, OLLAMA_PROVIDER_ID, OllamaDiscoveryCache, OllamaModelInfo, OllamaPullProgress,
+    effective_num_ctx, is_decision_model_name, same_ollama_model,
+};
 use crate::providers::{DEFAULT_IDLE_TIMEOUT, Provider};
-use crate::types::{ModelEvent, ModelGateway, ModelRequest, Usage};
+use crate::types::{ModelEvent, ModelGateway, ModelRequest, Part, RerouteCause, Role, Usage};
 
 const MAX_ATTEMPTS: u32 = 3;
 const RETRY_DELAYS: [Duration; 3] = [
@@ -33,12 +52,49 @@ const RETRY_DELAYS: [Duration; 3] = [
     Duration::from_secs(15),
     Duration::from_secs(45),
 ];
-const BREAKER_THRESHOLD: u32 = 5;
-const BREAKER_OPEN: Duration = Duration::from_secs(60);
+const DEFAULT_BREAKER_FAILURES: u32 = 5;
+const DEFAULT_BREAKER_WINDOW: Duration = Duration::from_secs(60);
+const DEFAULT_BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
+const CONSECUTIVE_TIMEOUTS: u32 = 3;
+const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 4096;
+const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+const GEMINI_PROBE_BASE: &str = "https://generativelanguage.googleapis.com";
+const EXA_PROBE_BASE: &str = "https://api.exa.ai";
+
+/// Origin of a gateway call for usage accounting and audit (DES-G4-022).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageSource {
+    #[default]
+    Internal,
+    ExternalAgent,
+}
+
+impl UsageSource {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Internal => "internal",
+            Self::ExternalAgent => "external_agent",
+        }
+    }
+}
+
+/// Optional attribution attached to a gateway call (used by the loopback
+/// gateway to attribute external-agent calls to a child session and turn).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CallMeta {
+    pub source: UsageSource,
+    pub session_id: Option<SessionId>,
+    pub turn_id: Option<TurnId>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsageRecord {
     pub call_id: CallId,
+    pub source: UsageSource,
+    pub session_id: Option<SessionId>,
+    pub turn_id: Option<TurnId>,
     pub provider_id: ProviderId,
     pub model_id: ModelId,
     pub protocol: Option<Protocol>,
@@ -65,11 +121,28 @@ impl UsageSink for NoopUsageSink {
     fn record(&self, _record: UsageRecord) {}
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct GatewayConfig {
     pub catalog_path: PathBuf,
     pub profile: Profile,
     pub idle_timeout: Duration,
+    pub routing: Option<RoutingSettings>,
+    pub auto_model: Option<AutoModelSettings>,
+    pub budgets: Vec<Budget>,
+    pub ledger: Arc<dyn BudgetLedger>,
+    pub prices: PriceTable,
+    /// Optional profile cache path for OpenRouter 24 h pricing cache.
+    pub price_cache_path: Option<PathBuf>,
+    /// OpenRouter models URL used for pricing sync (overridable for tests).
+    pub openrouter_prices_url: String,
+    /// Optional override for the built-in Ollama base URL (tests only).
+    pub ollama_base_url: Option<String>,
+    /// Optional mock decision backend for auto-model tests.
+    pub decision_backend_override: Option<Arc<dyn DecisionClient>>,
+    /// Whether `ollama/status` runs `nvidia-smi` to report GPU info.
+    pub probe_gpu: bool,
+    /// Debug/test-only overrides for key-only providers (`gemini`, `exa`).
+    pub probe_bases: HashMap<String, String>,
 }
 
 impl GatewayConfig {
@@ -79,6 +152,17 @@ impl GatewayConfig {
             catalog_path: catalog_path.into(),
             profile,
             idle_timeout: DEFAULT_IDLE_TIMEOUT,
+            routing: None,
+            auto_model: None,
+            budgets: Vec::new(),
+            ledger: Arc::new(MemoryBudgetLedger::default()),
+            prices: PriceTable::bundled(),
+            price_cache_path: None,
+            openrouter_prices_url: OPENROUTER_MODELS_URL.to_string(),
+            ollama_base_url: None,
+            decision_backend_override: None,
+            probe_gpu: true,
+            probe_bases: HashMap::new(),
         }
     }
 
@@ -86,6 +170,82 @@ impl GatewayConfig {
     pub fn with_idle_timeout(mut self, idle_timeout: Duration) -> Self {
         self.idle_timeout = idle_timeout;
         self
+    }
+
+    #[must_use]
+    pub fn with_ledger(mut self, ledger: Arc<dyn BudgetLedger>) -> Self {
+        self.ledger = ledger;
+        self
+    }
+
+    #[must_use]
+    pub fn with_budgets(mut self, budgets: Vec<Budget>) -> Self {
+        self.budgets = budgets;
+        self
+    }
+
+    #[must_use]
+    pub fn with_routing(mut self, routing: Option<RoutingSettings>) -> Self {
+        self.routing = routing;
+        self
+    }
+
+    #[must_use]
+    pub fn with_auto_model(mut self, auto_model: Option<AutoModelSettings>) -> Self {
+        self.auto_model = auto_model;
+        self
+    }
+
+    #[must_use]
+    pub fn with_price_cache_path(mut self, path: impl Into<PathBuf>) -> Self {
+        self.price_cache_path = Some(path.into());
+        self
+    }
+
+    #[must_use]
+    pub fn with_openrouter_prices_url(mut self, url: impl Into<String>) -> Self {
+        self.openrouter_prices_url = url.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_ollama_base_url(mut self, base_url: impl Into<String>) -> Self {
+        self.ollama_base_url = Some(base_url.into());
+        self
+    }
+
+    #[must_use]
+    pub fn with_decision_backend(mut self, backend: Arc<dyn DecisionClient>) -> Self {
+        self.decision_backend_override = Some(backend);
+        self
+    }
+
+    #[must_use]
+    pub fn with_gpu_probe(mut self, enabled: bool) -> Self {
+        self.probe_gpu = enabled;
+        self
+    }
+
+    #[must_use]
+    pub fn with_probe_base(mut self, provider_id: &str, base_url: &str) -> Self {
+        self.probe_bases.insert(
+            provider_id.to_string(),
+            base_url.trim_end_matches('/').to_string(),
+        );
+        self
+    }
+}
+
+impl std::fmt::Debug for GatewayConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("GatewayConfig")
+            .field("catalog_path", &self.catalog_path)
+            .field("profile", &self.profile)
+            .field("idle_timeout", &self.idle_timeout)
+            .field("routing", &self.routing)
+            .field("budgets", &self.budgets)
+            .finish_non_exhaustive()
     }
 }
 
@@ -99,7 +259,58 @@ struct Inner {
     credentials: Arc<dyn CredentialSource>,
     usage: Arc<dyn UsageSink>,
     idle_timeout: Duration,
-    breakers: Mutex<HashMap<ProviderId, Breaker>>,
+    breakers: Mutex<HashMap<(ProviderId, ModelId), Breaker>>,
+    routing: RwLock<RoutingConfig>,
+    auto_model: RwLock<Option<AutoModelSettings>>,
+    budgets: RwLock<Vec<Budget>>,
+    ledger: Arc<dyn BudgetLedger>,
+    prices: PriceTable,
+    openrouter_prices: OpenRouterPriceCache,
+    ollama_cache: OllamaDiscoveryCache,
+    ollama_base_override: Option<String>,
+    active_ollama_pulls: Mutex<HashSet<String>>,
+    decision_models: Mutex<HashSet<String>>,
+    decision_backend_override: Option<Arc<dyn DecisionClient>>,
+    probe_gpu: bool,
+    probe_bases: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone)]
+struct RoutingConfig {
+    free_first: bool,
+    failures: u32,
+    window: Duration,
+    cooldown: Duration,
+    fallback_chain: Vec<ModelRef>,
+}
+
+impl Default for RoutingConfig {
+    fn default() -> Self {
+        Self {
+            free_first: true,
+            failures: DEFAULT_BREAKER_FAILURES,
+            window: DEFAULT_BREAKER_WINDOW,
+            cooldown: DEFAULT_BREAKER_COOLDOWN,
+            fallback_chain: Vec::new(),
+        }
+    }
+}
+
+impl RoutingConfig {
+    fn from_settings(settings: Option<RoutingSettings>) -> Self {
+        let Some(settings) = settings else {
+            return Self::default();
+        };
+        Self {
+            free_first: settings.free_first,
+            failures: u32::try_from(settings.breaker.failures.get())
+                .unwrap_or(u32::MAX)
+                .max(1),
+            window: Duration::from_secs(settings.breaker.window_s.get().max(1)),
+            cooldown: Duration::from_secs(settings.breaker.cooldown_s.get().max(1)),
+            fallback_chain: settings.fallback_chain,
+        }
+    }
 }
 
 impl Gateway {
@@ -110,6 +321,18 @@ impl Gateway {
         usage: Arc<dyn UsageSink>,
     ) -> Result<Self, CatalogError> {
         let catalog = ModelCatalog::load(config.catalog_path)?;
+        let routing = RoutingConfig::from_settings(config.routing);
+        let openrouter_prices =
+            OpenRouterPriceCache::load(config.price_cache_path, config.openrouter_prices_url);
+        let mut decision_models = HashSet::new();
+        if let Some(classifier) = config
+            .auto_model
+            .as_ref()
+            .and_then(|auto| auto.classifier.as_ref())
+            && classifier.backend == DecisionBackend::Ollama
+        {
+            decision_models.insert(classifier.model.clone());
+        }
         Ok(Self {
             inner: Arc::new(Inner {
                 catalog: RwLock::new(catalog),
@@ -118,6 +341,19 @@ impl Gateway {
                 usage,
                 idle_timeout: config.idle_timeout,
                 breakers: Mutex::new(HashMap::new()),
+                routing: RwLock::new(routing),
+                auto_model: RwLock::new(config.auto_model),
+                budgets: RwLock::new(config.budgets),
+                ledger: config.ledger,
+                prices: config.prices,
+                openrouter_prices,
+                ollama_cache: OllamaDiscoveryCache::default(),
+                ollama_base_override: config.ollama_base_url,
+                active_ollama_pulls: Mutex::new(HashSet::new()),
+                decision_models: Mutex::new(decision_models),
+                decision_backend_override: config.decision_backend_override,
+                probe_gpu: config.probe_gpu,
+                probe_bases: config.probe_bases,
             }),
         })
     }
@@ -132,14 +368,313 @@ impl Gateway {
         Self::new(config, credentials, usage)
     }
 
+    /// Applies `settings.routing` and `settings.budgets` after an update.
+    pub fn configure(&self, routing: Option<RoutingSettings>, budgets: Vec<Budget>) {
+        *self
+            .inner
+            .routing
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            RoutingConfig::from_settings(routing);
+        *self
+            .inner
+            .budgets
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = budgets;
+    }
+
+    /// Applies `settings.auto_model` after an update and tracks any Ollama
+    /// classifier model for the single-resident VRAM rule.
+    pub fn configure_auto_model(&self, auto_model: Option<AutoModelSettings>) {
+        if let Some(classifier) = auto_model
+            .as_ref()
+            .and_then(|auto| auto.classifier.as_ref())
+            && classifier.backend == DecisionBackend::Ollama
+        {
+            self.track_decision_model(&classifier.model);
+        }
+        *self
+            .inner
+            .auto_model
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = auto_model;
+    }
+
+    /// Registers an Ollama model name as a decision model so it is unloaded
+    /// before local chat models run (NFR-M2-005).
+    pub fn track_decision_model(&self, model: &str) {
+        let trimmed = model.trim();
+        if !trimmed.is_empty() {
+            self.inner
+                .decision_models
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(trimmed.to_string());
+        }
+    }
+
     #[must_use]
     pub fn list(&self) -> Vec<ModelCatalogEntry> {
-        let catalog = self
+        let mut entries = {
+            let catalog = self
+                .inner
+                .catalog
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            catalog.list(self.inner.credentials.as_ref())
+        };
+        let discovered = self.inner.ollama_cache.snapshot();
+        for model in discovered {
+            let model_id = ModelId::from(model.name.as_str());
+            if let Some(existing) = entries.iter_mut().find(|entry| {
+                entry.provider_id.as_str() == OLLAMA_PROVIDER_ID && entry.model_id == model_id
+            }) {
+                if existing.context_window.is_none() {
+                    existing.context_window = model.context_length;
+                }
+                existing.supports_tools = existing.supports_tools || model.supports_tools;
+                existing.supports_reasoning =
+                    existing.supports_reasoning || model.supports_thinking;
+                existing.vram_mib = model.vram_mib;
+            } else {
+                entries.push(ModelCatalogEntry {
+                    provider_id: ProviderId::from(OLLAMA_PROVIDER_ID),
+                    model_id,
+                    display_name: model.name,
+                    protocol: Protocol::Ollama,
+                    context_window: model.context_length,
+                    max_output_tokens: None,
+                    supports_tools: model.supports_tools,
+                    supports_reasoning: model.supports_thinking,
+                    has_key: true,
+                    free: true,
+                    local: true,
+                    price: None,
+                    health: None,
+                    vram_mib: model.vram_mib,
+                });
+            }
+        }
+        let routing = self.routing();
+        let now = Instant::now();
+        let now_ms = unix_ms();
+        let mut breakers = self
             .inner
-            .catalog
-            .read()
+            .breakers
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        catalog.list(self.inner.credentials.as_ref())
+        for entry in &mut entries {
+            let catalog_price = entry.price.clone();
+            let (price, free, local) = self.price_flags(
+                &entry.provider_id,
+                &entry.model_id,
+                Some(entry.protocol),
+                catalog_price.as_ref(),
+            );
+            entry.free = free;
+            entry.local = local;
+            entry.price = price.map(|price| ModelPrice {
+                input_usd_per_mtok: format_usd(price.input_micros_per_mtok),
+                output_usd_per_mtok: format_usd(price.output_micros_per_mtok),
+            });
+            let key = (entry.provider_id.clone(), entry.model_id.clone());
+            entry.health = breakers
+                .get_mut(&key)
+                .and_then(|breaker| breaker.health(now, now_ms, &routing));
+        }
+        entries
+    }
+
+    /// Async catalogue list that refreshes the 30 s Ollama discovery cache
+    /// when stale. Never errors when Ollama is not running.
+    pub async fn list_async(&self) -> Vec<ModelCatalogEntry> {
+        let _ = self.discover_ollama(false).await;
+        self.list()
+    }
+
+    /// Discovers local Ollama models with a 30 s cache. Unreachable Ollama
+    /// caches an empty list without failing.
+    pub async fn discover_ollama(&self, force: bool) -> Vec<OllamaModelInfo> {
+        self.inner.discover_ollama(force).await
+    }
+
+    /// Queries `ollama/status` (`/api/version`, `/api/ps`, optional GPU probe).
+    pub async fn ollama_status(&self) -> OllamaStatusResult {
+        let Some((client, base_url)) = self.inner.ollama_client() else {
+            return OllamaStatusResult {
+                running: false,
+                version: None,
+                gpu: None,
+                loaded: Vec::new(),
+            };
+        };
+        ollama::status(&client, &base_url, self.inner.probe_gpu).await
+    }
+
+    /// Pulls an Ollama model with streaming progress. Only one pull per model
+    /// may run at a time; successful pulls invalidate the discovery cache.
+    pub async fn ollama_pull<F, Fut>(
+        &self,
+        model: &str,
+        cancel: CancellationToken,
+        on_progress: F,
+    ) -> Result<(), GatewayError>
+    where
+        F: FnMut(OllamaPullProgress) -> Fut,
+        Fut: Future<Output = ()>,
+    {
+        let trimmed = model.trim();
+        if trimmed.is_empty() {
+            return Err(GatewayError::Client {
+                status: 400,
+                body: "tên model Ollama không được rỗng".to_string(),
+            });
+        }
+        let key = trimmed.to_ascii_lowercase();
+        {
+            let mut active = self
+                .inner
+                .active_ollama_pulls
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !active.insert(key.clone()) {
+                return Err(GatewayError::Client {
+                    status: 409,
+                    body: format!("Model {trimmed} đang được tải, vui lòng chờ hoàn tất."),
+                });
+            }
+        }
+        let _guard = PullGuard {
+            inner: Arc::clone(&self.inner),
+            key,
+        };
+        let (client, base_url) = self.inner.ollama_client().ok_or_else(|| {
+            GatewayError::Network("provider ollama chưa được cấu hình".to_string())
+        })?;
+        ollama::pull(
+            &client,
+            &base_url,
+            trimmed,
+            self.inner.idle_timeout,
+            &cancel,
+            on_progress,
+        )
+        .await?;
+        self.inner.ollama_cache.invalidate();
+        Ok(())
+    }
+
+    /// Refreshes cached OpenRouter pricing at most once per 24 h (or when `force`).
+    /// On failure, any previously cached prices remain intact.
+    pub async fn refresh_openrouter_prices(&self, force: bool) -> Result<bool, GatewayError> {
+        let client = probe_client()?;
+        self.inner
+            .openrouter_prices
+            .refresh_if_stale_now(&client, force)
+            .await
+    }
+
+    /// Resolves `ModelRef::auto()` for one user turn (DES-G4-028).
+    pub async fn resolve_auto(
+        &self,
+        input: AutoResolveInput,
+    ) -> Result<AutoResolution, GatewayError> {
+        self.inner.resolve_auto(input).await
+    }
+
+    /// Resolves the decision backend for `browser_task` (DES-G4-055, NFR-M2-005):
+    /// `settings.driver_decision`, or Ollama `nimble:9b-q4_K_M` when `/api/tags`
+    /// lists it, else an actionable Vietnamese error telling the main agent to
+    /// use the step-by-step browser tools. Unloads any other resident Ollama
+    /// decision model (such as the auto-model classifier) before returning an
+    /// Ollama client.
+    pub async fn resolve_browser_decision(
+        &self,
+        settings: Option<&BrowserSettings>,
+    ) -> Result<Arc<dyn DecisionClient>, String> {
+        if let Some(override_backend) = &self.inner.decision_backend_override {
+            return Ok(Arc::clone(override_backend));
+        }
+
+        let configured = settings.and_then(|browser| browser.driver_decision.as_ref());
+        let driver = match configured {
+            Some(driver) => driver.clone(),
+            None => {
+                let discovered = self.discover_ollama(false).await;
+                let has_nimble = discovered.iter().any(|model| {
+                    same_ollama_model(&model.name, ollama::DEFAULT_BROWSER_DECISION_MODEL)
+                });
+                if !has_nimble {
+                    return Err(
+                        "Chưa cấu hình decision model cho trình duyệt (và Ollama chưa có model nimble:9b-q4_K_M). Hãy sử dụng các tool trình duyệt từng bước (browser_open, browser_snapshot, browser_click, browser_type, ...)."
+                            .to_string(),
+                    );
+                }
+                DecisionBackendRef {
+                    backend: DecisionBackend::Ollama,
+                    model: ollama::DEFAULT_BROWSER_DECISION_MODEL.to_string(),
+                }
+            }
+        };
+
+        match driver.backend {
+            DecisionBackend::Ollama => {
+                self.track_decision_model(&driver.model);
+                let (client, base_url) = self.inner.ollama_client().ok_or_else(|| {
+                    "Provider Ollama chưa được cấu hình; hãy sử dụng các tool trình duyệt từng bước."
+                        .to_string()
+                })?;
+                let known = self.inner.known_decision_models();
+                let _ = ollama::unload_resident_decision_models(
+                    &client,
+                    &base_url,
+                    Some(&driver.model),
+                    &known,
+                )
+                .await;
+                let decision = HttpDecisionClient::ollama(&driver.model, Some(&base_url))
+                    .map_err(|error| {
+                        format!(
+                            "Không khởi tạo được decision model Ollama ({error}); hãy sử dụng các tool trình duyệt từng bước."
+                        )
+                    })?;
+                Ok(Arc::new(decision))
+            }
+            DecisionBackend::Openrouter => {
+                if !self
+                    .inner
+                    .credentials
+                    .exists(&ProviderId::from("openrouter"))
+                {
+                    return Err(
+                        "Chưa có khóa API OpenRouter cho decision model trình duyệt; hãy nhập khóa hoặc dùng các tool trình duyệt từng bước."
+                            .to_string(),
+                    );
+                }
+                let decision = HttpDecisionClient::openrouter(
+                    &driver.model,
+                    Arc::clone(&self.inner.credentials),
+                )
+                .map_err(|error| {
+                    format!("Không khởi tạo được decision model OpenRouter: {error}")
+                })?;
+                Ok(Arc::new(decision))
+            }
+            DecisionBackend::Gemini => {
+                if !self.inner.credentials.exists(&ProviderId::from("gemini")) {
+                    return Err(
+                        "Chưa có khóa API Gemini cho decision model trình duyệt; hãy nhập khóa hoặc dùng các tool trình duyệt từng bước."
+                            .to_string(),
+                    );
+                }
+                let decision =
+                    HttpDecisionClient::gemini(&driver.model, Arc::clone(&self.inner.credentials))
+                        .map_err(|error| {
+                            format!("Không khởi tạo được decision model Gemini: {error}")
+                        })?;
+                Ok(Arc::new(decision))
+            }
+        }
     }
 
     #[must_use]
@@ -202,6 +737,19 @@ impl Gateway {
             .inner
             .client_for(&provider)
             .map_err(CatalogError::Provider)?;
+        if provider.protocol == Protocol::Ollama {
+            let base_url = self
+                .inner
+                .ollama_base_override
+                .as_deref()
+                .unwrap_or(&provider.base_url);
+            let models = ollama::discover_models(&client, base_url)
+                .await
+                .map_err(CatalogError::Provider)?;
+            let count = models.len();
+            self.inner.ollama_cache.update(models, Instant::now());
+            return Ok(count);
+        }
         let key = if provider.auth == AuthKind::None {
             None
         } else {
@@ -221,29 +769,231 @@ impl Gateway {
         )
         .await
         .map_err(CatalogError::Provider)?;
-        let mut catalog = self
-            .inner
-            .catalog
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let merged = catalog.merge_remote(provider_id, &remote);
-        catalog.save()?;
+        let merged = {
+            let mut catalog = self
+                .inner
+                .catalog
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let merged = catalog.merge_remote(provider_id, &remote);
+            catalog.save()?;
+            merged
+        };
+        if provider_id.as_str() == "openrouter" {
+            let _ = self.refresh_openrouter_prices(false).await;
+        }
         Ok(merged)
     }
 
-    /// Starts one model call and returns its event stream. Retries happen
-    /// inside the returned stream, never after the first event.
+    /// Real `budgets/status` rows from the reservation ledger.
+    #[must_use]
+    pub fn budget_status(&self) -> Vec<BudgetStatus> {
+        let budgets = self
+            .inner
+            .budgets
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        budget_statuses(&budgets, self.inner.ledger.as_ref())
+    }
+
+    /// USD cost of one usage row, `None` when a paid model has no price.
+    #[must_use]
+    pub fn model_cost_usd(
+        &self,
+        provider_id: &ProviderId,
+        model_id: &ModelId,
+        input_tokens: u64,
+        output_tokens: u64,
+    ) -> Option<String> {
+        let reference = ModelRef {
+            provider_id: provider_id.clone(),
+            model_id: model_id.clone(),
+        };
+        let (catalog_price, protocol) = {
+            let catalog = self
+                .inner
+                .catalog
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match catalog.resolve(&reference) {
+                Ok(resolved) => (
+                    resolved.model.price.clone(),
+                    Some(resolved.provider.protocol),
+                ),
+                Err(_) => (
+                    None,
+                    catalog
+                        .provider(provider_id)
+                        .map(|provider| provider.protocol),
+                ),
+            }
+        };
+        let (price, free, _local) =
+            self.price_flags(provider_id, model_id, protocol, catalog_price.as_ref());
+        if free {
+            return Some(format_usd(0));
+        }
+        price.map(|price| format_usd(price.cost_micros(input_tokens, output_tokens)))
+    }
+
+    /// Minimal authenticated key probe for `providers/test` (SEC-G4-013).
+    pub async fn test_provider(&self, provider_id: &ProviderId) -> ProvidersTestResult {
+        let started = Instant::now();
+        let outcome = self.probe(provider_id).await;
+        ProvidersTestResult {
+            ok: outcome.is_ok(),
+            latency_ms: Some(SafeU64::saturating(elapsed_ms(started.elapsed()))),
+            error_code: outcome
+                .err()
+                .map(|error| probe_error_code(&error).to_string()),
+        }
+    }
+
+    /// Starts one model call and returns its event stream. Retries and failover
+    /// happen inside the returned stream, never after the first event.
     pub fn stream(
         &self,
         req: ModelRequest,
         cancel: CancellationToken,
     ) -> impl Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static {
+        self.stream_with_meta(req, CallMeta::default(), cancel)
+    }
+
+    /// Starts one model call with explicit usage attribution metadata (e.g.
+    /// `UsageSource::ExternalAgent` for loopback gateway calls).
+    pub fn stream_with_meta(
+        &self,
+        req: ModelRequest,
+        meta: CallMeta,
+        cancel: CancellationToken,
+    ) -> impl Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static {
         let (sender, receiver) = mpsc::unbounded_channel();
         let inner = Arc::clone(&self.inner);
         tokio::spawn(async move {
-            inner.run(req, cancel, sender).await;
+            inner.run(req, meta, cancel, sender).await;
         });
         ChannelStream { receiver }
+    }
+
+    /// Returns the credential source owned by this gateway.
+    #[must_use]
+    pub fn credentials(&self) -> Arc<dyn CredentialSource> {
+        Arc::clone(&self.inner.credentials)
+    }
+
+    fn routing(&self) -> RoutingConfig {
+        self.inner
+            .routing
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// `(price, free, local)`. Free/local models cost exactly zero.
+    fn price_flags(
+        &self,
+        provider_id: &ProviderId,
+        model_id: &ModelId,
+        protocol: Option<Protocol>,
+        catalog_price: Option<&ModelPrice>,
+    ) -> (Option<Price>, bool, bool) {
+        self.inner
+            .price_flags(provider_id, model_id, protocol, catalog_price)
+    }
+
+    async fn probe(&self, provider_id: &ProviderId) -> Result<(), GatewayError> {
+        let provider = {
+            let catalog = self
+                .inner
+                .catalog
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            catalog.provider(provider_id).cloned()
+        };
+        let request = match provider_id.as_str() {
+            "gemini" => {
+                let key = self
+                    .inner
+                    .credentials
+                    .read(provider_id)?
+                    .ok_or(GatewayError::Auth)?;
+                register_secret(key.as_str());
+                let base = self
+                    .inner
+                    .probe_bases
+                    .get("gemini")
+                    .map_or(GEMINI_PROBE_BASE, String::as_str);
+                probe_client()?
+                    .get(format!(
+                        "{}/v1beta/models?pageSize=1",
+                        base.trim_end_matches('/')
+                    ))
+                    .header("x-goog-api-key", key.as_str())
+            }
+            "exa" => {
+                let key = self
+                    .inner
+                    .credentials
+                    .read(provider_id)?
+                    .ok_or(GatewayError::Auth)?;
+                register_secret(key.as_str());
+                let base = self
+                    .inner
+                    .probe_bases
+                    .get("exa")
+                    .map_or(EXA_PROBE_BASE, String::as_str);
+                probe_client()?
+                    .post(format!("{}/search", base.trim_end_matches('/')))
+                    .header("x-api-key", key.as_str())
+                    .json(&serde_json::json!({ "query": "test", "numResults": 1 }))
+            }
+            _ => {
+                let provider = provider.ok_or_else(|| GatewayError::Client {
+                    status: 404,
+                    body: format!("unknown provider {provider_id}"),
+                })?;
+                let key = if provider.auth == AuthKind::None {
+                    None
+                } else {
+                    let key = self
+                        .inner
+                        .credentials
+                        .read(provider_id)?
+                        .ok_or(GatewayError::Auth)?;
+                    register_secret(key.as_str());
+                    Some(key)
+                };
+                let mut request = provider.http_client()?.get(provider.probe_url());
+                if let Some(key) = &key {
+                    request = match provider.auth {
+                        AuthKind::Bearer => request.bearer_auth(key.as_str()),
+                        AuthKind::XApiKey => request.header("x-api-key", key.as_str()),
+                        AuthKind::None => request,
+                    };
+                    if provider.protocol == Protocol::AnthropicMessages {
+                        request = request.header("anthropic-version", "2023-06-01");
+                    }
+                }
+                request
+            }
+        };
+        let response = tokio::time::timeout(PROBE_TIMEOUT, request.send())
+            .await
+            .map_err(|_| GatewayError::Timeout)?
+            .map_err(|error| GatewayError::from_reqwest(&error))?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            let headers = response.headers().clone();
+            return Err(GatewayError::from_response(status, &headers, ""));
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Debug for Gateway {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Gateway").finish_non_exhaustive()
     }
 }
 
@@ -254,6 +1004,29 @@ impl ModelGateway for Gateway {
         cancel: CancellationToken,
     ) -> impl Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static {
         Gateway::stream(self, req, cancel)
+    }
+
+    fn resolve_auto(
+        &self,
+        input: AutoResolveInput,
+    ) -> impl Future<Output = Result<AutoResolution, GatewayError>> + Send {
+        let inner = Arc::clone(&self.inner);
+        async move { inner.resolve_auto(input).await }
+    }
+}
+
+struct PullGuard {
+    inner: Arc<Inner>,
+    key: String,
+}
+
+impl Drop for PullGuard {
+    fn drop(&mut self) {
+        self.inner
+            .active_ollama_pulls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.key);
     }
 }
 
@@ -273,6 +1046,7 @@ impl Inner {
     async fn run(
         &self,
         req: ModelRequest,
+        meta: CallMeta,
         cancel: CancellationToken,
         sender: mpsc::UnboundedSender<Result<ModelEvent, GatewayError>>,
     ) {
@@ -285,11 +1059,14 @@ impl Inner {
             started: Instant::now(),
         };
         let mut protocol = None;
-        let outcome = self.call(&req, &mut context, &mut protocol).await;
+        let (outcome, actual) = self.call(&req, &mut context, &mut protocol).await;
         let record = UsageRecord {
             call_id: req.call_id.clone(),
-            provider_id: req.model.provider_id.clone(),
-            model_id: req.model.model_id.clone(),
+            source: meta.source,
+            session_id: meta.session_id,
+            turn_id: meta.turn_id,
+            provider_id: actual.provider_id.clone(),
+            model_id: actual.model_id.clone(),
             protocol,
             started_ms,
             first_byte_ms: context.first_byte_ms,
@@ -312,68 +1089,142 @@ impl Inner {
         req: &ModelRequest,
         context: &mut CallContext<'_>,
         protocol: &mut Option<Protocol>,
-    ) -> Result<(), GatewayError> {
+    ) -> (Result<(), GatewayError>, ModelRef) {
         if context.cancel.is_cancelled() {
-            return Err(GatewayError::Cancelled);
+            return (Err(GatewayError::Cancelled), req.model.clone());
         }
-        let resolved = self.resolve(&req.model)?;
-        *protocol = Some(resolved.provider.protocol);
+        let effective_req;
+        let req = if req.model.is_auto() {
+            let input = auto_input_from_request(req);
+            let resolved = match self.resolve_auto(input).await {
+                Ok(resolved) => resolved,
+                Err(error) => return (Err(error), req.model.clone()),
+            };
+            let mut cloned = req.clone();
+            cloned.model = resolved.chosen;
+            effective_req = cloned;
+            &effective_req
+        } else {
+            req
+        };
+        if req.model.provider_id.as_str() == OLLAMA_PROVIDER_ID
+            && self.candidate(&req.model).is_err()
+        {
+            let _ = self.discover_ollama(false).await;
+        }
+        let requested = match self.candidate(&req.model) {
+            Ok(candidate) => candidate,
+            Err(error) => return (Err(error), req.model.clone()),
+        };
+        *protocol = Some(requested.resolved.provider.protocol);
 
-        match self.acquire_breaker(&resolved.provider.id) {
-            Permit::Open(delay) => {
-                return Err(GatewayError::Overloaded {
-                    retry_after: Some(delay),
-                });
+        let input_tokens = estimate_input_tokens(req);
+        let max_output = u64::from(
+            req.max_output_tokens
+                .unwrap_or(u32::try_from(DEFAULT_MAX_OUTPUT_TOKENS).unwrap_or(u32::MAX)),
+        );
+        let requested_estimate = requested
+            .price
+            .map_or(0, |price| price.estimate_micros(input_tokens, max_output));
+
+        // A paid request that would exceed a budget is downgraded before any
+        // paid call is reserved.
+        let first = if !requested.free
+            && self.budget_exceeded(&requested.reference.provider_id, requested_estimate)
+        {
+            match self.downgrade_candidate(req, &requested) {
+                Some(candidate) => candidate,
+                None => {
+                    return (
+                        Err(GatewayError::BudgetExhausted),
+                        requested.reference.clone(),
+                    );
+                }
             }
-            Permit::Call | Permit::Probe => {}
-        }
+        } else {
+            requested.clone()
+        };
 
-        let outcome = self.attempts(&resolved, req, context).await;
+        let mut candidates = Vec::new();
+        candidates.push(first.clone());
+        candidates.extend(self.failover_candidates(req, &requested, &first));
+        let mut first_error = None;
+        let mut previous = requested.reference.clone();
+        for (index, candidate) in candidates.iter().enumerate() {
+            if context.cancel.is_cancelled() {
+                return (Err(GatewayError::Cancelled), candidate.reference.clone());
+            }
+            let permit = match self.acquire_breaker(&candidate.reference, &self.routing()) {
+                Permit::Open(delay) => {
+                    if first_error.is_none() {
+                        first_error = Some(GatewayError::Overloaded {
+                            retry_after: Some(delay),
+                        });
+                    }
+                    continue;
+                }
+                permit => permit,
+            };
+            if candidate.reference != previous {
+                let cause = if index == 0 {
+                    RerouteCause::BudgetDowngrade
+                } else {
+                    RerouteCause::Failover
+                };
+                let _ = context.sender.send(Ok(ModelEvent::Rerouted {
+                    from: previous.clone(),
+                    to: candidate.reference.clone(),
+                    cause,
+                }));
+            }
+            previous = candidate.reference.clone();
+            *protocol = Some(candidate.resolved.provider.protocol);
 
-        let mut breakers = self
-            .breakers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(breaker) = breakers.get_mut(&resolved.provider.id) {
-            match &outcome {
-                Ok(()) => breaker.success(),
-                Err(GatewayError::Cancelled) => breaker.cancelled(),
-                Err(error) if error.is_provider_failure() => breaker.failure(Instant::now()),
-                Err(_) => breaker.success(),
+            let probe = matches!(permit, Permit::Probe);
+            let reservation = self.reserve(candidate, input_tokens, max_output);
+            let outcome = self.attempts(candidate, req, context, probe).await;
+            if outcome.is_ok() {
+                let actual = if context.usage.seen {
+                    candidate.price.map_or(0, |price| {
+                        price.cost_micros(context.usage.usage.input, context.usage.usage.output)
+                    })
+                } else {
+                    reservation.micros()
+                };
+                reservation.settle(self.ledger.as_ref(), actual);
+                return (Ok(()), candidate.reference.clone());
+            }
+            reservation.release(self.ledger.as_ref());
+            let error = outcome.err().unwrap_or(GatewayError::Cancelled);
+            let first_error_value = first_error.is_none();
+            if first_error_value {
+                first_error = Some(error.clone());
+            }
+            let can_failover = context.first_byte_ms.is_none()
+                && !context.cancel.is_cancelled()
+                && error.is_retryable_before_first_byte();
+            if !can_failover {
+                return (Err(error), candidate.reference.clone());
             }
         }
-        outcome
+        (
+            Err(first_error.unwrap_or(GatewayError::BudgetExhausted)),
+            previous,
+        )
     }
 
-    fn resolve(&self, reference: &ModelRef) -> Result<ResolvedModel, GatewayError> {
-        let catalog = self
-            .catalog
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        catalog.resolve(reference)
-    }
-
-    fn client_for(&self, provider: &Provider) -> Result<reqwest::Client, GatewayError> {
-        let mut clients = self
-            .clients
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(client) = clients.get(&provider.id) {
-            return Ok(client.clone());
-        }
-        let client = provider.http_client()?;
-        clients.insert(provider.id.clone(), client.clone());
-        Ok(client)
-    }
-
+    /// One candidate's bounded attempts. The breaker is updated per attempt.
     async fn attempts(
         &self,
-        resolved: &ResolvedModel,
+        candidate: &Candidate,
         req: &ModelRequest,
         context: &mut CallContext<'_>,
+        probe: bool,
     ) -> Result<(), GatewayError> {
+        let resolved = &candidate.resolved;
         let client = self.client_for(&resolved.provider)?;
         let cancel = context.cancel;
+        let max_attempts = if probe { 1 } else { MAX_ATTEMPTS };
         let mut attempt = 0u32;
         loop {
             attempt += 1;
@@ -430,17 +1281,66 @@ impl Inner {
                     .await
                 }
                 Protocol::Ollama => {
-                    return Err(GatewayError::Network(
-                        "the Ollama adapter is not implemented yet".to_string(),
-                    ));
+                    let known = self.known_decision_models();
+                    let mut ollama_provider = resolved.provider.clone();
+                    if let Some(override_base) = &self.ollama_base_override {
+                        ollama_provider.base_url = override_base.clone();
+                    }
+                    let _ = ollama::unload_resident_decision_models(
+                        &client,
+                        &ollama_provider.base_url,
+                        Some(resolved.model.model_id.as_str()),
+                        &known,
+                    )
+                    .await;
+                    let num_ctx = effective_num_ctx(
+                        resolved.model.context_window,
+                        candidate.owner_raised_context,
+                    );
+                    let mut ollama_req = req.clone();
+                    ollama_req.model = candidate.reference.clone();
+                    ollama::stream(
+                        &client,
+                        &ollama_provider,
+                        &ollama_req,
+                        num_ctx,
+                        self.idle_timeout,
+                        cancel,
+                        &mut emit,
+                    )
+                    .await
                 }
             };
             match result {
-                Ok(()) => return Ok(()),
+                Ok(()) => {
+                    self.record_success(&candidate.reference, probe, &self.routing());
+                    return Ok(());
+                }
                 Err(error) => {
-                    let emitted = context.first_byte_ms.is_some();
-                    if !emitted
-                        && attempt < MAX_ATTEMPTS
+                    let error = normalize_ollama_error(&resolved.provider, error);
+                    let after_first_byte = context.first_byte_ms.is_some();
+                    if error == GatewayError::Cancelled {
+                        self.record_neutral(&candidate.reference, probe);
+                        return Err(error);
+                    }
+                    let counts = error.is_provider_failure()
+                        && !is_ollama_loading(&resolved.provider, &error);
+                    let opened = if counts {
+                        self.record_failure(
+                            &candidate.reference,
+                            matches!(error, GatewayError::Timeout) && !after_first_byte,
+                            &self.routing(),
+                        )
+                    } else {
+                        self.record_neutral(&candidate.reference, probe);
+                        false
+                    };
+                    let ollama_down = resolved.provider.protocol == Protocol::Ollama
+                        && matches!(&error, GatewayError::Network(message) if message.contains("Ollama chưa chạy"));
+                    if !after_first_byte
+                        && !opened
+                        && !ollama_down
+                        && attempt < max_attempts
                         && error.is_retryable_before_first_byte()
                         && !cancel.is_cancelled()
                     {
@@ -458,16 +1358,609 @@ impl Inner {
         }
     }
 
-    fn acquire_breaker(&self, provider_id: &ProviderId) -> Permit {
+    fn candidate(&self, reference: &ModelRef) -> Result<Candidate, GatewayError> {
+        let (resolved, has_key, owner_raised_context) = {
+            let catalog = self
+                .catalog
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let owner_raised = catalog.has_user_context_override(reference);
+            match catalog.resolve(reference) {
+                Ok(mut resolved) => {
+                    if resolved.provider.protocol == Protocol::Ollama
+                        && let Some(discovered) =
+                            self.ollama_cache.snapshot().into_iter().find(|model| {
+                                same_ollama_model(&model.name, reference.model_id.as_str())
+                            })
+                    {
+                        if resolved.model.context_window.is_none() {
+                            resolved.model.context_window = discovered.context_length;
+                        }
+                        resolved.model.supports_tools =
+                            resolved.model.supports_tools || discovered.supports_tools;
+                        resolved.model.supports_reasoning =
+                            resolved.model.supports_reasoning || discovered.supports_thinking;
+                    }
+                    let has_key = resolved.provider.auth == AuthKind::None
+                        || self.credentials.exists(&resolved.provider.id);
+                    (resolved, has_key, owner_raised)
+                }
+                Err(error) => {
+                    let Some(provider) = catalog.provider(&reference.provider_id).cloned() else {
+                        return Err(error);
+                    };
+                    if provider.protocol != Protocol::Ollama {
+                        return Err(error);
+                    }
+                    let discovered = self
+                        .ollama_cache
+                        .snapshot()
+                        .into_iter()
+                        .find(|model| same_ollama_model(&model.name, reference.model_id.as_str()))
+                        .ok_or(error)?;
+                    let resolved = ResolvedModel {
+                        provider,
+                        model: CatalogModel {
+                            provider_id: reference.provider_id.clone(),
+                            model_id: reference.model_id.clone(),
+                            display_name: discovered.name,
+                            context_window: discovered.context_length,
+                            max_output_tokens: None,
+                            supports_tools: discovered.supports_tools,
+                            supports_reasoning: discovered.supports_thinking,
+                            price: None,
+                        },
+                    };
+                    (resolved, true, false)
+                }
+            }
+        };
+        let (price, free, local) = self.price_flags(
+            &resolved.provider.id,
+            &resolved.model.model_id,
+            Some(resolved.provider.protocol),
+            resolved.model.price.as_ref(),
+        );
+        Ok(Candidate {
+            reference: reference.clone(),
+            resolved,
+            price,
+            free,
+            local,
+            has_key,
+            owner_raised_context,
+        })
+    }
+
+    /// First eligible free/local model from the fallback chain, then catalog.
+    fn downgrade_candidate(&self, req: &ModelRequest, requested: &Candidate) -> Option<Candidate> {
+        if let Some(candidate) = self
+            .failover_candidates(req, requested, requested)
+            .into_iter()
+            .find(|candidate| candidate.free)
+        {
+            return Some(candidate);
+        }
+        let entries = {
+            let catalog = self
+                .catalog
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            catalog.list(self.credentials.as_ref())
+        };
+        let mut free: Vec<ModelCatalogEntry> = entries
+            .into_iter()
+            .filter(|entry| entry.free || entry.local)
+            .collect();
+        free.sort_by_key(|entry| !entry.free);
+        free.into_iter().find_map(|entry| {
+            let reference = ModelRef {
+                provider_id: entry.provider_id,
+                model_id: entry.model_id,
+            };
+            self.eligible_candidate(req, &reference)
+        })
+    }
+
+    /// `fallback_chain` candidates after the requested/selected model, filtered
+    /// by capability, key, breaker and budget.
+    fn failover_candidates(
+        &self,
+        req: &ModelRequest,
+        requested: &Candidate,
+        selected: &Candidate,
+    ) -> Vec<Candidate> {
+        let routing = self.routing();
+        let mut candidates = Vec::new();
+        for reference in &routing.fallback_chain {
+            if reference == &requested.reference
+                || reference == &selected.reference
+                || candidates
+                    .iter()
+                    .any(|candidate: &Candidate| &candidate.reference == reference)
+            {
+                continue;
+            }
+            if let Some(candidate) = self.eligible_candidate(req, reference) {
+                candidates.push(candidate);
+            }
+        }
+        candidates
+    }
+
+    fn eligible_candidate(&self, req: &ModelRequest, reference: &ModelRef) -> Option<Candidate> {
+        let candidate = self.candidate(reference).ok()?;
+        if !candidate.has_key {
+            return None;
+        }
+        if !req.tools.is_empty() && !candidate.resolved.model.supports_tools {
+            return None;
+        }
+        let input_tokens = estimate_input_tokens(req);
+        if let Some(window) = candidate.resolved.model.context_window
+            && input_tokens > window
+        {
+            return None;
+        }
+        if self.breaker_open(reference) {
+            return None;
+        }
+        if !candidate.free {
+            let max_output = u64::from(
+                req.max_output_tokens
+                    .unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS as u32),
+            );
+            let estimate = candidate
+                .price
+                .map_or(0, |price| price.estimate_micros(input_tokens, max_output));
+            if self.budget_exceeded(&reference.provider_id, estimate) {
+                return None;
+            }
+        }
+        Some(candidate)
+    }
+
+    fn budget_exceeded(&self, provider_id: &ProviderId, extra_micros: u64) -> bool {
+        let budgets = self
+            .budgets
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for budget in budgets.iter() {
+            if !budget_applies(budget, provider_id) {
+                continue;
+            }
+            let Some(limit) = parse_usd_micros(&budget.limit_usd) else {
+                continue;
+            };
+            let (spent, reserved) = self.ledger.totals(&budget.id, &period_key(budget.period));
+            if spent.saturating_add(reserved).saturating_add(extra_micros) >= limit {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn reserve(&self, candidate: &Candidate, input_tokens: u64, max_output: u64) -> Reservation {
+        let mut reservation = Reservation::default();
+        if candidate.free {
+            return reservation;
+        }
+        let estimate = candidate
+            .price
+            .map_or(0, |price| price.estimate_micros(input_tokens, max_output));
+        reservation.set_micros(estimate);
+        let budgets = self
+            .budgets
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for budget in budgets.iter() {
+            if !budget_applies(budget, &candidate.reference.provider_id) {
+                continue;
+            }
+            let key = period_key(budget.period);
+            reservation.push(self.ledger.reserve(&budget.id, &key, estimate));
+        }
+        reservation
+    }
+
+    fn acquire_breaker(&self, reference: &ModelRef, routing: &RoutingConfig) -> Permit {
+        let key = (reference.provider_id.clone(), reference.model_id.clone());
         let mut breakers = self
             .breakers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         breakers
-            .entry(provider_id.clone())
+            .entry(key)
             .or_default()
-            .acquire(Instant::now())
+            .acquire(Instant::now(), routing)
     }
+
+    fn breaker_open(&self, reference: &ModelRef) -> bool {
+        let key = (reference.provider_id.clone(), reference.model_id.clone());
+        let routing = self.routing();
+        let now = Instant::now();
+        let mut breakers = self
+            .breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        breakers
+            .get_mut(&key)
+            .is_some_and(|breaker| breaker.is_open(now, &routing))
+    }
+
+    fn record_success(&self, reference: &ModelRef, probe: bool, routing: &RoutingConfig) {
+        let key = (reference.provider_id.clone(), reference.model_id.clone());
+        let mut breakers = self
+            .breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(breaker) = breakers.get_mut(&key) {
+            breaker.success(probe, Instant::now(), routing);
+        }
+    }
+
+    /// Returns `true` when the failure opened the breaker.
+    fn record_failure(&self, reference: &ModelRef, timeout: bool, routing: &RoutingConfig) -> bool {
+        let key = (reference.provider_id.clone(), reference.model_id.clone());
+        let mut breakers = self
+            .breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        breakers
+            .entry(key)
+            .or_default()
+            .failure(timeout, Instant::now(), routing)
+    }
+
+    fn record_neutral(&self, reference: &ModelRef, probe: bool) {
+        let key = (reference.provider_id.clone(), reference.model_id.clone());
+        let mut breakers = self
+            .breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(breaker) = breakers.get_mut(&key) {
+            breaker.neutral(probe);
+        }
+    }
+
+    fn routing(&self) -> RoutingConfig {
+        self.routing
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn client_for(&self, provider: &Provider) -> Result<reqwest::Client, GatewayError> {
+        let mut clients = self
+            .clients
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(client) = clients.get(&provider.id) {
+            return Ok(client.clone());
+        }
+        let client = provider.http_client()?;
+        clients.insert(provider.id.clone(), client.clone());
+        Ok(client)
+    }
+
+    fn price_flags(
+        &self,
+        provider_id: &ProviderId,
+        model_id: &ModelId,
+        protocol: Option<Protocol>,
+        catalog_price: Option<&ModelPrice>,
+    ) -> (Option<Price>, bool, bool) {
+        let local = protocol == Some(Protocol::Ollama);
+        if local {
+            return (None, true, true);
+        }
+        let auto = provider_id.as_str() == "auto";
+        let nvidia = provider_id.as_str() == "nvidia";
+        let free_suffix = model_id.as_str().ends_with(":free");
+        if auto || nvidia || free_suffix {
+            return (Some(Price::ZERO), true, false);
+        }
+        let price = catalog_price
+            .and_then(|price| {
+                Some(Price {
+                    input_micros_per_mtok: parse_usd_micros(&price.input_usd_per_mtok)?,
+                    output_micros_per_mtok: parse_usd_micros(&price.output_usd_per_mtok)?,
+                })
+            })
+            .or_else(|| self.prices.get(provider_id.as_str(), model_id.as_str()))
+            .or_else(|| {
+                (provider_id.as_str() == "openrouter")
+                    .then(|| self.openrouter_prices.get(model_id.as_str()))
+                    .flatten()
+            });
+        let free = price.is_some_and(|price| price == Price::ZERO);
+        (price, free, false)
+    }
+
+    fn known_decision_models(&self) -> HashSet<String> {
+        self.decision_models
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn ollama_client(&self) -> Option<(reqwest::Client, String)> {
+        let mut provider = {
+            let catalog = self
+                .catalog
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            catalog
+                .provider(&ProviderId::from(OLLAMA_PROVIDER_ID))
+                .cloned()
+        }?;
+        if let Some(override_base) = &self.ollama_base_override {
+            provider.base_url = override_base.clone();
+        }
+        let client = self.client_for(&provider).ok()?;
+        Some((client, provider.base_url))
+    }
+
+    async fn discover_ollama(&self, force: bool) -> Vec<OllamaModelInfo> {
+        let now = Instant::now();
+        if !force && self.ollama_cache.is_fresh(now) {
+            return self.ollama_cache.snapshot();
+        }
+        let Some((client, base_url)) = self.ollama_client() else {
+            return Vec::new();
+        };
+        let models = ollama::discover_models(&client, &base_url)
+            .await
+            .unwrap_or_default();
+        self.ollama_cache.update(models.clone(), Instant::now());
+        models
+    }
+
+    fn eligible_for_auto(
+        &self,
+        reference: &ModelRef,
+        has_tools: bool,
+        estimated_tokens: u64,
+    ) -> Option<EligibleModel> {
+        if reference.is_auto() {
+            return None;
+        }
+        let candidate = self.candidate(reference).ok()?;
+        if !candidate.has_key {
+            return None;
+        }
+        if has_tools && !candidate.resolved.model.supports_tools {
+            return None;
+        }
+        if estimated_tokens > candidate.resolved.model.context_window_or_default() {
+            return None;
+        }
+        if self.breaker_open(reference) {
+            return None;
+        }
+        if !candidate.free {
+            let estimate = candidate.price.map_or(0, |price| {
+                price.estimate_micros(estimated_tokens, DEFAULT_MAX_OUTPUT_TOKENS)
+            });
+            if self.budget_exceeded(&reference.provider_id, estimate) {
+                return None;
+            }
+        }
+        Some(EligibleModel {
+            reference: candidate.reference,
+            protocol: candidate.resolved.provider.protocol,
+            free: candidate.free,
+            local: candidate.local,
+        })
+    }
+
+    async fn resolve_auto(&self, input: AutoResolveInput) -> Result<AutoResolution, GatewayError> {
+        let auto_settings = self
+            .auto_model
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let routing = self.routing();
+        let needs_ollama_discovery = match &auto_settings {
+            None => true,
+            Some(cfg) => {
+                cfg.classifier
+                    .as_ref()
+                    .is_some_and(|classifier| classifier.backend == DecisionBackend::Ollama)
+                    || cfg
+                        .tiers
+                        .light
+                        .iter()
+                        .chain(cfg.tiers.standard.iter())
+                        .chain(cfg.tiers.strong.iter())
+                        .any(|model| model.provider_id.as_str() == OLLAMA_PROVIDER_ID)
+                    || (cfg.tiers.light.is_empty()
+                        && cfg.tiers.standard.is_empty()
+                        && cfg.tiers.strong.is_empty())
+            }
+        };
+        let discovered_ollama = if needs_ollama_discovery {
+            self.discover_ollama(false).await
+        } else {
+            self.ollama_cache.snapshot()
+        };
+
+        let mut pools = TierPools::default();
+        let tiers_configured = auto_settings.as_ref().is_some_and(|cfg| {
+            !cfg.tiers.light.is_empty()
+                || !cfg.tiers.standard.is_empty()
+                || !cfg.tiers.strong.is_empty()
+        });
+        if tiers_configured {
+            let tiers = &auto_settings.as_ref().expect("tiers configured").tiers;
+            for reference in &tiers.light {
+                if let Some(eligible) =
+                    self.eligible_for_auto(reference, input.has_tools, input.estimated_tokens)
+                {
+                    pools.light.push(eligible);
+                }
+            }
+            for reference in &tiers.standard {
+                if let Some(eligible) =
+                    self.eligible_for_auto(reference, input.has_tools, input.estimated_tokens)
+                {
+                    pools.standard.push(eligible);
+                }
+            }
+            for reference in &tiers.strong {
+                if let Some(eligible) =
+                    self.eligible_for_auto(reference, input.has_tools, input.estimated_tokens)
+                {
+                    pools.strong.push(eligible);
+                }
+            }
+        } else {
+            // No tiers configured yet: consider all eligible non-decision catalog models.
+            let known_decision = self.known_decision_models();
+            let catalog_refs: Vec<ModelRef> = {
+                let catalog = self
+                    .catalog
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut refs: Vec<ModelRef> = catalog
+                    .list(self.credentials.as_ref())
+                    .into_iter()
+                    .map(|entry| ModelRef {
+                        provider_id: entry.provider_id,
+                        model_id: entry.model_id,
+                    })
+                    .collect();
+                for discovered in &discovered_ollama {
+                    if is_decision_model_name(&discovered.name, &known_decision) {
+                        continue;
+                    }
+                    let reference = ModelRef {
+                        provider_id: ProviderId::from(OLLAMA_PROVIDER_ID),
+                        model_id: ModelId::from(discovered.name.as_str()),
+                    };
+                    if !refs.contains(&reference) {
+                        refs.push(reference);
+                    }
+                }
+                refs
+            };
+            for reference in catalog_refs {
+                if let Some(eligible) =
+                    self.eligible_for_auto(&reference, input.has_tools, input.estimated_tokens)
+                {
+                    pools.standard.push(eligible);
+                }
+            }
+        }
+
+        let deadline = Duration::from_millis(
+            auto_settings
+                .as_ref()
+                .map_or(DEFAULT_AUTO_DEADLINE_MS, |cfg| cfg.deadline_ms.get()),
+        );
+        let mut cold_note: Option<String> = None;
+        let classifier: Option<Arc<dyn DecisionClient>> = if pools.populated_tier_count() < 2 {
+            None
+        } else if let Some(override_backend) = &self.decision_backend_override {
+            Some(Arc::clone(override_backend))
+        } else {
+            let classifier_ref = match &auto_settings {
+                Some(cfg) => cfg.classifier.clone(),
+                None => default_classifier(&discovered_ollama),
+            };
+            match classifier_ref {
+                None => None,
+                Some(backend_ref) => match backend_ref.backend {
+                    DecisionBackend::Ollama => {
+                        self.decision_models
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .insert(backend_ref.model.clone());
+                        if let Some((client, base_url)) = self.ollama_client() {
+                            match ollama::is_model_loaded(
+                                &client,
+                                &base_url,
+                                &backend_ref.model,
+                                deadline,
+                            )
+                            .await
+                            {
+                                Ok(true) => {
+                                    HttpDecisionClient::ollama(&backend_ref.model, Some(&base_url))
+                                        .ok()
+                                        .map(|client| Arc::new(client) as Arc<dyn DecisionClient>)
+                                }
+                                Ok(false) => {
+                                    // Cold Ollama decision model: classify deterministically for
+                                    // this turn and warm in background respecting NFR-M2-005.
+                                    let warm_model = backend_ref.model.clone();
+                                    let known = self.known_decision_models();
+                                    tokio::spawn(async move {
+                                        let _ = ollama::unload_resident_decision_models(
+                                            &client,
+                                            &base_url,
+                                            Some(&warm_model),
+                                            &known,
+                                        )
+                                        .await;
+                                        let _ = ollama::warm_model(&client, &base_url, &warm_model)
+                                            .await;
+                                    });
+                                    cold_note = Some(
+                                        "Model phân loại cục bộ chưa nạp; dùng phân loại nhanh và đang nạp sẵn ở nền."
+                                            .to_string(),
+                                    );
+                                    None
+                                }
+                                Err(_) => {
+                                    cold_note = Some(
+                                        "Không kiểm tra được Ollama; dùng phân loại nhanh."
+                                            .to_string(),
+                                    );
+                                    None
+                                }
+                            }
+                        } else {
+                            None
+                        }
+                    }
+                    DecisionBackend::Openrouter => HttpDecisionClient::openrouter(
+                        &backend_ref.model,
+                        Arc::clone(&self.credentials),
+                    )
+                    .ok()
+                    .map(|client| Arc::new(client) as Arc<dyn DecisionClient>),
+                    DecisionBackend::Gemini => HttpDecisionClient::gemini(
+                        &backend_ref.model,
+                        Arc::clone(&self.credentials),
+                    )
+                    .ok()
+                    .map(|client| Arc::new(client) as Arc<dyn DecisionClient>),
+                },
+            }
+        };
+
+        resolve_with_classifier(
+            &pools,
+            &input,
+            routing.free_first,
+            deadline,
+            classifier,
+            cold_note,
+        )
+        .await
+    }
+}
+
+#[derive(Clone)]
+struct Candidate {
+    reference: ModelRef,
+    resolved: ResolvedModel,
+    price: Option<Price>,
+    free: bool,
+    local: bool,
+    has_key: bool,
+    owner_raised_context: bool,
 }
 
 struct CallContext<'a> {
@@ -495,7 +1988,8 @@ impl UsageAccumulator {
 
 #[derive(Default)]
 struct Breaker {
-    consecutive_failures: u32,
+    failures: Vec<std::time::Instant>,
+    consecutive_timeouts: u32,
     open_until: Option<Instant>,
     half_open_in_flight: bool,
 }
@@ -507,41 +2001,199 @@ enum Permit {
 }
 
 impl Breaker {
-    fn acquire(&mut self, now: Instant) -> Permit {
-        match self.open_until {
-            Some(until) if now < until => Permit::Open(until - now),
-            Some(_) => {
-                if self.half_open_in_flight {
-                    return Permit::Open(Duration::from_millis(100));
-                }
-                self.half_open_in_flight = true;
-                Permit::Probe
+    fn acquire(&mut self, now: Instant, routing: &RoutingConfig) -> Permit {
+        if let Some(until) = self.open_until {
+            if now < until {
+                return Permit::Open(until.saturating_duration_since(now));
             }
-            None if self.consecutive_failures >= BREAKER_THRESHOLD => {
-                self.open_until = Some(now + BREAKER_OPEN);
-                Permit::Open(BREAKER_OPEN)
+            if self.half_open_in_flight {
+                return Permit::Open(Duration::from_millis(100));
             }
-            None => Permit::Call,
+            self.half_open_in_flight = true;
+            return Permit::Probe;
+        }
+        self.prune(now, routing.window);
+        if self.failures.len() as u32 >= routing.failures {
+            self.open_until = Some(now + routing.cooldown);
+            return Permit::Open(routing.cooldown);
+        }
+        Permit::Call
+    }
+
+    fn is_open(&mut self, now: Instant, routing: &RoutingConfig) -> bool {
+        if let Some(until) = self.open_until {
+            return now < until || self.half_open_in_flight;
+        }
+        self.prune(now, routing.window);
+        self.failures.len() as u32 >= routing.failures
+            || self.consecutive_timeouts >= CONSECUTIVE_TIMEOUTS
+    }
+
+    fn success(&mut self, probe: bool, now: Instant, routing: &RoutingConfig) {
+        self.consecutive_timeouts = 0;
+        self.half_open_in_flight = false;
+        if probe {
+            self.open_until = None;
+            self.failures.clear();
+            return;
+        }
+        self.prune(now, routing.window);
+    }
+
+    /// Returns `true` when the breaker is now open.
+    fn failure(&mut self, timeout: bool, now: Instant, routing: &RoutingConfig) -> bool {
+        self.half_open_in_flight = false;
+        if timeout {
+            self.consecutive_timeouts = self.consecutive_timeouts.saturating_add(1);
+        } else {
+            self.consecutive_timeouts = 0;
+        }
+        self.failures.push(now);
+        self.prune(now, routing.window);
+        let opened = self.failures.len() as u32 >= routing.failures
+            || self.consecutive_timeouts >= CONSECUTIVE_TIMEOUTS;
+        if opened || self.open_until.is_some() {
+            self.open_until = Some(now + routing.cooldown);
+            return true;
+        }
+        false
+    }
+
+    fn neutral(&mut self, probe: bool) {
+        self.consecutive_timeouts = 0;
+        if probe {
+            self.half_open_in_flight = false;
         }
     }
 
-    fn success(&mut self) {
-        self.consecutive_failures = 0;
-        self.open_until = None;
-        self.half_open_in_flight = false;
+    fn health(
+        &mut self,
+        now: Instant,
+        now_ms: u64,
+        routing: &RoutingConfig,
+    ) -> Option<ModelHealth> {
+        self.prune(now, routing.window);
+        if let Some(until) = self.open_until {
+            let retry_ms = if now < until {
+                now_ms.saturating_add(elapsed_ms(until.saturating_duration_since(now)))
+            } else {
+                now_ms
+            };
+            return Some(ModelHealth {
+                state: HealthState::Open,
+                retry_at_ms: Some(SafeU64::saturating(retry_ms)),
+            });
+        }
+        if !self.failures.is_empty() || self.consecutive_timeouts > 0 {
+            return Some(ModelHealth {
+                state: HealthState::Degraded,
+                retry_at_ms: None,
+            });
+        }
+        Some(ModelHealth {
+            state: HealthState::Healthy,
+            retry_at_ms: None,
+        })
     }
 
-    fn failure(&mut self, now: Instant) {
-        self.half_open_in_flight = false;
-        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
-        if self.open_until.is_some() || self.consecutive_failures >= BREAKER_THRESHOLD {
-            self.open_until = Some(now + BREAKER_OPEN);
+    fn prune(&mut self, now: Instant, window: Duration) {
+        while let Some(first) = self.failures.first() {
+            if now.saturating_duration_since(*first) > window {
+                self.failures.remove(0);
+            } else {
+                break;
+            }
         }
     }
+}
 
-    fn cancelled(&mut self) {
-        self.half_open_in_flight = false;
+fn estimate_input_tokens(req: &ModelRequest) -> u64 {
+    let mut bytes = req.system.len();
+    for message in &req.messages {
+        for part in &message.parts {
+            bytes += match part {
+                crate::types::Part::Text(text) => text.len(),
+                crate::types::Part::Reasoning { text, .. } => text.len(),
+                crate::types::Part::ToolCall { arguments_json, .. } => arguments_json.len(),
+                crate::types::Part::ToolResult { content, .. } => content.len(),
+                crate::types::Part::Image { .. } => 1024,
+            };
+        }
     }
+    for tool in &req.tools {
+        bytes = bytes
+            .saturating_add(tool.name.len())
+            .saturating_add(tool.description.len())
+            .saturating_add(tool.parameters.to_string().len());
+    }
+    (bytes / 4).max(1) as u64
+}
+
+fn auto_input_from_request(req: &ModelRequest) -> AutoResolveInput {
+    let user_prompt = req
+        .messages
+        .iter()
+        .rev()
+        .find(|message| message.role == Role::User)
+        .map(|message| {
+            message
+                .parts
+                .iter()
+                .filter_map(|part| match part {
+                    Part::Text(text) => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default();
+    let context_summary = req.system.chars().take(2_000).collect();
+    AutoResolveInput {
+        user_prompt,
+        context_summary,
+        has_tools: !req.tools.is_empty(),
+        estimated_tokens: estimate_input_tokens(req),
+    }
+}
+
+fn is_ollama_loading(provider: &Provider, error: &GatewayError) -> bool {
+    provider.protocol == Protocol::Ollama
+        && matches!(
+            error,
+            GatewayError::Overloaded { .. } | GatewayError::Server { status: 500 }
+        )
+}
+
+/// Ollama answers 500 while loading a model; expose it as the overloaded class
+/// so retry and UI copy match the design.
+fn normalize_ollama_error(provider: &Provider, error: GatewayError) -> GatewayError {
+    if provider.protocol == Protocol::Ollama
+        && matches!(error, GatewayError::Server { status: 500 })
+    {
+        GatewayError::Overloaded { retry_after: None }
+    } else {
+        error
+    }
+}
+
+fn probe_error_code(error: &GatewayError) -> &'static str {
+    match error {
+        GatewayError::Auth => "auth",
+        GatewayError::RateLimited { .. } => "rate_limited",
+        GatewayError::Timeout => "timeout",
+        GatewayError::Network(_) => "network",
+        GatewayError::Overloaded { .. } | GatewayError::Server { .. } => "server",
+        GatewayError::Client { .. } | GatewayError::Cancelled | GatewayError::BudgetExhausted => {
+            "unexpected"
+        }
+    }
+}
+
+fn probe_client() -> Result<reqwest::Client, GatewayError> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|error| GatewayError::Network(error.to_string()))
 }
 
 fn retry_delay(error: &GatewayError, attempt: u32) -> Duration {
@@ -566,4 +2218,128 @@ fn unix_ms() -> u64 {
 
 fn elapsed_ms(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Barrier, Mutex};
+
+    use super::*;
+
+    fn failure_until_open(breaker: &mut Breaker, routing: &RoutingConfig, now: Instant) {
+        for _ in 0..routing.failures {
+            breaker.failure(false, now, routing);
+        }
+    }
+
+    #[test]
+    fn breaker_opens_after_five_failures_in_the_window() {
+        let routing = RoutingConfig::default();
+        let now = Instant::now();
+        let mut breaker = Breaker::default();
+        failure_until_open(&mut breaker, &routing, now);
+        assert!(matches!(breaker.acquire(now, &routing), Permit::Open(_)));
+    }
+
+    #[test]
+    fn three_consecutive_timeouts_open_and_a_server_error_resets_the_streak() {
+        let routing = RoutingConfig {
+            failures: 100,
+            ..RoutingConfig::default()
+        };
+        let now = Instant::now();
+        let mut breaker = Breaker::default();
+        breaker.failure(true, now, &routing);
+        breaker.failure(true, now, &routing);
+        breaker.failure(false, now, &routing);
+        assert!(!breaker.failure(true, now, &routing));
+        assert!(!breaker.failure(true, now, &routing));
+        assert!(
+            breaker.failure(true, now, &routing),
+            "the third timeout opens"
+        );
+        let later = now + routing.cooldown + Duration::from_secs(1);
+        assert!(matches!(breaker.acquire(later, &routing), Permit::Probe));
+    }
+
+    #[test]
+    fn half_open_allows_exactly_one_concurrent_probe() {
+        let routing = RoutingConfig::default();
+        let now = Instant::now();
+        let mut breaker = Breaker::default();
+        failure_until_open(&mut breaker, &routing, now);
+        let breaker = Arc::new(Mutex::new(breaker));
+        let later = now + routing.cooldown + Duration::from_secs(1);
+        let barrier = Arc::new(Barrier::new(2));
+        let mut handles = Vec::new();
+        for _ in 0..2 {
+            let breaker = Arc::clone(&breaker);
+            let barrier = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                barrier.wait();
+                let mut breaker = breaker.lock().unwrap();
+                matches!(
+                    breaker.acquire(later, &RoutingConfig::default()),
+                    Permit::Probe
+                )
+            }));
+        }
+        let probes = handles
+            .into_iter()
+            .filter_map(|handle| handle.join().ok())
+            .filter(|probe| *probe)
+            .count();
+        assert_eq!(probes, 1);
+    }
+
+    #[test]
+    fn health_reports_degraded_then_open_with_retry_time() {
+        let routing = RoutingConfig::default();
+        let now = Instant::now();
+        let mut breaker = Breaker::default();
+        breaker.failure(false, now, &routing);
+        let degraded = breaker.health(now, 1_000, &routing).unwrap();
+        assert_eq!(degraded.state, HealthState::Degraded);
+        failure_until_open(&mut breaker, &routing, now);
+        let open = breaker.health(now, 1_000, &routing).unwrap();
+        assert_eq!(open.state, HealthState::Open);
+        assert!(open.retry_at_ms.unwrap().get() > 1_000);
+    }
+
+    #[test]
+    fn ollama_loading_errors_do_not_count_as_provider_failures() {
+        let provider = Provider::builtins()
+            .into_iter()
+            .find(|provider| provider.id.as_str() == "ollama")
+            .expect("ollama");
+        assert!(is_ollama_loading(
+            &provider,
+            &GatewayError::Server { status: 500 }
+        ));
+        assert!(is_ollama_loading(
+            &provider,
+            &GatewayError::Overloaded { retry_after: None }
+        ));
+        assert!(!is_ollama_loading(&provider, &GatewayError::Timeout));
+    }
+
+    #[test]
+    fn request_tokens_are_estimated_from_content() {
+        let request = crate::types::ModelRequest {
+            call_id: CallId::new("c"),
+            model: ModelRef {
+                provider_id: ProviderId::from("p"),
+                model_id: ModelId::from("m"),
+            },
+            system: "x".repeat(40),
+            messages: Vec::new(),
+            tools: Vec::new(),
+            tool_choice: crate::types::ToolChoice::Auto,
+            max_output_tokens: None,
+            temperature: None,
+            reasoning_effort: None,
+            stop: Vec::new(),
+        };
+        assert_eq!(estimate_input_tokens(&request), 10);
+    }
 }

@@ -22,18 +22,19 @@ use serde_json::json;
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::{
-    Gateway, GatewayConfig, MemoryCredentials, PlatformCredentials,
+    Gateway, GatewayConfig, LoopbackGateway, MemoryCredentials, PlatformCredentials, UsageSource,
     catalog::ModelCatalogEntry,
     credentials::CredentialSource,
     providers::is_secure_base_url,
     scheduler::{UsageRecord, UsageSink},
+    search::{SearchClient, SearchClientConfig},
 };
 use windagent_protocol::{
     Profile,
     redaction::{redact_secrets, register_secret},
     v3::{
-        CallId, ErrorCode, HostSettings, ModelRef, ProviderId, SafeU64, SessionId, StorageMode,
-        WorkspaceId,
+        BrowserUpdate, CallId, ErrorCode, HostSettings, ModelRef, ProviderId, SafeU64, SessionId,
+        StorageMode, WorkspaceId,
     },
 };
 use windagent_store::{
@@ -333,6 +334,16 @@ impl UsageSink for HostUsageSink {
     }
 }
 
+struct HostBrowserSink {
+    tx: mpsc::UnboundedSender<BrowserUpdate>,
+}
+
+impl windagent_browser::BrowserUpdateSink for HostBrowserSink {
+    fn send(&self, update: BrowserUpdate) {
+        let _ = self.tx.send(update);
+    }
+}
+
 /// The host side of one v3 connection.
 pub struct HostState {
     pub profile: Profile,
@@ -341,6 +352,7 @@ pub struct HostState {
     pub objects: ObjectStore,
     pub audit: Arc<AuditLog>,
     pub gateway: Arc<Gateway>,
+    pub loopback: Arc<LoopbackGateway>,
     pub credentials: Arc<dyn CredentialSource>,
     pub test_credentials: Option<Arc<MemoryCredentials>>,
     pub registry: Arc<WorkspaceRegistry>,
@@ -353,6 +365,7 @@ pub struct HostState {
     pub subagent_lock: tokio::sync::Mutex<()>,
     pub index: Arc<IndexHandle>,
     pub log: Arc<HostLog>,
+    pub browser: Arc<windagent_browser::BrowserManager>,
     pub shutdown: CancellationToken,
     notifier: RwLock<Option<crate::rpc::Notifier>>,
     journals_ready: tokio::sync::watch::Sender<bool>,
@@ -376,6 +389,7 @@ impl HostState {
             profile_root.catalog_dir(),
             profile_root.logs_dir(),
             profile_root.audit_dir(),
+            profile_root.cache_dir(),
         ] {
             fs::create_dir_all(&directory)?;
         }
@@ -403,15 +417,77 @@ impl HostState {
             None => Arc::new(PlatformCredentials::new(paths.profile)),
         };
         let (usage_tx, mut usage_rx) = mpsc::unbounded_channel();
+        let (browser_tx, mut browser_rx) = mpsc::unbounded_channel();
+        let browser_profile =
+            windagent_platform::fs::strip_verbatim(&profile_root.browser_profile_dir());
+        let browser = windagent_browser::BrowserManager::new(
+            windagent_browser::LaunchOptions::persistent(browser_profile),
+        );
+        browser.set_sink(Arc::new(HostBrowserSink { tx: browser_tx }));
+        browser.set_frame_store(windagent_agent::tools::browser::StoreFrameStore::new(
+            objects.clone(),
+        ));
+        let ledger = crate::budget::HostBudgetLedger::open(&profile_root.budget_ledger_path())?;
+        let mut gateway_config = GatewayConfig::new(
+            profile_root.catalog_dir().join("models.user.json"),
+            paths.profile,
+        )
+        .with_ledger(ledger)
+        .with_routing(settings.routing.clone())
+        .with_auto_model(settings.auto_model.clone())
+        .with_budgets(settings.budgets.clone())
+        .with_price_cache_path(profile_root.cache_dir().join("openrouter-prices.json"));
+        #[cfg(debug_assertions)]
+        {
+            if let Ok(base) = std::env::var("WINDAGENT_TEST_OLLAMA_BASE")
+                && !base.trim().is_empty()
+                && is_secure_base_url(base.trim())
+            {
+                gateway_config = gateway_config.with_ollama_base_url(base.trim());
+            }
+            if let Ok(url) = std::env::var("WINDAGENT_TEST_OPENROUTER_PRICES_URL")
+                && !url.trim().is_empty()
+                && is_secure_base_url(url.trim())
+            {
+                gateway_config = gateway_config.with_openrouter_prices_url(url.trim());
+            }
+            if std::env::var("WINDAGENT_TEST_DISABLE_GPU_PROBE")
+                .map(|value| value == "1")
+                .unwrap_or(false)
+            {
+                gateway_config = gateway_config.with_gpu_probe(false);
+            }
+        }
         let gateway = Gateway::new(
-            GatewayConfig::new(
-                profile_root.catalog_dir().join("models.user.json"),
-                paths.profile,
-            ),
+            gateway_config,
             Arc::clone(&credentials),
             Arc::new(HostUsageSink { tx: usage_tx }),
         )
         .map_err(|error| io::Error::other(error.to_string()))?;
+        if let Some(driver) = settings
+            .browser
+            .as_ref()
+            .and_then(|browser| browser.driver_decision.as_ref())
+            && driver.backend == windagent_protocol::v3::DecisionBackend::Ollama
+        {
+            gateway.track_decision_model(&driver.model);
+        }
+        let gateway = Arc::new(gateway);
+        let search_config = SearchClientConfig::default().with_gemini_state_path(
+            profile_root
+                .root()
+                .join("usage")
+                .join("gemini_search_quota.json"),
+        );
+        let search_client = Arc::new(SearchClient::with_config(
+            Arc::clone(&credentials),
+            search_config,
+        ));
+        let loopback = Arc::new(LoopbackGateway::with_search(
+            Arc::clone(&gateway),
+            search_client,
+            settings.web_search.clone(),
+        ));
         let usage_calls = Arc::new(Mutex::new(HashMap::new()));
         let state = Arc::new(Self {
             profile: paths.profile,
@@ -419,7 +495,8 @@ impl HostState {
             profile_root: profile_root.clone(),
             objects,
             audit: Arc::clone(&audit),
-            gateway: Arc::new(gateway),
+            gateway,
+            loopback,
             credentials,
             test_credentials,
             registry: Arc::new(WorkspaceRegistry::with_audit(
@@ -434,6 +511,7 @@ impl HostState {
             subagent_lock: tokio::sync::Mutex::new(()),
             index: Arc::new(IndexHandle::default()),
             log: Arc::new(HostLog::new(profile_root.logs_dir())),
+            browser,
             shutdown: CancellationToken::new(),
             notifier: RwLock::new(None),
             journals_ready: tokio::sync::watch::channel(false).0,
@@ -446,6 +524,25 @@ impl HostState {
         let routing_calls = Arc::clone(&usage_calls);
         tokio::spawn(async move {
             while let Some(record) = usage_rx.recv().await {
+                if record.source == UsageSource::ExternalAgent {
+                    if let (Some(session_id), Some(turn_id)) = (&record.session_id, &record.turn_id)
+                        && let Some(actor) = routing_state.session(session_id)
+                    {
+                        let _ = actor
+                            .session
+                            .persist_external_model_call(&record, turn_id)
+                            .await;
+                        actor.notify_index();
+                    }
+                    if let Some(notifier) = routing_state.notifier() {
+                        notifier
+                            .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded {
+                                call_id: record.call_id.clone(),
+                            })
+                            .await;
+                    }
+                    continue;
+                }
                 let session = routing_calls
                     .lock()
                     .ok()
@@ -459,6 +556,14 @@ impl HostState {
                     notifier
                         .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded { call_id })
                         .await;
+                }
+            }
+        });
+        let browser_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            while let Some(update) = browser_rx.recv().await {
+                if let Some(notifier) = browser_state.notifier() {
+                    notifier.notify_browser(update).await;
                 }
             }
         });
@@ -849,6 +954,12 @@ impl HostState {
 
         // (d) CAS garbage collection, pinned by unreviewed ChangeSets.
         self.collect_garbage().await;
+        if !test_credentials_enabled() {
+            let gateway = Arc::clone(&self.gateway);
+            tokio::spawn(async move {
+                let _ = gateway.refresh_openrouter_prices(false).await;
+            });
+        }
         self.notify_recovery("done", 0, 0).await;
         self.log.log("recovery_done", json!({}));
     }
@@ -909,6 +1020,7 @@ impl HostState {
     pub async fn shutdown(&self) {
         self.log.log("shutdown_started", json!({}));
         self.shutdown.cancel();
+        self.loopback.shutdown_all();
         let sessions: Vec<Arc<SessionActor>> = self
             .sessions
             .read()
@@ -937,6 +1049,7 @@ impl HostState {
             futures_util::future::join_all(flushes),
         )
         .await;
+        let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;
         let _ = tokio::time::timeout(Duration::from_millis(200), self.audit.flush()).await;
         if let Some(access) = self.index.try_access().await {
             let _ = access.writer.flush();
@@ -1047,6 +1160,11 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
         && !(BROWSER_MAX_STEPS_RANGE).contains(&browser.max_steps.get())
     {
         return Err("browser.max_steps phải từ 1 đến 200".to_string());
+    }
+    if let Some(web_search) = &settings.web_search
+        && !(1..=20).contains(&web_search.max_results.get())
+    {
+        return Err("web_search.max_results phải từ 1 đến 20".to_string());
     }
     Ok(())
 }
@@ -1208,6 +1326,21 @@ mod tests {
         });
         assert!(validate_settings(&settings).is_err());
         settings.browser.as_mut().expect("browser").max_steps = SafeU64::new(200);
+        assert!(validate_settings(&settings).is_ok());
+
+        settings.web_search = Some(windagent_protocol::v3::WebSearchSettings {
+            backends: vec![
+                windagent_protocol::v3::SearchBackend::GeminiGrounding,
+                windagent_protocol::v3::SearchBackend::Exa,
+            ],
+            max_results: SafeU64::new(21),
+        });
+        assert!(validate_settings(&settings).is_err());
+        settings
+            .web_search
+            .as_mut()
+            .expect("web_search")
+            .max_results = SafeU64::new(8);
         assert!(validate_settings(&settings).is_ok());
     }
 }

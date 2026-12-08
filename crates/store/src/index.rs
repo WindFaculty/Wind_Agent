@@ -23,7 +23,7 @@ use crate::eventlog::{
 use crate::{Result, StoreError};
 
 /// Index schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 /// Checkpoint the WAL after this long without writes.
 pub const IDLE_CHECKPOINT: Duration = Duration::from_secs(60);
 
@@ -133,7 +133,8 @@ CREATE TABLE IF NOT EXISTS model_calls (
     reasoning_tokens INTEGER,
     cache_read_tokens INTEGER,
     cache_write_tokens INTEGER,
-    error TEXT
+    error TEXT,
+    source TEXT NOT NULL DEFAULT 'internal'
 );
 CREATE INDEX IF NOT EXISTS model_calls_session ON model_calls(session_id, started);
 CREATE INDEX IF NOT EXISTS model_calls_started ON model_calls(started);
@@ -210,6 +211,19 @@ pub struct ChangeSetRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsageRow {
     pub key: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub reasoning_tokens: u64,
+    pub cache_tokens: u64,
+    pub calls: u64,
+}
+
+/// One day/provider/model bucket, used to compute `usage/summary` costs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageDetailRow {
+    pub day: String,
+    pub provider_id: String,
+    pub model_id: String,
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub reasoning_tokens: u64,
@@ -628,8 +642,8 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
                 "INSERT OR IGNORE INTO model_calls \
                  (call_id, session_id, turn_id, provider_id, model_id, protocol, started, \
                   first_byte_ms, ended, input_tokens, output_tokens, reasoning_tokens, \
-                  cache_read_tokens, cache_write_tokens, error) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                  cache_read_tokens, cache_write_tokens, error, source) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 params![
                     payload.call_id.as_str(),
                     session_id,
@@ -645,7 +659,8 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
                     to_i64_opt(payload.reasoning_tokens),
                     to_i64_opt(payload.cache_read_tokens),
                     to_i64_opt(payload.cache_write_tokens),
-                    payload.error
+                    payload.error,
+                    payload.source.as_deref().unwrap_or("internal")
                 ],
             )?;
         }
@@ -1106,6 +1121,32 @@ impl IndexReader {
                 reasoning_tokens: row.get::<_, i64>(3)?.max(0) as u64,
                 cache_tokens: row.get::<_, i64>(4)?.max(0) as u64,
                 calls: row.get::<_, i64>(5)?.max(0) as u64,
+            })
+        })?;
+        collect(rows)
+    }
+
+    /// Per day/provider/model usage so the host can price each bucket.
+    pub fn usage_cost_rows(&self, from: i64, to: i64) -> Result<Vec<UsageDetailRow>> {
+        let sql = "SELECT strftime('%Y-%m-%d', started / 1000, 'unixepoch'), \
+             provider_id, model_id, \
+             COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), \
+             COALESCE(SUM(reasoning_tokens), 0), \
+             COALESCE(SUM(cache_read_tokens), 0) + COALESCE(SUM(cache_write_tokens), 0), \
+             COUNT(*) \
+             FROM model_calls WHERE started >= ?1 AND started < ?2 \
+             GROUP BY 1, provider_id, model_id ORDER BY 1, provider_id, model_id";
+        let mut statement = self.conn.prepare(sql)?;
+        let rows = statement.query_map(params![from, to], |row| {
+            Ok(UsageDetailRow {
+                day: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                provider_id: row.get(1)?,
+                model_id: row.get(2)?,
+                input_tokens: row.get::<_, i64>(3)?.max(0) as u64,
+                output_tokens: row.get::<_, i64>(4)?.max(0) as u64,
+                reasoning_tokens: row.get::<_, i64>(5)?.max(0) as u64,
+                cache_tokens: row.get::<_, i64>(6)?.max(0) as u64,
+                calls: row.get::<_, i64>(7)?.max(0) as u64,
             })
         })?;
         collect(rows)

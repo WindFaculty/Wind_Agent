@@ -799,6 +799,10 @@
     "CredentialsPromptResult": {
       "additionalProperties": false,
       "properties": {
+        "error_code": {
+          "description": "`doubled_paste` or `bad_format` when the host rejected and deleted the\nentered value (SEC-G4-013).",
+          "type": "string"
+        },
         "stored": {
           "type": "boolean"
         }
@@ -1632,6 +1636,35 @@
             "call_id"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "completed": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "model": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "total": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "type": {
+              "const": "ollama_pull",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "model",
+            "completed",
+            "total",
+            "status"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -2407,6 +2440,33 @@
       ],
       "type": "string"
     },
+    "SearchCitation": {
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/SearchBackend"
+        },
+        "date": {
+          "type": "string"
+        },
+        "n": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "n",
+        "title",
+        "url",
+        "backend"
+      ],
+      "type": "object"
+    },
     "SessionCancelParams": {
       "additionalProperties": false,
       "properties": {
@@ -2873,6 +2933,12 @@
         {
           "additionalProperties": false,
           "properties": {
+            "citations": {
+              "items": {
+                "$ref": "#/$defs/SearchCitation"
+              },
+              "type": "array"
+            },
             "content_ref": {
               "type": "string"
             },

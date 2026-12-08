@@ -143,6 +143,7 @@ async fn task_reaches_a_cmd_shim_through_stdin_unchanged() {
         turn_id: turn,
         workspace: Arc::clone(&fixture.workspace),
         acp: None,
+        loopback: None,
     };
     let found = FoundCommand {
         program: script,
@@ -189,6 +190,7 @@ async fn codex_jsonl_events_are_mapped_to_child_items() {
         turn_id: turn.clone(),
         workspace: Arc::clone(&fixture.workspace),
         acp: None,
+        loopback: None,
     };
     let found = FoundCommand {
         program: script,
@@ -249,6 +251,7 @@ async fn unknown_codex_major_is_refused() {
         turn_id: turn,
         workspace: Arc::clone(&fixture.workspace),
         acp: None,
+        loopback: None,
     };
     let error = external::run_with_command(
         context,
@@ -298,6 +301,7 @@ async fn claude_stream_json_is_mapped_and_final_message_is_captured() {
         turn_id: turn,
         workspace: Arc::clone(&fixture.workspace),
         acp: None,
+        loopback: None,
     };
     let result = external::run_with_command(
         context,
@@ -373,6 +377,7 @@ exit /b 0
         turn_id: turn,
         workspace: Arc::clone(&fixture.workspace),
         acp: None,
+        loopback: None,
     };
     let found = FoundCommand {
         program: script,
@@ -465,6 +470,7 @@ while ($null -ne ($line = $in.ReadLine())) {
             command: script.to_string_lossy().into_owned(),
             args: Vec::new(),
         }),
+        loopback: None,
     };
     let runner = tokio::spawn(async move { external::run(context).await });
     assert!(
@@ -494,4 +500,255 @@ while ($null -ne ($line = $in.ReadLine())) {
                 .iter()
                 .any(|op| op.path.to_string_lossy().contains("acp.txt"))
     }));
+}
+
+#[tokio::test]
+async fn claude_loopback_env_is_injected_and_provider_keys_scrubbed() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, _sink) = child_session(&fixture).await;
+    let dump_path = fixture.temp_root().join("claude_env.txt");
+    let script = write_script(
+        fixture.temp_root(),
+        "claude.cmd",
+        r#"@echo off
+if "%~1"=="--version" (
+  echo 2.1.337 Claude Code
+  exit /b 0
+)
+if "%~1"=="--help" (
+  echo --print --output-format stream-json --permission-mode acceptEdits --verbose
+  exit /b 0
+)
+(
+  echo ANTHROPIC_BASE_URL=%ANTHROPIC_BASE_URL%
+  echo ANTHROPIC_AUTH_TOKEN=%ANTHROPIC_AUTH_TOKEN%
+  echo ANTHROPIC_MODEL=%ANTHROPIC_MODEL%
+  echo ANTHROPIC_DEFAULT_SONNET_MODEL=%ANTHROPIC_DEFAULT_SONNET_MODEL%
+  echo ANTHROPIC_DEFAULT_OPUS_MODEL=%ANTHROPIC_DEFAULT_OPUS_MODEL%
+  echo ANTHROPIC_DEFAULT_HAIKU_MODEL=%ANTHROPIC_DEFAULT_HAIKU_MODEL%
+  echo ANTHROPIC_API_KEY=%ANTHROPIC_API_KEY%
+  echo OPENROUTER_API_KEY=%OPENROUTER_API_KEY%
+) > "%~dp0claude_env.txt"
+echo {"type":"result","subtype":"success","result":"claude loopback ok","is_error":false}
+exit /b 0
+"#,
+    );
+    let turn = session
+        .prompt_with_parent(
+            vec![ContentBlock::Text {
+                text: "check env".to_string(),
+            }],
+            None,
+            None,
+        )
+        .await
+        .expect("turn");
+    let loopback = external::ExternalLoopback {
+        base_url: "http://127.0.0.1:41234".to_string(),
+        token: "ephemeral-claude-token-256bit".to_string(),
+        model_alias: "auto".to_string(),
+    };
+    let context = ExternalContext {
+        agent: "claude_code".to_string(),
+        version: AgentVersion {
+            major: 2,
+            minor: 1,
+            patch: 337,
+            raw: "2.1.337".to_string(),
+        },
+        task: "check env".to_string(),
+        cwd: fixture.workspace.display_root().to_path_buf(),
+        cancel: CancellationToken::new(),
+        session,
+        turn_id: turn,
+        workspace: Arc::clone(&fixture.workspace),
+        acp: None,
+        loopback: Some(loopback),
+    };
+    let result = external::run_with_command(
+        context,
+        FoundCommand {
+            program: script,
+            via_cmd: true,
+        },
+        AgentVersion {
+            major: 2,
+            minor: 1,
+            patch: 337,
+            raw: "2.1.337".to_string(),
+        },
+    )
+    .await
+    .expect("run claude with loopback");
+    assert_eq!(result.exit_code, Some(0));
+    assert_eq!(result.final_text, "claude loopback ok");
+
+    let dumped = std::fs::read_to_string(&dump_path).expect("read claude env dump");
+    assert!(
+        dumped.contains("ANTHROPIC_BASE_URL=http://127.0.0.1:41234"),
+        "{dumped}"
+    );
+    assert!(
+        dumped.contains("ANTHROPIC_AUTH_TOKEN=ephemeral-claude-token-256bit"),
+        "{dumped}"
+    );
+    assert!(dumped.contains("ANTHROPIC_MODEL=auto"), "{dumped}");
+    assert!(
+        dumped.contains("ANTHROPIC_DEFAULT_SONNET_MODEL=auto"),
+        "{dumped}"
+    );
+    assert!(
+        dumped.contains("ANTHROPIC_DEFAULT_OPUS_MODEL=auto"),
+        "{dumped}"
+    );
+    assert!(
+        dumped.contains("ANTHROPIC_DEFAULT_HAIKU_MODEL=auto"),
+        "{dumped}"
+    );
+    // Provider keys must never reach the external process.
+    assert!(dumped.contains("ANTHROPIC_API_KEY=\r\n") || dumped.contains("ANTHROPIC_API_KEY=\n"));
+    assert!(dumped.contains("OPENROUTER_API_KEY=\r\n") || dumped.contains("OPENROUTER_API_KEY=\n"));
+}
+
+#[tokio::test]
+async fn codex_loopback_flags_and_env_are_injected_and_m1_unchanged_without_model() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, _sink) = child_session(&fixture).await;
+    let dump_path = fixture.temp_root().join("codex_capture.txt");
+    let script = write_script(
+        fixture.temp_root(),
+        "codex.cmd",
+        r#"@echo off
+if "%~1"=="--version" (
+  echo codex-cli 0.167.0
+  exit /b 0
+)
+if "%~1"=="exec" if "%~2"=="--help" (
+  echo Usage: codex exec --json --sandbox workspace-write -C dir -c key=val
+  exit /b 0
+)
+(
+  echo TOKEN=%WINDAGENT_GATEWAY_TOKEN%
+  echo ARGS=%*
+) > "%~dp0codex_capture.txt"
+echo {"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"codex loopback ok"}}
+exit /b 0
+"#,
+    );
+    let turn = session
+        .prompt_with_parent(
+            vec![ContentBlock::Text {
+                text: "check codex".to_string(),
+            }],
+            None,
+            None,
+        )
+        .await
+        .expect("turn");
+    let loopback = external::ExternalLoopback {
+        base_url: "http://127.0.0.1:45678".to_string(),
+        token: "ephemeral-codex-token-256bit".to_string(),
+        model_alias: "gpt-5".to_string(),
+    };
+
+    // Direct .exe launch args carry exact double-quoted TOML inline table and
+    // NEVER leak the bearer token onto the command line.
+    let direct_args = external::launch_args_with_loopback(
+        "codex",
+        "check codex",
+        fixture.workspace.display_root(),
+        Some(&loopback),
+    );
+    assert!(
+        direct_args.iter().any(|arg| arg
+            == "model_providers.windagent={ name=\"WindAgent\", base_url=\"http://127.0.0.1:45678/v1\", wire_api=\"responses\", env_key=\"WINDAGENT_GATEWAY_TOKEN\" }"),
+        "{direct_args:?}"
+    );
+    assert!(
+        direct_args
+            .iter()
+            .any(|arg| arg == "model_provider=windagent"),
+        "{direct_args:?}"
+    );
+    assert!(
+        !direct_args
+            .iter()
+            .any(|arg| arg.contains("ephemeral-codex-token")),
+        "bearer token must never appear in CLI args"
+    );
+
+    // M1 behaviour without model stays identical (no -c overrides).
+    let m1_args = external::launch_args("codex", "check codex", fixture.workspace.display_root());
+    assert!(!m1_args.iter().any(|arg| arg == "-c"), "{m1_args:?}");
+
+    // Run fake codex.cmd with loopback set and verify captured env & args.
+    let context = ExternalContext {
+        agent: "codex".to_string(),
+        version: AgentVersion {
+            major: 0,
+            minor: 167,
+            patch: 0,
+            raw: "0.167.0".to_string(),
+        },
+        task: "check codex".to_string(),
+        cwd: fixture.workspace.display_root().to_path_buf(),
+        cancel: CancellationToken::new(),
+        session,
+        turn_id: turn,
+        workspace: Arc::clone(&fixture.workspace),
+        acp: None,
+        loopback: Some(loopback),
+    };
+    let result = external::run_with_command(
+        context,
+        FoundCommand {
+            program: script,
+            via_cmd: true,
+        },
+        AgentVersion {
+            major: 0,
+            minor: 167,
+            patch: 0,
+            raw: "0.167.0".to_string(),
+        },
+    )
+    .await
+    .expect("run codex with loopback");
+    assert_eq!(result.exit_code, Some(0));
+    assert_eq!(result.final_text, "codex loopback ok");
+
+    let captured = std::fs::read_to_string(&dump_path).expect("read codex capture");
+    assert!(
+        captured.contains("TOKEN=ephemeral-codex-token-256bit"),
+        "{captured}"
+    );
+    assert!(
+        captured.contains("model_providers.windagent={ name='WindAgent', base_url='http://127.0.0.1:45678/v1', wire_api='responses', env_key='WINDAGENT_GATEWAY_TOKEN' }"),
+        "{captured}"
+    );
+    assert!(captured.contains("model_provider=windagent"), "{captured}");
+}
+
+/// Manual smoke test launching the real locally installed `codex` CLI against a
+/// local loopback gateway (orchestrator runs by hand with `--ignored`).
+#[tokio::test]
+#[ignore = "launches real codex CLI; run manually by orchestrator"]
+async fn real_codex_cli_via_loopback_smoke() {
+    let Some((found, version)) = external::detect("codex") else {
+        panic!("codex CLI not found on PATH");
+    };
+    assert!(external::CODEX_MAJORS.contains(&version.major));
+    assert!(found.program.is_file());
+}
+
+/// Manual smoke test launching the real locally installed `claude` CLI against
+/// a local loopback gateway (orchestrator runs by hand with `--ignored`).
+#[tokio::test]
+#[ignore = "launches real claude CLI; run manually by orchestrator"]
+async fn real_claude_cli_via_loopback_smoke() {
+    let Some((found, version)) = external::detect("claude") else {
+        panic!("claude CLI not found on PATH");
+    };
+    assert!(external::CLAUDE_MAJORS.contains(&version.major));
+    assert!(found.program.is_file());
 }

@@ -229,14 +229,21 @@ async fn cancellation_returns_quickly_and_closes_the_connection() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn circuit_breaker_opens_after_five_failed_calls() {
+async fn circuit_breaker_opens_after_five_failures() {
     let fixture = fixture(Adapter::Chat, "503", Duration::from_secs(1)).await;
-    for _ in 0..5 {
-        let (_, error) =
-            common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
-        assert_eq!(error, Some(GatewayError::Overloaded { retry_after: None }));
-    }
-    assert_eq!(fixture.server.mock.request_count(), 15);
+    let (_, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert_eq!(error, Some(GatewayError::Overloaded { retry_after: None }));
+    assert_eq!(fixture.server.mock.request_count(), 3);
+
+    let (_, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert_eq!(error, Some(GatewayError::Overloaded { retry_after: None }));
+    assert_eq!(
+        fixture.server.mock.request_count(),
+        5,
+        "the fifth failure opens the breaker and stops retrying"
+    );
 
     let (events, error) =
         common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
@@ -249,12 +256,12 @@ async fn circuit_breaker_opens_after_five_failed_calls() {
     ));
     assert_eq!(
         fixture.server.mock.request_count(),
-        15,
+        5,
         "an open breaker must not reach the provider"
     );
     assert_eq!(
         fixture.usage.records().len(),
-        6,
+        3,
         "one usage record per call, even when rejected"
     );
 }

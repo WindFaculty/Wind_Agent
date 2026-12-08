@@ -22,6 +22,14 @@ pub struct CredentialsPromptParams {
 #[serde(deny_unknown_fields)]
 pub struct CredentialsPromptResult {
     pub stored: bool,
+    /// `doubled_paste` or `bad_format` when the host rejected and deleted the
+    /// entered value (SEC-G4-013).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub error_code: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

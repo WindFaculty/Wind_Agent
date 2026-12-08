@@ -88,15 +88,19 @@ mod imp {
         Security::SECURITY_ATTRIBUTES,
         Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING},
         System::{
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+                TH32CS_SNAPPROCESS,
+            },
             JobObjects::{
-                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
-                JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOB_OBJECT_UILIMIT_DESKTOP,
-                JOB_OBJECT_UILIMIT_GLOBALATOMS, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
-                JOBOBJECT_BASIC_UI_RESTRICTIONS, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-                JobObjectBasicAccountingInformation, JobObjectBasicUIRestrictions,
-                JobObjectExtendedLimitInformation, QueryInformationJobObject,
-                SetInformationJobObject, TerminateJobObject,
+                AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
+                JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_JOB_MEMORY,
+                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+                JOB_OBJECT_UILIMIT_DESKTOP, JOB_OBJECT_UILIMIT_GLOBALATOMS,
+                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_UI_RESTRICTIONS,
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+                JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation,
+                QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
             },
             Pipes::CreatePipe,
             Threading::{
@@ -107,7 +111,7 @@ mod imp {
                 PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_INFORMATION,
                 PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
                 ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, TerminateProcess,
-                UpdateProcThreadAttribute,
+                UpdateProcThreadAttribute, WaitForSingleObject,
             },
         },
     };
@@ -275,6 +279,24 @@ mod imp {
                 return Err(PlatformError::from_last_error("QueryInformationJobObject"));
             }
             Ok(info.ActiveProcesses)
+        }
+
+        pub fn is_member(&self, pid: u32) -> Result<bool, PlatformError> {
+            // SAFETY: OpenProcess has no preconditions; the handle is closed below.
+            let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+            if process.is_null() {
+                return Err(PlatformError::from_last_error("OpenProcess"));
+            }
+            let mut result = 0i32;
+            // SAFETY: both handles are valid and result is a valid out pointer.
+            let ok = unsafe { IsProcessInJob(process, self.handle, &raw mut result) };
+            let error = PlatformError::from_last_error("IsProcessInJob");
+            // SAFETY: process handle was opened by OpenProcess and is closed once.
+            unsafe { CloseHandle(process) };
+            if ok == 0 {
+                return Err(error);
+            }
+            Ok(result != 0)
         }
     }
 
@@ -462,6 +484,139 @@ mod imp {
             // SAFETY: the list was initialised by InitializeProcThreadAttributeList.
             unsafe { DeleteProcThreadAttributeList(self.0) };
         }
+    }
+
+    /// A spawned process kept alive by its handle for exit-code polling and
+    /// clean termination (used by the browser session launcher).
+    pub struct SpawnedProcess {
+        pub pid: u32,
+        process: OwnedKernelHandle,
+    }
+
+    impl SpawnedProcess {
+        pub fn try_wait(&self) -> Result<Option<u32>, PlatformError> {
+            let mut exit_code = 0u32;
+            // SAFETY: process is a valid handle owned by self.
+            let ok = unsafe { GetExitCodeProcess(self.process.0, &raw mut exit_code) };
+            if ok == 0 {
+                return Err(PlatformError::from_last_error("GetExitCodeProcess"));
+            }
+            if exit_code == STILL_ACTIVE as u32 {
+                Ok(None)
+            } else {
+                Ok(Some(exit_code))
+            }
+        }
+
+        pub fn is_running(&self) -> bool {
+            matches!(self.try_wait(), Ok(None))
+        }
+
+        pub fn terminate(&self, exit_code: u32) -> Result<(), PlatformError> {
+            // SAFETY: process is a valid handle owned by self.
+            if unsafe { TerminateProcess(self.process.0, exit_code) } == 0 {
+                return Err(PlatformError::from_last_error("TerminateProcess"));
+            }
+            Ok(())
+        }
+
+        pub fn wait_timeout(&self, timeout_ms: u32) -> Result<Option<u32>, PlatformError> {
+            // SAFETY: process is a valid handle owned by self.
+            unsafe { WaitForSingleObject(self.process.0, timeout_ms) };
+            self.try_wait()
+        }
+    }
+
+    /// Start `spec` suspended inside `job`, resume it, and return the owned
+    /// process handle so callers can observe early exit or wait for shutdown.
+    pub fn spawn_process_in_job(
+        spec: &CommandSpec,
+        job: &Job,
+    ) -> Result<SpawnedProcess, PlatformError> {
+        let mut command_line = build_command_line(spec);
+        let current_dir = spec.current_dir.as_ref().map(|path| wide_path(path));
+        let startup = STARTUPINFOW {
+            cb: size_of::<STARTUPINFOW>() as u32,
+            ..STARTUPINFOW::default()
+        };
+        let mut info = PROCESS_INFORMATION::default();
+        let mut flags = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT;
+        if spec.no_window {
+            flags |= CREATE_NO_WINDOW;
+        }
+        // SAFETY: the command line and optional current directory are live,
+        // NUL-terminated buffers; the process is created suspended.
+        let ok = unsafe {
+            CreateProcessW(
+                ptr::null(),
+                command_line.as_mut_ptr(),
+                ptr::null(),
+                ptr::null(),
+                0,
+                flags,
+                ptr::null(),
+                current_dir
+                    .as_ref()
+                    .map_or(ptr::null(), |directory| directory.as_ptr()),
+                &startup,
+                &mut info,
+            )
+        };
+        if ok == 0 {
+            return Err(PlatformError::from_last_error("CreateProcessW"));
+        }
+        let process = OwnedKernelHandle(info.hProcess);
+        let thread = OwnedKernelHandle(info.hThread);
+        if let Err(error) = job.assign_process_handle(process.0) {
+            // SAFETY: the suspended process handle is valid and still owned here.
+            unsafe { TerminateProcess(process.0, 1) };
+            return Err(error);
+        }
+        // SAFETY: thread is the primary thread of the suspended process.
+        let resumed = unsafe { ResumeThread(thread.0) };
+        if resumed == u32::MAX {
+            let error = PlatformError::from_last_error("ResumeThread");
+            // SAFETY: the suspended process handle is valid and still owned here.
+            unsafe { TerminateProcess(process.0, 1) };
+            return Err(error);
+        }
+        Ok(SpawnedProcess {
+            pid: info.dwProcessId,
+            process,
+        })
+    }
+
+    /// Lists all descendant PIDs of `root_pid` at the instant of the snapshot.
+    pub fn descendant_pids(root_pid: u32) -> Result<Vec<u32>, PlatformError> {
+        // SAFETY: TH32CS_SNAPPROCESS takes no process filter.
+        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        if snapshot == INVALID_HANDLE_VALUE {
+            return Err(PlatformError::from_last_error("CreateToolhelp32Snapshot"));
+        }
+        let snapshot = OwnedKernelHandle(snapshot);
+        let mut entry = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..PROCESSENTRY32W::default()
+        };
+        let mut pairs = Vec::new();
+        // SAFETY: entry.dwSize is initialized and snapshot is a valid handle.
+        let mut ok = unsafe { Process32FirstW(snapshot.0, &raw mut entry) };
+        while ok != 0 {
+            pairs.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            // SAFETY: iterating valid toolhelp snapshot.
+            ok = unsafe { Process32NextW(snapshot.0, &raw mut entry) };
+        }
+        let mut descendants = Vec::new();
+        let mut frontier = vec![root_pid];
+        while let Some(parent) = frontier.pop() {
+            for &(pid, ppid) in &pairs {
+                if ppid == parent && pid != root_pid && !descendants.contains(&pid) {
+                    descendants.push(pid);
+                    frontier.push(pid);
+                }
+            }
+        }
+        Ok(descendants)
     }
 
     /// Start `spec` suspended inside `job` and resume it only after assignment.
@@ -900,6 +1055,44 @@ mod imp {
         pub fn active_processes(&self) -> Result<u32, PlatformError> {
             Ok(0)
         }
+
+        pub fn is_member(&self, _pid: u32) -> Result<bool, PlatformError> {
+            Ok(false)
+        }
+    }
+
+    pub struct SpawnedProcess {
+        pub pid: u32,
+    }
+
+    impl SpawnedProcess {
+        pub fn try_wait(&self) -> Result<Option<u32>, PlatformError> {
+            Ok(None)
+        }
+
+        pub fn is_running(&self) -> bool {
+            false
+        }
+
+        pub fn terminate(&self, _exit_code: u32) -> Result<(), PlatformError> {
+            Ok(())
+        }
+
+        pub fn wait_timeout(&self, _timeout_ms: u32) -> Result<Option<u32>, PlatformError> {
+            Ok(None)
+        }
+    }
+
+    pub fn spawn_process_in_job(
+        spec: &CommandSpec,
+        _job: &Job,
+    ) -> Result<SpawnedProcess, PlatformError> {
+        let pid = spawn_in_job(spec, _job)?;
+        Ok(SpawnedProcess { pid })
+    }
+
+    pub fn descendant_pids(_root_pid: u32) -> Result<Vec<u32>, PlatformError> {
+        Ok(Vec::new())
     }
 
     pub fn spawn_in_job(spec: &CommandSpec, _job: &Job) -> Result<u32, PlatformError> {
@@ -938,5 +1131,6 @@ mod imp {
 #[cfg(windows)]
 pub(crate) use imp::spawn_piped_with_token;
 pub use imp::{
-    ChildPipes, Job, is_process_alive, spawn_in_job, spawn_in_job_piped, spawn_in_job_piped_stdin,
+    ChildPipes, Job, SpawnedProcess, descendant_pids, is_process_alive, spawn_in_job,
+    spawn_in_job_piped, spawn_in_job_piped_stdin, spawn_process_in_job,
 };

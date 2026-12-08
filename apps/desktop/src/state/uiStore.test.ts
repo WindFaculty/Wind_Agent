@@ -7,6 +7,7 @@ import {
   SIDE_MAX,
   SIDE_MIN,
   defaultWorkspaceLayout,
+  isSessionTabVisible,
   useUiStore,
 } from "./uiStore";
 
@@ -19,6 +20,7 @@ function reset(): void {
     layouts: {},
     hydrated: true,
     reviewTarget: null,
+    outputs: {},
   });
 }
 
@@ -183,4 +185,24 @@ test("openReview focuses one review tab and keeps the latest target", () => {
   expect(state.groups[0]?.tabs.length).toBe(1);
   expect(state.groups[0]?.tabs[0]?.ref).toBe("cs-2");
   expect(state.reviewTarget).toEqual({ changesetId: "cs-2" });
+});
+
+test("openOutputTab adds a read-only output tab with in-memory content", () => {
+  useUiStore.getState().openOutputTab("ws-1", "run_command", "line 1\nline 2");
+  const state = useUiStore.getState();
+  const tab = state.groups[0]?.tabs[0];
+  expect(tab?.kind).toBe("output");
+  expect(tab?.ref).toBe(tab?.id);
+  expect(state.outputs[tab?.id ?? ""]?.content).toBe("line 1\nline 2");
+  expect(state.groups[0]?.activeTabId).toBe(tab?.id);
+});
+
+test("a session tab is visible only while it is the active tab of a group", () => {
+  const store = useUiStore.getState();
+  expect(isSessionTabVisible(store.groups, "s1")).toBe(false);
+  store.openSessionTab("ws-1", "s1");
+  expect(isSessionTabVisible(useUiStore.getState().groups, "s1")).toBe(true);
+  store.openSessionTab("ws-1", "s2");
+  expect(isSessionTabVisible(useUiStore.getState().groups, "s1")).toBe(false);
+  expect(isSessionTabVisible(useUiStore.getState().groups, "s2")).toBe(true);
 });

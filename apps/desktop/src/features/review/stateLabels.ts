@@ -1,5 +1,21 @@
-import type { ChangeSetFile, ChangeSource, ReviewState } from "../../generated/protocol";
+import type {
+  ChangeSetFile,
+  ChangeSource,
+  FileChangeStatus,
+  ReviewState,
+} from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
+
+export const FILE_STATUS_LETTERS: Record<FileChangeStatus, string> = {
+  added: "A",
+  modified: "M",
+  deleted: "D",
+  renamed: "R",
+};
+
+export function fileStatusLetter(status: FileChangeStatus): string {
+  return FILE_STATUS_LETTERS[status];
+}
 
 export function reviewStateLabel(state: ReviewState): string {
   return vi.review.states[state];
