@@ -225,13 +225,17 @@ async fn get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .into_iter()
         .filter(|file| params.path.as_deref().is_none_or(|path| path == file.path))
         .map(|file| ChangeSetFile {
+            status: if file.old_path.is_some() {
+                FileChangeStatus::Renamed
+            } else {
+                status_of_op(&file.op)
+            },
             path: file.path,
-            status: status_of_op(&file.op),
             hunks: Vec::new(),
             review_state: parse_review_state(&file.review_state),
             added: safe(file.added),
             removed: safe(file.removed),
-            old_path: None,
+            old_path: file.old_path,
             pre_content_ref: file.pre_hash.map(ContentRef::new),
             post_content_ref: file.post_hash.map(ContentRef::new),
             binary: false,
@@ -257,7 +261,8 @@ fn get_from_store(stored: &StoredChangeSet, only_path: Option<&str>) -> Changese
     let mut files = Vec::new();
     for file in &stored.files {
         let display = path_string(&file.path);
-        if only_path.is_some_and(|path| path != display) {
+        let old_display = file.old_path.as_deref().map(path_string);
+        if only_path.is_some_and(|path| path != display && Some(path) != old_display.as_deref()) {
             continue;
         }
         let op = stored
@@ -297,13 +302,11 @@ fn get_from_store(stored: &StoredChangeSet, only_path: Option<&str>) -> Changese
             review_state: protocol_review(file.state),
             added: safe(op.map(|op| op.added).unwrap_or(0)),
             removed: safe(op.map(|op| op.removed).unwrap_or(0)),
-            // The engine keys ops by source path; rename destinations are not
-            // exposed as `old_path` in M1.
-            old_path: None,
+            old_path: old_display,
             pre_content_ref: op.and_then(|op| op.pre_hash.clone()).map(ContentRef::new),
             post_content_ref: op.and_then(|op| op.post_hash.clone()).map(ContentRef::new),
             binary: op
-                .map(|op| op.hunks.is_empty() && op.kind != OpKind::Rename)
+                .map(|op| op.hunks.is_empty() && op.kind != OpKind::Rename && op.to.is_none())
                 .unwrap_or(false),
         });
     }

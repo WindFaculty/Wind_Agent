@@ -262,6 +262,7 @@ async fn restore_changesets(state: &Arc<HostState>, workspace: &Arc<Workspace>) 
                 .into_iter()
                 .map(|file| RestoredFile {
                     path: file.path,
+                    old_path: file.old_path,
                     op: file.op,
                     pre_hash: file.pre_hash,
                     post_hash: file.post_hash,
@@ -350,6 +351,7 @@ impl SessionActor {
             SessionKind::Main,
             None,
             log_dir,
+            None,
         )
         .await
     }
@@ -363,6 +365,7 @@ impl SessionActor {
         title: Option<String>,
         parent_session_id: SessionId,
         log_dir: Option<PathBuf>,
+        record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
     ) -> Result<Arc<Self>, ErrorCode> {
         Self::create_in(
             state,
@@ -372,10 +375,12 @@ impl SessionActor {
             SessionKind::Subagent,
             Some(parent_session_id),
             log_dir,
+            record_workspace_id,
         )
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn create_in(
         state: Arc<HostState>,
         workspace: Arc<Workspace>,
@@ -384,6 +389,7 @@ impl SessionActor {
         kind: SessionKind,
         parent_session_id: Option<SessionId>,
         log_dir: Option<PathBuf>,
+        record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
     ) -> Result<Arc<Self>, ErrorCode> {
         let settings = state.settings_snapshot();
         let sink = Arc::new(HostUpdateSink {
@@ -399,6 +405,7 @@ impl SessionActor {
             workspace_sink: Arc::new(NoopWorkspaceSink),
             log_path: None,
             log_dir,
+            record_workspace_id,
             context_window: Some(context_window_of(&state, &model_ref)),
             max_steps: Some(settings.max_steps.get() as usize),
             summary_model: settings.summary_model.clone(),

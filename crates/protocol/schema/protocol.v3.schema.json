@@ -2506,6 +2506,9 @@
             "child_session_id": {
               "type": "string"
             },
+            "started_ms": {
+              "$ref": "#/$defs/SafeU64"
+            },
             "task": {
               "type": "string"
             },
@@ -2530,6 +2533,9 @@
           "properties": {
             "child_session_id": {
               "type": "string"
+            },
+            "finished_ms": {
+              "$ref": "#/$defs/SafeU64"
             },
             "status": {
               "type": "string"

@@ -171,11 +171,26 @@ pub enum SessionUpdate {
             deserialize_with = "optional::deserialize"
         )]
         version: Option<String>,
+        /// Epoch ms when the child run started; replayed history keeps real
+        /// durations for the sub-agent card.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        started_ms: Option<SafeU64>,
     },
     SubagentFinished {
         child_session_id: SessionId,
         status: String,
         summary_item_id: ItemId,
+        /// Epoch ms when the child run finished.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        finished_ms: Option<SafeU64>,
     },
     TurnCompleted {
         turn_id: TurnId,

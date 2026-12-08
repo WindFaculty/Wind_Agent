@@ -473,6 +473,89 @@ fn worktree_child_merges_and_cleans_up() {
 }
 
 #[test]
+fn worktree_child_session_reloads_after_a_host_restart() {
+    let repo = git_repo();
+    let parent_provider = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "spawn_agent",
+            spawn_call(
+                "internal",
+                "sửa trong worktree",
+                "mock-2",
+                json!("worktree"),
+            ),
+        )]),
+        MockStep::Text("xong".to_string()),
+    ]);
+    let child_provider = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "write_file",
+            json!({"path": "wt.txt", "content": "merged\n"}),
+        )]),
+        MockStep::Text("đã ghi".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[
+        ("mock-1".to_string(), parent_provider.port),
+        ("mock-2".to_string(), child_provider.port),
+    ]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    set_credential(&mut host, "mock-1");
+    set_credential(&mut host, "mock-2");
+    let workspace_id = host.open_workspace(repo.path());
+    let session = host.new_session(&workspace_id, "mock-1");
+    set_check_command(&mut host, Some("exit 0"));
+    host.prompt(&session, "dùng worktree");
+    let started = host
+        .wait_for_session_update(&session, Duration::from_secs(60), |update| {
+            update["type"] == "subagent_started"
+        })
+        .expect("subagent_started");
+    let child_id = update_of(&started)["child_session_id"]
+        .as_str()
+        .expect("child id")
+        .to_string();
+    host.wait_for_turn_completed(&session, Duration::from_secs(60));
+    assert_eq!(host.shutdown().code(), Some(0));
+
+    let mut restarted = HostProcess::spawn(&profile);
+    restarted.initialize();
+    let loaded = restarted.request(
+        "session/load",
+        json!({ "session_id": child_id, "limit": 500 }),
+    );
+    assert!(
+        loaded.get("error").is_none(),
+        "session/load failed: {loaded}"
+    );
+    let items = loaded["result"]["items"].as_array().expect("items");
+    assert!(
+        items
+            .iter()
+            .any(|item| item["update"]["type"] == "user_message"),
+        "child history is empty: {loaded}"
+    );
+    let parent = restarted.request(
+        "session/load",
+        json!({ "session_id": session, "limit": 500 }),
+    );
+    let started = parent["result"]["items"]
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| item["update"]["type"] == "subagent_started")
+        })
+        .expect("replayed subagent_started");
+    assert!(
+        started["update"]["started_ms"].is_number(),
+        "replayed events carry the start timestamp: {parent}"
+    );
+    assert_eq!(restarted.shutdown().code(), Some(0));
+}
+
+#[test]
 fn failing_worktree_check_rolls_the_merge_back() {
     let repo = git_repo();
     let parent_provider = MockProvider::start(vec![

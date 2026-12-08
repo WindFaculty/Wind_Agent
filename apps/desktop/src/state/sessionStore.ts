@@ -452,7 +452,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
           ...(update.version === undefined ? {} : { version: update.version }),
           task: update.task,
           status: "running",
-          startedAt: Date.now(),
+          startedAt: update.started_ms ?? Date.now(),
         },
       }));
       return;
@@ -467,7 +467,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
           subagent: {
             ...existing.subagent,
             status: update.status,
-            finishedAt: Date.now(),
+            finishedAt: update.finished_ms ?? Date.now(),
             summaryItemId: update.summary_item_id,
           },
         };
@@ -486,7 +486,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
           task: "",
           status: update.status,
           startedAt: Date.now(),
-          finishedAt: Date.now(),
+          finishedAt: update.finished_ms ?? Date.now(),
           summaryItemId: update.summary_item_id,
         },
       }));

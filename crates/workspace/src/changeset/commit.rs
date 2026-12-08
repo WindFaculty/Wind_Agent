@@ -12,7 +12,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use windagent_protocol::v3::{ChangeSetId, ChangeSource, VersionToken, WorkspaceId};
+use windagent_protocol::v3::{
+    ChangeSetId, ChangeSource, FileChangeStatus, VersionToken, WorkspaceId,
+};
 use windagent_store::cas::Sha256Hex;
 use windagent_store::{AuditKind, AuditRecord};
 
@@ -24,7 +26,7 @@ use crate::error::WorkspaceError;
 use crate::paths::{path_string, validate_relative};
 use crate::read::read_file_with_version;
 use crate::registry::Workspace;
-use crate::review::{FileReview, HunkReview, ReviewState, StoredChangeSet};
+use crate::review::{FileReview, HunkReview, ReviewState, StoredChangeSet, op_display_path};
 use crate::util::sha256_hex;
 use crate::watcher::{EventSource, OwnWrite, WorkspaceEvent};
 
@@ -608,8 +610,13 @@ impl Workspace {
             .ops
             .iter()
             .map(|op| FileReview {
-                path: op.path.clone(),
-                status: op.kind.status(),
+                path: op_display_path(op),
+                old_path: op.to.as_ref().map(|_| op.path.clone()),
+                status: if op.to.is_some() {
+                    FileChangeStatus::Renamed
+                } else {
+                    op.kind.status()
+                },
                 state: ReviewState::Unreviewed,
                 hunks: op
                     .hunks

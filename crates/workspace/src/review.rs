@@ -41,7 +41,10 @@ pub struct HunkReview {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileReview {
+    /// Current path: the destination for a rename.
     pub path: PathBuf,
+    /// Previous path when this file was renamed.
+    pub old_path: Option<PathBuf>,
     pub status: FileChangeStatus,
     pub state: ReviewState,
     pub hunks: Vec<HunkReview>,
@@ -104,6 +107,10 @@ pub struct ReviewRequest {
     pub action: ReviewAction,
 }
 
+pub(crate) fn op_display_path(op: &ChangeSetOp) -> PathBuf {
+    op.to.clone().unwrap_or_else(|| op.path.clone())
+}
+
 struct StateUpdate {
     changeset: ChangeSetId,
     path: PathBuf,
@@ -121,7 +128,9 @@ struct OpOutcome {
 /// One file record needed to rebuild a ChangeSet after a restart (F4c).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RestoredFile {
+    /// New path for a rename, otherwise the changed path.
     pub path: String,
+    pub old_path: Option<String>,
     pub op: String,
     pub pre_hash: Option<String>,
     pub post_hash: Option<String>,
@@ -167,20 +176,23 @@ impl Workspace {
                 .as_deref()
                 .and_then(|hash| Sha256Hex::parse(hash).ok())
                 .and_then(|hash| self.objects().get(&hash).ok());
-            let path = PathBuf::from(&file.path);
+            let display = PathBuf::from(&file.path);
+            let source = file.old_path.as_deref().map(PathBuf::from);
+            let op_path = source.clone().unwrap_or_else(|| display.clone());
             let pre_text = pre
                 .as_deref()
-                .map(|bytes| decode_for_diff(&path, bytes))
+                .map(|bytes| decode_for_diff(&op_path, bytes))
                 .unwrap_or_default();
             let post_text = post
                 .as_deref()
-                .map(|bytes| decode_for_diff(&path, bytes))
+                .map(|bytes| decode_for_diff(&op_path, bytes))
                 .unwrap_or_default();
             let hunks = match kind {
                 OpKind::Create if post.is_some() => diff_hunks(&file.path, "", &post_text),
                 OpKind::Delete if pre.is_some() => diff_hunks(&file.path, &pre_text, ""),
                 OpKind::Update | OpKind::Rename if pre.is_some() && post.is_some() => {
-                    diff_hunks(&file.path, &pre_text, &post_text)
+                    let hunk_display = file.old_path.as_deref().unwrap_or(&file.path);
+                    diff_hunks(hunk_display, &pre_text, &post_text)
                 }
                 _ => Vec::new(),
             };
@@ -191,8 +203,13 @@ impl Workspace {
                 ReviewState::Unreviewed | ReviewState::Conflict => ReviewState::Unreviewed,
             };
             files.push(FileReview {
-                path: path.clone(),
-                status: kind.status(),
+                path: display.clone(),
+                old_path: source.clone(),
+                status: if source.is_some() {
+                    FileChangeStatus::Renamed
+                } else {
+                    kind.status()
+                },
                 state,
                 hunks: hunks
                     .iter()
@@ -204,8 +221,8 @@ impl Workspace {
             });
             ops.push(ChangeSetOp {
                 kind,
-                path,
-                to: None,
+                path: op_path,
+                to: source.as_ref().map(|_| display),
                 base: None,
                 new_bytes: match kind {
                     OpKind::Create | OpKind::Update => post,
@@ -530,10 +547,10 @@ impl Workspace {
         if request.scope != ReviewScope::Hunk
             && let Some(ops) = self.file_level_inverse(op)?
         {
-            outcome.reverted.push(path_string(&op.path));
+            outcome.reverted.push(path_string(&op_display_path(op)));
             outcome.updates.push(StateUpdate {
                 changeset: stored.changeset.id.clone(),
-                path: op.path.clone(),
+                path: op_display_path(op),
                 hunk_id: None,
                 state: ReviewState::Reverted,
             });
@@ -550,7 +567,7 @@ impl Workspace {
                 .map(|(_, version)| version)
                 .unwrap_or_else(|_| zero_token());
             outcome.conflicts.push(ReviewConflict {
-                path: path_string(&op.path),
+                path: path_string(&op_display_path(op)),
                 expected: Some(expected_token(op)),
                 actual: Some(actual),
                 hunk_id: None,
@@ -558,7 +575,7 @@ impl Workspace {
             });
             outcome.updates.push(StateUpdate {
                 changeset: stored.changeset.id.clone(),
-                path: op.path.clone(),
+                path: op_display_path(op),
                 hunk_id: None,
                 state: ReviewState::Conflict,
             });
@@ -756,14 +773,14 @@ impl Workspace {
                     });
                     outcome.updates.push(StateUpdate {
                         changeset: stored.changeset.id.clone(),
-                        path: op.path.clone(),
+                        path: op_display_path(op),
                         hunk_id: Some(hunk.hunk_id.clone()),
                         state: ReviewState::Conflict,
                     });
                 }
                 outcome.updates.push(StateUpdate {
                     changeset: stored.changeset.id.clone(),
-                    path: op.path.clone(),
+                    path: op_display_path(op),
                     hunk_id: None,
                     state: ReviewState::Conflict,
                 });
@@ -783,7 +800,7 @@ impl Workspace {
                     });
                     outcome.updates.push(StateUpdate {
                         changeset: stored.changeset.id.clone(),
-                        path: op.path.clone(),
+                        path: op_display_path(op),
                         hunk_id: Some(hunk.hunk_id.clone()),
                         state: ReviewState::Conflict,
                     });
@@ -808,7 +825,7 @@ impl Workspace {
             outcome.reverted.push(hunk_id.as_str().to_string());
             outcome.updates.push(StateUpdate {
                 changeset: stored.changeset.id.clone(),
-                path: op.path.clone(),
+                path: op_display_path(op),
                 hunk_id: Some(hunk_id.clone()),
                 state: ReviewState::Reverted,
             });
@@ -823,7 +840,7 @@ impl Workspace {
             });
             outcome.updates.push(StateUpdate {
                 changeset: stored.changeset.id.clone(),
-                path: op.path.clone(),
+                path: op_display_path(op),
                 hunk_id: Some(hunk_id.clone()),
                 state: ReviewState::Conflict,
             });
@@ -848,7 +865,7 @@ impl Workspace {
         if conflicted.is_empty() && !applied.is_empty() && request.scope != ReviewScope::Hunk {
             outcome.updates.push(StateUpdate {
                 changeset: stored.changeset.id.clone(),
-                path: op.path.clone(),
+                path: op_display_path(op),
                 hunk_id: None,
                 state: ReviewState::Reverted,
             });
@@ -898,10 +915,9 @@ fn select_ops(
                 .ops
                 .iter()
                 .filter(|op| {
-                    request
-                        .targets
-                        .iter()
-                        .any(|target| same_path(target, &op.path))
+                    request.targets.iter().any(|target| {
+                        same_path(target, &op.path) || same_path(target, &op_display_path(op))
+                    })
                 })
                 .cloned()
                 .collect())
