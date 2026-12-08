@@ -13,6 +13,7 @@ import { useHostStore } from "./hostStore";
 import { useReviewStore } from "./reviewStore";
 import { lastUserContent, useSessionStore } from "./sessionStore";
 import { useSettingsStore } from "./settingsStore";
+import { useUiStore } from "./uiStore";
 import { useWorkspaceStore } from "./workspaceStore";
 
 let client: HostClient | null = null;
@@ -175,11 +176,13 @@ export async function createSession(workspaceId: string, title?: string): Promis
   useWorkspaceStore.getState().upsertSession(workspaceId, summary);
   useWorkspaceStore.getState().setActiveSession(workspaceId, result.session_id);
   useSessionStore.getState().markLoaded(result.session_id, modelRef);
+  useUiStore.getState().openSessionTab(workspaceId, result.session_id);
   return result.session_id;
 }
 
 export async function selectSession(workspaceId: string, sessionId: string): Promise<void> {
   useWorkspaceStore.getState().setActiveSession(workspaceId, sessionId);
+  useUiStore.getState().openSessionTab(workspaceId, sessionId);
   const host = activeHost();
   await useSessionStore
     .getState()

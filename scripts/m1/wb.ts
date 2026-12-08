@@ -43,6 +43,7 @@ import {
   seedWorkspaces,
   sendPrompt,
   sessionEvents,
+  showSideView,
   sleep,
   waitAssistantText,
   waitFor,
@@ -310,7 +311,7 @@ async function wb01Workspace(ctx: ScenarioContext): Promise<void> {
         );
       } catch (error) {
         const detail = await app.cdp.evaluate<string>(`JSON.stringify({
-          tabs: Array.from(document.querySelectorAll(".editor-tab-label")).map((node) => node.textContent),
+          tabs: Array.from(document.querySelectorAll(".centre-tab-label")).map((node) => node.textContent),
           lines: document.querySelector(".monaco-editor .view-lines")?.textContent ?? "",
           pane: document.querySelector(".editor-pane")?.textContent ?? "",
           rows: Array.from(document.querySelectorAll('[data-testid="tree-row"]')).map((node) => [node.getAttribute("data-path"), node.getAttribute("aria-expanded")]),
@@ -453,8 +454,8 @@ async function wb03Cancel(ctx: ScenarioContext): Promise<void> {
         120_000,
         "the first streamed text delta",
       );
-      await app.cdp.waitForSelector(".composer button.danger", 30_000);
-      await app.cdp.click(".composer button.danger");
+      await app.cdp.waitForSelector('[data-testid="centre-tab-panel"]:not([hidden]) .composer button.danger', 30_000);
+      await app.cdp.click('[data-testid="centre-tab-panel"]:not([hidden]) .composer button.danger');
       const first = await waitForTurnCompleted(
         ctx.profileRoot,
         sessionId,
@@ -506,8 +507,8 @@ async function wb03Cancel(ctx: ScenarioContext): Promise<void> {
         (row) => row.Name.toLowerCase() === "ping.exe",
       );
       if (!ping) throw new Error("ping.exe child was not found under the desktop process");
-      await app.cdp.waitForSelector(".composer button.danger", 30_000);
-      await app.cdp.click(".composer button.danger");
+      await app.cdp.waitForSelector('[data-testid="centre-tab-panel"]:not([hidden]) .composer button.danger', 30_000);
+      await app.cdp.click('[data-testid="centre-tab-panel"]:not([hidden]) .composer button.danger');
       const outcome = await waitForTurnCompleted(
         ctx.profileRoot,
         sessionId,
@@ -582,8 +583,10 @@ async function wb04CloseMidTurn(ctx: ScenarioContext): Promise<void> {
       await startApp(ctx, { reseed: false, settings: false });
       const relaunched = requireApp(ctx);
       // Opening the session materialises the terminal state in the index.
+      await showSideView(relaunched, "sessions", '[data-testid="sessions-view"]');
+      await relaunched.cdp.waitForSelector('[data-testid="session-item"]', 30_000);
       await relaunched.cdp.click('[data-testid="session-item"]');
-      await relaunched.cdp.waitForSelector(".message-user, .message-assistant, .error-card", 60_000);
+      await relaunched.cdp.waitForSelector('[data-testid="centre-tab-panel"]:not([hidden]) .message-user, [data-testid="centre-tab-panel"]:not([hidden]) .message-assistant, [data-testid="centre-tab-panel"]:not([hidden]) .error-card', 60_000);
       const terminal = [...sessionEvents(ctx.profileRoot, sessionId)].reverse().find(
         (event: EventLine) => event.type === "turn_completed" && event.turn_id === interruptedTurn,
       );
@@ -598,14 +601,9 @@ async function wb04CloseMidTurn(ctx: ScenarioContext): Promise<void> {
       ctx.facts.close_stop_reason = terminal?.payload.stop_reason ?? null;
       let resumeVisible = false;
       for (let attempt = 0; attempt < 12 && !resumeVisible; attempt += 1) {
-        await relaunched.cdp.click('[data-testid="nav-history"]');
-        await relaunched.cdp.waitForSelector('[data-testid="history-view"]', 30_000);
+        await showSideView(relaunched, "sessions", '[data-testid="sessions-view"]');
         await sleep(800);
         resumeVisible = await relaunched.cdp.exists('[data-testid="resume-session"]');
-        if (!resumeVisible) {
-          await relaunched.cdp.click('[data-testid="nav-workspace"]');
-          await sleep(300);
-        }
       }
       if (!resumeVisible) throw new Error("Interrupted resume control did not appear");
       await screenshot(ctx, "interrupted-history");
@@ -629,7 +627,7 @@ async function wb04CloseMidTurn(ctx: ScenarioContext): Promise<void> {
       ctx.facts.interrupted_turn_id = interruptedTurn;
       ctx.facts.resumed_turn_id = resumed.turn_id;
       const finalText = await relaunched.cdp.evaluate<string>(
-        `document.querySelector(".chat-panel")?.textContent ?? ""`,
+        `document.querySelector('[data-testid="centre-tab-panel"]:not([hidden]) .chat-panel')?.textContent ?? ""`,
       );
       if (finalText.includes("Runtime host") && finalText.includes("mất kết nối")) {
         throw new Error("host disconnected after resume");
@@ -684,7 +682,7 @@ async function wb05MultiFileReview(ctx: ScenarioContext): Promise<void> {
       return "all three files fixed; node test.js passes";
     });
     await steps.run("review reverts exactly one hunk", async () => {
-      await app.cdp.click('[data-testid="nav-review"]');
+      await showSideView(app, "review", '[data-testid="review-list"]');
       await app.cdp.waitForSelector('[data-testid="changeset-item"]', 60_000);
       await app.cdp.click('[data-testid="changeset-item"]');
       await app.cdp.waitForSelector('[data-testid="file-diff"]', 60_000);
@@ -709,7 +707,7 @@ async function wb05MultiFileReview(ctx: ScenarioContext): Promise<void> {
     });
     await steps.run("agent commits in English and answers in Vietnamese", async () => {
       const baseline = runProcess(["git", "rev-parse", "HEAD"], ctx.fixture.root).stdout.trim();
-      await app.cdp.click('[data-testid="nav-workspace"]');
+      await app.cdp.click('[data-testid="centre-tab"][data-kind="session"]');
       await sendAndWait(
         ctx,
         sessionId,
@@ -727,7 +725,7 @@ async function wb05MultiFileReview(ctx: ScenarioContext): Promise<void> {
       if (!/^[\x20-\x7e]+$/.test(subject)) throw new Error(`commit subject is not ASCII: ${subject}`);
       if (!/[A-Za-z]/.test(subject)) throw new Error("commit subject has no English words");
       const answer = await app.cdp.evaluate<string>(
-        `Array.from(document.querySelectorAll(".message-assistant")).at(-1)?.textContent ?? ""`,
+        `Array.from(document.querySelectorAll('[data-testid="centre-tab-panel"]:not([hidden]) .message-assistant')).at(-1)?.textContent ?? ""`,
       );
       if (!/[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/iu.test(answer)) {
         throw new Error("assistant answer has no Vietnamese diacritics");
@@ -932,7 +930,7 @@ async function wb09ModelManagement(ctx: ScenarioContext): Promise<void> {
   try {
     const app = requireApp(ctx);
     await steps.run("both Dev keys report has_key", async () => {
-      await app.cdp.click('[data-testid="nav-models"]');
+      await app.cdp.click('[data-testid="activity-models"]');
       await app.cdp.waitForSelector('[data-testid="models-view"]', 30_000);
       const status = await rpcOk<{ provider_id: string; has_key: boolean }[]>(
         app,
@@ -1089,7 +1087,7 @@ async function wb10Editor(ctx: ScenarioContext): Promise<void> {
       );
       if (!disabled) throw new Error("save stayed enabled while the agent was running");
       await screenshot(ctx, "read-only");
-      await app.cdp.click(".composer button.danger");
+      await app.cdp.click('[data-testid="centre-tab-panel"]:not([hidden]) .composer button.danger');
       await waitForEvent(
         ctx.profileRoot,
         sessionId,
@@ -1289,7 +1287,7 @@ async function wb08Subagents(ctx: ScenarioContext): Promise<void> {
       });
     }
     await steps.run("review screen lists the sub-agent ChangeSets", async () => {
-      await app.cdp.click('[data-testid="nav-review"]');
+      await showSideView(app, "review", '[data-testid="review-list"]');
       await app.cdp.waitForSelector('[data-testid="changeset-item"]', 60_000);
       await screenshot(ctx, "review");
       const count = await app.cdp.evaluate<number>(

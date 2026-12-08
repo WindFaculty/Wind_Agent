@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ContentBlock } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
-import { loadMoreHistory, retryTurn, selectSession } from "../../state/runtime";
+import { activeHost, historyLoader, loadMoreHistory, retryTurn } from "../../state/runtime";
 import {
   changesetsForTurn,
   useSessionStore,
@@ -10,7 +10,6 @@ import {
   type TurnRecord,
 } from "../../state/sessionStore";
 import { useUiStore } from "../../state/uiStore";
-import { useWorkspaceStore } from "../../state/workspaceStore";
 import { PermissionCard } from "../permissions/PermissionCard";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
@@ -237,6 +236,7 @@ function TurnView({
               className="ghost small"
               onClick={() =>
                 useUiStore.getState().openReview({
+                  workspaceId,
                   sessionId,
                   turnId,
                   changesetId: changeset.changesetId,
@@ -291,75 +291,75 @@ function useFollowBottom(sessionId: string | undefined) {
   return { scrollRef, contentRef };
 }
 
-export function ChatPanel({ workspaceId }: { workspaceId: string }) {
-  const sessionId = useWorkspaceStore(
-    (state) => state.activeSessionByWorkspace[workspaceId],
-  );
+export function ChatPanel({
+  workspaceId,
+  sessionId,
+}: {
+  workspaceId: string;
+  sessionId: string;
+}) {
   const turnIds = useSessionStore((state) =>
-    sessionId ? (state.sessions[sessionId]?.turns.map((turn) => turn.turnId).join("\n") ?? "") : "",
+    state.sessions[sessionId]?.turns.map((turn) => turn.turnId).join("\n") ?? "",
   );
   const compacting = useSessionStore(
-    (state) => (sessionId ? state.sessions[sessionId]?.compacting != null : false),
+    (state) => state.sessions[sessionId]?.compacting != null,
   );
-  const loadError = useSessionStore((state) =>
-    sessionId ? state.sessions[sessionId]?.loadError : undefined,
+  const loadError = useSessionStore((state) => state.sessions[sessionId]?.loadError);
+  const todo = useSessionStore((state) => state.sessions[sessionId]?.todo);
+  const hasMoreBefore = useSessionStore(
+    (state) => state.sessions[sessionId]?.hasMoreBefore ?? false,
   );
-  const todo = useSessionStore((state) =>
-    sessionId ? state.sessions[sessionId]?.todo : undefined,
+  const loadingMore = useSessionStore(
+    (state) => state.sessions[sessionId]?.loadingMore ?? false,
   );
-  const hasMoreBefore = useSessionStore((state) =>
-    sessionId ? state.sessions[sessionId]?.hasMoreBefore : false,
-  );
-  const loadingMore = useSessionStore((state) =>
-    sessionId ? state.sessions[sessionId]?.loadingMore : false,
-  );
-  const streaming = useSessionStore((state) =>
-    sessionId ? state.sessions[sessionId]?.currentTurnId !== undefined : false,
+  const streaming = useSessionStore(
+    (state) => state.sessions[sessionId]?.currentTurnId !== undefined,
   );
 
   useEffect(() => {
-    if (sessionId) void selectSession(workspaceId, sessionId);
-  }, [sessionId, workspaceId]);
+    try {
+      void useSessionStore
+        .getState()
+        .loadHistory(sessionId, historyLoader(activeHost(), sessionId))
+        .catch(() => {});
+    } catch {
+      // Runtime host is not ready yet; the tab is restored later.
+    }
+  }, [sessionId]);
   const { scrollRef, contentRef } = useFollowBottom(sessionId);
 
   return (
     <section className="chat-panel" aria-label={vi.chat.ariaLabel}>
-      {!sessionId ? (
-        <p className="empty-state">{vi.chat.noSession}</p>
-      ) : (
-        <>
-          <div className="chat-scroll" ref={scrollRef}>
-            <div className="chat-content" ref={contentRef}>
-            {loadError ? <p className="error-text">{vi.session.loadFailed}</p> : null}
-            {hasMoreBefore ? (
-              <button
-                type="button"
-                className="ghost small load-more"
-                onClick={() => void loadMoreHistory(sessionId)}
-                disabled={loadingMore}
-              >
-                {loadingMore ? vi.chat.loadingMore : vi.chat.loadMore}
-              </button>
-            ) : null}
-            {turnIds.length === 0 ? (
-              <p className="empty-state">{vi.chat.empty}</p>
-            ) : (
-              turnIds.split("\n").map((turnId) => (
-                <TurnView
-                  key={turnId}
-                  workspaceId={workspaceId}
-                  sessionId={sessionId}
-                  turnId={turnId}
-                />
-              ))
-            )}
-            {compacting ? <div className="compaction-indicator">{vi.chat.compaction}</div> : null}
-            </div>
-          </div>
-          {todo && todo.length > 0 && streaming ? <TodoList items={todo} /> : null}
-          <Composer sessionId={sessionId} workspaceId={workspaceId} />
-        </>
-      )}
+      <div className="chat-scroll" ref={scrollRef}>
+        <div className="chat-content" ref={contentRef}>
+          {loadError ? <p className="error-text">{vi.session.loadFailed}</p> : null}
+          {hasMoreBefore ? (
+            <button
+              type="button"
+              className="ghost small load-more"
+              onClick={() => void loadMoreHistory(sessionId)}
+              disabled={loadingMore}
+            >
+              {loadingMore ? vi.chat.loadingMore : vi.chat.loadMore}
+            </button>
+          ) : null}
+          {turnIds.length === 0 ? (
+            <p className="empty-state">{vi.chat.empty}</p>
+          ) : (
+            turnIds.split("\n").map((turnId) => (
+              <TurnView
+                key={turnId}
+                workspaceId={workspaceId}
+                sessionId={sessionId}
+                turnId={turnId}
+              />
+            ))
+          )}
+          {compacting ? <div className="compaction-indicator">{vi.chat.compaction}</div> : null}
+        </div>
+      </div>
+      {todo && todo.length > 0 && streaming ? <TodoList items={todo} /> : null}
+      <Composer sessionId={sessionId} workspaceId={workspaceId} />
     </section>
   );
 }

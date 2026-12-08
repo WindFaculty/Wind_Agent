@@ -40,7 +40,7 @@ export async function resumeSessionOnHost(
   });
   useWorkspaceStore.getState().setActive(workspaceId);
   useWorkspaceStore.getState().setActiveSession(workspaceId, sessionId);
-  useUiStore.getState().setView("workspace");
+  useUiStore.getState().openSessionTab(workspaceId, sessionId);
 }
 
 export async function resumeSession(workspaceId: string, sessionId: string): Promise<void> {
@@ -68,6 +68,7 @@ export async function deleteHistorySession(
   await activeHost().call("session/delete", { session_id: sessionId });
   useSessionStore.getState().forget(sessionId);
   useWorkspaceStore.getState().removeSession(workspaceId, sessionId);
+  useUiStore.getState().closeSessionTab(workspaceId, sessionId);
 }
 
 export async function searchSessionsOnHost(

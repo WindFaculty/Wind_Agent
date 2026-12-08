@@ -1,39 +1,62 @@
-import { lazy, Suspense, useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
 import { vi } from "../i18n/vi";
 import { PermissionToast } from "../features/permissions/PermissionToast";
-import { HistoryView } from "../features/history/HistoryView";
-import { ModelsView } from "../features/models/ModelsView";
-import { SettingsView } from "../features/settings/SettingsView";
-import { activeHost } from "../state/runtime";
+import { StatusBar } from "../features/workspace/StatusBar";
+import { activeHost, createSession } from "../state/runtime";
 import { useReviewStore } from "../state/reviewStore";
-import { useUiStore, type AppView } from "../state/uiStore";
+import { useSettingsStore } from "../state/settingsStore";
+import {
+  INFO_MAX,
+  INFO_MIN,
+  SIDE_MAX,
+  SIDE_MIN,
+  serializeUiLayout,
+  useUiStore,
+  type ActivityView,
+} from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
-import { WorkspaceView } from "./WorkspaceView";
+import { ActivityBar } from "./ActivityBar";
+import { CentreGroups } from "./CentreGroups";
+import { InfoPane } from "./InfoPane";
+import { SideView } from "./SideView";
+import { shortcutAction } from "./shortcuts";
+import { closeCentreTab, restoreWorkspaceTabs } from "./tabsActions";
 
-// Monaco lives behind this chunk; nothing always-loaded imports it.
-const ReviewView = lazy(() =>
-  import("../features/review/ReviewView").then((module) => ({ default: module.ReviewView })),
-);
+const SIDE_VIEWS: ActivityView[] = ["explorer", "sessions", "review", "browser"];
 
-const NAV: { view: AppView; label: string; needsWorkspace: boolean }[] = [
-  { view: "workspace", label: vi.nav.workspace, needsWorkspace: true },
-  { view: "review", label: vi.nav.review, needsWorkspace: true },
-  { view: "history", label: vi.nav.history, needsWorkspace: true },
-  { view: "models", label: vi.nav.models, needsWorkspace: false },
-  { view: "settings", label: vi.nav.settings, needsWorkspace: false },
-];
+function saveLayout(json: string): void {
+  try {
+    const host = activeHost();
+    const settings = useSettingsStore.getState().settings;
+    void useSettingsStore.getState().save(host, { ...settings, ui_layout: json });
+  } catch {
+    // Host is not ready yet; the next layout change retries.
+  }
+}
 
 export function AppShell() {
-  const view = useUiStore((state) => state.view);
   const workspaceId = useWorkspaceStore(
     (state) => state.activeWorkspaceId ?? state.order[0],
   );
-  const workspaceName = useWorkspaceStore((state) =>
-    workspaceId ? state.workspaces[workspaceId]?.name : undefined,
+  const exists = useWorkspaceStore((state) =>
+    workspaceId ? state.workspaces[workspaceId] !== undefined : false,
   );
-  const reviewCount = useReviewStore((state) =>
-    workspaceId ? (state.summaries[workspaceId]?.length ?? 0) : 0,
+  const activeSession = useWorkspaceStore((state) =>
+    workspaceId ? state.activeSessionByWorkspace[workspaceId] : undefined,
   );
+  const settingsLoaded = useSettingsStore((state) => state.loaded);
+  const hydrated = useUiStore((state) => state.hydrated);
+  const activity = useUiStore((state) => state.activity);
+  const sideVisible = useUiStore((state) => state.sideVisible);
+  const sideSize = useUiStore((state) => state.sideSize);
+  const infoVisible = useUiStore((state) => state.infoVisible);
+  const infoSize = useUiStore((state) => state.infoSize);
+  const theme = useUiStore((state) => state.theme);
+  const density = useUiStore((state) => state.density);
+  const savedRef = useRef<string | null>(null);
+  const sidePanelRef = usePanelRef();
+  const infoPanelRef = usePanelRef();
 
   useEffect(() => {
     if (!workspaceId) return;
@@ -44,55 +67,158 @@ export function AppShell() {
     }
   }, [workspaceId]);
 
-  function open(viewToOpen: AppView) {
-    useUiStore.getState().setView(viewToOpen);
+  useEffect(() => {
+    if (!settingsLoaded || useUiStore.getState().hydrated) return;
+    useUiStore.getState().hydrate(useSettingsStore.getState().settings.ui_layout);
+  }, [settingsLoaded]);
+
+  useEffect(() => {
+    if (!workspaceId || !hydrated) return;
+    useUiStore.getState().switchWorkspace(workspaceId);
+  }, [workspaceId, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated || !workspaceId) return;
+    void restoreWorkspaceTabs(workspaceId);
+  }, [hydrated, workspaceId]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.density = density;
+  }, [theme, density]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    savedRef.current = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = useUiStore.subscribe((state) => {
+      if (!state.hydrated) return;
+      const json = serializeUiLayout(state);
+      if (json === savedRef.current) return;
+      savedRef.current = json;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => saveLayout(json), 500);
+    });
+    return () => {
+      unsubscribe();
+      if (timer !== undefined) clearTimeout(timer);
+      const json = serializeUiLayout(useUiStore.getState());
+      if (json !== savedRef.current) saveLayout(json);
+    };
+  }, [hydrated]);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const action = shortcutAction(event);
+      if (!action) return;
+      event.preventDefault();
+      const ui = useUiStore.getState();
+      switch (action) {
+        case "toggle-side":
+          ui.toggleSide();
+          break;
+        case "toggle-info":
+          ui.toggleInfo();
+          break;
+        case "show-explorer":
+          ui.showActivity("explorer");
+          break;
+        case "show-sessions":
+          ui.showActivity("sessions");
+          break;
+        case "show-review":
+          ui.showActivity("review");
+          break;
+        case "focus-composer": {
+          const composer = document.querySelector<HTMLTextAreaElement>(
+            '[data-testid="centre-tab-panel"]:not([hidden]) .composer-input',
+          );
+          composer?.focus();
+          break;
+        }
+        case "new-session":
+          void createSession(workspaceId).catch(() => {});
+          break;
+        case "split-right":
+          ui.splitRight();
+          break;
+        case "close-tab": {
+          const group = ui.groups[ui.focusedGroup];
+          if (group?.activeTabId) closeCentreTab(workspaceId, ui.focusedGroup, group.activeTabId);
+          break;
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [workspaceId]);
+
+  if (!workspaceId || !exists) {
+    return <p className="empty-state">{vi.common.loading}</p>;
   }
 
+  const showSide = sideVisible && SIDE_VIEWS.includes(activity);
+
   return (
-    <div className="app-shell" data-testid="app-shell">
-      <header className="app-nav">
-        <span className="app-brand">{vi.app.title}</span>
-        <nav className="app-nav-links" aria-label={vi.nav.ariaLabel}>
-          {NAV.map((item) => (
-            <button
-              key={item.view}
-              type="button"
-              className={`nav-link${view === item.view ? " is-active" : ""}`}
-              data-testid={`nav-${item.view}`}
-              aria-current={view === item.view ? "page" : undefined}
-              disabled={item.needsWorkspace && !workspaceId}
-              onClick={() => open(item.view)}
+    <div
+      className="app-shell"
+      data-testid="app-shell"
+      data-active-session={activeSession ?? ""}
+    >
+      <div className="shell-main" data-testid="workspace-view">
+        <ActivityBar workspaceId={workspaceId} />
+        <Group
+          orientation="horizontal"
+          className="shell-panels"
+          onLayoutChanged={(_layout, meta) => {
+            if (!meta.isUserInteraction) return;
+            const side = sidePanelRef.current?.getSize().inPixels;
+            if (side !== undefined) useUiStore.getState().setSideSize(side);
+            const info = infoPanelRef.current?.getSize().inPixels;
+            if (info !== undefined) useUiStore.getState().setInfoSize(info);
+          }}
+        >
+          {showSide ? (
+            <Panel
+              id="side"
+              className="side-panel"
+              defaultSize={sideSize}
+              minSize={SIDE_MIN}
+              maxSize={SIDE_MAX}
+              groupResizeBehavior="preserve-pixel-size"
+              panelRef={sidePanelRef}
             >
-              {item.label}
-              {item.view === "review" && reviewCount > 0 ? (
-                <span className="nav-badge" aria-label={vi.review.badgeLabel(reviewCount)}>
-                  {vi.review.badge(reviewCount)}
-                </span>
-              ) : null}
-            </button>
-          ))}
-        </nav>
-        {workspaceName ? <span className="app-nav-workspace">{workspaceName}</span> : null}
-      </header>
-      <div className="app-main">
-        {/* Kept mounted so open Monaco models receive agent/revert ChangeSets. */}
-        <div className="app-view" hidden={view !== "workspace"}>
-          <WorkspaceView />
-        </div>
-        {view === "review" ? (
-          workspaceId ? (
-            <Suspense fallback={<p className="empty-state">{vi.common.loading}</p>}>
-              <ReviewView workspaceId={workspaceId} />
-            </Suspense>
-          ) : (
-            <p className="empty-state">{vi.workspace.noSessions}</p>
-          )
-        ) : null}
-        {view === "history" && workspaceId ? <HistoryView workspaceId={workspaceId} /> : null}
-        {view === "models" ? <ModelsView /> : null}
-        {view === "settings" ? <SettingsView /> : null}
+              <SideView workspaceId={workspaceId} />
+            </Panel>
+          ) : null}
+          {showSide ? <Separator className="resize-handle" /> : null}
+          <Panel
+            id="centre"
+            className="centre-panel-host"
+            groupResizeBehavior="preserve-relative-size"
+            minSize={320}
+          >
+            <CentreGroups workspaceId={workspaceId} />
+          </Panel>
+          {infoVisible ? <Separator className="resize-handle" /> : null}
+          {infoVisible ? (
+            <Panel
+              id="info"
+              className="info-panel-host"
+              defaultSize={infoSize}
+              minSize={INFO_MIN}
+              maxSize={INFO_MAX}
+              groupResizeBehavior="preserve-pixel-size"
+              panelRef={infoPanelRef}
+            >
+              <InfoPane workspaceId={workspaceId} />
+            </Panel>
+          ) : null}
+        </Group>
       </div>
-      {workspaceId ? <PermissionToast workspaceId={workspaceId} /> : null}
+      <StatusBar workspaceId={workspaceId} />
+      <PermissionToast workspaceId={workspaceId} />
     </div>
   );
 }

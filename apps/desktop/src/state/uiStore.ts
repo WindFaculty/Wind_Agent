@@ -1,6 +1,27 @@
+import { useEffect, useState } from "react";
 import { create } from "zustand";
+import { useWorkspaceStore } from "./workspaceStore";
 
-export type AppView = "workspace" | "review" | "history" | "models" | "settings";
+export type ActivityView =
+  | "explorer"
+  | "sessions"
+  | "review"
+  | "browser"
+  | "models"
+  | "settings";
+
+export type InfoTab = "changes" | "plan" | "subagents" | "browser" | "context";
+
+export type CentreTabKind =
+  | "session"
+  | "file"
+  | "review"
+  | "output"
+  | "models"
+  | "settings";
+
+export type ThemeSetting = "system" | "dark" | "light";
+export type DensitySetting = "compact" | "comfortable";
 
 export interface ReviewTarget {
   workspaceId?: string;
@@ -9,22 +30,569 @@ export interface ReviewTarget {
   sessionId?: string;
 }
 
-export interface UiStoreState {
-  view: AppView;
-  reviewTarget: ReviewTarget | null;
-  setView(view: AppView): void;
-  openReview(target: ReviewTarget): void;
+export interface CentreTab {
+  id: string;
+  kind: CentreTabKind;
+  ref?: string;
 }
 
-export const useUiStore = create<UiStoreState>()((set) => ({
-  view: "workspace",
+export interface CentreGroup {
+  tabs: CentreTab[];
+  activeTabId?: string;
+}
+
+export interface WorkspaceLayout {
+  activity: ActivityView;
+  sideVisible: boolean;
+  sideSize: number;
+  infoVisible: boolean;
+  infoSize: number;
+  infoTab: InfoTab;
+  groups: CentreGroup[];
+  focusedGroup: number;
+  lastSessionId?: string;
+}
+
+export interface PersistedUiLayout {
+  version: 1;
+  theme: ThemeSetting;
+  density: DensitySetting;
+  activeWorkspaceId?: string;
+  workspaces: Record<string, WorkspaceLayout>;
+}
+
+export interface UiStoreState extends WorkspaceLayout {
+  theme: ThemeSetting;
+  density: DensitySetting;
+  activeWorkspaceId?: string;
+  layouts: Record<string, WorkspaceLayout>;
+  hydrated: boolean;
+  reviewTarget: ReviewTarget | null;
+  setActivity(view: ActivityView): void;
+  showActivity(view: ActivityView): void;
+  toggleSide(): void;
+  setSideVisible(visible: boolean): void;
+  setSideSize(size: number): void;
+  toggleInfo(): void;
+  setInfoVisible(visible: boolean): void;
+  setInfoSize(size: number): void;
+  setInfoTab(tab: InfoTab): void;
+  setTheme(theme: ThemeSetting): void;
+  setDensity(density: DensitySetting): void;
+  switchWorkspace(workspaceId: string): void;
+  focusGroup(index: number): void;
+  openSessionTab(workspaceId: string, sessionId: string): void;
+  openFileTab(workspaceId: string, path: string): void;
+  openReview(target: ReviewTarget): void;
+  openModelsTab(): void;
+  openSettingsTab(): void;
+  activateTab(groupIndex: number, tabId: string): void;
+  closeTab(groupIndex: number, tabId: string): void;
+  closeSessionTab(workspaceId: string, sessionId: string): void;
+  closeFileTab(workspaceId: string, path: string): void;
+  splitRight(): void;
+  hydrate(json: string | undefined): void;
+  serialize(): string;
+}
+
+export const SIDE_DEFAULT = 260;
+export const SIDE_MIN = 200;
+export const SIDE_MAX = 480;
+export const INFO_DEFAULT = 340;
+export const INFO_MIN = 280;
+export const INFO_MAX = 560;
+export const MAX_UI_LAYOUT_BYTES = 64 * 1024;
+export const UI_LAYOUT_VERSION = 1 as const;
+
+const ACTIVITIES: ActivityView[] = [
+  "explorer",
+  "sessions",
+  "review",
+  "browser",
+  "models",
+  "settings",
+];
+const INFO_TABS: InfoTab[] = ["changes", "plan", "subagents", "browser", "context"];
+const TAB_KINDS: CentreTabKind[] = [
+  "session",
+  "file",
+  "review",
+  "output",
+  "models",
+  "settings",
+];
+const THEMES: ThemeSetting[] = ["system", "dark", "light"];
+const DENSITIES: DensitySetting[] = ["compact", "comfortable"];
+
+export function clampSideSize(value: number): number {
+  if (!Number.isFinite(value)) return SIDE_DEFAULT;
+  return Math.min(SIDE_MAX, Math.max(SIDE_MIN, Math.round(value)));
+}
+
+export function clampInfoSize(value: number): number {
+  if (!Number.isFinite(value)) return INFO_DEFAULT;
+  return Math.min(INFO_MAX, Math.max(INFO_MIN, Math.round(value)));
+}
+
+export function defaultWorkspaceLayout(): WorkspaceLayout {
+  return {
+    activity: "explorer",
+    sideVisible: true,
+    sideSize: SIDE_DEFAULT,
+    infoVisible: true,
+    infoSize: INFO_DEFAULT,
+    infoTab: "changes",
+    groups: [{ tabs: [] }],
+    focusedGroup: 0,
+  };
+}
+
+export function defaultPersistedLayout(): PersistedUiLayout {
+  return {
+    version: UI_LAYOUT_VERSION,
+    theme: "system",
+    density: "compact",
+    workspaces: {},
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function stringValue(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function normalizeTab(value: unknown): CentreTab | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.kind !== "string" || !TAB_KINDS.includes(value.kind as CentreTabKind)) {
+    return null;
+  }
+  const ref = stringValue(value.ref);
+  if (value.kind !== "review" && value.kind !== "output" && ref === undefined) return null;
+  const generated = ref === undefined ? value.kind : `${value.kind}:${ref}`;
+  const id = stringValue(value.id) ?? generated;
+  return {
+    id,
+    kind: value.kind as CentreTabKind,
+    ...(ref === undefined ? {} : { ref }),
+  };
+}
+
+function normalizeGroup(value: unknown): CentreGroup {
+  if (!isRecord(value) || !Array.isArray(value.tabs)) return { tabs: [] };
+  const ids = new Set<string>();
+  const tabs: CentreTab[] = [];
+  for (const candidate of value.tabs) {
+    const tab = normalizeTab(candidate);
+    if (!tab || ids.has(tab.id)) continue;
+    ids.add(tab.id);
+    tabs.push(tab);
+  }
+  const activeTabId =
+    typeof value.activeTabId === "string" && ids.has(value.activeTabId)
+      ? value.activeTabId
+      : tabs[0]?.id;
+  return { tabs, ...(activeTabId === undefined ? {} : { activeTabId }) };
+}
+
+export function normalizeWorkspaceLayout(value: unknown): WorkspaceLayout {
+  const base = defaultWorkspaceLayout();
+  if (!isRecord(value)) return base;
+  const groups: CentreGroup[] = [];
+  if (Array.isArray(value.groups)) {
+    for (const candidate of value.groups.slice(0, 2)) groups.push(normalizeGroup(candidate));
+  }
+  if (groups.length === 0) groups.push({ tabs: [] });
+  const focused =
+    typeof value.focusedGroup === "number" && Number.isFinite(value.focusedGroup)
+      ? Math.min(groups.length - 1, Math.max(0, Math.round(value.focusedGroup)))
+      : 0;
+  return {
+    activity: ACTIVITIES.includes(value.activity as ActivityView)
+      ? (value.activity as ActivityView)
+      : base.activity,
+    sideVisible: typeof value.sideVisible === "boolean" ? value.sideVisible : base.sideVisible,
+    sideSize: clampSideSize(typeof value.sideSize === "number" ? value.sideSize : base.sideSize),
+    infoVisible:
+      typeof value.infoVisible === "boolean" ? value.infoVisible : base.infoVisible,
+    infoSize: clampInfoSize(typeof value.infoSize === "number" ? value.infoSize : base.infoSize),
+    infoTab: INFO_TABS.includes(value.infoTab as InfoTab)
+      ? (value.infoTab as InfoTab)
+      : base.infoTab,
+    groups,
+    focusedGroup: focused,
+    ...(stringValue(value.lastSessionId) === undefined
+      ? {}
+      : { lastSessionId: stringValue(value.lastSessionId) }),
+  };
+}
+
+export function parseUiLayout(json: string | undefined): PersistedUiLayout {
+  const fallback = defaultPersistedLayout();
+  if (!json || json.trim().length === 0) return fallback;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return fallback;
+  }
+  if (!isRecord(parsed)) return fallback;
+  const workspaces: Record<string, WorkspaceLayout> = {};
+  if (isRecord(parsed.workspaces)) {
+    for (const [workspaceId, layout] of Object.entries(parsed.workspaces)) {
+      if (workspaceId.length > 0) workspaces[workspaceId] = normalizeWorkspaceLayout(layout);
+    }
+  }
+  return {
+    version: UI_LAYOUT_VERSION,
+    theme: THEMES.includes(parsed.theme as ThemeSetting)
+      ? (parsed.theme as ThemeSetting)
+      : fallback.theme,
+    density: DENSITIES.includes(parsed.density as DensitySetting)
+      ? (parsed.density as DensitySetting)
+      : fallback.density,
+    ...(stringValue(parsed.activeWorkspaceId) === undefined
+      ? {}
+      : { activeWorkspaceId: stringValue(parsed.activeWorkspaceId) }),
+    workspaces,
+  };
+}
+
+function layoutOf(state: UiStoreState): WorkspaceLayout {
+  return {
+    activity: state.activity,
+    sideVisible: state.sideVisible,
+    sideSize: state.sideSize,
+    infoVisible: state.infoVisible,
+    infoSize: state.infoSize,
+    infoTab: state.infoTab,
+    groups: state.groups,
+    focusedGroup: state.focusedGroup,
+    ...(state.lastSessionId === undefined ? {} : { lastSessionId: state.lastSessionId }),
+  };
+}
+
+function withLayout(
+  state: UiStoreState,
+  patch: Partial<WorkspaceLayout>,
+): Partial<UiStoreState> {
+  const layout: WorkspaceLayout = { ...layoutOf(state), ...patch };
+  return {
+    ...patch,
+    layouts: state.activeWorkspaceId
+      ? { ...state.layouts, [state.activeWorkspaceId]: layout }
+      : state.layouts,
+  };
+}
+
+function syncActiveSession(workspaceId: string, tab: CentreTab | undefined): void {
+  if (workspaceId.length === 0 || tab?.kind !== "session" || tab.ref === undefined) return;
+  useWorkspaceStore.getState().setActiveSession(workspaceId, tab.ref);
+}
+
+function withOpenTab(
+  state: UiStoreState,
+  tab: CentreTab,
+  extra: Partial<WorkspaceLayout> = {},
+): Partial<UiStoreState> {
+  const groupIndex = Math.min(state.groups.length - 1, Math.max(0, state.focusedGroup));
+  for (let index = 0; index < state.groups.length; index += 1) {
+    const group = state.groups[index];
+    if (!group?.tabs.some((candidate) => candidate.id === tab.id)) continue;
+    const groups = state.groups.map((candidate, candidateIndex) =>
+      candidateIndex === index
+        ? {
+            ...candidate,
+            tabs: candidate.tabs.map((entry) =>
+              entry.id === tab.id ? { ...entry, ...tab } : entry,
+            ),
+            activeTabId: tab.id,
+          }
+        : candidate,
+    );
+    return withLayout(state, { groups, focusedGroup: index, ...extra });
+  }
+  const groups = state.groups.map((group, index) => {
+    if (index !== groupIndex) return group;
+    const tabs = group.tabs.some((candidate) => candidate.id === tab.id)
+      ? group.tabs.map((candidate) => (candidate.id === tab.id ? tab : candidate))
+      : [...group.tabs, tab];
+    return { ...group, tabs, activeTabId: tab.id };
+  });
+  return withLayout(state, { groups, focusedGroup: groupIndex, ...extra });
+}
+
+function withoutTab(
+  state: UiStoreState,
+  groupIndex: number,
+  tabId: string,
+): { layout: Partial<WorkspaceLayout>; removed?: CentreTab } {
+  const group = state.groups[groupIndex];
+  if (!group) return { layout: {} };
+  const index = group.tabs.findIndex((tab) => tab.id === tabId);
+  if (index === -1) return { layout: {} };
+  const removed = group.tabs[index];
+  const tabs = group.tabs.filter((tab) => tab.id !== tabId);
+  const nextActive =
+    group.activeTabId === tabId
+      ? (tabs[Math.min(index, tabs.length - 1)]?.id ?? undefined)
+      : group.activeTabId;
+  const groups = state.groups.map((candidate, candidateIndex) =>
+    candidateIndex === groupIndex
+      ? { ...candidate, tabs, ...(nextActive === undefined ? { activeTabId: undefined } : { activeTabId: nextActive }) }
+      : candidate,
+  );
+  return { layout: { groups }, removed };
+}
+
+export function serializeUiLayout(state: UiStoreState): string {
+  const layout = layoutOf(state);
+  const workspaces = state.activeWorkspaceId
+    ? { ...state.layouts, [state.activeWorkspaceId]: layout }
+    : state.layouts;
+  const data: PersistedUiLayout = {
+    version: UI_LAYOUT_VERSION,
+    theme: state.theme,
+    density: state.density,
+    ...(state.activeWorkspaceId === undefined
+      ? {}
+      : { activeWorkspaceId: state.activeWorkspaceId }),
+    workspaces,
+  };
+  const json = JSON.stringify(data);
+  if (new TextEncoder().encode(json).length <= MAX_UI_LAYOUT_BYTES) return json;
+  // Host caps ui_layout at 64 KiB; drop other workspaces before losing the
+  // current one. shortcut: very large tab sets still shrink to the current
+  // workspace, upgrade to a compact layout format if this is ever hit.
+  return JSON.stringify({ ...data, workspaces: state.activeWorkspaceId ? { [state.activeWorkspaceId]: layout } : {} });
+}
+
+export function resolveTheme(
+  setting: ThemeSetting,
+  prefersLight: boolean,
+): "dark" | "light" {
+  if (setting === "light") return "light";
+  if (setting === "dark") return "dark";
+  return prefersLight ? "light" : "dark";
+}
+
+export function useResolvedTheme(): "dark" | "light" {
+  const setting = useUiStore((state) => state.theme);
+  const [prefersLight, setPrefersLight] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: light)").matches,
+  );
+  useEffect(() => {
+    if (setting !== "system" || typeof window === "undefined") return;
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(prefers-color-scheme: light)");
+    const update = (): void => setPrefersLight(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, [setting]);
+  return resolveTheme(setting, prefersLight);
+}
+
+export const useUiStore = create<UiStoreState>()((set, get) => ({
+  ...defaultWorkspaceLayout(),
+  theme: "system",
+  density: "compact",
+  layouts: {},
+  hydrated: false,
   reviewTarget: null,
 
-  setView(view) {
-    set({ view });
+  setActivity(view) {
+    set(withLayout(get(), { activity: view }));
+  },
+
+  showActivity(view) {
+    set(withLayout(get(), { activity: view, sideVisible: true }));
+  },
+
+  toggleSide() {
+    set(withLayout(get(), { sideVisible: !get().sideVisible }));
+  },
+
+  setSideVisible(visible) {
+    set(withLayout(get(), { sideVisible: visible }));
+  },
+
+  setSideSize(size) {
+    set(withLayout(get(), { sideSize: clampSideSize(size) }));
+  },
+
+  toggleInfo() {
+    set(withLayout(get(), { infoVisible: !get().infoVisible }));
+  },
+
+  setInfoVisible(visible) {
+    set(withLayout(get(), { infoVisible: visible }));
+  },
+
+  setInfoSize(size) {
+    set(withLayout(get(), { infoSize: clampInfoSize(size) }));
+  },
+
+  setInfoTab(tab) {
+    set(withLayout(get(), { infoTab: tab }));
+  },
+
+  setTheme(theme) {
+    set({ theme });
+  },
+
+  setDensity(density) {
+    set({ density });
+  },
+
+  switchWorkspace(workspaceId) {
+    const state = get();
+    if (state.activeWorkspaceId === workspaceId) return;
+    const layouts = { ...state.layouts };
+    if (state.activeWorkspaceId) layouts[state.activeWorkspaceId] = layoutOf(state);
+    const next = layouts[workspaceId] ?? defaultWorkspaceLayout();
+    const reviewTab = next.groups
+      .flatMap((group) => group.tabs)
+      .find((tab) => tab.kind === "review" && tab.ref);
+    set({
+      ...next,
+      activeWorkspaceId: workspaceId,
+      layouts,
+      reviewTarget: reviewTab?.ref ? { changesetId: reviewTab.ref } : null,
+    });
+  },
+
+  focusGroup(index) {
+    if (!Number.isFinite(index)) return;
+    const focusedGroup = Math.min(get().groups.length - 1, Math.max(0, Math.round(index)));
+    set(withLayout(get(), { focusedGroup }));
+  },
+
+  openSessionTab(workspaceId, sessionId) {
+    if (get().activeWorkspaceId !== workspaceId) get().switchWorkspace(workspaceId);
+    const tab: CentreTab = { id: `session:${sessionId}`, kind: "session", ref: sessionId };
+    set(withOpenTab(get(), tab, { lastSessionId: sessionId }));
+    syncActiveSession(workspaceId, tab);
+  },
+
+  openFileTab(workspaceId, path) {
+    if (get().activeWorkspaceId !== workspaceId) get().switchWorkspace(workspaceId);
+    set(withOpenTab(get(), { id: `file:${path}`, kind: "file", ref: path }));
   },
 
   openReview(target) {
-    set({ view: "review", reviewTarget: target });
+    if (target.workspaceId && get().activeWorkspaceId !== target.workspaceId) {
+      get().switchWorkspace(target.workspaceId);
+    }
+    const ref = target.changesetId ?? target.turnId;
+    set({
+      ...withOpenTab(get(), {
+        id: "review",
+        kind: "review",
+        ...(ref === undefined ? {} : { ref }),
+      }),
+      reviewTarget: target,
+    });
+  },
+
+  openModelsTab() {
+    set(withOpenTab(get(), { id: "models", kind: "models" }));
+  },
+
+  openSettingsTab() {
+    set(withOpenTab(get(), { id: "settings", kind: "settings" }));
+  },
+
+  activateTab(groupIndex, tabId) {
+    const group = get().groups[groupIndex];
+    if (!group?.tabs.some((tab) => tab.id === tabId)) return;
+    const tab = group.tabs.find((candidate) => candidate.id === tabId);
+    const groups = get().groups.map((candidate, index) =>
+      index === groupIndex ? { ...candidate, activeTabId: tabId } : candidate,
+    );
+    set(
+      withLayout(get(), {
+        groups,
+        focusedGroup: groupIndex,
+        ...(tab?.kind === "session" && tab.ref ? { lastSessionId: tab.ref } : {}),
+      }),
+    );
+    if (tab?.kind === "session" && get().activeWorkspaceId !== undefined) {
+      syncActiveSession(get().activeWorkspaceId as string, tab);
+    }
+  },
+
+  closeTab(groupIndex, tabId) {
+    const result = withoutTab(get(), groupIndex, tabId);
+    if (!result.removed) return;
+    set(withLayout(get(), result.layout));
+  },
+
+  closeSessionTab(workspaceId, sessionId) {
+    const id = `session:${sessionId}`;
+    for (let index = 0; index < get().groups.length; index += 1) {
+      if (get().groups[index]?.tabs.some((tab) => tab.id === id)) {
+        get().closeTab(index, id);
+        return;
+      }
+    }
+    void workspaceId;
+  },
+
+  closeFileTab(workspaceId, path) {
+    const id = `file:${path}`;
+    for (let index = 0; index < get().groups.length; index += 1) {
+      if (get().groups[index]?.tabs.some((tab) => tab.id === id)) {
+        get().closeTab(index, id);
+        return;
+      }
+    }
+    void workspaceId;
+  },
+
+  splitRight() {
+    const state = get();
+    if (state.groups.length >= 2) {
+      set(withLayout(state, { focusedGroup: 1 }));
+      return;
+    }
+    set(withLayout(state, { groups: [...state.groups, { tabs: [] }], focusedGroup: 1 }));
+  },
+
+  hydrate(json) {
+    const parsed = parseUiLayout(json);
+    const active = parsed.activeWorkspaceId
+      ? parsed.workspaces[parsed.activeWorkspaceId]
+      : undefined;
+    const layout = active ?? defaultWorkspaceLayout();
+    const reviewTab = layout.groups
+      .flatMap((group) => group.tabs)
+      .find((tab) => tab.kind === "review" && tab.ref);
+    set({
+      ...layout,
+      theme: parsed.theme,
+      density: parsed.density,
+      activeWorkspaceId: parsed.activeWorkspaceId,
+      layouts: parsed.workspaces,
+      hydrated: true,
+      reviewTarget:
+        reviewTab?.ref === undefined
+          ? null
+          : {
+              ...(parsed.activeWorkspaceId === undefined
+                ? {}
+                : { workspaceId: parsed.activeWorkspaceId }),
+              changesetId: reviewTab.ref,
+            },
+    });
+  },
+
+  serialize() {
+    return serializeUiLayout(get());
   },
 }));

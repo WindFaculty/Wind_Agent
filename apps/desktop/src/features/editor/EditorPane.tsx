@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef } from "react";
 import type { editor as MonacoEditor, IDisposable } from "monaco-editor/editor";
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
-import { useEditorStore } from "../../state/editorStore";
+import { editorTabId, useEditorStore } from "../../state/editorStore";
+import { useResolvedTheme } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { applyFileContentToModel } from "./applyChangeSet";
 import { compareTab, reloadTab, saveTab, updateDirty } from "./editorActions";
@@ -26,6 +27,7 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
   const locked = useWorkspaceStore((state) => state.workspaces[workspaceId]?.locked ?? false);
   const external = useWorkspaceStore((state) => state.lastExternal);
   const filesChanged = useWorkspaceStore((state) => state.lastFilesChanged);
+  const theme = useResolvedTheme();
 
   const hostRef = useRef<HTMLDivElement>(null);
   const diffHostRef = useRef<HTMLDivElement>(null);
@@ -54,6 +56,36 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
     void saveTab(useEditorStore, host, tabId, model);
   }, []);
   saveRef.current = saveCurrent;
+
+  useEffect(() => {
+    monaco.editor.setTheme(theme === "light" ? "vs" : "vs-dark");
+  }, [theme]);
+
+  useEffect(() => {
+    const handler = (): void => saveRef.current();
+    window.addEventListener("windagent:save-file", handler);
+    return () => window.removeEventListener("windagent:save-file", handler);
+  }, []);
+
+  useEffect(() => {
+    // Models survive a remount (layout tabs can move between centre groups);
+    // drop only buffers whose editor tab was closed while we were hidden.
+    const live = new Set(Object.keys(useEditorStore.getState().tabs));
+    for (const id of Array.from(modelsRef.current.keys())) {
+      if (!live.has(id)) {
+        if (currentTabRef.current === id) {
+          editorRef.current?.setModel(null);
+          currentTabRef.current = undefined;
+        }
+        closeModel(id);
+      }
+    }
+    for (const model of monaco.editor.getModels()) {
+      if (model.uri.scheme !== "wa") continue;
+      const tabId = editorTabId(model.uri.authority, model.uri.path.replace(/^\//, ""));
+      if (!live.has(tabId)) model.dispose();
+    }
+  }, [closeModel, order]);
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -85,9 +117,11 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
     return () => {
       cursorListener.dispose();
       saveAction.dispose();
-      const current = editor.getModel();
+      editor.setModel(null);
       editor.dispose();
-      current?.dispose();
+      for (const listener of listenersRef.current.values()) listener.dispose();
+      listenersRef.current.clear();
+      modelsRef.current.clear();
       editorRef.current = null;
     };
   }, []);
@@ -178,9 +212,6 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
     }
   }, [filesChanged?.token, workspaceId]);
 
-  const visibleTabs = order
-    .map((tabId) => tabs[tabId])
-    .filter((tab) => tab?.workspaceId === workspaceId);
   const activeTab = activeTabId ? tabs[activeTabId] : undefined;
   const activeCompare = compare && tabs[compare.tabId]?.workspaceId === workspaceId ? compare : null;
 
@@ -215,11 +246,6 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
     };
   }, [activeCompare?.tabId, activeCompare?.diskContent]);
 
-  function closeTab(tabId: string) {
-    closeModel(tabId);
-    useEditorStore.getState().closeTab(tabId);
-  }
-
   function reloadActive() {
     const tabId = currentTabRef.current;
     const host = hostOrNull();
@@ -235,47 +261,6 @@ export function EditorPane({ workspaceId }: { workspaceId: string }) {
 
   return (
     <section className="editor-pane" aria-label={vi.editor.ariaLabel} data-testid="editor-pane">
-      <div className="editor-tabs" role="tablist">
-        {visibleTabs.map((tab) =>
-          tab ? (
-            <div
-              key={tab.id}
-              className={`editor-tab${tab.id === activeTabId ? " is-active" : ""}`}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab.id === activeTabId}
-                className="editor-tab-label"
-                onClick={() => useEditorStore.getState().setActiveTab(workspaceId, tab.id)}
-              >
-                {tab.path.split("/").pop()}
-                {tab.dirty ? (
-                  <span className="dirty-dot" title={vi.editor.unsaved} aria-hidden="true" />
-                ) : null}
-              </button>
-              <button
-                type="button"
-                className="tab-close"
-                aria-label={`${vi.common.close} ${tab.path}`}
-                onClick={() => closeTab(tab.id)}
-              >
-                ×
-              </button>
-            </div>
-          ) : null,
-        )}
-        <button
-          type="button"
-          className="ghost"
-          data-testid="editor-save"
-          onClick={saveCurrent}
-          disabled={locked || !activeTab}
-        >
-          {vi.editor.save}
-        </button>
-      </div>
-
       {!activeTab ? (
         <p className="empty-state">{vi.editor.empty}</p>
       ) : (
