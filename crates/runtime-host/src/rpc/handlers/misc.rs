@@ -12,13 +12,13 @@ use windagent_protocol::v3::{
     CREDENTIALS_PROMPT, CREDENTIALS_STATUS, CredentialStatus, CredentialsDeleteParams,
     CredentialsDeleteResult, CredentialsPromptParams, CredentialsPromptResult,
     CredentialsStatusParams, CredentialsStatusResult, ErrorCode, MODELS_LIST, MODELS_REFRESH,
-    ModelsListParams, ModelsListResult, ModelsRefreshParams, ModelsRefreshResult, OLLAMA_STATUS,
-    OllamaStatusParams, OllamaStatusResult, PROVIDERS_LIST, PROVIDERS_REMOVE, PROVIDERS_TEST,
-    PROVIDERS_UPSERT, ProviderId, ProviderInfo, ProvidersListParams, ProvidersListResult,
-    ProvidersRemoveParams, ProvidersRemoveResult, ProvidersTestParams, ProvidersUpsertParams,
-    ProvidersUpsertResult, SETTINGS_GET, SETTINGS_UPDATE, SettingsGetParams, SettingsGetResult,
-    SettingsUpdateParams, SettingsUpdateResult, USAGE_SUMMARY, UsageGroup, UsageSummaryParams,
-    UsageSummaryResult,
+    ModelsListParams, ModelsListResult, ModelsRefreshParams, ModelsRefreshResult, OLLAMA_PULL,
+    OLLAMA_STATUS, OllamaPullParams, OllamaPullResult, OllamaStatusParams, PROVIDERS_LIST,
+    PROVIDERS_REMOVE, PROVIDERS_TEST, PROVIDERS_UPSERT, ProviderId, ProviderInfo,
+    ProvidersListParams, ProvidersListResult, ProvidersRemoveParams, ProvidersRemoveResult,
+    ProvidersTestParams, ProvidersUpsertParams, ProvidersUpsertResult, SETTINGS_GET,
+    SETTINGS_UPDATE, SettingsGetParams, SettingsGetResult, SettingsUpdateParams,
+    SettingsUpdateResult, USAGE_SUMMARY, UsageGroup, UsageSummaryParams, UsageSummaryResult,
 };
 use windagent_store::{AuditKind, AuditRecord, Sha256Hex};
 
@@ -49,6 +49,9 @@ pub(crate) fn register_models(router: &mut Router) {
     });
     router.register(OLLAMA_STATUS, "models", |ctx, params| {
         Box::pin(ollama_status(ctx, params))
+    });
+    router.register(OLLAMA_PULL, "models", |ctx, params| {
+        Box::pin(ollama_pull(ctx, params))
     });
 }
 
@@ -105,7 +108,8 @@ async fn models_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let models = state
         .gateway
-        .list()
+        .list_async()
+        .await
         .into_iter()
         .map(|entry| windagent_protocol::v3::ModelCatalogEntry {
             provider_id: entry.provider_id,
@@ -121,7 +125,7 @@ async fn models_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             local: entry.local,
             price: entry.price,
             health: entry.health,
-            vram_mib: None,
+            vram_mib: entry.vram_mib.map(safe),
         })
         .collect();
     to_value(ModelsListResult { models })
@@ -234,14 +238,44 @@ async fn providers_test(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     to_value(ctx.state().gateway.test_provider(&params.provider_id).await)
 }
 
-async fn ollama_status(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+async fn ollama_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: OllamaStatusParams = parse(params)?;
-    to_value(OllamaStatusResult {
-        running: false,
-        version: None,
-        gpu: None,
-        loaded: Vec::new(),
-    })
+    to_value(ctx.state().gateway.ollama_status().await)
+}
+
+async fn ollama_pull(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: OllamaPullParams = parse(params)?;
+    let model = params.model.trim();
+    if model.is_empty() {
+        return Err(ErrorCode::InvalidParams);
+    }
+    let state = ctx.state();
+    let notifier = state.notifier();
+    state
+        .gateway
+        .ollama_pull(model, state.shutdown.child_token(), |progress| {
+            let notifier = notifier.clone();
+            async move {
+                if let Some(notifier) = notifier {
+                    notifier
+                        .notify_host(windagent_protocol::v3::HostUpdate::OllamaPull {
+                            model: progress.model,
+                            completed: safe(progress.completed),
+                            total: safe(progress.total),
+                            status: progress.status,
+                        })
+                        .await;
+                }
+            }
+        })
+        .await
+        .map_err(|error| error.error_code())?;
+    if let Some(notifier) = state.notifier() {
+        notifier
+            .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
+            .await;
+    }
+    to_value(OllamaPullResult {})
 }
 
 async fn browser_status(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -569,7 +603,7 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     .into_iter()
     .flatten()
     {
-        super::validate_model(state, model)?;
+        super::validate_model(state, model).await?;
     }
     crate::state::save_settings(&state.profile_root, &params.settings)
         .map_err(|_| ErrorCode::Internal)?;
@@ -577,6 +611,18 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
         params.settings.routing.clone(),
         params.settings.budgets.clone(),
     );
+    state
+        .gateway
+        .configure_auto_model(params.settings.auto_model.clone());
+    if let Some(driver) = params
+        .settings
+        .browser
+        .as_ref()
+        .and_then(|browser| browser.driver_decision.as_ref())
+        && driver.backend == windagent_protocol::v3::DecisionBackend::Ollama
+    {
+        state.gateway.track_decision_model(&driver.model);
+    }
     if let Ok(mut settings) = state.settings.write() {
         *settings = params.settings.clone();
     }

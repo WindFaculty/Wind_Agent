@@ -86,6 +86,10 @@ impl ProfileRoot {
     pub fn logs_dir(&self) -> PathBuf {
         self.root.join("logs")
     }
+
+    pub fn cache_dir(&self) -> PathBuf {
+        self.root.join("cache")
+    }
 }
 
 /// Creates `<workspace>/.windagent/.gitignore` containing `*` when missing.

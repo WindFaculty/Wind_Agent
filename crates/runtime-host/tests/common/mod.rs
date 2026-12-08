@@ -416,7 +416,10 @@ impl HostProcess {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         if test_credentials {
-            command.env("WINDAGENT_TEST_CREDENTIALS", "memory");
+            command
+                .env("WINDAGENT_TEST_CREDENTIALS", "memory")
+                .env("WINDAGENT_TEST_OLLAMA_BASE", "http://127.0.0.1:1")
+                .env("WINDAGENT_TEST_DISABLE_GPU_PROBE", "1");
         }
         for (name, value) in extra {
             if *name == "PATH" {

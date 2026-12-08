@@ -171,6 +171,95 @@ async fn rerouted_is_persisted_and_pins_the_new_model_for_the_turn() {
 }
 
 #[tokio::test]
+async fn auto_model_emits_persisted_routing_decided_and_pins_across_tool_steps() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, sink) = new_session(&fixture, "mock-1").await;
+    session
+        .set_model(windagent_protocol::v3::ModelRef::auto())
+        .await
+        .expect("set auto model");
+
+    let gateway = ScriptedGateway::new();
+    gateway.push_auto(Ok(windagent_gateway::AutoResolution {
+        chosen: model_ref("auto-picked"),
+        protocol: windagent_protocol::v3::Protocol::OpenaiChat,
+        tier: windagent_protocol::v3::ModelTier::Standard,
+        task_type: "edit".to_string(),
+        source: windagent_protocol::v3::RoutingSource::DecisionModel,
+        classifier: Some(windagent_protocol::v3::ModelRef {
+            provider_id: windagent_protocol::v3::ProviderId::from("ollama"),
+            model_id: windagent_protocol::v3::ModelId::from("tev1:4b-q4_K_M"),
+        }),
+        confidence: Some("0.92".to_string()),
+        latency_ms: 88,
+        note: None,
+    }));
+    gateway.push(tool_calls(&[("read_file", json!({"path": "a.txt"}))]));
+    gateway.push(text_reply("Đã đọc xong."));
+
+    let turn = session
+        .prompt(
+            vec![ContentBlock::Text {
+                text: "Sửa tệp a.txt".to_string(),
+            }],
+            None,
+        )
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+
+    // Auto model resolves once and pins the chosen model across all tool steps.
+    assert_eq!(gateway.auto_call_count(), 1);
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].model.model_id.as_str(), "auto-picked");
+    assert_eq!(requests[1].model.model_id.as_str(), "auto-picked");
+
+    // RoutingDecided arrives before the first ModelCallStarted.
+    let updates = sink.updates();
+    let routing_pos = updates
+        .iter()
+        .position(|update| {
+            matches!(
+                &update.update,
+                SessionUpdate::RoutingDecided {
+                    chosen,
+                    cause: windagent_protocol::v3::RoutingCause::Auto,
+                    tier: Some(windagent_protocol::v3::ModelTier::Standard),
+                    task_type: Some(task),
+                    source: windagent_protocol::v3::RoutingSource::DecisionModel,
+                    ..
+                } if chosen.model_id.as_str() == "auto-picked" && task == "edit"
+            )
+        })
+        .expect("RoutingDecided update");
+    let call_started_pos = updates
+        .iter()
+        .position(|update| matches!(update.update, SessionUpdate::ModelCallStarted { .. }))
+        .expect("ModelCallStarted update");
+    assert!(
+        routing_pos < call_started_pos,
+        "RoutingDecided must precede ModelCallStarted"
+    );
+
+    session.flush().await.expect("flush");
+    let events = read_jsonl(&fixture.log_path);
+    let persisted = events
+        .iter()
+        .find(|event| event["type"] == "routing_decided")
+        .expect("persisted routing_decided");
+    assert_eq!(persisted["payload"]["cause"], "auto");
+    assert_eq!(persisted["payload"]["source"], "decision_model");
+    assert_eq!(persisted["payload"]["tier"], "standard");
+    assert_eq!(persisted["payload"]["task_type"], "edit");
+    assert_eq!(persisted["payload"]["chosen"]["model_id"], "auto-picked");
+}
+
+#[tokio::test]
 async fn budget_exhausted_ends_the_turn_with_the_documented_stop_reason() {
     let fixture = fixture(&[("a.txt", "a\n")]);
     let (session, _sink) = new_session(&fixture, "mock-1").await;

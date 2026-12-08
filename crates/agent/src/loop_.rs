@@ -189,6 +189,7 @@ impl Session {
     {
         let mut step = 1usize;
         let mut pinned_model: Option<windagent_protocol::v3::ModelRef> = None;
+        let mut pinned_protocol: Option<windagent_protocol::v3::Protocol> = None;
         loop {
             if cancel.is_cancelled() {
                 return Ok(LoopEnd::Cancelled);
@@ -212,16 +213,73 @@ impl Session {
                 }
             }
 
-            let model = match &pinned_model {
+            let mut model = match &pinned_model {
                 Some(model) => model.clone(),
                 None => self.model_ref()?,
             };
-            let protocol = self.protocol()?;
+            let mut protocol = match pinned_protocol {
+                Some(protocol) => protocol,
+                None => self.protocol()?,
+            };
             let compaction = self.compaction()?;
             let items = self.items()?;
             let system = context::build_system(self.workspace(), compaction.as_ref(), "");
             let messages = context::build_messages(self.workspace(), &items, compaction.as_ref());
             let tools = self.tool_specs()?;
+
+            if model.is_auto() {
+                let auto_input = windagent_gateway::AutoResolveInput {
+                    user_prompt: latest_user_prompt(&items),
+                    context_summary: build_auto_context_summary(&items, compaction.as_ref()),
+                    has_tools: !tools.is_empty(),
+                    estimated_tokens: tokens,
+                };
+                match gateway.resolve_auto(auto_input).await {
+                    Ok(decision) => {
+                        model = decision.chosen.clone();
+                        protocol = decision.protocol;
+                        pinned_model = Some(model.clone());
+                        pinned_protocol = Some(protocol);
+                        self.emit_internal(
+                            SessionUpdate::RoutingDecided {
+                                turn_id: turn_id.clone(),
+                                chosen: decision.chosen,
+                                cause: windagent_protocol::v3::RoutingCause::Auto,
+                                tier: Some(decision.tier),
+                                task_type: Some(decision.task_type),
+                                source: decision.source,
+                                classifier: decision.classifier,
+                                confidence: decision.confidence,
+                                latency_ms: SafeU64::saturating(decision.latency_ms),
+                                note: decision.note,
+                            },
+                            Some(turn_id),
+                        )
+                        .await?;
+                    }
+                    Err(error) => {
+                        let message = match &error {
+                            windagent_gateway::GatewayError::Client { body, .. }
+                                if !body.is_empty() =>
+                            {
+                                body.clone()
+                            }
+                            _ => error.to_string(),
+                        };
+                        self.complete_item(Item::Error {
+                            item_id: new_item_id(),
+                            turn_id: turn_id.clone(),
+                            message: message.clone(),
+                        })
+                        .await?;
+                        if matches!(error, windagent_gateway::GatewayError::BudgetExhausted) {
+                            return Ok(LoopEnd::BudgetExhausted(message));
+                        }
+                        return Ok(LoopEnd::Failed(message));
+                    }
+                }
+            }
+
             let call_id = new_call_id();
             self.emit_model_call_started(&call_id, &model, protocol, turn_id)
                 .await?;
@@ -1016,4 +1074,74 @@ where
         }
     }
     Ok(text)
+}
+
+fn latest_user_prompt(items: &[(u64, Item)]) -> String {
+    items
+        .iter()
+        .rev()
+        .find_map(|(_, item)| match item {
+            Item::UserMessage { content, .. } => {
+                let text = content
+                    .iter()
+                    .filter_map(|block| match block {
+                        windagent_protocol::v3::ContentBlock::Text { text } => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                Some(text)
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn build_auto_context_summary(
+    items: &[(u64, Item)],
+    compaction: Option<&crate::context::CompactionRecord>,
+) -> String {
+    let mut summary = String::new();
+    if let Some(compaction) = compaction
+        && !compaction.summary.trim().is_empty()
+    {
+        summary.push_str(compaction.summary.trim());
+    }
+    let last_user_seq = items
+        .iter()
+        .rev()
+        .find_map(|(seq, item)| matches!(item, Item::UserMessage { .. }).then_some(*seq));
+    for (seq, item) in items {
+        if Some(*seq) == last_user_seq {
+            continue;
+        }
+        let line = match item {
+            Item::UserMessage { content, .. } => {
+                let text = content
+                    .iter()
+                    .filter_map(|block| match block {
+                        windagent_protocol::v3::ContentBlock::Text { text } => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                format!("User: {}", truncate_chars(text.trim(), 200))
+            }
+            Item::AssistantMessage { text, .. } if !text.trim().is_empty() => {
+                format!("Assistant: {}", truncate_chars(text.trim(), 200))
+            }
+            _ => continue,
+        };
+        if !summary.is_empty() {
+            summary.push('\n');
+        }
+        summary.push_str(&line);
+        if summary.chars().count() >= windagent_gateway::auto::MAX_CONTEXT_SUMMARY_CHARS {
+            break;
+        }
+    }
+    summary
+        .chars()
+        .take(windagent_gateway::auto::MAX_CONTEXT_SUMMARY_CHARS)
+        .collect()
 }
