@@ -92,8 +92,14 @@
     {
       "title": "G5 · Kiến trúc M3",
       "pages": [
+        { "path": "docs/G5/index.html", "title": "Tổng quan kiến trúc M3a" },
         { "path": "docs/G5/oss-research.html", "title": "Nghiên cứu thị trường, OSS và câu hỏi M3" },
-        { "path": "docs/G5/poc-results.html", "title": "Kết quả PoC M3a" }
+        { "path": "docs/G5/poc-results.html", "title": "Kết quả PoC M3a" },
+        { "path": "docs/G5/protocol-v3-m3a.html", "title": "Bổ sung giao thức v3 cho M3a" },
+        { "path": "docs/G5/extensions-m3a.html", "title": "Tiến trình, skills, MCP và hooks" },
+        { "path": "docs/G5/agent-quality-m3a.html", "title": "Plan, memory, LSP và checkpoint" },
+        { "path": "docs/G5/security-m3a.html", "title": "Bảo mật M3a" },
+        { "path": "docs/G5/desktop-ui-m3a.html", "title": "Giao diện desktop M3a" }
       ]
     },
     {

@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G5-001">
+  <meta name="winddoc:type" content="architecture">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Tổng quan kiến trúc M3a · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li>G5 · Kiến trúc M3</li>
+        <li aria-current="page">Tổng quan kiến trúc M3a</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="index.html" aria-current="page">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G5-001" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">G5 · Kiến trúc M3a</p>
+          <h1>Tổng quan kiến trúc M3a</h1>
+          <p class="lede">Trang mở đầu cho mốc M3a: mục tiêu, phạm vi trong/ngoài, yêu cầu REQ-M3A-001..013 và NFR-M3A-001..006, cùng bản đồ truy vết REQ → ADR → trang thiết kế. Chín quyết định ADR-G5-001..009 là nguồn quyết định; trang này định nghĩa yêu cầu, còn chi tiết thiết kế nằm ở các trang mở rộng, bảo mật, giao thức, chất lượng agent và giao diện. Trạng thái draft, chờ chủ dự án duyệt.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G5-001</code></dd></div>
+            <div><dt>Loại</dt><dd>architecture</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="muc-tieu">
+            <h2>Mục tiêu M3a</h2>
+            <p>M3a đưa WindAgent từ agent lập trình của M2 thành agent code tốt hơn và mở rộng được (Q-M3-04, Q-M3-15): plan mode và spec, memory bền, LSP cho Rust/TypeScript/JS/Python, Agent Skills, client MCP, hooks tương thích Claude Code, checkpoint và tua lại, cộng bốn vết còn lại của M2 (Q-M3-14). Ba nền chung làm trước theo <a data-ref="ADR-G5-001" data-relation="references" href="../adr/ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001</a>: một trình quản lý tiến trình sống lâu do Host sở hữu, một cổng chế độ phía Rust trong vòng lặp agent, và các sự kiện log mới cho plan, tua lại và memory. Năng lực của model nền được đo trước/sau bằng benchmark giữ năng lực (<a href="#REQ-M3A-013">REQ-M3A-013</a>).</p>
+            <p>Chín quyết định <code>ADR-G5-001..009</code> là nguồn quyết định của gate này; trang này định nghĩa yêu cầu và bản đồ truy vết, còn chi tiết thiết kế nằm ở các trang <a href="extensions-m3a.html">mở rộng</a>, <a href="security-m3a.html">bảo mật</a> và các trang giao thức/agent/UI của writer B. Trang này ở trạng thái <span class="chip" data-state="draft">Draft</span> chờ chủ dự án duyệt; thiết kế chưa triển khai.</p>
+          </section>
+
+          <section id="trong-pham-vi">
+            <h2>Trong phạm vi M3a</h2>
+            <ul>
+              <li>Nền tiến trình do Host sở hữu cho MCP stdio, LSP và hooks: Job Object <code>KILL_ON_JOB_CLOSE</code>, <code>CREATE_NO_WINDOW</code>, môi trường theo danh sách trắng, giết cả cây tiến trình (<a href="#REQ-M3A-001">REQ-M3A-001</a>).</li>
+              <li>Cổng chế độ phía Rust trong vòng lặp agent, chặn tool trước khi đánh giá quyền thường (<a href="#REQ-M3A-002">REQ-M3A-002</a>).</li>
+              <li>Agent Skills theo đặc tả agentskills từ ba nguồn, catalog có ngân sách token, thân skill qua tool <code>activate_skill</code> (<a href="#REQ-M3A-003">REQ-M3A-003</a>).</li>
+              <li>Client MCP bằng rmcp hai thế hệ 2026-07-28 và 2025-11-25, stdio và streamable HTTP kèm OAuth (<a href="#REQ-M3A-004">REQ-M3A-004</a>).</li>
+              <li>Hooks theo hợp đồng Claude Code: tên sự kiện, matcher, JSON qua stdin/stdout, exit 2 để chặn (<a href="#REQ-M3A-005">REQ-M3A-005</a>).</li>
+              <li>Plan mode chỉ đọc làm mặc định và spec đầy đủ <code>requirements.md</code>, <code>design.md</code>, <code>tasks.md</code> cho việc lớn (<a href="#REQ-M3A-006">REQ-M3A-006</a>, <a href="#REQ-M3A-007">REQ-M3A-007</a>).</li>
+              <li>Memory bền: tool trong phiên cộng trích xuất nền hai pha, áp dụng ngay, UI đánh dấu mới và cho hoàn tác (<a href="#REQ-M3A-008">REQ-M3A-008</a>).</li>
+              <li>LSP đầy đủ cho Rust, TypeScript/JS và Python: tool chỉ-đọc <code>lsp</code>, tool sửa <code>lsp_rename</code> riêng, và tự gắn lỗi mới vào kết quả sửa tệp (<a href="#REQ-M3A-009">REQ-M3A-009</a>).</li>
+              <li>Checkpoint và tua lại bằng kho git riêng trong profile, chụp đầu/cuối lượt (<a href="#REQ-M3A-010">REQ-M3A-010</a>).</li>
+              <li>Bốn vết còn lại của M2: backend trình duyệt cho <code>web_search</code>, UI thu hồi quyền ghi workspace, biến thể cảnh báo cho agent ngoài, mở workspace không chờ dựng lại chỉ mục (<a href="#REQ-M3A-011">REQ-M3A-011</a>).</li>
+              <li>Độ bền vòng lặp agent: lượt rỗng hoặc bị cắt bởi <code>length</code> không bị coi là đáp án cuối; đối số tool JSON hỏng được trả lỗi tool, không gửi ngược về provider (<a href="#REQ-M3A-012">REQ-M3A-012</a>).</li>
+            </ul>
+          </section>
+
+          <section id="ngoai-pham-vi">
+            <h2>Ngoài phạm vi M3a</h2>
+            <ul>
+              <li>Agent manager, tác vụ theo lịch, ACP registry và chế độ tray — phần M3b sau M3a (Q-M3-15).</li>
+              <li>Plugin đóng gói kiểu Claude Code — không chọn (Q-M3-01); chỉ có skills, MCP và hooks.</li>
+              <li>Semantic index thêm cho tìm mã — không chọn (Q-M3-02); tìm mã dựa trên grep cộng LSP.</li>
+              <li>Trigger hook theo tệp — không chọn (Q-M3-13).</li>
+              <li>Đọc thư mục skill global của Claude Code hay Codex — không đọc nguồn ngoài ba nguồn đã chốt (Q-M3-05).</li>
+              <li>macOS/Linux — M3a chạy trên Windows như các mốc trước.</li>
+            </ul>
+          </section>
+
+          <section id="yeu-cau-m3a">
+            <h2>Yêu cầu M3a</h2>
+            <p>M3a có mười ba yêu cầu chức năng (<code>REQ-M3A-001..013</code>) và sáu yêu cầu phi chức năng (<code>NFR-M3A-001..006</code>). Mỗi yêu cầu nối tới ADR thực thi nó và trang thiết kế đặc tả nó. Các trang thiết kế: <a href="extensions-m3a.html">mở rộng M3a</a> (<code>DES-G5-101..</code>), <a href="security-m3a.html">bảo mật M3a</a> (<code>SEC-G5-001..</code>), <a href="protocol-v3-m3a.html">giao thức v3 cho M3a</a>, <a href="agent-quality-m3a.html">chất lượng agent M3a</a> và <a href="desktop-ui-m3a.html">giao diện desktop M3a</a>. Mọi thực thể giữ trạng thái <span class="chip" data-state="draft">Draft</span> cho tới khi chủ dự án duyệt.</p>
+            <h3 id="yeu-cau-chuc-nang-m3a">Yêu cầu chức năng M3a (<code>REQ-M3A-001..013</code>)</h3>
+
+            <section id="REQ-M3A-001" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-001 · Trình quản lý tiến trình do Host sở hữu</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Host sở hữu vòng đời mọi tiến trình con dài hạn của M3a (server MCP stdio, language server, hook) qua một trình quản lý tiến trình sống lâu là trường của <code>HostState</code>: mọi tiến trình nằm trong Job Object với <code>KILL_ON_JOB_CLOSE</code>, <code>CREATE_NO_WINDOW</code>, môi trường lọc theo danh sách trắng, stderr vào vòng đệm giới hạn; đóng Job giết cả cây tiến trình. (ADR-G5-001)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G5-101" data-relation="specified-by" href="extensions-m3a.html#DES-G5-101">DES-G5-101 · Trình quản lý tiến trình do Host sở hữu</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-001" data-relation="references" href="../adr/ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001 · Nền tiến trình Host và cổng chế độ phía Rust</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M3A-002" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-002 · Cổng chế độ phiên ở phía Rust</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Trước khi chạy bất kỳ tool nào, vòng lặp agent kiểm tra chế độ phiên hiện tại tại điểm chặn <code>execute_one</code> sẵn có trong <code>crates/agent/src/loop_.rs</code> — sau khi phân tích đối số và đánh giá <code>tool.actions()</code>, trước khi đánh giá quyền — bao phủ cả tool MCP, tool skill và sub-agent. Lọc ở giao diện hoặc chữ trong prompt không thay thế được cổng này. (ADR-G5-001, ADR-G5-005)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G5-102" data-relation="specified-by" href="extensions-m3a.html#DES-G5-102">DES-G5-102 · Cổng chế độ phía Rust trong vòng lặp agent</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-001" data-relation="references" href="../adr/ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001 · Nền tiến trình Host và cổng chế độ phía Rust</a>, <a data-ref="ADR-G5-005" data-relation="references" href="../adr/ADR-G5-005-plan-mode-specs.html#ADR-G5-005">ADR-G5-005 · Plan mode và spec đầy đủ</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M3A-003" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-003 · Agent Skills</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Skills theo đặc tả agentskills khi phân tích và khoan dung khi nạp, từ ba nguồn: thư mục workspace <code>.agents/skills</code> và <code>.claude/skills</code>, kho riêng trong profile WindAgent, và cài từ Git có xem trước toàn bộ nội dung và script trước khi bật. Catalog (<code>name</code> + <code>description</code>) vào prompt hệ thống có ngân sách token; thân skill chỉ nạp qua tool <code>activate_skill</code>. (ADR-G5-002)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G5-103" data-relation="specified-by" href="extensions-m3a.html#DES-G5-103">DES-G5-103 · Khám phá skill, catalog và ngân sách token</a>, <a data-ref="DES-G5-104" data-relation="specified-by" href="extensions-m3a.html#DES-G5-104">DES-G5-104 · Tool activate_skill và truy cập tài nguyên</a>, <a data-ref="DES-G5-105" data-relation="specified-by" href="extensions-m3a.html#DES-G5-105">DES-G5-105 · Kho riêng và cài skill từ Git</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-002" data-relation="references" href="../adr/ADR-G5-002-agent-skills.html#ADR-G5-002">ADR-G5-002 · Skills theo đặc tả agentskills</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M3A-004" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-004 · Client MCP</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Client MCP bằng rmcp 3.12.x với <code>ClientLifecycleMode::Auto</code> hai thế hệ 2026-07-28 và 2025-11-25: tiến trình stdio do WindAgent sinh và chứa trong Job Object, streamable HTTP với OAuth lưu token trong Credential Manager; tool mang tên <code>mcp__&lt;server&gt;__&lt;tool&gt;</code>; duyệt theo annotation. (ADR-G5-003)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G5-106" data-relation="specified-by" href="extensions-m3a.html#DES-G5-106">DES-G5-106 · Client MCP: cấu hình, vòng đời và hai transport</a>, <a data-ref="DES-G5-107" data-relation="specified-by" href="extensions-m3a.html#DES-G5-107">DES-G5-107 · Tool MCP trong registry và cổng duyệt theo annotation</a>, <a data-ref="DES-G5-108" data-relation="specified-by" href="extensions-m3a.html#DES-G5-108">DES-G5-108 · Đăng nhập MCP: OAuth, GitHub tiền đăng ký và PAT dự phòng</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-003" data-relation="references" href="../adr/ADR-G5-003-mcp-client.html#ADR-G5-003">ADR-G5-003 · Client MCP hai thế hệ bằng rmcp</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M3A-005" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-005 · Hooks</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Hooks theo hợp đồng Claude Code về tên sự kiện, matcher, JSON qua stdin/stdout và exit 2 để chặn, đọc từ <code>.claude/settings.json</code> của workspace và cấu hình riêng của WindAgent; chạy trong Job Object; hook của workspace cần duyệt kèm hash lưu trong profile và không được vượt policy. (ADR-G5-004)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G5-109" data-relation="specified-by" href="extensions-m3a.html#DES-G5-109">DES-G5-109 · Cấu hình hook và danh sách sự kiện M3a</a>, <a data-ref="DES-G5-110" data-relation="specified-by" href="extensions-m3a.html#DES-G5-110">DES-G5-110 · Hợp đồng thực thi hook và điểm chạm vòng lặp</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-004" data-relation="references" href="../adr/ADR-G5-004-hooks.html#ADR-G5-004">ADR-G5-004 · Hooks tương thích Claude Code</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M3A-006" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-006 · Plan mode</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Plan mode là chế độ phiên do Rust thực thi theo allow-list: chặn mọi tool trừ tool đọc và tool ghi plan; model trả plan trong thẻ <code>&lt;proposed_plan&gt;</code>, vòng lặp phân tích thành item riêng ở tab Plan để người dùng duyệt hoặc sửa, rồi chọn thực thi tại đây hay ở phiên mới. (ADR-G5-005)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006 · Chất lượng agent M3a</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-005" data-relation="references" href="../adr/ADR-G5-005-plan-mode-specs.html#ADR-G5-005">ADR-G5-005 · Plan mode và spec đầy đủ</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M3A-007" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-007 · Spec mode</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Với việc lớn, spec đầy đủ gồm đúng ba tệp <code>requirements.md</code>, <code>design.md</code> và <code>tasks.md</code>, kèm một bảng task có trạng thái và quan hệ phụ thuộc để tiếp tục công việc theo từng task khi quay lại phiên. (ADR-G5-005)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006 · Chất lượng agent M3a</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-005" data-relation="references" href="../adr/ADR-G5-005-plan-mode-specs.html#ADR-G5-005">ADR-G5-005 · Plan mode và spec đầy đủ</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M3A-008" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-008 · Memory bền</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Memory bền gồm một tool <code>memory</code> trong phiên cộng trích xuất và hợp nhất nền sau phiên bằng model miễn phí/cục bộ có dự phòng: áp dụng ngay nhưng UI đánh dấu mới và cho hoàn tác; workspace ở <code>.windagent/memory</code> mặc định gitignore, global trong profile; luôn chèn bản tóm tắt có giới hạn và lọc bí mật trước mọi lần ghi. (ADR-G5-006)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006 · Chất lượng agent M3a</a></li>
+                <li>Bảo mật: <a data-ref="SEC-G5-006" data-relation="references" href="security-m3a.html#SEC-G5-006">SEC-G5-006 · Bí mật và lọc đỏ cho memory</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-006" data-relation="references" href="../adr/ADR-G5-006-memory.html#ADR-G5-006">ADR-G5-006 · Memory bền</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M3A-009" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-009 · LSP cho agent</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Một client LSP tự viết mỏng trên <code>lsp-types</code>, một server mỗi ngôn ngữ mỗi workspace khởi động lười trong Job Object cho Rust, TypeScript/JS và Python; tool <code>lsp</code> chỉ-đọc cho định nghĩa, tham chiếu, hover, symbol, implementation và chẩn đoán, cùng tool riêng <code>lsp_rename</code> cho đổi tên; tự gắn lỗi mới (chỉ error, tối đa 3 mỗi tệp) vào kết quả sửa tệp. (ADR-G5-007)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006 · Chất lượng agent M3a</a></li>
+                <li>Bảo mật: <a data-ref="SEC-G5-007" data-relation="references" href="security-m3a.html#SEC-G5-007">SEC-G5-007 · Tải language server ghim phiên bản và SHA-256</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-007" data-relation="references" href="../adr/ADR-G5-007-lsp.html#ADR-G5-007">ADR-G5-007 · LSP cho agent</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M3A-010" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-010 · Checkpoint và tua lại</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Mỗi workspace một kho git riêng trong profile, chụp đầu và cuối lượt để bắt cả thay đổi do lệnh shell; khôi phục tệp toàn bộ hoặc từng tệp, hội thoại hoặc cả hai, có snapshot cứu hộ, và không bao giờ chạy <code>reset</code> hay <code>clean</code> trên repo của người dùng. (ADR-G5-008)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006 · Chất lượng agent M3a</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-008" data-relation="references" href="../adr/ADR-G5-008-checkpoint-rewind.html#ADR-G5-008">ADR-G5-008 · Checkpoint và tua lại</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M3A-011" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-011 · Vết còn lại của M2</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Bốn vết còn lại của M2 đóng tại bốn điểm chạm hiện có: backend trình duyệt cho <code>web_search</code> qua trait tiêm vào <code>SearchClient</code>, RPC và UI thu hồi quyền ghi workspace, biến thể cảnh báo cho agent ngoài, và mở workspace không chờ dựng lại chỉ mục với mốc “workspace sẵn sàng” không quá 3,5 giây. (ADR-G5-009)</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DOC-G5-004" data-relation="references" href="protocol-v3-m3a.html#DOC-G5-004">DOC-G5-004 · Giao thức v3 cho M3a</a>, <a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006 · Chất lượng agent M3a</a>, <a data-ref="DOC-G5-008" data-relation="references" href="desktop-ui-m3a.html#DOC-G5-008">DOC-G5-008 · Giao diện desktop M3a</a></li>
+                <li>Bảo mật: <a data-ref="SEC-G5-009" data-relation="references" href="security-m3a.html#SEC-G5-009">SEC-G5-009 · Thu hồi quyền ghi workspace</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-009" data-relation="references" href="../adr/ADR-G5-009-m2-leftovers.html#ADR-G5-009">ADR-G5-009 · Vết còn lại của M2</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M3A-012" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-012 · Độ bền vòng lặp agent khi lượt rỗng</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Một lượt của assistant không có chữ và không có tool call (hoặc bị cắt bởi <code>length</code>) không bị coi là đáp án cuối: vòng lặp yêu cầu model tiếp tục tối đa 3 lần. Đối số tool call là JSON hỏng được trả lời bằng lỗi tool và không bao giờ gửi ngược về provider. Bằng chứng: baseline tại <code>docs/G5/baseline-swebench.html</code> và <code>crates/agent/src/loop_.rs</code>, nơi <code>tool_calls.is_empty()</code> hiện kết thúc lượt.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006 · Chất lượng agent M3a</a></li>
+              </ul>
+            </section>
+
+            <section id="REQ-M3A-013" class="entity" data-type="requirement" data-status="draft">
+              <div class="entity-head">
+                <h3>REQ-M3A-013 · Benchmark giữ năng lực</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Một harness SWE-bench Lite chạy ngoại tuyến (offline), cùng một model qua WindAgent và qua một harness trực tiếp tối giản (không web, snapshot repo sạch), báo cáo số bài resolved của mỗi bên; đây là thước nghiệm thu trước/sau cho M3a. <code>docs/G5/baseline-swebench.html</code> là trang kết quả của benchmark này, được thêm khi lượt chạy baseline kết thúc; thiết kế benchmark nằm ở trang chất lượng agent.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Bằng chứng: <code>docs/G5/baseline-swebench.html</code> (trang kết quả của benchmark này)</li>
+              </ul>
+            </section>
+
+            <h3 id="yeu-cau-phi-chuc-nang-m3a">Yêu cầu phi chức năng M3a (<code>NFR-M3A-001..006</code>)</h3>
+
+            <section id="NFR-M3A-001" class="entity" data-type="nfr" data-status="draft">
+              <div class="entity-head">
+                <h3>NFR-M3A-001 · Thời gian chụp checkpoint</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Chụp checkpoint warm không quá 300 ms trên repo WindAgent (PoC đo 166 ms) và không quá 1.500 ms trên repo 16k tệp (PoC trên opencode 16.075 tệp đo 253 ms).</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006 · Chất lượng agent M3a</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-008" data-relation="references" href="../adr/ADR-G5-008-checkpoint-rewind.html#ADR-G5-008">ADR-G5-008 · Checkpoint và tua lại</a></li>
+              </ul>
+            </section>
+
+            <section id="NFR-M3A-002" class="entity" data-type="nfr" data-status="draft">
+              <div class="entity-head">
+                <h3>NFR-M3A-002 · Không tiến trình mồ côi</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Không còn tiến trình mồ côi sau khi phiên kết thúc, workspace đóng hoặc Host thoát; cơ chế là đóng Job Object giết cả cây tiến trình (PoC MCP cây bốn tiến trình qua npx và PoC LSP đều đo 0 tiến trình còn sống sau khi đóng Job).</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G5-101" data-relation="specified-by" href="extensions-m3a.html#DES-G5-101">DES-G5-101 · Trình quản lý tiến trình do Host sở hữu</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-001" data-relation="references" href="../adr/ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001 · Nền tiến trình Host và cổng chế độ phía Rust</a></li>
+              </ul>
+            </section>
+
+            <section id="NFR-M3A-003" class="entity" data-type="nfr" data-status="draft">
+              <div class="entity-head">
+                <h3>NFR-M3A-003 · Độ trễ và vòng đời LSP</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>LSP: chẩn đoán lỗi mới gắn vào kết quả sửa trong vòng 5 giây sau khi sửa đối với TypeScript/Python (PoC đo khoảng 0,4 giây); tối đa một server mỗi ngôn ngữ mỗi workspace; server rảnh bị dừng.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006 · Chất lượng agent M3a</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-007" data-relation="references" href="../adr/ADR-G5-007-lsp.html#ADR-G5-007">ADR-G5-007 · LSP cho agent</a></li>
+              </ul>
+            </section>
+
+            <section id="NFR-M3A-004" class="entity" data-type="nfr" data-status="draft">
+              <div class="entity-head">
+                <h3>NFR-M3A-004 · Ngân sách catalog skill trong prompt</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Catalog skill trong prompt hệ thống không quá 2 % cửa sổ ngữ cảnh của model và không quá 10.000 token.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G5-103" data-relation="specified-by" href="extensions-m3a.html#DES-G5-103">DES-G5-103 · Khám phá skill, catalog và ngân sách token</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-002" data-relation="references" href="../adr/ADR-G5-002-agent-skills.html#ADR-G5-002">ADR-G5-002 · Skills theo đặc tả agentskills</a></li>
+              </ul>
+            </section>
+
+            <section id="NFR-M3A-005" class="entity" data-type="nfr" data-status="draft">
+              <div class="entity-head">
+                <h3>NFR-M3A-005 · Ngân sách memory đưa vào ngữ cảnh</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Memory đưa vào ngữ cảnh không quá 2.500 token tổng cộng: khối workspace tối đa 1.500 token, khối user tối đa 1.000 token, khối dùng ít hơn nhường phần còn lại cho khối kia; trích xuất memory chạy ngoài đường nóng của lượt.</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006 · Chất lượng agent M3a</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-006" data-relation="references" href="../adr/ADR-G5-006-memory.html#ADR-G5-006">ADR-G5-006 · Memory bền</a></li>
+              </ul>
+            </section>
+
+            <section id="NFR-M3A-006" class="entity" data-type="nfr" data-status="draft">
+              <div class="entity-head">
+                <h3>NFR-M3A-006 · Độ cao thêm của lời gọi tool MCP</h3>
+                <span class="chip" data-state="draft">Draft</span>
+              </div>
+              <p>Độ cao thêm do WindAgent áp lên một lời gọi tool MCP không quá 5 ms trên thời gian của chính server (PoC echo đo trung vị 0,64 ms).</p>
+              <ul class="relations">
+                <li><strong>Quan hệ</strong></li>
+                <li>Đặc tả: <a data-ref="DES-G5-107" data-relation="specified-by" href="extensions-m3a.html#DES-G5-107">DES-G5-107 · Tool MCP trong registry và cổng duyệt theo annotation</a></li>
+                <li>Quyết định: <a data-ref="ADR-G5-003" data-relation="references" href="../adr/ADR-G5-003-mcp-client.html#ADR-G5-003">ADR-G5-003 · Client MCP hai thế hệ bằng rmcp</a></li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="ban-do-truy-vet">
+            <h2>Bản đồ REQ → ADR → trang thiết kế</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-ban-do">
+              <table>
+                <caption id="caption-ban-do">Ánh xạ yêu cầu M3a tới quyết định và trang thiết kế</caption>
+                <thead><tr><th scope="col">Yêu cầu</th><th scope="col">Quyết định</th><th scope="col">Trang thiết kế</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a href="#REQ-M3A-001">REQ-M3A-001</a> · Trình quản lý tiến trình</th><td><a href="../adr/ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001</a></td><td><a href="extensions-m3a.html#DES-G5-101">DES-G5-101</a>, <a href="security-m3a.html#SEC-G5-001">SEC-G5-001</a></td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-002">REQ-M3A-002</a> · Cổng chế độ phía Rust</th><td><a href="../adr/ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001</a>, <a href="../adr/ADR-G5-005-plan-mode-specs.html#ADR-G5-005">ADR-G5-005</a></td><td><a href="extensions-m3a.html#DES-G5-102">DES-G5-102</a>, <a href="protocol-v3-m3a.html">giao thức</a>, <a href="agent-quality-m3a.html">chất lượng agent</a></td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-003">REQ-M3A-003</a> · Agent Skills</th><td><a href="../adr/ADR-G5-002-agent-skills.html#ADR-G5-002">ADR-G5-002</a></td><td><a href="extensions-m3a.html#DES-G5-103">DES-G5-103</a>–<a href="extensions-m3a.html#DES-G5-105">DES-G5-105</a>, <a href="security-m3a.html#SEC-G5-005">SEC-G5-005</a></td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-004">REQ-M3A-004</a> · Client MCP</th><td><a href="../adr/ADR-G5-003-mcp-client.html#ADR-G5-003">ADR-G5-003</a></td><td><a href="extensions-m3a.html#DES-G5-106">DES-G5-106</a>–<a href="extensions-m3a.html#DES-G5-108">DES-G5-108</a>, <a href="security-m3a.html#SEC-G5-004">SEC-G5-004</a>, <a href="security-m3a.html#SEC-G5-008">SEC-G5-008</a></td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-005">REQ-M3A-005</a> · Hooks</th><td><a href="../adr/ADR-G5-004-hooks.html#ADR-G5-004">ADR-G5-004</a></td><td><a href="extensions-m3a.html#DES-G5-109">DES-G5-109</a>, <a href="extensions-m3a.html#DES-G5-110">DES-G5-110</a>, <a href="security-m3a.html#SEC-G5-003">SEC-G5-003</a></td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-006">REQ-M3A-006</a> · Plan mode</th><td><a href="../adr/ADR-G5-005-plan-mode-specs.html#ADR-G5-005">ADR-G5-005</a></td><td><a href="agent-quality-m3a.html">chất lượng agent</a>, <a href="desktop-ui-m3a.html">giao diện</a></td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-007">REQ-M3A-007</a> · Spec mode</th><td><a href="../adr/ADR-G5-005-plan-mode-specs.html#ADR-G5-005">ADR-G5-005</a></td><td><a href="agent-quality-m3a.html">chất lượng agent</a>, <a href="desktop-ui-m3a.html">giao diện</a></td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-008">REQ-M3A-008</a> · Memory</th><td><a href="../adr/ADR-G5-006-memory.html#ADR-G5-006">ADR-G5-006</a></td><td><a href="agent-quality-m3a.html">chất lượng agent</a>, <a href="security-m3a.html#SEC-G5-006">SEC-G5-006</a>, <a href="desktop-ui-m3a.html">giao diện</a></td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-009">REQ-M3A-009</a> · LSP</th><td><a href="../adr/ADR-G5-007-lsp.html#ADR-G5-007">ADR-G5-007</a></td><td><a href="agent-quality-m3a.html">chất lượng agent</a>, <a href="security-m3a.html#SEC-G5-007">SEC-G5-007</a></td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-010">REQ-M3A-010</a> · Checkpoint và tua lại</th><td><a href="../adr/ADR-G5-008-checkpoint-rewind.html#ADR-G5-008">ADR-G5-008</a></td><td><a href="agent-quality-m3a.html">chất lượng agent</a>, <a href="desktop-ui-m3a.html">giao diện</a></td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-011">REQ-M3A-011</a> · Vết còn lại của M2</th><td><a href="../adr/ADR-G5-009-m2-leftovers.html#ADR-G5-009">ADR-G5-009</a></td><td><a href="protocol-v3-m3a.html">giao thức</a>, <a href="agent-quality-m3a.html">chất lượng agent</a>, <a href="security-m3a.html#SEC-G5-009">SEC-G5-009</a>, <a href="desktop-ui-m3a.html">giao diện</a></td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-012">REQ-M3A-012</a> · Độ bền vòng lặp agent</th><td>không có ADR riêng</td><td><a href="agent-quality-m3a.html">chất lượng agent</a></td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-013">REQ-M3A-013</a> · Benchmark giữ năng lực</th><td>không có ADR riêng</td><td><a href="agent-quality-m3a.html">trang chất lượng agent</a> (thiết kế benchmark); bằng chứng tại <code>docs/G5/baseline-swebench.html</code>, trang kết quả của benchmark này</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Payload cụ thể của các biến thể <code>SessionUpdate</code> mới (<code>ModeChanged</code>, <code>PlanProposed</code>, <code>PlanExecuted</code>, <code>SpecUpdated</code>, <code>SkillActivated</code>, <code>HookRan</code>, <code>MemoryUpdated</code>, <code>CheckpointCreated</code>, <code>Rewound</code>), các thông báo host <code>mcp/status</code>, <code>lsp/status</code>, <code>skills/changed</code>, toàn bộ RPC mới và các mục <code>HostSettings</code> mới (<code>skills</code>, <code>mcp_servers</code>, <code>hooks</code>, <code>memory</code>, <code>lsp</code>, <code>checkpoints</code>) do trang giao thức đặc tả một lần; các trang tính năng chỉ dẫn chiếu tới chúng.</p>
+          </section>
+
+          <section id="van-ban-g5">
+            <h2>Văn bản G5</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-van-ban-g5">
+              <table>
+                <caption id="caption-van-ban-g5">Trạng thái văn bản của gate G5</caption>
+                <thead><tr><th scope="col">Văn bản</th><th scope="col">Trạng thái</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">DOC-G5-001 · Trang này (tổng quan M3a)</th><td><span class="chip" data-state="draft">Draft</span></td></tr>
+                  <tr><th scope="row">Nghiên cứu và câu hỏi M3 · <a data-ref="DOC-G5-002" data-relation="references" href="oss-research.html#DOC-G5-002">DOC-G5-002</a></th><td><span class="chip" data-state="draft">Draft</span></td></tr>
+                  <tr><th scope="row">Kết quả PoC M3a · <a data-ref="DOC-G5-003" data-relation="references" href="poc-results.html#DOC-G5-003">DOC-G5-003</a> — P1a, P2, P3 (TS/Python), P4 đạt; P1b chờ <code>client_id</code> hoặc PAT</th><td><span class="chip" data-state="draft">Draft</span></td></tr>
+                  <tr><th scope="row">ADR-G5-001..009 · <a href="../adr/index.html">Sổ ADR</a></th><td><span class="chip" data-state="in-review">In review</span></td></tr>
+                  <tr><th scope="row">Thiết kế M3a · <a data-ref="DOC-G5-004" data-relation="references" href="protocol-v3-m3a.html#DOC-G5-004">giao thức</a>, <a data-ref="DOC-G5-005" data-relation="references" href="extensions-m3a.html#DOC-G5-005">mở rộng</a>, <a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">chất lượng agent</a>, <a data-ref="DOC-G5-007" data-relation="references" href="security-m3a.html#DOC-G5-007">bảo mật</a>, <a data-ref="DOC-G5-008" data-relation="references" href="desktop-ui-m3a.html#DOC-G5-008">giao diện</a></th><td><span class="chip" data-state="draft">Draft</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="quy-trinh">
+            <h2>Quy trình G5</h2>
+            <ol class="flow">
+              <li><strong>Nghiên cứu</strong><span>xong 09/12/2026: sáu vòng hỏi đáp Q-M3-01..25, khảo sát chín dự án OSS, bản đồ tích hợp R6</span></li>
+              <li><strong>PoC</strong><span>P1a/P2/P3/P4 đạt; P1b (đăng nhập GitHub MCP thật) chờ chủ dự án cấp <code>client_id</code> của GitHub App hoặc PAT</span></li>
+              <li><strong>ADR</strong><span>ADR-G5-001..009 chờ duyệt văn bản</span></li>
+              <li><strong>Thiết kế</strong><span>trang này cùng năm trang thiết kế M3a ở trạng thái draft</span></li>
+              <li><strong>Triển khai</strong><span>chưa bắt đầu; benchmark giữ năng lực (<a href="#REQ-M3A-013">REQ-M3A-013</a>) là thước trước/sau của M3a</span></li>
+            </ol>
+            <p>Chủ dự án chọn chạy thẳng như M2 (Q-M3-17): nghiên cứu → ADR/PoC → thiết kế G5 → kế hoạch triển khai → triển khai trên nhánh <code>feat/m3a</code>. Mỗi văn bản vẫn chờ chủ dự án duyệt trạng thái.</p>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="../G4/implementation-report.html"><span>← Trước</span>Báo cáo triển khai M2</a>
+          <a class="next" href="oss-research.html"><span>Tiếp →</span>Nghiên cứu thị trường, OSS và câu hỏi M3</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G5-001</code> · rev 1 · Nguồn: <code>docs/G5/index.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#muc-tieu">Mục tiêu M3a</a></li>
+        <li><a href="#trong-pham-vi">Trong phạm vi M3a</a></li>
+        <li><a href="#ngoai-pham-vi">Ngoài phạm vi M3a</a></li>
+        <li><a href="#yeu-cau-m3a">Yêu cầu M3a</a>
+          <ul>
+            <li><a href="#yeu-cau-chuc-nang-m3a">Yêu cầu chức năng M3a (REQ-M3A-001..013)</a></li>
+            <li><a href="#REQ-M3A-001">REQ-M3A-001 · Trình quản lý tiến trình do Host sở hữu</a></li>
+            <li><a href="#REQ-M3A-002">REQ-M3A-002 · Cổng chế độ phiên ở phía Rust</a></li>
+            <li><a href="#REQ-M3A-003">REQ-M3A-003 · Agent Skills</a></li>
+            <li><a href="#REQ-M3A-004">REQ-M3A-004 · Client MCP</a></li>
+            <li><a href="#REQ-M3A-005">REQ-M3A-005 · Hooks</a></li>
+            <li><a href="#REQ-M3A-006">REQ-M3A-006 · Plan mode</a></li>
+            <li><a href="#REQ-M3A-007">REQ-M3A-007 · Spec mode</a></li>
+            <li><a href="#REQ-M3A-008">REQ-M3A-008 · Memory bền</a></li>
+            <li><a href="#REQ-M3A-009">REQ-M3A-009 · LSP cho agent</a></li>
+            <li><a href="#REQ-M3A-010">REQ-M3A-010 · Checkpoint và tua lại</a></li>
+            <li><a href="#REQ-M3A-011">REQ-M3A-011 · Vết còn lại của M2</a></li>
+            <li><a href="#REQ-M3A-012">REQ-M3A-012 · Độ bền vòng lặp agent khi lượt rỗng</a></li>
+            <li><a href="#REQ-M3A-013">REQ-M3A-013 · Benchmark giữ năng lực</a></li>
+            <li><a href="#yeu-cau-phi-chuc-nang-m3a">Yêu cầu phi chức năng M3a (NFR-M3A-001..006)</a></li>
+            <li><a href="#NFR-M3A-001">NFR-M3A-001 · Thời gian chụp checkpoint</a></li>
+            <li><a href="#NFR-M3A-002">NFR-M3A-002 · Không tiến trình mồ côi</a></li>
+            <li><a href="#NFR-M3A-003">NFR-M3A-003 · Độ trễ và vòng đời LSP</a></li>
+            <li><a href="#NFR-M3A-004">NFR-M3A-004 · Ngân sách catalog skill trong prompt</a></li>
+            <li><a href="#NFR-M3A-005">NFR-M3A-005 · Ngân sách memory đưa vào ngữ cảnh</a></li>
+            <li><a href="#NFR-M3A-006">NFR-M3A-006 · Độ cao thêm của lời gọi tool MCP</a></li>
+          </ul>
+        </li>
+        <li><a href="#ban-do-truy-vet">Bản đồ REQ → ADR → trang thiết kế</a></li>
+        <li><a href="#van-ban-g5">Văn bản G5</a></li>
+        <li><a href="#quy-trinh">Quy trình G5</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
