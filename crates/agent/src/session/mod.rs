@@ -16,9 +16,9 @@ use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_protocol::v3::{
     BrowserSettings, CallId, ChangeSetFileChange, ChangeSource, ContentBlock, ErrorCode, HunkId,
     ItemId, ModeSource, ModelRef, PermissionCategory, PermissionDecision, PermissionExpiry,
-    PermissionResolvedBy, Protocol, RequestId, SafeU64, SessionId, SessionItem, SessionMode,
-    SessionUpdate, SessionUpdateNotification, ToolCallId, TurnId, TurnState, VersionToken,
-    WebSearchSettings, WorkspaceId, WorkspaceUpdate,
+    PermissionResolvedBy, PlanExecutePlace, Protocol, RequestId, SafeU64, SessionId, SessionItem,
+    SessionMode, SessionUpdate, SessionUpdateNotification, ToolCallId, TurnId, TurnState,
+    VersionToken, WebSearchSettings, WorkspaceId, WorkspaceUpdate,
 };
 use windagent_store::eventlog::{
     BrowserStep as StoredBrowserStep, ChangeSetFileEntry,
@@ -39,7 +39,9 @@ use windagent_workspace::registry::Workspace;
 use windagent_workspace::{ChangeSet, WorkspaceError};
 
 use crate::context::{CompactionRecord, TokenState};
+use crate::hooks::{NoopToolHookRunner, ToolHookRunner};
 use crate::permission::PermissionBroker;
+use crate::plan::{ProposedPlanRecord, SpecRecord};
 use crate::prompt::SYSTEM_PROMPT;
 use crate::sink::{UpdateSink, WorkspaceSink};
 use crate::tools::{Tool, ToolRegistry};
@@ -187,6 +189,13 @@ pub struct ReviewEvent {
     pub review_state: String,
 }
 
+#[derive(Debug, Clone)]
+struct TurnPlanTracker {
+    turn_id: TurnId,
+    write_plan_called: bool,
+    last_plan: Option<ProposedPlanRecord>,
+}
+
 struct Inner {
     title: String,
     kind: SessionKind,
@@ -195,6 +204,8 @@ struct Inner {
     turns: Vec<TurnRecord>,
     compaction: Option<CompactionRecord>,
     review_events: Vec<ReviewEvent>,
+    proposed_plans: Vec<ProposedPlanRecord>,
+    executed_plans: HashSet<String>,
 }
 
 impl Inner {
@@ -207,6 +218,8 @@ impl Inner {
             turns: Vec::new(),
             compaction: None,
             review_events: Vec::new(),
+            proposed_plans: Vec::new(),
+            executed_plans: HashSet::new(),
         }
     }
 
@@ -245,6 +258,9 @@ pub struct Session {
     prepare_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     rules: Mutex<Rules>,
     tools: Mutex<ToolRegistry>,
+    tool_hook_runner: Mutex<Arc<dyn ToolHookRunner>>,
+    turn_plan: Mutex<Option<TurnPlanTracker>>,
+    active_spec_task: Mutex<Option<(TurnId, String, String)>>,
     subagent_service: Mutex<Option<Arc<dyn crate::subagent::SubagentService>>>,
     external_agents_used: Mutex<HashSet<String>>,
     credentials: Mutex<Option<Arc<dyn CredentialSource>>>,
@@ -296,6 +312,9 @@ impl Session {
             prepare_task: Mutex::new(None),
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
+            tool_hook_runner: Mutex::new(Arc::new(NoopToolHookRunner)),
+            turn_plan: Mutex::new(None),
+            active_spec_task: Mutex::new(None),
             subagent_service: Mutex::new(None),
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
@@ -464,6 +483,17 @@ impl Session {
                 }
                 StoredEvent::ModelChanged(payload) => current_model = payload.model_ref.clone(),
                 StoredEvent::ModeChanged(payload) => current_mode = payload.mode,
+                StoredEvent::PlanProposed(payload) => {
+                    inner.proposed_plans.push(ProposedPlanRecord {
+                        plan_id: payload.plan_id.clone(),
+                        path: payload.path.clone(),
+                        title: payload.title.clone(),
+                        text: payload.text.clone(),
+                    });
+                }
+                StoredEvent::PlanExecuted(payload) => {
+                    inner.executed_plans.insert(payload.plan_id.clone());
+                }
                 StoredEvent::ChangeSetReview(payload) => inner.review_events.push(ReviewEvent {
                     changeset_id: payload.changeset_id.clone(),
                     path: payload.path.clone(),
@@ -511,6 +541,9 @@ impl Session {
             prepare_task: Mutex::new(None),
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
+            tool_hook_runner: Mutex::new(Arc::new(NoopToolHookRunner)),
+            turn_plan: Mutex::new(None),
+            active_spec_task: Mutex::new(None),
             subagent_service: Mutex::new(None),
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
@@ -565,6 +598,211 @@ impl Session {
 
     pub fn mode(&self) -> Result<SessionMode, SessionError> {
         Ok(*self.lock(&self.current_mode)?)
+    }
+
+    /// Changes the session mode between turns (DES-G5-102, DES-G5-006).
+    /// Rejects with [`SessionError::Busy`] while a turn is running.
+    pub async fn set_mode(
+        &self,
+        mode: SessionMode,
+        source: ModeSource,
+    ) -> Result<SessionMode, SessionError> {
+        if let Some(turn_id) = self.active_turn()? {
+            let terminal = self
+                .turn(&turn_id)?
+                .map(|turn| turn.is_terminal())
+                .unwrap_or(true);
+            if !terminal {
+                return Err(SessionError::Busy(turn_id));
+            }
+        }
+        let previous_mode = {
+            let mut slot = self.lock(&self.current_mode)?;
+            let previous = *slot;
+            *slot = mode;
+            previous
+        };
+        if mode != previous_mode {
+            self.emit_internal(
+                SessionUpdate::ModeChanged {
+                    mode,
+                    previous_mode,
+                    source,
+                },
+                None,
+            )
+            .await?;
+        }
+        Ok(mode)
+    }
+
+    /// All plans proposed in this session in chronological order (including replayed).
+    pub fn proposed_plans(&self) -> Result<Vec<ProposedPlanRecord>, SessionError> {
+        Ok(self.inner()?.proposed_plans.clone())
+    }
+
+    /// All plan/spec IDs recorded as executed in this session's log.
+    pub fn executed_plans(&self) -> Result<HashSet<String>, SessionError> {
+        Ok(self.inner()?.executed_plans.clone())
+    }
+
+    /// Returns `true` when `PlanExecuted` for `plan_id` is already recorded in this session.
+    pub fn is_plan_executed(&self, plan_id: &str) -> Result<bool, SessionError> {
+        Ok(self.inner()?.executed_plans.contains(plan_id))
+    }
+
+    /// Persists and emits `PlanProposed`, recording it in the session's plan list.
+    pub async fn record_plan_proposed(
+        &self,
+        plan: ProposedPlanRecord,
+        turn_id: Option<&TurnId>,
+    ) -> Result<u64, SessionError> {
+        let seq = self
+            .emit_internal(
+                SessionUpdate::PlanProposed {
+                    plan_id: plan.plan_id.clone(),
+                    path: plan.path.clone(),
+                    title: plan.title.clone(),
+                    text: plan.text.clone(),
+                },
+                turn_id,
+            )
+            .await?;
+        self.inner()?.proposed_plans.push(plan);
+        Ok(seq)
+    }
+
+    /// Persists and emits `PlanExecuted` in this session's event log.
+    pub async fn record_plan_executed(
+        &self,
+        plan_id: String,
+        place: PlanExecutePlace,
+        target_session_id: SessionId,
+    ) -> Result<u64, SessionError> {
+        let seq = self
+            .emit_internal(
+                SessionUpdate::PlanExecuted {
+                    plan_id: plan_id.clone(),
+                    place,
+                    target_session_id,
+                },
+                None,
+            )
+            .await?;
+        self.inner()?.executed_plans.insert(plan_id);
+        Ok(seq)
+    }
+
+    /// Emits `SpecUpdated` for a full spec task table.
+    pub async fn emit_spec_updated(
+        &self,
+        spec: &SpecRecord,
+        turn_id: Option<&TurnId>,
+    ) -> Result<u64, SessionError> {
+        self.emit_internal(
+            SessionUpdate::SpecUpdated {
+                spec_id: spec.spec_id.clone(),
+                requirements_path: spec.requirements_path.clone(),
+                design_path: spec.design_path.clone(),
+                tasks_path: spec.tasks_path.clone(),
+                tasks: spec.tasks.clone(),
+            },
+            turn_id,
+        )
+        .await
+    }
+
+    /// Tracks the spec task currently being executed by `turn_id` so turn
+    /// completion resets it from `running` back to `pending` if the agent did
+    /// not mark it `[x]` in `tasks.md` (DES-G5-203).
+    pub fn set_active_spec_task(&self, turn_id: TurnId, spec_id: String, task_id: String) {
+        if let Ok(mut slot) = self.active_spec_task.lock() {
+            *slot = Some((turn_id, spec_id, task_id));
+        }
+    }
+
+    /// Installs the before/after tool hook runner (owned by F3, implemented by F6).
+    pub fn set_tool_hook_runner(&self, runner: Arc<dyn ToolHookRunner>) {
+        if let Ok(mut slot) = self.tool_hook_runner.lock() {
+            *slot = runner;
+        }
+    }
+
+    #[must_use]
+    pub fn tool_hook_runner(&self) -> Arc<dyn ToolHookRunner> {
+        self.tool_hook_runner
+            .lock()
+            .map(|slot| Arc::clone(&slot))
+            .unwrap_or_else(|_| Arc::new(NoopToolHookRunner))
+    }
+
+    pub(crate) fn reset_turn_plan(&self, turn_id: &TurnId) {
+        if let Ok(mut slot) = self.turn_plan.lock() {
+            *slot = Some(TurnPlanTracker {
+                turn_id: turn_id.clone(),
+                write_plan_called: false,
+                last_plan: None,
+            });
+        }
+    }
+
+    pub(crate) fn mark_turn_write_plan_called(&self, turn_id: &TurnId) {
+        if let Ok(mut slot) = self.turn_plan.lock() {
+            match slot.as_mut() {
+                Some(tracker) if tracker.turn_id == *turn_id => {
+                    tracker.write_plan_called = true;
+                }
+                _ => {
+                    *slot = Some(TurnPlanTracker {
+                        turn_id: turn_id.clone(),
+                        write_plan_called: true,
+                        last_plan: None,
+                    });
+                }
+            }
+        }
+    }
+
+    pub(crate) fn record_turn_plan(&self, turn_id: &TurnId, plan: ProposedPlanRecord) {
+        if let Ok(mut slot) = self.turn_plan.lock() {
+            match slot.as_mut() {
+                Some(tracker) if tracker.turn_id == *turn_id => {
+                    tracker.write_plan_called = true;
+                    tracker.last_plan = Some(plan);
+                }
+                _ => {
+                    *slot = Some(TurnPlanTracker {
+                        turn_id: turn_id.clone(),
+                        write_plan_called: true,
+                        last_plan: Some(plan),
+                    });
+                }
+            }
+        }
+    }
+
+    pub(crate) fn turn_write_plan_called(&self, turn_id: &TurnId) -> bool {
+        self.turn_plan
+            .lock()
+            .ok()
+            .and_then(|slot| {
+                slot.as_ref()
+                    .filter(|tracker| tracker.turn_id == *turn_id)
+                    .map(|tracker| tracker.write_plan_called)
+            })
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn take_turn_plan(&self, turn_id: &TurnId) -> Option<ProposedPlanRecord> {
+        let mut slot = self.turn_plan.lock().ok()?;
+        if slot
+            .as_ref()
+            .is_some_and(|tracker| tracker.turn_id == *turn_id)
+        {
+            slot.take().and_then(|tracker| tracker.last_plan)
+        } else {
+            None
+        }
     }
 
     pub fn protocol(&self) -> Result<Protocol, SessionError> {
@@ -1429,6 +1667,23 @@ impl Session {
         };
         if let Some(existing) = existing {
             return Ok(existing);
+        }
+        // Clear any unconsumed turn plan tracker for this turn.
+        let _ = self.take_turn_plan(turn_id);
+        // DES-G5-203: if a spec task launched for this turn is still `running`
+        // when the turn ends, reset it to `pending` and emit `SpecUpdated`.
+        let pending_spec_reset = self.active_spec_task.lock().ok().and_then(|mut slot| {
+            if slot.as_ref().is_some_and(|(tid, _, _)| tid == turn_id) {
+                slot.take()
+            } else {
+                None
+            }
+        });
+        if let Some((_, spec_id, task_id)) = pending_spec_reset
+            && let Ok(Some(updated)) =
+                crate::plan::reset_running_spec_task(&self.workspace, &spec_id, &task_id)
+        {
+            let _ = self.emit_spec_updated(&updated, Some(turn_id)).await;
         }
         let seq = self
             .emit_update(

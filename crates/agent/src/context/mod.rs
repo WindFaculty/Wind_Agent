@@ -299,6 +299,38 @@ fn render_file(
     }
 }
 
+/// Ordered extra segments appended to the system prompt via [`build_system`]
+/// (TASK-G5-004, DES-G5-206, DES-G5-103, DES-G5-201).
+///
+/// Fixed order across all M3a phases:
+/// 1. `memory` — persistent user/workspace memory summary (filled by F7)
+/// 2. `skills_catalog` — enabled skills catalog within token budget (filled by F4)
+/// 3. `mode_instructions` — plan/spec mode instructions (filled by F3)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SystemExtraSegments<'a> {
+    pub memory: Option<&'a str>,
+    pub skills_catalog: Option<&'a str>,
+    pub mode_instructions: Option<&'a str>,
+}
+
+/// Builds the `extra` string passed to [`build_system`] from ordered segments:
+/// memory, then skills catalog, then mode instructions. Empty or whitespace-only
+/// segments are omitted.
+#[must_use]
+pub fn build_system_extra(segments: &SystemExtraSegments<'_>) -> String {
+    let parts: Vec<&str> = [
+        segments.memory,
+        segments.skills_catalog,
+        segments.mode_instructions,
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .filter(|part| !part.is_empty())
+    .collect();
+    parts.join("\n\n")
+}
+
 /// Builds the system prompt including workspace instructions and the latest
 /// compaction summary.
 #[must_use]
@@ -465,5 +497,28 @@ mod spec_tests {
         assert_eq!(estimate_tokens(1), 1);
         assert_eq!(estimate_tokens(7), 2);
         assert_eq!(estimate_tokens(8), 3);
+    }
+
+    #[test]
+    fn system_extra_segments_follow_fixed_memory_skills_mode_order() {
+        assert_eq!(build_system_extra(&SystemExtraSegments::default()), "");
+
+        let full = build_system_extra(&SystemExtraSegments {
+            memory: Some("## Memory\nUser prefers Rust."),
+            skills_catalog: Some("## Skills\n- rust-style"),
+            mode_instructions: Some("## Plan Mode\nUse write_plan."),
+        });
+        let mem_idx = full.find("## Memory").expect("memory segment");
+        let skill_idx = full.find("## Skills").expect("skills segment");
+        let mode_idx = full.find("## Plan Mode").expect("mode segment");
+        assert!(mem_idx < skill_idx, "memory must precede skills: {full}");
+        assert!(skill_idx < mode_idx, "skills must precede mode: {full}");
+
+        let mode_only = build_system_extra(&SystemExtraSegments {
+            memory: Some("   "),
+            skills_catalog: None,
+            mode_instructions: Some("## Plan Mode"),
+        });
+        assert_eq!(mode_only, "## Plan Mode");
     }
 }

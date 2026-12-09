@@ -1,0 +1,455 @@
+//! Rust-side session mode gate in `execute_one` (DES-G5-102, DES-G5-201).
+//!
+//! Runs after argument parsing and `tool.actions()`, and before hooks and
+//! policy evaluation. Default-deny in `plan` and `spec` modes; normal mode
+//! passes everything through unchanged.
+
+use std::path::Path;
+
+use serde_json::Value;
+use windagent_policy::{Action, CanonicalPath};
+use windagent_protocol::v3::{SessionMode, ToolKind};
+
+const ALLOWED_LSP_READ_ACTIONS: &[&str] = &[
+    "definition",
+    "references",
+    "hover",
+    "symbols",
+    "implementation",
+    "diagnostics",
+];
+
+/// Evaluates whether the current `session_mode` allows running `tool_name`.
+///
+/// Returns `Ok(())` when allowed, or `Err(reason)` with a short Vietnamese
+/// explanation naming the current mode and closest allowed tool (DES-G5-102,
+/// DES-G5-201). Never reveals the full allow-list.
+pub fn mode_gate_check(
+    session_mode: SessionMode,
+    tool_name: &str,
+    tool_kind: ToolKind,
+    parsed_args: &Value,
+    actions: &[Action],
+    workspace_root: &Path,
+) -> Result<(), String> {
+    if session_mode == SessionMode::Normal {
+        return Ok(());
+    }
+
+    let mode_label = match session_mode {
+        SessionMode::Normal => return Ok(()),
+        SessionMode::Plan => "plan",
+        SessionMode::Spec => "spec",
+    };
+
+    // 1. Hard blocks by name/prefix (covers future M3a tools registered later).
+    if tool_name.starts_with("mcp__") {
+        return Err(format!(
+            "Chế độ {mode_label} không cho phép gọi công cụ MCP ({tool_name}). Hãy dùng các công cụ đọc mã hoặc write_plan."
+        ));
+    }
+    if matches!(
+        tool_name,
+        "apply_patch" | "edit_file" | "write_file" | "lsp_rename"
+    ) {
+        return Err(format!(
+            "Chế độ {mode_label} không cho phép sửa tệp mã nguồn ({tool_name}). Hãy dùng write_plan để ghi kế hoạch/spec hoặc dùng công cụ đọc để khảo sát."
+        ));
+    }
+    if tool_name == "run_command" {
+        return Err(format!(
+            "Chế độ {mode_label} không cho phép chạy lệnh shell (run_command). Hãy dùng các công cụ đọc (read_file, glob, grep) để khảo sát."
+        ));
+    }
+    if tool_name == "spawn_agent" {
+        return Err(format!(
+            "Chế độ {mode_label} không cho phép gọi sub-agent (spawn_agent). Hãy dùng các công cụ đọc hoặc write_plan trong phiên hiện tại."
+        ));
+    }
+    if tool_name.starts_with("browser_") || tool_kind == ToolKind::Browser {
+        return Err(format!(
+            "Chế độ {mode_label} không cho phép điều khiển trình duyệt ({tool_name}). Hãy dùng web_search hoặc web_fetch nếu cần tra cứu."
+        ));
+    }
+
+    // 2. Explicit allow-list shared by `plan` and `spec` modes (DES-G5-201).
+    match tool_name {
+        "write_plan" => {
+            if write_plan_actions_confined(actions, workspace_root) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "Chế độ {mode_label} chỉ cho phép write_plan ghi vào thư mục .windagent/plans hoặc .windagent/specs trong workspace."
+                ))
+            }
+        }
+        "memory" => {
+            let action = parsed_args.get("action").and_then(Value::as_str);
+            if action == Some("view") && actions_are_read_only(actions) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "Chế độ {mode_label} không cho phép ghi memory. Bạn chỉ có thể dùng memory với action \"view\"."
+                ))
+            }
+        }
+        "lsp" => {
+            let action = parsed_args.get("action").and_then(Value::as_str);
+            if tool_kind == ToolKind::Read
+                && actions_are_read_only(actions)
+                && action.is_some_and(|a| ALLOWED_LSP_READ_ACTIONS.contains(&a))
+            {
+                Ok(())
+            } else {
+                Err(format!(
+                    "Chế độ {mode_label} chỉ cho phép các thao tác đọc của lsp (definition, references, hover, symbols, implementation, diagnostics)."
+                ))
+            }
+        }
+        "todo_write" | "activate_skill" => {
+            if actions_are_read_only(actions) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "Chế độ {mode_label} không cho phép thao tác ghi từ {tool_name}."
+                ))
+            }
+        }
+        "web_search" => {
+            if actions
+                .iter()
+                .all(|action| matches!(action, Action::WebSearch | Action::Other))
+            {
+                Ok(())
+            } else {
+                Err(format!(
+                    "Chế độ {mode_label} không cho phép thao tác này từ web_search."
+                ))
+            }
+        }
+        "web_fetch" => {
+            if actions
+                .iter()
+                .all(|action| matches!(action, Action::WebFetch { .. } | Action::Other))
+            {
+                Ok(())
+            } else {
+                Err(format!(
+                    "Chế độ {mode_label} không cho phép thao tác này từ web_fetch."
+                ))
+            }
+        }
+        _ => {
+            if tool_kind == ToolKind::Read && actions_are_read_only(actions) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "Chế độ {mode_label} không cho phép công cụ {tool_name}. Hãy dùng các công cụ đọc hoặc write_plan."
+                ))
+            }
+        }
+    }
+}
+
+/// Boolean helper matching the DES-G5-102 snippet signature.
+#[must_use]
+pub fn mode_gate_allows(
+    session_mode: SessionMode,
+    tool_name: &str,
+    tool_kind: ToolKind,
+    parsed_args: &Value,
+    actions: &[Action],
+    workspace_root: &Path,
+) -> bool {
+    mode_gate_check(
+        session_mode,
+        tool_name,
+        tool_kind,
+        parsed_args,
+        actions,
+        workspace_root,
+    )
+    .is_ok()
+}
+
+fn actions_are_read_only(actions: &[Action]) -> bool {
+    actions
+        .iter()
+        .all(|action| matches!(action, Action::ReadFile { .. } | Action::Other))
+}
+
+fn write_plan_actions_confined(actions: &[Action], workspace_root: &Path) -> bool {
+    if actions.is_empty() {
+        return false;
+    }
+    let plans_root = CanonicalPath::new(
+        &workspace_root
+            .join(".windagent")
+            .join("plans")
+            .to_string_lossy(),
+    );
+    let specs_root = CanonicalPath::new(
+        &workspace_root
+            .join(".windagent")
+            .join("specs")
+            .to_string_lossy(),
+    );
+    actions.iter().all(|action| match action {
+        Action::WriteFile { path, facts } => {
+            facts.inside_workspace
+                && !facts.is_protected
+                && ((path.is_within(&plans_root) && path != &plans_root)
+                    || (path.is_within(&specs_root) && path != &specs_root))
+        }
+        _ => false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::path::PathBuf;
+    use windagent_policy::{AgentKind, PathFacts, Shell};
+
+    fn root() -> PathBuf {
+        PathBuf::from(r"C:\workspace")
+    }
+
+    fn write_action(path: &str, inside: bool) -> Action {
+        Action::WriteFile {
+            path: CanonicalPath::new(path),
+            facts: PathFacts {
+                inside_workspace: inside,
+                is_secret: false,
+                is_protected: false,
+            },
+        }
+    }
+
+    fn read_action(path: &str) -> Action {
+        Action::ReadFile {
+            path: CanonicalPath::new(path),
+            facts: PathFacts {
+                inside_workspace: true,
+                is_secret: false,
+                is_protected: false,
+            },
+        }
+    }
+
+    #[test]
+    fn normal_mode_allows_everything() {
+        let ws = root();
+        assert!(mode_gate_allows(
+            SessionMode::Normal,
+            "run_command",
+            ToolKind::Exec,
+            &json!({"command": "echo hi"}),
+            &[Action::RunCommand {
+                command_line: "echo hi".into(),
+                shell: Shell::Cmd,
+                cwd: PathFacts {
+                    inside_workspace: true,
+                    ..Default::default()
+                },
+                workspace_root: CanonicalPath::new(r"C:\workspace"),
+                secret_dirs: Vec::new(),
+                network: false,
+            }],
+            &ws,
+        ));
+        assert!(mode_gate_allows(
+            SessionMode::Normal,
+            "mcp__gh__list_issues",
+            ToolKind::Other,
+            &json!({}),
+            &[Action::Other],
+            &ws,
+        ));
+    }
+
+    #[test]
+    fn plan_and_spec_modes_enforce_allow_list_including_future_tools() {
+        let ws = root();
+        for mode in [SessionMode::Plan, SessionMode::Spec] {
+            // Allowed read tools
+            assert!(mode_gate_allows(
+                mode,
+                "read_file",
+                ToolKind::Read,
+                &json!({"path": "src/main.rs"}),
+                &[read_action(r"C:\workspace\src\main.rs")],
+                &ws,
+            ));
+            assert!(mode_gate_allows(
+                mode,
+                "todo_write",
+                ToolKind::Other,
+                &json!({"items": []}),
+                &[Action::Other],
+                &ws,
+            ));
+            assert!(mode_gate_allows(
+                mode,
+                "activate_skill",
+                ToolKind::Read,
+                &json!({"name": "rust-style"}),
+                &[Action::Other],
+                &ws,
+            ));
+            assert!(mode_gate_allows(
+                mode,
+                "web_search",
+                ToolKind::Search,
+                &json!({"query": "rust"}),
+                &[Action::WebSearch],
+                &ws,
+            ));
+            assert!(mode_gate_allows(
+                mode,
+                "web_fetch",
+                ToolKind::Net,
+                &json!({"url": "https://example.com"}),
+                &[Action::WebFetch {
+                    url: "https://example.com".into(),
+                    resolved_addrs: Vec::new(),
+                }],
+                &ws,
+            ));
+
+            // Future LSP tool: read actions allowed, lsp_rename blocked.
+            assert!(mode_gate_allows(
+                mode,
+                "lsp",
+                ToolKind::Read,
+                &json!({"action": "definition", "path": "src/lib.rs"}),
+                &[Action::Other],
+                &ws,
+            ));
+            assert!(!mode_gate_allows(
+                mode,
+                "lsp",
+                ToolKind::Read,
+                &json!({"action": "rename"}),
+                &[Action::Other],
+                &ws,
+            ));
+            assert!(!mode_gate_allows(
+                mode,
+                "lsp_rename",
+                ToolKind::Edit,
+                &json!({"path": "src/lib.rs", "line": 1, "character": 1, "new_name": "b"}),
+                &[write_action(r"C:\workspace\src\lib.rs", true)],
+                &ws,
+            ));
+
+            // Future memory tool: only action == "view" allowed.
+            assert!(mode_gate_allows(
+                mode,
+                "memory",
+                ToolKind::Other,
+                &json!({"action": "view"}),
+                &[Action::Other],
+                &ws,
+            ));
+            for blocked_action in ["add", "update", "remove"] {
+                assert!(
+                    !mode_gate_allows(
+                        mode,
+                        "memory",
+                        ToolKind::Other,
+                        &json!({"action": blocked_action, "text": "x"}),
+                        &[Action::Other],
+                        &ws,
+                    ),
+                    "memory {blocked_action} must be blocked in {mode:?}"
+                );
+            }
+
+            // Future MCP tools: always blocked, even if ToolKind::Read.
+            assert!(!mode_gate_allows(
+                mode,
+                "mcp__github__get_issue",
+                ToolKind::Read,
+                &json!({}),
+                &[Action::Other],
+                &ws,
+            ));
+
+            // Edit, exec, spawn, browser tools blocked.
+            for (name, kind, actions) in [
+                (
+                    "edit_file",
+                    ToolKind::Edit,
+                    vec![write_action(r"C:\workspace\src\lib.rs", true)],
+                ),
+                (
+                    "write_file",
+                    ToolKind::Edit,
+                    vec![write_action(r"C:\workspace\src\lib.rs", true)],
+                ),
+                (
+                    "apply_patch",
+                    ToolKind::Edit,
+                    vec![write_action(r"C:\workspace\src\lib.rs", true)],
+                ),
+                ("run_command", ToolKind::Exec, vec![Action::Other]),
+                (
+                    "spawn_agent",
+                    ToolKind::Agent,
+                    vec![Action::SpawnAgent {
+                        kind: AgentKind::Internal,
+                        first_use_in_session: false,
+                    }],
+                ),
+                ("browser_open", ToolKind::Browser, vec![Action::Other]),
+            ] {
+                assert!(
+                    !mode_gate_allows(mode, name, kind, &json!({}), &actions, &ws),
+                    "{name} must be blocked in {mode:?}"
+                );
+            }
+
+            // write_plan allowed only inside .windagent/plans or .windagent/specs.
+            assert!(mode_gate_allows(
+                mode,
+                "write_plan",
+                ToolKind::Edit,
+                &json!({"title": "P", "body": "B"}),
+                &[write_action(
+                    r"C:\workspace\.windagent\plans\01ABC.md",
+                    true
+                )],
+                &ws,
+            ));
+            assert!(mode_gate_allows(
+                mode,
+                "write_plan",
+                ToolKind::Edit,
+                &json!({"kind": "spec", "spec_id": "s1", "file": "tasks", "content": "- [ ] T1 a"}),
+                &[write_action(
+                    r"C:\workspace\.windagent\specs\s1\tasks.md",
+                    true
+                )],
+                &ws,
+            ));
+            assert!(!mode_gate_allows(
+                mode,
+                "write_plan",
+                ToolKind::Edit,
+                &json!({"title": "P", "body": "B"}),
+                &[write_action(r"C:\workspace\src\main.rs", true)],
+                &ws,
+            ));
+            assert!(!mode_gate_allows(
+                mode,
+                "write_plan",
+                ToolKind::Edit,
+                &json!({"title": "P", "body": "B"}),
+                &[write_action(r"C:\other\.windagent\plans\a.md", false)],
+                &ws,
+            ));
+        }
+    }
+}

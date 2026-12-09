@@ -205,6 +205,7 @@ impl Session {
         let mut empty_or_truncated_streak = 0usize;
         let mut pinned_model: Option<windagent_protocol::v3::ModelRef> = None;
         let mut pinned_protocol: Option<windagent_protocol::v3::Protocol> = None;
+        self.reset_turn_plan(turn_id);
         loop {
             if cancel.is_cancelled() {
                 return Ok(LoopEnd::Cancelled);
@@ -238,7 +239,12 @@ impl Session {
             };
             let compaction = self.compaction()?;
             let items = self.items()?;
-            let system = context::build_system(self.workspace(), compaction.as_ref(), "");
+            let extra = context::build_system_extra(&context::SystemExtraSegments {
+                memory: None,         // F7 plugs persistent memory summary here.
+                skills_catalog: None, // F4 plugs enabled skills catalog here.
+                mode_instructions: crate::prompt::mode_instructions(self.mode()?),
+            });
+            let system = context::build_system(self.workspace(), compaction.as_ref(), &extra);
             let messages = context::build_messages(self.workspace(), &items, compaction.as_ref());
             let tools = self.tool_specs()?;
 
@@ -335,6 +341,9 @@ impl Session {
                     }
                     if end.tool_calls.is_empty() {
                         if !end.text_empty && !end.truncated {
+                            if let Some(plan) = self.take_turn_plan(turn_id) {
+                                self.record_plan_proposed(plan, Some(turn_id)).await?;
+                            }
                             return Ok(LoopEnd::Completed);
                         }
                         empty_or_truncated_streak += 1;
@@ -388,6 +397,11 @@ impl Session {
         let mut usage: Option<Usage> = None;
         let mut stop_reason = "stop".to_string();
         let mut truncated = false;
+        // DES-G5-202: the <proposed_plan> tag is a plan-mode fallback only, used when
+        // write_plan was not called in this turn.
+        let allow_plan_tag_fallback = self.mode()? == windagent_protocol::v3::SessionMode::Plan
+            && !self.turn_write_plan_called(turn_id);
+        let mut tag_filter = allow_plan_tag_fallback.then(PlanTagFilter::new);
         let mut stream = pin!(gateway.stream(request, cancel.child_token()));
         loop {
             tokio::select! {
@@ -432,14 +446,20 @@ impl Session {
                         }
                         ModelEvent::TextDelta(delta) => {
                             text.push_str(&delta);
-                            self.emit_internal(
-                                SessionUpdate::AgentMessageChunk {
-                                    item_id: assistant_item_id.clone(),
-                                    text: delta,
-                                },
-                                Some(turn_id),
-                            )
-                            .await?;
+                            let visible = match tag_filter.as_mut() {
+                                Some(filter) => filter.push(&delta),
+                                None => delta,
+                            };
+                            if !visible.is_empty() {
+                                self.emit_internal(
+                                    SessionUpdate::AgentMessageChunk {
+                                        item_id: assistant_item_id.clone(),
+                                        text: visible,
+                                    },
+                                    Some(turn_id),
+                                )
+                                .await?;
+                            }
                         }
                         ModelEvent::ReasoningDelta { text: delta, signature: sig } => {
                             reasoning.push_str(&delta);
@@ -545,14 +565,59 @@ impl Session {
             })
             .collect();
 
+        let raw_text_empty = text.trim().is_empty();
+        let fallback_plan = if allow_plan_tag_fallback
+            && persisted.is_empty()
+            && !truncated
+            && !cancel.is_cancelled()
+        {
+            crate::plan::extract_proposed_plan_tag(&text)
+        } else {
+            None
+        };
+        let mut displayed_text = text.clone();
+        let mut accepted_tag = false;
+        if let Some((stripped, plan_body)) = fallback_plan
+            && let Ok(written) = crate::plan::write_plan_file(self.workspace(), None, &plan_body)
+        {
+            self.record_turn_plan(
+                turn_id,
+                crate::plan::ProposedPlanRecord {
+                    plan_id: written.plan_id,
+                    path: written.path,
+                    title: written.title,
+                    text: written.text,
+                },
+            );
+            displayed_text = stripped;
+            accepted_tag = true;
+        }
+        if let Some(filter) = tag_filter {
+            let tail = filter.finish(accepted_tag);
+            if !tail.is_empty() {
+                self.emit_internal(
+                    SessionUpdate::AgentMessageChunk {
+                        item_id: assistant_item_id.clone(),
+                        text: tail,
+                    },
+                    Some(turn_id),
+                )
+                .await?;
+            }
+        }
+
         if let Some(usage) = usage {
             self.observe_usage(usage.input)?;
         }
-        if !text.is_empty() || !reasoning.is_empty() || !persisted.is_empty() {
+        if !displayed_text.is_empty()
+            || !reasoning.is_empty()
+            || !persisted.is_empty()
+            || accepted_tag
+        {
             self.complete_item(Item::AssistantMessage {
                 item_id: assistant_item_id,
                 turn_id: turn_id.clone(),
-                text: text.clone(),
+                text: displayed_text,
                 reasoning: (!reasoning.is_empty()).then(|| ReasoningData {
                     text: reasoning.clone(),
                     signature,
@@ -578,7 +643,7 @@ impl Session {
         Ok(Ok(StreamModelOutcome {
             end: StreamEnd {
                 tool_calls: persisted,
-                text_empty: text.trim().is_empty(),
+                text_empty: raw_text_empty && !accepted_tag,
                 truncated,
             },
             model: effective_model,
@@ -746,6 +811,40 @@ impl Session {
                 ));
             }
         };
+        // Mode gate (DES-G5-102, DES-G5-201): runs after argument parsing and
+        // tool.actions(), before hooks and policy evaluation.
+        let session_mode = self.mode()?;
+        if let Err(reason) = crate::mode_gate::mode_gate_check(
+            session_mode,
+            &runtime.call.tool,
+            tool.manifest().kind,
+            args,
+            &actions,
+            self.workspace().root(),
+        ) {
+            release_spawn_claim(self, &runtime.call.tool, args);
+            return Ok(tool_result(runtime, ToolOutcome::error(reason)));
+        }
+        // Before-tool hook call site (TASK-G5-004, DES-G5-110): placed after
+        // the mode gate and before policy evaluation (no-op until F6).
+        let hook_runner = self.tool_hook_runner();
+        if let crate::hooks::BeforeToolDecision::Block { reason } = hook_runner
+            .before_tool(
+                crate::hooks::BeforeToolHookInput {
+                    session_id: self.id(),
+                    turn_id,
+                    tool_call_id: &runtime.call.tool_call_id,
+                    tool_name: &runtime.call.tool,
+                    tool_kind: tool.manifest().kind,
+                    args,
+                },
+                cancel,
+            )
+            .await
+        {
+            release_spawn_claim(self, &runtime.call.tool, args);
+            return Ok(tool_result(runtime, ToolOutcome::error(reason)));
+        }
         let rules = self.rules()?;
         let mut asks: Vec<Ask> = Vec::new();
         for action in &actions {
@@ -877,6 +976,31 @@ impl Session {
         let mut outcome = tool.execute(&ctx, args.clone()).await;
         if cancel.is_cancelled() {
             outcome = ToolOutcome::cancelled();
+        } else {
+            // After-tool hook call site (TASK-G5-004, DES-G5-110): runs after
+            // tool execution and before recording the tool result (no-op until F6).
+            let effect = hook_runner
+                .after_tool(
+                    crate::hooks::AfterToolHookInput {
+                        session_id: self.id(),
+                        turn_id,
+                        tool_call_id: &runtime.call.tool_call_id,
+                        tool_name: &runtime.call.tool,
+                        tool_kind: tool.manifest().kind,
+                        args,
+                        outcome: &outcome,
+                    },
+                    cancel,
+                )
+                .await;
+            if let Some(extra_context) = effect.additional_context
+                && !extra_context.trim().is_empty()
+            {
+                if !outcome.text.is_empty() {
+                    outcome.text.push_str("\n\n");
+                }
+                outcome.text.push_str(extra_context.trim());
+            }
         }
         Ok(tool_result(runtime, outcome))
     }
@@ -887,13 +1011,17 @@ impl Session {
         result: &ToolRunResult,
     ) -> Result<(), SessionError> {
         let path = path_attribute(&result.call.arguments);
-        let wrapped = wrap_untrusted(
-            &result.tool_name,
-            path.as_deref(),
-            &result.outcome.text,
-            result.outcome.untrusted_source.as_deref(),
-            result.outcome.untrusted_url.as_deref(),
-        );
+        let wrapped = if result.outcome.skip_untrusted {
+            result.outcome.text.clone()
+        } else {
+            wrap_untrusted(
+                &result.tool_name,
+                path.as_deref(),
+                &result.outcome.text,
+                result.outcome.untrusted_source.as_deref(),
+                result.outcome.untrusted_url.as_deref(),
+            )
+        };
         let inline_limit = result.outcome.inline_limit.unwrap_or(INLINE_TOOL_LIMIT);
         let (inline, content_ref) = fit_inline(
             self,
@@ -1221,4 +1349,97 @@ fn build_auto_context_summary(
         .chars()
         .take(windagent_gateway::auto::MAX_CONTEXT_SUMMARY_CHARS)
         .collect()
+}
+
+const PROPOSED_PLAN_OPEN: &str = "<proposed_plan>";
+const PROPOSED_PLAN_CLOSE: &str = "</proposed_plan>";
+
+/// Streams assistant text chunks while buffering the first balanced
+/// `<proposed_plan>…</proposed_plan>` block so accepted fallback plans are
+/// stripped from visible chunks and unclosed tags are flushed verbatim.
+enum PlanTagFilter {
+    Searching { pending: String },
+    InsideTag { captured: String },
+    Done { captured_raw: String },
+}
+
+impl PlanTagFilter {
+    fn new() -> Self {
+        Self::Searching {
+            pending: String::new(),
+        }
+    }
+
+    fn push(&mut self, delta: &str) -> String {
+        match self {
+            Self::Searching { pending } => {
+                pending.push_str(delta);
+                if let Some(open_idx) = pending.find(PROPOSED_PLAN_OPEN) {
+                    let mut emit = pending[..open_idx].to_string();
+                    let captured = pending[open_idx..].to_string();
+                    if let Some(close_rel) =
+                        captured[PROPOSED_PLAN_OPEN.len()..].find(PROPOSED_PLAN_CLOSE)
+                    {
+                        let close_end =
+                            PROPOSED_PLAN_OPEN.len() + close_rel + PROPOSED_PLAN_CLOSE.len();
+                        let raw_block = captured[..close_end].to_string();
+                        emit.push_str(&captured[close_end..]);
+                        *self = Self::Done {
+                            captured_raw: raw_block,
+                        };
+                    } else {
+                        *self = Self::InsideTag { captured };
+                    }
+                    return emit;
+                }
+                let keep = partial_open_suffix_len(pending);
+                let emit_end = pending.len() - keep;
+                let emit = pending[..emit_end].to_string();
+                pending.drain(..emit_end);
+                emit
+            }
+            Self::InsideTag { captured } => {
+                captured.push_str(delta);
+                if let Some(close_rel) =
+                    captured[PROPOSED_PLAN_OPEN.len()..].find(PROPOSED_PLAN_CLOSE)
+                {
+                    let close_end =
+                        PROPOSED_PLAN_OPEN.len() + close_rel + PROPOSED_PLAN_CLOSE.len();
+                    let raw_block = captured[..close_end].to_string();
+                    let after = captured[close_end..].to_string();
+                    *self = Self::Done {
+                        captured_raw: raw_block,
+                    };
+                    return after;
+                }
+                String::new()
+            }
+            Self::Done { .. } => delta.to_string(),
+        }
+    }
+
+    fn finish(self, accepted_tag: bool) -> String {
+        match self {
+            Self::Searching { pending } => pending,
+            Self::InsideTag { captured } => captured,
+            Self::Done { captured_raw } => {
+                if accepted_tag {
+                    String::new()
+                } else {
+                    captured_raw
+                }
+            }
+        }
+    }
+}
+
+fn partial_open_suffix_len(text: &str) -> usize {
+    let max_check = text.len().min(PROPOSED_PLAN_OPEN.len().saturating_sub(1));
+    for len in (1..=max_check).rev() {
+        let start = text.len() - len;
+        if text.is_char_boundary(start) && PROPOSED_PLAN_OPEN.starts_with(&text[start..]) {
+            return len;
+        }
+    }
+    0
 }

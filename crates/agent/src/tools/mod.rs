@@ -12,10 +12,12 @@ mod spawn_agent;
 mod todo;
 mod web_fetch;
 mod web_search;
+mod write_plan;
 
 pub(crate) use spawn_agent::external_agent_name;
 pub use web_fetch::{HostResolver, WebFetch};
 pub use web_search::WebSearch;
+pub use write_plan::WritePlan;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -70,6 +72,9 @@ pub struct ToolOutcome {
     pub citations: Option<Vec<SearchCitation>>,
     /// Per-outcome inline byte cap override (defaults to `INLINE_TOOL_LIMIT`).
     pub inline_limit: Option<usize>,
+    /// Skip `<untrusted>` wrapping for host-owned confirmations such as
+    /// `write_plan` (DES-G5-014).
+    pub skip_untrusted: bool,
 }
 
 impl ToolOutcome {
@@ -84,6 +89,7 @@ impl ToolOutcome {
             untrusted_url: None,
             citations: None,
             inline_limit: None,
+            skip_untrusted: false,
         }
     }
 
@@ -98,6 +104,7 @@ impl ToolOutcome {
             untrusted_url: None,
             citations: None,
             inline_limit: None,
+            skip_untrusted: false,
         }
     }
 
@@ -112,6 +119,7 @@ impl ToolOutcome {
             untrusted_url: None,
             citations: None,
             inline_limit: None,
+            skip_untrusted: false,
         }
     }
 
@@ -142,6 +150,12 @@ impl ToolOutcome {
     #[must_use]
     pub fn with_inline_limit(mut self, limit: usize) -> Self {
         self.inline_limit = Some(limit);
+        self
+    }
+
+    #[must_use]
+    pub fn without_untrusted(mut self) -> Self {
+        self.skip_untrusted = true;
         self
     }
 }
@@ -273,7 +287,23 @@ impl ToolRegistry {
         }
         registry.register(Arc::new(spawn_agent::SpawnAgent));
         registry.register(Arc::new(todo::TodoWrite));
+        registry.register_m3a_tools();
         registry
+    }
+
+    /// Central registration point for built-in M3a tools (TASK-G5-004).
+    ///
+    /// Later M3a phases add their static built-in tools here so parallel
+    /// branches do not collide elsewhere in `ToolRegistry`:
+    /// - F3 (plan/spec): `write_plan`
+    /// - F4 (skills): `activate_skill`
+    /// - F7 (memory): `memory`
+    /// - F8 (lsp): `lsp`, `lsp_rename`
+    ///
+    /// Dynamic MCP tools (`mcp__<server>__<tool>`, F5) register per-session
+    /// via [`Self::register`].
+    pub fn register_m3a_tools(&mut self) {
+        self.register(Arc::new(write_plan::WritePlan));
     }
 
     /// Returns a copy without one tool (child sessions at the depth limit).
