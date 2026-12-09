@@ -445,6 +445,7 @@ impl SessionActor {
         session
             .set_subagent_service(service)
             .map_err(|error| error.code())?;
+        state.mcp.wire_session(&session).await;
         if kind == SessionKind::Main {
             session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
                 state: Arc::downgrade(&state),
@@ -513,6 +514,7 @@ impl SessionActor {
         let service = crate::subagents::HostSubagents::new(&state);
         let _ = session.set_subagent_service(service);
         let _ = session.restore_reviews();
+        state.mcp.wire_session(&session).await;
         if session.kind().is_ok_and(|kind| kind == SessionKind::Main) {
             session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
                 state: Arc::downgrade(&state),

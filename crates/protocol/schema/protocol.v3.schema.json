@@ -3605,6 +3605,10 @@
         "decision": {
           "$ref": "#/$defs/PermissionDecision"
         },
+        "remember": {
+          "description": "SEC-G5-004: with `allow_once`, remember the approval for an MCP tool\ncall as `(server, tool, schema_hash)`. Ignored for every other ask.",
+          "type": "boolean"
+        },
         "request_id": {
           "type": "string"
         }

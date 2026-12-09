@@ -652,10 +652,11 @@ async fn respond(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let decision: PermissionDecision = params.decision;
     let mut outcome = Err(ErrorCode::ApprovalInvalid);
     for actor in actors {
-        match actor.session.permissions().respond(
+        match actor.session.permissions().respond_with(
             &params.request_id,
             decision,
             &params.approval_token,
+            params.remember.unwrap_or(false),
         ) {
             Ok(()) => return to_value(PermissionRespondResult {}),
             Err(code) => {

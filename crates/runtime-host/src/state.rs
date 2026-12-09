@@ -370,6 +370,8 @@ pub struct HostState {
     pub browser: Arc<windagent_browser::BrowserManager>,
     pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
     pub supervisor: Arc<ProcessSupervisor>,
+    pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,
+    pub mcp: Arc<crate::mcp::McpManager>,
     pub memory_extractor: Arc<MemoryExtractor>,
     pub shutdown: CancellationToken,
     notifier: RwLock<Option<crate::rpc::Notifier>>,
@@ -493,7 +495,30 @@ impl HostState {
             search_client,
             settings.web_search.clone(),
         ));
-        let supervisor = Arc::new(ProcessSupervisor::with_audit(Arc::clone(&audit)));
+        let mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore> =
+            if test_credentials.is_some() {
+                Arc::new(crate::mcp::credentials::MemoryMcpCredentialStore::new())
+            } else {
+                Arc::new(crate::mcp::credentials::PlatformMcpCredentialStore)
+            };
+        let supervisor = Arc::new(
+            ProcessSupervisor::with_audit(Arc::clone(&audit)).with_credential_resolver(Arc::new(
+                crate::mcp::credentials::SupervisorCredentialAdapter::new(Arc::clone(
+                    &mcp_credentials,
+                )),
+            )),
+        );
+        let mcp_approvals = Arc::new(crate::mcp::approvals::McpApprovalStore::open(
+            &profile_root.config_dir(),
+        ));
+        let mcp = crate::mcp::McpManager::new(
+            paths.profile,
+            Arc::clone(&supervisor),
+            Arc::clone(&mcp_credentials),
+            mcp_approvals,
+            Some(Arc::clone(&audit)),
+            settings.mcp_servers.clone().unwrap_or_default(),
+        );
         let usage_calls = Arc::new(Mutex::new(HashMap::new()));
         let host_log = Arc::new(HostLog::new(profile_root.logs_dir()));
         let shutdown = CancellationToken::new();
@@ -528,6 +553,8 @@ impl HostState {
             browser,
             checkpoints,
             supervisor,
+            mcp_credentials,
+            mcp,
             memory_extractor: Arc::new(MemoryExtractor::new()),
             shutdown,
             notifier: RwLock::new(None),
@@ -581,6 +608,25 @@ impl HostState {
             while let Some(update) = browser_rx.recv().await {
                 if let Some(notifier) = browser_state.notifier() {
                     notifier.notify_browser(update).await;
+                }
+            }
+        });
+        let mcp_state = Arc::clone(&state);
+        let mut mcp_rx = state.mcp.subscribe_status();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    () = mcp_state.shutdown.cancelled() => break,
+                    status = mcp_rx.recv() => match status {
+                        Ok(status) => {
+                            if let Some(notifier) = mcp_state.notifier() {
+                                notifier.notify_mcp_status(status).await;
+                            }
+                            mcp_state.refresh_sessions_mcp().await;
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    }
                 }
             }
         });
@@ -667,6 +713,18 @@ impl HostState {
     pub fn unregister_session(&self, id: &SessionId) {
         if let Ok(mut sessions) = self.sessions.write() {
             sessions.remove(id);
+        }
+    }
+
+    /// Refreshes registered MCP tools and policy rules on every loaded session.
+    pub async fn refresh_sessions_mcp(&self) {
+        let sessions: Vec<Arc<SessionActor>> = self
+            .sessions
+            .read()
+            .map(|sessions| sessions.values().cloned().collect())
+            .unwrap_or_default();
+        for actor in sessions {
+            self.mcp.refresh_session(&actor.session).await;
         }
     }
 
@@ -1067,6 +1125,7 @@ impl HostState {
         )
         .await;
         let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;
+        let _ = tokio::time::timeout(Duration::from_millis(500), self.mcp.shutdown()).await;
         let _ =
             tokio::time::timeout(Duration::from_millis(500), self.checkpoints.shutdown_all()).await;
         self.supervisor.shutdown();
@@ -1191,6 +1250,37 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
         && !(1..=20).contains(&web_search.max_results.get())
     {
         return Err("web_search.max_results phải từ 1 đến 20".to_string());
+    }
+    if let Some(mcp_servers) = &settings.mcp_servers {
+        let mut ids = HashSet::new();
+        for server in mcp_servers {
+            let valid_id = crate::mcp::naming::validate_server_id(&server.id)?;
+            if !ids.insert(valid_id) {
+                return Err(format!("MCP server trùng id: {}", server.id));
+            }
+            match &server.transport {
+                windagent_protocol::v3::McpTransport::Stdio { command, env, .. } => {
+                    if command.trim().is_empty() {
+                        return Err(format!("MCP server '{}' thiếu command", server.id));
+                    }
+                    for var in env {
+                        if var.name.trim().is_empty() {
+                            return Err(format!("MCP server '{}' có biến env rỗng", server.id));
+                        }
+                        crate::mcp::naming::validate_credential_target(&var.credential)?;
+                    }
+                }
+                windagent_protocol::v3::McpTransport::Http { url, headers } => {
+                    crate::mcp::net::validate_mcp_url_syntax(url)?;
+                    for header in headers {
+                        if header.name.trim().is_empty() {
+                            return Err(format!("MCP server '{}' có tên header rỗng", server.id));
+                        }
+                        crate::mcp::naming::validate_credential_target(&header.credential)?;
+                    }
+                }
+            }
+        }
     }
     if let Some(memory) = &settings.memory
         && memory.idle_after_s.get() > 86_400

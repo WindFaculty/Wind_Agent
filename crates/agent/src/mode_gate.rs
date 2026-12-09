@@ -367,13 +367,18 @@ mod tests {
                 );
             }
 
-            // Future MCP tools: always blocked, even if ToolKind::Read.
+            // Future MCP tools: always blocked, even if ToolKind::Read or read_only_hint=true.
             assert!(!mode_gate_allows(
                 mode,
                 "mcp__github__get_issue",
                 ToolKind::Read,
                 &json!({}),
-                &[Action::Other],
+                &[Action::ExternalToolCall {
+                    server: "github".into(),
+                    tool: "get_issue".into(),
+                    schema_hash: "abc".into(),
+                    read_only_hint: true,
+                }],
                 &ws,
             ));
 

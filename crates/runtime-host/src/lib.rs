@@ -3,6 +3,7 @@ pub mod budget;
 pub mod checkpoints;
 pub mod exec;
 pub mod host;
+pub mod mcp;
 pub mod memory;
 pub mod memory_service;
 pub mod model;

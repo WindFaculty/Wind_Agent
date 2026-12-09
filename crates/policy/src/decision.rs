@@ -1,5 +1,6 @@
 //! Policy decisions: hard rules, then deny list, then ask list, then allow.
 
+use std::collections::HashSet;
 use std::net::IpAddr;
 use std::sync::OnceLock;
 
@@ -12,13 +13,25 @@ use crate::command::{
 };
 use crate::net::{IpClass, classify_ip};
 
-/// User-configurable deny list. M1 has no other configurable policy.
+/// Remembered "always allow" key for an MCP tool (DES-G5-107, SEC-G5-004).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct McpApprovalKey {
+    pub server: String,
+    pub tool: String,
+    pub schema_hash: String,
+}
+
+/// User-configurable deny list plus remembered MCP tool approvals.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rules {
     /// Glob patterns (`*`, `?`) over normalised path strings.
     pub deny_path_globs: Vec<String>,
     /// Case-insensitive prefixes matched against each command statement.
     pub deny_command_prefixes: Vec<String>,
+    /// MCP server IDs that are currently disabled in settings.
+    pub disabled_mcp_servers: HashSet<String>,
+    /// Remembered "always allow" MCP approvals keyed by `(server, tool, schema_hash)`.
+    pub approved_mcp_tools: HashSet<McpApprovalKey>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +56,8 @@ const REASON_OUTSIDE: &str = "Đường dẫn nằm ngoài workspace.";
 const REASON_GIT: &str = "Lệnh git đẩy từ xa hoặc đặt lại lịch sử cần bạn xác nhận.";
 const REASON_SECRET: &str = "Tệp được đánh dấu bí mật.";
 const REASON_EXTERNAL_AGENT: &str = "Lần đầu dùng agent ngoài trong phiên này.";
+const REASON_EXTERNAL_TOOL: &str =
+    "Công cụ MCP này có thể thay đổi dữ liệu hoặc gọi dịch vụ ngoài nên cần bạn xác nhận.";
 const REASON_PRIVATE_NETWORK: &str = "Địa chỉ mạng nội bộ hoặc không công khai.";
 const REASON_BROWSER_SUBMIT: &str = "Gửi biểu mẫu, mua hàng hoặc đăng nội dung cần bạn xác nhận.";
 const REASON_BROWSER_CREDENTIAL: &str = "Nhập mật khẩu hoặc OTP trên trang cần bạn xác nhận.";
@@ -258,6 +273,28 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
                 REASON_BROWSER_DOWNLOAD,
                 details,
             )
+        }
+        Action::ExternalToolCall {
+            server,
+            tool,
+            schema_hash,
+            read_only_hint,
+        } => {
+            let server_enabled = !rules.disabled_mcp_servers.contains(server);
+            let remembered = rules.approved_mcp_tools.contains(&McpApprovalKey {
+                server: server.clone(),
+                tool: tool.clone(),
+                schema_hash: schema_hash.clone(),
+            });
+            if server_enabled && (*read_only_hint || remembered) {
+                Decision::Allow
+            } else {
+                ask(
+                    PermissionCategory::ExternalAgent,
+                    REASON_EXTERNAL_TOOL,
+                    vec![format!("{server}/{tool}")],
+                )
+            }
         }
         Action::MemoryWrite { scope } => match scope {
             MemoryScope::Workspace => Decision::Allow,
@@ -645,6 +682,7 @@ mod tests {
         let rules = Rules {
             deny_path_globs: vec![r"C:\workspace\private\*".to_string()],
             deny_command_prefixes: vec!["npm publish".to_string()],
+            ..Default::default()
         };
         assert!(matches!(
             evaluate(
@@ -784,6 +822,7 @@ mod tests {
         let rules = Rules {
             deny_path_globs: vec![r"C:\workspace\*".to_string()],
             deny_command_prefixes: vec!["curl".to_string()],
+            ..Default::default()
         };
         assert_eq!(
             evaluate(&Action::WebSearch, &Rules::default()),
@@ -950,6 +989,82 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn external_tool_call_policy_respects_read_only_enabled_and_schema_hash() {
+        let read_only = Action::ExternalToolCall {
+            server: "docs".into(),
+            tool: "search".into(),
+            schema_hash: "sha256-v1".into(),
+            read_only_hint: true,
+        };
+        let mutating = Action::ExternalToolCall {
+            server: "github".into(),
+            tool: "create_issue".into(),
+            schema_hash: "sha256-v1".into(),
+            read_only_hint: false,
+        };
+
+        // Read-only tool on an enabled server auto-runs.
+        assert_eq!(evaluate(&read_only, &Rules::default()), Decision::Allow);
+
+        // Non-read-only tool asks with PermissionCategory::ExternalAgent.
+        assert!(matches!(
+            evaluate(&mutating, &Rules::default()),
+            Decision::Ask {
+                category: PermissionCategory::ExternalAgent,
+                details,
+                ..
+            } if details == vec!["github/create_issue".to_string()]
+        ));
+
+        // Disabled server never auto-allows even when read_only_hint is true.
+        let mut disabled_rules = Rules::default();
+        disabled_rules.disabled_mcp_servers.insert("docs".into());
+        assert!(matches!(
+            evaluate(&read_only, &disabled_rules),
+            Decision::Ask {
+                category: PermissionCategory::ExternalAgent,
+                ..
+            }
+        ));
+
+        // Remembered "always allow" for (server, tool, schema_hash) allows matching calls.
+        let mut approved_rules = Rules::default();
+        approved_rules.approved_mcp_tools.insert(McpApprovalKey {
+            server: "github".into(),
+            tool: "create_issue".into(),
+            schema_hash: "sha256-v1".into(),
+        });
+        assert_eq!(evaluate(&mutating, &approved_rules), Decision::Allow);
+
+        // Changing schema_hash invalidates the remembered approval and asks again.
+        let changed_schema = Action::ExternalToolCall {
+            server: "github".into(),
+            tool: "create_issue".into(),
+            schema_hash: "sha256-v2".into(),
+            read_only_hint: false,
+        };
+        assert!(matches!(
+            evaluate(&changed_schema, &approved_rules),
+            Decision::Ask {
+                category: PermissionCategory::ExternalAgent,
+                ..
+            }
+        ));
+
+        // Disabling the server stops auto-allow, re-enabling preserves the remembered approval.
+        approved_rules.disabled_mcp_servers.insert("github".into());
+        assert!(matches!(
+            evaluate(&mutating, &approved_rules),
+            Decision::Ask {
+                category: PermissionCategory::ExternalAgent,
+                ..
+            }
+        ));
+        approved_rules.disabled_mcp_servers.remove("github");
+        assert_eq!(evaluate(&mutating, &approved_rules), Decision::Allow);
     }
 
     #[test]

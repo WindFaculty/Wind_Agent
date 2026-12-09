@@ -336,6 +336,19 @@ impl ToolRegistry {
         self.tools.remove(browser::BROWSER_TASK_TOOL_NAME);
     }
 
+    /// Removes all dynamic `mcp__*` tools registered on this session.
+    pub fn unregister_mcp_tools(&mut self) {
+        self.tools.retain(|name, _| !name.starts_with("mcp__"));
+    }
+
+    /// Replaces the dynamic `mcp__*` tools registered on this session (DES-G5-107).
+    pub fn replace_mcp_tools(&mut self, tools: Vec<Arc<dyn Tool>>) {
+        self.unregister_mcp_tools();
+        for tool in tools {
+            self.register(tool);
+        }
+    }
+
     #[must_use]
     pub fn get(&self, name: &str) -> Option<Arc<dyn Tool>> {
         self.tools.get(name).cloned()

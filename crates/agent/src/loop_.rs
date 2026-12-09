@@ -960,6 +960,24 @@ impl Session {
                         turn_id,
                     )
                     .await?;
+                    // SEC-G5-004: "remember" applies only to MCP tool calls.
+                    if self.permissions().take_remember(&request_id) {
+                        for action in &actions {
+                            if let windagent_policy::Action::ExternalToolCall {
+                                server,
+                                tool,
+                                schema_hash,
+                                ..
+                            } = action
+                            {
+                                self.remember_mcp_approval(windagent_policy::McpApprovalKey {
+                                    server: server.clone(),
+                                    tool: tool.clone(),
+                                    schema_hash: schema_hash.clone(),
+                                })?;
+                            }
+                        }
+                    }
                     secret_approved = chosen.category == PermissionCategory::SecretFile;
                     outside_approved = chosen.outside.clone();
                     network_approved = chosen.category == PermissionCategory::PrivateNetwork;

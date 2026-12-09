@@ -717,6 +717,11 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     if let Ok(mut settings) = state.settings.write() {
         *settings = params.settings.clone();
     }
+    state
+        .mcp
+        .sync_configs(params.settings.mcp_servers.as_deref().unwrap_or(&[]))
+        .await;
+    state.refresh_sessions_mcp().await;
     let sessions: Vec<Arc<crate::actors::SessionActor>> = state
         .sessions
         .read()

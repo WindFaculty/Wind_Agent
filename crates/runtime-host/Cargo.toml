@@ -11,8 +11,11 @@ g2-test-directives = []
 
 [dependencies]
 futures-util.workspace = true
+reqwest.workspace = true
+rmcp.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio = { workspace = true, features = ["net"] }
 tokio-util.workspace = true
 uuid.workspace = true
@@ -20,9 +23,11 @@ windagent-agent.workspace = true
 windagent-browser.workspace = true
 windagent-gateway.workspace = true
 windagent-platform.workspace = true
+windagent-policy.workspace = true
 windagent-protocol.workspace = true
 windagent-store.workspace = true
 windagent-workspace.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 # Enables the test-only directives (and the debug notification producer) for

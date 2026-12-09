@@ -32,6 +32,7 @@ notify = "=8.2.2"
 notify-debouncer-full = "=0.7.0"
 regex = "=1.13.2"
 reqwest = { version = "=0.12.28", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rmcp = { version = "=3.12.1", default-features = false, features = ["client", "transport-async-rw", "transport-streamable-http-client-reqwest", "reqwest", "auth"] }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 schemars = { version = "=1.2.3", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }

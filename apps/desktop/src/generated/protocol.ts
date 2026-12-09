@@ -2076,6 +2076,11 @@ export interface OllamaStatusResult {
 export interface PermissionRespondParams {
   approval_token: string;
   decision: PermissionDecision;
+  /**
+   * SEC-G5-004: with `allow_once`, remember the approval for an MCP tool
+   * call as `(server, tool, schema_hash)`. Ignored for every other ask.
+   */
+  remember?: boolean;
   request_id: string;
 }
 /**

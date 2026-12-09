@@ -29,13 +29,13 @@ pub mod token;
 
 pub use action::{
     Action, AgentKind, BrowserActionKind, BrowserTargetFacts, CanonicalPath, PathFacts, Shell,
-    action_hash, is_protected_path,
+    action_hash, canonical_schema_hash, is_protected_path,
 };
 pub use command::{
     Classification, CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, SandboxBackend, classify,
     expand_statements, sandbox_backend,
 };
-pub use decision::{Decision, Rules, evaluate, matches_submit_keyword};
+pub use decision::{Decision, McpApprovalKey, Rules, evaluate, matches_submit_keyword};
 pub use net::{IpClass, classify_ip};
 pub use secret::{is_secret_file_name, is_secret_path};
 pub use token::{ApprovalToken, ApprovalTokens};

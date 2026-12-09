@@ -642,18 +642,7 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
             "skills/set_enabled",
             json!({ "name": "s", "source": "profile", "enabled": false }),
         ),
-        (
-            "mcp/upsert",
-            json!({
-                "server": {
-                    "id": "demo",
-                    "transport": { "type": "stdio", "command": "node", "args": [], "env": [] },
-                    "enabled": false
-                }
-            }),
-        ),
         ("mcp/remove", json!({ "server_id": "demo" })),
-        ("mcp/import", json!({ "config_json": "{}" })),
         ("mcp/login", json!({ "server_id": "demo" })),
         ("mcp/logout", json!({ "server_id": "demo" })),
         ("mcp/restart", json!({ "server_id": "demo" })),
@@ -690,7 +679,7 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
         ("workspace/revoke_write", json!({ "workspace_id": "ws-1" })),
         ("workspace/grant_write", json!({ "workspace_id": "ws-1" })),
     ];
-    assert_eq!(list_cases.len() + not_found_cases.len(), 30);
+    assert_eq!(list_cases.len() + not_found_cases.len() + 2, 30);
 
     for (method, params) in not_found_cases {
         let res = host.request(id, method, params.clone());
@@ -698,7 +687,7 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
         assert_eq!(
             error_data_code(&res),
             "not_found",
-            "{method} should return not_found in F1: {res}"
+            "{method} should return not_found for unknown id: {res}"
         );
 
         let mut bad_params = params.clone();
@@ -714,6 +703,40 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
             "{method} must reject unknown fields: {bad}"
         );
     }
+
+    // F5 implemented mcp/upsert and mcp/import: verify live behavior + strict DTO validation.
+    let bad_import = host.request(id, "mcp/import", json!({ "config_json": "{}" }));
+    id += 1;
+    assert_eq!(error_data_code(&bad_import), "invalid_params");
+    let bad_import_field = host.request(
+        id,
+        "mcp/import",
+        json!({ "config_json": "{}", "unexpected_field": true }),
+    );
+    id += 1;
+    assert_eq!(error_data_code(&bad_import_field), "invalid_params");
+
+    let upsert_params = json!({
+        "server": {
+            "id": "demo",
+            "transport": { "type": "stdio", "command": "node", "args": [], "env": [] },
+            "enabled": false
+        }
+    });
+    let upserted = host.request(id, "mcp/upsert", upsert_params.clone());
+    id += 1;
+    assert_eq!(upserted["result"]["server_id"], json!("demo"), "{upserted}");
+    let mut bad_upsert = upsert_params;
+    bad_upsert
+        .as_object_mut()
+        .expect("object")
+        .insert("unexpected_field".to_string(), json!(true));
+    let bad_upsert_res = host.request(id, "mcp/upsert", bad_upsert);
+    id += 1;
+    assert_eq!(error_data_code(&bad_upsert_res), "invalid_params");
+    let removed = host.request(id, "mcp/remove", json!({ "server_id": "demo" }));
+    id += 1;
+    assert_eq!(removed["result"], json!({}), "{removed}");
 
     // workspace/list fills write_grant: "granted" in restricted mode (default)
     // and "not_applicable" in job_only mode.

@@ -6,7 +6,7 @@
 //! the one-time token before allowing the tool to run. Turn end or cancel
 //! expires every remaining token of that turn.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use tokio::sync::oneshot;
@@ -51,6 +51,8 @@ pub struct PermissionBroker {
     tokens: ApprovalTokens,
     bindings: Mutex<HashMap<String, Binding>>,
     pending: Mutex<HashMap<String, Pending>>,
+    /// Request ids answered with "remember" (SEC-G5-004), taken by the loop.
+    remembered: Mutex<HashSet<String>>,
 }
 
 impl PermissionBroker {
@@ -116,6 +118,18 @@ impl PermissionBroker {
         decision: PermissionDecision,
         token: &str,
     ) -> Result<(), ErrorCode> {
+        self.respond_with(request_id, decision, token, false)
+    }
+
+    /// Like [`Self::respond`], also recording whether the user asked to
+    /// remember an `allow_once` answer (SEC-G5-004).
+    pub fn respond_with(
+        &self,
+        request_id: &RequestId,
+        decision: PermissionDecision,
+        token: &str,
+        remember: bool,
+    ) -> Result<(), ErrorCode> {
         let binding = {
             let bindings = self.bindings.lock().map_err(|_| ErrorCode::Internal)?;
             bindings
@@ -134,8 +148,23 @@ impl PermissionBroker {
         let Some(entry) = pending.remove(request_id.as_str()) else {
             return Err(ErrorCode::ApprovalInvalid);
         };
+        if remember
+            && decision == PermissionDecision::AllowOnce
+            && let Ok(mut remembered) = self.remembered.lock()
+        {
+            remembered.insert(request_id.as_str().to_string());
+        }
         let _ = entry.sender.send(decision);
         Ok(())
+    }
+
+    /// Whether the answer to `request_id` asked to remember the approval.
+    /// Consumes the flag.
+    pub fn take_remember(&self, request_id: &RequestId) -> bool {
+        self.remembered
+            .lock()
+            .map(|mut remembered| remembered.remove(request_id.as_str()))
+            .unwrap_or(false)
     }
 
     /// Waits for an answer. Cancellation resolves the question as cancelled and
@@ -179,6 +208,9 @@ impl PermissionBroker {
     fn remove_pending(&self, request_id: &RequestId) {
         if let Ok(mut pending) = self.pending.lock() {
             pending.remove(request_id.as_str());
+        }
+        if let Ok(mut remembered) = self.remembered.lock() {
+            remembered.remove(request_id.as_str());
         }
     }
 }

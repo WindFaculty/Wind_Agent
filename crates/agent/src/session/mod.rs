@@ -45,6 +45,9 @@ use crate::context::{CompactionRecord, TokenState, apply_rewound};
 use crate::hooks::{NoopToolHookRunner, ToolHookRunner};
 use crate::permission::PermissionBroker;
 use crate::plan::{ProposedPlanRecord, SpecRecord};
+
+/// Persists a remembered MCP approval on the host (SEC-G5-004).
+pub type McpApprovalSink = Arc<dyn Fn(windagent_policy::McpApprovalKey) + Send + Sync>;
 use crate::prompt::SYSTEM_PROMPT;
 use crate::sink::{UpdateSink, WorkspaceSink};
 use crate::tools::{Tool, ToolRegistry};
@@ -280,6 +283,7 @@ pub struct Session {
     tools: Mutex<ToolRegistry>,
     tool_hook_runner: Mutex<Option<Arc<dyn ToolHookRunner>>>,
     turn_plan: Mutex<Option<TurnPlanTracker>>,
+    mcp_approval_sink: Mutex<Option<McpApprovalSink>>,
     active_spec_task: Mutex<Option<(TurnId, String, String)>>,
     subagent_service: Mutex<Option<Arc<dyn crate::subagent::SubagentService>>>,
     external_agents_used: Mutex<HashSet<String>>,
@@ -338,6 +342,7 @@ impl Session {
             tools: Mutex::new(ToolRegistry::m1()),
             tool_hook_runner: Mutex::new(None),
             turn_plan: Mutex::new(None),
+            mcp_approval_sink: Mutex::new(None),
             active_spec_task: Mutex::new(None),
             subagent_service: Mutex::new(None),
             external_agents_used: Mutex::new(HashSet::new()),
@@ -563,6 +568,7 @@ impl Session {
             tools: Mutex::new(ToolRegistry::m1()),
             tool_hook_runner: Mutex::new(None),
             turn_plan: Mutex::new(None),
+            mcp_approval_sink: Mutex::new(None),
             active_spec_task: Mutex::new(None),
             subagent_service: Mutex::new(None),
             external_agents_used: Mutex::new(HashSet::new()),
@@ -935,6 +941,47 @@ impl Session {
 
     pub fn register_tool(&self, tool: Arc<dyn Tool>) -> Result<(), SessionError> {
         self.lock(&self.tools)?.register(tool);
+        Ok(())
+    }
+
+    /// Replaces all dynamic `mcp__*` tools registered on this session (DES-G5-107).
+    pub fn replace_mcp_tools(&self, tools: Vec<Arc<dyn Tool>>) -> Result<(), SessionError> {
+        self.lock(&self.tools)?.replace_mcp_tools(tools);
+        Ok(())
+    }
+
+    /// Synchronises the MCP server disable list and remembered approvals into
+    /// this session's policy rules (DES-G5-107, SEC-G5-004).
+    pub fn update_mcp_rules(
+        &self,
+        disabled_servers: HashSet<String>,
+        approved_tools: HashSet<windagent_policy::McpApprovalKey>,
+    ) -> Result<(), SessionError> {
+        let mut rules = self.lock(&self.rules)?;
+        rules.disabled_mcp_servers = disabled_servers;
+        rules.approved_mcp_tools = approved_tools;
+        Ok(())
+    }
+
+    /// Adds one remembered MCP approval key to this session's policy rules
+    /// and hands it to the host's persistent store, when one is wired.
+    pub fn remember_mcp_approval(
+        &self,
+        key: windagent_policy::McpApprovalKey,
+    ) -> Result<(), SessionError> {
+        self.lock(&self.rules)?
+            .approved_mcp_tools
+            .insert(key.clone());
+        let sink = self.lock(&self.mcp_approval_sink)?.clone();
+        if let Some(sink) = sink {
+            sink(key);
+        }
+        Ok(())
+    }
+
+    /// Host hook that persists remembered MCP approvals (SEC-G5-004).
+    pub fn set_mcp_approval_sink(&self, sink: McpApprovalSink) -> Result<(), SessionError> {
+        *self.lock(&self.mcp_approval_sink)? = Some(sink);
         Ok(())
     }
 
