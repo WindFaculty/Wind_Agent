@@ -132,6 +132,13 @@ function ItemBody({
       </div>
     );
   }
+  if (item.kind === "system_note") {
+    return (
+      <div className="message message-system-note" data-testid="system-note">
+        <span className="muted">{vi.chat.continueNudge}</span>
+      </div>
+    );
+  }
   if (item.kind === "reasoning") {
     return (
       <details className="message message-reasoning">

@@ -431,6 +431,12 @@ button.small { padding: 0.2rem 0.5rem; font-size: 0.82rem; }
   color: var(--text);
   font-size: var(--font-14);
 }
+.message-system-note {
+  border: none;
+  background: transparent;
+  padding: var(--space-1) 0;
+  font-size: var(--font-12);
+}
 .message-assistant {
   border: none;
   background: transparent;

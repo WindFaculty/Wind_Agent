@@ -27,6 +27,8 @@ use crate::turn::TurnOutcome;
 const MAX_PARALLEL_READS: usize = 4;
 const INLINE_TOOL_LIMIT: usize = 16 * 1024;
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_CONSECUTIVE_EMPTY_NUDGES: usize = 3;
+const CONTINUE_NUDGE_TEXT: &str = "Your last reply was empty or cut off. Continue the task: call a tool or give your final answer.";
 
 /// Report persisted as `model_call_finished`.
 #[derive(Debug, Clone)]
@@ -44,6 +46,7 @@ enum LoopEnd {
     Cancelled,
     Failed(String),
     BudgetExhausted(String),
+    EmptyResponseLimit(String),
 }
 
 enum ModelFailure {
@@ -70,6 +73,8 @@ struct AssembledCall {
 
 struct StreamEnd {
     tool_calls: Vec<PersistedToolCall>,
+    text_empty: bool,
+    truncated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +86,7 @@ enum ToolBatchEnd {
 struct CallRuntime {
     call: PersistedToolCall,
     tool: Option<Arc<dyn crate::tools::Tool>>,
-    args: Value,
+    args: Result<Value, String>,
 }
 
 struct ToolRunResult {
@@ -145,6 +150,15 @@ impl Session {
                 )
                 .await
             }
+            DriveWait::Done(Ok(LoopEnd::EmptyResponseLimit(message))) => {
+                self.finish_turn(
+                    turn_id,
+                    TurnState::Failed,
+                    "empty_response_limit",
+                    Some(message),
+                )
+                .await
+            }
             DriveWait::Done(Ok(LoopEnd::Failed(message))) => {
                 self.finish_turn(turn_id, TurnState::Failed, "error", Some(message))
                     .await
@@ -188,6 +202,7 @@ impl Session {
         G: ModelGateway + Send + Sync + 'static,
     {
         let mut step = 1usize;
+        let mut empty_or_truncated_streak = 0usize;
         let mut pinned_model: Option<windagent_protocol::v3::ModelRef> = None;
         let mut pinned_protocol: Option<windagent_protocol::v3::Protocol> = None;
         loop {
@@ -311,21 +326,32 @@ impl Session {
                 Err(ModelFailure::BudgetExhausted(message)) => {
                     return Ok(LoopEnd::BudgetExhausted(message));
                 }
-                Ok(StreamModelOutcome {
-                    end: StreamEnd { tool_calls },
-                    model: actual,
-                }) => {
+                Ok(StreamModelOutcome { end, model: actual }) => {
                     if actual != model {
                         pinned_model = Some(actual);
                     }
                     if cancel.is_cancelled() {
                         return Ok(LoopEnd::Cancelled);
                     }
-                    if tool_calls.is_empty() {
-                        return Ok(LoopEnd::Completed);
+                    if end.tool_calls.is_empty() {
+                        if !end.text_empty && !end.truncated {
+                            return Ok(LoopEnd::Completed);
+                        }
+                        empty_or_truncated_streak += 1;
+                        if empty_or_truncated_streak > MAX_CONSECUTIVE_EMPTY_NUDGES {
+                            return Ok(LoopEnd::EmptyResponseLimit(
+                                "Model vẫn trả lời rỗng hoặc bị cắt sau 3 lần nhắc tiếp."
+                                    .to_string(),
+                            ));
+                        }
+                        self.persist_continue_nudge(turn_id, CONTINUE_NUDGE_TEXT.to_string())
+                            .await?;
+                        step += 1;
+                        continue;
                     }
+                    empty_or_truncated_streak = 0;
                     match self
-                        .execute_tool_calls(turn_id, &tool_calls, cancel)
+                        .execute_tool_calls(turn_id, &end.tool_calls, cancel)
                         .await?
                     {
                         ToolBatchEnd::Continue => {}
@@ -361,6 +387,7 @@ impl Session {
         let mut calls: BTreeMap<u32, AssembledCall> = BTreeMap::new();
         let mut usage: Option<Usage> = None;
         let mut stop_reason = "stop".to_string();
+        let mut truncated = false;
         let mut stream = pin!(gateway.stream(request, cancel.child_token()));
         loop {
             tokio::select! {
@@ -456,6 +483,7 @@ impl Session {
                             current.merge(&seen);
                         }
                         ModelEvent::Finish { reason } => {
+                            truncated = reason == FinishReason::Length;
                             stop_reason = finish_reason(reason).to_string();
                         }
                     },
@@ -550,6 +578,8 @@ impl Session {
         Ok(Ok(StreamModelOutcome {
             end: StreamEnd {
                 tool_calls: persisted,
+                text_empty: text.trim().is_empty(),
+                truncated,
             },
             model: effective_model,
         }))
@@ -564,13 +594,19 @@ impl Session {
         let mut runtimes = Vec::with_capacity(calls.len());
         for call in calls {
             let tool = self.tool(&call.tool)?;
-            let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
-            let title = tool_title(&call.tool, &args);
+            let args = parse_tool_arguments(&call.arguments);
+            let title = match &args {
+                Ok(value) => tool_title(&call.tool, value),
+                Err(_) => call.tool.clone(),
+            };
             let kind = tool
                 .as_ref()
                 .map(|tool| tool.manifest().kind)
                 .unwrap_or(ToolKind::Other);
-            let args_preview = preview_json(&args);
+            let args_preview = match &args {
+                Ok(value) => preview_json(value),
+                Err(_) => String::new(),
+            };
             self.emit_internal(
                 SessionUpdate::ToolCall {
                     item_id: new_item_id(),
@@ -673,18 +709,24 @@ impl Session {
         runtime: &CallRuntime,
         cancel: &CancellationToken,
     ) -> Result<ToolRunResult, SessionError> {
+        let args = match &runtime.args {
+            Ok(args) => args,
+            Err(parse_error) => {
+                return Ok(tool_result(
+                    runtime,
+                    ToolOutcome::error(format!(
+                        "Invalid JSON arguments for tool {}: {parse_error}. Re-issue the call with a valid JSON object.",
+                        runtime.call.tool
+                    )),
+                ));
+            }
+        };
         let Some(tool) = runtime.tool.clone() else {
             return Ok(tool_result(
                 runtime,
                 ToolOutcome::error(format!("Công cụ không tồn tại: {}", runtime.call.tool)),
             ));
         };
-        if runtime.args.is_null() {
-            return Ok(tool_result(
-                runtime,
-                ToolOutcome::error("Tham số công cụ không phải JSON hợp lệ.".to_string()),
-            ));
-        }
         let base_ctx = ToolContext {
             session: Arc::clone(self),
             workspace: Arc::clone(self.workspace()),
@@ -695,7 +737,7 @@ impl Session {
             secret_approved: false,
             network_approved: false,
         };
-        let actions = match tool.actions(&runtime.args, &base_ctx) {
+        let actions = match tool.actions(args, &base_ctx) {
             Ok(actions) => actions,
             Err(error) => {
                 return Ok(tool_result(
@@ -710,7 +752,7 @@ impl Session {
             match evaluate(action, &rules) {
                 Decision::Allow => {}
                 Decision::Deny { reason } => {
-                    release_spawn_claim(self, &runtime.call.tool, &runtime.args);
+                    release_spawn_claim(self, &runtime.call.tool, args);
                     return Ok(tool_result(
                         runtime,
                         ToolOutcome::error(format!("Bị chặn bởi chính sách: {reason}")),
@@ -724,7 +766,7 @@ impl Session {
                     category,
                     reason,
                     details,
-                    outside: outside_target(action, &runtime.args, self.workspace()),
+                    outside: outside_target(action, args, self.workspace()),
                 }),
             }
         }
@@ -748,7 +790,7 @@ impl Session {
                 }
             }
             let request_id = new_request_id();
-            let hash = action_hash(&runtime.call.tool, &runtime.args);
+            let hash = action_hash(&runtime.call.tool, args);
             let pending = self.permissions().request(
                 request_id.clone(),
                 self.id(),
@@ -762,8 +804,7 @@ impl Session {
                     ToolOutcome::error("Không tạo được token duyệt.".to_string()),
                 ));
             };
-            let command = runtime
-                .args
+            let command = args
                 .get("command")
                 .and_then(Value::as_str)
                 .map(str::to_string);
@@ -800,7 +841,7 @@ impl Session {
                         turn_id,
                     )
                     .await?;
-                    release_spawn_claim(self, &runtime.call.tool, &runtime.args);
+                    release_spawn_claim(self, &runtime.call.tool, args);
                     return Ok(tool_result(
                         runtime,
                         ToolOutcome::error("Người dùng từ chối".to_string()),
@@ -814,7 +855,7 @@ impl Session {
                         turn_id,
                     )
                     .await?;
-                    release_spawn_claim(self, &runtime.call.tool, &runtime.args);
+                    release_spawn_claim(self, &runtime.call.tool, args);
                     return Ok(tool_result(runtime, ToolOutcome::cancelled()));
                 }
             }
@@ -833,7 +874,7 @@ impl Session {
             secret_approved,
             network_approved,
         };
-        let mut outcome = tool.execute(&ctx, runtime.args.clone()).await;
+        let mut outcome = tool.execute(&ctx, args.clone()).await;
         if cancel.is_cancelled() {
             outcome = ToolOutcome::cancelled();
         }
@@ -952,6 +993,28 @@ fn outside_target(
             })
         }
         _ => None,
+    }
+}
+
+fn parse_tool_arguments(raw: &str) -> Result<Value, String> {
+    match serde_json::from_str::<Value>(raw) {
+        Ok(value) if value.is_object() => Ok(value),
+        Ok(other) => Err(format!(
+            "expected a JSON object, got {}",
+            json_kind_name(&other)
+        )),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn json_kind_name(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
     }
 }
 
@@ -1088,7 +1151,11 @@ fn latest_user_prompt(items: &[(u64, Item)]) -> String {
         .iter()
         .rev()
         .find_map(|(_, item)| match item {
-            Item::UserMessage { content, .. } => {
+            Item::UserMessage {
+                content,
+                system: false,
+                ..
+            } => {
                 let text = content
                     .iter()
                     .filter_map(|block| match block {
@@ -1114,16 +1181,19 @@ fn build_auto_context_summary(
     {
         summary.push_str(compaction.summary.trim());
     }
-    let last_user_seq = items
-        .iter()
-        .rev()
-        .find_map(|(seq, item)| matches!(item, Item::UserMessage { .. }).then_some(*seq));
+    let last_user_seq = items.iter().rev().find_map(|(seq, item)| {
+        matches!(item, Item::UserMessage { system: false, .. }).then_some(*seq)
+    });
     for (seq, item) in items {
         if Some(*seq) == last_user_seq {
             continue;
         }
         let line = match item {
-            Item::UserMessage { content, .. } => {
+            Item::UserMessage {
+                content,
+                system: false,
+                ..
+            } => {
                 let text = content
                     .iter()
                     .filter_map(|block| match block {

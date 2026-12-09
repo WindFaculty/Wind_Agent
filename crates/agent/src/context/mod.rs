@@ -220,7 +220,7 @@ pub fn build_messages(
                     parts.push(Part::ToolCall {
                         id: call.tool_call_id.to_string(),
                         name: call.tool.clone(),
-                        arguments_json: call.arguments.clone(),
+                        arguments_json: sanitize_tool_arguments(&call.arguments),
                     });
                 }
                 if !parts.is_empty() {
@@ -253,6 +253,13 @@ pub fn build_messages(
         }
     }
     messages
+}
+
+fn sanitize_tool_arguments(raw: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(value) if value.is_object() => raw.to_string(),
+        _ => "{}".to_string(),
+    }
 }
 
 fn render_file(
@@ -352,8 +359,14 @@ pub fn summary_request(
 
 fn render_transcript_item(item: &Item, out: &mut String) {
     match item {
-        Item::UserMessage { content, .. } => {
-            out.push_str("NGƯỜI DÙNG: ");
+        Item::UserMessage {
+            content, system, ..
+        } => {
+            out.push_str(if *system {
+                "HỆ THỐNG: "
+            } else {
+                "NGƯỜI DÙNG: "
+            });
             for block in content {
                 match block {
                     ContentBlock::Text { text } => out.push_str(text.as_str()),

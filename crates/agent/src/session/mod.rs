@@ -392,6 +392,7 @@ impl Session {
                                 .clone()
                                 .unwrap_or_else(|| TurnId::from("unknown")),
                             content,
+                            system: payload.system.unwrap_or(false),
                         },
                     ));
                 }
@@ -1536,11 +1537,39 @@ impl Session {
         turn_id: &TurnId,
         content: Vec<ContentBlock>,
     ) -> Result<u64, SessionError> {
+        self.persist_user_item(item_id, turn_id, content, false)
+            .await
+    }
+
+    /// Persists a loop-generated user-role continue nudge so replay rebuilds
+    /// the exact model conversation without marking it as human-typed.
+    pub(crate) async fn persist_continue_nudge(
+        &self,
+        turn_id: &TurnId,
+        text: String,
+    ) -> Result<u64, SessionError> {
+        self.persist_user_item(
+            new_item_id(),
+            turn_id,
+            vec![ContentBlock::Text { text }],
+            true,
+        )
+        .await
+    }
+
+    async fn persist_user_item(
+        &self,
+        item_id: ItemId,
+        turn_id: &TurnId,
+        content: Vec<ContentBlock>,
+        system: bool,
+    ) -> Result<u64, SessionError> {
         let preview = preview_of(&content);
         let item = Item::UserMessage {
             item_id: item_id.clone(),
             turn_id: turn_id.clone(),
             content: content.clone(),
+            system,
         };
         let bytes = item.context_bytes();
         let _guard = self.emit_lock.lock().await;
@@ -1550,6 +1579,7 @@ impl Session {
                     item_id: item_id.clone(),
                     text_preview: preview,
                     content: content.clone(),
+                    system: system.then_some(true),
                 }),
                 Some(turn_id),
             )
@@ -1559,8 +1589,15 @@ impl Session {
             inner.items.push((seq, item));
         }
         self.add_context_bytes(bytes)?;
-        self.send_update(seq, SessionUpdate::UserMessage { item_id, content })
-            .await;
+        self.send_update(
+            seq,
+            SessionUpdate::UserMessage {
+                item_id,
+                content,
+                system: system.then_some(true),
+            },
+        )
+        .await;
         Ok(seq)
     }
 
@@ -2042,10 +2079,15 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             parent_turn_id: parent_turn_id.clone(),
             model_ref: model_ref.clone(),
         }),
-        SessionUpdate::UserMessage { item_id, content } => StoredEvent::UserMessage(UserMessage {
+        SessionUpdate::UserMessage {
+            item_id,
+            content,
+            system,
+        } => StoredEvent::UserMessage(UserMessage {
             item_id: item_id.clone(),
             text_preview: preview_of(content),
             content: content.clone(),
+            system: *system,
         }),
         SessionUpdate::AgentMessageChunk { item_id, text } => {
             StoredEvent::ItemDelta(windagent_store::eventlog::ItemDelta {
@@ -2316,6 +2358,7 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
             } else {
                 payload.content.clone()
             },
+            system: payload.system.filter(|value| *value),
         }),
         StoredEvent::ItemDelta(payload) => match payload.kind.as_deref() {
             Some(item::KIND_AGENT_REASONING) => Some(SessionUpdate::AgentReasoningChunk {

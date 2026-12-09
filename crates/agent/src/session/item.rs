@@ -6,6 +6,7 @@ use windagent_protocol::v3::{
 };
 
 pub const KIND_USER_MESSAGE: &str = "user_message";
+pub const KIND_SYSTEM_NOTE: &str = "system_note";
 pub const KIND_AGENT_MESSAGE: &str = "agent_message";
 pub const KIND_AGENT_REASONING: &str = "agent_reasoning";
 pub const KIND_TOOL_RESULT: &str = "tool_result";
@@ -38,6 +39,8 @@ pub enum Item {
         item_id: ItemId,
         turn_id: TurnId,
         content: Vec<ContentBlock>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        system: bool,
     },
     AssistantMessage {
         item_id: ItemId,
@@ -110,7 +113,8 @@ impl Item {
     #[must_use]
     pub fn kind(&self) -> &'static str {
         match self {
-            Self::UserMessage { .. } => KIND_USER_MESSAGE,
+            Self::UserMessage { system: true, .. } => KIND_SYSTEM_NOTE,
+            Self::UserMessage { system: false, .. } => KIND_USER_MESSAGE,
             Self::AssistantMessage { .. } => KIND_AGENT_MESSAGE,
             Self::ToolResult { .. } => KIND_TOOL_RESULT,
             Self::Note { .. } => KIND_NOTE,

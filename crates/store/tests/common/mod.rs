@@ -67,6 +67,7 @@ pub fn user_message(
             item_id: item.clone(),
             text_preview: text.to_string(),
             content: Vec::new(),
+            system: None,
         }),
         ts,
     )

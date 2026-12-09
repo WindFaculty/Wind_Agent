@@ -48,7 +48,13 @@ export interface BrowserStepRecord {
   step: BrowserStep;
 }
 
-export type ChatItemKind = "user" | "assistant" | "reasoning" | "tool" | "subagent";
+export type ChatItemKind =
+  | "user"
+  | "system_note"
+  | "assistant"
+  | "reasoning"
+  | "tool"
+  | "subagent";
 
 export interface SubagentState {
   childSessionId: string;
@@ -299,7 +305,7 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
       setItem(session, seq, update.item_id, () => ({
         itemId: update.item_id,
         seq,
-        kind: "user",
+        kind: update.system ? "system_note" : "user",
         text: "",
         content: update.content,
         complete: true,

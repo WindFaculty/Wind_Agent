@@ -44,6 +44,23 @@ test("duplicate seq is ignored and items stay keyed by item_id", () => {
   expect(session?.items.u1?.content).toEqual([{ type: "text", text: "lần đầu" }]);
 });
 
+test("system user_message notifications map to system_note instead of human user items", () => {
+  const store = createSessionStore();
+  store.getState().ingest("s1", 1, {
+    type: "turn_started",
+    turn_id: "t1",
+    model_ref: MODEL,
+  });
+  store.getState().ingest("s1", 2, {
+    type: "user_message",
+    item_id: "nudge-1",
+    content: [{ type: "text", text: "Your last reply was empty or cut off." }],
+    system: true,
+  });
+  const item = store.getState().sessions.s1?.items["nudge-1"];
+  expect(item?.kind).toBe("system_note");
+});
+
 test("a seq gap buffers the event and resyncs with session/load(after_seq)", async () => {
   const store = createSessionStore();
   const calls: number[] = [];
