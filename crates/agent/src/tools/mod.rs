@@ -4,6 +4,7 @@
 //! Schema generated from a `deny_unknown_fields` params struct. Execution is
 //! async; policy is evaluated by the agent loop before a tool runs.
 
+pub mod activate_skill;
 pub mod browser;
 mod edit_tools;
 mod exec_tool;
@@ -17,6 +18,7 @@ mod web_fetch;
 mod web_search;
 mod write_plan;
 
+pub use activate_skill::ActivateSkill;
 pub(crate) use spawn_agent::external_agent_name;
 pub use web_fetch::{HostResolver, WebFetch};
 pub use web_search::{BrowserManagerSearchBackend, WebSearch};
@@ -309,6 +311,7 @@ impl ToolRegistry {
         self.register(Arc::new(write_plan::WritePlan));
         self.register(Arc::new(lsp::Lsp));
         self.register(Arc::new(lsp::Rename));
+        self.register(Arc::new(activate_skill::ActivateSkill));
         self.register(Arc::new(memory::MemoryTool));
     }
 

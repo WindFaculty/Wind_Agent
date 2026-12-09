@@ -20,7 +20,8 @@ use windagent_protocol::v3::{
     ErrorCode, HunkId, ItemId, ModeSource, ModelRef, PermissionCategory, PermissionDecision,
     PermissionExpiry, PermissionResolvedBy, PlanExecutePlace, Protocol, RequestId, RewindScope,
     SafeU64, SessionId, SessionItem, SessionMode, SessionUpdate, SessionUpdateNotification,
-    ToolCallId, TurnId, TurnState, VersionToken, WebSearchSettings, WorkspaceId, WorkspaceUpdate,
+    SkillsSettings, ToolCallId, TurnId, TurnState, VersionToken, WebSearchSettings, WorkspaceId,
+    WorkspaceUpdate,
 };
 use windagent_store::eventlog::{
     BrowserStep as StoredBrowserStep, ChangeSetFileEntry,
@@ -292,6 +293,8 @@ pub struct Session {
     external_agents_used: Mutex<HashSet<String>>,
     credentials: Mutex<Option<Arc<dyn CredentialSource>>>,
     web_search_settings: Mutex<Option<WebSearchSettings>>,
+    skills_settings: Mutex<Option<SkillsSettings>>,
+    skills_cache: Mutex<Option<crate::skills::SkillDiscovery>>,
     browser_settings: Mutex<Option<BrowserSettings>>,
     browser_decision_client: Mutex<Option<Arc<dyn DecisionClient>>>,
     gateway: Mutex<Option<Arc<Gateway>>>,
@@ -356,6 +359,8 @@ impl Session {
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
             web_search_settings: Mutex::new(None),
+            skills_settings: Mutex::new(None),
+            skills_cache: Mutex::new(None),
             browser_settings: Mutex::new(None),
             browser_decision_client: Mutex::new(None),
             gateway: Mutex::new(None),
@@ -587,6 +592,8 @@ impl Session {
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
             web_search_settings: Mutex::new(None),
+            skills_settings: Mutex::new(None),
+            skills_cache: Mutex::new(None),
             browser_settings: Mutex::new(None),
             browser_decision_client: Mutex::new(None),
             gateway: Mutex::new(None),
@@ -1150,6 +1157,61 @@ impl Session {
         if let Ok(mut slot) = self.web_search_settings.lock() {
             *slot = settings;
         }
+    }
+
+    pub fn set_skills_settings(&self, settings: Option<SkillsSettings>) {
+        if let Ok(mut slot) = self.skills_settings.lock() {
+            *slot = settings;
+        }
+        self.invalidate_skills();
+    }
+
+    #[must_use]
+    pub fn skills_settings(&self) -> Option<SkillsSettings> {
+        self.skills_settings
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    /// Clears the cached skill discovery snapshot so the next lookup or turn
+    /// rescans the workspace and profile skill directories (DES-G5-103).
+    pub fn invalidate_skills(&self) {
+        if let Ok(mut cache) = self.skills_cache.lock() {
+            *cache = None;
+        }
+    }
+
+    /// Rescans workspace and profile skill sources with current settings and
+    /// caches the result for the active turn (DES-G5-103).
+    pub fn refresh_skills(&self) -> Result<crate::skills::SkillDiscovery, SessionError> {
+        let settings = self.skills_settings();
+        let discovery = crate::skills::discover_skills(
+            Some(self.workspace.display_root()),
+            Some(self.workspace.id()),
+            self.workspace.profile(),
+            settings.as_ref(),
+        );
+        *self.lock(&self.skills_cache)? = Some(discovery.clone());
+        Ok(discovery)
+    }
+
+    /// Returns the cached skill discovery snapshot, scanning lazily if empty.
+    pub fn skills(&self) -> Result<crate::skills::SkillDiscovery, SessionError> {
+        if let Some(cached) = self.lock(&self.skills_cache)?.clone() {
+            return Ok(cached);
+        }
+        self.refresh_skills()
+    }
+
+    /// Builds the system-prompt skills catalog bounded by NFR-M3A-004 for this
+    /// session's current model context window.
+    pub fn skills_catalog(&self) -> Result<crate::skills::CatalogBuildResult, SessionError> {
+        let discovery = self.skills()?;
+        Ok(crate::skills::build_skills_catalog(
+            &discovery,
+            self.context_window(),
+        ))
     }
 
     #[must_use]

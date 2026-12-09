@@ -633,16 +633,8 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
             }),
         ),
         (
-            "skills/install",
-            json!({ "source_url": "https://example.com/skill.git" }),
-        ),
-        (
             "skills/confirm_install",
             json!({ "staging_id": "stg-1", "replace": false }),
-        ),
-        (
-            "skills/upsert",
-            json!({ "name": "s", "description": "d", "body": "b" }),
         ),
         ("skills/remove", json!({ "name": "s" })),
         (
@@ -685,8 +677,9 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
         ("workspace/revoke_write", json!({ "workspace_id": "ws-1" })),
         ("workspace/grant_write", json!({ "workspace_id": "ws-1" })),
     ];
-    // mcp/upsert, mcp/import (F5) and lsp/install (F8) are tested below.
-    assert_eq!(list_cases.len() + not_found_cases.len() + 3, 30);
+    // mcp/upsert, mcp/import (F5), lsp/install (F8) and skills/install,
+    // skills/upsert (F4) are implemented and tested below.
+    assert_eq!(list_cases.len() + not_found_cases.len() + 5, 30);
 
     for (method, params) in not_found_cases {
         let res = host.request(id, method, params.clone());
@@ -742,6 +735,40 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
     );
     id += 1;
     assert_eq!(error_data_code(&invalid), "invalid_params", "{invalid}");
+
+    // F4 implemented skills/install (non-https rejected offline) and skills/upsert.
+    let bad_scheme = host.request(
+        id,
+        "skills/install",
+        json!({ "source_url": "http://example.invalid/skill.git" }),
+    );
+    id += 1;
+    assert_eq!(error_data_code(&bad_scheme), "invalid_params");
+    let bad_install_field = host.request(
+        id,
+        "skills/install",
+        json!({ "source_url": "https://example.invalid/skill.git", "unexpected_field": true }),
+    );
+    id += 1;
+    assert_eq!(error_data_code(&bad_install_field), "invalid_params");
+
+    let bad_upsert_field = host.request(
+        id,
+        "skills/upsert",
+        json!({ "name": "s", "description": "d", "body": "b", "unexpected_field": true }),
+    );
+    id += 1;
+    assert_eq!(error_data_code(&bad_upsert_field), "invalid_params");
+    let upserted = host.request(
+        id,
+        "skills/upsert",
+        json!({ "name": "demo-s", "description": "demo", "body": "# Body" }),
+    );
+    id += 1;
+    assert_eq!(upserted["result"], json!({}));
+    let removed = host.request(id, "skills/remove", json!({ "name": "demo-s" }));
+    id += 1;
+    assert_eq!(removed["result"], json!({}));
 
     // F5 implemented mcp/upsert and mcp/import: verify live behavior + strict DTO validation.
     let bad_import = host.request(id, "mcp/import", json!({ "config_json": "{}" }));

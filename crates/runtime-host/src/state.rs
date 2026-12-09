@@ -371,6 +371,7 @@ pub struct HostState {
     pub browser: Arc<windagent_browser::BrowserManager>,
     pub browser_search: Arc<dyn windagent_gateway::search::BrowserSearchBackend>,
     pub(crate) lsp: Arc<crate::lsp::LspManager>,
+    pub skills: Arc<crate::skills::SkillManager>,
     pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub hook_approvals: Arc<HookApprovalStore>,
@@ -504,6 +505,22 @@ impl HostState {
             search_client,
             settings.web_search.clone(),
         ));
+        let mut skill_manager = crate::skills::SkillManager::new(profile_root.clone());
+        #[cfg(debug_assertions)]
+        {
+            if std::env::var("WINDAGENT_TEST_ALLOW_FILE_SKILL_URL")
+                .map(|value| value == "1")
+                .unwrap_or(false)
+            {
+                skill_manager = skill_manager.with_allow_file_urls(true);
+            }
+            if let Ok(raw_ms) = std::env::var("WINDAGENT_TEST_SKILL_STAGING_TTL_MS")
+                && let Ok(ms) = raw_ms.trim().parse::<u64>()
+            {
+                skill_manager = skill_manager.with_staging_ttl(Duration::from_millis(ms));
+            }
+        }
+        let skills = Arc::new(skill_manager);
         let mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore> =
             if test_credentials.is_some() {
                 Arc::new(crate::mcp::credentials::MemoryMcpCredentialStore::new())
@@ -572,6 +589,7 @@ impl HostState {
             browser,
             browser_search,
             lsp,
+            skills,
             checkpoints,
             supervisor,
             hook_approvals,

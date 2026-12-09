@@ -106,6 +106,26 @@ impl ProfileRoot {
         self.root.join("cache")
     }
 
+    /// Profile skill store root (`<profile>/skills`).
+    pub fn skills_dir(&self) -> PathBuf {
+        self.root.join("skills")
+    }
+
+    /// Skills installed from Git after preview confirmation (`<profile>/skills/installed`).
+    pub fn skills_installed_dir(&self) -> PathBuf {
+        self.skills_dir().join("installed")
+    }
+
+    /// User-authored skills created via `skills/upsert` (`<profile>/skills/authored`).
+    pub fn skills_authored_dir(&self) -> PathBuf {
+        self.skills_dir().join("authored")
+    }
+
+    /// Host staging directory for two-phase Git skill installs (`<profile>/cache/skills-staging`).
+    pub fn skills_staging_dir(&self) -> PathBuf {
+        self.cache_dir().join("skills-staging")
+    }
+
     /// Per-workspace checkpoint storage directory (`<profile>/checkpoints/<workspace_id>`).
     pub fn checkpoints_dir(&self, workspace_id: &WorkspaceId) -> PathBuf {
         self.root.join("checkpoints").join(workspace_id.as_str())

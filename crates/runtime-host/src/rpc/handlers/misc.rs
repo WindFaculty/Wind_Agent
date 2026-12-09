@@ -714,6 +714,7 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     {
         state.gateway.track_decision_model(&driver.model);
     }
+    let previous_skills = state.settings_snapshot().skills;
     if let Ok(mut settings) = state.settings.write() {
         *settings = params.settings.clone();
     }
@@ -746,6 +747,9 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
             .set_web_search_settings(params.settings.web_search.clone());
         session
             .session
+            .set_skills_settings(params.settings.skills.clone());
+        session
+            .session
             .set_browser_settings(params.settings.browser.clone());
         let browser_enabled = params
             .settings
@@ -761,6 +765,11 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
             .map(|memory| memory.enabled)
             .unwrap_or(true);
         session.session.set_memory_enabled(memory_enabled);
+    }
+    let skills_changed = params.settings.skills != previous_skills;
+    drop(_guard);
+    if skills_changed {
+        super::skills::notify_all_workspaces_skills_changed(state).await;
     }
     to_value(SettingsUpdateResult {
         settings: params.settings,

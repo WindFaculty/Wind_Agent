@@ -23,10 +23,7 @@ use windagent_protocol::v3::{
     McpLogoutResult, McpRemoveParams, McpRemoveResult, McpRestartParams, McpRestartResult,
     McpTransport, McpUpsertParams, McpUpsertResult, MemoryAction, MemoryDeleteParams,
     MemoryDeleteResult, MemoryListParams, MemoryListResult, MemoryScope, MemorySource,
-    MemoryUndoParams, MemoryUpdateParams, MemoryUpdateResult, RewindScope, RpcError,
-    SKILLS_CONFIRM_INSTALL, SKILLS_INSTALL, SKILLS_LIST, SKILLS_REMOVE, SKILLS_SET_ENABLED,
-    SKILLS_UPSERT, SkillsConfirmInstallParams, SkillsInstallParams, SkillsListParams,
-    SkillsListResult, SkillsRemoveParams, SkillsSetEnabledParams, SkillsUpsertParams, WorkspaceId,
+    MemoryUndoParams, MemoryUpdateParams, MemoryUpdateResult, RewindScope, RpcError, WorkspaceId,
 };
 use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
 
@@ -38,27 +35,6 @@ use crate::checkpoints::CheckpointError;
 use crate::hooks;
 use crate::rpc::Router;
 use crate::state::HostState;
-
-pub(crate) fn register_skills(router: &mut Router) {
-    router.register(SKILLS_LIST, "skills", |ctx, params| {
-        Box::pin(skills_list(ctx, params))
-    });
-    router.register(SKILLS_INSTALL, "skills", |ctx, params| {
-        Box::pin(skills_install(ctx, params))
-    });
-    router.register(SKILLS_CONFIRM_INSTALL, "skills", |ctx, params| {
-        Box::pin(skills_confirm_install(ctx, params))
-    });
-    router.register(SKILLS_UPSERT, "skills", |ctx, params| {
-        Box::pin(skills_upsert(ctx, params))
-    });
-    router.register(SKILLS_REMOVE, "skills", |ctx, params| {
-        Box::pin(skills_remove(ctx, params))
-    });
-    router.register(SKILLS_SET_ENABLED, "skills", |ctx, params| {
-        Box::pin(skills_set_enabled(ctx, params))
-    });
-}
 
 pub(crate) fn register_mcp(router: &mut Router) {
     router.register(MCP_LIST, "mcp", |ctx, params| {
@@ -127,36 +103,6 @@ pub(crate) fn register_lsp(router: &mut Router) {
     router.register_detailed(LSP_INSTALL, "lsp", |ctx, params| {
         Box::pin(lsp_install(ctx, params))
     });
-}
-
-async fn skills_list(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: SkillsListParams = parse(params)?;
-    to_value(SkillsListResult { skills: Vec::new() })
-}
-
-async fn skills_install(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: SkillsInstallParams = parse(params)?;
-    Err(ErrorCode::NotFound)
-}
-
-async fn skills_confirm_install(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: SkillsConfirmInstallParams = parse(params)?;
-    Err(ErrorCode::NotFound)
-}
-
-async fn skills_upsert(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: SkillsUpsertParams = parse(params)?;
-    Err(ErrorCode::NotFound)
-}
-
-async fn skills_remove(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: SkillsRemoveParams = parse(params)?;
-    Err(ErrorCode::NotFound)
-}
-
-async fn skills_set_enabled(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: SkillsSetEnabledParams = parse(params)?;
-    Err(ErrorCode::NotFound)
 }
 
 async fn mcp_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {

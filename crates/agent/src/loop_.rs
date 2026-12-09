@@ -214,6 +214,7 @@ impl Session {
         let mut pinned_model: Option<windagent_protocol::v3::ModelRef> = None;
         let mut pinned_protocol: Option<windagent_protocol::v3::Protocol> = None;
         self.reset_turn_plan(turn_id);
+        let _ = self.refresh_skills();
         self.clear_hook_stop(turn_id);
 
         // DES-G5-109 / DES-G5-110: `UserPromptSubmit` runs once per prompted
@@ -293,9 +294,10 @@ impl Session {
             } else {
                 None
             };
+            let skills_catalog = self.skills_catalog()?.text;
             let extra = context::build_system_extra(&context::SystemExtraSegments {
                 memory: memory_segment.as_deref(), // F7 plugs persistent memory summary here.
-                skills_catalog: None,              // F4 plugs enabled skills catalog here.
+                skills_catalog: skills_catalog.as_deref(),
                 mode_instructions: crate::prompt::mode_instructions(self.mode()?),
             });
             let system = context::build_system(self.workspace(), compaction.as_ref(), &extra);
@@ -1291,6 +1293,11 @@ fn finish_reason(reason: FinishReason) -> &'static str {
 fn tool_title(name: &str, args: &Value) -> String {
     if let Some(path) = args.get("path").and_then(Value::as_str) {
         return format!("{name}: {path}");
+    }
+    if name == "activate_skill"
+        && let Some(skill) = args.get("name").and_then(Value::as_str)
+    {
+        return format!("{name}: {}", truncate_chars(skill, 80));
     }
     if let Some(command) = args.get("command").and_then(Value::as_str) {
         return format!("{name}: {}", truncate_chars(command, 80));

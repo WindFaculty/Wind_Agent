@@ -22,6 +22,7 @@ pub mod plan;
 pub mod prompt;
 pub mod session;
 pub mod sink;
+pub mod skills;
 pub mod subagent;
 pub mod tools;
 pub mod turn;

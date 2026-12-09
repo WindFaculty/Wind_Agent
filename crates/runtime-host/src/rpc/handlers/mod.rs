@@ -8,6 +8,7 @@ mod files;
 mod m3a;
 mod misc;
 mod session;
+pub(crate) mod skills;
 mod workspace;
 
 use std::sync::Arc;
@@ -54,7 +55,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, misc::register_settings);
     register_group(&mut router, misc::register_agents);
     register_group(&mut router, misc::register_blob);
-    register_group(&mut router, m3a::register_skills);
+    register_group(&mut router, skills::register);
     register_group(&mut router, m3a::register_mcp);
     register_group(&mut router, m3a::register_hooks);
     register_group(&mut router, m3a::register_memory);

@@ -449,6 +449,7 @@ impl SessionActor {
         session.set_command_timeout_s(settings.command_timeout_s.get());
         session.set_credentials(Arc::clone(&state.credentials));
         session.set_web_search_settings(settings.web_search.clone());
+        session.set_skills_settings(settings.skills.clone());
         session.set_gateway(Arc::clone(&state.gateway));
         session.set_browser_settings(settings.browser.clone());
         session.set_browser_manager(Arc::clone(&state.browser));
@@ -470,6 +471,17 @@ impl SessionActor {
         session
             .set_subagent_service(service)
             .map_err(|error| error.code())?;
+        if state
+            .skills
+            .check_workspace_changed(workspace.id(), workspace.display_root())
+            && let Some(notifier) = state.notifier()
+        {
+            notifier
+                .notify_skills_changed(windagent_protocol::v3::SkillsChangedNotification {
+                    workspace_id: workspace.id().clone(),
+                })
+                .await;
+        }
         let hook_runner = Arc::new(crate::hooks::HostHookRunner::new(
             Arc::clone(&state),
             workspace.id().clone(),
@@ -528,6 +540,7 @@ impl SessionActor {
         session.set_max_steps(settings.max_steps.get() as usize);
         session.set_credentials(Arc::clone(&state.credentials));
         session.set_web_search_settings(settings.web_search.clone());
+        session.set_skills_settings(settings.skills.clone());
         session.set_gateway(Arc::clone(&state.gateway));
         session.set_browser_settings(settings.browser.clone());
         session.set_browser_manager(Arc::clone(&state.browser));
@@ -555,6 +568,17 @@ impl SessionActor {
         ));
         session.set_tool_hook_runner(hook_runner);
         let _ = session.restore_reviews();
+        if state
+            .skills
+            .check_workspace_changed(workspace.workspace.id(), workspace.workspace.display_root())
+            && let Some(notifier) = state.notifier()
+        {
+            notifier
+                .notify_skills_changed(windagent_protocol::v3::SkillsChangedNotification {
+                    workspace_id: workspace.workspace.id().clone(),
+                })
+                .await;
+        }
         state.mcp.wire_session(&session).await;
         if session.kind().is_ok_and(|kind| kind == SessionKind::Main) {
             session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
