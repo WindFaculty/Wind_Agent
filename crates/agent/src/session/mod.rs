@@ -282,6 +282,9 @@ pub struct Session {
     rules: Mutex<Rules>,
     tools: Mutex<ToolRegistry>,
     tool_hook_runner: Mutex<Option<Arc<dyn ToolHookRunner>>>,
+    session_start_hook_fired: AtomicBool,
+    session_end_hook_fired: AtomicBool,
+    hook_stop: Mutex<Option<(TurnId, String)>>,
     turn_plan: Mutex<Option<TurnPlanTracker>>,
     mcp_approval_sink: Mutex<Option<McpApprovalSink>>,
     active_spec_task: Mutex<Option<(TurnId, String, String)>>,
@@ -341,6 +344,9 @@ impl Session {
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
             tool_hook_runner: Mutex::new(None),
+            session_start_hook_fired: AtomicBool::new(false),
+            session_end_hook_fired: AtomicBool::new(false),
+            hook_stop: Mutex::new(None),
             turn_plan: Mutex::new(None),
             mcp_approval_sink: Mutex::new(None),
             active_spec_task: Mutex::new(None),
@@ -567,6 +573,9 @@ impl Session {
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
             tool_hook_runner: Mutex::new(None),
+            session_start_hook_fired: AtomicBool::new(false),
+            session_end_hook_fired: AtomicBool::new(false),
+            hook_stop: Mutex::new(None),
             turn_plan: Mutex::new(None),
             mcp_approval_sink: Mutex::new(None),
             active_spec_task: Mutex::new(None),
@@ -800,6 +809,109 @@ impl Session {
             .lock()
             .ok()
             .and_then(|slot| slot.clone())
+    }
+
+    /// Persists and emits a `HookRan` update in this session's event log (DES-G5-003).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn emit_hook_ran(
+        &self,
+        event: String,
+        hook_id: String,
+        tool: Option<String>,
+        outcome: windagent_protocol::v3::HookOutcome,
+        exit_code: Option<SafeU64>,
+        duration_ms: SafeU64,
+        summary: Option<String>,
+        turn_id: Option<&TurnId>,
+    ) -> Result<u64, SessionError> {
+        self.emit_internal(
+            SessionUpdate::HookRan {
+                event,
+                hook_id,
+                tool,
+                outcome,
+                exit_code,
+                duration_ms,
+                summary,
+            },
+            turn_id,
+        )
+        .await
+    }
+
+    /// Records a hook-requested stop (`{"continue": false}`) for `turn_id`.
+    pub fn request_hook_stop(&self, turn_id: &TurnId, reason: String) {
+        if let Ok(mut slot) = self.hook_stop.lock() {
+            *slot = Some((turn_id.clone(), reason));
+        }
+    }
+
+    pub(crate) fn clear_hook_stop(&self, turn_id: &TurnId) {
+        if let Ok(mut slot) = self.hook_stop.lock()
+            && slot.as_ref().is_some_and(|(tid, _)| tid == turn_id)
+        {
+            slot.take();
+        }
+    }
+
+    pub(crate) fn take_hook_stop(&self, turn_id: &TurnId) -> Option<String> {
+        let mut slot = self.hook_stop.lock().ok()?;
+        if slot.as_ref().is_some_and(|(tid, _)| tid == turn_id) {
+            slot.take().map(|(_, reason)| reason)
+        } else {
+            None
+        }
+    }
+
+    /// Appends additional context injected by a hook as a system note item.
+    pub async fn record_hook_context(
+        &self,
+        turn_id: &TurnId,
+        text: String,
+    ) -> Result<u64, SessionError> {
+        self.complete_item(Item::Note {
+            item_id: new_item_id(),
+            turn_id: turn_id.clone(),
+            text,
+        })
+        .await
+    }
+
+    /// Fires the `SessionEnd` hook at most once for this session (DES-G5-109).
+    pub async fn fire_session_end_hook(&self) {
+        if self.session_end_hook_fired.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let runner = self.tool_hook_runner();
+        let _ = runner
+            .on_session_end(
+                crate::hooks::SessionEndHookInput {
+                    session_id: self.id(),
+                },
+                &CancellationToken::new(),
+            )
+            .await;
+    }
+
+    async fn maybe_fire_session_start_hook(&self, turn_id: &TurnId) {
+        if self.session_start_hook_fired.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let runner = self.tool_hook_runner();
+        let outcome = runner
+            .on_session_start(
+                crate::hooks::SessionStartHookInput {
+                    session_id: self.id(),
+                    turn_id,
+                },
+                &CancellationToken::new(),
+            )
+            .await;
+        if let Some(ctx) = outcome.additional_context
+            && !ctx.trim().is_empty()
+        {
+            let _ = self.record_hook_context(turn_id, ctx).await;
+        }
     }
 
     pub(crate) fn reset_turn_plan(&self, turn_id: &TurnId) {
@@ -1743,6 +1855,7 @@ impl Session {
         self.start_turn_checkpoint(&turn_id, &cancel);
         self.persist_user_message(new_item_id(), &turn_id, content)
             .await?;
+        self.maybe_fire_session_start_hook(&turn_id).await;
         Ok(turn_id)
     }
 
@@ -1815,6 +1928,7 @@ impl Session {
             text: RESUME_NOTE.to_string(),
         })
         .await?;
+        self.maybe_fire_session_start_hook(&turn_id).await;
         Ok(turn_id)
     }
 
@@ -1869,6 +1983,16 @@ impl Session {
         {
             start.cancel.cancel();
         }
+        let runner = self.tool_hook_runner();
+        let _ = runner
+            .on_interrupt(
+                crate::hooks::InterruptHookInput {
+                    session_id: self.id(),
+                    turn_id: &target,
+                },
+                &CancellationToken::new(),
+            )
+            .await;
         Ok(TurnState::CancelRequested)
     }
 
@@ -2004,8 +2128,24 @@ impl Session {
             }
             return Ok(existing);
         }
-        // Clear any unconsumed turn plan tracker for this turn.
+        // Clear any unconsumed turn plan tracker and hook stop for this turn.
         let _ = self.take_turn_plan(turn_id);
+        self.clear_hook_stop(turn_id);
+        // DES-G5-109: `Stop` fires on normal or error turn completion (not cancel/interrupt).
+        if matches!(state, TurnState::Completed | TurnState::Failed) {
+            let runner = self.tool_hook_runner();
+            let _ = runner
+                .on_stop(
+                    crate::hooks::StopHookInput {
+                        session_id: self.id(),
+                        turn_id,
+                        turn_state: state,
+                        stop_reason,
+                    },
+                    &CancellationToken::new(),
+                )
+                .await;
+        }
         // DES-G5-203: if a spec task launched for this turn is still `running`
         // when the turn ends, reset it to `pending` and emit `SpecUpdated`.
         let pending_spec_reset = self.active_spec_task.lock().ok().and_then(|mut slot| {
@@ -2564,6 +2704,7 @@ impl Session {
     }
 
     pub async fn close(&self) -> Result<(), SessionError> {
+        self.fire_session_end_hook().await;
         self.checkpoint_shutdown.cancel();
         let writer = self.writer.lock().await.take();
         if let Some(writer) = writer {

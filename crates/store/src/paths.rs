@@ -83,6 +83,11 @@ impl ProfileRoot {
         self.root.join("config")
     }
 
+    /// Host-owned workspace hook approval store (`<profile>/config/hook-approvals.json`, SEC-G5-003).
+    pub fn hook_approvals_path(&self) -> PathBuf {
+        self.config_dir().join("hook-approvals.json")
+    }
+
     pub fn logs_dir(&self) -> PathBuf {
         self.root.join("logs")
     }

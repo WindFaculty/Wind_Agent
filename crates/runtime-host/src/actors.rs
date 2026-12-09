@@ -445,6 +445,13 @@ impl SessionActor {
         session
             .set_subagent_service(service)
             .map_err(|error| error.code())?;
+        let hook_runner = Arc::new(crate::hooks::HostHookRunner::new(
+            Arc::clone(&state),
+            workspace.id().clone(),
+            workspace.display_root().to_path_buf(),
+            &session,
+        ));
+        session.set_tool_hook_runner(hook_runner);
         state.mcp.wire_session(&session).await;
         if kind == SessionKind::Main {
             session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
@@ -513,6 +520,13 @@ impl SessionActor {
         session.set_memory_enabled(memory_enabled);
         let service = crate::subagents::HostSubagents::new(&state);
         let _ = session.set_subagent_service(service);
+        let hook_runner = Arc::new(crate::hooks::HostHookRunner::new(
+            Arc::clone(&state),
+            workspace.workspace.id().clone(),
+            workspace.workspace.display_root().to_path_buf(),
+            &session,
+        ));
+        session.set_tool_hook_runner(hook_runner);
         let _ = session.restore_reviews();
         state.mcp.wire_session(&session).await;
         if session.kind().is_ok_and(|kind| kind == SessionKind::Main) {
@@ -639,6 +653,7 @@ impl SessionActor {
             .memory_extractor
             .cancel_pending(self.session.id());
         self.stop_indexer();
+        self.session.fire_session_end_hook().await;
         self.state.browser.stop_session(self.session.id()).await;
         self.state
             .supervisor

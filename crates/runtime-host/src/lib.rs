@@ -2,6 +2,7 @@ pub mod actors;
 pub mod budget;
 pub mod checkpoints;
 pub mod exec;
+pub mod hooks;
 pub mod host;
 pub mod mcp;
 pub mod memory;

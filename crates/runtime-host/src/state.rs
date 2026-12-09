@@ -46,6 +46,7 @@ use windagent_workspace::{Workspace, WorkspaceRegistry, changeset::cleanup_termi
 
 use crate::{
     actors::{SessionActor, WorkspaceActor},
+    hooks::HookApprovalStore,
     memory::HostPaths,
     memory_service::MemoryExtractor,
     supervisor::ProcessSupervisor,
@@ -370,6 +371,7 @@ pub struct HostState {
     pub browser: Arc<windagent_browser::BrowserManager>,
     pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
     pub supervisor: Arc<ProcessSupervisor>,
+    pub hook_approvals: Arc<HookApprovalStore>,
     pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,
     pub mcp: Arc<crate::mcp::McpManager>,
     pub memory_extractor: Arc<MemoryExtractor>,
@@ -519,6 +521,7 @@ impl HostState {
             Some(Arc::clone(&audit)),
             settings.mcp_servers.clone().unwrap_or_default(),
         );
+        let hook_approvals = Arc::new(HookApprovalStore::open(profile_root.hook_approvals_path()));
         let usage_calls = Arc::new(Mutex::new(HashMap::new()));
         let host_log = Arc::new(HostLog::new(profile_root.logs_dir()));
         let shutdown = CancellationToken::new();
@@ -553,6 +556,7 @@ impl HostState {
             browser,
             checkpoints,
             supervisor,
+            hook_approvals,
             mcp_credentials,
             mcp,
             memory_extractor: Arc::new(MemoryExtractor::new()),
@@ -1108,11 +1112,25 @@ impl HostState {
         // DES-G3-002: turns get up to ~1.8 s to stop (killing child process
         // trees included) so they finish as interrupted; the rest of the 2 s
         // budget flushes logs. The bridge waits 3 s before killing the host.
-        let _ = tokio::time::timeout(
-            Duration::from_millis(1800),
-            futures_util::future::join_all(cancels),
-        )
-        .await;
+        // SessionEnd hooks run concurrently with the turn-cancellation wait
+        // (DES-G5-109) so both timeouts fit inside the 2 s budget and the
+        // log/audit flushes below still run.
+        let session_ends: Vec<_> = sessions
+            .iter()
+            .map(|session| session.session.fire_session_end_hook())
+            .collect();
+        let (turns, hooks) = tokio::join!(
+            tokio::time::timeout(
+                Duration::from_millis(1800),
+                futures_util::future::join_all(cancels),
+            ),
+            tokio::time::timeout(
+                Duration::from_millis(1200),
+                futures_util::future::join_all(session_ends),
+            ),
+        );
+        let _ = turns;
+        let _ = hooks;
         let mut flushes = Vec::new();
         for session in &sessions {
             // Project whatever the turn wrote before the log writer closes.

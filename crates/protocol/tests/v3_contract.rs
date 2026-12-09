@@ -783,7 +783,14 @@ fn m3a_protocol_types_round_trip_and_reject_unknown_fields() {
             hash: "0123456789abcdef".to_string(),
             enabled: true,
             on_failure_block: true,
+            scripts: vec![HookScriptContent {
+                path: "scripts/check.ps1".to_string(),
+                sha256: "abcdef0123456789".to_string(),
+                content: "Write-Output '{}'".to_string(),
+            }],
+            warnings: vec!["unresolved script: ../outside.ps1".to_string()],
         }],
+        warnings: vec![],
     });
     round_trip_strict(&HooksApproveParams {
         workspace_id: Some(WorkspaceId::from("ws-1")),

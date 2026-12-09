@@ -74,6 +74,17 @@ pub struct HookDecl {
     pub on_failure: Option<HookOnFailure>,
 }
 
+/// One in-workspace script file referenced by a hook command, included in
+/// `hooks/list` so the approval dialog can display full script contents
+/// (SEC-G5-003, DES-G5-010, UI-G5-006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HookScriptContent {
+    pub path: String,
+    pub sha256: String,
+    pub content: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HookView {
@@ -97,6 +108,10 @@ pub struct HookView {
     pub hash: String,
     pub enabled: bool,
     pub on_failure_block: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scripts: Vec<HookScriptContent>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -109,6 +124,8 @@ pub struct HooksListParams {
 #[serde(deny_unknown_fields)]
 pub struct HooksListResult {
     pub hooks: Vec<HookView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

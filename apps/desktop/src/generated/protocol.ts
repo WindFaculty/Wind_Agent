@@ -1430,6 +1430,19 @@ export interface HookDecl {
   type: HookKind;
 }
 /**
+ * One in-workspace script file referenced by a hook command, included in
+ * `hooks/list` so the approval dialog can display full script contents
+ * (SEC-G5-003, DES-G5-010, UI-G5-006).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HookScriptContent".
+ */
+export interface HookScriptContent {
+  content: string;
+  path: string;
+  sha256: string;
+}
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "HookView".
  */
@@ -1443,7 +1456,9 @@ export interface HookView {
   hook_id: string;
   matcher?: string;
   on_failure_block: boolean;
+  scripts?: HookScriptContent[];
   source: HookSource;
+  warnings?: string[];
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1475,6 +1490,7 @@ export interface HooksListParams {
  */
 export interface HooksListResult {
   hooks: HookView[];
+  warnings?: string[];
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

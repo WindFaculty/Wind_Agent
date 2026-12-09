@@ -134,6 +134,8 @@ pub enum MockStep {
     Text(String),
     /// Sends one text delta and then never finishes the stream.
     Stall,
+    /// Returns HTTP 500 with an error body.
+    Error(String),
 }
 
 #[derive(Clone)]
@@ -276,6 +278,7 @@ async fn chat_handler(State(state): State<MockState>, headers: HeaderMap, body: 
     match step {
         MockStep::Text(text) => sse_response(text_events(&text)),
         MockStep::ToolCalls(calls) => sse_response(tool_events(&calls)),
+        MockStep::Error(message) => (StatusCode::INTERNAL_SERVER_ERROR, message).into_response(),
         MockStep::Stall => {
             let body = format!(
                 "data: {}\n\n",
@@ -540,7 +543,7 @@ impl HostProcess {
                 "client_info": { "name": "e2e", "version": "0.1.0" },
                 "requested_capabilities": [
                     "workspace", "fs", "session", "permission", "changeset",
-                    "models", "credentials", "usage", "settings", "agents", "blob"
+                    "models", "credentials", "usage", "settings", "agents", "blob", "hooks"
                 ],
             }),
         );

@@ -9,31 +9,33 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use windagent_agent::{add_entry, delete_entry, list_memories, undo_batch, update_entry};
 use windagent_protocol::v3::{
     CHECKPOINT_DIFF, CHECKPOINT_LIST, CHECKPOINT_RESTORE, CheckpointDiffParams,
     CheckpointDiffResult, CheckpointKind, CheckpointListParams, CheckpointListResult,
     CheckpointRestoreParams, CheckpointRestoreResult, ErrorCode, HOOKS_APPROVE, HOOKS_LIST,
-    HOOKS_SET_ENABLED, HooksApproveParams, HooksListParams, HooksListResult, HooksSetEnabledParams,
-    LSP_INSTALL, LspInstallParams, MCP_IMPORT, MCP_LIST, MCP_LOGIN, MCP_LOGOUT, MCP_REMOVE,
-    MCP_RESTART, MCP_UPSERT, MEMORY_DELETE, MEMORY_LIST, MEMORY_UNDO, MEMORY_UPDATE,
-    McpImportParams, McpImportResult, McpListParams, McpListResult, McpLoginParams, McpLoginResult,
-    McpLogoutParams, McpLogoutResult, McpRemoveParams, McpRemoveResult, McpRestartParams,
-    McpRestartResult, McpTransport, McpUpsertParams, McpUpsertResult, MemoryAction,
-    MemoryDeleteParams, MemoryDeleteResult, MemoryListParams, MemoryListResult, MemoryScope,
-    MemorySource, MemoryUndoParams, MemoryUpdateParams, MemoryUpdateResult, RewindScope,
-    SKILLS_CONFIRM_INSTALL, SKILLS_INSTALL, SKILLS_LIST, SKILLS_REMOVE, SKILLS_SET_ENABLED,
-    SKILLS_UPSERT, SkillsConfirmInstallParams, SkillsInstallParams, SkillsListParams,
-    SkillsListResult, SkillsRemoveParams, SkillsSetEnabledParams, SkillsUpsertParams, WorkspaceId,
+    HOOKS_SET_ENABLED, HookSource, HooksApproveParams, HooksApproveResult, HooksListParams,
+    HooksListResult, HooksSetEnabledParams, HooksSetEnabledResult, LSP_INSTALL, LspInstallParams,
+    MCP_IMPORT, MCP_LIST, MCP_LOGIN, MCP_LOGOUT, MCP_REMOVE, MCP_RESTART, MCP_UPSERT,
+    MEMORY_DELETE, MEMORY_LIST, MEMORY_UNDO, MEMORY_UPDATE, McpImportParams, McpImportResult,
+    McpListParams, McpListResult, McpLoginParams, McpLoginResult, McpLogoutParams, McpLogoutResult,
+    McpRemoveParams, McpRemoveResult, McpRestartParams, McpRestartResult, McpTransport,
+    McpUpsertParams, McpUpsertResult, MemoryAction, MemoryDeleteParams, MemoryDeleteResult,
+    MemoryListParams, MemoryListResult, MemoryScope, MemorySource, MemoryUndoParams,
+    MemoryUpdateParams, MemoryUpdateResult, RewindScope, SKILLS_CONFIRM_INSTALL, SKILLS_INSTALL,
+    SKILLS_LIST, SKILLS_REMOVE, SKILLS_SET_ENABLED, SKILLS_UPSERT, SkillsConfirmInstallParams,
+    SkillsInstallParams, SkillsListParams, SkillsListResult, SkillsRemoveParams,
+    SkillsSetEnabledParams, SkillsUpsertParams, WorkspaceId,
 };
-use windagent_store::ProfileRoot;
+use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
 
 use super::{
     HandlerResult, HostContext, parse, require_session, require_workspace, safe, to_value,
 };
 use crate::actors::SessionActor;
 use crate::checkpoints::CheckpointError;
+use crate::hooks;
 use crate::rpc::Router;
 use crate::state::HostState;
 
@@ -311,19 +313,212 @@ async fn mcp_restart(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     })
 }
 
-async fn hooks_list(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: HooksListParams = parse(params)?;
-    to_value(HooksListResult { hooks: Vec::new() })
+fn workspace_root_for(state: &HostState, workspace_id: &WorkspaceId) -> Option<PathBuf> {
+    if let Some(actor) = state.workspace(workspace_id) {
+        return Some(actor.workspace.display_root().to_path_buf());
+    }
+    state
+        .record(workspace_id)
+        .map(|record| PathBuf::from(record.root))
 }
 
-async fn hooks_approve(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: HooksApproveParams = parse(params)?;
-    Err(ErrorCode::NotFound)
+fn is_workspace_hook_in_any_open_workspace(state: &HostState, hook_id: &str) -> bool {
+    let roots: Vec<PathBuf> = state
+        .workspaces
+        .read()
+        .map(|map| {
+            map.values()
+                .map(|actor| actor.workspace.display_root().to_path_buf())
+                .collect()
+        })
+        .unwrap_or_default();
+    roots.iter().any(|root| {
+        hooks::load_workspace_hooks(root)
+            .hooks
+            .iter()
+            .any(|hook| hook.hook_id() == hook_id)
+    })
 }
 
-async fn hooks_set_enabled(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: HooksSetEnabledParams = parse(params)?;
-    Err(ErrorCode::NotFound)
+async fn hooks_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: HooksListParams = parse(params)?;
+    let state = ctx.state();
+    let settings = state.settings_snapshot();
+    let ws_root = workspace_root_for(state, &params.workspace_id);
+    let loaded = hooks::load_merged_hooks(&settings, ws_root.as_deref());
+    let views = loaded
+        .hooks
+        .iter()
+        .map(|hook| {
+            hooks::build_hook_view(
+                hook,
+                Some(&params.workspace_id),
+                ws_root.as_deref(),
+                &state.hook_approvals,
+                settings.hooks.as_ref(),
+            )
+        })
+        .collect();
+    to_value(HooksListResult {
+        hooks: views,
+        warnings: loaded.warnings,
+    })
+}
+
+async fn hooks_approve(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: HooksApproveParams = parse(params)?;
+    let state = ctx.state();
+    let settings = state.settings_snapshot();
+
+    let (hook, ws_context) = match params.workspace_id.as_ref() {
+        Some(ws_id) => {
+            let ws_root = workspace_root_for(state, ws_id).ok_or(ErrorCode::NotFound)?;
+            let ws_hooks = hooks::load_workspace_hooks(&ws_root);
+            if let Some(found) = ws_hooks
+                .hooks
+                .into_iter()
+                .find(|entry| entry.hook_id() == params.hook_id)
+            {
+                (found, Some((ws_id.clone(), ws_root)))
+            } else if let Some(found) = hooks::load_profile_hooks(&settings)
+                .hooks
+                .into_iter()
+                .find(|entry| entry.hook_id() == params.hook_id)
+            {
+                (found, Some((ws_id.clone(), ws_root)))
+            } else {
+                return Err(ErrorCode::NotFound);
+            }
+        }
+        None => {
+            if let Some(found) = hooks::load_profile_hooks(&settings)
+                .hooks
+                .into_iter()
+                .find(|entry| entry.hook_id() == params.hook_id)
+            {
+                (found, None)
+            } else if is_workspace_hook_in_any_open_workspace(state, &params.hook_id) {
+                return Err(ErrorCode::InvalidParams);
+            } else {
+                return Err(ErrorCode::NotFound);
+            }
+        }
+    };
+
+    let hook_id = hook.hook_id();
+    let analysis = match ws_context.as_ref() {
+        Some((_, root)) => hooks::analyze_command_scripts(hook.effective_command(), root),
+        None => hooks::ScriptAnalysis::default(),
+    };
+    // Oversized scripts are never shown in full, so they cannot be approved:
+    // fail before any hash comparison and store nothing.
+    if analysis.oversized {
+        return Err(ErrorCode::InvalidParams);
+    }
+    let current_hash = hooks::compute_approval_hash(&hook_id, &analysis.scripts);
+    if current_hash != params.approved_hash {
+        return Err(ErrorCode::HookChanged {
+            hook_id,
+            current_hash,
+        });
+    }
+
+    if hook.source == HookSource::Workspace {
+        let Some((ws_id, _)) = ws_context else {
+            return Err(ErrorCode::InvalidParams);
+        };
+        state
+            .hook_approvals
+            .set(&ws_id, &hook_id, &current_hash)
+            .map_err(|_| ErrorCode::Internal)?;
+        let _ = state.audit.append(AuditRecord::new(
+            AuditKind::Hook,
+            json!({
+                "action": "approve",
+                "workspace_id": ws_id.as_str(),
+                "hook_id": hook_id,
+                "hash": current_hash,
+            }),
+        ));
+    }
+
+    to_value(HooksApproveResult {
+        hook_id,
+        hash: current_hash,
+    })
+}
+
+async fn hooks_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: HooksSetEnabledParams = parse(params)?;
+    let state = ctx.state();
+    let settings_snapshot = state.settings_snapshot();
+
+    let (source, scoped_ws_id) = match params.workspace_id.as_ref() {
+        Some(ws_id) => {
+            let ws_root = workspace_root_for(state, ws_id).ok_or(ErrorCode::NotFound)?;
+            let ws_hooks = hooks::load_workspace_hooks(&ws_root);
+            if ws_hooks
+                .hooks
+                .iter()
+                .any(|entry| entry.hook_id() == params.hook_id)
+            {
+                (HookSource::Workspace, Some(ws_id.clone()))
+            } else if hooks::load_profile_hooks(&settings_snapshot)
+                .hooks
+                .iter()
+                .any(|entry| entry.hook_id() == params.hook_id)
+            {
+                (HookSource::Profile, None)
+            } else {
+                return Err(ErrorCode::NotFound);
+            }
+        }
+        None => {
+            if hooks::load_profile_hooks(&settings_snapshot)
+                .hooks
+                .iter()
+                .any(|entry| entry.hook_id() == params.hook_id)
+            {
+                (HookSource::Profile, None)
+            } else if is_workspace_hook_in_any_open_workspace(state, &params.hook_id) {
+                return Err(ErrorCode::InvalidParams);
+            } else {
+                return Err(ErrorCode::NotFound);
+            }
+        }
+    };
+
+    let key = hooks::disabled_key(source, scoped_ws_id.as_ref(), &params.hook_id);
+    {
+        let _guard = state.settings_lock.lock().await;
+        let mut updated = state.settings_snapshot();
+        let hooks_cfg = updated.hooks.get_or_insert_with(Default::default);
+        if params.enabled {
+            hooks_cfg.disabled.retain(|entry| entry != &key);
+        } else if !hooks_cfg.disabled.iter().any(|entry| entry == &key) {
+            hooks_cfg.disabled.push(key);
+        }
+        crate::state::save_settings(&state.profile_root, &updated)
+            .map_err(|_| ErrorCode::Internal)?;
+        if let Ok(mut slot) = state.settings.write() {
+            *slot = updated;
+        }
+    }
+
+    let _ = state.audit.append(AuditRecord::new(
+        AuditKind::Hook,
+        json!({
+            "action": "set_enabled",
+            "workspace_id": scoped_ws_id.as_ref().map(|id| id.as_str()),
+            "hook_id": params.hook_id,
+            "enabled": params.enabled,
+        }),
+    ));
+
+    to_value(HooksSetEnabledResult {
+        hook_id: params.hook_id,
+        enabled: params.enabled,
+    })
 }
 
 fn workspace_memory_dir(state: &HostState, workspace_id: &WorkspaceId) -> Option<PathBuf> {

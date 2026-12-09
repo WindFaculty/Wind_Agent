@@ -1905,6 +1905,27 @@
       ],
       "type": "string"
     },
+    "HookScriptContent": {
+      "additionalProperties": false,
+      "description": "One in-workspace script file referenced by a hook command, included in\n`hooks/list` so the approval dialog can display full script contents\n(SEC-G5-003, DES-G5-010, UI-G5-006).",
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "content"
+      ],
+      "type": "object"
+    },
     "HookSource": {
       "enum": [
         "workspace",
@@ -1942,8 +1963,20 @@
         "on_failure_block": {
           "type": "boolean"
         },
+        "scripts": {
+          "items": {
+            "$ref": "#/$defs/HookScriptContent"
+          },
+          "type": "array"
+        },
         "source": {
           "$ref": "#/$defs/HookSource"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -2011,6 +2044,12 @@
         "hooks": {
           "items": {
             "$ref": "#/$defs/HookView"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
           },
           "type": "array"
         }

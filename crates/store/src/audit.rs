@@ -40,6 +40,7 @@ pub enum AuditKind {
     Credential,
     Checkpoint,
     Process,
+    Hook,
     Memory,
 }
 

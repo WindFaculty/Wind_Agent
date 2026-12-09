@@ -38,7 +38,8 @@ pub use exec::{
 pub use external::{ExternalContext, ExternalLoopback};
 pub use hooks::{
     AfterToolEffect, AfterToolHookInput, BeforeToolDecision, BeforeToolHookInput,
-    NoopToolHookRunner, ToolHookRunner,
+    HookLifecycleOutcome, InterruptHookInput, NoopToolHookRunner, SessionEndHookInput,
+    SessionStartHookInput, StopHookInput, ToolHookRunner, UserPromptHookInput,
 };
 pub use memory::{
     ExtractionOutcome, ExtractionRunReport, MAX_INJECTED_MEMORY_TOKENS, MAX_MEMORY_FILE_TOKENS,

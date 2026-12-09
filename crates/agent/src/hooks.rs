@@ -8,7 +8,7 @@
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{SessionId, ToolCallId, ToolKind, TurnId};
+use windagent_protocol::v3::{SessionId, ToolCallId, ToolKind, TurnId, TurnState};
 
 use crate::tools::ToolOutcome;
 
@@ -51,7 +51,57 @@ pub struct AfterToolEffect {
     pub additional_context: Option<String>,
 }
 
-/// Hook runner plugged into `execute_one` after the mode gate.
+/// Context handed to the `SessionStart` hook call site.
+#[derive(Debug, Clone)]
+pub struct SessionStartHookInput<'a> {
+    pub session_id: &'a SessionId,
+    pub turn_id: &'a TurnId,
+}
+
+/// Context handed to the `UserPromptSubmit` hook call site.
+#[derive(Debug, Clone)]
+pub struct UserPromptHookInput<'a> {
+    pub session_id: &'a SessionId,
+    pub turn_id: &'a TurnId,
+    pub prompt: &'a str,
+}
+
+/// Context handed to the `Stop` hook call site.
+#[derive(Debug, Clone)]
+pub struct StopHookInput<'a> {
+    pub session_id: &'a SessionId,
+    pub turn_id: &'a TurnId,
+    pub turn_state: TurnState,
+    pub stop_reason: &'a str,
+}
+
+/// Context handed to the `Interrupt` hook call site.
+#[derive(Debug, Clone)]
+pub struct InterruptHookInput<'a> {
+    pub session_id: &'a SessionId,
+    pub turn_id: &'a TurnId,
+}
+
+/// Context handed to the `SessionEnd` hook call site.
+#[derive(Debug, Clone)]
+pub struct SessionEndHookInput<'a> {
+    pub session_id: &'a SessionId,
+}
+
+/// Outcome returned by lifecycle hook events (`SessionStart`,
+/// `UserPromptSubmit`, `Stop`, `Interrupt`, `SessionEnd`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HookLifecycleOutcome {
+    /// Blocking reason (honored on `UserPromptSubmit`, ignored on non-blocking events).
+    pub blocked: Option<String>,
+    /// Additional context injected into the session before the model call.
+    pub additional_context: Option<String>,
+    /// Stop reason when a hook outputs `{"continue": false}`.
+    pub stop_reason: Option<String>,
+}
+
+/// Hook runner plugged into `execute_one` after the mode gate and into session
+/// lifecycle points (DES-G5-109, DES-G5-110).
 pub trait ToolHookRunner: Send + Sync {
     /// Runs after the mode gate and before policy evaluation (DES-G5-110).
     fn before_tool<'a>(
@@ -67,6 +117,51 @@ pub trait ToolHookRunner: Send + Sync {
         input: AfterToolHookInput<'a>,
         cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, AfterToolEffect>;
+
+    /// Runs once on the first turn of a created or loaded session (`SessionStart`).
+    fn on_session_start<'a>(
+        &'a self,
+        _input: SessionStartHookInput<'a>,
+        _cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, HookLifecycleOutcome> {
+        Box::pin(async { HookLifecycleOutcome::default() })
+    }
+
+    /// Runs before the first model call of a prompted turn (`UserPromptSubmit`).
+    fn on_user_prompt_submit<'a>(
+        &'a self,
+        _input: UserPromptHookInput<'a>,
+        _cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, HookLifecycleOutcome> {
+        Box::pin(async { HookLifecycleOutcome::default() })
+    }
+
+    /// Runs when a turn finishes normally or with an error (`Stop`).
+    fn on_stop<'a>(
+        &'a self,
+        _input: StopHookInput<'a>,
+        _cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, HookLifecycleOutcome> {
+        Box::pin(async { HookLifecycleOutcome::default() })
+    }
+
+    /// Runs when an active turn is cancelled (`Interrupt`).
+    fn on_interrupt<'a>(
+        &'a self,
+        _input: InterruptHookInput<'a>,
+        _cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, HookLifecycleOutcome> {
+        Box::pin(async { HookLifecycleOutcome::default() })
+    }
+
+    /// Runs when a session closes (`SessionEnd`).
+    fn on_session_end<'a>(
+        &'a self,
+        _input: SessionEndHookInput<'a>,
+        _cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, HookLifecycleOutcome> {
+        Box::pin(async { HookLifecycleOutcome::default() })
+    }
 }
 
 /// Default no-op hook runner used until F6 wires command hooks.

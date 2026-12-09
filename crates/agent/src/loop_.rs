@@ -43,6 +43,7 @@ pub struct ModelCallReport {
 
 enum LoopEnd {
     Completed,
+    HookStopped,
     Cancelled,
     Failed(String),
     BudgetExhausted(String),
@@ -140,6 +141,10 @@ impl Session {
                 self.finish_turn(turn_id, TurnState::Completed, "end_turn", None)
                     .await
             }
+            DriveWait::Done(Ok(LoopEnd::HookStopped)) => {
+                self.finish_turn(turn_id, TurnState::Completed, "hook_stop", None)
+                    .await
+            }
             DriveWait::Done(Ok(LoopEnd::Cancelled)) => self.close_cancelled(turn_id).await,
             DriveWait::Done(Ok(LoopEnd::BudgetExhausted(message))) => {
                 self.finish_turn(
@@ -209,6 +214,47 @@ impl Session {
         let mut pinned_model: Option<windagent_protocol::v3::ModelRef> = None;
         let mut pinned_protocol: Option<windagent_protocol::v3::Protocol> = None;
         self.reset_turn_plan(turn_id);
+        self.clear_hook_stop(turn_id);
+
+        // DES-G5-109 / DES-G5-110: `UserPromptSubmit` runs once per prompted
+        // turn before the first model call and may block, inject context, or
+        // stop the turn.
+        if let Some(prompt_text) = turn_user_prompt(&self.items()?, turn_id) {
+            let hook_runner = self.tool_hook_runner();
+            let prompt_outcome = hook_runner
+                .on_user_prompt_submit(
+                    crate::hooks::UserPromptHookInput {
+                        session_id: self.id(),
+                        turn_id,
+                        prompt: &prompt_text,
+                    },
+                    cancel,
+                )
+                .await;
+            if cancel.is_cancelled() {
+                return Ok(LoopEnd::Cancelled);
+            }
+            if let Some(reason) = prompt_outcome.blocked {
+                self.complete_item(Item::Error {
+                    item_id: new_item_id(),
+                    turn_id: turn_id.clone(),
+                    message: reason.clone(),
+                })
+                .await?;
+                return Ok(LoopEnd::Failed(reason));
+            }
+            if let Some(ctx) = prompt_outcome.additional_context
+                && !ctx.trim().is_empty()
+            {
+                self.record_hook_context(turn_id, ctx).await?;
+            }
+            if let Some(stop_reason) = prompt_outcome.stop_reason {
+                if !stop_reason.trim().is_empty() {
+                    self.record_hook_context(turn_id, stop_reason).await?;
+                }
+                return Ok(LoopEnd::HookStopped);
+            }
+        }
         loop {
             if cancel.is_cancelled() {
                 return Ok(LoopEnd::Cancelled);
@@ -371,7 +417,14 @@ impl Session {
                         .execute_tool_calls(turn_id, &end.tool_calls, cancel)
                         .await?
                     {
-                        ToolBatchEnd::Continue => {}
+                        ToolBatchEnd::Continue => {
+                            if let Some(stop_reason) = self.take_hook_stop(turn_id) {
+                                if !stop_reason.trim().is_empty() {
+                                    self.record_hook_context(turn_id, stop_reason).await?;
+                                }
+                                return Ok(LoopEnd::HookStopped);
+                            }
+                        }
                         ToolBatchEnd::Cancelled => return Ok(LoopEnd::Cancelled),
                     }
                 }
@@ -722,6 +775,15 @@ impl Session {
             });
 
         for chunk in reads.chunks(MAX_PARALLEL_READS) {
+            if cancel.is_cancelled() {
+                return Ok(ToolBatchEnd::Cancelled);
+            }
+            // Peek (take + restore; the post-batch check in drive_turn
+            // consumes the flag) so a hook-stopped turn starts no new group.
+            if let Some(reason) = self.take_hook_stop(turn_id) {
+                self.request_hook_stop(turn_id, reason);
+                return Ok(ToolBatchEnd::Continue);
+            }
             let futures = chunk
                 .iter()
                 .map(|runtime| self.execute_one(turn_id, runtime, cancel));
@@ -737,6 +799,16 @@ impl Session {
         }
         let mut index = 0usize;
         while index < others.len() {
+            if cancel.is_cancelled() {
+                return Ok(ToolBatchEnd::Cancelled);
+            }
+            // Peek (take + restore; the post-batch check in drive_turn
+            // consumes the flag) so a hook-stopped turn runs no remaining
+            // call of this batch, sequential or parallel group alike.
+            if let Some(reason) = self.take_hook_stop(turn_id) {
+                self.request_hook_stop(turn_id, reason);
+                return Ok(ToolBatchEnd::Continue);
+            }
             // Up to three consecutive `spawn_agent` calls of one step run in
             // parallel (DES-G3-033); every other non-read tool stays
             // sequential in model order.
@@ -1332,6 +1404,28 @@ where
         }
     }
     Ok(text)
+}
+
+fn turn_user_prompt(items: &[(u64, Item)], turn_id: &TurnId) -> Option<String> {
+    items.iter().rev().find_map(|(_, item)| match item {
+        Item::UserMessage {
+            turn_id: item_turn_id,
+            content,
+            system: false,
+            ..
+        } if item_turn_id == turn_id => {
+            let text = content
+                .iter()
+                .filter_map(|block| match block {
+                    windagent_protocol::v3::ContentBlock::Text { text } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            Some(text)
+        }
+        _ => None,
+    })
 }
 
 fn latest_user_prompt(items: &[(u64, Item)]) -> String {

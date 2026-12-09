@@ -123,6 +123,26 @@ async fn close(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     if removed.is_none() {
         return Err(ErrorCode::NotFound);
     }
+    // Close open sessions belonging to this workspace so SessionEnd hooks run
+    // before workspace processes are terminated (DES-G5-109, TASK-G5-007).
+    let closing_sessions: Vec<Arc<crate::actors::SessionActor>> = state
+        .sessions
+        .write()
+        .map(|mut sessions| {
+            let ids: Vec<_> = sessions
+                .iter()
+                .filter(|(_, actor)| actor.workspace_id == params.workspace_id)
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| sessions.remove(&id))
+                .collect()
+        })
+        .unwrap_or_default();
+    for actor in closing_sessions {
+        actor.cancel_running().await;
+        actor.close().await;
+    }
     state
         .supervisor
         .stop_workspace(params.workspace_id.as_str());
