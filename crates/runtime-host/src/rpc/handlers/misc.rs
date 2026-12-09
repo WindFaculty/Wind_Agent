@@ -678,6 +678,18 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
             .external_agents
             .iter()
             .filter_map(|entry| entry.model.as_ref()),
+    )
+    .chain(
+        params
+            .settings
+            .memory
+            .as_ref()
+            .into_iter()
+            .flat_map(|memory| {
+                [memory.model.as_ref(), memory.fallback_model.as_ref()]
+                    .into_iter()
+                    .flatten()
+            }),
     ) {
         super::validate_model(state, model).await?;
     }
@@ -733,6 +745,13 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
             .map(|browser| browser.enabled)
             .unwrap_or(true);
         let _ = session.session.set_browser_enabled(browser_enabled);
+        let memory_enabled = params
+            .settings
+            .memory
+            .as_ref()
+            .map(|memory| memory.enabled)
+            .unwrap_or(true);
+        session.session.set_memory_enabled(memory_enabled);
     }
     to_value(SettingsUpdateResult {
         settings: params.settings,

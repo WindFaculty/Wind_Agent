@@ -670,7 +670,7 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
         ),
         (
             "memory/update",
-            json!({ "scope": "user", "text": "prefer terse output" }),
+            json!({ "scope": "user", "memory_id": "m-1", "text": "prefer terse output" }),
         ),
         (
             "memory/delete",

@@ -8,6 +8,7 @@ pub mod browser;
 mod edit_tools;
 mod exec_tool;
 mod file_tools;
+mod memory;
 mod spawn_agent;
 mod todo;
 mod web_fetch;
@@ -304,6 +305,7 @@ impl ToolRegistry {
     /// via [`Self::register`].
     pub fn register_m3a_tools(&mut self) {
         self.register(Arc::new(write_plan::WritePlan));
+        self.register(Arc::new(memory::MemoryTool));
     }
 
     /// Returns a copy without one tool (child sessions at the depth limit).

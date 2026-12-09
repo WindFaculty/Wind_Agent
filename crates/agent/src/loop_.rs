@@ -72,7 +72,7 @@ struct AssembledCall {
 }
 
 struct StreamEnd {
-    tool_calls: Vec<PersistedToolCall>,
+    tool_calls: Vec<(PersistedToolCall, Option<String>)>,
     text_empty: bool,
     truncated: bool,
 }
@@ -239,9 +239,14 @@ impl Session {
             };
             let compaction = self.compaction()?;
             let items = self.items()?;
+            let memory_segment = if self.memory_enabled() {
+                crate::memory::build_prompt_memory_segment(self.workspace())
+            } else {
+                None
+            };
             let extra = context::build_system_extra(&context::SystemExtraSegments {
-                memory: None,         // F7 plugs persistent memory summary here.
-                skills_catalog: None, // F4 plugs enabled skills catalog here.
+                memory: memory_segment.as_deref(), // F7 plugs persistent memory summary here.
+                skills_catalog: None,              // F4 plugs enabled skills catalog here.
                 mode_instructions: crate::prompt::mode_instructions(self.mode()?),
             });
             let system = context::build_system(self.workspace(), compaction.as_ref(), &extra);
@@ -547,27 +552,39 @@ impl Session {
             }
         }
 
-        let persisted: Vec<PersistedToolCall> = calls
+        let tool_calls: Vec<_> = calls
             .into_values()
             .filter(|call| !call.name.is_empty())
-            .map(|call| PersistedToolCall {
-                tool_call_id: windagent_protocol::v3::ToolCallId::from(if call.id.is_empty() {
-                    format!("call-{}", call.index)
-                } else {
-                    call.id
-                }),
-                tool: call.name,
-                arguments: if call.arguments.trim().is_empty() {
+            .map(|call| {
+                let raw_args = if call.arguments.trim().is_empty() {
                     "{}".to_string()
                 } else {
                     call.arguments
-                },
+                };
+                let (arguments, raw_memory_args) = if call.name == "memory" {
+                    (
+                        windagent_protocol::redaction::redact_secrets(&raw_args).0,
+                        Some(raw_args),
+                    )
+                } else {
+                    (raw_args, None)
+                };
+                let persisted = PersistedToolCall {
+                    tool_call_id: windagent_protocol::v3::ToolCallId::from(if call.id.is_empty() {
+                        format!("call-{}", call.index)
+                    } else {
+                        call.id
+                    }),
+                    tool: call.name,
+                    arguments,
+                };
+                (persisted, raw_memory_args)
             })
             .collect();
 
         let raw_text_empty = text.trim().is_empty();
         let fallback_plan = if allow_plan_tag_fallback
-            && persisted.is_empty()
+            && tool_calls.is_empty()
             && !truncated
             && !cancel.is_cancelled()
         {
@@ -611,7 +628,7 @@ impl Session {
         }
         if !displayed_text.is_empty()
             || !reasoning.is_empty()
-            || !persisted.is_empty()
+            || !tool_calls.is_empty()
             || accepted_tag
         {
             self.complete_item(Item::AssistantMessage {
@@ -622,7 +639,7 @@ impl Session {
                     text: reasoning.clone(),
                     signature,
                 }),
-                tool_calls: persisted.clone(),
+                tool_calls: tool_calls.iter().map(|(call, _)| call.clone()).collect(),
             })
             .await?;
         }
@@ -642,7 +659,7 @@ impl Session {
             .await?;
         Ok(Ok(StreamModelOutcome {
             end: StreamEnd {
-                tool_calls: persisted,
+                tool_calls,
                 text_empty: raw_text_empty && !accepted_tag,
                 truncated,
             },
@@ -653,11 +670,11 @@ impl Session {
     async fn execute_tool_calls(
         self: &Arc<Self>,
         turn_id: &TurnId,
-        calls: &[PersistedToolCall],
+        calls: &[(PersistedToolCall, Option<String>)],
         cancel: &CancellationToken,
     ) -> Result<ToolBatchEnd, SessionError> {
         let mut runtimes = Vec::with_capacity(calls.len());
-        for call in calls {
+        for (call, raw_memory_args) in calls {
             let tool = self.tool(&call.tool)?;
             let args = parse_tool_arguments(&call.arguments);
             let title = match &args {
@@ -687,7 +704,9 @@ impl Session {
             runtimes.push(CallRuntime {
                 call: call.clone(),
                 tool,
-                args,
+                args: raw_memory_args
+                    .as_deref()
+                    .map_or(args, parse_tool_arguments),
             });
         }
 
@@ -1011,7 +1030,7 @@ impl Session {
         result: &ToolRunResult,
     ) -> Result<(), SessionError> {
         let path = path_attribute(&result.call.arguments);
-        let wrapped = if result.outcome.skip_untrusted {
+        let mut wrapped = if result.outcome.skip_untrusted {
             result.outcome.text.clone()
         } else {
             wrap_untrusted(
@@ -1022,6 +1041,9 @@ impl Session {
                 result.outcome.untrusted_url.as_deref(),
             )
         };
+        if result.tool_name == "memory" {
+            wrapped = windagent_protocol::redaction::redact_secrets(&wrapped).0;
+        }
         let inline_limit = result.outcome.inline_limit.unwrap_or(INLINE_TOOL_LIMIT);
         let (inline, content_ref) = fit_inline(
             self,

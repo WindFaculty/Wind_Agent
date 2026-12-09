@@ -167,7 +167,24 @@ fn redact_bearer_tokens(input: &str) -> (String, bool) {
 }
 
 fn redact_prefixed_tokens(input: &str) -> (String, bool) {
-    let prefixes = ["sk-", "ghp_", "github_pat_"];
+    let prefixes = [
+        "sk-",
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_",
+        "github_pat_",
+        "AKIA",
+        "ASIA",
+        "AIza",
+        "xoxb-",
+        "xoxp-",
+        "xoxa-",
+        "xoxr-",
+        "glpat-",
+        "hf_",
+    ];
     let mut current = input.to_string();
     let mut changed = false;
 
@@ -176,7 +193,10 @@ fn redact_prefixed_tokens(input: &str) -> (String, bool) {
         let mut cursor = 0usize;
         while let Some(rel) = current[cursor..].find(prefix) {
             let idx = cursor + rel;
-            let boundary_ok = idx == 0 || !is_token_char(current.as_bytes()[idx - 1]);
+            let boundary_ok = idx == 0 || {
+                let prev = current.as_bytes()[idx - 1];
+                !prev.is_ascii_alphanumeric() && !matches!(prev, b'_' | b'-')
+            };
             let mut end = idx + prefix.len();
             while end < current.len() && is_token_char(current.as_bytes()[end]) {
                 end += 1;
@@ -200,7 +220,20 @@ fn redact_prefixed_tokens(input: &str) -> (String, bool) {
 
 fn redact_key_value_secrets(input: &str) -> (String, bool) {
     let lower = input.to_ascii_lowercase();
-    let keys = ["api_key", "api-key", "apikey"];
+    let keys = [
+        "aws_secret_access_key",
+        "aws_access_key_id",
+        "client_secret",
+        "access_token",
+        "auth_token",
+        "api_key",
+        "api-key",
+        "apikey",
+        "password",
+        "passwd",
+        "secret",
+        "token",
+    ];
     let mut output = String::with_capacity(input.len());
     let mut cursor = 0usize;
     let mut changed = false;
@@ -209,13 +242,20 @@ fn redact_key_value_secrets(input: &str) -> (String, bool) {
         let next = keys
             .iter()
             .filter_map(|k| lower[cursor..].find(k).map(|pos| (cursor + pos, *k)))
-            .min_by_key(|(pos, _)| *pos);
+            .min_by_key(|(pos, key)| (*pos, std::cmp::Reverse(key.len())));
         let Some((idx, key)) = next else {
             output.push_str(&input[cursor..]);
             break;
         };
-        let after_key = idx + key.len();
         let bytes = input.as_bytes();
+        let after_key = idx + key.len();
+        let before_ok =
+            idx == 0 || (!bytes[idx - 1].is_ascii_alphanumeric() && bytes[idx - 1] != b'_');
+        if !before_ok {
+            output.push_str(&input[cursor..after_key]);
+            cursor = after_key;
+            continue;
+        }
         let mut sep = after_key;
         while sep < bytes.len() && matches!(bytes[sep], b' ' | b'\t') {
             sep += 1;
@@ -463,5 +503,16 @@ mod tests {
 
         let empty = r#"{"api_key":""}"#;
         assert_eq!(redact_secrets(empty), (empty.to_string(), false));
+    }
+
+    #[test]
+    fn redacts_aws_github_and_password_patterns_without_breaking_opaque_tokens() {
+        let raw = "ghp_1234567890abcdef AKIAIOSFODNN7EXAMPLE password=my_secret_pw approval_token=opaque123";
+        let (clean, changed) = redact_secrets(raw);
+        assert!(changed);
+        assert!(!clean.contains("ghp_1234567890abcdef"), "{clean}");
+        assert!(!clean.contains("AKIAIOSFODNN7EXAMPLE"), "{clean}");
+        assert!(!clean.contains("my_secret_pw"), "{clean}");
+        assert!(clean.contains("approval_token=opaque123"), "{clean}");
     }
 }

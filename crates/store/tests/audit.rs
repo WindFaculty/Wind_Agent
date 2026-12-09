@@ -74,6 +74,7 @@ async fn audit_kinds_use_the_documented_snake_case_names() {
         AuditKind::ExternalAgent,
         AuditKind::Credential,
         AuditKind::Process,
+        AuditKind::Memory,
     ] {
         log.append(AuditRecord::at(kind, json!({}), 0)).unwrap();
     }
@@ -97,7 +98,8 @@ async fn audit_kinds_use_the_documented_snake_case_names() {
             "permission",
             "external_agent",
             "credential",
-            "process"
+            "process",
+            "memory"
         ]
     );
 }

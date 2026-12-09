@@ -435,6 +435,12 @@ impl SessionActor {
             .map(|browser| browser.enabled)
             .unwrap_or(true);
         let _ = session.set_browser_enabled(browser_enabled);
+        let memory_enabled = settings
+            .memory
+            .as_ref()
+            .map(|memory| memory.enabled)
+            .unwrap_or(true);
+        session.set_memory_enabled(memory_enabled);
         let service = crate::subagents::HostSubagents::new(&state);
         session
             .set_subagent_service(service)
@@ -492,6 +498,12 @@ impl SessionActor {
             .map(|browser| browser.enabled)
             .unwrap_or(true);
         let _ = session.set_browser_enabled(browser_enabled);
+        let memory_enabled = settings
+            .memory
+            .as_ref()
+            .map(|memory| memory.enabled)
+            .unwrap_or(true);
+        session.set_memory_enabled(memory_enabled);
         let service = crate::subagents::HostSubagents::new(&state);
         let _ = session.set_subagent_service(service);
         let _ = session.restore_reviews();
@@ -609,6 +621,9 @@ impl SessionActor {
     }
 
     pub async fn close(&self) {
+        self.state
+            .memory_extractor
+            .cancel_pending(self.session.id());
         self.stop_indexer();
         self.state.browser.stop_session(self.session.id()).await;
         self.state

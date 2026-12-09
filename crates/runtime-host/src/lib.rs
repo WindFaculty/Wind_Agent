@@ -3,6 +3,7 @@ pub mod budget;
 pub mod exec;
 pub mod host;
 pub mod memory;
+pub mod memory_service;
 pub mod model;
 pub mod rpc;
 pub mod state;

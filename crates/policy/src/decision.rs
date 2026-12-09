@@ -4,7 +4,7 @@ use std::net::IpAddr;
 use std::sync::OnceLock;
 
 use regex::Regex;
-use windagent_protocol::v3::PermissionCategory;
+use windagent_protocol::v3::{MemoryScope, PermissionCategory};
 
 use crate::action::{Action, BrowserActionKind, BrowserTargetFacts, CanonicalPath};
 use crate::command::{
@@ -52,6 +52,8 @@ const REASON_BROWSER_TYPE_CREDENTIAL: &str =
 const REASON_PROTECTED: &str = "Đường dẫn được bảo vệ, không thể truy cập.";
 const REASON_WEB_SCHEME: &str = "Chỉ cho phép tải bằng http hoặc https.";
 const REASON_BROWSER_SCHEME: &str = "Chỉ cho phép mở URL http hoặc https trong trình duyệt.";
+const REASON_MEMORY_USER: &str =
+    "Ghi bộ nhớ toàn cục (phạm vi user, ngoài workspace) cần bạn xác nhận.";
 
 /// Evaluate one action. The result depends only on the action and the rules,
 /// never on file contents, model output or web pages (SEC-G3-001).
@@ -257,6 +259,14 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
                 details,
             )
         }
+        Action::MemoryWrite { scope } => match scope {
+            MemoryScope::Workspace => Decision::Allow,
+            MemoryScope::User => ask(
+                PermissionCategory::OutsideWorkspace,
+                REASON_MEMORY_USER,
+                vec!["scope: user".to_string()],
+            ),
+        },
     }
 }
 
@@ -940,5 +950,31 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn memory_write_allows_workspace_and_asks_user_scope() {
+        assert_eq!(
+            evaluate(
+                &Action::MemoryWrite {
+                    scope: MemoryScope::Workspace,
+                },
+                &Rules::default()
+            ),
+            Decision::Allow
+        );
+        assert_eq!(
+            evaluate(
+                &Action::MemoryWrite {
+                    scope: MemoryScope::User,
+                },
+                &Rules::default()
+            ),
+            Decision::Ask {
+                category: PermissionCategory::OutsideWorkspace,
+                reason: REASON_MEMORY_USER.to_string(),
+                details: vec!["scope: user".to_string()],
+            }
+        );
     }
 }

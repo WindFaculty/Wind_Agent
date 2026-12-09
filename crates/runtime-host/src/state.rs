@@ -47,6 +47,7 @@ use windagent_workspace::{Workspace, WorkspaceRegistry, changeset::cleanup_termi
 use crate::{
     actors::{SessionActor, WorkspaceActor},
     memory::HostPaths,
+    memory_service::MemoryExtractor,
     supervisor::ProcessSupervisor,
 };
 
@@ -368,6 +369,7 @@ pub struct HostState {
     pub log: Arc<HostLog>,
     pub browser: Arc<windagent_browser::BrowserManager>,
     pub supervisor: Arc<ProcessSupervisor>,
+    pub memory_extractor: Arc<MemoryExtractor>,
     pub shutdown: CancellationToken,
     notifier: RwLock<Option<crate::rpc::Notifier>>,
     journals_ready: tokio::sync::watch::Sender<bool>,
@@ -516,6 +518,7 @@ impl HostState {
             log: Arc::new(HostLog::new(profile_root.logs_dir())),
             browser,
             supervisor,
+            memory_extractor: Arc::new(MemoryExtractor::new()),
             shutdown: CancellationToken::new(),
             notifier: RwLock::new(None),
             journals_ready: tokio::sync::watch::channel(false).0,
@@ -1176,6 +1179,11 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
         && !(1..=20).contains(&web_search.max_results.get())
     {
         return Err("web_search.max_results phải từ 1 đến 20".to_string());
+    }
+    if let Some(memory) = &settings.memory
+        && memory.idle_after_s.get() > 86_400
+    {
+        return Err("memory.idle_after_s phải từ 0 đến 86400".to_string());
     }
     Ok(())
 }

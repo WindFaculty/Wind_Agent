@@ -272,6 +272,7 @@ pub struct Session {
     context_window: AtomicU64,
     max_steps: AtomicUsize,
     command_timeout_s: AtomicU64,
+    memory_enabled: AtomicBool,
 }
 
 impl Session {
@@ -330,6 +331,7 @@ impl Session {
             ),
             max_steps: AtomicUsize::new(params.max_steps.unwrap_or(DEFAULT_MAX_STEPS)),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
+            memory_enabled: AtomicBool::new(true),
         });
         session
             .emit_only(
@@ -555,6 +557,7 @@ impl Session {
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
+            memory_enabled: AtomicBool::new(true),
         });
         let interrupted: Vec<TurnId> = session
             .inner()?
@@ -710,6 +713,37 @@ impl Session {
             turn_id,
         )
         .await
+    }
+
+    /// Emits `MemoryUpdated` for host RPCs and background extraction.
+    pub async fn emit_memory_updated(
+        &self,
+        memory_id: String,
+        scope: windagent_protocol::v3::MemoryScope,
+        action: windagent_protocol::v3::MemoryAction,
+        is_new: bool,
+        batch_id: Option<String>,
+    ) -> Result<u64, SessionError> {
+        self.emit_internal(
+            SessionUpdate::MemoryUpdated {
+                memory_id,
+                scope,
+                action,
+                is_new,
+                batch_id,
+            },
+            None,
+        )
+        .await
+    }
+
+    pub fn set_memory_enabled(&self, enabled: bool) {
+        self.memory_enabled.store(enabled, Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub fn memory_enabled(&self) -> bool {
+        self.memory_enabled.load(Ordering::SeqCst)
     }
 
     /// Tracks the spec task currently being executed by `turn_id` so turn

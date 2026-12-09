@@ -39,6 +39,7 @@ pub enum AuditKind {
     ExternalAgent,
     Credential,
     Process,
+    Memory,
 }
 
 /// One audit line. `data` is schema-free so callers can attach the fields

@@ -100,6 +100,11 @@ impl ProfileRoot {
     pub fn cache_dir(&self) -> PathBuf {
         self.root.join("cache")
     }
+
+    /// Persistent memory directory (`<profile>/memory/` or `<workspace>/.windagent/memory/`).
+    pub fn memory_dir(&self) -> PathBuf {
+        self.root.join("memory")
+    }
 }
 
 /// Creates `<workspace>/.windagent/.gitignore` containing `*` when missing.
@@ -149,6 +154,11 @@ mod tests {
             PathBuf::from("C:/profile/journal/w1")
         );
         assert_eq!(profile.catalog_dir(), PathBuf::from("C:/profile/catalog"));
+        assert_eq!(profile.memory_dir(), PathBuf::from("C:/profile/memory"));
+        assert_eq!(
+            ProfileRoot::workspace_local(Path::new("C:/repo")).memory_dir(),
+            PathBuf::from("C:/repo/.windagent/memory")
+        );
         assert_eq!(
             ProfileRoot::workspace_local(Path::new("C:/repo")).root(),
             Path::new("C:/repo/.windagent")
