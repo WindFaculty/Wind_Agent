@@ -611,6 +611,9 @@ impl SessionActor {
     pub async fn close(&self) {
         self.stop_indexer();
         self.state.browser.stop_session(self.session.id()).await;
+        self.state
+            .supervisor
+            .stop_session(self.session.id().as_str());
         let _ = self.session.flush().await;
         let _ = self.session.close().await;
     }

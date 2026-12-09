@@ -47,6 +47,7 @@ use windagent_workspace::{Workspace, WorkspaceRegistry, changeset::cleanup_termi
 use crate::{
     actors::{SessionActor, WorkspaceActor},
     memory::HostPaths,
+    supervisor::ProcessSupervisor,
 };
 
 /// Period before terminal journals are deleted (F2 note: 7 days).
@@ -366,6 +367,7 @@ pub struct HostState {
     pub index: Arc<IndexHandle>,
     pub log: Arc<HostLog>,
     pub browser: Arc<windagent_browser::BrowserManager>,
+    pub supervisor: Arc<ProcessSupervisor>,
     pub shutdown: CancellationToken,
     notifier: RwLock<Option<crate::rpc::Notifier>>,
     journals_ready: tokio::sync::watch::Sender<bool>,
@@ -488,6 +490,7 @@ impl HostState {
             search_client,
             settings.web_search.clone(),
         ));
+        let supervisor = Arc::new(ProcessSupervisor::with_audit(Arc::clone(&audit)));
         let usage_calls = Arc::new(Mutex::new(HashMap::new()));
         let state = Arc::new(Self {
             profile: paths.profile,
@@ -512,6 +515,7 @@ impl HostState {
             index: Arc::new(IndexHandle::default()),
             log: Arc::new(HostLog::new(profile_root.logs_dir())),
             browser,
+            supervisor,
             shutdown: CancellationToken::new(),
             notifier: RwLock::new(None),
             journals_ready: tokio::sync::watch::channel(false).0,
@@ -1050,6 +1054,7 @@ impl HostState {
         )
         .await;
         let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;
+        self.supervisor.shutdown();
         let _ = tokio::time::timeout(Duration::from_millis(200), self.audit.flush()).await;
         if let Some(access) = self.index.try_access().await {
             let _ = access.writer.flush();

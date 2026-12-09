@@ -299,6 +299,16 @@ pub fn is_scrubbed_variable(name: &OsStr) -> bool {
         || name.starts_with("NVIDIA_API")
         || name.starts_with("ANTHROPIC")
         || name.starts_with("OPENAI")
+        || name.ends_with("_TOKEN")
+        || name.contains("_SECRET")
+        || name.contains("PASSWORD")
+        || name.ends_with("_PAT")
+        || name == "DATABASE_URL"
+        || name.starts_with("AWS_")
+        || name.starts_with("AZURE_")
+        || name.starts_with("GH_")
+        || name.starts_with("GITHUB_")
+        || name == "NPM_TOKEN"
 }
 
 fn scrubbed_environment_from<I>(variables: I) -> Vec<(std::ffi::OsString, std::ffi::OsString)>
@@ -624,5 +634,80 @@ mod tests {
         assert!(!is_scrubbed_variable(OsStr::new("PATH")));
         assert!(is_scrubbed_variable(OsStr::new("openai_api_key")));
         assert!(is_scrubbed_variable(OsStr::new("windagent_test_secret")));
+    }
+
+    #[test]
+    fn is_scrubbed_variable_covers_existing_and_m3a_patterns() {
+        let cases: &[(&str, bool)] = &[
+            // Existing patterns (must keep existing behavior)
+            ("WINDAGENT_ENCRYPTION_KEY", true),
+            ("windagent_home", true),
+            ("SOME_API_KEY", true),
+            ("custom_api_key", true),
+            ("OPENROUTER_API_KEY", true),
+            ("openrouter_key", true),
+            ("NVIDIA_API_KEY", true),
+            ("nvidia_api_token", true),
+            ("ANTHROPIC_AUTH_TOKEN", true),
+            ("anthropic_version", true),
+            ("OPENAI_BASE_URL", true),
+            ("openai_org", true),
+            // New M3a patterns (SEC-G5-002 / TASK-G5-003)
+            ("FAKE_API_TOKEN", true),
+            ("auth_token", true),
+            ("NPM_TOKEN", true),
+            ("npm_token", true),
+            ("CLIENT_SECRET", true),
+            ("client_secret_value", true),
+            ("MY_SECRET_KEY", true),
+            ("my_secret", true),
+            ("PASSWORD", true),
+            ("DB_PASSWORD", true),
+            ("postgres_password_file", true),
+            ("MyPasswordHash", true),
+            ("DEVOPS_PAT", true),
+            ("personal_pat", true),
+            ("DATABASE_URL", true),
+            ("database_url", true),
+            ("Database_Url", true),
+            ("AWS_ACCESS_KEY_ID", true),
+            ("aws_secret_access_key", true),
+            ("AWS_REGION", true),
+            ("AZURE_CLIENT_ID", true),
+            ("azure_tenant_id", true),
+            ("GH_TOKEN", true),
+            ("gh_host", true),
+            ("GITHUB_TOKEN", true),
+            ("github_actions", true),
+            ("GITHUB_PAT", true),
+            // Must NOT be scrubbed
+            ("PATH", false),
+            ("PATHEXT", false),
+            ("HOMEPATH", false),
+            ("COMSPEC", false),
+            ("SYSTEMROOT", false),
+            ("WINDIR", false),
+            ("TEMP", false),
+            ("TMP", false),
+            ("USERPROFILE", false),
+            ("APPDATA", false),
+            ("LOCALAPPDATA", false),
+            ("MY_API_KEYSTORE", false),
+            ("MAX_TOKENS", false),
+            ("TOKENIZER", false),
+            ("SECRETARY", false),
+            ("AWESOME_VAR", false),
+            ("GHOST_MODE", false),
+            ("DATABASE_URL_EXTRA", false),
+            ("CUSTOM_DECLARED_VAR", false),
+        ];
+
+        for &(name, expected) in cases {
+            assert_eq!(
+                is_scrubbed_variable(OsStr::new(name)),
+                expected,
+                "unexpected scrub decision for {name}"
+            );
+        }
     }
 }

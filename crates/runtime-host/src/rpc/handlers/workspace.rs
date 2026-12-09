@@ -123,6 +123,9 @@ async fn close(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     if removed.is_none() {
         return Err(ErrorCode::NotFound);
     }
+    state
+        .supervisor
+        .stop_workspace(params.workspace_id.as_str());
     let _ = state.registry.close(&params.workspace_id);
     to_value(WorkspaceCloseResult {})
 }
