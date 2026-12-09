@@ -132,7 +132,16 @@
         { "path": "docs/adr/ADR-G4-004-web-search.html", "title": "G4-004 · Web search đa backend" },
         { "path": "docs/adr/ADR-G4-005-browser-control-cdp.html", "title": "G4-005 · Trình duyệt qua CDP gốc" },
         { "path": "docs/adr/ADR-G4-006-command-sandbox.html", "title": "G4-006 · Sandbox cho lệnh chạy" },
-        { "path": "docs/adr/ADR-G4-007-desktop-shell-m2.html", "title": "G4-007 · Giao diện M2" }
+        { "path": "docs/adr/ADR-G4-007-desktop-shell-m2.html", "title": "G4-007 · Giao diện M2" },
+        { "path": "docs/adr/ADR-G5-001-host-process-substrate.html", "title": "G5-001 · Nền tiến trình do Host sở hữu" },
+        { "path": "docs/adr/ADR-G5-002-agent-skills.html", "title": "G5-002 · Agent Skills" },
+        { "path": "docs/adr/ADR-G5-003-mcp-client.html", "title": "G5-003 · Client MCP" },
+        { "path": "docs/adr/ADR-G5-004-hooks.html", "title": "G5-004 · Hooks" },
+        { "path": "docs/adr/ADR-G5-005-plan-mode-specs.html", "title": "G5-005 · Plan mode và spec" },
+        { "path": "docs/adr/ADR-G5-006-memory.html", "title": "G5-006 · Memory" },
+        { "path": "docs/adr/ADR-G5-007-lsp.html", "title": "G5-007 · LSP cho agent" },
+        { "path": "docs/adr/ADR-G5-008-checkpoint-rewind.html", "title": "G5-008 · Checkpoint và tua lại" },
+        { "path": "docs/adr/ADR-G5-009-m2-leftovers.html", "title": "G5-009 · Vết còn lại của M2" }
       ]
     },
     {

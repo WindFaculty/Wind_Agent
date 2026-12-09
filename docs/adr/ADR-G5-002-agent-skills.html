@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-049">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR-G5-002 · Skills theo đặc tả agentskills · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Quyết định kiến trúc</a></li>
+        <li aria-current="page">G5-002 · Agent Skills</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Sổ ADR</a></li>
+        <li><a href="ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="ADR-G5-002-agent-skills.html" aria-current="page">G5-002 · Agent Skills</a></li>
+        <li><a href="ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ADR-049" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G5 Architecture Decision Record</p>
+          <h1>ADR-G5-002 · Skills theo đặc tả agentskills</h1>
+          <p class="lede">Skills theo đúng đặc tả agentskills khi phân tích và khoan dung khi nạp, từ ba nguồn gồm workspace, kho riêng trong profile WindAgent và cài từ Git có xem trước toàn bộ; catalog trong prompt bị chặn bằng ngân sách token và thân skill chỉ nạp qua tool <code>activate_skill</code>.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ADR-049</code></dd></div>
+            <div><dt>Loại</dt><dd>adr</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ADR-G5-002" data-type="adr" data-status="in-review">
+            <h2>Trạng thái và định danh quyết định</h2>
+            <dl class="metadata">
+              <div><dt>Decision ID</dt><dd><code>ADR-G5-002</code> (Document <code>DOC-ADR-049</code>)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">Chờ duyệt văn bản</span> · hướng quyết định theo câu trả lời của chủ dự án ngày 08/12/2026, nghiên cứu và PoC G5</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-EXEC-001</code> · <code>MOD-TOOL-001</code> · <code>MOD-HOST-001</code></dd></div>
+            </dl>
+
+            <h3 id="context">Bối cảnh</h3>
+            <p>WindAgent chưa có skills; hiện chỉ nạp <code>AGENTS.md</code>/<code>CLAUDE.md</code> của workspace vào prompt hệ thống tại <code>crates/agent/src/prompt/mod.rs</code>. Chủ dự án chọn thêm skills (SKILL.md) vào nhóm mở rộng của M3a (Q-M3-01), không chọn plugin đóng gói, và đây cũng là hướng thị trường: chuẩn Agent Skills đã được nhiều nền tảng tích hợp.</p>
+            <p>Nguồn skill theo Q-M3-05 gồm ba nguồn: thư mục workspace <code>.agents/skills</code> và <code>.claude/skills</code>; kho riêng trong profile WindAgent có giao diện tạo, sửa, bật/tắt; và cài từ Git/URL có xem trước. WindAgent không đọc thư mục skill global của Claude Code hay Codex. Câu trả lời Q-M3-18 bổ sung: skill cài từ Git phải xem nội dung và script trước khi bật, và script trong skill chạy trong sandbox.</p>
+            <p>Đặc tả agentskills định nghĩa một skill là thư mục có <code>SKILL.md</code>: frontmatter bắt buộc <code>name</code> tối đa 64 ký tự, chỉ chữ thường, số và gạch nối, phải trùng tên thư mục, và <code>description</code> tối đa 1024 ký tự; các trường tùy chọn gồm <code>license</code>, <code>compatibility</code>, <code>metadata</code> và <code>allowed-tools</code> thử nghiệm. Đặc tả áp dụng tiết lộ dần ba tầng: metadata khoảng 100 token lúc khởi động, thân dưới 5000 token khi kích hoạt, tài nguyên chỉ đọc khi cần. Mọi công cụ khảo sát đều hội tụ về mẫu “catalog trong prompt, thân sau một tool” như <code>activate_skill</code> hay <code>load_skill</code>; riêng Codex giới hạn catalog bằng ngân sách token mặc định 2% ngữ cảnh, tối đa 10.000 token. Thứ tự ưu tiên giữa các nguồn không thống nhất giữa các công cụ, và không công cụ nào cho xem toàn bộ nội dung trước khi bật như chủ dự án yêu cầu.</p>
+            <p>Ràng buộc trong WindAgent: đường dẫn profile bị policy chặn với tool, nên kho skill riêng và cài từ Git phải do Host xử lý chứ không qua tool của agent. Walker hiện tại bỏ qua thư mục ẩn, tệp bị gitignore và thư mục <code>.windagent</code>, nên trình quét skill cần API riêng. Điểm chèn catalog rẻ nhất là tham số <code>extra</code> của <code>build_system</code> trong vòng lặp agent, hiện đang truyền chuỗi rỗng.</p>
+
+            <h3 id="assumptions">Giả định</h3>
+            <ul>
+              <li>Ngân sách token của catalog tính theo mẫu Codex, nhưng tỷ lệ phần trăm và trần tuyệt đối cho WindAgent chưa có trong câu trả lời của chủ dự án; thiết kế G5 quyết định hai con số này và cách cắt giảm khi vượt ngân sách.</li>
+              <li>Thứ tự ưu tiên giữa hai thư mục workspace <code>.agents/skills</code> và <code>.claude/skills</code> khi trùng tên chưa được chốt trong nguồn; thiết kế G5 quyết định và phải cảnh báo khi trùng.</li>
+              <li>Nội dung skill là nội dung hướng dẫn cho model nên là bề mặt tiêm prompt; giả định rằng thân skill không bao giờ tự nới được policy hay quyền tool.</li>
+            </ul>
+
+            <h3 id="alternatives">Phương án đã cân nhắc</h3>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="adrg5-2-alt">
+              <table>
+                <caption id="adrg5-2-alt">So sánh cách đưa skills vào WindAgent</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Phương án</th>
+                    <th scope="col">Nội dung</th>
+                    <th scope="col">Đánh giá</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">A · Theo đặc tả agentskills, ba nguồn, catalog có ngân sách (chọn)</th>
+                    <td>Parse đúng đặc tả, nạp khoan dung; workspace thắng kho riêng và cảnh báo trùng tên; catalog name + description có ngân sách token; một tool <code>activate_skill</code> trả thân; cài từ Git do Host làm với xem trước toàn bộ.</td>
+                    <td>Đúng cả ba nguồn của Q-M3-05 và yêu cầu xem trước của Q-M3-18; catalog bị chặn trần nên không ăn hết ngữ cảnh. Đổi lại phải viết trình quét, kho riêng và giao diện quản lý phía Host.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">B · Sao nguyên thứ tự khám phá của một công cụ khác</th>
+                    <td>Lấy nguyên tắc của gemini-cli, cline hay opencode về nguồn và ưu tiên.</td>
+                    <td>Các công cụ này không thống nhất với nhau — cline còn để global thắng project, ngược hướng dẫn của đặc tả — nên sao nguyên một mẫu sẽ nhập khẩu cả lựa chọn mà chủ dự án không chọn, và thiếu ba nguồn đã chốt.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">C · Nạp toàn bộ thân SKILL.md vào prompt hệ thống</th>
+                    <td>Mọi skill bật sẵn được chèn đầy đủ nội dung ngay từ đầu phiên.</td>
+                    <td>Không có trần ngữ cảnh: vài chục skill dài sẽ chiếm phần lớn cửa sổ ngữ cảnh của model. Phá vỡ mô hình tiết lộ dần của đặc tả.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 id="decision">Quyết định</h3>
+            <ol>
+              <li><strong>Parse đúng đặc tả, nạp khoan dung.</strong> Bộ đọc frontmatter tuân thủ đặc tả agentskills: <code>name</code> tối đa 64 ký tự, chữ thường/số/gạch nối và trùng tên thư mục; <code>description</code> tối đa 1024 ký tự. Khi nạp, skill không phân tích được hoặc thiếu mô tả bị bỏ qua kèm cảnh báo, không làm hỏng phiên.</li>
+              <li><strong>Ba nguồn skill.</strong> Thư mục workspace <code>.agents/skills</code> và <code>.claude/skills</code>; kho riêng trong profile WindAgent. Không đọc thư mục skill global của Claude Code hay Codex. Khi trùng tên, skill workspace thắng kho riêng và giao diện cảnh báo trùng tên. Thứ tự giữa hai thư mục workspace do thiết kế G5 quyết định.</li>
+              <li><strong>Catalog trong prompt có ngân sách token.</strong> Prompt hệ thống chỉ chứa <code>name</code> và <code>description</code> của skill đã bật, chèn qua tham số <code>extra</code> của <code>build_system</code> sẵn có, với một ngân sách token cứng. Tỷ lệ ngân sách, trần tuyệt đối và cách cắt khi vượt do thiết kế G5 quyết định.</li>
+              <li><strong>Tool <code>activate_skill</code>.</strong> Thân <code>SKILL.md</code> chỉ được nạp qua một tool <code>activate_skill</code>, trả về thân skill kèm thư mục gốc của skill và danh sách tệp hỗ trợ có giới hạn. Số tệp tối đa và cách trả tài nguyên chi tiết do thiết kế G5 quyết định.</li>
+              <li><strong>Kho riêng và cài từ Git do Host xử lý.</strong> Host quét và quản lý kho riêng trong profile, cùng giao diện tạo/sửa/bật/tắt của chủ dự án; agent không ghi vào profile qua tool. Cài từ Git/URL diễn ra phía Host: nhân bản ra thư mục tạm, kiểm tra hợp lệ, hiển thị toàn bộ nội dung và các script cho người dùng xem trước khi bật. Skill cài từ Git không được bật trước khi người dùng xem và đồng ý.</li>
+              <li><strong>Script và quyền không bị nới.</strong> Script trong skill chỉ chạy qua đường lệnh hiện có, chịu sandbox và phê duyệt như lệnh thường. Trường <code>allowed-tools</code> trong frontmatter chỉ để tham khảo, không nới policy; thân skill yêu cầu tool nào vẫn phải qua cổng quyền như mọi tool khác.</li>
+            </ol>
+
+            <h3 id="consequences">Hệ quả</h3>
+            <ul>
+              <li>Thêm trình quét skill phía Host, một mục cấu hình và giao diện quản lý kho riêng trong Settings, vì profile bị chặn với tool của agent.</li>
+              <li>Thêm tool <code>activate_skill</code> và khối catalog trong prompt; ngân sách catalog là một thiết kế phải đo lại khi số skill thực tế tăng.</li>
+              <li>Cài từ Git cần đường xem trước toàn bộ nội dung mà các công cụ khảo sát chưa có; đây là phần việc riêng của WindAgent.</li>
+            </ul>
+
+            <h3 id="affected-ids">ID bị ảnh hưởng</h3>
+            <ul>
+              <li><a data-ref="MOD-EXEC-001" data-relation="references" href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001 · Goal &amp; Agent Execution Runtime</a> · <a data-ref="MOD-TOOL-001" data-relation="references" href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001 · Tools, Policy, Sandbox &amp; Integrations</a> · <a data-ref="MOD-HOST-001" data-relation="references" href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001 · Runtime Host &amp; Process Lifecycle</a></li>
+              <li><a data-ref="ADR-G3-005" data-relation="references" href="ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động</a> · <a data-ref="ADR-G4-006" data-relation="references" href="ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · Sandbox cho lệnh chạy</a></li>
+            </ul>
+
+            <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
+            <p>Xem xét lại nếu đặc tả agentskills đổi các giới hạn ký tự của <code>name</code>/<code>description</code>, hoặc ngân sách catalog do thiết kế G5 chốt không đủ cho số skill thực tế. Rollback là tắt nguồn skill tương ứng trong giao diện quản lý; catalog và tool <code>activate_skill</code> ngừng xuất hiện trong prompt mà không ảnh hưởng các tool khác.</p>
+
+            <h3 id="evidence">Bằng chứng &amp; nghiên cứu</h3>
+            <ul>
+              <li><a data-ref="RSR-G5-001" data-relation="justified-by" href="../G5/oss-research.html#RSR-G5-001">RSR-G5-001 · Skills và hooks</a> · <a data-ref="RSR-G5-006" data-relation="justified-by" href="../G5/oss-research.html#RSR-G5-006">RSR-G5-006 · Bản đồ tích hợp vào WindAgent</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="ADR-G5-001-host-process-substrate.html"><span>← Trước</span>G5-001 · Nền tiến trình do Host sở hữu</a>
+          <a class="next" href="ADR-G5-003-mcp-client.html"><span>Tiếp →</span>G5-003 · Client MCP</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ADR-049</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G5-002-agent-skills.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ADR-G5-002">Trạng thái và định danh quyết định</a>
+          <ul>
+            <li><a href="#context">Bối cảnh</a></li>
+            <li><a href="#assumptions">Giả định</a></li>
+            <li><a href="#alternatives">Phương án đã cân nhắc</a></li>
+            <li><a href="#decision">Quyết định</a></li>
+            <li><a href="#consequences">Hệ quả</a></li>
+            <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+            <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
+            <li><a href="#evidence">Bằng chứng &amp; nghiên cứu</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
