@@ -11,6 +11,7 @@ const stopReasons: Record<string, string> = {
   interrupted: "Gián đoạn",
   error: "Lỗi",
   budget_exhausted: "Hết ngân sách",
+  empty_response_limit: "Model trả lời rỗng hoặc bị cắt",
 };
 
 export const vi = {
@@ -192,6 +193,7 @@ export const vi = {
     noSession: "Chọn hoặc tạo một phiên.",
     you: "Bạn",
     assistant: "Agent",
+    continueNudge: "Hệ thống: Đã nhắc model tiếp tục vì phản hồi trước rỗng hoặc bị cắt.",
     todoTitle: "Việc cần làm",
     loadMore: "Tải thêm",
     loadingMore: "Đang tải thêm…",

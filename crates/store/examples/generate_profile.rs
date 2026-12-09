@@ -152,6 +152,7 @@ fn session_events(
                 item_id: ItemId::from(format!("bench-user-{index}-{turn}")),
                 text_preview: format!("bench question {index}/{turn}"),
                 content: Vec::<ContentBlock>::new(),
+                system: None,
             }),
             &mut events,
         );

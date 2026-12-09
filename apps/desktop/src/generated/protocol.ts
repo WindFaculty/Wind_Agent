@@ -290,6 +290,7 @@ export type SessionUpdate =
   | {
       content: ContentBlock[];
       item_id: string;
+      system?: boolean;
       type: "user_message";
     }
   | {

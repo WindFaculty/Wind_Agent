@@ -138,6 +138,10 @@ pub struct UserMessage {
     /// Empty in logs written before F4b.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub content: Vec<ContentBlock>,
+    /// True for loop-generated system user-role messages (e.g. continue-nudges)
+    /// so replay and UI do not treat them as human-typed prompts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

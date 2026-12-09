@@ -2831,6 +2831,9 @@
             "item_id": {
               "type": "string"
             },
+            "system": {
+              "type": "boolean"
+            },
             "type": {
               "const": "user_message",
               "type": "string"
