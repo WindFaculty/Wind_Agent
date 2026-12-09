@@ -12,6 +12,8 @@ Design: `docs/G5/agent-quality-m3a.html#DES-G5-214`; results: `docs/G5/baseline-
 | `swe.py` | `validate` / `prepare` / `eval` / `prompt` for one instance; no model calls |
 | `run.py` | Runs instances × one model × one harness, evaluates, appends `results.jsonl` |
 | `direct_agent.py` | The minimal direct harness (OpenAI-compatible chat completions) |
+| `report.py` | Per-instance table and retention; `--wa=<label>` picks a WindAgent run, `--exclude=` drops instances |
+| `netcheck.py` | Contamination check: lists agent commands that tried the network and whether they got data |
 | `sympy27.txt` | The 27 validated sympy instances used for the M3a baseline |
 | `crates/runtime-host/tests/bench_swebench.rs` | WindAgent side: one task through the real host (ignored test) |
 
@@ -48,6 +50,10 @@ Nothing large lives in the repo. Point `SWE_BENCH_HOME` at a directory holding `
   `run_command` calls and any web/browser tool call in `meta.net_attempts` for review.
 - Same prompt, temperature 0.2, 200 max steps, timeout per task for both harnesses; both nudge
   the model up to 3 times after an empty or truncated reply.
+- The dead proxy is not a hard barrier: a model can clear the proxy variables inside its own
+  command (seen on sympy__sympy-19254). Run `netcheck.py` on every batch and exclude any
+  instance where a command received data; for publishable numbers, block outbound traffic for
+  the agent's child processes at the OS level (firewall rule or a sandbox without network).
 
 ## Running
 

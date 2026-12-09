@@ -251,6 +251,26 @@
             </ul>
           </section>
 
+          <section id="sau-f0">
+            <h2>Sau F0 và một lượt bị nhiễm mạng</h2>
+            <p>Lượt chạy lại phía WindAgent trên mã sau F0 (commit <code>232fe330</code>: nhắc tiếp khi lượt rỗng hoặc bị cắt, làm sạch đối số tool hỏng), cùng model và tham số, ghi với nhãn <code>windagent@f0</code>. Cả 27 lượt kết thúc bình thường. Kiểm tra nhiễm (<code>tools/bench/netcheck.py</code>) phát hiện ở bài <code>sympy__sympy-19254</code> model đặt rỗng các biến proxy rồi gọi thẳng API GitHub, đọc được diff của pull request gốc của chính bài này và sau đó “giải” được bài. Lượt đó bị loại; để hai phía so trên cùng tập, <code>sympy__sympy-19254</code> bị loại khỏi so sánh của mọi lượt. Kiểm tra lại các lượt baseline cho thấy không lệnh mạng nào của chúng nhận được dữ liệu.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-sau-f0">
+              <table>
+                <caption id="bang-sau-f0">So sánh trên 26 bài sạch (loại <code>sympy__sympy-19254</code>)</caption>
+                <thead><tr><th scope="col">Lượt</th><th scope="col">WindAgent</th><th scope="col">Tối giản</th><th scope="col">Tỉ lệ giữ năng lực</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Baseline (trước F0)</th><td>17/26</td><td>19/26</td><td>0,895</td></tr>
+                  <tr><th scope="row">Sau F0</th><td>18/26</td><td>19/26</td><td>0,947</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>So với baseline, lượt sau F0 giải thêm <code>sympy__sympy-21612</code> và không mất bài nào (không có); thời gian trung vị 227,5 s. Trong cả hai lượt WindAgent không có phản hồi rỗng nào, nên chênh lệch một bài là dao động giữa các lần chạy chứ không phải tác dụng đo được của F0; F0 đạt tiêu chí thoát “không thấp hơn baseline”.</p>
+            <div class="callout">
+              <strong>Cô lập mạng phải ở tầng hệ điều hành</strong>
+              <p>Proxy chết qua biến môi trường không đủ: model có thể xóa hoặc đặt rỗng biến proxy trong lệnh của chính nó. Từ nay mọi lượt chạy phải qua <code>netcheck.py</code> trước khi ghi kết quả, và các lượt cần công bố phải chặn mạng ở tầng hệ điều hành cho tiến trình con của agent (quy tắc tường lửa outbound hoặc sandbox không có quyền mạng).</p>
+            </div>
+          </section>
+
           <section id="chi-tiet">
             <h2>Kết quả từng bài</h2>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-chi-tiet">
@@ -293,7 +313,7 @@
           <section id="buoc-tiep">
             <h2>Bước tiếp theo</h2>
             <ul>
-              <li>Chạy lại phía WindAgent trên cùng 27 bài sau F0 (vòng lặp nhắc tiếp và làm sạch đối số) và sau toàn bộ M3a (F12), cùng model và tham số, rồi bổ sung kết quả vào trang này.</li>
+              <li>Chạy lại phía WindAgent sau toàn bộ M3a (F12) trên cùng tập bài sạch, cùng model và tham số, với mạng bị chặn ở tầng hệ điều hành, rồi bổ sung kết quả vào trang này.</li>
               <li>Chạy thêm model <code>particle-ai/particle-1:free</code> khi giới hạn tần suất của OpenRouter cho phép.</li>
             </ul>
           </section>
@@ -315,6 +335,7 @@
         <li><a href="#cach-do">Cách đo</a></li>
         <li><a href="#kiem-toan-mang">Kiểm toán mạng</a></li>
         <li><a href="#nhan-xet">Nhận xét</a></li>
+        <li><a href="#sau-f0">Sau F0 và một lượt bị nhiễm mạng</a></li>
         <li><a href="#chi-tiet">Kết quả từng bài</a></li>
         <li><a href="#buoc-tiep">Bước tiếp theo</a></li>
       </ul>

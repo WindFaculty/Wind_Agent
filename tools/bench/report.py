@@ -1,6 +1,7 @@
 """Summarise results.jsonl for one model: per-instance table and retention on the common set.
 
-Usage: python -I report.py <provider/model> [ids-file] [--json] [--wa=windagent@f0]
+Usage: python -I report.py <provider/model> [ids-file] [--json] [--wa=windagent@f0] [--exclude=id,id]
+Excluded instances (e.g. a run that reached the network, see netcheck.py) are dropped for both harnesses.
 Reads SWE_BENCH_HOME/results.jsonl; the last record per (harness, instance) wins.
 """
 from __future__ import annotations
@@ -57,10 +58,12 @@ def summarise(model: str, ids: list[str], wa_label: str = "windagent") -> dict:
 
 def main() -> int:
     wa_label = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--wa=")), "windagent")
+    excluded = {i for a in sys.argv[1:] if a.startswith("--exclude=") for i in a.split("=", 1)[1].split(",") if i}
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     model = args[0]
     ids_file = Path(args[1]) if len(args) > 1 else Path(__file__).with_name("sympy27.txt")
-    s = summarise(model, ids_file.read_text(encoding="utf-8").split(), wa_label)
+    ids = [i for i in ids_file.read_text(encoding="utf-8").split() if i not in excluded]
+    s = summarise(model, ids, wa_label)
     if "--json" in sys.argv:
         print(json.dumps(s, indent=1))
         return 0
