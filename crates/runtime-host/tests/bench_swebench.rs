@@ -33,11 +33,21 @@ fn swebench_one_instance() {
     let catalog = profile.root().join("catalog");
     std::fs::create_dir_all(&catalog).expect("catalog dir");
     let register = std::env::var_os("SWE_REGISTER_MODEL").is_some();
-    let user_catalog = json!({ "models": [{
+    let mut user_catalog = json!({ "models": [{
         "provider_id": provider, "model_id": model_id, "display_name": model_id,
         "context_window": 1_048_576, "max_output_tokens": 32_768,
         "supports_tools": true, "supports_reasoning": true,
     }]});
+    // A custom provider (e.g. Meta's API or the OpenCode Go loopback proxy) is registered the
+    // same way the Providers screen would: OpenAI chat protocol; with `bearer` auth the key is
+    // read from Credential Manager `WindAgentV2.Dev/<provider>` like any other provider.
+    if let Ok(base_url) = std::env::var("SWE_PROVIDER_BASE") {
+        let auth = std::env::var("SWE_PROVIDER_AUTH").unwrap_or_else(|_| "none".to_string());
+        user_catalog["providers"] = json!([{
+            "id": provider, "name": provider, "protocol": "openai_chat",
+            "base_url": base_url, "auth": auth,
+        }]);
+    }
     if register {
         std::fs::write(catalog.join("models.user.json"), user_catalog.to_string())
             .expect("user catalog");

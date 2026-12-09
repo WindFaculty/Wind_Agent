@@ -20,6 +20,12 @@ import swe  # noqa: E402
 BENCH = swe.BENCH
 # Built test binary of crates/runtime-host/tests/bench_swebench.rs (see README.md).
 WA_TEST = Path(os.environ.get("WA_SWE_TEST", ""))
+# Custom OpenAI-compatible providers (registered as user providers in the WindAgent profile).
+CUSTOM_PROVIDERS = {
+    "meta": {"SWE_PROVIDER_BASE": "https://api.meta.ai/v1", "SWE_PROVIDER_AUTH": "bearer"},
+    "ocgo": {"SWE_PROVIDER_BASE": os.environ.get("SWE_OCGO_BASE", "http://127.0.0.1:8765/v1"),
+             "SWE_PROVIDER_AUTH": "none"},
+}
 RESULTS = BENCH / "results.jsonl"
 
 
@@ -77,9 +83,12 @@ def run_one(harness: str, model: str, iid: str, timeout: int, label: str | None 
         env = {**os.environ, "WINDAGENT_DISABLE_WEB_TOOLS": "1",
                # Host reaches the model API; agent commands inherit a dead proxy for everything else.
                "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",
-               "ALL_PROXY": "http://127.0.0.1:9", "NO_PROXY": "openrouter.ai,integrate.api.nvidia.com",
+               "ALL_PROXY": "http://127.0.0.1:9",
+               "NO_PROXY": "openrouter.ai,integrate.api.nvidia.com,api.meta.ai,127.0.0.1",
                "PIP_NO_INDEX": "1", "SWE_WS": str(ws),
-               **({"SWE_REGISTER_MODEL": "1"} if model.startswith("openrouter/") else {}), "SWE_PROMPT_FILE": str(prompt_file), "SWE_MODEL": model,
+               **({"SWE_REGISTER_MODEL": "1"}
+                  if model.split("/", 1)[0] in ("openrouter", *CUSTOM_PROVIDERS) else {}),
+               **CUSTOM_PROVIDERS.get(model.split("/", 1)[0], {}), "SWE_PROMPT_FILE": str(prompt_file), "SWE_MODEL": model,
                "SWE_TIMEOUT_SECS": str(timeout), "SWE_OUT": str(out)}
         proc = subprocess.run([str(WA_TEST), "--ignored", "--nocapture", "--exact", "swebench_one_instance"],
                               env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -90,7 +99,9 @@ def run_one(harness: str, model: str, iid: str, timeout: int, label: str | None 
     log_text = json.dumps(meta.get("log", ""))
     meta.pop("log", None)
     # A quota stop is not a model failure: do not record it, stop the batch.
-    quota_markers = ("free-models-per-day", "Rate limit exceeded: free", "rate-limited upstream")
+    quota_markers = ("free-models-per-day", "Rate limit exceeded: free", "rate-limited upstream",
+                     "FreeUsageLimitError", "GoUsageLimitError", "billing_not_configured",
+                     "insufficient_quota", "billing_error")
     session = out / "session.jsonl"
     texts = log_text + (session.read_text(encoding="utf-8", errors="replace")[-200000:] if session.exists() else "")
     failed = meta.get("end") == "provider_error" or (

@@ -13,6 +13,7 @@ import argparse
 import ctypes
 import ctypes.wintypes as w
 import json
+import os
 import re
 import subprocess
 import time
@@ -20,7 +21,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-BASES = {"nvidia": "https://integrate.api.nvidia.com/v1", "openrouter": "https://openrouter.ai/api/v1"}
+BASES = {"nvidia": "https://integrate.api.nvidia.com/v1", "openrouter": "https://openrouter.ai/api/v1",
+         # OpenCode Go through the loopback proxy (ocgo_proxy.py adds key, user agent, session id).
+         "ocgo": os.environ.get("SWE_OCGO_BASE", "http://127.0.0.1:8765/v1"),
+         "meta": "https://api.meta.ai/v1"}
 
 SYSTEM = """You are a coding agent working in a local git repository on Windows.
 Use the tools to inspect the code, make the change, and verify it. Paths are relative to the
@@ -59,6 +63,8 @@ class CRED(ctypes.Structure):
 
 
 def key_for(provider: str) -> str:
+    if provider == "ocgo":
+        return "proxy"  # the proxy adds the real key
     p = ctypes.POINTER(CRED)()
     if not ctypes.windll.advapi32.CredReadW(f"WindAgentV2.Dev/{provider}", 1, 0, ctypes.byref(p)):
         raise SystemExit(f"no credential for {provider}")
