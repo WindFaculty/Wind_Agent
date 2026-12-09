@@ -14,3 +14,6 @@
 
 # Playwright MCP artifacts
 .playwright-mcp/
+
+# Python bytecode (tools/bench)
+__pycache__/

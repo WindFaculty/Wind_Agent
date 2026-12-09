@@ -109,6 +109,7 @@
         <li><a href="agent-quality-m3a.html" aria-current="page">Plan, memory, LSP và checkpoint</a></li>
         <li><a href="security-m3a.html">Bảo mật M3a</a></li>
         <li><a href="desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
         <li><a href="implementation-plan.html">Kế hoạch triển khai M3a</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
@@ -470,7 +471,7 @@
               </table>
             </div>
             <p>Chỉ dẫn tiếp tục là câu tiếng Anh cố định “Your last reply was empty or cut off. Continue the task: call a tool or give your final answer.”, ghi vào event log như <code>UserMessage</code> có <code>system: true</code> (trường tùy chọn mới của <code>SessionUpdate::UserMessage</code> và bản ghi log) để replay dựng lại đúng yêu cầu gửi model. Item có cờ này không được tính là lời người dùng: <code>latest_user_prompt</code> và tóm tắt ngữ cảnh tự động bỏ qua nó, transcript nén ghi nó với nhãn “HỆ THỐNG”, giao diện hiện nó thành ghi chú hệ thống mờ thay vì bong bóng của người dùng. Mỗi lần nhắc tính là một bước trong giới hạn số bước. Bộ đếm đặt lại khi một bước model sinh tool call; phản hồi rỗng hoặc bị cắt lần thứ tư liên tiếp (sau 3 lần nhắc) kết thúc lượt ở trạng thái <code>failed</code> với <code>stop_reason</code> <code>empty_response_limit</code> (nhãn “Model trả lời rỗng hoặc bị cắt”) thay vì hoàn thành giả.</p>
-            <p>Với JSON sai định dạng: tại điểm lắp ráp trong <code>execute_tool_calls</code>, đối số được phân tích một lần thành <code>Result</code>; chuỗi không phải JSON, hoặc là JSON nhưng không phải object, cho lỗi tool nêu tên tool và lỗi phân tích, và tool không chạy (cũng không qua bước đánh giá quyền). Khi dựng lại yêu cầu gửi provider, <code>build_messages</code> thay mọi <code>arguments</code> không phải JSON object bằng <code>{}</code>. Chuỗi thô chỉ còn trong log để kiểm toán, không quay lại provider. Benchmark giữ năng lực được đặc tả ở DES-G5-214 (REQ-M3A-013) là thước đo trước/sau của M3a; trang này chỉ dựa vào quy tắc đã chốt ở REQ-M3A-012. Bằng chứng của REQ-M3A-013 là trang kết quả <code>docs/G5/baseline-swebench.html</code>, được thêm khi lượt chạy baseline hoàn thành. Mã hiện liên quan: <code>crates/agent/src/loop_.rs</code>, <code>crates/agent/src/context/mod.rs</code>, <code>crates/agent/src/session/mod.rs</code>.</p>
+            <p>Với JSON sai định dạng: tại điểm lắp ráp trong <code>execute_tool_calls</code>, đối số được phân tích một lần thành <code>Result</code>; chuỗi không phải JSON, hoặc là JSON nhưng không phải object, cho lỗi tool nêu tên tool và lỗi phân tích, và tool không chạy (cũng không qua bước đánh giá quyền). Khi dựng lại yêu cầu gửi provider, <code>build_messages</code> thay mọi <code>arguments</code> không phải JSON object bằng <code>{}</code>. Chuỗi thô chỉ còn trong log để kiểm toán, không quay lại provider. Benchmark giữ năng lực được đặc tả ở DES-G5-214 (REQ-M3A-013) là thước đo trước/sau của M3a; trang này chỉ dựa vào quy tắc đã chốt ở REQ-M3A-012. Bằng chứng của REQ-M3A-013 là trang kết quả <a href="baseline-swebench.html">DOC-G5-010 · Baseline benchmark giữ năng lực</a>. Mã hiện liên quan: <code>crates/agent/src/loop_.rs</code>, <code>crates/agent/src/context/mod.rs</code>, <code>crates/agent/src/session/mod.rs</code>.</p>
             <ul class="relations">
               <li>references <a data-ref="REQ-M3A-012" data-relation="references" href="index.html#REQ-M3A-012">REQ-M3A-012 · Độ bền vòng lặp agent</a></li>
               <li>references <a data-ref="REQ-M3A-013" data-relation="references" href="index.html#REQ-M3A-013">REQ-M3A-013 · Benchmark giữ năng lực bằng SWE-bench Lite ngoại tuyến</a></li>
@@ -512,7 +513,7 @@
               <li><strong>Retention.</strong> Retention là thương số WindAgent resolved chia harness trực tiếp resolved trên cùng tập instance.</li>
               <li><strong>Mã harness.</strong> Mã harness chuyển vào repo tại <code>tools/bench/</code> trong lúc triển khai.</li>
             </ul>
-            <p>Bằng chứng cho REQ-M3A-013 là trang kết quả <code>docs/G5/baseline-swebench.html</code> — trang kết quả của chính benchmark này, được thêm vào khi lượt chạy baseline hoàn thành. Mã liên quan khi triển khai: <code>tools/bench/</code>.</p>
+            <p>Bằng chứng cho REQ-M3A-013 là trang kết quả <a href="baseline-swebench.html">DOC-G5-010 · Baseline benchmark giữ năng lực</a>. Mã liên quan khi triển khai: <code>tools/bench/</code>.</p>
             <ul class="relations">
               <li>references <a data-ref="REQ-M3A-013" data-relation="references" href="index.html#REQ-M3A-013">REQ-M3A-013 · Benchmark giữ năng lực bằng SWE-bench Lite ngoại tuyến</a></li>
               <li>references <a data-ref="REQ-M3A-012" data-relation="references" href="index.html#REQ-M3A-012">REQ-M3A-012 · Độ bền vòng lặp agent</a></li>

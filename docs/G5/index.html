@@ -109,6 +109,7 @@
         <li><a href="agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
         <li><a href="security-m3a.html">Bảo mật M3a</a></li>
         <li><a href="desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
         <li><a href="implementation-plan.html">Kế hoạch triển khai M3a</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
@@ -391,7 +392,7 @@
                 <h3>REQ-M3A-012 · Độ bền vòng lặp agent khi lượt rỗng</h3>
                 <span class="chip" data-state="draft">Draft</span>
               </div>
-              <p>Một lượt của assistant không có chữ và không có tool call (hoặc bị cắt bởi <code>length</code>) không bị coi là đáp án cuối: vòng lặp yêu cầu model tiếp tục tối đa 3 lần. Đối số tool call là JSON hỏng được trả lời bằng lỗi tool và không bao giờ gửi ngược về provider. Bằng chứng: baseline tại <code>docs/G5/baseline-swebench.html</code> và <code>crates/agent/src/loop_.rs</code>, nơi <code>tool_calls.is_empty()</code> hiện kết thúc lượt.</p>
+              <p>Một lượt của assistant không có chữ và không có tool call (hoặc bị cắt bởi <code>length</code>) không bị coi là đáp án cuối: vòng lặp yêu cầu model tiếp tục tối đa 3 lần. Đối số tool call là JSON hỏng được trả lời bằng lỗi tool và không bao giờ gửi ngược về provider. Bằng chứng: baseline tại <a href="baseline-swebench.html">DOC-G5-010 · Baseline benchmark giữ năng lực</a> và <code>crates/agent/src/loop_.rs</code>, nơi <code>tool_calls.is_empty()</code> hiện kết thúc lượt.</p>
               <ul class="relations">
                 <li><strong>Quan hệ</strong></li>
                 <li>Đặc tả: <a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006 · Chất lượng agent M3a</a></li>
@@ -403,10 +404,10 @@
                 <h3>REQ-M3A-013 · Benchmark giữ năng lực</h3>
                 <span class="chip" data-state="draft">Draft</span>
               </div>
-              <p>Một harness SWE-bench Lite chạy ngoại tuyến (offline), cùng một model qua WindAgent và qua một harness trực tiếp tối giản (không web, snapshot repo sạch), báo cáo số bài resolved của mỗi bên; đây là thước nghiệm thu trước/sau cho M3a. <code>docs/G5/baseline-swebench.html</code> là trang kết quả của benchmark này, được thêm khi lượt chạy baseline kết thúc; thiết kế benchmark nằm ở trang chất lượng agent.</p>
+              <p>Một harness SWE-bench Lite chạy ngoại tuyến (offline), cùng một model qua WindAgent và qua một harness trực tiếp tối giản (không web, snapshot repo sạch), báo cáo số bài resolved của mỗi bên; đây là thước nghiệm thu trước/sau cho M3a. <a href="baseline-swebench.html">DOC-G5-010 · Baseline benchmark giữ năng lực</a> là trang kết quả của benchmark này; thiết kế benchmark nằm ở trang chất lượng agent.</p>
               <ul class="relations">
                 <li><strong>Quan hệ</strong></li>
-                <li>Bằng chứng: <code>docs/G5/baseline-swebench.html</code> (trang kết quả của benchmark này)</li>
+                <li>Bằng chứng: <a href="baseline-swebench.html">DOC-G5-010 · Baseline benchmark giữ năng lực</a> (trang kết quả của benchmark này)</li>
               </ul>
             </section>
 
@@ -510,7 +511,7 @@
                   <tr><th scope="row"><a href="#REQ-M3A-010">REQ-M3A-010</a> · Checkpoint và tua lại</th><td><a href="../adr/ADR-G5-008-checkpoint-rewind.html#ADR-G5-008">ADR-G5-008</a></td><td><a href="agent-quality-m3a.html">chất lượng agent</a>, <a href="desktop-ui-m3a.html">giao diện</a></td></tr>
                   <tr><th scope="row"><a href="#REQ-M3A-011">REQ-M3A-011</a> · Vết còn lại của M2</th><td><a href="../adr/ADR-G5-009-m2-leftovers.html#ADR-G5-009">ADR-G5-009</a></td><td><a href="protocol-v3-m3a.html">giao thức</a>, <a href="agent-quality-m3a.html">chất lượng agent</a>, <a href="security-m3a.html#SEC-G5-009">SEC-G5-009</a>, <a href="desktop-ui-m3a.html">giao diện</a></td></tr>
                   <tr><th scope="row"><a href="#REQ-M3A-012">REQ-M3A-012</a> · Độ bền vòng lặp agent</th><td>không có ADR riêng</td><td><a href="agent-quality-m3a.html">chất lượng agent</a></td></tr>
-                  <tr><th scope="row"><a href="#REQ-M3A-013">REQ-M3A-013</a> · Benchmark giữ năng lực</th><td>không có ADR riêng</td><td><a href="agent-quality-m3a.html">trang chất lượng agent</a> (thiết kế benchmark); bằng chứng tại <code>docs/G5/baseline-swebench.html</code>, trang kết quả của benchmark này</td></tr>
+                  <tr><th scope="row"><a href="#REQ-M3A-013">REQ-M3A-013</a> · Benchmark giữ năng lực</th><td>không có ADR riêng</td><td><a href="agent-quality-m3a.html">trang chất lượng agent</a> (thiết kế benchmark); bằng chứng tại <a href="baseline-swebench.html">DOC-G5-010 · Baseline benchmark giữ năng lực</a>, trang kết quả của benchmark này</td></tr>
                 </tbody>
               </table>
             </div>
