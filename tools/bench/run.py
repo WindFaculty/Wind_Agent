@@ -1,6 +1,6 @@
 """Orchestrates the retention benchmark: instances x models x {direct, windagent}.
 
-Usage: python -I run.py <harness> <provider/model> <id>... [--timeout 1800]
+Usage: python -I run.py <harness> <provider/model> <id>... [--timeout 1800] [--label windagent@f0]
 Each run: fresh worktree -> harness -> model.patch -> official tests -> results.jsonl.
 Existing results are skipped, so the command can be re-run after a quota stop.
 """
@@ -57,12 +57,14 @@ def net_attempts(harness: str, out: Path) -> list[str]:
     return hits
 
 
-def run_one(harness: str, model: str, iid: str, timeout: int) -> dict:
-    out = BENCH / "out" / slug(model) / harness / iid
+def run_one(harness: str, model: str, iid: str, timeout: int, label: str | None = None) -> dict:
+    """`label` names the run in out/ and results.jsonl (default: the harness), e.g. windagent@f0."""
+    label = label or harness
+    out = BENCH / "out" / slug(model) / label / iid
     if (out / "result.json").exists():
         return json.loads((out / "result.json").read_text(encoding="utf-8"))
     out.mkdir(parents=True, exist_ok=True)
-    ws = swe.prepare(iid, BENCH / "runs" / slug(model) / harness / iid)
+    ws = swe.prepare(iid, BENCH / "runs" / slug(model) / label / iid)
     prompt_file = out / "prompt.md"
     prompt_file.write_text(swe.prompt(iid), encoding="utf-8")
     t0 = time.time()
@@ -104,7 +106,7 @@ def run_one(harness: str, model: str, iid: str, timeout: int) -> dict:
     verdict = swe.evaluate(iid, ws, flt) if diff.strip() else {"instance_id": iid, "resolved": False,
                                                               "note": "empty patch"}
     meta["net_attempts"] = net_attempts(harness, out)
-    result = {"harness": harness, "model": model, "instance_id": iid, "resolved": verdict.get("resolved"),
+    result = {"harness": label, "model": model, "instance_id": iid, "resolved": verdict.get("resolved"),
               "patch_bytes": len(diff), "wall_secs": round(time.time() - t0, 1), "meta": meta,
               "verdict": verdict}
     (out / "result.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
@@ -121,9 +123,10 @@ def main() -> int:
     ap.add_argument("model")
     ap.add_argument("ids", nargs="+")
     ap.add_argument("--timeout", type=int, default=1800)
+    ap.add_argument("--label", help="record the run under this name instead of the harness name")
     a = ap.parse_args()
     for iid in a.ids:
-        r = run_one(a.harness, a.model, iid, a.timeout)
+        r = run_one(a.harness, a.model, iid, a.timeout, a.label)
         print(json.dumps({k: r.get(k) for k in ("harness", "model", "instance_id", "resolved", "patch_bytes",
                                                 "wall_secs")} | {"meta": r.get("meta")}), flush=True)
     return 0

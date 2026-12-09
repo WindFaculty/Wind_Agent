@@ -1,6 +1,6 @@
 """Summarise results.jsonl for one model: per-instance table and retention on the common set.
 
-Usage: python -I report.py <provider/model> [ids-file] [--json]
+Usage: python -I report.py <provider/model> [ids-file] [--json] [--wa=windagent@f0]
 Reads SWE_BENCH_HOME/results.jsonl; the last record per (harness, instance) wins.
 """
 from __future__ import annotations
@@ -23,11 +23,11 @@ def load(model: str) -> dict[tuple[str, str], dict]:
     return last
 
 
-def summarise(model: str, ids: list[str]) -> dict:
+def summarise(model: str, ids: list[str], wa_label: str = "windagent") -> dict:
     last = load(model)
     rows = []
     for iid in ids:
-        wa, di = last.get(("windagent", iid)), last.get(("direct", iid))
+        wa, di = last.get((wa_label, iid)), last.get(("direct", iid))
         rows.append({
             "instance_id": iid,
             "windagent": None if wa is None else bool(wa["resolved"]),
@@ -56,10 +56,11 @@ def summarise(model: str, ids: list[str]) -> dict:
 
 
 def main() -> int:
+    wa_label = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--wa=")), "windagent")
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     model = args[0]
     ids_file = Path(args[1]) if len(args) > 1 else Path(__file__).with_name("sympy27.txt")
-    s = summarise(model, ids_file.read_text(encoding="utf-8").split())
+    s = summarise(model, ids_file.read_text(encoding="utf-8").split(), wa_label)
     if "--json" in sys.argv:
         print(json.dumps(s, indent=1))
         return 0
