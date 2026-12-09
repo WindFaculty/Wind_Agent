@@ -606,6 +606,16 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
       if (session.currentTurnId === update.turn_id) session.currentTurnId = undefined;
       return;
     }
+    case "mode_changed":
+    case "plan_proposed":
+    case "plan_executed":
+    case "spec_updated":
+    case "skill_activated":
+    case "hook_ran":
+    case "memory_updated":
+    case "checkpoint_created":
+    case "rewound":
+      return;
     default:
       // Sub-agent cards and future update kinds still advance the sequence.
       return;

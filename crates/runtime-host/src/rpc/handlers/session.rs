@@ -4,14 +4,16 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    ErrorCode, PERMISSION_RESPOND, PermissionDecision, PermissionRespondParams,
-    PermissionRespondResult, SESSION_CANCEL, SESSION_COMPACT, SESSION_DELETE, SESSION_LIST,
-    SESSION_LOAD, SESSION_NEW, SESSION_PROMPT, SESSION_RENAME, SESSION_RESUME, SESSION_SET_MODEL,
-    SessionCancelParams, SessionCancelResult, SessionCompactParams, SessionCompactResult,
-    SessionDeleteParams, SessionDeleteResult, SessionListParams, SessionListResult,
-    SessionLoadParams, SessionLoadResult, SessionNewParams, SessionNewResult, SessionPromptParams,
+    ErrorCode, PERMISSION_RESPOND, PLAN_EXECUTE, PermissionDecision, PermissionRespondParams,
+    PermissionRespondResult, PlanExecuteParams, SESSION_CANCEL, SESSION_COMPACT, SESSION_DELETE,
+    SESSION_LIST, SESSION_LOAD, SESSION_NEW, SESSION_PROMPT, SESSION_RENAME, SESSION_RESUME,
+    SESSION_SET_MODE, SESSION_SET_MODEL, SPEC_GET, SPEC_UPDATE_TASK, SessionCancelParams,
+    SessionCancelResult, SessionCompactParams, SessionCompactResult, SessionDeleteParams,
+    SessionDeleteResult, SessionListParams, SessionListResult, SessionLoadParams,
+    SessionLoadResult, SessionNewParams, SessionNewResult, SessionPromptParams,
     SessionPromptResult, SessionRenameParams, SessionRenameResult, SessionResumeParams,
-    SessionResumeResult, SessionSetModelParams, SessionSetModelResult, SessionSummary, TurnState,
+    SessionResumeResult, SessionSetModeParams, SessionSetModelParams, SessionSetModelResult,
+    SessionSummary, SpecGetParams, SpecUpdateTaskParams, TurnState,
 };
 use windagent_store::index::IndexReader;
 
@@ -52,6 +54,18 @@ pub(crate) fn register(router: &mut Router) {
     router.register(SESSION_RENAME, "session", |ctx, params| {
         Box::pin(rename(ctx, params))
     });
+    router.register(SESSION_SET_MODE, "session", |ctx, params| {
+        Box::pin(set_mode(ctx, params))
+    });
+    router.register(PLAN_EXECUTE, "session", |ctx, params| {
+        Box::pin(plan_execute(ctx, params))
+    });
+    router.register(SPEC_GET, "session", |ctx, params| {
+        Box::pin(spec_get(ctx, params))
+    });
+    router.register(SPEC_UPDATE_TASK, "session", |ctx, params| {
+        Box::pin(spec_update_task(ctx, params))
+    });
 }
 
 pub(crate) fn register_permission(router: &mut Router) {
@@ -82,8 +96,14 @@ async fn new_session(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let workspace = require_workspace(state, &params.workspace_id).await?;
     validate_model(state, &params.model_ref).await?;
-    let actor =
-        SessionActor::create(Arc::clone(state), workspace, params.model_ref, params.title).await?;
+    let actor = SessionActor::create(
+        Arc::clone(state),
+        workspace,
+        params.model_ref,
+        params.title,
+        params.mode,
+    )
+    .await?;
     let session_id = actor.session.id().clone();
     state.register_session(Arc::clone(&actor));
     to_value(SessionNewResult { session_id })
@@ -312,6 +332,26 @@ async fn rename(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .map_err(|error| error.code())?;
     actor.index_now().await;
     to_value(SessionRenameResult {})
+}
+
+async fn set_mode(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: SessionSetModeParams = parse(params)?;
+    Err(ErrorCode::NotFound)
+}
+
+async fn plan_execute(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: PlanExecuteParams = parse(params)?;
+    Err(ErrorCode::NotFound)
+}
+
+async fn spec_get(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: SpecGetParams = parse(params)?;
+    Err(ErrorCode::NotFound)
+}
+
+async fn spec_update_task(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: SpecUpdateTaskParams = parse(params)?;
+    Err(ErrorCode::NotFound)
 }
 
 async fn respond(ctx: Arc<HostContext>, params: Value) -> HandlerResult {

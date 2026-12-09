@@ -15,20 +15,24 @@ use windagent_gateway::{CredentialSource, DecisionClient, Gateway, ModelGateway,
 use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_protocol::v3::{
     BrowserSettings, CallId, ChangeSetFileChange, ChangeSource, ContentBlock, ErrorCode, HunkId,
-    ItemId, ModelRef, PermissionCategory, PermissionDecision, PermissionExpiry,
-    PermissionResolvedBy, Protocol, RequestId, SafeU64, SessionId, SessionItem, SessionUpdate,
-    SessionUpdateNotification, ToolCallId, TurnId, TurnState, VersionToken, WebSearchSettings,
-    WorkspaceId, WorkspaceUpdate,
+    ItemId, ModeSource, ModelRef, PermissionCategory, PermissionDecision, PermissionExpiry,
+    PermissionResolvedBy, Protocol, RequestId, SafeU64, SessionId, SessionItem, SessionMode,
+    SessionUpdate, SessionUpdateNotification, ToolCallId, TurnId, TurnState, VersionToken,
+    WebSearchSettings, WorkspaceId, WorkspaceUpdate,
 };
 use windagent_store::eventlog::{
-    BrowserStep as StoredBrowserStep, ChangeSetFileEntry, Compaction as StoredCompaction,
-    CompactionStarted as StoredCompactionStarted, EventRecord, ItemCompleted,
+    BrowserStep as StoredBrowserStep, ChangeSetFileEntry,
+    CheckpointCreated as StoredCheckpointCreated, Compaction as StoredCompaction,
+    CompactionStarted as StoredCompactionStarted, EventRecord, HookRan as StoredHookRan,
+    ItemCompleted, MemoryUpdated as StoredMemoryUpdated, ModeChanged as StoredModeChanged,
     ModelCallFinished as StoredModelCallFinished, ModelCallStarted as StoredModelCallStarted,
     ModelChanged as StoredModelChanged, PermissionRequested as StoredPermissionRequested,
-    PermissionResolved as StoredPermissionResolved, RoutingDecided as StoredRoutingDecided,
-    SessionCreated, SessionKind, SessionRenamed, StoredEvent, TodoUpdated as StoredTodoUpdated,
-    ToolCallRecorded, ToolCallUpdated as StoredToolCallUpdated, TurnCompleted,
-    TurnStarted as StoredTurnStarted, TurnStateChanged, UserMessage,
+    PermissionResolved as StoredPermissionResolved, PlanExecuted as StoredPlanExecuted,
+    PlanProposed as StoredPlanProposed, Rewound as StoredRewound,
+    RoutingDecided as StoredRoutingDecided, SessionCreated, SessionKind, SessionRenamed,
+    SkillActivated as StoredSkillActivated, SpecUpdated as StoredSpecUpdated, StoredEvent,
+    TodoUpdated as StoredTodoUpdated, ToolCallRecorded, ToolCallUpdated as StoredToolCallUpdated,
+    TurnCompleted, TurnStarted as StoredTurnStarted, TurnStateChanged, UserMessage,
 };
 use windagent_store::{BatchWriter, StoreError, read_log};
 use windagent_workspace::registry::Workspace;
@@ -147,6 +151,8 @@ pub struct SessionParams {
     pub context_window: Option<u64>,
     pub max_steps: Option<usize>,
     pub summary_model: Option<ModelRef>,
+    /// Initial session mode (`session/new` optional `mode`, defaults to `Normal`).
+    pub mode: Option<SessionMode>,
 }
 
 /// Parameters for [`Session::load`].
@@ -225,6 +231,7 @@ pub struct Session {
     emit_lock: tokio::sync::Mutex<()>,
     inner: Mutex<Inner>,
     current_model: Mutex<ModelRef>,
+    current_mode: Mutex<SessionMode>,
     summary_model: Mutex<Option<ModelRef>>,
     protocol: Mutex<Protocol>,
     active: Mutex<Option<ActiveTurn>>,
@@ -261,6 +268,7 @@ impl Session {
         });
         let writer = BatchWriter::open(&log_path)?;
         let title = params.title.unwrap_or_else(|| "Phiên mới".to_string());
+        let initial_mode = params.mode.unwrap_or_default();
         let session = Arc::new(Self {
             id: id.clone(),
             workspace: params.workspace,
@@ -276,6 +284,7 @@ impl Session {
                 params.parent_session_id.clone(),
             )),
             current_model: Mutex::new(params.model_ref.clone()),
+            current_mode: Mutex::new(initial_mode),
             summary_model: Mutex::new(params.summary_model),
             protocol: Mutex::new(Protocol::OpenaiChat),
             active: Mutex::new(None),
@@ -318,6 +327,18 @@ impl Session {
                 None,
             )
             .await?;
+        if initial_mode != SessionMode::Normal {
+            session
+                .emit_internal(
+                    SessionUpdate::ModeChanged {
+                        mode: initial_mode,
+                        previous_mode: SessionMode::Normal,
+                        source: ModeSource::User,
+                    },
+                    None,
+                )
+                .await?;
+        }
         Ok(session)
     }
 
@@ -349,6 +370,7 @@ impl Session {
             created.parent_session_id.clone(),
         );
         let mut current_model = created.model_ref.clone();
+        let mut current_mode = SessionMode::Normal;
         let mut last_seq = 0u64;
         for record in &read.events {
             last_seq = last_seq.max(record.seq);
@@ -441,6 +463,7 @@ impl Session {
                     ));
                 }
                 StoredEvent::ModelChanged(payload) => current_model = payload.model_ref.clone(),
+                StoredEvent::ModeChanged(payload) => current_mode = payload.mode,
                 StoredEvent::ChangeSetReview(payload) => inner.review_events.push(ReviewEvent {
                     changeset_id: payload.changeset_id.clone(),
                     path: payload.path.clone(),
@@ -476,6 +499,7 @@ impl Session {
             emit_lock: tokio::sync::Mutex::new(()),
             inner: Mutex::new(inner),
             current_model: Mutex::new(current_model),
+            current_mode: Mutex::new(current_mode),
             summary_model: Mutex::new(None),
             protocol: Mutex::new(Protocol::OpenaiChat),
             active: Mutex::new(None),
@@ -537,6 +561,10 @@ impl Session {
 
     pub fn model_ref(&self) -> Result<ModelRef, SessionError> {
         Ok(self.lock(&self.current_model)?.clone())
+    }
+
+    pub fn mode(&self) -> Result<SessionMode, SessionError> {
+        Ok(*self.lock(&self.current_mode)?)
     }
 
     pub fn protocol(&self) -> Result<Protocol, SessionError> {
@@ -2272,6 +2300,109 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             stop_reason: Some(stop_reason.clone()),
             error: error.clone(),
         }),
+        SessionUpdate::ModeChanged {
+            mode,
+            previous_mode,
+            source,
+        } => StoredEvent::ModeChanged(StoredModeChanged {
+            mode: *mode,
+            previous_mode: *previous_mode,
+            source: *source,
+        }),
+        SessionUpdate::PlanProposed {
+            plan_id,
+            path,
+            title,
+            text,
+        } => StoredEvent::PlanProposed(StoredPlanProposed {
+            plan_id: plan_id.clone(),
+            path: path.clone(),
+            title: title.clone(),
+            text: text.clone(),
+        }),
+        SessionUpdate::PlanExecuted {
+            plan_id,
+            place,
+            target_session_id,
+        } => StoredEvent::PlanExecuted(StoredPlanExecuted {
+            plan_id: plan_id.clone(),
+            place: *place,
+            target_session_id: target_session_id.clone(),
+        }),
+        SessionUpdate::SpecUpdated {
+            spec_id,
+            requirements_path,
+            design_path,
+            tasks_path,
+            tasks,
+        } => StoredEvent::SpecUpdated(StoredSpecUpdated {
+            spec_id: spec_id.clone(),
+            requirements_path: requirements_path.clone(),
+            design_path: design_path.clone(),
+            tasks_path: tasks_path.clone(),
+            tasks: tasks.clone(),
+        }),
+        SessionUpdate::SkillActivated {
+            skill_name,
+            source,
+            path,
+        } => StoredEvent::SkillActivated(StoredSkillActivated {
+            skill_name: skill_name.clone(),
+            source: *source,
+            path: path.clone(),
+        }),
+        SessionUpdate::HookRan {
+            event,
+            hook_id,
+            tool,
+            outcome,
+            exit_code,
+            duration_ms,
+            summary,
+        } => StoredEvent::HookRan(StoredHookRan {
+            event: event.clone(),
+            hook_id: hook_id.clone(),
+            tool: tool.clone(),
+            outcome: *outcome,
+            exit_code: exit_code.map(SafeU64::get),
+            duration_ms: duration_ms.get(),
+            summary: summary.clone(),
+        }),
+        SessionUpdate::MemoryUpdated {
+            memory_id,
+            scope,
+            action,
+            is_new,
+            batch_id,
+        } => StoredEvent::MemoryUpdated(StoredMemoryUpdated {
+            memory_id: memory_id.clone(),
+            scope: *scope,
+            action: *action,
+            is_new: *is_new,
+            batch_id: batch_id.clone(),
+        }),
+        SessionUpdate::CheckpointCreated {
+            checkpoint_id,
+            turn_id,
+            kind,
+            files_changed,
+        } => StoredEvent::CheckpointCreated(StoredCheckpointCreated {
+            checkpoint_id: checkpoint_id.clone(),
+            turn_id: turn_id.clone(),
+            kind: *kind,
+            files_changed: files_changed.get(),
+        }),
+        SessionUpdate::Rewound {
+            checkpoint_id,
+            scope,
+            cutoff_seq,
+            rescue_checkpoint_id,
+        } => StoredEvent::Rewound(StoredRewound {
+            checkpoint_id: checkpoint_id.clone(),
+            scope: *scope,
+            cutoff_seq: cutoff_seq.map(SafeU64::get),
+            rescue_checkpoint_id: rescue_checkpoint_id.clone(),
+        }),
         SessionUpdate::ChangesetApplied { .. } => {
             return Err(SessionError::Internal(
                 "changeset_applied needs a changeset_recorded event".to_string(),
@@ -2488,6 +2619,62 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
             state: payload.state,
             stop_reason: payload.stop_reason.clone().unwrap_or_default(),
             error: payload.error.clone(),
+        }),
+        StoredEvent::ModeChanged(payload) => Some(SessionUpdate::ModeChanged {
+            mode: payload.mode,
+            previous_mode: payload.previous_mode,
+            source: payload.source,
+        }),
+        StoredEvent::PlanProposed(payload) => Some(SessionUpdate::PlanProposed {
+            plan_id: payload.plan_id.clone(),
+            path: payload.path.clone(),
+            title: payload.title.clone(),
+            text: payload.text.clone(),
+        }),
+        StoredEvent::PlanExecuted(payload) => Some(SessionUpdate::PlanExecuted {
+            plan_id: payload.plan_id.clone(),
+            place: payload.place,
+            target_session_id: payload.target_session_id.clone(),
+        }),
+        StoredEvent::SpecUpdated(payload) => Some(SessionUpdate::SpecUpdated {
+            spec_id: payload.spec_id.clone(),
+            requirements_path: payload.requirements_path.clone(),
+            design_path: payload.design_path.clone(),
+            tasks_path: payload.tasks_path.clone(),
+            tasks: payload.tasks.clone(),
+        }),
+        StoredEvent::SkillActivated(payload) => Some(SessionUpdate::SkillActivated {
+            skill_name: payload.skill_name.clone(),
+            source: payload.source,
+            path: payload.path.clone(),
+        }),
+        StoredEvent::HookRan(payload) => Some(SessionUpdate::HookRan {
+            event: payload.event.clone(),
+            hook_id: payload.hook_id.clone(),
+            tool: payload.tool.clone(),
+            outcome: payload.outcome,
+            exit_code: payload.exit_code.map(SafeU64::saturating),
+            duration_ms: SafeU64::saturating(payload.duration_ms),
+            summary: payload.summary.clone(),
+        }),
+        StoredEvent::MemoryUpdated(payload) => Some(SessionUpdate::MemoryUpdated {
+            memory_id: payload.memory_id.clone(),
+            scope: payload.scope,
+            action: payload.action,
+            is_new: payload.is_new,
+            batch_id: payload.batch_id.clone(),
+        }),
+        StoredEvent::CheckpointCreated(payload) => Some(SessionUpdate::CheckpointCreated {
+            checkpoint_id: payload.checkpoint_id.clone(),
+            turn_id: payload.turn_id.clone(),
+            kind: payload.kind,
+            files_changed: SafeU64::saturating(payload.files_changed),
+        }),
+        StoredEvent::Rewound(payload) => Some(SessionUpdate::Rewound {
+            checkpoint_id: payload.checkpoint_id.clone(),
+            scope: payload.scope,
+            cutoff_seq: payload.cutoff_seq.map(SafeU64::saturating),
+            rescue_checkpoint_id: payload.rescue_checkpoint_id.clone(),
         }),
         StoredEvent::Raw(raw) => record
             .event
@@ -2778,5 +2965,366 @@ impl Session {
         };
         self.emit_update(event, update, Some(turn_id)).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sink::{MemorySink, MemoryWorkspaceSink};
+    use tempfile::TempDir;
+    use windagent_protocol::v3::{
+        CheckpointKind, HookOutcome, MemoryAction, MemoryScope, ModelId, PlanExecutePlace,
+        ProviderId, RewindScope, SkillSource, SpecTask, SpecTaskStatus,
+    };
+    use windagent_store::ProfileRoot;
+    use windagent_workspace::registry::WorkspaceRegistry;
+
+    fn test_workspace() -> (TempDir, Arc<Workspace>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(&repo).expect("repo dir");
+        let profile = ProfileRoot::new(dir.path().join("profile"));
+        let registry = WorkspaceRegistry::new(profile);
+        let workspace = registry.open(&repo).expect("open workspace");
+        (dir, workspace)
+    }
+
+    fn test_model() -> ModelRef {
+        ModelRef {
+            provider_id: ProviderId::from("mock"),
+            model_id: ModelId::from("mock-1"),
+        }
+    }
+
+    async fn create_test_session(
+        workspace: Arc<Workspace>,
+        log_path: PathBuf,
+        mode: Option<SessionMode>,
+    ) -> (Arc<Session>, Arc<MemorySink>) {
+        let sink = Arc::new(MemorySink::new());
+        let session = Session::create(SessionParams {
+            workspace,
+            model_ref: test_model(),
+            title: Some("test".to_string()),
+            kind: SessionKind::Main,
+            parent_session_id: None,
+            sink: sink.clone(),
+            workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+            log_path: Some(log_path),
+            log_dir: None,
+            record_workspace_id: None,
+            context_window: Some(128_000),
+            max_steps: None,
+            summary_model: None,
+            mode,
+        })
+        .await
+        .expect("create session");
+        (session, sink)
+    }
+
+    #[tokio::test]
+    async fn m3a_session_updates_round_trip_through_emit_persist_reload_and_snapshot() {
+        let (dir, workspace) = test_workspace();
+        let log_path = dir.path().join("m3a-updates.jsonl");
+        let (session, sink) = create_test_session(workspace.clone(), log_path.clone(), None).await;
+
+        let cases: Vec<(&str, SessionUpdate)> = vec![
+            (
+                "mode_changed",
+                SessionUpdate::ModeChanged {
+                    mode: SessionMode::Plan,
+                    previous_mode: SessionMode::Normal,
+                    source: ModeSource::User,
+                },
+            ),
+            (
+                "plan_proposed",
+                SessionUpdate::PlanProposed {
+                    plan_id: "plan-1".to_string(),
+                    path: ".windagent/plans/plan-1.md".to_string(),
+                    title: Some("Implement M3a".to_string()),
+                    text: "# Plan\n- step 1".to_string(),
+                },
+            ),
+            (
+                "plan_executed",
+                SessionUpdate::PlanExecuted {
+                    plan_id: "plan-1".to_string(),
+                    place: PlanExecutePlace::NewSession,
+                    target_session_id: SessionId::from("ses-target"),
+                },
+            ),
+            (
+                "spec_updated",
+                SessionUpdate::SpecUpdated {
+                    spec_id: "spec-1".to_string(),
+                    requirements_path: ".windagent/specs/spec-1/requirements.md".to_string(),
+                    design_path: ".windagent/specs/spec-1/design.md".to_string(),
+                    tasks_path: ".windagent/specs/spec-1/tasks.md".to_string(),
+                    tasks: vec![SpecTask {
+                        id: "T1".to_string(),
+                        title: "Add protocol types".to_string(),
+                        status: SpecTaskStatus::Done,
+                        blocked: false,
+                        depends_on: vec!["T0".to_string()],
+                        parent_id: Some("E1".to_string()),
+                    }],
+                },
+            ),
+            (
+                "skill_activated",
+                SessionUpdate::SkillActivated {
+                    skill_name: "rust-style".to_string(),
+                    source: SkillSource::WorkspaceAgents,
+                    path: ".agents/skills/rust-style/SKILL.md".to_string(),
+                },
+            ),
+            (
+                "hook_ran",
+                SessionUpdate::HookRan {
+                    event: "PreToolUse".to_string(),
+                    hook_id: "hook-abc".to_string(),
+                    tool: Some("edit_file".to_string()),
+                    outcome: HookOutcome::Blocked,
+                    exit_code: Some(SafeU64::saturating(2)),
+                    duration_ms: SafeU64::saturating(42),
+                    summary: Some("blocked by lint".to_string()),
+                },
+            ),
+            (
+                "memory_updated",
+                SessionUpdate::MemoryUpdated {
+                    memory_id: "mem-1".to_string(),
+                    scope: MemoryScope::Workspace,
+                    action: MemoryAction::Added,
+                    is_new: true,
+                    batch_id: Some("batch-1".to_string()),
+                },
+            ),
+            (
+                "checkpoint_created",
+                SessionUpdate::CheckpointCreated {
+                    checkpoint_id: "cp-1".to_string(),
+                    turn_id: TurnId::from("turn-1"),
+                    kind: CheckpointKind::TurnStart,
+                    files_changed: SafeU64::saturating(3),
+                },
+            ),
+            (
+                "rewound",
+                SessionUpdate::Rewound {
+                    checkpoint_id: "cp-1".to_string(),
+                    scope: RewindScope::Both,
+                    cutoff_seq: Some(SafeU64::saturating(7)),
+                    rescue_checkpoint_id: Some("cp-rescue".to_string()),
+                },
+            ),
+        ];
+
+        let mut emitted = Vec::with_capacity(cases.len());
+        for (expected_type, update) in &cases {
+            let seq = session
+                .emit_internal(update.clone(), None)
+                .await
+                .unwrap_or_else(|error| panic!("emit {expected_type}: {error}"));
+            emitted.push((*expected_type, seq, update.clone()));
+        }
+
+        let live = sink.updates();
+        assert_eq!(live.len(), emitted.len());
+        for (notification, (_, seq, expected_update)) in live.iter().zip(&emitted) {
+            assert_eq!(notification.seq.get(), *seq);
+            assert_eq!(&notification.update, expected_update);
+        }
+
+        session.flush().await.expect("flush");
+        session.close().await.expect("close");
+        drop(session);
+
+        // Persisted JSONL log has typed StoredEvents (never Raw) and
+        // `snapshot_update` reproduces each update verbatim.
+        let read = read_log(&log_path).expect("read persisted log");
+        assert!(read.warning.is_none(), "{:?}", read.warning);
+        for (expected_type, seq, expected_update) in &emitted {
+            let record = read
+                .events
+                .iter()
+                .find(|record| record.seq == *seq)
+                .unwrap_or_else(|| panic!("missing persisted record for {expected_type}"));
+            assert!(
+                !matches!(record.event, StoredEvent::Raw(_)),
+                "{expected_type} fell back to Raw: {:?}",
+                record.event
+            );
+            assert_eq!(record.event.type_name(), *expected_type);
+            assert_eq!(
+                snapshot_update(record).as_ref(),
+                Some(expected_update),
+                "snapshot_update mismatch for {expected_type}"
+            );
+        }
+
+        // Reloading through `Session::load` + `snapshot_page` replays every
+        // update with the same seq and payload.
+        let loaded = Session::load(SessionLoadParams {
+            log_path,
+            workspace,
+            sink: Arc::new(MemorySink::new()),
+            workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+        })
+        .await
+        .expect("reload session");
+        assert_eq!(loaded.mode().expect("mode"), SessionMode::Plan);
+
+        let page = loaded
+            .snapshot_page(Some(0), None, 100)
+            .expect("snapshot page");
+        assert_eq!(page.items.len(), emitted.len());
+        for (item, (expected_type, seq, expected_update)) in page.items.iter().zip(&emitted) {
+            assert_eq!(item.seq.get(), *seq, "seq mismatch for {expected_type}");
+            assert_eq!(
+                &item.update, expected_update,
+                "replayed update mismatch for {expected_type}"
+            );
+        }
+        loaded.close().await.expect("close loaded");
+    }
+
+    #[tokio::test]
+    async fn old_event_log_without_m3a_records_loads_and_replays_cleanly() {
+        let (dir, workspace) = test_workspace();
+        let log_path = dir.path().join("legacy-session.jsonl");
+        let ws_id = workspace.id().as_str();
+        let lines = format!(
+            concat!(
+                r#"{{"v":1,"seq":1,"session_id":"ses-legacy","ts":1700000000000,"type":"session_created","payload":{{"workspace_id":"{ws}","kind":"main","title":"Old session","model_ref":{{"provider_id":"mock","model_id":"mock-1"}}}}}}"#,
+                "\n",
+                r#"{{"v":1,"seq":2,"session_id":"ses-legacy","turn_id":"turn-1","ts":1700000000001,"type":"turn_started","payload":{{"turn_id":"turn-1","model_ref":{{"provider_id":"mock","model_id":"mock-1"}}}}}}"#,
+                "\n",
+                r#"{{"v":1,"seq":3,"session_id":"ses-legacy","turn_id":"turn-1","item_id":"item-1","ts":1700000000002,"type":"user_message","payload":{{"item_id":"item-1","text_preview":"xin chào"}}}}"#,
+                "\n",
+                r#"{{"v":1,"seq":4,"session_id":"ses-legacy","ts":1700000000003,"type":"todo_updated","payload":{{"items":[{{"text":"Bước 1","done":true}}]}}}}"#,
+                "\n",
+                r#"{{"v":1,"seq":5,"session_id":"ses-legacy","turn_id":"turn-1","ts":1700000000004,"type":"turn_completed","payload":{{"turn_id":"turn-1","state":"completed","stop_reason":"stop"}}}}"#,
+                "\n",
+                r#"{{"v":1,"type":"sync","session_id":"ses-legacy","count":5,"last_seq":5,"ts":1700000000005}}"#,
+                "\n"
+            ),
+            ws = ws_id,
+        );
+        std::fs::write(&log_path, lines).expect("write legacy log");
+
+        let loaded = Session::load(SessionLoadParams {
+            log_path,
+            workspace,
+            sink: Arc::new(MemorySink::new()),
+            workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+        })
+        .await
+        .expect("load legacy session");
+
+        assert_eq!(loaded.mode().expect("default mode"), SessionMode::Normal);
+        assert_eq!(loaded.title().expect("title"), "Old session");
+
+        let page = loaded.snapshot_page(Some(0), None, 100).expect("snapshot");
+        assert_eq!(page.items.len(), 4);
+        assert!(matches!(
+            page.items[0].update,
+            SessionUpdate::TurnStarted { .. }
+        ));
+        assert!(matches!(
+            page.items[1].update,
+            SessionUpdate::UserMessage { system: None, .. }
+        ));
+        assert!(matches!(
+            page.items[2].update,
+            SessionUpdate::TodoUpdated { .. }
+        ));
+        assert!(matches!(
+            page.items[3].update,
+            SessionUpdate::TurnCompleted {
+                state: TurnState::Completed,
+                ..
+            }
+        ));
+        loaded.close().await.expect("close legacy");
+    }
+
+    #[tokio::test]
+    async fn session_create_initial_mode_defaults_to_normal_and_persists_non_normal() {
+        let (dir, workspace) = test_workspace();
+
+        // Default (None) and explicit Normal start in Normal without emitting ModeChanged.
+        for (name, requested) in [
+            ("default", None),
+            ("explicit-normal", Some(SessionMode::Normal)),
+        ] {
+            let log_path = dir.path().join(format!("{name}.jsonl"));
+            let (session, sink) =
+                create_test_session(workspace.clone(), log_path.clone(), requested).await;
+            assert_eq!(session.mode().expect("mode"), SessionMode::Normal);
+            assert!(
+                sink.updates().is_empty(),
+                "{name} should not emit ModeChanged"
+            );
+            session.flush().await.expect("flush");
+            session.close().await.expect("close");
+
+            let loaded = Session::load(SessionLoadParams {
+                log_path,
+                workspace: workspace.clone(),
+                sink: Arc::new(MemorySink::new()),
+                workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+            })
+            .await
+            .expect("reload");
+            assert_eq!(loaded.mode().expect("loaded mode"), SessionMode::Normal);
+            assert!(
+                loaded
+                    .snapshot_page(Some(0), None, 50)
+                    .expect("snapshot")
+                    .items
+                    .is_empty()
+            );
+            loaded.close().await.expect("close");
+        }
+
+        // Plan and Spec emit ModeChanged and reload in the requested mode.
+        for (name, requested) in [("plan", SessionMode::Plan), ("spec", SessionMode::Spec)] {
+            let log_path = dir.path().join(format!("{name}.jsonl"));
+            let (session, sink) =
+                create_test_session(workspace.clone(), log_path.clone(), Some(requested)).await;
+            assert_eq!(session.mode().expect("mode"), requested);
+            let expected = SessionUpdate::ModeChanged {
+                mode: requested,
+                previous_mode: SessionMode::Normal,
+                source: ModeSource::User,
+            };
+            let updates = sink.updates();
+            assert_eq!(updates.len(), 1);
+            assert_eq!(updates[0].update, expected);
+
+            session.flush().await.expect("flush");
+            session.close().await.expect("close");
+
+            let loaded = Session::load(SessionLoadParams {
+                log_path,
+                workspace: workspace.clone(),
+                sink: Arc::new(MemorySink::new()),
+                workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+            })
+            .await
+            .expect("reload");
+            assert_eq!(loaded.mode().expect("loaded mode"), requested);
+            let items = loaded
+                .snapshot_page(Some(0), None, 50)
+                .expect("snapshot")
+                .items;
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].update, expected);
+            loaded.close().await.expect("close");
+        }
     }
 }

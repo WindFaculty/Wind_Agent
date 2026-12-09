@@ -650,6 +650,7 @@ async fn nudge_streak_resets_after_tool_calls_and_counts_against_max_steps() {
         context_window: Some(128_000),
         max_steps: Some(2),
         summary_model: None,
+        mode: None,
     })
     .await
     .expect("limited session");

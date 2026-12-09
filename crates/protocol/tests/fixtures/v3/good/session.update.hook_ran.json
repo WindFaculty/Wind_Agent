@@ -1,0 +1,14 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 27,
+  "update": {
+    "type": "hook_ran",
+    "event": "PreToolUse",
+    "hook_id": "deadbeef",
+    "tool": "edit_file",
+    "outcome": "ran",
+    "exit_code": 0,
+    "duration_ms": 42,
+    "summary": "ok"
+  }
+}

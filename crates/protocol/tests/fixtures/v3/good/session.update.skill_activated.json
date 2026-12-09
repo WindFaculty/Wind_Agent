@@ -1,0 +1,10 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 26,
+  "update": {
+    "type": "skill_activated",
+    "skill_name": "rust-refactor",
+    "source": "workspace_agents",
+    "path": ".agents/skills/rust-refactor/SKILL.md"
+  }
+}

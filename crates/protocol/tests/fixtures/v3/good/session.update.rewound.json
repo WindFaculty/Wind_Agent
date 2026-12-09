@@ -1,0 +1,11 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 30,
+  "update": {
+    "type": "rewound",
+    "checkpoint_id": "cp-001",
+    "scope": "both",
+    "cutoff_seq": 15,
+    "rescue_checkpoint_id": "cp-rescue-001"
+  }
+}

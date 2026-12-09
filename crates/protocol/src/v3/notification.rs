@@ -4,9 +4,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::v3::changeset::ChangeSetFileChange;
+use crate::v3::checkpoint::{CheckpointKind, RewindScope};
 use crate::v3::common::*;
-use crate::v3::session::ContentBlock;
+use crate::v3::hooks::HookOutcome;
+use crate::v3::memory::{MemoryAction, MemoryScope};
+use crate::v3::session::{ContentBlock, ModeSource, PlanExecutePlace, SessionMode, SpecTask};
 use crate::v3::settings::SearchBackend;
+use crate::v3::skills::SkillSource;
 
 pub const SESSION_UPDATE: &str = "session/update";
 pub const WORKSPACE_UPDATE: &str = "workspace/update";
@@ -312,6 +316,97 @@ pub enum SessionUpdate {
             deserialize_with = "optional::deserialize"
         )]
         error: Option<String>,
+    },
+    ModeChanged {
+        mode: SessionMode,
+        previous_mode: SessionMode,
+        source: ModeSource,
+    },
+    PlanProposed {
+        plan_id: String,
+        path: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        title: Option<String>,
+        text: String,
+    },
+    PlanExecuted {
+        plan_id: String,
+        place: PlanExecutePlace,
+        target_session_id: SessionId,
+    },
+    SpecUpdated {
+        spec_id: String,
+        requirements_path: String,
+        design_path: String,
+        tasks_path: String,
+        tasks: Vec<SpecTask>,
+    },
+    SkillActivated {
+        skill_name: String,
+        source: SkillSource,
+        path: String,
+    },
+    HookRan {
+        event: String,
+        hook_id: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        tool: Option<String>,
+        outcome: HookOutcome,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        exit_code: Option<SafeU64>,
+        duration_ms: SafeU64,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        summary: Option<String>,
+    },
+    MemoryUpdated {
+        memory_id: String,
+        scope: MemoryScope,
+        action: MemoryAction,
+        is_new: bool,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        batch_id: Option<String>,
+    },
+    CheckpointCreated {
+        checkpoint_id: String,
+        turn_id: TurnId,
+        kind: CheckpointKind,
+        files_changed: SafeU64,
+    },
+    Rewound {
+        checkpoint_id: String,
+        scope: RewindScope,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        cutoff_seq: Option<SafeU64>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        rescue_checkpoint_id: Option<String>,
     },
 }
 

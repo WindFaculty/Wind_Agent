@@ -72,6 +72,106 @@ export type ReviewAction = "keep" | "revert";
 export type ReviewScope = "all" | "file" | "hunk";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CheckpointFileStatus".
+ */
+export type CheckpointFileStatus = "added" | "modified" | "deleted";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CheckpointKind".
+ */
+export type CheckpointKind = "turn_start" | "turn_end" | "rescue";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RewindScope".
+ */
+export type RewindScope = "files" | "conversation" | "both";
+/**
+ * Every method the UI may call on a protocol v3 host.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ClientMethod".
+ */
+export type ClientMethod =
+  | "initialize"
+  | "shutdown"
+  | "health"
+  | "host/status"
+  | "workspace/open"
+  | "workspace/close"
+  | "workspace/list"
+  | "workspace/set_storage"
+  | "workspace/revoke_write"
+  | "workspace/grant_write"
+  | "fs/tree"
+  | "fs/read"
+  | "fs/write"
+  | "fs/search"
+  | "session/new"
+  | "session/list"
+  | "session/load"
+  | "session/prompt"
+  | "session/cancel"
+  | "session/set_model"
+  | "session/resume"
+  | "session/compact"
+  | "session/delete"
+  | "session/rename"
+  | "session/set_mode"
+  | "plan/execute"
+  | "spec/get"
+  | "spec/update_task"
+  | "permission/respond"
+  | "changeset/list"
+  | "changeset/get"
+  | "changeset/review"
+  | "models/list"
+  | "models/refresh"
+  | "providers/list"
+  | "providers/upsert"
+  | "providers/remove"
+  | "providers/test"
+  | "ollama/status"
+  | "ollama/pull"
+  | "budgets/status"
+  | "browser/status"
+  | "browser/open_profile"
+  | "browser/takeover"
+  | "browser/resume"
+  | "browser/stop"
+  | "credentials/prompt"
+  | "credentials/delete"
+  | "credentials/status"
+  | "usage/summary"
+  | "settings/get"
+  | "settings/update"
+  | "agents/list"
+  | "blob/read"
+  | "skills/list"
+  | "skills/install"
+  | "skills/confirm_install"
+  | "skills/upsert"
+  | "skills/remove"
+  | "skills/set_enabled"
+  | "mcp/list"
+  | "mcp/upsert"
+  | "mcp/remove"
+  | "mcp/import"
+  | "mcp/login"
+  | "mcp/logout"
+  | "mcp/restart"
+  | "hooks/list"
+  | "hooks/approve"
+  | "hooks/set_enabled"
+  | "memory/list"
+  | "memory/update"
+  | "memory/delete"
+  | "memory/undo"
+  | "checkpoint/list"
+  | "checkpoint/diff"
+  | "checkpoint/restore"
+  | "lsp/install";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ContentBlock".
  */
 export type ContentBlock =
@@ -160,7 +260,35 @@ export type ErrorCode =
     }
   | {
       code: "internal";
+    }
+  | {
+      code: "hash_mismatch";
+    }
+  | {
+      code: "download_failed";
+    }
+  | {
+      code: "dependency_unmet";
+      task_ids: string[];
+    }
+  | {
+      code: "plan_not_executable";
+      reason: PlanNotExecutableReason;
+    }
+  | {
+      code: "skill_exists";
+      name: string;
+    }
+  | {
+      code: "hook_changed";
+      current_hash: string;
+      hook_id: string;
     };
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "PlanNotExecutableReason".
+ */
+export type PlanNotExecutableReason = "not_found" | "already_executed" | "superseded";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "TreeEntryKind".
@@ -173,9 +301,55 @@ export type TreeEntryKind = "file" | "directory";
 export type HealthState = "healthy" | "degraded" | "open" | "unknown";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HookOnFailure".
+ */
+export type HookOnFailure = "ignore" | "block";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HookKind".
+ */
+export type HookKind = "command";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HookOutcome".
+ */
+export type HookOutcome = "ran" | "blocked" | "error" | "timeout" | "skipped_unapproved";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HookSource".
+ */
+export type HookSource = "workspace" | "profile";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LspLanguage".
+ */
+export type LspLanguage = "rust" | "typescript" | "python";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpTransport".
+ */
+export type McpTransport =
+  | {
+      args?: string[];
+      command: string;
+      env?: McpVarRef[];
+      type: "stdio";
+    }
+  | {
+      headers?: McpVarRef[];
+      type: "http";
+      url: string;
+    };
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SandboxMode".
  */
 export type SandboxMode = "restricted" | "job_only";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillSource".
+ */
+export type SkillSource = "workspace_agents" | "workspace_claude" | "profile";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SearchBackend".
@@ -223,6 +397,42 @@ export type HostUpdate =
     };
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LspArtifactKind".
+ */
+export type LspArtifactKind = "npm_tarball" | "zip";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LspServerState".
+ */
+export type LspServerState = "stopped" | "starting" | "ready" | "failed" | "missing";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpServerState".
+ */
+export type McpServerState =
+  "stopped" | "starting" | "ready" | "failed" | "needs_auth" | "disabled";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryAction".
+ */
+export type MemoryAction = "added" | "updated" | "deleted" | "merged" | "undone";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryScope".
+ */
+export type MemoryScope = "user" | "workspace";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemorySource".
+ */
+export type MemorySource = "tool" | "extraction" | "user";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ModeSource".
+ */
+export type ModeSource = "user" | "approve" | "execute";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "Protocol".
  */
 export type Protocol = ("openai_chat" | "openai_responses" | "anthropic_messages") | "ollama";
@@ -266,6 +476,21 @@ export type PermissionExpiry = "turn_end";
  * via the `definition` "PermissionResolvedBy".
  */
 export type PermissionResolvedBy = "user" | "cancel";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "PlanExecutePlace".
+ */
+export type PlanExecutePlace = "here" | "new_session";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "PlanTargetKind".
+ */
+export type PlanTargetKind = "plan" | "spec";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SessionMode".
+ */
+export type SessionMode = "normal" | "plan" | "spec";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "RoutingCause".
@@ -426,6 +651,71 @@ export type SessionUpdate =
       stop_reason: string;
       turn_id: string;
       type: "turn_completed";
+    }
+  | {
+      mode: SessionMode;
+      previous_mode: SessionMode;
+      source: ModeSource;
+      type: "mode_changed";
+    }
+  | {
+      path: string;
+      plan_id: string;
+      text: string;
+      title?: string;
+      type: "plan_proposed";
+    }
+  | {
+      place: PlanExecutePlace;
+      plan_id: string;
+      target_session_id: string;
+      type: "plan_executed";
+    }
+  | {
+      design_path: string;
+      requirements_path: string;
+      spec_id: string;
+      tasks: SpecTask[];
+      tasks_path: string;
+      type: "spec_updated";
+    }
+  | {
+      path: string;
+      skill_name: string;
+      source: SkillSource;
+      type: "skill_activated";
+    }
+  | {
+      duration_ms: SafeU64;
+      event: string;
+      exit_code?: SafeU64;
+      hook_id: string;
+      outcome: HookOutcome;
+      summary?: string;
+      tool?: string;
+      type: "hook_ran";
+    }
+  | {
+      action: MemoryAction;
+      batch_id?: string;
+      is_new: boolean;
+      memory_id: string;
+      scope: MemoryScope;
+      type: "memory_updated";
+    }
+  | {
+      checkpoint_id: string;
+      files_changed: SafeU64;
+      kind: CheckpointKind;
+      turn_id: string;
+      type: "checkpoint_created";
+    }
+  | {
+      checkpoint_id: string;
+      cutoff_seq?: SafeU64;
+      rescue_checkpoint_id?: string;
+      scope: RewindScope;
+      type: "rewound";
     };
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -451,6 +741,11 @@ export type TurnState =
   | "failed"
   | "interrupted"
   | "failed_cleanup";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SpecTaskStatus".
+ */
+export type SpecTaskStatus = "pending" | "running" | "done" | "failed" | "blocked";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "StorageMode".
@@ -484,6 +779,11 @@ export type WorkspaceUpdate =
       changeset_id: string;
       type: "review_changed";
     };
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WriteGrant".
+ */
+export type WriteGrant = "granted" | "revoked" | "not_applicable";
 
 export interface HttpsWindagentInvalidProtocolV3SchemaJson {
   [k: string]: any;
@@ -512,6 +812,14 @@ export interface AgentInfo {
  * via the `definition` "AgentsListParams".
  */
 export interface AgentsListParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ApprovedHook".
+ */
+export interface ApprovedHook {
+  hash: string;
+  hook_id: string;
+}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AutoModelSettings".
@@ -834,6 +1142,92 @@ export interface VersionToken {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CheckpointDiffFile".
+ */
+export interface CheckpointDiffFile {
+  added: SafeU64;
+  path: string;
+  removed: SafeU64;
+  status: CheckpointFileStatus;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CheckpointDiffParams".
+ */
+export interface CheckpointDiffParams {
+  /**
+   * Another `checkpoint_id` or `"working_tree"`.
+   */
+  against?: string;
+  checkpoint_id: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CheckpointDiffResult".
+ */
+export interface CheckpointDiffResult {
+  files: CheckpointDiffFile[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CheckpointListParams".
+ */
+export interface CheckpointListParams {
+  limit?: SafeU64;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CheckpointListResult".
+ */
+export interface CheckpointListResult {
+  checkpoints: CheckpointSummary[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CheckpointSummary".
+ */
+export interface CheckpointSummary {
+  checkpoint_id: string;
+  created_ms: SafeU64;
+  files_changed: SafeU64;
+  ignored_skipped: SafeU64;
+  kind: CheckpointKind;
+  session_id: string;
+  turn_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CheckpointRestoreParams".
+ */
+export interface CheckpointRestoreParams {
+  checkpoint_id: string;
+  files?: string[];
+  scope: RewindScope;
+  session_id?: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CheckpointRestoreResult".
+ */
+export interface CheckpointRestoreResult {
+  cutoff_seq?: SafeU64;
+  rescue_checkpoint_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CheckpointSettings".
+ */
+export interface CheckpointSettings {
+  enabled?: boolean;
+  keep_rescues?: number;
+  keep_turns?: number;
+  max_untracked_bytes?: number;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ClientInfo".
  */
 export interface ClientInfo {
@@ -1021,6 +1415,94 @@ export interface HealthParams {}
  */
 export interface HealthResult {}
 /**
+ * Profile hook declaration stored in `HostSettings.hooks.profile_hooks`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HookDecl".
+ */
+export interface HookDecl {
+  command: string;
+  commandWindows?: string;
+  event: string;
+  matcher?: string;
+  on_failure?: HookOnFailure;
+  timeout_secs?: SafeU64;
+  type: HookKind;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HookView".
+ */
+export interface HookView {
+  approved: boolean;
+  approved_hash?: string;
+  command: string;
+  enabled: boolean;
+  event: string;
+  hash: string;
+  hook_id: string;
+  matcher?: string;
+  on_failure_block: boolean;
+  source: HookSource;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HooksApproveParams".
+ */
+export interface HooksApproveParams {
+  approved_hash: string;
+  hook_id: string;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HooksApproveResult".
+ */
+export interface HooksApproveResult {
+  hash: string;
+  hook_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HooksListParams".
+ */
+export interface HooksListParams {
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HooksListResult".
+ */
+export interface HooksListResult {
+  hooks: HookView[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HooksSetEnabledParams".
+ */
+export interface HooksSetEnabledParams {
+  enabled: boolean;
+  hook_id: string;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HooksSetEnabledResult".
+ */
+export interface HooksSetEnabledResult {
+  enabled: boolean;
+  hook_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "HooksSettings".
+ */
+export interface HooksSettings {
+  approved?: ApprovedHook[];
+  disabled?: string[];
+  profile_hooks?: HookDecl[];
+}
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "HostInfo".
  */
@@ -1040,12 +1522,18 @@ export interface HostSettings {
    * Empty means budgets are off.
    */
   budgets?: Budget[];
+  checkpoints?: CheckpointSettings;
   command_timeout_s: SafeU64;
   default_model?: ModelRef;
   external_agents: ExternalAgentSetting[];
+  hooks?: HooksSettings;
+  lsp?: LspSettings;
   max_steps: SafeU64;
+  mcp_servers?: McpServerConfig[];
+  memory?: MemorySettings;
   routing?: RoutingSettings;
   sandbox?: SandboxSettings;
+  skills?: SkillsSettings;
   summary_model?: ModelRef;
   /**
    * Persisted Monaco layout; the host caps it at 64 KiB.
@@ -1053,6 +1541,75 @@ export interface HostSettings {
   ui_layout?: string;
   web_search?: WebSearchSettings;
   worktree_check_command?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LspSettings".
+ */
+export interface LspSettings {
+  attach_diagnostics?: boolean;
+  enabled?: boolean;
+  idle_stop_s?: number;
+  installed?: LspInstalledEntry[];
+  max_servers?: number;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LspInstalledEntry".
+ */
+export interface LspInstalledEntry {
+  artifacts?: LspArtifact[];
+  language: LspLanguage;
+  path: string;
+  version: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LspArtifact".
+ */
+export interface LspArtifact {
+  name: string;
+  sha256: string;
+  version: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpServerConfig".
+ */
+export interface McpServerConfig {
+  enabled: boolean;
+  id: string;
+  timeouts?: McpTimeouts;
+  transport: McpTransport;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpTimeouts".
+ */
+export interface McpTimeouts {
+  catalog_ms?: SafeU64;
+  start_ms?: SafeU64;
+  tool_ms?: SafeU64;
+}
+/**
+ * Reference to a secret stored in Credential Manager; never holds raw secrets.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpVarRef".
+ */
+export interface McpVarRef {
+  credential: string;
+  name: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemorySettings".
+ */
+export interface MemorySettings {
+  enabled?: boolean;
+  fallback_model?: ModelRef;
+  idle_after_s?: number;
+  model?: ModelRef;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1069,6 +1626,23 @@ export interface RoutingSettings {
  */
 export interface SandboxSettings {
   mode: SandboxMode;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsSettings".
+ */
+export interface SkillsSettings {
+  states?: SkillStateEntry[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillStateEntry".
+ */
+export interface SkillStateEntry {
+  enabled: boolean;
+  name: string;
+  source: SkillSource;
+  workspace_id?: string;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1137,6 +1711,263 @@ export interface InitializeResult {
   max_frame_bytes: SafeU64;
   profile: Profile;
   protocol_version: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LspCatalogArtifact".
+ */
+export interface LspCatalogArtifact {
+  kind: LspArtifactKind;
+  name: string;
+  sha256: string;
+  url: string;
+  version: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LspCatalogEntry".
+ */
+export interface LspCatalogEntry {
+  artifacts: LspCatalogArtifact[];
+  language: LspLanguage;
+  requires_node: boolean;
+  server_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LspInstallParams".
+ */
+export interface LspInstallParams {
+  language: LspLanguage;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LspInstallResult".
+ */
+export interface LspInstallResult {
+  artifacts: LspArtifact[];
+  downloaded: boolean;
+  language: LspLanguage;
+  path: string;
+  version: string;
+}
+/**
+ * Host-to-UI notification emitted when a language server changes state.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "LspStatusNotification".
+ */
+export interface LspStatusNotification {
+  error?: string;
+  language: LspLanguage;
+  server_path?: string;
+  state: LspServerState;
+  version?: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpImportParams".
+ */
+export interface McpImportParams {
+  config_json: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpImportResult".
+ */
+export interface McpImportResult {
+  server_ids: string[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpListParams".
+ */
+export interface McpListParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpListResult".
+ */
+export interface McpListResult {
+  servers: McpServerView[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpServerView".
+ */
+export interface McpServerView {
+  ask_tools: number;
+  enabled: boolean;
+  error?: string;
+  id: string;
+  protocol_version?: string;
+  read_only_tools: number;
+  state: McpServerState;
+  timeouts?: McpTimeouts;
+  tool_count: number;
+  transport: McpTransport;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpLoginParams".
+ */
+export interface McpLoginParams {
+  server_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpLoginResult".
+ */
+export interface McpLoginResult {
+  started: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpLogoutParams".
+ */
+export interface McpLogoutParams {
+  server_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpLogoutResult".
+ */
+export interface McpLogoutResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpRemoveParams".
+ */
+export interface McpRemoveParams {
+  server_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpRemoveResult".
+ */
+export interface McpRemoveResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpRestartParams".
+ */
+export interface McpRestartParams {
+  server_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpRestartResult".
+ */
+export interface McpRestartResult {
+  server_id: string;
+  state: McpServerState;
+}
+/**
+ * Host-to-UI notification emitted when an MCP server changes state.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpStatusNotification".
+ */
+export interface McpStatusNotification {
+  ask_tools: number;
+  error?: string;
+  protocol_version?: string;
+  read_only_tools: number;
+  server_id: string;
+  state: McpServerState;
+  tool_count?: number;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpUpsertParams".
+ */
+export interface McpUpsertParams {
+  secrets?: {
+    [k: string]: string;
+  };
+  server: McpServerConfig;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "McpUpsertResult".
+ */
+export interface McpUpsertResult {
+  server_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryDeleteParams".
+ */
+export interface MemoryDeleteParams {
+  memory_id: string;
+  scope: MemoryScope;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryDeleteResult".
+ */
+export interface MemoryDeleteResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryEntry".
+ */
+export interface MemoryEntry {
+  created_ms: SafeU64;
+  evidence?: string;
+  id: string;
+  is_new: boolean;
+  scope: MemoryScope;
+  source: MemorySource;
+  text: string;
+  updated_ms: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryListParams".
+ */
+export interface MemoryListParams {
+  mark_seen?: boolean;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryListResult".
+ */
+export interface MemoryListResult {
+  entries: MemoryEntry[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryUndoParams".
+ */
+export interface MemoryUndoParams {
+  batch_id: string;
+  scope: MemoryScope;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryUndoResult".
+ */
+export interface MemoryUndoResult {
+  conflicts: string[];
+  undone: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryUpdateParams".
+ */
+export interface MemoryUpdateParams {
+  memory_id?: string;
+  scope: MemoryScope;
+  text: string;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MemoryUpdateResult".
+ */
+export interface MemoryUpdateResult {
+  entry: MemoryEntry;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1252,6 +2083,33 @@ export interface PermissionRespondParams {
  * via the `definition` "PermissionRespondResult".
  */
 export interface PermissionRespondResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "PlanExecuteParams".
+ */
+export interface PlanExecuteParams {
+  place: PlanExecutePlace;
+  session_id: string;
+  target: PlanTarget;
+  task_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "PlanTarget".
+ */
+export interface PlanTarget {
+  id: string;
+  kind: PlanTargetKind;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "PlanExecuteResult".
+ */
+export interface PlanExecuteResult {
+  mode: SessionMode;
+  session_id: string;
+  turn_id: string;
+}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ProviderInfo".
@@ -1407,6 +2265,18 @@ export interface TodoItem {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SpecTask".
+ */
+export interface SpecTask {
+  blocked: boolean;
+  depends_on: string[];
+  id: string;
+  parent_id?: string;
+  status: SpecTaskStatus;
+  title: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SessionListParams".
  */
 export interface SessionListParams {
@@ -1458,6 +2328,7 @@ export interface SessionLoadResult {
  * via the `definition` "SessionNewParams".
  */
 export interface SessionNewParams {
+  mode?: SessionMode;
   model_ref: ModelRef;
   title?: string;
   workspace_id: string;
@@ -1513,6 +2384,21 @@ export interface SessionResumeParams {
  */
 export interface SessionResumeResult {
   turn_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SessionSetModeParams".
+ */
+export interface SessionSetModeParams {
+  mode: SessionMode;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SessionSetModeResult".
+ */
+export interface SessionSetModeResult {
+  mode: SessionMode;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1574,6 +2460,163 @@ export interface ShutdownParams {}
 export interface ShutdownResult {}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillInstallPreview".
+ */
+export interface SkillInstallPreview {
+  description: string;
+  existing: boolean;
+  files: SkillPreviewFile[];
+  name: string;
+  staging_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillPreviewFile".
+ */
+export interface SkillPreviewFile {
+  binary: boolean;
+  content?: string;
+  path: string;
+  script: boolean;
+  size: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillSummary".
+ */
+export interface SkillSummary {
+  description: string;
+  enabled: boolean;
+  name: string;
+  path: string;
+  shadowed: boolean;
+  source: SkillSource;
+}
+/**
+ * Host-to-UI notification emitted when the skill store changes.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsChangedNotification".
+ */
+export interface SkillsChangedNotification {
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsConfirmInstallParams".
+ */
+export interface SkillsConfirmInstallParams {
+  replace: boolean;
+  staging_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsConfirmInstallResult".
+ */
+export interface SkillsConfirmInstallResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsInstallParams".
+ */
+export interface SkillsInstallParams {
+  source_url: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsListParams".
+ */
+export interface SkillsListParams {
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsListResult".
+ */
+export interface SkillsListResult {
+  skills: SkillSummary[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsRemoveParams".
+ */
+export interface SkillsRemoveParams {
+  name: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsRemoveResult".
+ */
+export interface SkillsRemoveResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsSetEnabledParams".
+ */
+export interface SkillsSetEnabledParams {
+  enabled: boolean;
+  name: string;
+  source: SkillSource;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsSetEnabledResult".
+ */
+export interface SkillsSetEnabledResult {
+  enabled: boolean;
+  name: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsUpsertParams".
+ */
+export interface SkillsUpsertParams {
+  body: string;
+  description: string;
+  name: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SkillsUpsertResult".
+ */
+export interface SkillsUpsertResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SpecGetParams".
+ */
+export interface SpecGetParams {
+  spec_id: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SpecGetResult".
+ */
+export interface SpecGetResult {
+  design_path: string;
+  requirements_path: string;
+  spec_id: string;
+  tasks: SpecTask[];
+  tasks_path: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SpecUpdateTaskParams".
+ */
+export interface SpecUpdateTaskParams {
+  spec_id: string;
+  status: SpecTaskStatus;
+  task_id: string;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SpecUpdateTaskResult".
+ */
+export interface SpecUpdateTaskResult {
+  tasks: SpecTask[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "UsageGroup".
  */
 export interface UsageGroup {
@@ -1618,6 +2661,18 @@ export interface WorkspaceCloseParams {
 export interface WorkspaceCloseResult {}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorkspaceGrantWriteParams".
+ */
+export interface WorkspaceGrantWriteParams {
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorkspaceGrantWriteResult".
+ */
+export interface WorkspaceGrantWriteResult {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "WorkspaceListParams".
  */
 export interface WorkspaceListParams {}
@@ -1638,6 +2693,7 @@ export interface WorkspaceSummary {
   root: string;
   storage_mode: StorageMode;
   workspace_id: string;
+  write_grant?: "granted" | "revoked" | "not_applicable";
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1654,6 +2710,21 @@ export interface WorkspaceOpenResult {
   name: string;
   root: string;
   storage_mode: StorageMode;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorkspaceRevokeWriteParams".
+ */
+export interface WorkspaceRevokeWriteParams {
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorkspaceRevokeWriteResult".
+ */
+export interface WorkspaceRevokeWriteResult {
+  active_runs: SafeU64;
   workspace_id: string;
 }
 /**

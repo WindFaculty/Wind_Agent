@@ -1,0 +1,11 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 29,
+  "update": {
+    "type": "checkpoint_created",
+    "checkpoint_id": "cp-001",
+    "turn_id": "turn-001",
+    "kind": "turn_start",
+    "files_changed": 3
+  }
+}

@@ -121,6 +121,23 @@ impl HostProcess {
         self.receive_matching(id)
     }
 
+    fn request_collecting(&mut self, id: u64, method: &str, params: Value) -> (Value, Vec<Value>) {
+        self.send(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        }));
+        let mut notifications = Vec::new();
+        loop {
+            let message = self.receive();
+            if message.get("id").and_then(Value::as_u64) == Some(id) {
+                return (message, notifications);
+            }
+            notifications.push(message);
+        }
+    }
+
     fn initialize(&mut self) -> Value {
         self.initialize_with(&["workspace", "session"])
     }
@@ -491,6 +508,12 @@ fn m1_settings_file_on_disk_loads_with_defaults() {
     assert!(settings.get("browser").is_none(), "{response}");
     assert!(settings.get("sandbox").is_none(), "{response}");
     assert!(settings.get("ui_layout").is_none(), "{response}");
+    assert!(settings.get("skills").is_none(), "{response}");
+    assert!(settings.get("mcp_servers").is_none(), "{response}");
+    assert!(settings.get("hooks").is_none(), "{response}");
+    assert!(settings.get("memory").is_none(), "{response}");
+    assert!(settings.get("lsp").is_none(), "{response}");
+    assert!(settings.get("checkpoints").is_none(), "{response}");
     assert!(
         settings["external_agents"][0].get("model").is_none(),
         "{response}"
@@ -515,4 +538,420 @@ fn credentials_status_includes_search_keys_and_needs_no_ollama_lookup() {
         .find(|status| status["provider_id"] == "ollama")
         .expect("ollama status");
     assert_eq!(ollama["has_key"], true);
+}
+
+#[test]
+fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
+    let temp = TempDirGuard::new("windagent-v3-m3a-router");
+    let mut host = HostProcess::spawn(temp.path());
+    let init = host.initialize_with(&[
+        "workspace",
+        "session",
+        "settings",
+        "skills",
+        "mcp",
+        "hooks",
+        "memory",
+        "checkpoint",
+        "lsp",
+    ]);
+    let negotiated = init["result"]["capabilities"]
+        .as_array()
+        .expect("capabilities array");
+    for cap in ["skills", "mcp", "hooks", "memory", "checkpoint", "lsp"] {
+        assert!(
+            negotiated.iter().any(|item| item == cap),
+            "missing capability {cap} in {init}"
+        );
+    }
+
+    // Table-driven check for every M3a RPC method.
+    let list_cases: &[(&str, Value, &str)] = &[
+        ("skills/list", json!({ "workspace_id": "ws-1" }), "skills"),
+        ("mcp/list", json!({}), "servers"),
+        ("hooks/list", json!({ "workspace_id": "ws-1" }), "hooks"),
+        ("memory/list", json!({ "workspace_id": "ws-1" }), "entries"),
+        (
+            "checkpoint/list",
+            json!({ "workspace_id": "ws-1" }),
+            "checkpoints",
+        ),
+    ];
+
+    let mut id = 10u64;
+    for (method, params, array_field) in list_cases {
+        let ok = host.request(id, method, params.clone());
+        id += 1;
+        assert_eq!(
+            ok["result"][*array_field],
+            json!([]),
+            "{method} should return empty {array_field}: {ok}"
+        );
+
+        let mut bad_params = params.clone();
+        bad_params
+            .as_object_mut()
+            .expect("object")
+            .insert("unexpected_field".to_string(), json!(1));
+        let bad = host.request(id, method, bad_params);
+        id += 1;
+        assert_eq!(
+            error_data_code(&bad),
+            "invalid_params",
+            "{method} must reject unknown fields: {bad}"
+        );
+    }
+
+    let not_found_cases: &[(&str, Value)] = &[
+        (
+            "session/set_mode",
+            json!({ "session_id": "ses-1", "mode": "plan" }),
+        ),
+        (
+            "plan/execute",
+            json!({
+                "session_id": "ses-1",
+                "target": { "kind": "plan", "id": "plan-1" },
+                "place": "here"
+            }),
+        ),
+        (
+            "spec/get",
+            json!({ "workspace_id": "ws-1", "spec_id": "spec-1" }),
+        ),
+        (
+            "spec/update_task",
+            json!({
+                "workspace_id": "ws-1",
+                "spec_id": "spec-1",
+                "task_id": "T1",
+                "status": "done"
+            }),
+        ),
+        (
+            "skills/install",
+            json!({ "source_url": "https://example.com/skill.git" }),
+        ),
+        (
+            "skills/confirm_install",
+            json!({ "staging_id": "stg-1", "replace": false }),
+        ),
+        (
+            "skills/upsert",
+            json!({ "name": "s", "description": "d", "body": "b" }),
+        ),
+        ("skills/remove", json!({ "name": "s" })),
+        (
+            "skills/set_enabled",
+            json!({ "name": "s", "source": "profile", "enabled": false }),
+        ),
+        (
+            "mcp/upsert",
+            json!({
+                "server": {
+                    "id": "demo",
+                    "transport": { "type": "stdio", "command": "node", "args": [], "env": [] },
+                    "enabled": false
+                }
+            }),
+        ),
+        ("mcp/remove", json!({ "server_id": "demo" })),
+        ("mcp/import", json!({ "config_json": "{}" })),
+        ("mcp/login", json!({ "server_id": "demo" })),
+        ("mcp/logout", json!({ "server_id": "demo" })),
+        ("mcp/restart", json!({ "server_id": "demo" })),
+        (
+            "hooks/approve",
+            json!({ "hook_id": "h-1", "approved_hash": "abc" }),
+        ),
+        (
+            "hooks/set_enabled",
+            json!({ "hook_id": "h-1", "enabled": false }),
+        ),
+        (
+            "memory/update",
+            json!({ "scope": "user", "text": "prefer terse output" }),
+        ),
+        (
+            "memory/delete",
+            json!({ "scope": "user", "memory_id": "m-1" }),
+        ),
+        ("memory/undo", json!({ "scope": "user", "batch_id": "b-1" })),
+        (
+            "checkpoint/diff",
+            json!({ "workspace_id": "ws-1", "checkpoint_id": "cp-1" }),
+        ),
+        (
+            "checkpoint/restore",
+            json!({
+                "workspace_id": "ws-1",
+                "checkpoint_id": "cp-1",
+                "scope": "files"
+            }),
+        ),
+        ("lsp/install", json!({ "language": "rust" })),
+        ("workspace/revoke_write", json!({ "workspace_id": "ws-1" })),
+        ("workspace/grant_write", json!({ "workspace_id": "ws-1" })),
+    ];
+    assert_eq!(list_cases.len() + not_found_cases.len(), 30);
+
+    for (method, params) in not_found_cases {
+        let res = host.request(id, method, params.clone());
+        id += 1;
+        assert_eq!(
+            error_data_code(&res),
+            "not_found",
+            "{method} should return not_found in F1: {res}"
+        );
+
+        let mut bad_params = params.clone();
+        bad_params
+            .as_object_mut()
+            .expect("object")
+            .insert("unexpected_field".to_string(), json!(true));
+        let bad = host.request(id, method, bad_params);
+        id += 1;
+        assert_eq!(
+            error_data_code(&bad),
+            "invalid_params",
+            "{method} must reject unknown fields: {bad}"
+        );
+    }
+
+    // workspace/list fills write_grant: "granted" in restricted mode (default)
+    // and "not_applicable" in job_only mode.
+    let ws_dir = temp.path().join("demo-ws");
+    fs::create_dir_all(&ws_dir).expect("create workspace dir");
+    let opened = host.request(
+        id,
+        "workspace/open",
+        json!({ "path": ws_dir.to_string_lossy() }),
+    );
+    id += 1;
+    assert!(opened.get("error").is_none(), "{opened}");
+
+    let listed = host.request(id, "workspace/list", json!({}));
+    id += 1;
+    assert_eq!(
+        listed["result"]["workspaces"][0]["write_grant"], "granted",
+        "default sandbox mode is restricted -> granted: {listed}"
+    );
+
+    let current = host.request(id, "settings/get", json!({}));
+    id += 1;
+    let mut updated = current["result"]["settings"].clone();
+    updated["sandbox"] = json!({ "mode": "job_only" });
+    let saved = host.request(id, "settings/update", json!({ "settings": updated }));
+    id += 1;
+    assert!(saved.get("error").is_none(), "{saved}");
+
+    let listed_job_only = host.request(id, "workspace/list", json!({}));
+    assert_eq!(
+        listed_job_only["result"]["workspaces"][0]["write_grant"], "not_applicable",
+        "job_only sandbox mode -> not_applicable: {listed_job_only}"
+    );
+
+    host.close_input();
+    assert!(host.wait_for_exit(Duration::from_secs(2)).is_some());
+}
+
+#[test]
+fn session_new_optional_mode_round_trips_and_defaults_to_normal() {
+    let temp = TempDirGuard::new("windagent-v3-session-mode");
+    let ws_dir = temp.path().join("mode-ws");
+    fs::create_dir_all(&ws_dir).expect("create workspace dir");
+    let auto_model = json!({ "provider_id": "auto", "model_id": "auto" });
+
+    let (default_id, normal_id, plan_id, spec_id) = {
+        let mut host = HostProcess::spawn(temp.path());
+        host.initialize();
+
+        let opened = host.request(
+            2,
+            "workspace/open",
+            json!({ "path": ws_dir.to_string_lossy() }),
+        );
+        let ws_id = opened["result"]["workspace_id"]
+            .as_str()
+            .expect("workspace_id")
+            .to_string();
+
+        // 1. Omitted mode -> defaults to normal, emits no mode_changed.
+        let (res, notifs) = host.request_collecting(
+            3,
+            "session/new",
+            json!({ "workspace_id": ws_id, "model_ref": auto_model }),
+        );
+        assert!(res.get("error").is_none(), "{res}");
+        let default_id = res["result"]["session_id"]
+            .as_str()
+            .expect("default session_id")
+            .to_string();
+        assert!(
+            !notifs.iter().any(|n| {
+                n["method"] == "session/update"
+                    && n["params"]["session_id"] == default_id
+                    && n["params"]["update"]["type"] == "mode_changed"
+            }),
+            "default session should not emit mode_changed: {notifs:?}"
+        );
+        let loaded = host.request(4, "session/load", json!({ "session_id": default_id }));
+        assert_eq!(loaded["result"]["items"], json!([]), "{loaded}");
+
+        // 2. Explicit mode = "normal" -> same default behaviour.
+        let (res, notifs) = host.request_collecting(
+            5,
+            "session/new",
+            json!({ "workspace_id": ws_id, "model_ref": auto_model, "mode": "normal" }),
+        );
+        assert!(res.get("error").is_none(), "{res}");
+        let normal_id = res["result"]["session_id"]
+            .as_str()
+            .expect("normal session_id")
+            .to_string();
+        assert!(
+            !notifs.iter().any(|n| {
+                n["method"] == "session/update"
+                    && n["params"]["session_id"] == normal_id
+                    && n["params"]["update"]["type"] == "mode_changed"
+            }),
+            "explicit normal session should not emit mode_changed: {notifs:?}"
+        );
+        let loaded = host.request(6, "session/load", json!({ "session_id": normal_id }));
+        assert_eq!(loaded["result"]["items"], json!([]), "{loaded}");
+
+        // 3. mode = "plan" -> emits and persists mode_changed (normal -> plan, user).
+        let (res, notifs) = host.request_collecting(
+            7,
+            "session/new",
+            json!({ "workspace_id": ws_id, "model_ref": auto_model, "mode": "plan" }),
+        );
+        assert!(res.get("error").is_none(), "{res}");
+        let plan_id = res["result"]["session_id"]
+            .as_str()
+            .expect("plan session_id")
+            .to_string();
+        let plan_notif = notifs
+            .iter()
+            .find(|n| {
+                n["method"] == "session/update"
+                    && n["params"]["session_id"] == plan_id
+                    && n["params"]["update"]["type"] == "mode_changed"
+            })
+            .unwrap_or_else(|| panic!("expected mode_changed for plan session: {notifs:?}"));
+        assert_eq!(
+            plan_notif["params"]["update"],
+            json!({
+                "type": "mode_changed",
+                "mode": "plan",
+                "previous_mode": "normal",
+                "source": "user",
+            })
+        );
+        let loaded = host.request(8, "session/load", json!({ "session_id": plan_id }));
+        assert_eq!(
+            loaded["result"]["items"][0]["update"],
+            json!({
+                "type": "mode_changed",
+                "mode": "plan",
+                "previous_mode": "normal",
+                "source": "user",
+            }),
+            "{loaded}"
+        );
+
+        // 4. mode = "spec" -> emits and persists mode_changed (normal -> spec, user).
+        let (res, notifs) = host.request_collecting(
+            9,
+            "session/new",
+            json!({ "workspace_id": ws_id, "model_ref": auto_model, "mode": "spec" }),
+        );
+        assert!(res.get("error").is_none(), "{res}");
+        let spec_id = res["result"]["session_id"]
+            .as_str()
+            .expect("spec session_id")
+            .to_string();
+        let spec_notif = notifs
+            .iter()
+            .find(|n| {
+                n["method"] == "session/update"
+                    && n["params"]["session_id"] == spec_id
+                    && n["params"]["update"]["type"] == "mode_changed"
+            })
+            .unwrap_or_else(|| panic!("expected mode_changed for spec session: {notifs:?}"));
+        assert_eq!(
+            spec_notif["params"]["update"],
+            json!({
+                "type": "mode_changed",
+                "mode": "spec",
+                "previous_mode": "normal",
+                "source": "user",
+            })
+        );
+
+        // 5. Invalid mode is rejected with invalid_params.
+        let bad = host.request(
+            10,
+            "session/new",
+            json!({ "workspace_id": ws_id, "model_ref": auto_model, "mode": "bogus" }),
+        );
+        assert_eq!(error_data_code(&bad), "invalid_params", "{bad}");
+
+        let shut = host.request(11, "shutdown", json!({}));
+        assert!(shut.get("error").is_none(), "{shut}");
+        assert!(host.wait_for_exit(Duration::from_secs(5)).is_some());
+        (default_id, normal_id, plan_id, spec_id)
+    };
+
+    // Restart the host and verify persisted modes survive reload.
+    let mut restarted = HostProcess::spawn(temp.path());
+    restarted.initialize();
+    let opened = restarted.request(
+        2,
+        "workspace/open",
+        json!({ "path": ws_dir.to_string_lossy() }),
+    );
+    assert!(opened.get("error").is_none(), "{opened}");
+
+    let reloaded_default =
+        restarted.request(3, "session/load", json!({ "session_id": default_id }));
+    assert_eq!(
+        reloaded_default["result"]["items"],
+        json!([]),
+        "{reloaded_default}"
+    );
+
+    let reloaded_normal = restarted.request(4, "session/load", json!({ "session_id": normal_id }));
+    assert_eq!(
+        reloaded_normal["result"]["items"],
+        json!([]),
+        "{reloaded_normal}"
+    );
+
+    let reloaded_plan = restarted.request(5, "session/load", json!({ "session_id": plan_id }));
+    assert_eq!(
+        reloaded_plan["result"]["items"][0]["update"],
+        json!({
+            "type": "mode_changed",
+            "mode": "plan",
+            "previous_mode": "normal",
+            "source": "user",
+        }),
+        "{reloaded_plan}"
+    );
+
+    let reloaded_spec = restarted.request(6, "session/load", json!({ "session_id": spec_id }));
+    assert_eq!(
+        reloaded_spec["result"]["items"][0]["update"],
+        json!({
+            "type": "mode_changed",
+            "mode": "spec",
+            "previous_mode": "normal",
+            "source": "user",
+        }),
+        "{reloaded_spec}"
+    );
+
+    restarted.close_input();
+    assert!(restarted.wait_for_exit(Duration::from_secs(2)).is_some());
 }

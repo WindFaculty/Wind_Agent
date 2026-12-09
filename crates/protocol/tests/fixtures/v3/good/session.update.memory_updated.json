@@ -1,0 +1,12 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 28,
+  "update": {
+    "type": "memory_updated",
+    "memory_id": "01J00000000000000000000002",
+    "scope": "workspace",
+    "action": "added",
+    "is_new": true,
+    "batch_id": "01J00000000000000000000003"
+  }
+}

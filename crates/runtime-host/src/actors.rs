@@ -19,8 +19,9 @@ use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
 use windagent_agent::{NoopWorkspaceSink, Session, SessionLoadParams, SessionParams, UpdateSink};
 use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, ErrorCode, SessionId, SessionUpdate, SessionUpdateNotification,
-    StorageMode, TurnId, WorkspaceId, WorkspaceUpdate, WorkspaceUpdateNotification,
+    ChangeSetId, ChangeSource, ErrorCode, SessionId, SessionMode, SessionUpdate,
+    SessionUpdateNotification, StorageMode, TurnId, WorkspaceId, WorkspaceUpdate,
+    WorkspaceUpdateNotification,
 };
 use windagent_store::{
     ProfileRoot, ensure_workspace_gitignore,
@@ -341,6 +342,7 @@ impl SessionActor {
         workspace: Arc<WorkspaceActor>,
         model_ref: windagent_protocol::v3::ModelRef,
         title: Option<String>,
+        mode: Option<SessionMode>,
     ) -> Result<Arc<Self>, ErrorCode> {
         let log_dir = workspace.session_log_dir()?;
         Self::create_in(
@@ -352,6 +354,7 @@ impl SessionActor {
             None,
             log_dir,
             None,
+            mode,
         )
         .await
     }
@@ -376,6 +379,7 @@ impl SessionActor {
             Some(parent_session_id),
             log_dir,
             record_workspace_id,
+            None,
         )
         .await
     }
@@ -390,6 +394,7 @@ impl SessionActor {
         parent_session_id: Option<SessionId>,
         log_dir: Option<PathBuf>,
         record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+        mode: Option<SessionMode>,
     ) -> Result<Arc<Self>, ErrorCode> {
         let settings = state.settings_snapshot();
         let sink = Arc::new(HostUpdateSink {
@@ -409,6 +414,7 @@ impl SessionActor {
             context_window: Some(context_window_of(&state, &model_ref)),
             max_steps: Some(settings.max_steps.get() as usize),
             summary_model: settings.summary_model.clone(),
+            mode,
         })
         .await
         .map_err(|error| error.code())?;

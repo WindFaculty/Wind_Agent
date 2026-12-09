@@ -225,18 +225,18 @@
                 </tbody>
               </table>
             </div>
-            <p>Mã lỗi dùng lại bảng <code>ERROR_RPC_CODES</code> hiện có (<code>crates/protocol/src/v3/error.rs</code>, <code>-32001..-32020</code>); thêm hai mã cộng thêm cho đường tải bản ghim và bốn biến thể typed cộng thêm của <code>ErrorCode</code> trong cùng tệp. <code>Conflict</code> giữ nguyên cho xung đột phiên bản tệp <code>{path, expected, actual}</code> và không dùng lại cho các lỗi dưới đây.</p>
+            <p>Mã lỗi dùng lại bảng <code>ERROR_RPC_CODES</code> hiện có (<code>crates/protocol/src/v3/error.rs</code>, <code>-32001..-32020</code>); thêm sáu mã <code>-32021..-32026</code>, mỗi mã một biến thể unit hoặc typed của <code>ErrorCode</code> (hai mã cho đường tải bản ghim, bốn mã typed cộng thêm) của <code>ErrorCode</code> trong cùng tệp. <code>Conflict</code> giữ nguyên cho xung đột phiên bản tệp <code>{path, expected, actual}</code> và không dùng lại cho các lỗi dưới đây.</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-loi-m3a">
               <table>
                 <caption id="bang-loi-m3a">Mã lỗi cộng thêm của M3a</caption>
                 <thead><tr><th scope="col">Wire code</th><th scope="col">Biến thể <code>ErrorCode</code></th><th scope="col">Trường</th><th scope="col">Dùng khi</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row"><code>hash_mismatch</code> (<code>-32021</code>)</th><td>—</td><td>—</td><td>SHA-256 của bản tải khác danh mục đã ghim</td></tr>
-                  <tr><th scope="row"><code>download_failed</code> (<code>-32022</code>)</th><td>—</td><td>—</td><td>Tải bản ghim thất bại</td></tr>
-                  <tr><th scope="row"><code>dependency_unmet</code></th><td><code>DependencyUnmet</code></td><td><code>task_ids: Vec&lt;String&gt;</code></td><td><code>spec/update_task</code> sang <code>done</code>, hoặc <code>plan/execute</code> một task, khi các task trong <code>depends_on</code> chưa <code>done</code></td></tr>
-                  <tr><th scope="row"><code>plan_not_executable</code></th><td><code>PlanNotExecutable</code></td><td><code>reason</code>: <code>not_found</code> | <code>already_executed</code> | <code>superseded</code></td><td><code>plan/execute</code> với plan/spec không tồn tại, đã thực thi, hoặc đã bị thay thế</td></tr>
-                  <tr><th scope="row"><code>skill_exists</code></th><td><code>SkillExists</code></td><td><code>name</code></td><td><code>skills/confirm_install</code> khi skill đã tồn tại và <code>replace</code> là <code>false</code></td></tr>
-                  <tr><th scope="row"><code>hook_changed</code></th><td><code>HookChanged</code></td><td><code>hook_id</code>, <code>current_hash</code></td><td><code>hooks/approve</code> khi hash hiện tại khác <code>approved_hash</code> gửi lên</td></tr>
+                  <tr><th scope="row"><code>hash_mismatch</code> (<code>-32021</code>)</th><td><code>HashMismatch</code></td><td>—</td><td>SHA-256 của bản tải khác danh mục đã ghim</td></tr>
+                  <tr><th scope="row"><code>download_failed</code> (<code>-32022</code>)</th><td><code>DownloadFailed</code></td><td>—</td><td>Tải bản ghim thất bại</td></tr>
+                  <tr><th scope="row"><code>dependency_unmet</code> (<code>-32023</code>)</th><td><code>DependencyUnmet</code></td><td><code>task_ids: Vec&lt;String&gt;</code></td><td><code>spec/update_task</code> sang <code>done</code>, hoặc <code>plan/execute</code> một task, khi các task trong <code>depends_on</code> chưa <code>done</code></td></tr>
+                  <tr><th scope="row"><code>plan_not_executable</code> (<code>-32024</code>)</th><td><code>PlanNotExecutable</code></td><td><code>reason</code>: <code>not_found</code> | <code>already_executed</code> | <code>superseded</code></td><td><code>plan/execute</code> với plan/spec không tồn tại, đã thực thi, hoặc đã bị thay thế</td></tr>
+                  <tr><th scope="row"><code>skill_exists</code> (<code>-32025</code>)</th><td><code>SkillExists</code></td><td><code>name</code></td><td><code>skills/confirm_install</code> khi skill đã tồn tại và <code>replace</code> là <code>false</code></td></tr>
+                  <tr><th scope="row"><code>hook_changed</code> (<code>-32026</code>)</th><td><code>HookChanged</code></td><td><code>hook_id</code>, <code>current_hash</code></td><td><code>hooks/approve</code> khi hash hiện tại khác <code>approved_hash</code> gửi lên</td></tr>
                 </tbody>
               </table>
             </div>
@@ -496,7 +496,7 @@ mcp/restart  params: { server_id }   result: { server_id, state: "starting" }</c
             <figure class="code">
               <figcaption>JSON · params và result</figcaption>
               <pre><code>hooks/list         params: { workspace_id }
-                   result: { hooks: [{ hook_id, event, matcher, command,
+                   result: { hooks: [{ hook_id, event, matcher?, command,
                                        source, approved, approved_hash?, hash,
                                        enabled, on_failure_block }] }
                    // hash: approval hash hiện tại; approved_hash: hash đã duyệt

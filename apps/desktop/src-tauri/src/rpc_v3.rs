@@ -27,18 +27,25 @@ use windagent_protocol::{
     v3::{
         BROWSER_UPDATE, BlobReadParams, BrowserOpenProfileParams, BrowserRunParams,
         BrowserStatusParams, BudgetsStatusParams, CAPABILITIES, ChangesetGetParams,
-        ChangesetListParams, ChangesetReviewParams, ClientMethod, CredentialsDeleteParams,
-        CredentialsPromptParams, CredentialsStatusParams, DEFAULT_MAX_FRAME_BYTES, ErrorCode,
-        FsReadParams, FsSearchParams, FsTreeParams, FsWriteParams, HOST_UPDATE, HealthParams,
-        HostStatusParams, InitializeResult, ModelsListParams, ModelsRefreshParams,
-        OllamaPullParams, OllamaStatusParams, PermissionRespondParams, ProviderId,
-        ProvidersListParams, ProvidersRemoveParams, ProvidersTestParams, ProvidersUpsertParams,
-        SESSION_UPDATE, SHUTDOWN, SafeU64, SessionCancelParams, SessionCompactParams,
-        SessionDeleteParams, SessionListParams, SessionLoadParams, SessionNewParams,
-        SessionPromptParams, SessionRenameParams, SessionResumeParams, SessionSetModelParams,
-        SettingsGetParams, SettingsUpdateParams, UsageSummaryParams, WORKSPACE_UPDATE,
-        WorkspaceCloseParams, WorkspaceListParams, WorkspaceOpenParams, WorkspaceSetStorageParams,
-        read_frame, write_frame,
+        ChangesetListParams, ChangesetReviewParams, CheckpointDiffParams, CheckpointListParams,
+        CheckpointRestoreParams, ClientMethod, CredentialsDeleteParams, CredentialsPromptParams,
+        CredentialsStatusParams, DEFAULT_MAX_FRAME_BYTES, ErrorCode, FsReadParams, FsSearchParams,
+        FsTreeParams, FsWriteParams, HOST_UPDATE, HealthParams, HooksApproveParams,
+        HooksListParams, HooksSetEnabledParams, HostStatusParams, InitializeResult, LSP_STATUS,
+        LspInstallParams, MCP_STATUS, McpImportParams, McpListParams, McpLoginParams,
+        McpLogoutParams, McpRemoveParams, McpRestartParams, McpUpsertParams, MemoryDeleteParams,
+        MemoryListParams, MemoryUndoParams, MemoryUpdateParams, ModelsListParams,
+        ModelsRefreshParams, OllamaPullParams, OllamaStatusParams, PermissionRespondParams,
+        PlanExecuteParams, ProviderId, ProvidersListParams, ProvidersRemoveParams,
+        ProvidersTestParams, ProvidersUpsertParams, SESSION_UPDATE, SHUTDOWN, SKILLS_CHANGED,
+        SafeU64, SessionCancelParams, SessionCompactParams, SessionDeleteParams, SessionListParams,
+        SessionLoadParams, SessionNewParams, SessionPromptParams, SessionRenameParams,
+        SessionResumeParams, SessionSetModeParams, SessionSetModelParams, SettingsGetParams,
+        SettingsUpdateParams, SkillsConfirmInstallParams, SkillsInstallParams, SkillsListParams,
+        SkillsRemoveParams, SkillsSetEnabledParams, SkillsUpsertParams, SpecGetParams,
+        SpecUpdateTaskParams, UsageSummaryParams, WORKSPACE_UPDATE, WorkspaceCloseParams,
+        WorkspaceGrantWriteParams, WorkspaceListParams, WorkspaceOpenParams,
+        WorkspaceRevokeWriteParams, WorkspaceSetStorageParams, read_frame, write_frame,
     },
 };
 
@@ -137,6 +144,8 @@ pub fn prepare_params(
         ClientMethod::WorkspaceClose => typed_params::<WorkspaceCloseParams>(params),
         ClientMethod::WorkspaceList => typed_params::<WorkspaceListParams>(params),
         ClientMethod::WorkspaceSetStorage => typed_params::<WorkspaceSetStorageParams>(params),
+        ClientMethod::WorkspaceRevokeWrite => typed_params::<WorkspaceRevokeWriteParams>(params),
+        ClientMethod::WorkspaceGrantWrite => typed_params::<WorkspaceGrantWriteParams>(params),
         ClientMethod::FsTree => typed_params::<FsTreeParams>(params),
         ClientMethod::FsRead => typed_params::<FsReadParams>(params),
         ClientMethod::FsWrite => typed_params::<FsWriteParams>(params),
@@ -151,6 +160,10 @@ pub fn prepare_params(
         ClientMethod::SessionCompact => typed_params::<SessionCompactParams>(params),
         ClientMethod::SessionDelete => typed_params::<SessionDeleteParams>(params),
         ClientMethod::SessionRename => typed_params::<SessionRenameParams>(params),
+        ClientMethod::SessionSetMode => typed_params::<SessionSetModeParams>(params),
+        ClientMethod::PlanExecute => typed_params::<PlanExecuteParams>(params),
+        ClientMethod::SpecGet => typed_params::<SpecGetParams>(params),
+        ClientMethod::SpecUpdateTask => typed_params::<SpecUpdateTaskParams>(params),
         ClientMethod::PermissionRespond => typed_params::<PermissionRespondParams>(params),
         ClientMethod::ChangesetList => typed_params::<ChangesetListParams>(params),
         ClientMethod::ChangesetGet => typed_params::<ChangesetGetParams>(params),
@@ -196,6 +209,30 @@ pub fn prepare_params(
             typed_params::<windagent_protocol::v3::AgentsListParams>(params)
         }
         ClientMethod::BlobRead => typed_params::<BlobReadParams>(params),
+        ClientMethod::SkillsList => typed_params::<SkillsListParams>(params),
+        ClientMethod::SkillsInstall => typed_params::<SkillsInstallParams>(params),
+        ClientMethod::SkillsConfirmInstall => typed_params::<SkillsConfirmInstallParams>(params),
+        ClientMethod::SkillsUpsert => typed_params::<SkillsUpsertParams>(params),
+        ClientMethod::SkillsRemove => typed_params::<SkillsRemoveParams>(params),
+        ClientMethod::SkillsSetEnabled => typed_params::<SkillsSetEnabledParams>(params),
+        ClientMethod::McpList => typed_params::<McpListParams>(params),
+        ClientMethod::McpUpsert => typed_params::<McpUpsertParams>(params),
+        ClientMethod::McpRemove => typed_params::<McpRemoveParams>(params),
+        ClientMethod::McpImport => typed_params::<McpImportParams>(params),
+        ClientMethod::McpLogin => typed_params::<McpLoginParams>(params),
+        ClientMethod::McpLogout => typed_params::<McpLogoutParams>(params),
+        ClientMethod::McpRestart => typed_params::<McpRestartParams>(params),
+        ClientMethod::HooksList => typed_params::<HooksListParams>(params),
+        ClientMethod::HooksApprove => typed_params::<HooksApproveParams>(params),
+        ClientMethod::HooksSetEnabled => typed_params::<HooksSetEnabledParams>(params),
+        ClientMethod::MemoryList => typed_params::<MemoryListParams>(params),
+        ClientMethod::MemoryUpdate => typed_params::<MemoryUpdateParams>(params),
+        ClientMethod::MemoryDelete => typed_params::<MemoryDeleteParams>(params),
+        ClientMethod::MemoryUndo => typed_params::<MemoryUndoParams>(params),
+        ClientMethod::CheckpointList => typed_params::<CheckpointListParams>(params),
+        ClientMethod::CheckpointDiff => typed_params::<CheckpointDiffParams>(params),
+        ClientMethod::CheckpointRestore => typed_params::<CheckpointRestoreParams>(params),
+        ClientMethod::LspInstall => typed_params::<LspInstallParams>(params),
     }
 }
 
@@ -324,7 +361,13 @@ fn handle_message(message: Value, pending: &PendingRequests, sink: &Notification
     };
     if matches!(
         method,
-        SESSION_UPDATE | WORKSPACE_UPDATE | HOST_UPDATE | BROWSER_UPDATE
+        SESSION_UPDATE
+            | WORKSPACE_UPDATE
+            | HOST_UPDATE
+            | BROWSER_UPDATE
+            | MCP_STATUS
+            | LSP_STATUS
+            | SKILLS_CHANGED
     ) {
         let params = message.get("params").cloned().unwrap_or(Value::Null);
         sink(json!({ "method": method, "params": params }));
@@ -790,5 +833,163 @@ mod tests {
             value["method"] == HOST_UPDATE
                 && value["params"]["update"]["type"] == "host_disconnected"
         }));
+    }
+
+    #[test]
+    fn m3a_methods_are_exposed_and_notifications_are_forwarded() {
+        let cases: &[(&str, Value)] = &[
+            (
+                "session/set_mode",
+                json!({ "session_id": "ses-1", "mode": "plan" }),
+            ),
+            (
+                "plan/execute",
+                json!({
+                    "session_id": "ses-1",
+                    "target": { "kind": "plan", "id": "p-1" },
+                    "place": "here"
+                }),
+            ),
+            (
+                "spec/get",
+                json!({ "workspace_id": "ws-1", "spec_id": "s-1" }),
+            ),
+            (
+                "spec/update_task",
+                json!({
+                    "workspace_id": "ws-1",
+                    "spec_id": "s-1",
+                    "task_id": "t-1",
+                    "status": "done"
+                }),
+            ),
+            ("skills/list", json!({ "workspace_id": "ws-1" })),
+            (
+                "skills/install",
+                json!({ "source_url": "https://example.com/skill.git" }),
+            ),
+            (
+                "skills/confirm_install",
+                json!({ "staging_id": "stg-1", "replace": false }),
+            ),
+            (
+                "skills/upsert",
+                json!({ "name": "n", "description": "d", "body": "b" }),
+            ),
+            ("skills/remove", json!({ "name": "n" })),
+            (
+                "skills/set_enabled",
+                json!({ "name": "n", "source": "profile", "enabled": true }),
+            ),
+            ("mcp/list", json!({})),
+            (
+                "mcp/upsert",
+                json!({
+                    "server": {
+                        "id": "m",
+                        "transport": { "type": "http", "url": "https://example.com/mcp", "headers": [] },
+                        "enabled": false
+                    }
+                }),
+            ),
+            ("mcp/remove", json!({ "server_id": "m" })),
+            ("mcp/import", json!({ "config_json": "{}" })),
+            ("mcp/login", json!({ "server_id": "m" })),
+            ("mcp/logout", json!({ "server_id": "m" })),
+            ("mcp/restart", json!({ "server_id": "m" })),
+            ("hooks/list", json!({ "workspace_id": "ws-1" })),
+            (
+                "hooks/approve",
+                json!({ "hook_id": "h-1", "approved_hash": "abc" }),
+            ),
+            (
+                "hooks/set_enabled",
+                json!({ "hook_id": "h-1", "enabled": false }),
+            ),
+            ("memory/list", json!({ "workspace_id": "ws-1" })),
+            (
+                "memory/update",
+                json!({ "scope": "user", "text": "keep short" }),
+            ),
+            (
+                "memory/delete",
+                json!({ "scope": "user", "memory_id": "m-1" }),
+            ),
+            ("memory/undo", json!({ "scope": "user", "batch_id": "b-1" })),
+            ("checkpoint/list", json!({ "workspace_id": "ws-1" })),
+            (
+                "checkpoint/diff",
+                json!({ "workspace_id": "ws-1", "checkpoint_id": "cp-1" }),
+            ),
+            (
+                "checkpoint/restore",
+                json!({
+                    "workspace_id": "ws-1",
+                    "checkpoint_id": "cp-1",
+                    "scope": "files"
+                }),
+            ),
+            ("lsp/install", json!({ "language": "rust" })),
+            ("workspace/revoke_write", json!({ "workspace_id": "ws-1" })),
+            ("workspace/grant_write", json!({ "workspace_id": "ws-1" })),
+        ];
+        assert_eq!(cases.len(), 30);
+
+        for (name, params) in cases {
+            let method = parse_client_method(name).expect("method in allowlist");
+            assert!(is_exposed(method));
+            prepare_params(method, params.clone(), 0).expect("valid params accepted");
+            let mut bad = params.clone();
+            bad.as_object_mut()
+                .expect("object")
+                .insert("bogus".to_string(), json!(1));
+            assert_eq!(
+                prepare_params(method, bad, 0)
+                    .expect_err("unknown field rejected")
+                    .data,
+                Some(Box::new(ErrorCode::InvalidParams))
+            );
+        }
+
+        let seen = Arc::new(StdMutex::new(Vec::<Value>::new()));
+        let sink_seen = Arc::clone(&seen);
+        let sink: NotificationSink = Arc::new(move |value| {
+            sink_seen.lock().expect("sink lock").push(value);
+        });
+        let pending = PendingRequests::default();
+        for notification in [
+            json!({
+                "jsonrpc": "2.0",
+                "method": MCP_STATUS,
+                "params": {
+                    "server_id": "fs",
+                    "state": "ready",
+                    "read_only_tools": 1,
+                    "ask_tools": 0
+                }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "method": LSP_STATUS,
+                "params": {
+                    "workspace_id": "ws-1",
+                    "language": "rust",
+                    "state": "ready"
+                }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "method": SKILLS_CHANGED,
+                "params": { "workspace_id": "ws-1" }
+            }),
+        ] {
+            handle_message(notification, &pending, &sink);
+        }
+        let seen = seen.lock().expect("sink lock");
+        let methods: Vec<&str> = seen
+            .iter()
+            .filter_map(|v| v.get("method").and_then(Value::as_str))
+            .collect();
+        assert_eq!(methods, vec![MCP_STATUS, LSP_STATUS, SKILLS_CHANGED]);
     }
 }

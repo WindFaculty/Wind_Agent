@@ -1,4 +1,7 @@
+import { resolve } from "node:path";
 import { expect, mock, test } from "bun:test";
+import type { ClientMethod } from "../generated/protocol";
+import type { MethodTypes } from "./client";
 
 type InvokeHandler = (command: string, args: Record<string, unknown>) => Promise<unknown>;
 
@@ -76,4 +79,39 @@ test("subscribe routes channel messages and stops on unsubscribe", async () => {
     params: { seq: 2, update: { type: "catalog_changed" } },
   });
   expect(received).toHaveLength(1);
+});
+
+type BridgeOwnedMethod = "initialize" | "shutdown";
+type ExposedClientMethod = Exclude<ClientMethod, BridgeOwnedMethod>;
+type AssertEqual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+test("MethodTypes covers every exposed generated ClientMethod and no extra methods", async () => {
+  // Compile-time check: fails `tsc --noEmit` if any exposed ClientMethod is
+  // missing from MethodTypes or if MethodTypes includes a removed/bridge-owned method.
+  const exactTypeCoverage: AssertEqual<keyof MethodTypes, ExposedClientMethod> = true;
+  expect(exactTypeCoverage).toBe(true);
+
+  // Runtime check against the generated protocol schema's ClientMethod enum.
+  const schemaPath = resolve(
+    import.meta.dir,
+    "../../../../crates/protocol/schema/protocol.v3.schema.json",
+  );
+  const schema = (await Bun.file(schemaPath).json()) as {
+    $defs: { ClientMethod: { enum: string[] } };
+  };
+  const bridgeOwned = new Set<string>(["initialize", "shutdown"]);
+  const expected = schema.$defs.ClientMethod.enum
+    .filter((method) => !bridgeOwned.has(method))
+    .sort();
+
+  const clientSource = await Bun.file(resolve(import.meta.dir, "./client.ts")).text();
+  const blockMatch = clientSource.match(/export interface MethodTypes \{([\s\S]*?)\n\}/);
+  expect(blockMatch).not.toBeNull();
+  const actual = [
+    ...(blockMatch?.[1] ?? "").matchAll(/^\s{2}(?:"([^"]+)"|([a-zA-Z_]\w*)):\s*\{/gm),
+  ]
+    .map((match) => match[1] ?? match[2] ?? "")
+    .sort();
+
+  expect(actual).toEqual(expected);
 });

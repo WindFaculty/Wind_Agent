@@ -682,6 +682,15 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
         | StoredEvent::TodoUpdated(_)
         | StoredEvent::RoutingDecided(_)
         | StoredEvent::BrowserStep(_)
+        | StoredEvent::ModeChanged(_)
+        | StoredEvent::PlanProposed(_)
+        | StoredEvent::PlanExecuted(_)
+        | StoredEvent::SpecUpdated(_)
+        | StoredEvent::SkillActivated(_)
+        | StoredEvent::HookRan(_)
+        | StoredEvent::MemoryUpdated(_)
+        | StoredEvent::CheckpointCreated(_)
+        | StoredEvent::Rewound(_)
         | StoredEvent::Raw(_) => {}
     }
 

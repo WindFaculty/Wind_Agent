@@ -46,6 +46,7 @@ async fn child_session(fixture: &Fixture) -> (Arc<Session>, Arc<windagent_agent:
         context_window: Some(128_000),
         max_steps: None,
         summary_model: None,
+        mode: None,
     })
     .await
     .expect("child session");

@@ -80,6 +80,13 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
     useBrowserStore.getState().applyBrowserUpdate(envelope.params);
     return;
   }
+  if (
+    envelope.method === "mcp/status" ||
+    envelope.method === "lsp/status" ||
+    envelope.method === "skills/changed"
+  ) {
+    return;
+  }
   if (envelope.method === "workspace/update") {
     const { workspace_id, seq, update } = envelope.params;
     useWorkspaceStore.getState().applyUpdate(workspace_id, seq, update);

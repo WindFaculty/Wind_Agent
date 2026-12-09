@@ -1,0 +1,10 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 22,
+  "update": {
+    "type": "mode_changed",
+    "mode": "plan",
+    "previous_mode": "normal",
+    "source": "user"
+  }
+}

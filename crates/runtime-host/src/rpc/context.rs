@@ -23,8 +23,10 @@ use windagent_protocol::{
     JSON_RPC, Profile,
     v3::{
         BROWSER_UPDATE, BrowserUpdate, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HOST_UPDATE, HostUpdate,
-        HostUpdateNotification, IMPLICIT_CAPABILITY, RpcError, SESSION_UPDATE, SafeU64,
-        SessionUpdateNotification, WORKSPACE_UPDATE, WorkspaceUpdateNotification, write_frame,
+        HostUpdateNotification, IMPLICIT_CAPABILITY, LSP_STATUS, LspStatusNotification, MCP_STATUS,
+        McpStatusNotification, RpcError, SESSION_UPDATE, SKILLS_CHANGED, SafeU64,
+        SessionUpdateNotification, SkillsChangedNotification, WORKSPACE_UPDATE,
+        WorkspaceUpdateNotification, write_frame,
     },
 };
 
@@ -166,6 +168,21 @@ impl Notifier {
 
     pub async fn notify_browser(&self, update: BrowserUpdate) {
         self.send(BROWSER_UPDATE, update).await;
+    }
+
+    #[allow(dead_code)] // consumed by later M3a phases.
+    pub async fn notify_mcp_status(&self, status: McpStatusNotification) {
+        self.send(MCP_STATUS, status).await;
+    }
+
+    #[allow(dead_code)] // consumed by later M3a phases.
+    pub async fn notify_lsp_status(&self, status: LspStatusNotification) {
+        self.send(LSP_STATUS, status).await;
+    }
+
+    #[allow(dead_code)] // consumed by later M3a phases.
+    pub async fn notify_skills_changed(&self, changed: SkillsChangedNotification) {
+        self.send(SKILLS_CHANGED, changed).await;
     }
 
     async fn send<T: Serialize>(&self, method: &str, params: T) {

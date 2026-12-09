@@ -1082,6 +1082,12 @@ pub fn default_settings() -> HostSettings {
         browser: None,
         sandbox: None,
         ui_layout: None,
+        skills: None,
+        mcp_servers: None,
+        hooks: None,
+        memory: None,
+        lsp: None,
+        checkpoints: None,
     }
 }
 

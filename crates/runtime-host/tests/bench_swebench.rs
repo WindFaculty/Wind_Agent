@@ -16,11 +16,15 @@ use serde_json::{Value, json};
 #[ignore = "uses the real Credential Manager keys and network"]
 fn swebench_one_instance() {
     let workspace = std::env::var("SWE_WS").expect("SWE_WS");
-    let prompt = std::fs::read_to_string(std::env::var("SWE_PROMPT_FILE").expect("SWE_PROMPT_FILE"))
-        .expect("prompt file");
+    let prompt =
+        std::fs::read_to_string(std::env::var("SWE_PROMPT_FILE").expect("SWE_PROMPT_FILE"))
+            .expect("prompt file");
     let model = std::env::var("SWE_MODEL").expect("SWE_MODEL");
     let (provider, model_id) = model.split_once('/').expect("provider/model");
-    let timeout: u64 = std::env::var("SWE_TIMEOUT_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(1800);
+    let timeout: u64 = std::env::var("SWE_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1800);
     let out = std::env::var("SWE_OUT").expect("SWE_OUT");
 
     let profile = ProfileFixture::new();
@@ -35,13 +39,16 @@ fn swebench_one_instance() {
         "supports_tools": true, "supports_reasoning": true,
     }]});
     if register {
-        std::fs::write(catalog.join("models.user.json"), user_catalog.to_string()).expect("user catalog");
+        std::fs::write(catalog.join("models.user.json"), user_catalog.to_string())
+            .expect("user catalog");
     }
     let mut host = HostProcess::spawn_live(&profile);
     host.initialize();
     let workspace_id = host.open_workspace(Path::new(&workspace));
-    let session_id =
-        host.new_session_with(&workspace_id, json!({ "provider_id": provider, "model_id": model_id }));
+    let session_id = host.new_session_with(
+        &workspace_id,
+        json!({ "provider_id": provider, "model_id": model_id }),
+    );
     let started = Instant::now();
     let turn_id = host.prompt(&session_id, &prompt);
     let deadline = started + Duration::from_secs(timeout);
@@ -94,7 +101,11 @@ fn swebench_one_instance() {
         "elapsed_secs": elapsed,
         "permissions_allowed": permissions,
     });
-    std::fs::write(out.join("windagent.json"), serde_json::to_vec_pretty(&result).unwrap()).unwrap();
+    std::fs::write(
+        out.join("windagent.json"),
+        serde_json::to_vec_pretty(&result).unwrap(),
+    )
+    .unwrap();
     eprintln!("swebench: {result}");
 }
 

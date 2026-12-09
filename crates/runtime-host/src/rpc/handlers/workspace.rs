@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    ErrorCode, StorageMode, WORKSPACE_CLOSE, WORKSPACE_LIST, WORKSPACE_OPEN, WORKSPACE_SET_STORAGE,
-    WorkspaceCloseParams, WorkspaceCloseResult, WorkspaceListParams, WorkspaceListResult,
-    WorkspaceOpenParams, WorkspaceOpenResult, WorkspaceSetStorageParams, WorkspaceSetStorageResult,
-    WorkspaceSummary,
+    ErrorCode, SandboxMode, StorageMode, WORKSPACE_CLOSE, WORKSPACE_GRANT_WRITE, WORKSPACE_LIST,
+    WORKSPACE_OPEN, WORKSPACE_REVOKE_WRITE, WORKSPACE_SET_STORAGE, WorkspaceCloseParams,
+    WorkspaceCloseResult, WorkspaceGrantWriteParams, WorkspaceListParams, WorkspaceListResult,
+    WorkspaceOpenParams, WorkspaceOpenResult, WorkspaceRevokeWriteParams,
+    WorkspaceSetStorageParams, WorkspaceSetStorageResult, WorkspaceSummary, WriteGrant,
 };
 use windagent_store::ensure_workspace_gitignore;
 use windagent_store::index::WorkspaceInfo;
@@ -27,6 +28,12 @@ pub(crate) fn register(router: &mut Router) {
     });
     router.register(WORKSPACE_SET_STORAGE, "workspace", |ctx, params| {
         Box::pin(set_storage(ctx, params))
+    });
+    router.register(WORKSPACE_REVOKE_WRITE, "workspace", |ctx, params| {
+        Box::pin(revoke_write(ctx, params))
+    });
+    router.register(WORKSPACE_GRANT_WRITE, "workspace", |ctx, params| {
+        Box::pin(grant_write(ctx, params))
     });
 }
 
@@ -130,6 +137,15 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .unwrap_or_default();
     let mut records = state.records();
     records.sort_by_key(|record| std::cmp::Reverse(record.last_opened));
+    let sandbox_mode = state
+        .settings_snapshot()
+        .sandbox
+        .map(|sandbox| sandbox.mode)
+        .unwrap_or(SandboxMode::Restricted);
+    let write_grant = match sandbox_mode {
+        SandboxMode::Restricted => WriteGrant::Granted,
+        SandboxMode::JobOnly => WriteGrant::NotApplicable,
+    };
     let workspaces = records
         .into_iter()
         .map(|record| WorkspaceSummary {
@@ -138,6 +154,7 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             root: record.root,
             name: record.name,
             storage_mode: record.storage_mode,
+            write_grant,
         })
         .collect();
     to_value(WorkspaceListResult { workspaces })
@@ -174,4 +191,14 @@ async fn set_storage(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         });
     }
     to_value(WorkspaceSetStorageResult {})
+}
+
+async fn revoke_write(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: WorkspaceRevokeWriteParams = parse(params)?;
+    Err(ErrorCode::NotFound)
+}
+
+async fn grant_write(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let _: WorkspaceGrantWriteParams = parse(params)?;
+    Err(ErrorCode::NotFound)
 }

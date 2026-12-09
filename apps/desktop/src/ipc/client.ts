@@ -18,6 +18,12 @@ import type {
   ChangesetListResult,
   ChangesetReviewParams,
   ChangesetReviewResult,
+  CheckpointDiffParams,
+  CheckpointDiffResult,
+  CheckpointListParams,
+  CheckpointListResult,
+  CheckpointRestoreParams,
+  CheckpointRestoreResult,
   AgentsListParams,
   CredentialsDeleteParams,
   CredentialsDeleteResult,
@@ -36,9 +42,41 @@ import type {
   FsWriteResult,
   HealthParams,
   HealthResult,
+  HooksApproveParams,
+  HooksApproveResult,
+  HooksListParams,
+  HooksListResult,
+  HooksSetEnabledParams,
+  HooksSetEnabledResult,
   HostStatusParams,
   HostStatusResult,
   HostUpdateNotification,
+  LspInstallParams,
+  LspInstallResult,
+  LspStatusNotification,
+  McpImportParams,
+  McpImportResult,
+  McpListParams,
+  McpListResult,
+  McpLoginParams,
+  McpLoginResult,
+  McpLogoutParams,
+  McpLogoutResult,
+  McpRemoveParams,
+  McpRemoveResult,
+  McpRestartParams,
+  McpRestartResult,
+  McpStatusNotification,
+  McpUpsertParams,
+  McpUpsertResult,
+  MemoryDeleteParams,
+  MemoryDeleteResult,
+  MemoryListParams,
+  MemoryListResult,
+  MemoryUndoParams,
+  MemoryUndoResult,
+  MemoryUpdateParams,
+  MemoryUpdateResult,
   ModelsListParams,
   ModelsListResult,
   ModelsRefreshParams,
@@ -49,6 +87,8 @@ import type {
   OllamaStatusResult,
   PermissionRespondParams,
   PermissionRespondResult,
+  PlanExecuteParams,
+  PlanExecuteResult,
   ProvidersListParams,
   ProvidersListResult,
   ProvidersRemoveParams,
@@ -75,6 +115,8 @@ import type {
   SessionRenameResult,
   SessionResumeParams,
   SessionResumeResult,
+  SessionSetModeParams,
+  SessionSetModeResult,
   SessionSetModelParams,
   SessionSetModelResult,
   SessionUpdateNotification,
@@ -82,14 +124,35 @@ import type {
   SettingsGetResult,
   SettingsUpdateParams,
   SettingsUpdateResult,
+  SkillInstallPreview,
+  SkillsChangedNotification,
+  SkillsConfirmInstallParams,
+  SkillsConfirmInstallResult,
+  SkillsInstallParams,
+  SkillsListParams,
+  SkillsListResult,
+  SkillsRemoveParams,
+  SkillsRemoveResult,
+  SkillsSetEnabledParams,
+  SkillsSetEnabledResult,
+  SkillsUpsertParams,
+  SkillsUpsertResult,
+  SpecGetParams,
+  SpecGetResult,
+  SpecUpdateTaskParams,
+  SpecUpdateTaskResult,
   UsageSummaryParams,
   UsageSummaryResult,
   WorkspaceCloseParams,
   WorkspaceCloseResult,
+  WorkspaceGrantWriteParams,
+  WorkspaceGrantWriteResult,
   WorkspaceListParams,
   WorkspaceListResult,
   WorkspaceOpenParams,
   WorkspaceOpenResult,
+  WorkspaceRevokeWriteParams,
+  WorkspaceRevokeWriteResult,
   WorkspaceSetStorageParams,
   WorkspaceSetStorageResult,
   WorkspaceUpdateNotification,
@@ -145,6 +208,14 @@ export interface MethodTypes {
     params: WorkspaceSetStorageParams;
     result: WorkspaceSetStorageResult;
   };
+  "workspace/revoke_write": {
+    params: WorkspaceRevokeWriteParams;
+    result: WorkspaceRevokeWriteResult;
+  };
+  "workspace/grant_write": {
+    params: WorkspaceGrantWriteParams;
+    result: WorkspaceGrantWriteResult;
+  };
   "fs/tree": { params: FsTreeParams; result: FsTreeResult };
   "fs/read": { params: FsReadParams; result: FsReadResult };
   "fs/write": { params: FsWriteParams; result: FsWriteResult };
@@ -159,6 +230,10 @@ export interface MethodTypes {
   "session/compact": { params: SessionCompactParams; result: SessionCompactResult };
   "session/delete": { params: SessionDeleteParams; result: SessionDeleteResult };
   "session/rename": { params: SessionRenameParams; result: SessionRenameResult };
+  "session/set_mode": { params: SessionSetModeParams; result: SessionSetModeResult };
+  "plan/execute": { params: PlanExecuteParams; result: PlanExecuteResult };
+  "spec/get": { params: SpecGetParams; result: SpecGetResult };
+  "spec/update_task": { params: SpecUpdateTaskParams; result: SpecUpdateTaskResult };
   "permission/respond": { params: PermissionRespondParams; result: PermissionRespondResult };
   "changeset/list": { params: ChangesetListParams; result: ChangesetListResult };
   "changeset/get": { params: ChangesetGetParams; result: ChangesetGetResult };
@@ -189,6 +264,33 @@ export interface MethodTypes {
   "settings/update": { params: SettingsUpdateParams; result: SettingsUpdateResult };
   "agents/list": { params: AgentsListParams; result: AgentsListResult };
   "blob/read": { params: BlobReadParams; result: BlobReadResult };
+  "skills/list": { params: SkillsListParams; result: SkillsListResult };
+  "skills/install": { params: SkillsInstallParams; result: SkillInstallPreview };
+  "skills/confirm_install": {
+    params: SkillsConfirmInstallParams;
+    result: SkillsConfirmInstallResult;
+  };
+  "skills/upsert": { params: SkillsUpsertParams; result: SkillsUpsertResult };
+  "skills/remove": { params: SkillsRemoveParams; result: SkillsRemoveResult };
+  "skills/set_enabled": { params: SkillsSetEnabledParams; result: SkillsSetEnabledResult };
+  "mcp/list": { params: McpListParams; result: McpListResult };
+  "mcp/upsert": { params: McpUpsertParams; result: McpUpsertResult };
+  "mcp/remove": { params: McpRemoveParams; result: McpRemoveResult };
+  "mcp/import": { params: McpImportParams; result: McpImportResult };
+  "mcp/login": { params: McpLoginParams; result: McpLoginResult };
+  "mcp/logout": { params: McpLogoutParams; result: McpLogoutResult };
+  "mcp/restart": { params: McpRestartParams; result: McpRestartResult };
+  "hooks/list": { params: HooksListParams; result: HooksListResult };
+  "hooks/approve": { params: HooksApproveParams; result: HooksApproveResult };
+  "hooks/set_enabled": { params: HooksSetEnabledParams; result: HooksSetEnabledResult };
+  "memory/list": { params: MemoryListParams; result: MemoryListResult };
+  "memory/update": { params: MemoryUpdateParams; result: MemoryUpdateResult };
+  "memory/delete": { params: MemoryDeleteParams; result: MemoryDeleteResult };
+  "memory/undo": { params: MemoryUndoParams; result: MemoryUndoResult };
+  "checkpoint/list": { params: CheckpointListParams; result: CheckpointListResult };
+  "checkpoint/diff": { params: CheckpointDiffParams; result: CheckpointDiffResult };
+  "checkpoint/restore": { params: CheckpointRestoreParams; result: CheckpointRestoreResult };
+  "lsp/install": { params: LspInstallParams; result: LspInstallResult };
 }
 
 export type Method = keyof MethodTypes;
@@ -216,7 +318,10 @@ export type UpdateEnvelope =
       method: "host/update";
       params: HostUpdateNotification | HostDisconnectedNotification;
     }
-  | { method: "browser/update"; params: BrowserUpdate };
+  | { method: "browser/update"; params: BrowserUpdate }
+  | { method: "mcp/status"; params: McpStatusNotification }
+  | { method: "lsp/status"; params: LspStatusNotification }
+  | { method: "skills/changed"; params: SkillsChangedNotification };
 
 /**
  * Subscribe to host notifications. Returns an unsubscribe function; the bridge

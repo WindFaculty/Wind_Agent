@@ -1,0 +1,10 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 24,
+  "update": {
+    "type": "plan_executed",
+    "plan_id": "01J00000000000000000000001",
+    "place": "new_session",
+    "target_session_id": "ses-demo-0002"
+  }
+}
