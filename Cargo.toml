@@ -24,12 +24,15 @@ axum = "=0.8.9"
 chromiumoxide = "=0.9.1"
 encoding_rs = "=0.8.44"
 futures-util = "=0.3.34"
+flate2 = "=1.1.11"
 getrandom = "=0.4.3"
 httpdate = "=1.0.3"
 ignore = "=0.4.35"
 jsonschema = { version = "=0.65.0", default-features = false }
+lsp-types = "=0.97.0"
 notify = "=8.2.2"
 notify-debouncer-full = "=0.7.0"
+percent-encoding = "=2.3.2"
 regex = "=1.13.2"
 reqwest = { version = "=0.12.28", default-features = false, features = ["json", "rustls-tls", "stream"] }
 rmcp = { version = "=3.12.1", default-features = false, features = ["client", "transport-async-rw", "transport-streamable-http-client-reqwest", "reqwest", "auth"] }
@@ -44,6 +47,7 @@ tauri-plugin-dialog = "=2.9.0"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = "=0.7.20"
 uuid = { version = "1", features = ["v4"] }
+url = "=2.5.9"
 windagent-agent = { path = "crates/agent" }
 windagent-browser = { path = "crates/browser" }
 windagent-platform = { path = "crates/platform" }

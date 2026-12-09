@@ -675,11 +675,11 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
                 "scope": "files"
             }),
         ),
-        ("lsp/install", json!({ "language": "rust" })),
         ("workspace/revoke_write", json!({ "workspace_id": "ws-1" })),
         ("workspace/grant_write", json!({ "workspace_id": "ws-1" })),
     ];
-    assert_eq!(list_cases.len() + not_found_cases.len() + 2, 30);
+    // mcp/upsert, mcp/import (F5) and lsp/install (F8) are tested below.
+    assert_eq!(list_cases.len() + not_found_cases.len() + 3, 30);
 
     for (method, params) in not_found_cases {
         let res = host.request(id, method, params.clone());
@@ -703,6 +703,38 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
             "{method} must reject unknown fields: {bad}"
         );
     }
+
+    // Rust discovery works on machines both with and without the component.
+    // Unlike the npm entries, this request can never download a server.
+    let lsp = host.request(id, "lsp/install", json!({ "language": "rust" }));
+    id += 1;
+    if lsp.get("error").is_some() {
+        assert_eq!(error_data_code(&lsp), "not_found", "{lsp}");
+        assert!(
+            lsp["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("rust-analyzer"),
+            "{lsp}"
+        );
+    } else {
+        assert_eq!(lsp["result"]["language"], "rust", "{lsp}");
+        assert_eq!(lsp["result"]["downloaded"], false, "{lsp}");
+        assert_eq!(lsp["result"]["artifacts"], json!([]), "{lsp}");
+        let settings = host.request(id, "settings/get", json!({}));
+        id += 1;
+        let entry = &settings["result"]["settings"]["lsp"]["installed"][0];
+        for field in ["language", "path", "version", "artifacts"] {
+            assert_eq!(entry[field], lsp["result"][field], "{settings}");
+        }
+    }
+    let invalid = host.request(
+        id,
+        "lsp/install",
+        json!({ "language": "rust", "url": "ignored" }),
+    );
+    id += 1;
+    assert_eq!(error_data_code(&invalid), "invalid_params", "{invalid}");
 
     // F5 implemented mcp/upsert and mcp/import: verify live behavior + strict DTO validation.
     let bad_import = host.request(id, "mcp/import", json!({ "config_json": "{}" }));

@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 futures-util.workspace = true
+lsp-types.workspace = true
+percent-encoding.workspace = true
 reqwest.workspace = true
 schemars.workspace = true
 serde.workspace = true
@@ -14,6 +16,7 @@ serde_json.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
+url.workspace = true
 windagent-browser.workspace = true
 windagent-gateway.workspace = true
 windagent-platform.workspace = true

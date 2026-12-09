@@ -369,6 +369,7 @@ pub struct HostState {
     pub index: Arc<IndexHandle>,
     pub log: Arc<HostLog>,
     pub browser: Arc<windagent_browser::BrowserManager>,
+    pub(crate) lsp: Arc<crate::lsp::LspManager>,
     pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub hook_approvals: Arc<HookApprovalStore>,
@@ -522,6 +523,18 @@ impl HostState {
             settings.mcp_servers.clone().unwrap_or_default(),
         );
         let hook_approvals = Arc::new(HookApprovalStore::open(profile_root.hook_approvals_path()));
+        let registry = Arc::new(WorkspaceRegistry::with_audit(
+            profile_root.clone(),
+            Arc::clone(&audit),
+        ));
+        let (lsp_tx, mut lsp_rx) = mpsc::unbounded_channel();
+        let lsp = crate::lsp::LspManager::new(
+            Arc::clone(&supervisor),
+            Arc::clone(&registry),
+            Arc::clone(&audit),
+            settings.lsp.clone().unwrap_or_default(),
+            lsp_tx,
+        );
         let usage_calls = Arc::new(Mutex::new(HashMap::new()));
         let host_log = Arc::new(HostLog::new(profile_root.logs_dir()));
         let shutdown = CancellationToken::new();
@@ -541,10 +554,7 @@ impl HostState {
             loopback,
             credentials,
             test_credentials,
-            registry: Arc::new(WorkspaceRegistry::with_audit(
-                profile_root.clone(),
-                Arc::clone(&audit),
-            )),
+            registry,
             registry_records: RwLock::new(records),
             workspaces: RwLock::new(HashMap::new()),
             sessions: RwLock::new(HashMap::new()),
@@ -554,6 +564,7 @@ impl HostState {
             index: Arc::new(IndexHandle::default()),
             log: host_log,
             browser,
+            lsp,
             checkpoints,
             supervisor,
             hook_approvals,
@@ -612,6 +623,17 @@ impl HostState {
             while let Some(update) = browser_rx.recv().await {
                 if let Some(notifier) = browser_state.notifier() {
                     notifier.notify_browser(update).await;
+                }
+            }
+        });
+        let lsp_state = Arc::downgrade(&state);
+        tokio::spawn(async move {
+            while let Some(update) = lsp_rx.recv().await {
+                let Some(state) = lsp_state.upgrade() else {
+                    break;
+                };
+                if let Some(notifier) = state.notifier() {
+                    notifier.notify_lsp_status(update).await;
                 }
             }
         });
@@ -1143,6 +1165,7 @@ impl HostState {
         )
         .await;
         let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;
+        self.lsp.shutdown().await;
         let _ = tokio::time::timeout(Duration::from_millis(500), self.mcp.shutdown()).await;
         let _ =
             tokio::time::timeout(Duration::from_millis(500), self.checkpoints.shutdown_all()).await;

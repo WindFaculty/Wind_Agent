@@ -718,6 +718,10 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
         *settings = params.settings.clone();
     }
     state
+        .lsp
+        .configure(params.settings.lsp.clone().unwrap_or_default())
+        .await;
+    state
         .mcp
         .sync_configs(params.settings.mcp_servers.as_deref().unwrap_or(&[]))
         .await;

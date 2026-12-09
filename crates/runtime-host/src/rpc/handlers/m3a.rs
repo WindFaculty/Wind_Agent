@@ -17,16 +17,16 @@ use windagent_protocol::v3::{
     CheckpointRestoreParams, CheckpointRestoreResult, ErrorCode, HOOKS_APPROVE, HOOKS_LIST,
     HOOKS_SET_ENABLED, HookSource, HooksApproveParams, HooksApproveResult, HooksListParams,
     HooksListResult, HooksSetEnabledParams, HooksSetEnabledResult, LSP_INSTALL, LspInstallParams,
-    MCP_IMPORT, MCP_LIST, MCP_LOGIN, MCP_LOGOUT, MCP_REMOVE, MCP_RESTART, MCP_UPSERT,
-    MEMORY_DELETE, MEMORY_LIST, MEMORY_UNDO, MEMORY_UPDATE, McpImportParams, McpImportResult,
-    McpListParams, McpListResult, McpLoginParams, McpLoginResult, McpLogoutParams, McpLogoutResult,
-    McpRemoveParams, McpRemoveResult, McpRestartParams, McpRestartResult, McpTransport,
-    McpUpsertParams, McpUpsertResult, MemoryAction, MemoryDeleteParams, MemoryDeleteResult,
-    MemoryListParams, MemoryListResult, MemoryScope, MemorySource, MemoryUndoParams,
-    MemoryUpdateParams, MemoryUpdateResult, RewindScope, SKILLS_CONFIRM_INSTALL, SKILLS_INSTALL,
-    SKILLS_LIST, SKILLS_REMOVE, SKILLS_SET_ENABLED, SKILLS_UPSERT, SkillsConfirmInstallParams,
-    SkillsInstallParams, SkillsListParams, SkillsListResult, SkillsRemoveParams,
-    SkillsSetEnabledParams, SkillsUpsertParams, WorkspaceId,
+    LspInstalledEntry, MCP_IMPORT, MCP_LIST, MCP_LOGIN, MCP_LOGOUT, MCP_REMOVE, MCP_RESTART,
+    MCP_UPSERT, MEMORY_DELETE, MEMORY_LIST, MEMORY_UNDO, MEMORY_UPDATE, McpImportParams,
+    McpImportResult, McpListParams, McpListResult, McpLoginParams, McpLoginResult, McpLogoutParams,
+    McpLogoutResult, McpRemoveParams, McpRemoveResult, McpRestartParams, McpRestartResult,
+    McpTransport, McpUpsertParams, McpUpsertResult, MemoryAction, MemoryDeleteParams,
+    MemoryDeleteResult, MemoryListParams, MemoryListResult, MemoryScope, MemorySource,
+    MemoryUndoParams, MemoryUpdateParams, MemoryUpdateResult, RewindScope, RpcError,
+    SKILLS_CONFIRM_INSTALL, SKILLS_INSTALL, SKILLS_LIST, SKILLS_REMOVE, SKILLS_SET_ENABLED,
+    SKILLS_UPSERT, SkillsConfirmInstallParams, SkillsInstallParams, SkillsListParams,
+    SkillsListResult, SkillsRemoveParams, SkillsSetEnabledParams, SkillsUpsertParams, WorkspaceId,
 };
 use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
 
@@ -124,7 +124,7 @@ pub(crate) fn register_checkpoint(router: &mut Router) {
 }
 
 pub(crate) fn register_lsp(router: &mut Router) {
-    router.register(LSP_INSTALL, "lsp", |ctx, params| {
+    router.register_detailed(LSP_INSTALL, "lsp", |ctx, params| {
         Box::pin(lsp_install(ctx, params))
     });
 }
@@ -831,7 +831,33 @@ async fn checkpoint_restore(ctx: Arc<HostContext>, params: Value) -> HandlerResu
     })
 }
 
-async fn lsp_install(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: LspInstallParams = parse(params)?;
-    Err(ErrorCode::NotFound)
+async fn lsp_install(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: LspInstallParams = parse(params).map_err(RpcError::from_code)?;
+    // This host-only RPC is the explicit installation action. Tools and
+    // discovery never invoke it or download artifacts.
+    let state = ctx.state();
+    let result = state.lsp.install(params.language).await.map_err(|error| {
+        let mut rpc = RpcError::from_code(*error.code);
+        rpc.message = error.message;
+        rpc
+    })?;
+    let _lock = state.settings_lock.lock().await;
+    let mut settings = state.settings_snapshot();
+    let lsp = settings.lsp.get_or_insert_with(Default::default);
+    lsp.installed
+        .retain(|entry| entry.language != result.language);
+    lsp.installed.push(LspInstalledEntry {
+        language: result.language,
+        path: result.path.clone(),
+        version: result.version.clone(),
+        artifacts: result.artifacts.clone(),
+    });
+    let mut saved = state
+        .settings
+        .write()
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
+    crate::state::save_settings(&state.profile_root, &settings)
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
+    *saved = settings;
+    to_value(result).map_err(RpcError::from_code)
 }

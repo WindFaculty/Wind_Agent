@@ -825,6 +825,12 @@ async fn create_worktree(
 }
 
 async fn cleanup_worktree(state: &Arc<HostState>, worktree: &Worktree) {
+    // Stop the worktree's language servers and processes first (DES-G5-207):
+    // their working directory is inside the worktree.
+    state.lsp.close_workspace(&worktree.workspace_id).await;
+    state
+        .supervisor
+        .stop_workspace(worktree.workspace_id.as_str());
     // `git worktree remove --force` from the main repository; the temp
     // workspace root is the worktree itself, so run git with `-C <main>`.
     let _ = run_git(

@@ -175,7 +175,6 @@ impl Notifier {
         self.send(MCP_STATUS, status).await;
     }
 
-    #[allow(dead_code)] // consumed by later M3a phases.
     pub async fn notify_lsp_status(&self, status: LspStatusNotification) {
         self.send(LSP_STATUS, status).await;
     }
@@ -348,11 +347,15 @@ impl HostContext {
     }
 
     pub(crate) async fn send_error(&self, id: u64, code: ErrorCode) {
-        let code_name = code.as_str();
+        self.send_rpc_error(id, RpcError::from_code(code)).await;
+    }
+
+    pub(crate) async fn send_rpc_error(&self, id: u64, error: RpcError) {
+        let code_name = error.data.as_str();
         let response = json!({
             "jsonrpc": JSON_RPC,
             "id": id,
-            "error": RpcError::from_code(code),
+            "error": error,
         });
         match serde_json::to_vec(&response) {
             Ok(bytes) => {

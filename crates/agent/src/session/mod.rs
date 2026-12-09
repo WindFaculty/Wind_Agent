@@ -296,6 +296,7 @@ pub struct Session {
     browser_decision_client: Mutex<Option<Arc<dyn DecisionClient>>>,
     gateway: Mutex<Option<Arc<Gateway>>>,
     browser_manager: Mutex<Option<Arc<windagent_browser::BrowserManager>>>,
+    lsp_service: Mutex<Option<Arc<dyn crate::lsp::LspService>>>,
     checkpoint_service: Mutex<Option<Arc<dyn CheckpointService>>>,
     turn_checkpoint: Mutex<TurnCheckpointState>,
     checkpoint_shutdown: CancellationToken,
@@ -358,6 +359,7 @@ impl Session {
             browser_decision_client: Mutex::new(None),
             gateway: Mutex::new(None),
             browser_manager: Mutex::new(None),
+            lsp_service: Mutex::new(None),
             checkpoint_service: Mutex::new(None),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
@@ -587,6 +589,7 @@ impl Session {
             browser_decision_client: Mutex::new(None),
             gateway: Mutex::new(None),
             browser_manager: Mutex::new(None),
+            lsp_service: Mutex::new(None),
             checkpoint_service: Mutex::new(None),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
@@ -1158,6 +1161,17 @@ impl Session {
         if let Ok(mut slot) = self.browser_manager.lock() {
             *slot = Some(manager);
         }
+    }
+
+    pub fn set_lsp_service(&self, service: Arc<dyn crate::lsp::LspService>) {
+        if let Ok(mut slot) = self.lsp_service.lock() {
+            *slot = Some(service);
+        }
+    }
+
+    #[must_use]
+    pub fn lsp_service(&self) -> Option<Arc<dyn crate::lsp::LspService>> {
+        self.lsp_service.lock().ok().and_then(|slot| slot.clone())
     }
 
     #[must_use]

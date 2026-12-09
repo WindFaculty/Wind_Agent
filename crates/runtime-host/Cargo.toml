@@ -10,10 +10,13 @@ publish.workspace = true
 g2-test-directives = []
 
 [dependencies]
+flate2.workspace = true
 futures-util.workspace = true
+lsp-types.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rmcp.workspace = true
+tempfile.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -35,4 +38,3 @@ zeroize.workspace = true
 # this crate's own tests only; `cargo build`/release never activates it.
 windagent-runtime-host = { path = ".", features = ["g2-test-directives"] }
 axum.workspace = true
-tempfile.workspace = true

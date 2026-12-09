@@ -456,6 +456,27 @@ pub struct ShortLivedSpec {
 }
 
 impl ShortLivedSpec {
+    pub(crate) fn lsp_probe(
+        key: ProcessKey,
+        program: impl Into<String>,
+        args: Vec<String>,
+        timeout: Duration,
+    ) -> Self {
+        let owner = key.default_owner();
+        Self {
+            key,
+            owner,
+            program: program.into(),
+            args,
+            raw_args: None,
+            cwd: None,
+            env: ManagedEnv::default(),
+            stdin: None,
+            timeout,
+            cancel: CancellationToken::new(),
+        }
+    }
+
     #[must_use]
     pub fn hook(
         session_id: impl Into<String>,
@@ -1149,9 +1170,9 @@ impl ProcessSupervisor {
             return Err(SupervisorError::Shutdown);
         }
         let kind = spec.key.kind();
-        if kind != ProcessKind::Hook {
+        if !matches!(kind, ProcessKind::Hook | ProcessKind::Lsp) {
             return Err(SupervisorError::InvalidKind(format!(
-                "run_short_lived only accepts hook, got {}",
+                "run_short_lived only accepts hook or lsp probe, got {}",
                 kind.as_str()
             )));
         }

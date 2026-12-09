@@ -14,6 +14,7 @@ pub mod exec;
 pub mod external;
 pub mod hooks;
 pub mod loop_;
+pub mod lsp;
 pub mod memory;
 pub mod mode_gate;
 pub mod permission;

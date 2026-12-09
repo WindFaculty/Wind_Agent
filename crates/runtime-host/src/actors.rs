@@ -429,6 +429,7 @@ impl SessionActor {
         session.set_gateway(Arc::clone(&state.gateway));
         session.set_browser_settings(settings.browser.clone());
         session.set_browser_manager(Arc::clone(&state.browser));
+        session.set_lsp_service(state.lsp.clone());
         let browser_enabled = settings
             .browser
             .as_ref()
@@ -506,6 +507,7 @@ impl SessionActor {
         session.set_gateway(Arc::clone(&state.gateway));
         session.set_browser_settings(settings.browser.clone());
         session.set_browser_manager(Arc::clone(&state.browser));
+        session.set_lsp_service(state.lsp.clone());
         let browser_enabled = settings
             .browser
             .as_ref()

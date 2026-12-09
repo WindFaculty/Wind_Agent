@@ -4,6 +4,7 @@ pub mod checkpoints;
 pub mod exec;
 pub mod hooks;
 pub mod host;
+mod lsp;
 pub mod mcp;
 pub mod memory;
 pub mod memory_service;
