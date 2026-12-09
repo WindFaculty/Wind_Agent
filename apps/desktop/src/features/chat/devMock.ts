@@ -23,6 +23,12 @@ export function buildStressSession(sessionId: string, count: number): SessionRec
     permissions: {},
     changesets: [],
     browserSteps: [],
+    plans: [],
+    executedPlans: new Set(),
+    checkpointSeq: 0,
+    rewinds: [],
+    loadingPlanHistory: false,
+    planHistoryError: false,
     hasMoreBefore: false,
     loadingMore: false,
   };

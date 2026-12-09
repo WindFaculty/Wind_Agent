@@ -201,7 +201,7 @@ export async function selectSession(workspaceId: string, sessionId: string): Pro
   const host = activeHost();
   await useSessionStore
     .getState()
-    .loadHistory(sessionId, historyLoader(host, sessionId));
+    .loadHistory(sessionId, historyLoader(host, sessionId), true);
 }
 
 export async function sendPrompt(

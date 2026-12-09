@@ -7,6 +7,7 @@ import type {
   SearchCitation,
   SessionItem,
   SessionLoadResult,
+  SessionMode,
   SessionUpdate,
   TodoItem,
   ToolKind,
@@ -18,6 +19,9 @@ import type {
 export type PermissionRequested = Extract<SessionUpdate, { type: "permission_requested" }>;
 export type RoutingDecision = Extract<SessionUpdate, { type: "routing_decided" }>;
 export type BrowserStep = Extract<SessionUpdate, { type: "browser_step" }>;
+export type PlanProposal = Extract<SessionUpdate, { type: "plan_proposed" }>;
+type SpecUpdate = Extract<SessionUpdate, { type: "spec_updated" }>;
+type RewindEvent = Extract<SessionUpdate, { type: "rewound" }>;
 
 export interface PendingPermission {
   request: PermissionRequested;
@@ -128,6 +132,15 @@ export interface SessionRecord {
   permissions: Record<string, PendingPermission>;
   changesets: AppliedChangeSet[];
   browserSteps: BrowserStepRecord[];
+  mode?: { seq: number; value: SessionMode };
+  plans: { seq: number; proposal: PlanProposal }[];
+  executedPlans: ReadonlySet<string>;
+  spec?: { seq: number; update: SpecUpdate };
+  checkpointSeq: number;
+  rewinds: { seq: number; update: RewindEvent }[];
+  restoredFiles?: { checkpointId: string; rescueId: string };
+  loadingPlanHistory: boolean;
+  planHistoryError: boolean;
   hasMoreBefore: boolean;
   oldestSeq?: number;
   loadingMore: boolean;
@@ -143,8 +156,9 @@ export interface SessionStoreState {
   sessions: Record<string, SessionRecord>;
   markLoaded(sessionId: string, modelRef?: ModelRef): void;
   ingest(sessionId: string, seq: number, update: SessionUpdate, load?: SessionLoader): void;
-  loadHistory(sessionId: string, load: HistoryLoader): Promise<void>;
+  loadHistory(sessionId: string, load: HistoryLoader, includePlanning?: boolean): Promise<void>;
   loadMore(sessionId: string, load: HistoryLoader): Promise<void>;
+  recordFileRestore(sessionId: string, checkpointId: string, rescueId: string): void;
   forget(sessionId: string): void;
   flushStreaming(sessionId?: string): void;
 }
@@ -164,6 +178,12 @@ function emptySession(sessionId: string): SessionRecord {
     permissions: {},
     changesets: [],
     browserSteps: [],
+    plans: [],
+    executedPlans: new Set(),
+    checkpointSeq: 0,
+    rewinds: [],
+    loadingPlanHistory: false,
+    planHistoryError: false,
     hasMoreBefore: false,
     loadingMore: false,
   };
@@ -269,6 +289,28 @@ function setItem(session: SessionRecord, seq: number, itemId: string, create: ()
 /** Event timestamps only make sense for live updates, not replayed history. */
 function liveNow(session: SessionRecord): number | undefined {
   return session.replaying === true ? undefined : Date.now();
+}
+
+function applyPlanUpdate(session: SessionRecord, seq: number, update: SessionUpdate): void {
+  switch (update.type) {
+    case "mode_changed":
+      if (seq > (session.mode?.seq ?? 0)) session.mode = { seq, value: update.mode };
+      return;
+    case "plan_proposed":
+      if (!session.plans.some((entry) => entry.seq === seq)) {
+        session.plans = [...session.plans, { seq, proposal: update }]
+          .sort((left, right) => right.seq - left.seq);
+      }
+      return;
+    case "plan_executed":
+      if (!session.executedPlans.has(update.plan_id)) {
+        session.executedPlans = new Set([...session.executedPlans, update.plan_id]);
+      }
+      return;
+    case "spec_updated":
+      if (seq > (session.spec?.seq ?? 0)) session.spec = { seq, update };
+      return;
+  }
 }
 
 function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate): void {
@@ -610,11 +652,21 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
     case "plan_proposed":
     case "plan_executed":
     case "spec_updated":
+      applyPlanUpdate(session, seq, update);
+      return;
+    case "rewound":
+      if (!session.rewinds.some((entry) => entry.seq === seq)) {
+        session.rewinds = [...session.rewinds, { seq, update }]
+          .sort((left, right) => left.seq - right.seq);
+      }
+      session.checkpointSeq = Math.max(session.checkpointSeq, seq);
+      return;
+    case "checkpoint_created":
+      session.checkpointSeq = Math.max(session.checkpointSeq, seq);
+      return;
     case "skill_activated":
     case "hook_ran":
     case "memory_updated":
-    case "checkpoint_created":
-    case "rewound":
       return;
     default:
       // Sub-agent cards and future update kinds still advance the sequence.
@@ -790,6 +842,33 @@ export function createSessionStore() {
       }
     }
 
+    // The newest chat page may not include the last mode change or a pending
+    // plan. Read earlier plan events without expanding the paginated chat.
+    async function loadPlanHistory(sessionId: string, load: HistoryLoader, first: SessionLoadResult) {
+      let page = first;
+      let previousCursor = Infinity;
+      try {
+        while (page.has_more_before) {
+          const before = Math.min(...page.items.map((item) => item.seq));
+          if (!Number.isFinite(before) || before >= previousCursor) throw new Error("Invalid history cursor");
+          previousCursor = before;
+          page = await load(before);
+          if (!get().sessions[sessionId]) return;
+          mutate(sessionId, (session) => {
+            for (const item of page.items) applyPlanUpdate(session, item.seq, item.update);
+          });
+        }
+      } catch {
+        if (get().sessions[sessionId]) {
+          mutate(sessionId, (session) => { session.planHistoryError = true; });
+        }
+      } finally {
+        if (get().sessions[sessionId]) {
+          mutate(sessionId, (session) => { session.loadingPlanHistory = false; });
+        }
+      }
+    }
+
     return {
       sessions: {},
 
@@ -833,7 +912,7 @@ export function createSessionStore() {
         if (load) void resync(sessionId, load);
       },
 
-      async loadHistory(sessionId, load) {
+      async loadHistory(sessionId, load, includePlanning = false) {
         const session = get().sessions[sessionId];
         if (session?.loaded || session?.loading) return;
         mutate(sessionId, (draft) => {
@@ -846,8 +925,10 @@ export function createSessionStore() {
             draft.loading = false;
             draft.loaded = true;
             draft.hasMoreBefore = page.has_more_before;
+            draft.loadingPlanHistory = includePlanning && page.has_more_before;
           });
           drainPending(sessionId);
+          if (includePlanning && page.has_more_before) void loadPlanHistory(sessionId, load, page);
         } catch (error) {
           mutate(sessionId, (draft) => {
             draft.loading = false;
@@ -878,6 +959,12 @@ export function createSessionStore() {
             draft.loadError = error instanceof Error ? error.message : String(error);
           });
         }
+      },
+
+      recordFileRestore(sessionId, checkpointId, rescueId) {
+        mutate(sessionId, (session) => {
+          session.restoredFiles = { checkpointId, rescueId };
+        });
       },
 
       forget(sessionId) {

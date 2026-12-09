@@ -5,7 +5,8 @@ import { useUiStore, type InfoTab } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { BrowserInfoTab } from "../features/browser/BrowserInfoTab";
 import { SubagentCard } from "../features/chat/SubagentCard";
-import { TodoList } from "../features/chat/TodoList";
+import { CheckpointPanel } from "../features/planning/CheckpointPanel";
+import { pendingPlanCount, PlanPanel } from "../features/planning/PlanPanel";
 import { reviewTurnTitle } from "../features/review/reviewGroups";
 import { fileStatusLetter } from "../features/review/stateLabels";
 import { contextUsagePercent } from "../features/workspace/StatusBar";
@@ -16,6 +17,7 @@ const TABS: { key: InfoTab; label: string }[] = [
   { key: "subagents", label: vi.info.tabs.subagents },
   { key: "browser", label: vi.info.tabs.browser },
   { key: "context", label: vi.info.tabs.context },
+  { key: "checkpoints", label: vi.checkpoints.tab },
 ];
 
 function ChangesPanel({ sessionId, workspaceId }: { sessionId?: string; workspaceId: string }) {
@@ -82,14 +84,6 @@ function ChangesPanel({ sessionId, workspaceId }: { sessionId?: string; workspac
       ))}
     </div>
   );
-}
-
-function PlanPanel({ sessionId }: { sessionId?: string }) {
-  const todo = useSessionStore((state) =>
-    sessionId ? state.sessions[sessionId]?.todo : undefined,
-  );
-  if (!todo || todo.length === 0) return <p className="muted">{vi.info.noPlan}</p>;
-  return <TodoList items={todo} />;
 }
 
 function SubagentsPanel({
@@ -192,6 +186,9 @@ export function InfoPane({ workspaceId }: { workspaceId: string }) {
   const sessionId = useWorkspaceStore(
     (state) => state.activeSessionByWorkspace[workspaceId],
   );
+  const pendingPlans = useSessionStore((state) =>
+    sessionId ? pendingPlanCount(state.sessions[sessionId]) : 0,
+  );
 
   return (
     <aside className="info-pane" aria-label={vi.info.ariaLabel} data-testid="info-pane">
@@ -202,11 +199,15 @@ export function InfoPane({ workspaceId }: { workspaceId: string }) {
             type="button"
             role="tab"
             aria-selected={tab === entry.key}
+            aria-label={entry.key === "plan" && pendingPlans
+              ? `${entry.label} · ${vi.planning.waiting(pendingPlans)}`
+              : entry.label}
             className={`info-tab${tab === entry.key ? " is-active" : ""}`}
             data-testid={`info-tab-${entry.key}`}
             onClick={() => useUiStore.getState().setInfoTab(entry.key)}
           >
             {entry.label}
+            {entry.key === "plan" && pendingPlans ? <span className="badge" aria-hidden="true">{pendingPlans}</span> : null}
           </button>
         ))}
       </div>
@@ -214,11 +215,15 @@ export function InfoPane({ workspaceId }: { workspaceId: string }) {
         {tab === "changes" ? (
           <ChangesPanel workspaceId={workspaceId} sessionId={sessionId} />
         ) : tab === "plan" ? (
-          <PlanPanel sessionId={sessionId} />
+          sessionId ? <PlanPanel key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
+            : <p className="muted">{vi.info.noSession}</p>
         ) : tab === "subagents" ? (
           <SubagentsPanel workspaceId={workspaceId} sessionId={sessionId} />
         ) : tab === "browser" ? (
           <BrowserInfoTab sessionId={sessionId} />
+        ) : tab === "checkpoints" ? (
+          sessionId ? <CheckpointPanel key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
+            : <p className="muted">{vi.info.noSession}</p>
         ) : (
           <ContextPanel sessionId={sessionId} />
         )}

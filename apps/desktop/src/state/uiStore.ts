@@ -10,7 +10,7 @@ export type ActivityView =
   | "models"
   | "settings";
 
-export type InfoTab = "changes" | "plan" | "subagents" | "browser" | "context";
+export type InfoTab = "changes" | "plan" | "subagents" | "browser" | "context" | "checkpoints";
 
 export type CentreTabKind =
   | "session"
@@ -128,7 +128,7 @@ const ACTIVITIES: ActivityView[] = [
   "models",
   "settings",
 ];
-const INFO_TABS: InfoTab[] = ["changes", "plan", "subagents", "browser", "context"];
+const INFO_TABS: InfoTab[] = ["changes", "plan", "subagents", "browser", "context", "checkpoints"];
 const TAB_KINDS: CentreTabKind[] = [
   "session",
   "file",
