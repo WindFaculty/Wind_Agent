@@ -571,11 +571,6 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
         ("mcp/list", json!({}), "servers"),
         ("hooks/list", json!({ "workspace_id": "ws-1" }), "hooks"),
         ("memory/list", json!({ "workspace_id": "ws-1" }), "entries"),
-        (
-            "checkpoint/list",
-            json!({ "workspace_id": "ws-1" }),
-            "checkpoints",
-        ),
     ];
 
     let mut id = 10u64;
@@ -603,6 +598,8 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
     }
 
     let not_found_cases: &[(&str, Value)] = &[
+        // checkpoint/list resolves the workspace first (F9 review fix).
+        ("checkpoint/list", json!({ "workspace_id": "ws-1" })),
         (
             "session/set_mode",
             json!({ "session_id": "ses-1", "mode": "plan" }),

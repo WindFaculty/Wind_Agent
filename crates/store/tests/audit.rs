@@ -73,6 +73,7 @@ async fn audit_kinds_use_the_documented_snake_case_names() {
         AuditKind::Permission,
         AuditKind::ExternalAgent,
         AuditKind::Credential,
+        AuditKind::Checkpoint,
         AuditKind::Process,
         AuditKind::Memory,
     ] {
@@ -98,6 +99,7 @@ async fn audit_kinds_use_the_documented_snake_case_names() {
             "permission",
             "external_agent",
             "credential",
+            "checkpoint",
             "process",
             "memory"
         ]

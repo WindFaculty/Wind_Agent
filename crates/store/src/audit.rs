@@ -38,6 +38,7 @@ pub enum AuditKind {
     Permission,
     ExternalAgent,
     Credential,
+    Checkpoint,
     Process,
     Memory,
 }

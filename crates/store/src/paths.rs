@@ -101,6 +101,11 @@ impl ProfileRoot {
         self.root.join("cache")
     }
 
+    /// Per-workspace checkpoint storage directory (`<profile>/checkpoints/<workspace_id>`).
+    pub fn checkpoints_dir(&self, workspace_id: &WorkspaceId) -> PathBuf {
+        self.root.join("checkpoints").join(workspace_id.as_str())
+    }
+
     /// Persistent memory directory (`<profile>/memory/` or `<workspace>/.windagent/memory/`).
     pub fn memory_dir(&self) -> PathBuf {
         self.root.join("memory")
@@ -152,6 +157,10 @@ mod tests {
         assert_eq!(
             profile.journal_dir(&WorkspaceId::from("w1")),
             PathBuf::from("C:/profile/journal/w1")
+        );
+        assert_eq!(
+            profile.checkpoints_dir(&WorkspaceId::from("w1")),
+            PathBuf::from("C:/profile/checkpoints/w1")
         );
         assert_eq!(profile.catalog_dir(), PathBuf::from("C:/profile/catalog"));
         assert_eq!(profile.memory_dir(), PathBuf::from("C:/profile/memory"));

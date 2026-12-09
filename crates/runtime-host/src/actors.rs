@@ -445,6 +445,12 @@ impl SessionActor {
         session
             .set_subagent_service(service)
             .map_err(|error| error.code())?;
+        if kind == SessionKind::Main {
+            session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
+                state: Arc::downgrade(&state),
+                workspace: Arc::clone(&workspace),
+            }));
+        }
         let actor = Arc::new(Self {
             state,
             session,
@@ -507,6 +513,12 @@ impl SessionActor {
         let service = crate::subagents::HostSubagents::new(&state);
         let _ = session.set_subagent_service(service);
         let _ = session.restore_reviews();
+        if session.kind().is_ok_and(|kind| kind == SessionKind::Main) {
+            session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
+                state: Arc::downgrade(&state),
+                workspace: Arc::clone(&workspace.workspace),
+            }));
+        }
         let actor = Arc::new(Self {
             state,
             session,

@@ -8,6 +8,7 @@
 //! command runner (DES-G3-032).
 
 pub mod browser_agent;
+pub mod checkpoint;
 pub mod context;
 pub mod exec;
 pub mod external;
@@ -24,8 +25,11 @@ pub mod subagent;
 pub mod tools;
 pub mod turn;
 
+pub use checkpoint::{CapturedCheckpoint, CheckpointService};
 pub use context::{
-    CompactionRecord, SystemExtraSegments, Thresholds, build_system_extra, plan_compaction,
+    CompactionRecord, ContextLogEntry, ReplayedContext, SystemExtraSegments, Thresholds,
+    apply_rewound, build_messages, build_messages_from_log, build_system_extra, plan_compaction,
+    replay_context,
 };
 pub use exec::{
     CommandResult, DEFAULT_TIMEOUT, ExecError, MAX_TIMEOUT, OutputPreview, OutputSink, RunSpec,

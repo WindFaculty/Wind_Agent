@@ -93,6 +93,98 @@ pub struct CompactionRecord {
     pub tokens_after: u64,
 }
 
+/// Context-relevant entry from the append-only session log (DES-G5-211).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ContextLogEntry {
+    Item { seq: u64, item: Item },
+    Rewound { seq: u64, cutoff_seq: u64 },
+}
+
+/// Result of replaying [`ContextLogEntry`] records in log order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplayedContext {
+    pub items: Vec<(u64, Item)>,
+    pub compaction: Option<CompactionRecord>,
+}
+
+/// Applies one `Rewound { cutoff_seq }` event to accumulated items and active
+/// compaction summary (DES-G5-004, DES-G5-211): drops accumulated items with
+/// `seq > cutoff_seq` and discards any compaction whose `covers_until_seq`
+/// exceeds `cutoff_seq` (falling back to the newest surviving compaction, if any).
+pub fn apply_rewound(
+    items: &mut Vec<(u64, Item)>,
+    compaction: &mut Option<CompactionRecord>,
+    cutoff_seq: u64,
+) {
+    items.retain(|(seq, _)| *seq <= cutoff_seq);
+    if compaction
+        .as_ref()
+        .is_some_and(|record| record.covers_until_seq > cutoff_seq)
+    {
+        *compaction = items.iter().rev().find_map(|(_, item)| match item {
+            Item::Compaction {
+                summary,
+                covers_until_seq,
+                tokens_before,
+                tokens_after,
+                ..
+            } if *covers_until_seq <= cutoff_seq => Some(CompactionRecord {
+                summary: summary.clone(),
+                covers_until_seq: *covers_until_seq,
+                tokens_before: *tokens_before,
+                tokens_after: *tokens_after,
+            }),
+            _ => None,
+        });
+    }
+}
+
+/// Replays context-relevant log entries in order so multiple `Rewound` events
+/// compose sequentially without resurrecting items dropped by an earlier rewind.
+#[must_use]
+pub fn replay_context(entries: &[ContextLogEntry]) -> ReplayedContext {
+    let mut items = Vec::new();
+    let mut compaction = None;
+    for entry in entries {
+        match entry {
+            ContextLogEntry::Item { seq, item } => {
+                if let Item::Compaction {
+                    summary,
+                    covers_until_seq,
+                    tokens_before,
+                    tokens_after,
+                    ..
+                } = item
+                {
+                    compaction = Some(CompactionRecord {
+                        summary: summary.clone(),
+                        covers_until_seq: *covers_until_seq,
+                        tokens_before: *tokens_before,
+                        tokens_after: *tokens_after,
+                    });
+                }
+                items.push((*seq, item.clone()));
+            }
+            ContextLogEntry::Rewound { cutoff_seq, .. } => {
+                apply_rewound(&mut items, &mut compaction, *cutoff_seq);
+            }
+        }
+    }
+    ReplayedContext { items, compaction }
+}
+
+/// Rebuilds the active compaction record and gateway messages by replaying the
+/// session log in order (DES-G5-211).
+#[must_use]
+pub fn build_messages_from_log(
+    workspace: &Workspace,
+    entries: &[ContextLogEntry],
+) -> (Option<CompactionRecord>, Vec<Message>) {
+    let replayed = replay_context(entries);
+    let messages = build_messages(workspace, &replayed.items, replayed.compaction.as_ref());
+    (replayed.compaction, messages)
+}
+
 /// The boundary between summarised history and the verbatim tail.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompactionPlan {

@@ -368,6 +368,7 @@ pub struct HostState {
     pub index: Arc<IndexHandle>,
     pub log: Arc<HostLog>,
     pub browser: Arc<windagent_browser::BrowserManager>,
+    pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub memory_extractor: Arc<MemoryExtractor>,
     pub shutdown: CancellationToken,
@@ -494,6 +495,14 @@ impl HostState {
         ));
         let supervisor = Arc::new(ProcessSupervisor::with_audit(Arc::clone(&audit)));
         let usage_calls = Arc::new(Mutex::new(HashMap::new()));
+        let host_log = Arc::new(HostLog::new(profile_root.logs_dir()));
+        let shutdown = CancellationToken::new();
+        let checkpoints = Arc::new(crate::checkpoints::CheckpointManager::new(
+            profile_root.clone(),
+            Arc::clone(&audit),
+            Arc::clone(&host_log),
+            shutdown.clone(),
+        ));
         let state = Arc::new(Self {
             profile: paths.profile,
             paths,
@@ -515,11 +524,12 @@ impl HostState {
             settings_lock: tokio::sync::Mutex::new(()),
             subagent_lock: tokio::sync::Mutex::new(()),
             index: Arc::new(IndexHandle::default()),
-            log: Arc::new(HostLog::new(profile_root.logs_dir())),
+            log: host_log,
             browser,
+            checkpoints,
             supervisor,
             memory_extractor: Arc::new(MemoryExtractor::new()),
-            shutdown: CancellationToken::new(),
+            shutdown,
             notifier: RwLock::new(None),
             journals_ready: tokio::sync::watch::channel(false).0,
             recovery: RwLock::new(RecoveryView::default()),
@@ -1057,6 +1067,8 @@ impl HostState {
         )
         .await;
         let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;
+        let _ =
+            tokio::time::timeout(Duration::from_millis(500), self.checkpoints.shutdown_all()).await;
         self.supervisor.shutdown();
         let _ = tokio::time::timeout(Duration::from_millis(200), self.audit.flush()).await;
         if let Some(access) = self.index.try_access().await {

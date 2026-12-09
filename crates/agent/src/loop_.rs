@@ -171,7 +171,10 @@ impl Session {
         }
     }
 
-    async fn close_cancelled(&self, turn_id: &TurnId) -> Result<TurnOutcome, SessionError> {
+    async fn close_cancelled(
+        self: &Arc<Self>,
+        turn_id: &TurnId,
+    ) -> Result<TurnOutcome, SessionError> {
         self.acknowledge_cancel(turn_id).await?;
         let finish = if self.is_shutting_down() {
             self.finish_turn(turn_id, TurnState::Interrupted, "shutdown", None)
@@ -844,9 +847,19 @@ impl Session {
             release_spawn_claim(self, &runtime.call.tool, args);
             return Ok(tool_result(runtime, ToolOutcome::error(reason)));
         }
+        let configured_hook = self.configured_tool_hook_runner();
+        // A configured hook can write even when the tool itself is read-only.
+        if configured_hook.is_some() {
+            self.ensure_turn_start_checkpoint(turn_id).await;
+            if cancel.is_cancelled() {
+                release_spawn_claim(self, &runtime.call.tool, args);
+                return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+            }
+        }
         // Before-tool hook call site (TASK-G5-004, DES-G5-110): placed after
         // the mode gate and before policy evaluation (no-op until F6).
-        let hook_runner = self.tool_hook_runner();
+        let waited_for_hook = configured_hook.is_some();
+        let hook_runner = configured_hook.unwrap_or_else(|| self.tool_hook_runner());
         if let crate::hooks::BeforeToolDecision::Block { reason } = hook_runner
             .before_tool(
                 crate::hooks::BeforeToolHookInput {
@@ -981,6 +994,13 @@ impl Session {
         // GAP-12/16: re-check cancel right before executing.
         if cancel.is_cancelled() {
             return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+        }
+        if !waited_for_hook && !matches!(tool.manifest().kind, ToolKind::Read | ToolKind::Search) {
+            self.ensure_turn_start_checkpoint(turn_id).await;
+            if cancel.is_cancelled() {
+                release_spawn_claim(self, &runtime.call.tool, args);
+                return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+            }
         }
         let ctx = ToolContext {
             session: Arc::clone(self),
