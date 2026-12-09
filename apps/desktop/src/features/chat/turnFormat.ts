@@ -495,3 +495,26 @@ export function modelOptionLabel(entry: ModelPickerEntry): string {
   const suffix = tags.length > 0 ? ` (${tags.join(", ")})` : "";
   return `${entry.label}${suffix}`;
 }
+
+export interface ExternalWarningNotice {
+  body: string;
+  long: boolean;
+}
+
+// Only the host-emitted `[cảnh báo] ` prefix marks an external-agent warning;
+// a model message that merely starts with "Cảnh báo: " stays a normal message.
+const EXTERNAL_WARNING_PREFIXES = ["[cảnh báo] "] as const;
+
+export function parseExternalWarning(text: string): ExternalWarningNotice | null {
+  for (const prefix of EXTERNAL_WARNING_PREFIXES) {
+    if (text.startsWith(prefix)) {
+      const body = text.slice(prefix.length).trim();
+      if (body.length === 0) return null;
+      return {
+        body,
+        long: body.length > 140 || body.includes("\n"),
+      };
+    }
+  }
+  return null;
+}

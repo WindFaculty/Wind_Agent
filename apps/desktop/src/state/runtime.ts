@@ -43,16 +43,12 @@ export function historyLoader(host: HostClient, sessionId: string) {
     });
 }
 
-async function hydrateWorkspace(host: HostClient, workspaceId: string): Promise<void> {
+async function hydrateTree(host: HostClient, workspaceId: string): Promise<void> {
   const store = useWorkspaceStore.getState();
   store.setTreeLoading(workspaceId, "", true);
   try {
-    const [tree, sessions] = await Promise.all([
-      host.call("fs/tree", { workspace_id: workspaceId, path: "", depth: 1 }),
-      host.call("session/list", { workspace_id: workspaceId }),
-    ]);
+    const tree = await host.call("fs/tree", { workspace_id: workspaceId, path: "", depth: 1 });
     store.setTree(workspaceId, "", tree.entries);
-    store.setSessions(workspaceId, sessions.sessions);
   } catch (error) {
     store.setTreeError(
       workspaceId,
@@ -60,6 +56,25 @@ async function hydrateWorkspace(host: HostClient, workspaceId: string): Promise<
       error instanceof Error ? error.message : String(error),
     );
   }
+}
+
+async function hydrateSessions(host: HostClient, workspaceId: string): Promise<void> {
+  const store = useWorkspaceStore.getState();
+  store.setSessionsLoading(workspaceId, true);
+  try {
+    const sessions = await host.call("session/list", { workspace_id: workspaceId });
+    store.setSessions(workspaceId, sessions.sessions);
+  } catch (error) {
+    store.setSessionsError(
+      workspaceId,
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
+async function hydrateWorkspace(host: HostClient, workspaceId: string): Promise<void> {
+  void hydrateSessions(host, workspaceId);
+  await hydrateTree(host, workspaceId);
 }
 
 function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostClient["subscribe"]>[0]>[0]): void {
@@ -132,13 +147,17 @@ export async function startRuntime(): Promise<void> {
   }
 }
 
-export async function openWorkspace(path: string): Promise<string> {
-  const host = activeHost();
+export async function openWorkspaceWith(host: HostClient, path: string): Promise<string> {
   const result = await host.call("workspace/open", { path });
   useWorkspaceStore.getState().upsert({ ...result, is_open: true });
-  await hydrateWorkspace(host, result.workspace_id);
+  void hydrateSessions(host, result.workspace_id);
   void useReviewStore.getState().refresh(host, result.workspace_id).catch(() => {});
+  await hydrateTree(host, result.workspace_id);
   return result.workspace_id;
+}
+
+export async function openWorkspace(path: string): Promise<string> {
+  return openWorkspaceWith(activeHost(), path);
 }
 
 export async function closeWorkspace(workspaceId: string): Promise<void> {

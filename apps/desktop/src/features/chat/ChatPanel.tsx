@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown, FileText, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowDown, FileText, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ContentBlock } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
@@ -30,6 +30,7 @@ import {
   formatTokenCount,
   groupReadCalls,
   isInterruptedTurn,
+  parseExternalWarning,
   shouldCollapsePrompt,
   shouldFollow,
   toolRowSummary,
@@ -111,6 +112,36 @@ function MessageItem({
   );
 }
 
+function ExternalWarningRow({ text, long }: { text: string; long: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="external-warning" data-testid="external-warning" role="status">
+      <div className="external-warning-head">
+        <AlertTriangle size={14} className="external-warning-icon" aria-hidden="true" />
+        <strong className="external-warning-prefix">{vi.chat.warningPrefix}</strong>
+        {long ? (
+          <button
+            type="button"
+            className="ghost small external-warning-toggle"
+            data-testid="external-warning-toggle"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            <span className={expanded ? "external-warning-full" : "external-warning-preview"}>
+              {text}
+            </span>
+            <span className="external-warning-action">
+              {expanded ? vi.chat.showLess : vi.chat.showMore}
+            </span>
+          </button>
+        ) : (
+          <span className="external-warning-text">{text}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ItemBody({
   workspaceId,
   sessionId,
@@ -156,6 +187,10 @@ function ItemBody({
     return item.subagent ? (
       <SubagentCard subagent={item.subagent} workspaceId={workspaceId} modelRef={modelRef} />
     ) : null;
+  }
+  const externalWarning = parseExternalWarning(item.text);
+  if (externalWarning) {
+    return <ExternalWarningRow text={externalWarning.body} long={externalWarning.long} />;
   }
   return (
     <div className="message message-assistant">

@@ -69,7 +69,7 @@ impl WorkspaceActor {
             );
         }
         // Recovery of this workspace's journals before serving any request.
-        if let Err(error) = windagent_workspace::recover_workspace(&workspace).await {
+        if let Err(error) = windagent_workspace::recover_workspace_journals(&workspace).await {
             state.log.log(
                 "workspace_recovery_failed",
                 serde_json::json!({ "error": error.to_string() }),
@@ -86,12 +86,35 @@ impl WorkspaceActor {
                 restore_changesets(&state, &workspace).await;
             });
         }
-        if let Err(error) = workspace.start_watcher() {
-            state.log.log(
-                "workspace_watcher_failed",
-                serde_json::json!({ "error": error.to_string() }),
-            );
-        }
+        let watcher_workspace = Arc::clone(&workspace);
+        let watcher_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            let ws_for_block = Arc::clone(&watcher_workspace);
+            let res = tokio::task::spawn_blocking(move || ws_for_block.start_watcher()).await;
+            match res {
+                Ok(Err(error)) => {
+                    watcher_state.log.log(
+                        "workspace_watcher_failed",
+                        serde_json::json!({ "error": error.to_string() }),
+                    );
+                }
+                Err(error) => {
+                    watcher_state.log.log(
+                        "workspace_watcher_failed",
+                        serde_json::json!({ "error": error.to_string() }),
+                    );
+                }
+                Ok(Ok(())) => {
+                    // Only the host shutdown stops a just-started watcher here:
+                    // the actor is inserted into `HostState.workspaces` after
+                    // `open` returns, so that map cannot detect a close yet
+                    // (the registry close path stops the watcher itself).
+                    if watcher_state.shutdown.is_cancelled() {
+                        watcher_workspace.stop_watcher();
+                    }
+                }
+            }
+        });
         let actor = Arc::new(Self {
             state,
             workspace,
@@ -429,6 +452,7 @@ impl SessionActor {
         session.set_gateway(Arc::clone(&state.gateway));
         session.set_browser_settings(settings.browser.clone());
         session.set_browser_manager(Arc::clone(&state.browser));
+        session.set_browser_search(Arc::clone(&state.browser_search));
         session.set_lsp_service(state.lsp.clone());
         let browser_enabled = settings
             .browser
@@ -507,6 +531,7 @@ impl SessionActor {
         session.set_gateway(Arc::clone(&state.gateway));
         session.set_browser_settings(settings.browser.clone());
         session.set_browser_manager(Arc::clone(&state.browser));
+        session.set_browser_search(Arc::clone(&state.browser_search));
         session.set_lsp_service(state.lsp.clone());
         let browser_enabled = settings
             .browser

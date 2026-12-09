@@ -122,6 +122,22 @@ pub fn recover_all(profile: &ProfileRoot) -> Result<RecoveryReport, WorkspaceErr
 /// Recovers the journals of one open workspace and cleans its orphan temps,
 /// under the workspace ChangeSet lock.
 pub async fn recover_workspace(workspace: &Workspace) -> Result<RecoveryReport, WorkspaceError> {
+    recover_workspace_inner(workspace, true).await
+}
+
+/// Recovers unfinished journals of one open workspace synchronously, only
+/// walking the workspace tree for orphan temps synchronously when unfinished
+/// journals were present (avoiding multi-second tree walks on clean opens).
+pub async fn recover_workspace_journals(
+    workspace: &Workspace,
+) -> Result<RecoveryReport, WorkspaceError> {
+    recover_workspace_inner(workspace, false).await
+}
+
+async fn recover_workspace_inner(
+    workspace: &Workspace,
+    sweep_when_clean: bool,
+) -> Result<RecoveryReport, WorkspaceError> {
     let _guard = workspace.acquire(None).await;
     let objects = ObjectStore::new(workspace.profile());
     let mut report = RecoveryReport::default();
@@ -129,8 +145,10 @@ pub async fn recover_workspace(workspace: &Workspace) -> Result<RecoveryReport, 
     let entries = match fs::read_dir(&dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            report.temps_removed +=
-                remove_orphan_temps(workspace.root()).map_err(WorkspaceError::Internal)?;
+            if sweep_when_clean {
+                report.temps_removed +=
+                    remove_orphan_temps(workspace.root()).map_err(WorkspaceError::Internal)?;
+            }
             return Ok(report);
         }
         Err(error) => {
@@ -170,8 +188,10 @@ pub async fn recover_workspace(workspace: &Workspace) -> Result<RecoveryReport, 
             report.errors.extend(outcome.errors);
         }
     }
-    report.temps_removed +=
-        remove_orphan_temps(workspace.root()).map_err(WorkspaceError::Internal)?;
+    if report.journals > 0 || sweep_when_clean {
+        report.temps_removed +=
+            remove_orphan_temps(workspace.root()).map_err(WorkspaceError::Internal)?;
+    }
     Ok(report)
 }
 

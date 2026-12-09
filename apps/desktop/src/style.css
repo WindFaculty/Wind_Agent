@@ -1442,3 +1442,59 @@ button.small { padding: 0.2rem 0.5rem; font-size: 0.82rem; }
   flex-direction: column;
   align-items: flex-start;
 }
+
+.external-warning {
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-13);
+}
+.external-warning-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+.external-warning-icon {
+  color: var(--warn-border);
+  flex: none;
+  margin-top: 2px;
+}
+.external-warning-prefix {
+  color: var(--text);
+  flex: none;
+  white-space: nowrap;
+}
+.external-warning-text {
+  color: var(--text);
+  word-break: break-word;
+}
+.external-warning-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  text-align: left;
+  color: var(--text);
+}
+.external-warning-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.external-warning-full {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.external-warning-action {
+  color: var(--accent);
+  font-size: var(--font-12);
+  flex: none;
+}

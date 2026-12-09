@@ -6,15 +6,22 @@ use axum::{
     Json, Router,
     extract::State,
     http::{HeaderMap, StatusCode},
-    routing::post,
+    response::Html,
+    routing::{get, post},
 };
 use common::*;
+use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 use windagent_agent::Item;
 use windagent_agent::prompt::SYSTEM_PROMPT;
-use windagent_agent::tools::WebSearch;
+use windagent_agent::tools::{BrowserManagerSearchBackend, WebSearch};
+use windagent_browser::{BrowserManager, LaunchOptions};
 use windagent_gateway::MemoryCredentials;
-use windagent_gateway::search::{SearchClientConfig, UNTRUSTED_HEADER};
+use windagent_gateway::search::{
+    BrowserSearchBackend, BrowserSearchError, SearchClientConfig, SearchEntry, SearchRequest,
+    UNTRUSTED_HEADER,
+};
 use windagent_protocol::v3::{
     ContentBlock, ProviderId, SafeU64, SearchBackend, SessionUpdate, ToolKind, ToolStatus,
     TurnState, WebSearchSettings,
@@ -301,5 +308,216 @@ async fn web_search_persists_gemini_exhaustion_until_local_midnight() {
     let raw = std::fs::read_to_string(&state_file).unwrap();
     assert!(raw.contains("\"exhausted\": true"), "{raw}");
 
+    server.abort();
+}
+
+struct FakeBrowserSearch {
+    entries: Vec<SearchEntry>,
+    calls: Arc<Mutex<Vec<String>>>,
+}
+
+impl BrowserSearchBackend for FakeBrowserSearch {
+    fn search<'a>(
+        &'a self,
+        request: &'a SearchRequest,
+        _max_results: usize,
+        _cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<Vec<SearchEntry>, BrowserSearchError>> {
+        Box::pin(async move {
+            self.calls.lock().unwrap().push(request.query.clone());
+            Ok(self.entries.clone())
+        })
+    }
+}
+
+#[tokio::test]
+async fn web_search_uses_injected_browser_backend_and_skips_when_absent() {
+    // 1. With no capability injected, Browser is skipped and falls back to Exa.
+    let state = MockSearchState {
+        exa_status: Arc::new(Mutex::new(StatusCode::OK)),
+        exa_body: Arc::new(Mutex::new(json!({
+            "results": [{
+                "title": "Exa Fallback",
+                "url": "https://example.com/exa",
+                "highlights": ["Fallback"]
+            }]
+        }))),
+        ..Default::default()
+    };
+    let (base, server) = start_mock_server(state).await;
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, sink) = new_session(&fixture, "mock-1").await;
+    let creds = Arc::new(MemoryCredentials::new());
+    creds.insert(
+        &ProviderId::from("exa"),
+        "123e4567-e89b-12d3-a456-426614174000",
+    );
+    session.set_credentials(creds);
+    session.set_web_search_settings(Some(WebSearchSettings {
+        backends: vec![SearchBackend::Browser, SearchBackend::Exa],
+        max_results: SafeU64::new(8),
+    }));
+    session
+        .register_tool(Arc::new(WebSearch::with_config(
+            SearchClientConfig::default().with_base_urls(&base, &base),
+        )))
+        .expect("register web_search");
+
+    let gateway = ScriptedGateway::new();
+    gateway.push(tool_calls(&[(
+        "web_search",
+        json!({"query": "no browser"}),
+    )]));
+    gateway.push(text_reply("ok"));
+    let turn1 = session.prompt(prompt_text("tìm"), None).await.unwrap();
+    let out1 = session
+        .run_turn(&turn1, Arc::new(gateway.clone()))
+        .await
+        .unwrap();
+    assert_eq!(out1.state, TurnState::Completed);
+    let msg1 = request_text(gateway.requests().last().unwrap());
+    assert!(msg1.contains("Exa Fallback"), "{msg1}");
+    server.abort();
+
+    // 2. With browser capability injected on the session, Browser backend runs
+    //    and output is normalised and untrusted-labelled.
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let fake = Arc::new(FakeBrowserSearch {
+        calls: Arc::clone(&calls),
+        entries: vec![
+            SearchEntry {
+                title: "Browser Hit".to_string(),
+                url: "https://EXAMPLE.ORG/page?utm_medium=web#sec".to_string(),
+                date: None,
+                snippet: "Snippet from browser".to_string(),
+                backend: SearchBackend::Browser,
+            },
+            SearchEntry {
+                title: "Browser Dup".to_string(),
+                url: "https://example.org/page#other".to_string(),
+                date: None,
+                snippet: "Dup".to_string(),
+                backend: SearchBackend::Browser,
+            },
+        ],
+    });
+    session
+        .register_tool(Arc::new(WebSearch::new()))
+        .expect("restore default web_search");
+    session.set_browser_search(fake);
+    session.set_web_search_settings(Some(WebSearchSettings {
+        backends: vec![SearchBackend::Browser],
+        max_results: SafeU64::new(8),
+    }));
+
+    let gateway2 = ScriptedGateway::new();
+    gateway2.push(tool_calls(&[(
+        "web_search",
+        json!({"query": "browser query"}),
+    )]));
+    gateway2.push(text_reply("xong"));
+    let turn2 = session
+        .prompt(prompt_text("tìm qua trình duyệt"), None)
+        .await
+        .unwrap();
+    let out2 = session
+        .run_turn(&turn2, Arc::new(gateway2.clone()))
+        .await
+        .unwrap();
+    assert_eq!(out2.state, TurnState::Completed);
+    assert_eq!(calls.lock().unwrap().as_slice(), &["browser query"]);
+    let msg2 = request_text(gateway2.requests().last().unwrap());
+    assert!(msg2.contains("<untrusted source=\"web\">"), "{msg2}");
+    assert!(msg2.contains(UNTRUSTED_HEADER), "{msg2}");
+    assert!(
+        msg2.contains("[1] Browser Hit — https://example.org/page"),
+        "{msg2}"
+    );
+    assert!(!msg2.contains("Browser Dup"), "{msg2}");
+
+    let has_browser_citation = sink.updates().iter().any(|notif| {
+        matches!(
+            &notif.update,
+            SessionUpdate::ToolCallUpdate {
+                status: ToolStatus::Completed,
+                citations: Some(citations),
+                ..
+            } if citations.len() == 1 && citations[0].backend == SearchBackend::Browser
+        )
+    });
+    assert!(has_browser_citation, "missing browser citation");
+}
+
+#[tokio::test]
+async fn browser_manager_search_backend_discards_ephemeral_run_after_search() {
+    if windagent_platform::edge::find_edge().is_none() {
+        eprintln!("SKIPPED: Microsoft Edge (msedge.exe) is not installed on this host.");
+        return;
+    }
+
+    // Local results page with DDG-style markup.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind search site");
+    let port = listener.local_addr().expect("addr").port();
+    let app = Router::new().route(
+        "/search",
+        get(|| async {
+            Html(
+                r#"<!doctype html>
+<html>
+<head><title>Search Results</title></head>
+<body>
+  <div class="result">
+    <a class="result__a" href="https://example.org/one">One Title</a>
+    <a class="result__snippet" href="https://example.org/one">One snippet.</a>
+  </div>
+  <div class="result">
+    <a class="result__a" href="https://example.org/two">Two Title</a>
+    <a class="result__snippet" href="https://example.org/two">Two snippet.</a>
+  </div>
+</body>
+</html>"#,
+            )
+        }),
+    );
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let manager = BrowserManager::new(LaunchOptions::headless(temp.path().join("edge-profile")));
+    let backend = BrowserManagerSearchBackend::new(Arc::clone(&manager))
+        .with_base_url(format!("http://127.0.0.1:{port}/search"));
+
+    let request = SearchRequest {
+        query: "windagent".to_string(),
+        max_results: None,
+        recency_days: None,
+        include_domains: Vec::new(),
+        exclude_domains: Vec::new(),
+    };
+    let entries = backend
+        .search(&request, 8, &CancellationToken::new())
+        .await
+        .expect("browser-backed search");
+    assert_eq!(entries.len(), 2, "entries: {entries:?}");
+    assert_eq!(entries[0].title, "One Title");
+    assert_eq!(entries[0].url, "https://example.org/one");
+    assert_eq!(entries[0].snippet, "One snippet.");
+    assert_eq!(entries[1].title, "Two Title");
+
+    // The ephemeral run must be gone from status (defect 4).
+    let status = manager.status().await;
+    assert!(
+        !status
+            .runs
+            .iter()
+            .any(|run| run.session_id.as_str().starts_with("web-search-")),
+        "ephemeral search run leaked into status: {:?}",
+        status.runs
+    );
+
+    manager.shutdown().await;
     server.abort();
 }

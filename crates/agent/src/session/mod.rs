@@ -296,6 +296,7 @@ pub struct Session {
     browser_decision_client: Mutex<Option<Arc<dyn DecisionClient>>>,
     gateway: Mutex<Option<Arc<Gateway>>>,
     browser_manager: Mutex<Option<Arc<windagent_browser::BrowserManager>>>,
+    browser_search: Mutex<Option<Arc<dyn windagent_gateway::search::BrowserSearchBackend>>>,
     lsp_service: Mutex<Option<Arc<dyn crate::lsp::LspService>>>,
     checkpoint_service: Mutex<Option<Arc<dyn CheckpointService>>>,
     turn_checkpoint: Mutex<TurnCheckpointState>,
@@ -359,6 +360,7 @@ impl Session {
             browser_decision_client: Mutex::new(None),
             gateway: Mutex::new(None),
             browser_manager: Mutex::new(None),
+            browser_search: Mutex::new(None),
             lsp_service: Mutex::new(None),
             checkpoint_service: Mutex::new(None),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
@@ -589,6 +591,7 @@ impl Session {
             browser_decision_client: Mutex::new(None),
             gateway: Mutex::new(None),
             browser_manager: Mutex::new(None),
+            browser_search: Mutex::new(None),
             lsp_service: Mutex::new(None),
             checkpoint_service: Mutex::new(None),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
@@ -1177,6 +1180,25 @@ impl Session {
     #[must_use]
     pub fn browser_manager(&self) -> Option<Arc<windagent_browser::BrowserManager>> {
         self.browser_manager
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    pub fn set_browser_search(
+        &self,
+        backend: Arc<dyn windagent_gateway::search::BrowserSearchBackend>,
+    ) {
+        if let Ok(mut slot) = self.browser_search.lock() {
+            *slot = Some(backend);
+        }
+    }
+
+    #[must_use]
+    pub fn browser_search(
+        &self,
+    ) -> Option<Arc<dyn windagent_gateway::search::BrowserSearchBackend>> {
+        self.browser_search
             .lock()
             .ok()
             .and_then(|slot| slot.clone())

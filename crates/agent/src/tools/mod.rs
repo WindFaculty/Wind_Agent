@@ -19,7 +19,7 @@ mod write_plan;
 
 pub(crate) use spawn_agent::external_agent_name;
 pub use web_fetch::{HostResolver, WebFetch};
-pub use web_search::WebSearch;
+pub use web_search::{BrowserManagerSearchBackend, WebSearch};
 pub use write_plan::WritePlan;
 
 use std::collections::BTreeMap;

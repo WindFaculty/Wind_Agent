@@ -44,13 +44,18 @@ struct HostProcess {
 
 impl HostProcess {
     fn spawn(root: &Path) -> Self {
+        Self::spawn_with_env(root, &[])
+    }
+
+    fn spawn_with_env(root: &Path, extra_env: &[(&str, &str)]) -> Self {
         let config = root.join("config");
         let data = root.join("data");
         let logs = root.join("logs");
         for directory in [&config, &data, &logs] {
             fs::create_dir_all(directory).expect("create host directories");
         }
-        let mut child = Command::new(env!("CARGO_BIN_EXE_windagent-runtime-host"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_windagent-runtime-host"));
+        command
             .args([
                 "--profile",
                 "dev",
@@ -65,9 +70,11 @@ impl HostProcess {
             .env("WINDAGENT_TEST_DISABLE_GPU_PROBE", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn runtime host");
+            .stderr(Stdio::null());
+        for (key, value) in extra_env {
+            command.env(key, value);
+        }
+        let mut child = command.spawn().expect("spawn runtime host");
         let input = child.stdin.take().expect("stdin");
         let output = child.stdout.take().expect("stdout");
         Self {
@@ -789,6 +796,53 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
         "default sandbox mode is restricted -> granted: {listed}"
     );
 
+    let ws_id = listed["result"]["workspaces"][0]["workspace_id"]
+        .as_str()
+        .expect("workspace_id")
+        .to_string();
+
+    let revoked = host.request(
+        id,
+        "workspace/revoke_write",
+        json!({ "workspace_id": ws_id }),
+    );
+    id += 1;
+    assert!(revoked.get("error").is_none(), "{revoked}");
+    assert_eq!(revoked["result"]["workspace_id"], ws_id);
+    assert_eq!(revoked["result"]["active_runs"], 0);
+
+    let listed_revoked = host.request(id, "workspace/list", json!({}));
+    id += 1;
+    assert_eq!(
+        listed_revoked["result"]["workspaces"][0]["write_grant"], "revoked",
+        "revoked workspace must report revoked: {listed_revoked}"
+    );
+
+    // Closing a workspace must NOT auto-revoke or auto-grant.
+    let closed = host.request(id, "workspace/close", json!({ "workspace_id": ws_id }));
+    id += 1;
+    assert!(closed.get("error").is_none(), "{closed}");
+    let listed_after_close = host.request(id, "workspace/list", json!({}));
+    id += 1;
+    assert_eq!(
+        listed_after_close["result"]["workspaces"][0]["write_grant"], "revoked",
+        "closing workspace must preserve revoked write_grant: {listed_after_close}"
+    );
+
+    let granted = host.request(
+        id,
+        "workspace/grant_write",
+        json!({ "workspace_id": ws_id }),
+    );
+    id += 1;
+    assert!(granted.get("error").is_none(), "{granted}");
+    let listed_granted = host.request(id, "workspace/list", json!({}));
+    id += 1;
+    assert_eq!(
+        listed_granted["result"]["workspaces"][0]["write_grant"], "granted",
+        "grant_write must restore granted: {listed_granted}"
+    );
+
     let current = host.request(id, "settings/get", json!({}));
     id += 1;
     let mut updated = current["result"]["settings"].clone();
@@ -1006,4 +1060,255 @@ fn session_new_optional_mode_round_trips_and_defaults_to_normal() {
 
     restarted.close_input();
     assert!(restarted.wait_for_exit(Duration::from_secs(2)).is_some());
+}
+
+#[test]
+fn workspace_open_returns_before_slow_index_rebuild_while_session_callers_wait() {
+    let temp = TempDirGuard::new("windagent-v3-slow-index");
+    let ws_dir = temp.path().join("ws");
+    fs::create_dir_all(&ws_dir).expect("create workspace dir");
+    fs::write(ws_dir.join("hello.txt"), "hi\n").expect("write hello.txt");
+    let auto_model = json!({ "provider_id": "auto", "model_id": "auto" });
+
+    // Seed one persisted session on disk and shut down cleanly.
+    let session_id = {
+        let mut host = HostProcess::spawn(temp.path());
+        host.initialize();
+        let opened = host.request(
+            2,
+            "workspace/open",
+            json!({ "path": ws_dir.to_string_lossy() }),
+        );
+        let ws_id = opened["result"]["workspace_id"]
+            .as_str()
+            .expect("workspace_id")
+            .to_string();
+        let created = host.request(
+            3,
+            "session/new",
+            json!({ "workspace_id": ws_id, "model_ref": auto_model, "title": "Persisted" }),
+        );
+        let sid = created["result"]["session_id"]
+            .as_str()
+            .expect("session_id")
+            .to_string();
+        let shut = host.request(4, "shutdown", json!({}));
+        assert!(shut.get("error").is_none(), "{shut}");
+        assert!(host.wait_for_exit(Duration::from_secs(5)).is_some());
+        sid
+    };
+
+    // Delete the index database so the relaunched host must run a full index
+    // rebuild from the persisted session log (with an injected 1,500 ms delay).
+    let _ = fs::remove_dir_all(temp.path().join("index"));
+
+    // Relaunch with an injected slow index rebuild (1,500 ms).
+    let mut slow =
+        HostProcess::spawn_with_env(temp.path(), &[("WINDAGENT_TEST_INDEX_DELAY_MS", "1500")]);
+    slow.initialize_with(&["workspace", "fs", "session"]);
+
+    let open_started = Instant::now();
+    let opened = slow.request(
+        2,
+        "workspace/open",
+        json!({ "path": ws_dir.to_string_lossy() }),
+    );
+    let open_elapsed = open_started.elapsed();
+    assert!(opened.get("error").is_none(), "{opened}");
+    let ws_id = opened["result"]["workspace_id"]
+        .as_str()
+        .expect("workspace_id")
+        .to_string();
+    assert!(
+        open_elapsed < Duration::from_millis(900),
+        "workspace/open waited on slow index: {open_elapsed:?}"
+    );
+
+    // fs/tree also returns without waiting for the index.
+    let tree = slow.request(
+        3,
+        "fs/tree",
+        json!({ "workspace_id": ws_id, "path": "", "depth": 1 }),
+    );
+    assert!(tree.get("error").is_none(), "{tree}");
+    assert!(
+        open_started.elapsed() < Duration::from_millis(1000),
+        "fs/tree waited on slow index: {:?}",
+        open_started.elapsed()
+    );
+
+    let status = slow.request(4, "host/status", json!({}));
+    let index_state = status["result"]["index"]["state"]
+        .as_str()
+        .expect("index state");
+    assert!(
+        matches!(index_state, "rebuilding" | "running"),
+        "expected index still rebuilding right after workspace/open, got: {status}"
+    );
+
+    // Callers that must wait on the index still wait until it is ready:
+    // 1) ensure_session (via session/load on an unloaded session)
+    let loaded = slow.request(5, "session/load", json!({ "session_id": session_id }));
+    assert!(loaded.get("error").is_none(), "{loaded}");
+    assert!(
+        open_started.elapsed() >= Duration::from_millis(1400),
+        "session/load (ensure_session) returned before slow index completed: {:?}",
+        open_started.elapsed()
+    );
+
+    // 2) session/list
+    let list = slow.request(6, "session/list", json!({ "workspace_id": ws_id }));
+    assert!(list.get("error").is_none(), "{list}");
+    assert_eq!(list["result"]["sessions"].as_array().map(Vec::len), Some(1));
+
+    // 3) session/delete
+    let deleted = slow.request(7, "session/delete", json!({ "session_id": session_id }));
+    assert!(deleted.get("error").is_none(), "{deleted}");
+
+    let list_after = slow.request(8, "session/list", json!({ "workspace_id": ws_id }));
+    assert_eq!(
+        list_after["result"]["sessions"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    slow.close_input();
+    assert!(slow.wait_for_exit(Duration::from_secs(2)).is_some());
+}
+
+#[test]
+fn workspace_open_keeps_watcher_running_for_external_edits() {
+    let temp = TempDirGuard::new("windagent-v3-watcher");
+    let ws_dir = temp.path().join("ws");
+    fs::create_dir_all(&ws_dir).expect("create workspace dir");
+    fs::write(ws_dir.join("watch.txt"), "v1\n").expect("write watch.txt");
+
+    let mut host = HostProcess::spawn(temp.path());
+    host.initialize();
+    let opened = host.request(
+        2,
+        "workspace/open",
+        json!({ "path": ws_dir.to_string_lossy() }),
+    );
+    assert!(opened.get("error").is_none(), "{opened}");
+    let ws_id = opened["result"]["workspace_id"]
+        .as_str()
+        .expect("workspace_id")
+        .to_string();
+
+    // External edits right after open must produce workspace/update
+    // notifications: the watcher started by open must still be running once
+    // open returns (it must not be stopped by a not-yet-inserted actor).
+    // Rewrite each round so an edit landing before the watcher attaches is
+    // retried; one reported edit within the deadline proves it is alive.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut seq = 10u64;
+    let mut found = false;
+    let mut round = 0;
+    while Instant::now() < deadline && !found {
+        round += 1;
+        fs::write(ws_dir.join("watch.txt"), format!("v{round}\n")).expect("rewrite watch.txt");
+        seq += 1;
+        let (_status, notifications) = host.request_collecting(seq, "host/status", json!({}));
+        found = notifications.iter().any(|n| {
+            n.get("method").and_then(Value::as_str) == Some("workspace/update")
+                && n.pointer("/params/workspace_id").and_then(Value::as_str) == Some(ws_id.as_str())
+                && n.pointer("/params/update/type").and_then(Value::as_str)
+                    == Some("external_change_detected")
+                && n.pointer("/params/update/paths")
+                    .and_then(Value::as_array)
+                    .is_some_and(|paths| paths.iter().any(|p| p.as_str() == Some("watch.txt")))
+        });
+        if !found {
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    }
+    assert!(
+        found,
+        "watcher never reported an external edit after workspace/open"
+    );
+
+    host.close_input();
+    assert!(host.wait_for_exit(Duration::from_secs(2)).is_some());
+}
+
+/// TASK-G5-011 "workspace ready" measurement: time from `workspace/open` to
+/// the first `fs/tree` answer on a real repository, 5 runs each with a fresh
+/// profile (cold) and with a restarted host on an existing profile (warm).
+/// Run alone: `cargo test -p windagent-runtime-host --test v3_rpc
+/// workspace_ready_timing -- --ignored --nocapture` (repo from WA_READY_REPO,
+/// default this checkout).
+#[test]
+#[ignore = "performance test; run alone with --ignored"]
+fn workspace_ready_timing() {
+    let repo = std::env::var("WA_READY_REPO").map_or_else(
+        |_| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("..")
+                .canonicalize()
+                .expect("repo root")
+        },
+        PathBuf::from,
+    );
+    let repo_arg = repo
+        .to_string_lossy()
+        .trim_start_matches(r"\?\")
+        .to_string();
+
+    let measure = |host: &mut HostProcess| -> f64 {
+        let started = Instant::now();
+        let opened = host.request(2, "workspace/open", json!({ "path": repo_arg }));
+        assert!(opened.get("error").is_none(), "{opened}");
+        let ws_id = opened["result"]["workspace_id"]
+            .as_str()
+            .expect("workspace_id")
+            .to_string();
+        let tree = host.request(
+            3,
+            "fs/tree",
+            json!({ "workspace_id": ws_id, "path": "", "depth": 1 }),
+        );
+        assert!(tree.get("error").is_none(), "{tree}");
+        started.elapsed().as_secs_f64() * 1000.0
+    };
+    let stats = |label: &str, mut runs: Vec<f64>| {
+        let raw = runs.clone();
+        runs.sort_by(f64::total_cmp);
+        eprintln!(
+            "workspace ready {label} (5 runs): raw={raw:.1?} min={:.1} ms median={:.1} ms max={:.1} ms",
+            runs[0], runs[2], runs[4]
+        );
+        runs[2]
+    };
+
+    let mut cold = Vec::new();
+    for _ in 0..5 {
+        let temp = TempDirGuard::new("windagent-ready-cold");
+        let mut host = HostProcess::spawn(temp.path());
+        host.initialize_with(&["workspace", "fs", "session"]);
+        cold.push(measure(&mut host));
+        host.close_input();
+        let _ = host.wait_for_exit(Duration::from_secs(10));
+    }
+
+    let warm_profile = TempDirGuard::new("windagent-ready-warm");
+    {
+        let mut host = HostProcess::spawn(warm_profile.path());
+        host.initialize_with(&["workspace", "fs", "session"]);
+        measure(&mut host);
+        host.close_input();
+        let _ = host.wait_for_exit(Duration::from_secs(30));
+    }
+    let mut warm = Vec::new();
+    for _ in 0..5 {
+        let mut host = HostProcess::spawn(warm_profile.path());
+        host.initialize_with(&["workspace", "fs", "session"]);
+        warm.push(measure(&mut host));
+        host.close_input();
+        let _ = host.wait_for_exit(Duration::from_secs(30));
+    }
+
+    let cold_median = stats("cold profile", cold);
+    let warm_median = stats("existing profile", warm);
+    assert!(cold_median <= 3500.0 && warm_median <= 3500.0);
 }

@@ -163,3 +163,17 @@ export function groupSessions(
     rows: groups[key],
   })).filter((group) => group.rows.length > 0);
 }
+
+export function sessionsLoadingLabel(
+  index: { state: string; progress: number } | undefined,
+  sessionsLoading: boolean,
+  localLoading: boolean,
+): string | null {
+  if (index && (index.state === "rebuilding" || index.state === "running")) {
+    return vi.sessions.indexingProgress(index.progress);
+  }
+  if (sessionsLoading || localLoading) {
+    return vi.sessions.loading;
+  }
+  return null;
+}

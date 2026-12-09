@@ -692,20 +692,125 @@ async fn run_codex_with(
     run_lines_async(ctx, spec, parse_codex_line).await
 }
 
+fn contains_provider_error_code(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    const CODE_TOKENS: &[&str] = &[
+        "invalid_api_key",
+        "authentication_error",
+        "permission_error",
+        "insufficient_quota",
+        "rate_limit_exceeded",
+        "context_length_exceeded",
+        "overloaded_error",
+        "server_error",
+        "api_error",
+        "model_not_found",
+        "billing_hard_limit_reached",
+        "econnrefused",
+        "etimedout",
+        "enotfound",
+    ];
+    if CODE_TOKENS.iter().any(|token| lower.contains(token)) {
+        return true;
+    }
+    const HTTP_CODES: &[&str] = &[
+        "401", "403", "404", "408", "429", "500", "502", "503", "504",
+    ];
+    for code in HTTP_CODES {
+        let mut start = 0;
+        while let Some(pos) = lower[start..].find(code) {
+            let abs = start + pos;
+            let before = lower[..abs].chars().next_back();
+            let after = lower[abs + code.len()..].chars().next();
+            let boundary_before = before.is_none_or(|c| !c.is_ascii_alphanumeric());
+            let boundary_after = after.is_none_or(|c| !c.is_ascii_alphanumeric());
+            if boundary_before && boundary_after {
+                let mut window_start = abs.saturating_sub(24);
+                while !lower.is_char_boundary(window_start) {
+                    window_start -= 1;
+                }
+                let prefix = &lower[window_start..abs];
+                if prefix.contains("http")
+                    || prefix.contains("status")
+                    || prefix.contains("code")
+                    || prefix.contains("err")
+                {
+                    return true;
+                }
+            }
+            start = abs + code.len();
+        }
+    }
+    false
+}
+
+fn looks_like_warning_message(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("warning")
+        || lower.contains("[warn]")
+        || lower.starts_with("warn:")
+        || lower.contains(" warn:")
+        || lower.contains("deprecated")
+        || lower.contains("reconnecting")
+        || lower.contains("falling back")
+        || lower.contains("notice:")
+}
+
+fn is_codex_warning(obj: &Value, message: &str) -> bool {
+    let level = obj
+        .get("severity")
+        .or_else(|| obj.get("level"))
+        .and_then(Value::as_str)
+        .map(str::to_ascii_lowercase);
+    if matches!(level.as_deref(), Some("warning" | "warn")) {
+        return true;
+    }
+    if matches!(level.as_deref(), Some("error" | "fatal")) {
+        return false;
+    }
+    looks_like_warning_message(message) && !contains_provider_error_code(message)
+}
+
+fn classify_stderr_line(line: &str) -> Option<Mapped> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if contains_provider_error_code(trimmed) {
+        return Some(Mapped::Error(trimmed.to_string()));
+    }
+    if looks_like_warning_message(trimmed) {
+        return Some(Mapped::Warning(trimmed.to_string()));
+    }
+    None
+}
+
 fn parse_codex_line(line: &str) -> Vec<Mapped> {
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     let kind = value.get("type").and_then(Value::as_str).unwrap_or("");
+    if kind == "warning" {
+        let message = value
+            .get("message")
+            .or_else(|| value.get("text"))
+            .or_else(|| value.get("detail"))
+            .and_then(Value::as_str)
+            .unwrap_or("agent ngoài cảnh báo");
+        out.push(Mapped::Warning(message.to_string()));
+        return out;
+    }
     if kind == "error" {
-        out.push(Mapped::Error(
-            value
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or("agent ngoài báo lỗi")
-                .to_string(),
-        ));
+        let message = value
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("agent ngoài báo lỗi");
+        if is_codex_warning(&value, message) {
+            out.push(Mapped::Warning(message.to_string()));
+        } else {
+            out.push(Mapped::Error(message.to_string()));
+        }
         return out;
     }
     let Some(item) = value.get("item") else {
@@ -761,9 +866,22 @@ fn parse_codex_line(line: &str) -> Vec<Mapped> {
                 output: output.map(str::to_string),
             });
         }
+        "warning" => {
+            if let Some(message) = item
+                .get("message")
+                .or_else(|| item.get("text"))
+                .and_then(Value::as_str)
+            {
+                out.push(Mapped::Warning(message.to_string()));
+            }
+        }
         "error" => {
             if let Some(message) = item.get("message").and_then(Value::as_str) {
-                out.push(Mapped::Error(message.to_string()));
+                if is_codex_warning(item, message) {
+                    out.push(Mapped::Warning(message.to_string()));
+                } else {
+                    out.push(Mapped::Error(message.to_string()));
+                }
             }
         }
         "file_change" | "patch_apply" => {
@@ -930,7 +1048,7 @@ fn parse_claude_line(line: &str) -> Vec<Mapped> {
 // Shared process runner
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Mapped {
     Text(String),
     Reasoning(String),
@@ -942,6 +1060,7 @@ enum Mapped {
         args: String,
         output: Option<String>,
     },
+    Warning(String),
     Error(String),
     Final(String),
 }
@@ -966,6 +1085,11 @@ async fn apply(
                 sink.tool(&id, &title, kind, status, &args, output.as_deref())
                     .await?
             }
+            Mapped::Warning(message) => sink
+                .session
+                .emit_external_notice(&sink.turn_id, &format!("[cảnh báo] {message}"))
+                .await
+                .map_err(|error| ExternalError(error.to_string()))?,
             Mapped::Error(message) => sink
                 .session
                 .emit_external_notice(&sink.turn_id, &format!("[lỗi] {message}"))
@@ -1051,6 +1175,7 @@ async fn run_lines_async(
 
     let mut sink = ItemSink::new(Arc::clone(&ctx.session), ctx.turn_id.clone());
     let mut stderr_tail = String::new();
+    let mut unclassified_stderr = String::new();
     let mut final_text = String::new();
     let started = Instant::now();
     let mut cancelled = false;
@@ -1063,6 +1188,16 @@ async fn run_lines_async(
                 if stderr_tail.len() > STDERR_TAIL_BYTES {
                     let (cut, _) = truncate_bytes(&stderr_tail, STDERR_TAIL_BYTES);
                     stderr_tail = cut;
+                }
+                if let Some(classified) = classify_stderr_line(&message.line) {
+                    apply(&mut sink, vec![classified], &mut final_text).await?;
+                } else {
+                    unclassified_stderr.push_str(&message.line);
+                    unclassified_stderr.push('\n');
+                    if unclassified_stderr.len() > STDERR_TAIL_BYTES {
+                        let (cut, _) = truncate_bytes(&unclassified_stderr, STDERR_TAIL_BYTES);
+                        unclassified_stderr = cut;
+                    }
                 }
             } else {
                 let mapped = parser(&message.line);
@@ -1094,6 +1229,12 @@ async fn run_lines_async(
                 if message.is_err {
                     stderr_tail.push_str(&message.line);
                     stderr_tail.push('\n');
+                    if let Some(classified) = classify_stderr_line(&message.line) {
+                        apply(&mut sink, vec![classified], &mut final_text).await?;
+                    } else {
+                        unclassified_stderr.push_str(&message.line);
+                        unclassified_stderr.push('\n');
+                    }
                 } else {
                     let mapped = parser(&message.line);
                     apply(&mut sink, mapped, &mut final_text).await?;
@@ -1108,9 +1249,12 @@ async fn run_lines_async(
             Err(mpsc::TryRecvError::Disconnected) => break,
         }
     }
-    if !stderr_tail.trim().is_empty() && (cancelled || timed_out || exit_code != Some(0)) {
+    if !unclassified_stderr.trim().is_empty() && (cancelled || timed_out || exit_code != Some(0)) {
         sink.session
-            .emit_external_notice(&sink.turn_id, &format!("[stderr]\n{}", stderr_tail.trim()))
+            .emit_external_notice(
+                &sink.turn_id,
+                &format!("[stderr]\n{}", unclassified_stderr.trim()),
+            )
             .await
             .map_err(|error| ExternalError(error.to_string()))?;
     }
@@ -1149,4 +1293,113 @@ pub(crate) fn acp_command(
         ))
     })?;
     Ok(command_spec(&found, &config.args, cwd))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_codex_line_maps_warnings_without_error_variant() {
+        let top_warn = parse_codex_line(r#"{"type":"warning","message":"slow connection"}"#);
+        assert_eq!(top_warn, vec![Mapped::Warning("slow connection".into())]);
+
+        let sev_warn = parse_codex_line(
+            r#"{"type":"error","severity":"warning","message":"deprecated option"}"#,
+        );
+        assert_eq!(sev_warn, vec![Mapped::Warning("deprecated option".into())]);
+
+        let reconnect = parse_codex_line(
+            r#"{"type":"error","message":"Reconnecting... 1/5 (stream disconnected)"}"#,
+        );
+        assert_eq!(
+            reconnect,
+            vec![Mapped::Warning(
+                "Reconnecting... 1/5 (stream disconnected)".into()
+            )]
+        );
+
+        let item_warn = parse_codex_line(
+            r#"{"type":"item.completed","item":{"id":"w1","type":"warning","message":"sandbox fallback"}}"#,
+        );
+        assert_eq!(item_warn, vec![Mapped::Warning("sandbox fallback".into())]);
+
+        let item_sev_warn = parse_codex_line(
+            r#"{"type":"item.completed","item":{"id":"w2","type":"error","level":"warn","message":"falling back to default"}}"#,
+        );
+        assert_eq!(
+            item_sev_warn,
+            vec![Mapped::Warning("falling back to default".into())]
+        );
+    }
+
+    #[test]
+    fn parse_codex_line_and_claude_keep_real_errors_as_error() {
+        let top_err = parse_codex_line(r#"{"type":"error","message":"HTTP 401 invalid_api_key"}"#);
+        assert_eq!(
+            top_err,
+            vec![Mapped::Error("HTTP 401 invalid_api_key".into())]
+        );
+
+        let warn_with_code = parse_codex_line(
+            r#"{"type":"error","message":"Warning: upstream returned HTTP 429 rate_limit_exceeded"}"#,
+        );
+        assert_eq!(
+            warn_with_code,
+            vec![Mapped::Error(
+                "Warning: upstream returned HTTP 429 rate_limit_exceeded".into()
+            )]
+        );
+
+        let item_err = parse_codex_line(
+            r#"{"type":"item.completed","item":{"id":"e1","type":"error","message":"fatal failure"}}"#,
+        );
+        assert_eq!(item_err, vec![Mapped::Error("fatal failure".into())]);
+
+        let claude_err = parse_claude_line(
+            r#"{"type":"result","subtype":"error","result":"failed","is_error":true}"#,
+        );
+        assert!(
+            claude_err
+                .iter()
+                .any(|m| matches!(m, Mapped::Error(msg) if msg.contains("Claude Code"))),
+            "{claude_err:?}"
+        );
+    }
+
+    #[test]
+    fn stderr_classification_separates_warnings_from_provider_error_codes() {
+        assert_eq!(
+            classify_stderr_line("WARNING: model alias deprecated, falling back"),
+            Some(Mapped::Warning(
+                "WARNING: model alias deprecated, falling back".into()
+            ))
+        );
+        assert_eq!(
+            classify_stderr_line("WARNING: HTTP 429 rate_limit_exceeded"),
+            Some(Mapped::Error(
+                "WARNING: HTTP 429 rate_limit_exceeded".into()
+            ))
+        );
+        assert_eq!(
+            classify_stderr_line("Error: invalid_api_key provided"),
+            Some(Mapped::Error("Error: invalid_api_key provided".into()))
+        );
+        assert_eq!(classify_stderr_line("normal diagnostic output"), None);
+    }
+
+    #[test]
+    fn provider_error_code_window_handles_multibyte_utf8_before_code() {
+        // Vietnamese text before the code: no panic, classification unchanged
+        // (no provider keyword in the look-back window, no warning wording).
+        assert_eq!(classify_stderr_line("lỗi kết nối: mã trạng thái 503"), None);
+        // A multi-byte character sits exactly 24 bytes before "503", so the
+        // naive window start would land inside it; the window must be moved
+        // back to a char boundary and still see "status" in the prefix.
+        let line = format!("{}ă{} status 503", "a".repeat(10), "b".repeat(15));
+        assert_eq!(
+            classify_stderr_line(&line),
+            Some(Mapped::Error(line.clone()))
+        );
+    }
 }

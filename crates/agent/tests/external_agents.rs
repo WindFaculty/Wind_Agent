@@ -730,6 +730,97 @@ exit /b 0
     assert!(captured.contains("model_provider=windagent"), "{captured}");
 }
 
+#[tokio::test]
+async fn codex_warnings_do_not_emit_error_prefix_while_real_errors_keep_it() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, sink) = child_session(&fixture).await;
+    let script = write_script(
+        fixture.temp_root(),
+        "codex-warn.cmd",
+        r#"@echo off
+if "%~1"=="--version" (
+  echo codex-cli 0.48.2
+  exit /b 0
+)
+if "%~1"=="exec" if "%~2"=="--help" (
+  echo Usage: codex exec --json --sandbox workspace-write --skip-git-repo-check -C dir
+  exit /b 0
+)
+echo {"type":"error","message":"Reconnecting... 1/5"}
+echo {"type":"error","severity":"warning","message":"deprecated flag"}
+echo {"type":"error","message":"HTTP 401 invalid_api_key"}
+echo WARNING: stderr advisory without provider code 1>&2
+echo {"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"done"}}
+exit /b 0
+"#,
+    );
+    let turn = session
+        .prompt_with_parent(
+            vec![ContentBlock::Text {
+                text: "test warnings".to_string(),
+            }],
+            None,
+            None,
+        )
+        .await
+        .expect("turn");
+    let context = ExternalContext {
+        agent: "codex".to_string(),
+        version: codex_version(),
+        task: "test warnings".to_string(),
+        cwd: fixture.workspace.display_root().to_path_buf(),
+        cancel: CancellationToken::new(),
+        session: Arc::clone(&session),
+        turn_id: turn,
+        workspace: Arc::clone(&fixture.workspace),
+        acp: None,
+        loopback: None,
+    };
+    let result = external::run_with_command(
+        context,
+        FoundCommand {
+            program: script,
+            via_cmd: true,
+        },
+        codex_version(),
+    )
+    .await
+    .expect("run codex");
+    assert_eq!(result.exit_code, Some(0));
+
+    let chunks: Vec<String> = sink
+        .updates()
+        .into_iter()
+        .filter_map(|notif| match notif.update {
+            SessionUpdate::AgentMessageChunk { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+
+    assert!(
+        chunks.iter().any(|c| c == "[cảnh báo] Reconnecting... 1/5"),
+        "missing warning for Reconnecting: {chunks:?}"
+    );
+    assert!(
+        chunks.iter().any(|c| c == "[cảnh báo] deprecated flag"),
+        "missing warning for severity=warning: {chunks:?}"
+    );
+    assert!(
+        chunks
+            .iter()
+            .any(|c| c == "[cảnh báo] WARNING: stderr advisory without provider code"),
+        "missing stderr warning: {chunks:?}"
+    );
+    assert!(
+        chunks.iter().any(|c| c == "[lỗi] HTTP 401 invalid_api_key"),
+        "real error must keep [lỗi] prefix: {chunks:?}"
+    );
+    assert!(
+        !chunks.iter().any(|c| c.contains("[lỗi] Reconnecting")),
+        "warning must not use [lỗi]: {chunks:?}"
+    );
+}
+
 /// Manual smoke test launching the real locally installed `codex` CLI against a
 /// local loopback gateway (orchestrator runs by hand with `--ignored`).
 #[tokio::test]

@@ -124,9 +124,21 @@ impl Tool for RunCommand {
             );
             let policy_backend =
                 windagent_policy::sandbox_backend(mode, &classification, params.network);
-            let sandbox_mode = match policy_backend {
-                PolicySandboxBackend::Restricted => SandboxMode::Restricted,
-                PolicySandboxBackend::JobOnly => SandboxMode::JobOnly,
+            // Unknown revocation state forces the restricted path, where
+            // `run_command` refuses the command fail-closed.
+            let revoked = mode == SandboxMode::Restricted
+                && windagent_platform::sandbox::is_workspace_write_revoked(
+                    ctx.workspace.profile().root(),
+                    ctx.workspace.display_root(),
+                )
+                .unwrap_or(true);
+            let sandbox_mode = if revoked {
+                SandboxMode::Restricted
+            } else {
+                match policy_backend {
+                    PolicySandboxBackend::Restricted => SandboxMode::Restricted,
+                    PolicySandboxBackend::JobOnly => SandboxMode::JobOnly,
+                }
             };
             spec.sandbox = Some(SandboxSpec {
                 profile_root: ctx.workspace.profile().root().to_path_buf(),
@@ -166,10 +178,12 @@ impl Tool for RunCommand {
 
             let objects = ctx.workspace.objects().clone();
             let sink = CasSink { objects };
+            let _run_guard = ctx.workspace.enter_command_run();
             let result = exec::run_command(spec, Some(&sink), ctx.cancel.clone(), move |preview| {
                 let _ = progress_tx.send(preview);
             })
             .await;
+            drop(_run_guard);
             let _ = emitter.await;
 
             if let Some(audit) = ctx.workspace.audit() {

@@ -13,7 +13,10 @@ mod recover;
 
 pub use commit::{CommitStage, CommittedChangeSet, CommittedFile};
 pub use compile::{ChangeSetDraft, Edit};
-pub use recover::{RecoveryReport, cleanup_terminal_journals, recover_all, recover_workspace};
+pub use recover::{
+    RecoveryReport, cleanup_terminal_journals, recover_all, recover_workspace,
+    recover_workspace_journals, remove_orphan_temps,
+};
 
 use std::path::PathBuf;
 

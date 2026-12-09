@@ -369,6 +369,7 @@ pub struct HostState {
     pub index: Arc<IndexHandle>,
     pub log: Arc<HostLog>,
     pub browser: Arc<windagent_browser::BrowserManager>,
+    pub browser_search: Arc<dyn windagent_gateway::search::BrowserSearchBackend>,
     pub(crate) lsp: Arc<crate::lsp::LspManager>,
     pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
     pub supervisor: Arc<ProcessSupervisor>,
@@ -483,12 +484,17 @@ impl HostState {
             gateway.track_decision_model(&driver.model);
         }
         let gateway = Arc::new(gateway);
-        let search_config = SearchClientConfig::default().with_gemini_state_path(
-            profile_root
-                .root()
-                .join("usage")
-                .join("gemini_search_quota.json"),
+        let browser_search: Arc<dyn windagent_gateway::search::BrowserSearchBackend> = Arc::new(
+            windagent_agent::tools::BrowserManagerSearchBackend::new(Arc::clone(&browser)),
         );
+        let search_config = SearchClientConfig::default()
+            .with_gemini_state_path(
+                profile_root
+                    .root()
+                    .join("usage")
+                    .join("gemini_search_quota.json"),
+            )
+            .with_browser(Arc::clone(&browser_search));
         let search_client = Arc::new(SearchClient::with_config(
             Arc::clone(&credentials),
             search_config,
@@ -564,6 +570,7 @@ impl HostState {
             index: Arc::new(IndexHandle::default()),
             log: host_log,
             browser,
+            browser_search,
             lsp,
             checkpoints,
             supervisor,
@@ -664,6 +671,11 @@ impl HostState {
     }
 
     fn open_index_if_ready(&self) {
+        #[cfg(debug_assertions)]
+        if test_index_delay_ms().is_some() {
+            self.index.set_state("rebuilding", 0);
+            return;
+        }
         let index_path = self.profile_root.index_path();
         let needs = needs_rebuild(&index_path).unwrap_or(true);
         if needs {
@@ -952,6 +964,16 @@ impl HostState {
         self.journals_ready.send_replace(true);
 
         // (b) index check and background rebuild.
+        #[cfg(debug_assertions)]
+        if let Some(delay_ms) = test_index_delay_ms() {
+            self.index.set_state("rebuilding", 0);
+            self.notify_host_update(windagent_protocol::v3::HostUpdate::IndexRebuild {
+                state: "running".to_string(),
+                progress: SafeU64::new(0),
+            })
+            .await;
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        }
         let index_path = self.profile_root.index_path();
         let needs = needs_rebuild(&index_path).unwrap_or(true);
         let log_dirs = self.log_dirs();
@@ -1184,6 +1206,14 @@ pub fn test_credentials_enabled() -> bool {
         && std::env::var("WINDAGENT_TEST_CREDENTIALS")
             .map(|value| value == "memory")
             .unwrap_or(false)
+}
+
+#[cfg(debug_assertions)]
+fn test_index_delay_ms() -> Option<u64> {
+    std::env::var("WINDAGENT_TEST_INDEX_DELAY_MS")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
 }
 
 pub fn default_settings() -> HostSettings {

@@ -100,6 +100,8 @@ export const vi = {
     confirmDelete: "Xóa phiên này?",
     resume: "Tiếp tục",
     resuming: "Đang tiếp tục…",
+    loading: "Đang tải danh sách phiên…",
+    indexingProgress: (percent: number) => `Đang dựng chỉ mục phiên (${percent}%)…`,
     loadFailed: "Không tải được danh sách phiên.",
   },
   start: {
@@ -183,6 +185,7 @@ export const vi = {
     removeAttachment: "Bỏ đính kèm",
     turnFailed: "Lượt chạy thất bại",
     turnInterrupted: "Lượt bị gián đoạn",
+    warningPrefix: "Cảnh báo:",
     stopReason: "Lý do dừng",
     stopReasonLabel: (reason: string) => stopReasons[reason] ?? reason,
     error: "Lỗi",

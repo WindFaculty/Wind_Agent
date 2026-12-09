@@ -680,6 +680,72 @@ fn measure_restricted_spawn_and_setup() {
     );
 }
 
+#[test]
+fn prepare_read_only_blocks_workspace_write_and_persists_revoked_state() {
+    let root = TempDir::new("sbx-read-only");
+    let workspace = root.path().join("ws");
+    let profile = root.path().join("profile");
+    std::fs::create_dir_all(&workspace).expect("workspace");
+    std::fs::write(workspace.join("existing.txt"), "hello").expect("file");
+
+    let (grant, _scratch) = prepare(&profile, &workspace, "ro-setup");
+    drop(grant);
+    assert!(!sandbox::is_workspace_write_revoked(&profile, &workspace).expect("revoked check"));
+
+    sandbox::revoke_workspace_write(&profile, &workspace).expect("revoke write");
+    assert!(sandbox::is_workspace_write_revoked(&profile, &workspace).expect("revoked check"));
+
+    let ro = SandboxGrant::prepare_read_only(&profile, "ro-run").expect("prepare_read_only");
+    assert!(ro.is_read_only());
+    assert!(ro.workspace_sid().is_empty());
+
+    let job = Job::create(sandbox_limits()).expect("job");
+    let target = workspace.join("blocked.txt");
+    let spec = CommandSpec::new(cmd())
+        .args(["/d", "/s", "/c", "echo nope > blocked.txt"])
+        .current_dir(&workspace);
+    let mut pipes =
+        sandbox::spawn_restricted_in_job_piped(&spec, &job, &ro, None).expect("spawn read_only");
+    let code = wait_for_exit(&mut pipes).expect("child exited");
+    assert_ne!(code, 0, "writing to revoked workspace must fail");
+    assert!(!target.exists(), "blocked.txt must not be created");
+    drop(ro);
+
+    // Grant restores writing and clears the revoked marker.
+    sandbox::grant_workspace_write(&profile, &workspace).expect("grant write");
+    assert!(!sandbox::is_workspace_write_revoked(&profile, &workspace).expect("revoked check"));
+    let (rw, _scratch) = prepare(&profile, &workspace, "rw-after");
+    let allowed = workspace.join("allowed.txt");
+    let spec_ok = CommandSpec::new(cmd())
+        .args(["/d", "/s", "/c", "echo ok > allowed.txt"])
+        .current_dir(&workspace);
+    let mut pipes_ok =
+        sandbox::spawn_restricted_in_job_piped(&spec_ok, &job, &rw, None).expect("spawn rw");
+    let code_ok = wait_for_exit(&mut pipes_ok).expect("child exited");
+    assert_eq!(code_ok, 0, "granted workspace must allow writing");
+    assert!(allowed.exists(), "allowed.txt must exist after grant");
+}
+
+#[test]
+fn is_workspace_write_revoked_missing_journal_is_ok_corrupt_journal_is_err() {
+    let root = TempDir::new("sbx-revoked-check");
+    let workspace = root.path().join("ws");
+    let profile = root.path().join("profile");
+    std::fs::create_dir_all(&workspace).expect("workspace");
+
+    // Missing workspaces.json: nothing was ever revoked.
+    assert!(!sandbox::is_workspace_write_revoked(&profile, &workspace).expect("missing journal"));
+
+    // Corrupt workspaces.json: Err, never a silent Ok(false).
+    let sandbox_dir = profile.join("sandbox");
+    std::fs::create_dir_all(&sandbox_dir).expect("sandbox dir");
+    std::fs::write(sandbox_dir.join("workspaces.json"), "{ not json").expect("corrupt journal");
+    assert!(
+        sandbox::is_workspace_write_revoked(&profile, &workspace).is_err(),
+        "corrupt workspaces.json must be an Err"
+    );
+}
+
 // The two helpers below run in a child copy of this test binary. They are
 // ignored so an ordinary `cargo test` never starts them directly.
 

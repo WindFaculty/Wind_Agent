@@ -11,11 +11,13 @@ import {
 import {
   groupSessions,
   relativeTime,
+  sessionsLoadingLabel,
   sessionStatus,
   sessionTitle,
   statusLabel,
   type SessionRow,
 } from "./sessionGroups";
+import { useHostStore } from "../../state/hostStore";
 import { useReviewStore } from "../../state/reviewStore";
 import { selectSession } from "../../state/runtime";
 import { useSessionStore } from "../../state/sessionStore";
@@ -27,6 +29,7 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
     (state) => state.activeSessionByWorkspace[workspaceId],
   );
   const records = useSessionStore((state) => state.sessions);
+  const indexState = useHostStore((state) => state.index);
   const reviewSummaries = useReviewStore(
     (state) => state.summaries[workspaceId] ?? [],
   );
@@ -34,6 +37,7 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
     workspace?.sessions ?? [],
   );
   const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -41,16 +45,24 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (search.trim().length === 0 && workspace?.sessions !== undefined) {
+      setSessions(workspace.sessions);
+    }
+    if (search.trim().length === 0 && workspace?.sessionsLoading) {
+      return;
+    }
     const timer = setTimeout(() => {
+      setLoading(true);
       void searchSessions(workspaceId, search)
         .then((result) => {
           setSessions(result);
           setError(null);
         })
-        .catch(() => setError(vi.sessions.loadFailed));
+        .catch(() => setError(vi.sessions.loadFailed))
+        .finally(() => setLoading(false));
     }, 180);
     return () => clearTimeout(timer);
-  }, [workspaceId, search, workspace?.sessions]);
+  }, [workspaceId, search, workspace?.sessions, workspace?.sessionsLoading]);
 
   const groups = groupSessions(sessions, records, Date.now());
   const changesBySession = new Map<string, number>();
@@ -151,9 +163,30 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
       </label>
       {error ? <p className="error-text">{error}</p> : null}
       {sessions.length === 0 ? (
-        <p className="muted">
-          {search.trim().length === 0 ? vi.sessions.noSessions : vi.sessions.noResults}
-        </p>
+        (() => {
+          const loadingText =
+            search.trim().length === 0
+              ? sessionsLoadingLabel(
+                  indexState,
+                  workspace?.sessionsLoading ?? false,
+                  loading,
+                )
+              : loading
+                ? vi.sessions.loading
+                : null;
+          if (loadingText) {
+            return (
+              <p className="muted" data-testid="sessions-loading" role="status">
+                {loadingText}
+              </p>
+            );
+          }
+          return (
+            <p className="muted">
+              {search.trim().length === 0 ? vi.sessions.noSessions : vi.sessions.noResults}
+            </p>
+          );
+        })()
       ) : (
         <div role="tree" aria-label={vi.sessions.ariaLabel} className="session-tree">
           {groups.map((group) => (

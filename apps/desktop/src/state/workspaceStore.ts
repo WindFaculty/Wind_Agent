@@ -20,6 +20,8 @@ export interface WorkspaceEntry {
   treeError: Record<string, string | undefined>;
   expanded: Record<string, boolean>;
   sessions: SessionSummary[];
+  sessionsLoading: boolean;
+  sessionsError?: string;
   nextSeq: number;
   revision: number;
 }
@@ -66,6 +68,8 @@ export interface WorkspaceStoreState {
   setTreeError(workspaceId: string, path: string, error?: string): void;
   setExpanded(workspaceId: string, path: string, expanded: boolean): void;
   setSessions(workspaceId: string, sessions: SessionSummary[]): void;
+  setSessionsLoading(workspaceId: string, loading: boolean): void;
+  setSessionsError(workspaceId: string, error?: string): void;
   upsertSession(workspaceId: string, session: SessionSummary): void;
   renameSession(workspaceId: string, sessionId: string, title: string): void;
   removeSession(workspaceId: string, sessionId: string): void;
@@ -85,6 +89,7 @@ function toEntry(workspace: WorkspaceSummary): WorkspaceEntry {
     treeError: {},
     expanded: { "": true },
     sessions: [],
+    sessionsLoading: false,
     nextSeq: 1,
     revision: 0,
   };
@@ -264,7 +269,46 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
       return {
         workspaces: {
           ...state.workspaces,
-          [workspaceId]: { ...workspace, sessions },
+          [workspaceId]: {
+            ...workspace,
+            sessions,
+            sessionsLoading: false,
+            sessionsError: undefined,
+          },
+        },
+      };
+    });
+  },
+
+  setSessionsLoading(workspaceId, loading) {
+    set((state) => {
+      const workspace = state.workspaces[workspaceId];
+      if (!workspace) return {};
+      return {
+        workspaces: {
+          ...state.workspaces,
+          [workspaceId]: {
+            ...workspace,
+            sessionsLoading: loading,
+            ...(loading ? { sessionsError: undefined } : {}),
+          },
+        },
+      };
+    });
+  },
+
+  setSessionsError(workspaceId, error) {
+    set((state) => {
+      const workspace = state.workspaces[workspaceId];
+      if (!workspace) return {};
+      return {
+        workspaces: {
+          ...state.workspaces,
+          [workspaceId]: {
+            ...workspace,
+            sessionsLoading: false,
+            sessionsError: error,
+          },
         },
       };
     });
