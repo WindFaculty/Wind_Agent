@@ -109,6 +109,7 @@
         <li><a href="agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
         <li><a href="security-m3a.html">Bảo mật M3a</a></li>
         <li><a href="desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M3a</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -284,7 +285,7 @@ pub enum SkillSource { WorkspaceAgents, WorkspaceClaude, Profile }</code></pre>
                 <tbody>
                   <tr><th scope="row">1</th><td><code>.agents/skills</code> trong workspace</td><td>Thắng khi trùng tên; cảnh báo trùng</td></tr>
                   <tr><th scope="row">2</th><td><code>.claude/skills</code> trong workspace</td><td>Thắng kho riêng; cảnh báo trùng</td></tr>
-                  <tr><th scope="row">3</th><td><code>&lt;profile&gt;/skills/store</code> + <code>&lt;profile&gt;/skills/installed</code> + <code>&lt;profile&gt;/skills/authored</code></td><td>Kho riêng và skill cài từ Git (DES-G5-105)</td></tr>
+                  <tr><th scope="row">3</th><td><code>&lt;profile&gt;/skills/installed</code> + <code>&lt;profile&gt;/skills/authored</code></td><td>Kho riêng và skill cài từ Git (DES-G5-105)</td></tr>
                 </tbody>
               </table>
             </div>
@@ -332,8 +333,7 @@ pub enum SkillSource { WorkspaceAgents, WorkspaceClaude, Profile }</code></pre>
             <p><strong>Mục đích:</strong> quản lý kho skill riêng trong profile và cài skill từ Git phía Host. Cả hai đều không qua tool của agent vì profile là đường bị chặn (<code>crates/policy/src/action.rs</code>); RPC thuộc trang giao thức (<code>skills/list</code>, <code>skills/install</code>, <code>skills/confirm_install</code>, <code>skills/upsert</code>, <code>skills/remove</code>, <code>skills/set_enabled</code>), màn hình quản lý thuộc trang giao diện.</p>
             <figure class="code">
               <figcaption>Thư mục · bố cục kho riêng trong profile (lựa chọn thiết kế G5)</figcaption>
-              <pre><code>&lt;profile&gt;/skills/store/&lt;name&gt;/SKILL.md      // skill do người dùng tạo/sửa trong UI
-&lt;profile&gt;/skills/authored/&lt;name&gt;/SKILL.md   // skill tự viết qua skills/upsert (xem dưới)
+              <pre><code>&lt;profile&gt;/skills/authored/&lt;name&gt;/SKILL.md   // skill người dùng tạo/sửa trong UI qua skills/upsert (xem dưới)
 &lt;profile&gt;/skills/installed/&lt;name&gt;/SKILL.md  // skill cài từ Git, sau khi xem trước và xác nhận
 &lt;host staging&gt;/&lt;staging_id&gt;/                // bản tải chờ xem trước, hết hạn sau 30 phút hoặc khi host khởi động lại</code></pre>
             </figure>

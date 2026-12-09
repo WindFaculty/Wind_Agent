@@ -99,7 +99,8 @@
         { "path": "docs/G5/extensions-m3a.html", "title": "Tiến trình, skills, MCP và hooks" },
         { "path": "docs/G5/agent-quality-m3a.html", "title": "Plan, memory, LSP và checkpoint" },
         { "path": "docs/G5/security-m3a.html", "title": "Bảo mật M3a" },
-        { "path": "docs/G5/desktop-ui-m3a.html", "title": "Giao diện desktop M3a" }
+        { "path": "docs/G5/desktop-ui-m3a.html", "title": "Giao diện desktop M3a" },
+        { "path": "docs/G5/implementation-plan.html", "title": "Kế hoạch triển khai M3a" }
       ]
     },
     {
