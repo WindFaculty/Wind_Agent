@@ -102,6 +102,7 @@
       <h2>G5 · Kiến trúc M3</h2>
       <ul>
         <li><a href="oss-research.html" aria-current="page">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M3a</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -399,16 +400,16 @@
 
           <section id="ke-hoach-poc">
             <h2>Kế hoạch PoC (P1–P4)</h2>
-            <p>Bốn PoC kiểm chứng các chỗ rủi ro nhất trước khi viết ADR-G5.</p>
+            <p>Bốn PoC kiểm chứng các chỗ rủi ro nhất trước khi viết ADR-G5. Kết quả chi tiết ở <a data-ref="DOC-G5-003" data-relation="references" href="poc-results.html#DOC-G5-003">DOC-G5-003 · Kết quả PoC M3a</a>.</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-poc">
               <table>
                 <caption id="caption-poc">Bốn PoC trước khi viết ADR-G5</caption>
                 <thead><tr><th scope="col">Mã</th><th scope="col">PoC</th><th scope="col">Quyết định phục vụ</th><th scope="col">Trạng thái</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row">P1</th><td>rmcp trên Windows: client <code>Auto</code> nối một server stdio cục bộ (tự viết, và một server npm qua <code>npx</code>) trong Job Object, đo thời gian khởi động, gọi tool, giết cây tiến trình; nối một server HTTP từ xa ở cả hai thế hệ.</td><td>DM3a-03</td><td><span class="chip" data-state="draft">Chưa chạy</span></td></tr>
-                  <tr><th scope="row">P2</th><td>Kho snapshot git riêng trên repo WindAgent (738 tệp theo dõi): thời gian chụp đầu/cuối lượt, thay đổi do lệnh shell, khôi phục từng tệp và toàn bộ, tệp bị khóa, đường dẫn dài.</td><td>DM3a-08</td><td><span class="chip" data-state="draft">Chưa chạy</span></td></tr>
-                  <tr><th scope="row">P3</th><td>LSP: rust-analyzer, typescript-language-server và pyright trên repo WindAgent; thời gian sẵn sàng, độ trễ definition/references, độ trễ và độ nhiễu của diagnostics sau khi sửa, bộ nhớ. Cần tải server TypeScript và Python — hỏi chủ dự án trước.</td><td>DM3a-07</td><td><span class="chip" data-state="draft">Chưa chạy</span></td></tr>
-                  <tr><th scope="row">P4</th><td>Trích xuất memory bằng model miễn phí/cục bộ trên năm phiên thật: chất lượng, tỷ lệ trùng, lọc bí mật, thời gian chạy.</td><td>DM3a-06</td><td><span class="chip" data-state="draft">Chưa chạy</span></td></tr>
+                  <tr><th scope="row">P1</th><td>rmcp trên Windows: client <code>Auto</code> nối một server stdio cục bộ (tự viết, và một server npm qua <code>npx</code>) trong Job Object, đo thời gian khởi động, gọi tool, giết cây tiến trình; nối một server HTTP từ xa ở cả hai thế hệ.</td><td>DM3a-03</td><td><span class="chip" data-state="pass">P1a đạt</span> · P1b chờ · <a data-ref="DOC-G5-003" data-relation="references" href="poc-results.html#POC-G5-001">POC-G5-001</a></td></tr>
+                  <tr><th scope="row">P2</th><td>Kho snapshot git riêng trên repo WindAgent (738 tệp theo dõi): thời gian chụp đầu/cuối lượt, thay đổi do lệnh shell, khôi phục từng tệp và toàn bộ, tệp bị khóa, đường dẫn dài.</td><td>DM3a-08</td><td><span class="chip" data-state="pass">Đạt</span> · <a data-ref="DOC-G5-003" data-relation="references" href="poc-results.html#POC-G5-002">POC-G5-002</a></td></tr>
+                  <tr><th scope="row">P3</th><td>LSP: rust-analyzer, typescript-language-server và pyright trên repo WindAgent; thời gian sẵn sàng, độ trễ definition/references, độ trễ và độ nhiễu của diagnostics sau khi sửa, bộ nhớ. Cần tải server TypeScript và Python — hỏi chủ dự án trước.</td><td>DM3a-07</td><td><span class="chip" data-state="pass">Đạt</span> (TS, Python) · <a data-ref="DOC-G5-003" data-relation="references" href="poc-results.html#POC-G5-003">POC-G5-003</a></td></tr>
+                  <tr><th scope="row">P4</th><td>Trích xuất memory bằng model miễn phí/cục bộ trên năm phiên thật: chất lượng, tỷ lệ trùng, lọc bí mật, thời gian chạy.</td><td>DM3a-06</td><td><span class="chip" data-state="pass">Đạt</span> · <a data-ref="DOC-G5-003" data-relation="references" href="poc-results.html#POC-G5-004">POC-G5-004</a></td></tr>
                 </tbody>
               </table>
             </div>
@@ -468,7 +469,7 @@
         <!-- winddoc:sync pager -->
         <nav class="pager" aria-label="Trang trước và sau">
           <a class="prev" href="../G4/implementation-report.html"><span>← Trước</span>Báo cáo triển khai M2</a>
-          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+          <a class="next" href="poc-results.html"><span>Tiếp →</span>Kết quả PoC M3a</a>
         </nav>
         <footer class="doc-foot"><code>DOC-G5-002</code> · rev 1 · Nguồn: <code>docs/G5/oss-research.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
