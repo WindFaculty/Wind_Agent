@@ -953,6 +953,12 @@ fn oversized_referenced_script_warns_blocks_approval_and_never_runs() {
         json!({ "workspace_id": ws_id, "hook_id": hook["hook_id"], "approved_hash": hash }),
     );
     assert_eq!(error_code(&approve), "invalid_params", "{approve}");
+    assert!(
+        approve["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("lớn hơn 1 MiB")),
+        "oversized approval must explain why: {approve}"
+    );
 
     let list_after = host.request("hooks/list", json!({ "workspace_id": ws_id }));
     let after = list_after["result"]["hooks"]

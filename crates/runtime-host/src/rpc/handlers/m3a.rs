@@ -64,7 +64,7 @@ pub(crate) fn register_hooks(router: &mut Router) {
     router.register(HOOKS_LIST, "hooks", |ctx, params| {
         Box::pin(hooks_list(ctx, params))
     });
-    router.register(HOOKS_APPROVE, "hooks", |ctx, params| {
+    router.register_detailed(HOOKS_APPROVE, "hooks", |ctx, params| {
         Box::pin(hooks_approve(ctx, params))
     });
     router.register(HOOKS_SET_ENABLED, "hooks", |ctx, params| {
@@ -311,7 +311,34 @@ async fn hooks_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     })
 }
 
-async fn hooks_approve(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+enum ApproveFailure {
+    Code(ErrorCode),
+    Oversized,
+}
+
+impl From<ErrorCode> for ApproveFailure {
+    fn from(code: ErrorCode) -> Self {
+        Self::Code(code)
+    }
+}
+
+async fn hooks_approve(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    hooks_approve_inner(ctx, params)
+        .await
+        .map_err(|failure| match failure {
+            ApproveFailure::Code(code) => RpcError::from_code(code),
+            ApproveFailure::Oversized => {
+                let mut rpc = RpcError::from_code(ErrorCode::InvalidParams);
+                rpc.message = "Script của hook lớn hơn 1 MiB nên không thể duyệt: giảm kích thước script rồi thử lại.".to_string();
+                rpc
+            }
+        })
+}
+
+async fn hooks_approve_inner(
+    ctx: Arc<HostContext>,
+    params: Value,
+) -> Result<Value, ApproveFailure> {
     let params: HooksApproveParams = parse(params)?;
     let state = ctx.state();
     let settings = state.settings_snapshot();
@@ -333,7 +360,7 @@ async fn hooks_approve(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             {
                 (found, Some((ws_id.clone(), ws_root)))
             } else {
-                return Err(ErrorCode::NotFound);
+                return Err(ErrorCode::NotFound.into());
             }
         }
         None => {
@@ -344,9 +371,9 @@ async fn hooks_approve(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             {
                 (found, None)
             } else if is_workspace_hook_in_any_open_workspace(state, &params.hook_id) {
-                return Err(ErrorCode::InvalidParams);
+                return Err(ErrorCode::InvalidParams.into());
             } else {
-                return Err(ErrorCode::NotFound);
+                return Err(ErrorCode::NotFound.into());
             }
         }
     };
@@ -359,19 +386,19 @@ async fn hooks_approve(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     // Oversized scripts are never shown in full, so they cannot be approved:
     // fail before any hash comparison and store nothing.
     if analysis.oversized {
-        return Err(ErrorCode::InvalidParams);
+        return Err(ApproveFailure::Oversized);
     }
     let current_hash = hooks::compute_approval_hash(&hook_id, &analysis.scripts);
     if current_hash != params.approved_hash {
-        return Err(ErrorCode::HookChanged {
+        return Err(ApproveFailure::Code(ErrorCode::HookChanged {
             hook_id,
             current_hash,
-        });
+        }));
     }
 
     if hook.source == HookSource::Workspace {
         let Some((ws_id, _)) = ws_context else {
-            return Err(ErrorCode::InvalidParams);
+            return Err(ErrorCode::InvalidParams.into());
         };
         state
             .hook_approvals
@@ -388,10 +415,10 @@ async fn hooks_approve(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         ));
     }
 
-    to_value(HooksApproveResult {
+    Ok(to_value(HooksApproveResult {
         hook_id,
         hash: current_hash,
-    })
+    })?)
 }
 
 async fn hooks_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
