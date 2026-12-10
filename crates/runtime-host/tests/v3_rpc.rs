@@ -1373,7 +1373,8 @@ fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
         host.request(current, method, params)
     };
 
-    // List/summary stubs return empty defaults (H0).
+    // On a fresh DB the real schedule/run lists are empty; approvals,
+    // manager summary and ACP lists are still H0 stub defaults.
     for (method, params, field) in [
         ("schedule/list", json!({}), "schedules"),
         ("run/list", json!({}), "runs"),
@@ -1408,7 +1409,9 @@ fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
         "{probe}"
     );
 
-    // Lookup/mutating stubs report not_found for unknown ids.
+    // Unknown workspace/id lookups report not_found from the real H1
+    // handlers (ws-1 was never opened); valid-workspace success paths
+    // are covered by m3b_schedule_rpc_round_trip_with_known_workspace.
     for (method, params) in [
         ("schedule/upsert", json!({ "schedule": schedule.clone() })),
         ("schedule/remove", json!({ "schedule_id": "sched-1" })),
@@ -1433,8 +1436,8 @@ fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
         );
     }
 
-    // Pure DTO validation still runs in the stub: interval below one
-    // minute and unknown run-state values are invalid_params.
+    // DTO + trigger validation: interval below one minute and unknown
+    // run-state values are invalid_params.
     let mut too_fast = schedule.clone();
     too_fast["trigger"] = json!({ "type": "every", "every_seconds": 30 });
     let res = call(
@@ -1507,4 +1510,195 @@ fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
     }
     bare.close_input();
     assert!(bare.wait_for_exit(Duration::from_secs(2)).is_some());
+}
+
+/// Finding 8: drive the real H1 schedule/run handlers over the wire
+/// against a known workspace (no executor is wired yet, so runs stay
+/// queued until cancelled; retry-success is covered at scheduler level
+/// by `retry_failed_run_resets_attempt_and_conflicts_on_queued`).
+#[test]
+fn m3b_schedule_rpc_round_trip_with_known_workspace() {
+    let temp = TempDirGuard::new("windagent-v3-m3b-schedule");
+    let mut host = HostProcess::spawn(temp.path());
+    host.initialize_with(&["workspace", "schedules", "runs", "settings"]);
+
+    let mut id = 10u64;
+    let mut call = |host: &mut HostProcess, method: &str, params: Value| {
+        let current = id;
+        id += 1;
+        host.request(current, method, params)
+    };
+
+    let ws_dir = temp.path().join("sched-ws");
+    fs::create_dir_all(&ws_dir).expect("create workspace dir");
+    let opened = call(
+        &mut host,
+        "workspace/open",
+        json!({ "path": ws_dir.to_string_lossy() }),
+    );
+    assert!(opened.get("error").is_none(), "{opened}");
+    let ws_id = opened["result"]["workspace_id"]
+        .as_str()
+        .expect("workspace_id")
+        .to_string();
+
+    let base_schedule = |prompt: &str| {
+        json!({
+            "name": "Nightly",
+            "enabled": true,
+            "paused": false,
+            "trigger": { "type": "every", "every_seconds": 3600 },
+            "workspace_id": ws_id,
+            "prompt": prompt,
+        })
+    };
+
+    // Invalid cron is invalid_params, checked before workspace lookup.
+    let mut bad_cron = base_schedule("Fix the failing tests");
+    bad_cron["trigger"] = json!({ "type": "cron", "expr": "61 * * * *", "timezone": "UTC" });
+    let res = call(
+        &mut host,
+        "schedule/upsert",
+        json!({ "schedule": bad_cron }),
+    );
+    assert_eq!(error_data_code(&res), "invalid_params", "{res}");
+
+    // Delegation is refused until H3 probes agents (DES-G5-315).
+    let mut delegated = base_schedule("Fix the failing tests");
+    delegated["delegate_agents"] = json!(["agy"]);
+    let res = call(
+        &mut host,
+        "schedule/upsert",
+        json!({ "schedule": delegated }),
+    );
+    assert_eq!(error_data_code(&res), "acp_not_probed", "{res}");
+
+    // Unknown workspace is not_found.
+    let mut ghost = base_schedule("Fix the failing tests");
+    ghost["workspace_id"] = json!("ws-unknown");
+    let res = call(&mut host, "schedule/upsert", json!({ "schedule": ghost }));
+    assert_eq!(error_data_code(&res), "not_found", "{res}");
+
+    // A secret-shaped prompt upserts fine but carries a server warning.
+    let saved = call(
+        &mut host,
+        "schedule/upsert",
+        json!({ "schedule": base_schedule("deploy using api_key=my_secret_99") }),
+    );
+    assert!(saved.get("error").is_none(), "{saved}");
+    let schedule_id = saved["result"]["schedule"]["id"]
+        .as_str()
+        .expect("schedule id")
+        .to_string();
+    let warnings = saved["result"]["schedule"]["warnings"]
+        .as_array()
+        .expect("warnings array");
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.as_str().is_some_and(|text| !text.is_empty())),
+        "secret-shaped prompt must warn: {saved}"
+    );
+    assert!(
+        saved["result"]["schedule"]["next_run_at_ms"].is_number(),
+        "{saved}"
+    );
+
+    let listed = call(&mut host, "schedule/list", json!({ "workspace_id": ws_id }));
+    assert_eq!(
+        listed["result"]["schedules"].as_array().map(Vec::len),
+        Some(1),
+        "{listed}"
+    );
+    assert_eq!(
+        listed["result"]["schedules"][0]["id"], schedule_id,
+        "{listed}"
+    );
+
+    // run_now materializes one queued run; a second conflicts.
+    let now = call(
+        &mut host,
+        "schedule/run_now",
+        json!({ "schedule_id": schedule_id }),
+    );
+    assert!(now.get("error").is_none(), "{now}");
+    assert_eq!(now["result"]["state"], "queued", "{now}");
+    let run_id = now["result"]["run_id"]
+        .as_str()
+        .expect("run_id")
+        .to_string();
+
+    let again = call(
+        &mut host,
+        "schedule/run_now",
+        json!({ "schedule_id": schedule_id }),
+    );
+    assert_eq!(error_data_code(&again), "run_state_conflict", "{again}");
+
+    let runs = call(&mut host, "run/list", json!({ "schedule_id": schedule_id }));
+    assert_eq!(
+        runs["result"]["runs"].as_array().map(Vec::len),
+        Some(1),
+        "{runs}"
+    );
+    assert_eq!(runs["result"]["runs"][0]["id"], run_id, "{runs}");
+    assert_eq!(runs["result"]["runs"][0]["state"], "queued", "{runs}");
+
+    let detail = call(&mut host, "run/get", json!({ "run_id": run_id }));
+    assert!(detail.get("error").is_none(), "{detail}");
+    assert_eq!(detail["result"]["run"]["id"], run_id, "{detail}");
+    assert_eq!(detail["result"]["run"]["state"], "queued", "{detail}");
+
+    // Retry requires failed/interrupted; a queued run conflicts.
+    let retry = call(&mut host, "run/retry", json!({ "run_id": run_id }));
+    assert_eq!(error_data_code(&retry), "run_state_conflict", "{retry}");
+
+    // Pause flips only the paused flag.
+    let paused = call(
+        &mut host,
+        "schedule/pause",
+        json!({ "schedule_id": schedule_id, "paused": true }),
+    );
+    assert!(paused.get("error").is_none(), "{paused}");
+    assert_eq!(paused["result"]["paused"], true, "{paused}");
+    let listed = call(&mut host, "schedule/list", json!({ "workspace_id": ws_id }));
+    assert_eq!(listed["result"]["schedules"][0]["paused"], true, "{listed}");
+
+    // Cancel terminates the run; cancel/retry afterwards conflict.
+    let cancelled = call(&mut host, "run/cancel", json!({ "run_id": run_id }));
+    assert!(cancelled.get("error").is_none(), "{cancelled}");
+    assert_eq!(cancelled["result"]["state"], "cancelled", "{cancelled}");
+
+    let recancel = call(&mut host, "run/cancel", json!({ "run_id": run_id }));
+    assert_eq!(
+        error_data_code(&recancel),
+        "run_state_conflict",
+        "{recancel}"
+    );
+    let retry = call(&mut host, "run/retry", json!({ "run_id": run_id }));
+    assert_eq!(error_data_code(&retry), "run_state_conflict", "{retry}");
+
+    let cancelled_runs = call(
+        &mut host,
+        "run/list",
+        json!({ "schedule_id": schedule_id, "state": "cancelled" }),
+    );
+    assert_eq!(
+        cancelled_runs["result"]["runs"].as_array().map(Vec::len),
+        Some(1),
+        "{cancelled_runs}"
+    );
+
+    // Removing the schedule empties the workspace list.
+    let removed = call(
+        &mut host,
+        "schedule/remove",
+        json!({ "schedule_id": schedule_id }),
+    );
+    assert!(removed.get("error").is_none(), "{removed}");
+    let listed = call(&mut host, "schedule/list", json!({ "workspace_id": ws_id }));
+    assert_eq!(listed["result"]["schedules"], json!([]), "{listed}");
+
+    host.close_input();
+    assert!(host.wait_for_exit(Duration::from_secs(2)).is_some());
 }

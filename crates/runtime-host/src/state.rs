@@ -373,6 +373,7 @@ pub struct HostState {
     pub(crate) lsp: Arc<crate::lsp::LspManager>,
     pub skills: Arc<crate::skills::SkillManager>,
     pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
+    pub scheduler: Arc<crate::scheduler::Scheduler>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub hook_approvals: Arc<HookApprovalStore>,
     pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,
@@ -567,6 +568,11 @@ impl HostState {
             Arc::clone(&host_log),
             shutdown.clone(),
         ));
+        let scheduler = crate::scheduler::Scheduler::open(
+            &profile_root.schedules_path(),
+            Arc::new(crate::scheduler::SystemClock::new()),
+        )
+        .map_err(|error| io::Error::other(error.to_string()))?;
         let state = Arc::new(Self {
             profile: paths.profile,
             paths,
@@ -591,6 +597,7 @@ impl HostState {
             lsp,
             skills,
             checkpoints,
+            scheduler,
             supervisor,
             hook_approvals,
             mcp_credentials,
@@ -681,6 +688,41 @@ impl HostState {
                 }
             }
         });
+        // Background scheduler tick (DES-G5-305): re-read due rows at
+        // least every 30 s (15 s here, first pass immediately) so wall
+        // clock jumps are picked up on the next pass. No executor is
+        // wired yet (phase H2), so ticks materialize durably queued runs.
+        let tick_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(15));
+            loop {
+                tokio::select! {
+                    () = tick_state.shutdown.cancelled() => break,
+                    _ = interval.tick() => {
+                        let settings = tick_state.settings_snapshot();
+                        let background = settings
+                            .background
+                            .clone()
+                            .unwrap_or_default();
+                        let busy = |workspace_id: &WorkspaceId| {
+                            tick_state
+                                .workspace(workspace_id)
+                                .is_some_and(|actor| actor.busy_turn().is_some())
+                        };
+                        if let Err(error) = tick_state.scheduler.tick(
+                            background.enabled,
+                            background.max_parallel_runs.get(),
+                            &busy,
+                        ) {
+                            tick_state.log.log(
+                                "scheduler_tick_failed",
+                                json!({ "error": error.to_string() }),
+                            );
+                        }
+                    }
+                }
+            }
+        });
         state.log.log(
             "host_started",
             json!({ "profile": format!("{:?}", state.profile) }),
@@ -717,6 +759,7 @@ impl HostState {
     }
 
     pub fn attach_notifier(&self, notifier: crate::rpc::Notifier) {
+        self.scheduler.attach_notifier(notifier.clone());
         if let Ok(mut slot) = self.notifier.write() {
             *slot = Some(notifier);
         }

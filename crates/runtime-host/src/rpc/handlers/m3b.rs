@@ -1,12 +1,11 @@
-//! M3b capability group stub handlers (`schedule/*`, `run/*`,
+//! M3b capability group handlers (`schedule/*`, `run/*`,
 //! `approvals/*`, `background/set_enabled`, `manager/summary`, `acp/*`).
 //!
-//! Phase H0 registers every M3b RPC with strict DTO validation and safe
-//! defaults: list/summary methods return empty results, lookup/mutating
-//! methods return [`ErrorCode::NotFound`] until their owning phase
-//! implements behaviour, and `acp/agents/probe` reports the agent as
-//! unreachable. `background/set_enabled` is the one narrow write the tray
-//! needs, so it flips only `HostSettings.background.enabled` for real.
+//! Phase H1 implements `schedule/*` and `run/*` at store level on the
+//! scheduler (no session is opened for a run yet; execution is phase
+//! H2). `approvals/*`, `manager/summary` and `acp/*` keep their H0 stub
+//! defaults until their owning phases. `background/set_enabled` flips
+//! only `HostSettings.background.enabled`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -18,14 +17,26 @@ use windagent_protocol::v3::{
     AcpRegistryParams, AcpRegistryResult, ApprovalsDecideParams, ApprovalsListParams,
     ApprovalsListResult, BACKGROUND_SET_ENABLED, BackgroundSetEnabledParams,
     BackgroundSetEnabledResult, ErrorCode, MANAGER_SUMMARY, ManagerSummaryParams,
-    ManagerSummaryResult, RUN_CANCEL, RUN_GET, RUN_LIST, RUN_RETRY, RunCancelParams, RunGetParams,
-    RunListParams, RunListResult, RunRetryParams, SCHEDULE_LIST, SCHEDULE_PAUSE, SCHEDULE_REMOVE,
-    SCHEDULE_RUN_NOW, SCHEDULE_UPSERT, ScheduleListParams, ScheduleListResult, SchedulePauseParams,
-    ScheduleRemoveParams, ScheduleRunNowParams, ScheduleTrigger, ScheduleUpsertParams,
+    ManagerSummaryResult, RUN_CANCEL, RUN_GET, RUN_LIST, RUN_RETRY, RunCancelParams,
+    RunCancelResult, RunGetParams, RunGetResult, RunListParams, RunListResult, RunRetryParams,
+    RunRetryResult, SCHEDULE_LIST, SCHEDULE_PAUSE, SCHEDULE_REMOVE, SCHEDULE_RUN_NOW,
+    SCHEDULE_UPSERT, ScheduleListParams, ScheduleListResult, SchedulePauseParams,
+    SchedulePauseResult, ScheduleRemoveParams, ScheduleRemoveResult, ScheduleRunNowParams,
+    ScheduleRunNowResult, ScheduleUpsertParams, ScheduleUpsertResult,
 };
 
-use super::{HandlerResult, HostContext, parse, to_value};
+use super::{HandlerResult, HostContext, parse, to_value, validate_model};
 use crate::rpc::Router;
+use crate::scheduler::SchedulerError;
+
+fn scheduler_error(error: SchedulerError) -> ErrorCode {
+    match error {
+        SchedulerError::NotFound => ErrorCode::NotFound,
+        SchedulerError::InvalidParams(_) => ErrorCode::InvalidParams,
+        SchedulerError::Conflict { run_id, state } => ErrorCode::RunStateConflict { run_id, state },
+        SchedulerError::ClaimLost { .. } | SchedulerError::Internal(_) => ErrorCode::Internal,
+    }
+}
 
 pub(crate) fn register_schedules(router: &mut Router) {
     router.register(SCHEDULE_LIST, "schedules", |ctx, params| {
@@ -84,75 +95,138 @@ pub(crate) fn register_acp(router: &mut Router) {
     });
 }
 
-async fn schedule_list(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: ScheduleListParams = parse(params)?;
-    to_value(ScheduleListResult {
-        schedules: Vec::new(),
+async fn schedule_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: ScheduleListParams = parse(params)?;
+    let schedules = ctx
+        .state()
+        .scheduler
+        .list_schedules(params.workspace_id.as_ref())
+        .map_err(scheduler_error)?;
+    to_value(ScheduleListResult { schedules })
+}
+
+async fn schedule_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: ScheduleUpsertParams = parse(params)?;
+    let state = ctx.state();
+    let schedule = &params.schedule;
+    // Pure trigger/ceiling validation first (invalid_params), then the
+    // workspace/model/delegation checks (DES-G5-313 error table).
+    crate::scheduler::validate_schedule_input(schedule).map_err(scheduler_error)?;
+    if state.record(&schedule.workspace_id).is_none() {
+        return Err(ErrorCode::NotFound);
+    }
+    if let Some(model_ref) = &schedule.model_ref {
+        validate_model(state, model_ref).await?;
+    }
+    // H3 owns the durable probe store (DES-G5-315); until then no agent
+    // can hold a successful probe, so delegation is refused at upsert.
+    if let Some(agent_id) = schedule.delegate_agents.first() {
+        return Err(ErrorCode::AcpNotProbed {
+            agent_id: agent_id.clone(),
+        });
+    }
+    let saved = state
+        .scheduler
+        .upsert_schedule(params.schedule)
+        .map_err(scheduler_error)?;
+    to_value(ScheduleUpsertResult { schedule: saved })
+}
+
+async fn schedule_remove(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: ScheduleRemoveParams = parse(params)?;
+    ctx.state()
+        .scheduler
+        .remove_schedule(&params.schedule_id)
+        .map_err(scheduler_error)?;
+    to_value(ScheduleRemoveResult {
+        schedule_id: params.schedule_id,
     })
 }
 
-async fn schedule_upsert(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: ScheduleUpsertParams = parse(params)?;
-    let schedule = &params.schedule;
-    // Pure DTO checks the owning phase (H1) also performs; fuller trigger
-    // and catalog validation lands with the scheduler store there.
-    match &schedule.trigger {
-        ScheduleTrigger::Every { every_seconds } if every_seconds.get() < 60 => {
-            return Err(ErrorCode::InvalidParams);
-        }
-        ScheduleTrigger::Cron { expr, .. } if expr.trim().is_empty() => {
-            return Err(ErrorCode::InvalidParams);
-        }
-        _ => {}
-    }
-    for ceiling in [
-        schedule.per_run_max_turns,
-        schedule.per_run_max_tokens,
-        schedule.per_run_timeout_secs,
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if ceiling.get() == 0 {
-            return Err(ErrorCode::InvalidParams);
-        }
-    }
-    Err(ErrorCode::NotFound)
+async fn schedule_run_now(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: ScheduleRunNowParams = parse(params)?;
+    let run_id = ctx
+        .state()
+        .scheduler
+        .run_now(&params.schedule_id)
+        .map_err(scheduler_error)?;
+    to_value(ScheduleRunNowResult {
+        run_id,
+        state: windagent_protocol::v3::RunState::Queued,
+    })
 }
 
-async fn schedule_remove(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: ScheduleRemoveParams = parse(params)?;
-    Err(ErrorCode::NotFound)
+async fn schedule_pause(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: SchedulePauseParams = parse(params)?;
+    ctx.state()
+        .scheduler
+        .set_paused(&params.schedule_id, params.paused)
+        .map_err(scheduler_error)?;
+    to_value(SchedulePauseResult {
+        schedule_id: params.schedule_id,
+        paused: params.paused,
+    })
 }
 
-async fn schedule_run_now(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: ScheduleRunNowParams = parse(params)?;
-    Err(ErrorCode::NotFound)
+async fn run_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: RunListParams = parse(params)?;
+    // Same default/clamp as session/list; state filtering is validated by
+    // DTO parsing (unknown state values are invalid_params).
+    let limit = params
+        .limit
+        .map(|value| value.get())
+        .unwrap_or(50)
+        .clamp(1, 200) as usize;
+    let runs = ctx
+        .state()
+        .scheduler
+        .list_runs(
+            params.schedule_id.as_ref(),
+            params.workspace_id.as_ref(),
+            params.state,
+            limit,
+        )
+        .map_err(scheduler_error)?
+        .iter()
+        .map(crate::scheduler::RunRow::to_summary)
+        .collect();
+    to_value(RunListResult { runs })
 }
 
-async fn schedule_pause(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: SchedulePauseParams = parse(params)?;
-    Err(ErrorCode::NotFound)
+async fn run_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: RunGetParams = parse(params)?;
+    let run = ctx
+        .state()
+        .scheduler
+        .run_detail(&params.run_id)
+        .map_err(scheduler_error)?;
+    to_value(RunGetResult { run })
 }
 
-async fn run_list(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: RunListParams = parse(params)?;
-    to_value(RunListResult { runs: Vec::new() })
+async fn run_cancel(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: RunCancelParams = parse(params)?;
+    let state = ctx
+        .state()
+        .scheduler
+        .cancel_run(&params.run_id)
+        .map_err(scheduler_error)?;
+    to_value(RunCancelResult {
+        run_id: params.run_id,
+        state,
+    })
 }
 
-async fn run_get(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: RunGetParams = parse(params)?;
-    Err(ErrorCode::NotFound)
-}
-
-async fn run_cancel(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: RunCancelParams = parse(params)?;
-    Err(ErrorCode::NotFound)
-}
-
-async fn run_retry(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: RunRetryParams = parse(params)?;
-    Err(ErrorCode::NotFound)
+async fn run_retry(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: RunRetryParams = parse(params)?;
+    let state = ctx
+        .state()
+        .scheduler
+        .retry_run(&params.run_id)
+        .map_err(scheduler_error)?;
+    to_value(RunRetryResult {
+        run_id: params.run_id,
+        state,
+    })
 }
 
 async fn approvals_list(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {

@@ -24,7 +24,8 @@ use windagent_protocol::{
     v3::{
         BROWSER_UPDATE, BrowserUpdate, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HOST_UPDATE, HostUpdate,
         HostUpdateNotification, IMPLICIT_CAPABILITY, LSP_STATUS, LspStatusNotification, MCP_STATUS,
-        McpStatusNotification, RpcError, SESSION_UPDATE, SKILLS_CHANGED, SafeU64,
+        McpStatusNotification, RUNS_CHANGED, RpcError, RunsChangedNotification, SCHEDULES_CHANGED,
+        SESSION_UPDATE, SKILLS_CHANGED, SafeU64, SchedulesChangedNotification,
         SessionUpdateNotification, SkillsChangedNotification, WORKSPACE_UPDATE,
         WorkspaceUpdateNotification, write_frame,
     },
@@ -182,6 +183,14 @@ impl Notifier {
     #[allow(dead_code)] // consumed by later M3a phases.
     pub async fn notify_skills_changed(&self, changed: SkillsChangedNotification) {
         self.send(SKILLS_CHANGED, changed).await;
+    }
+
+    pub async fn notify_schedules_changed(&self, changed: SchedulesChangedNotification) {
+        self.send(SCHEDULES_CHANGED, changed).await;
+    }
+
+    pub async fn notify_runs_changed(&self, changed: RunsChangedNotification) {
+        self.send(RUNS_CHANGED, changed).await;
     }
 
     async fn send<T: Serialize>(&self, method: &str, params: T) {

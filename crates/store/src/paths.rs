@@ -52,6 +52,11 @@ impl ProfileRoot {
         self.root.join("usage").join("budgets.sqlite")
     }
 
+    /// Background scheduler store, beside the budget ledger (DES-G5-302).
+    pub fn schedules_path(&self) -> PathBuf {
+        self.root.join("usage").join("schedules.sqlite")
+    }
+
     pub fn audit_dir(&self) -> PathBuf {
         self.root.join("audit")
     }
@@ -174,6 +179,10 @@ mod tests {
         assert_eq!(
             profile.index_path(),
             PathBuf::from("C:/profile/index/windagent.sqlite")
+        );
+        assert_eq!(
+            profile.schedules_path(),
+            PathBuf::from("C:/profile/usage/schedules.sqlite")
         );
         assert_eq!(
             profile.audit_path(2026, 1),

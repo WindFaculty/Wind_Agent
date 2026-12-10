@@ -12,10 +12,12 @@ g2-test-directives = []
 [dependencies]
 flate2.workspace = true
 futures-util.workspace = true
+jiff.workspace = true
 lsp-types.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rmcp.workspace = true
+rusqlite.workspace = true
 tempfile.workspace = true
 serde.workspace = true
 serde_json.workspace = true
