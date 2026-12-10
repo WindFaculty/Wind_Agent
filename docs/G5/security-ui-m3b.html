@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G5-013">
+  <meta name="winddoc:type" content="design">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Bảo mật và giao diện M3b · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G5 · Kiến trúc M3</a></li>
+        <li aria-current="page">Bảo mật và giao diện M3b</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="security-ui-m3b.html" aria-current="page">Bảo mật và giao diện M3b</a></li>
+        <li><a href="implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G5-013" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G5 · Thiết kế M3b</p>
+          <h1>Bảo mật và giao diện M3b</h1>
+          <p class="lede">Mười cơ chế bảo mật của M3b cho run không người trực — chế độ quyền nền và giới hạn cứng của nó, hộp thư phê duyệt, kiểm toán tự duyệt, cô lập worktree, tin cậy agent ACP, toàn vẹn registry, tray/autostart, nội dung thông báo, bí mật trong lịch và hooks trong run nền — cùng chín thực thể giao diện cho manager chạy nền: view ở activity bar, hộp thư phê duyệt, trình soạn lịch, chi tiết run, bộ chọn ACP, Settings tray, menu tray và quy tắc bàn phím/aria.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G5-013</code></dd></div>
+            <div><dt>Loại</dt><dd>design</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Trang này là nguồn chuẩn cho phần bảo mật và giao diện của M3b. Hình dạng dây (bảng <code>schedules</code>/<code>runs</code>, RPC, thông báo) thuộc <a data-ref="DOC-G5-012" data-relation="references" href="manager-m3b.html#DOC-G5-012">DOC-G5-012</a>; trang này chốt quy tắc tin cậy phía sau chúng và người dùng thấy/bấm gì trong manager. Mọi quyết định ở đây chịu ba ADR đang viết: <a data-ref="ADR-G5-010" data-relation="references" href="../adr/ADR-G5-010-background-runs-scheduler.html#ADR-G5-010">ADR-G5-010 · Bộ lập lịch và run nền</a>, <a data-ref="ADR-G5-011" data-relation="references" href="../adr/ADR-G5-011-acp-client-registry.html#ADR-G5-011">ADR-G5-011 · Client ACP và registry</a>, <a data-ref="ADR-G5-012" data-relation="references" href="../adr/ADR-G5-012-background-permissions-tray-shell.html#ADR-G5-012">ADR-G5-012 · Quyền nền và vỏ tray</a>.</p>
+
+          <section id="cac-co-che-bao-mat-m3b">
+            <h2>Mười cơ chế bảo mật M3b</h2>
+            <p>Mười thực thể dưới đây phủ: chế độ quyền nền và giới hạn của nó, hộp thư phê duyệt, kiểm toán tự duyệt, cô lập worktree, tin cậy agent ACP, toàn vẹn khi tải registry, tray/autostart/single-instance, nội dung thông báo desktop, bí mật trong dữ liệu lịch và hooks trong run nền.</p>
+
+            <section id="SEC-G5-101" data-type="security" data-status="draft">
+              <h3>SEC-G5-101 · Chế độ quyền nền và giới hạn của nó</h3>
+              <p><strong>Mục tiêu:</strong> run không người trực không bao giờ có nhiều quyền hơn phiên tương tác, và lựa chọn “tự duyệt trong workspace” của chủ dự án chỉ nới đúng hai nhóm đã liệt kê tường minh dưới đây — không thành đường vòng qua policy. Bảng này là nguồn chuẩn; <a href="manager-m3b.html#DES-G5-308">DES-G5-308</a> phản chiếu nó.</p>
+              <p><strong>Cơ chế:</strong> <code>evaluate()</code> trong <code>crates/policy/src/decision.rs</code> chỉ sinh <code>Ask</code> cho các nhóm sau — đọc/ghi và lệnh cục bộ lành tính trong workspace là <code>Allow</code> ngay từ policy, không phải <code>Ask</code> chờ tự duyệt. Chế độ nền ánh xạ từng nhóm:</p>
+              <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-quyen-nen">
+                <table>
+                  <caption id="bang-quyen-nen">Các nhóm sinh Ask trong decision.rs và quyết định của từng nhóm trong run nền</caption>
+                  <thead><tr><th scope="col">Quyết định gốc / nhóm</th><th scope="col">Điều kiện</th><th scope="col">Trong run nền</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row"><code>Deny</code></th><td>bất kỳ (đường bảo vệ, scheme không phải http/https, nhập vào trường mật khẩu/OTP, deny list)</td><td>Giữ nguyên <code>Deny</code>; không có đường cấu hình nới</td></tr>
+                    <tr><th scope="row"><code>Allow</code></th><td>không thuộc mẫu trình duyệt private-network ở hàng dưới và (với MCP) server nằm trong <code>mcp_servers</code> của lịch</td><td>Chạy như bình thường; vẫn qua cổng chế độ phiên và sandbox hiện có</td></tr>
+                    <tr><th scope="row"><code>Ask</code> · Đọc/ghi tệp bí mật (<code>SecretFile</code>)</th><td>kể cả trong workspace</td><td><code>needs_approval</code>; hủy lượt, ghi <code>pending_approval</code> (SEC-G5-102)</td></tr>
+                    <tr><th scope="row"><code>Ask</code> · Đọc/ghi ngoài workspace; <code>MemoryWrite</code> phạm vi user (<code>OutsideWorkspace</code>)</th><td>—</td><td><code>needs_approval</code></td></tr>
+                    <tr><th scope="row"><code>Ask</code> · Xóa tệp (<code>Delete</code>)</th><td>đường chuẩn hóa trong workspace thực thi, không thuộc đường bí mật</td><td>Tự duyệt một lần + ghi kiểm toán (SEC-G5-103) — nhóm tự duyệt 1 trong 2</td></tr>
+                    <tr><th scope="row"><code>Ask</code> · Xóa tệp (<code>Delete</code>)</th><td>ngoài workspace hoặc đường bí mật</td><td><code>needs_approval</code></td></tr>
+                    <tr><th scope="row"><code>Ask</code> · Lệnh nhạy cảm từ phân loại lệnh (<code>Delete</code> / <code>InstallOrDownload</code> / <code>GitRemoteOrReset</code> / <code>OutsideWorkspace</code> / <code>SecretFile</code>), gồm lệnh động (<code>IEX</code>, <code>Start-Process</code>, pwsh mã hóa) và <code>network: true</code></th><td>toàn bộ khớp phân loại chỉ có <code>Delete</code>; cwd và mọi đường tuyệt đối trong lệnh đều trong workspace; không <code>network</code>; không mạng/cài đặt/git từ xa/lịch sử/hệ thống</td><td>Tự duyệt + ghi kiểm toán — nhóm tự duyệt 2 trong 2. Thiếu bất kỳ điều kiện nào (kể cả chỉ một khớp <code>InstallOrDownload</code>/<code>GitRemoteOrReset</code>/ngoài workspace/bí mật) thì <code>needs_approval</code></td></tr>
+                    <tr><th scope="row"><code>Ask</code> · Fetch mạng riêng (<code>PrivateNetwork</code>)</th><td>địa chỉ đã phân giải không công khai</td><td><code>needs_approval</code></td></tr>
+                    <tr><th scope="row"><code>Allow</code> · Điều hướng trình duyệt (<code>BrowserOpen</code>) tới loopback/link-local/private</th><td>URL/host đích rơi vào các dải không công khai nêu trên</td><td><code>needs_approval</code> — đây là <strong>kiểm tra mới trong bộ đánh giá nền ở H2</strong>: <code>evaluate()</code> tương tác chỉ chặn scheme cho <code>BrowserOpen</code> và cho <code>Allow</code> cả localhost, nên bộ đánh giá nền phân giải/phân loại IP đích của điều hướng trình duyệt trước khi cho chạy</td></tr>
+                    <tr><th scope="row"><code>Ask</code> · Trình duyệt gửi biểu mẫu / credential / tải tệp (<code>BrowserSubmit</code> / <code>BrowserCredential</code> / <code>BrowserDownload</code>)</th><td>—</td><td><code>needs_approval</code> cả ba</td></tr>
+                    <tr><th scope="row"><code>Ask/Allow</code> · Tool MCP (<code>ExternalAgent</code> từ <code>ExternalToolCall</code>)</th><td>server ngoài danh sách cho phép <code>mcp_servers</code> của lịch (mặc định rỗng)</td><td>Dừng <code>needs_approval</code> dù policy gốc là <code>Allow</code> nhờ read-only hint hay khóa nhớ</td></tr>
+                    <tr><th scope="row"><code>Ask/Allow</code> · Tool MCP</th><td>server trong <code>mcp_servers</code></td><td>Giữ quy tắc hiện có trong danh sách đó: read-only hint hoặc khóa nhớ <code>(server, tool, schema_hash)</code> cho <code>Allow</code>, ngược lại <code>needs_approval</code></td></tr>
+                    <tr><th scope="row"><code>Ask</code> · Lần đầu <code>spawn_agent</code> ngoài (<code>ExternalAgent</code>)</th><td>đích ngoài nằm trong <code>delegate_agents</code> đã khai báo</td><td>Tùy chọn nội bộ của phiên do host session factory gắn xóa yêu cầu hỏi này <em>và</em> giới hạn đích ngoài đúng danh sách đó (DES-G5-306); ngoài danh sách thì <code>needs_approval</code></td></tr>
+                    <tr><th scope="row"><code>Ask</code> · Quyền ACP <code>session/request_permission</code></th><td>agent đã khai báo trong <code>delegate_agents</code>, mọi <code>location</code> chuẩn hóa (đã phân giải junction/symlink) nằm trong workspace thực thi, <code>kind ∈ {read, edit, search}</code></td><td>Được cho phép đúng phạm vi đó; <code>execute</code>/<code>fetch</code>/<code>delete</code>/<code>move</code>, location ngoài workspace hoặc thiếu location thì <code>needs_approval</code> (SEC-G5-105)</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul>
+                <li>Phạm vi “trong workspace” kiểm trên đường đã chuẩn hóa so với gốc workspace thực thi của run (worktree nếu có, nếu không là workspace dùng chung), không trên chuỗi do model tự khai; với lệnh, mọi khớp phân loại đều phải thỏa điều kiện của hàng lệnh ở bảng trên chứ không chỉ hạng mục thắng hạng của <code>evaluate()</code>; không phân loại được thì coi như ngoài phạm vi (fail-closed về hộp thư).</li>
+                <li>Chế độ nền chỉ gắn cho phiên của run; cùng một quyết định trong phiên tương tác vẫn hỏi người như M2/M3a. Đổi phiên thường thành run nền giữa chừng không tồn tại.</li>
+                <li><code>evaluate()</code> của policy tương tác không bị viết lại: bộ đánh giá nền là lớp ánh xạ phía trên kết quả của nó cộng đúng hai kiểm tra nền mới đã nêu (IP đích của <code>BrowserOpen</code> và danh sách cho phép MCP <code>mcp_servers</code>).</li>
+                <li>Hooks nằm ngoài bảng quyền này: chúng chạy theo SEC-G5-110 (đã duyệt theo hash mới chạy, chưa duyệt/đã đổi thì bỏ qua và báo cáo) và không được bảng Ask này tự duyệt thay.</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> ranh giới workspace là ranh giới đường dẫn, không phải ranh giới nội dung: trong workspace vẫn có tệp nhạy cảm mà policy phân loại riêng — các phân loại đó rơi vào hàng <code>Ask</code> phải <code>needs_approval</code> ở bảng trên, không được tự duyệt chỉ vì nằm trong workspace. Hai nhóm tự duyệt duy nhất (xóa trong workspace không bí mật; lệnh <code>Delete</code> toàn bộ trong workspace, không mạng/cài đặt/git/hệ thống) cố ý hẹp hơn câu chữ “tự duyệt trong workspace” của lựa chọn gốc — câu chữ rộng đó không thành quy tắc chạy được vì policy không sinh <code>Ask</code> lành tính trong workspace.</p>
+              <p><strong>Kiểm chứng:</strong> ma trận test chế độ nền ở H2 gồm từng hàng của bảng trên (đặc biệt lệnh trộn nhiều khớp phân loại, BrowserOpen vào localhost/link-local/private, MCP đã nhớ nhưng server ngoài allow-list) và phải đạt NFR-M3B-005 (0 tự duyệt nhầm).</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-012" data-relation="references" href="../adr/ADR-G5-012-background-permissions-tray-shell.html#ADR-G5-012">ADR-G5-012 · Quyền nền và vỏ tray</a> ·
+                  <a data-ref="DES-G5-308" data-relation="references" href="manager-m3b.html#DES-G5-308">DES-G5-308 · Chế độ quyền nền</a> ·
+                  <a data-ref="REQ-M3B-005" data-relation="references" href="manager-m3b.html#REQ-M3B-005">REQ-M3B-005</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G5-102" data-type="security" data-status="draft">
+              <h3>SEC-G5-102 · Hộp thư phê duyệt</h3>
+              <p><strong>Mục tiêu:</strong> mọi lần run nền cần con người đều thành một mục thấy được trong manager, duyệt/từ chối tại chỗ, và quyết định đó chỉ có hiệu lực cho đúng hành động đã dừng run.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li>Hộp thư chỉ chứa phê duyệt của <strong>run nền</strong>. Khi run nền gặp <code>Ask</code> không được tự duyệt, host hủy lượt hiện tại (không giữ token của <code>PermissionBroker</code>), ghi vào hàng <code>runs</code> một <code>pending_approval</code> JSON gồm hạng mục, lý do, chi tiết đã lọc đỏ (đường dẫn tương đối trong workspace khi có; ngoài workspace chỉ hiện đường đã lọc đỏ theo <code>redact_secrets</code>) và <code>action_key</code> = hash của category cộng details đã chuẩn hóa, rồi kết thúc attempt ở <code>needs_approval</code>. <code>approvals/list</code> đọc đúng các hàng đó (DES-G5-314). Phê duyệt của phiên tương tác ở lại giao diện phiên qua <code>permission/respond</code>; hộp thư này không hợp nhất chúng và không thay đổi broker.</li>
+                <li>Duyệt bằng <code>approvals/decide {run_id, action_key, decision}</code>: khóa gửi lên phải khớp <code>action_key</code> đã lưu nếu không quyết định bị từ chối như quyết định cũ (stale) — một cú bấm trên mục đã đổi không thể duyệt hành động khác. Duyệt khớp thì khóa vào <code>preapproved_keys</code> của run và run về <code>queued</code> thành attempt mới chạy lại từ đầu prompt (từ chối thì <code>cancelled</code>, lịch vẫn chạy mốc kế). Attempt mới tự duyệt lại đúng khi gặp hành động trùng khóa đã duyệt; hành động khác vẫn qua bảng SEC-G5-101 từ đầu. Không có ô “luôn cho phép” bền.</li>
+                <li>Attempt chạy lại sau duyệt tuân theo DES-G5-306: run worktree loại bỏ worktree cũ và tạo worktree mới; run dùng chung khôi phục workspace về checkpoint đầu attempt trước. Nói thẳng với người dùng ở chi tiết run: lần chạy lại thực thi lại từ prompt đầu, tác dụng phụ trước điểm dừng bị cuốn lại trừ tác dụng ngoài không cuốn được như cuộc gọi mạng đã phát sinh.</li>
+                <li>Mục hộp thư không tự hết hạn thành tự duyệt: run chờ duyệt bao lâu cũng vẫn <code>needs_approval</code> cho tới khi người xử lý hoặc hủy run; host khởi động lại giữ nguyên mục kèm <code>pending_approval</code> (hàng trên đĩa), khác cơ chế <code>PermissionRequested</code> hết hạn cuối lượt của phiên tương tác. Run <code>needs_approval</code> cũng tính là run đang hoạt động của lịch (không materialize chồng, DES-G5-305).</li>
+                <li>Mở chi tiết run từ hộp thư cho xem bối cảnh đầy đủ (phiên của attempt đã dừng, checkpoint đầu attempt, diff đã tạo tới lúc dừng) trước khi quyết; nút duyệt luôn nêu rõ hành động sắp cho phép bằng chữ kèm nhãn chạy lại từ đầu prompt.</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> khóa đã duyệt chỉ khớp đúng category + details đã chuẩn hóa tại điểm dừng; model ở attempt mới có thể đề xuất hành động tương tự khác tham số, khi đó policy đánh giá lại và có thể dừng lần hai — hộp thư xử lý từng hành động một, và lần chạy lại tốn lại phần việc trước điểm dừng thay vì nối tiếp tại điểm dừng.</p>
+              <p><strong>Kiểm chứng:</strong> test hộp thư ở H2/H5: quyết định với <code>action_key</code> cũ bị từ chối, duyệt khớp chạy lại thành attempt mới đúng khóa đã lưu, từ chối hủy run, khởi động lại host giữ nguyên mục chờ.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-012" data-relation="references" href="../adr/ADR-G5-012-background-permissions-tray-shell.html#ADR-G5-012">ADR-G5-012 · Quyền nền và vỏ tray</a> ·
+                  <a data-ref="DES-G5-314" data-relation="references" href="manager-m3b.html#DES-G5-314">DES-G5-314 · approvals/list, manager/summary và thông báo run</a> ·
+                  <a data-ref="SEC-G5-101" data-relation="references" href="#SEC-G5-101">SEC-G5-101</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G5-103" data-type="security" data-status="draft">
+              <h3>SEC-G5-103 · Kiểm toán tự duyệt nền</h3>
+              <p><strong>Mục tiêu:</strong> không có lần tự duyệt nền nào vô hình; mỗi lần đều truy vết ngược tới lịch, run và hành động đã cho phép.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li>Thêm biến thể <code>BackgroundAutoAllow</code> vào <code>AuditKind</code> (<code>crates/store/src/audit.rs</code>) và ghi đúng một bản ghi cho mỗi lần tự duyệt thuộc hai nhóm duy nhất của SEC-G5-101 (xóa trong workspace không bí mật; lệnh <code>Delete</code> toàn bộ trong workspace, không mạng/cài đặt/git/hệ thống) — các <code>Ask</code> còn lại không tự duyệt nên không sinh bản ghi này.</li>
+                <li>Bản ghi gồm: <code>schedule_id</code>, <code>run_id</code>, <code>session_id</code>, hạng mục quyền (<code>PermissionCategory</code>), lý do policy gốc (chuỗi tiếng Việt của <code>decision.rs</code>), đường dẫn tương đối trong workspace hoặc tên hành động, và thời điểm. Mọi chuỗi qua <code>redact_secrets</code> trước khi ghi như các <code>AuditKind</code> hiện có.</li>
+                <li>Bản ghi kiểm toán cho tự duyệt nền không nằm trong event log của phiên như một item riêng: nó ở sổ kiểm toán của Host (cùng nơi các quyết định quyền hiện ghi <code>AuditKind::Permission</code>); chi tiết run chỉ liên kết tới run/lịch, không chép toàn bộ.</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> sổ kiểm toán ghi những gì policy đã quyết, không chứng minh model không tự suy diễn vượt mô tả hành động — lớp chặn vẫn là cổng chế độ, sandbox và chính phân loại của policy tại thời điểm chạy.</p>
+              <p><strong>Kiểm chứng:</strong> test H2 đếm bản ghi: một lần tự duyệt sinh đúng một bản ghi <code>BackgroundAutoAllow</code> đủ trường.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-012" data-relation="references" href="../adr/ADR-G5-012-background-permissions-tray-shell.html#ADR-G5-012">ADR-G5-012 · Quyền nền và vỏ tray</a> ·
+                  <a data-ref="DES-G5-308" data-relation="references" href="manager-m3b.html#DES-G5-308">DES-G5-308 · Chế độ quyền nền</a> ·
+                  <a data-ref="NFR-M3B-005" data-relation="references" href="manager-m3b.html#NFR-M3B-005">NFR-M3B-005</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G5-104" data-type="security" data-status="draft">
+              <h3>SEC-G5-104 · Cô lập worktree của run nền</h3>
+              <p><strong>Mục tiêu:</strong> run nền sửa mã không chạm cây làm việc đang dùng của người dùng, và phần nó thấy/phần nó để lại đều có chủ sở hữu rõ.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li>Worktree tạo từ HEAD đã commit; thay đổi chưa commit, tệp chưa tracked của người dùng không nằm trong worktree (DES-G5-307) — và trình soạn lịch phải nói rõ điều này trước khi người dùng chọn cô lập, để lịch không lặng lẽ làm việc trên mã cũ.</li>
+                <li>Registry là ghi trước (write-ahead) theo vòng đời <code>creating -&gt; ready -&gt; merging -&gt; discarded</code>: sinh trước id/đường dẫn và ghi hàng <code>creating</code> trước khi <code>git worktree add</code>, chuyển <code>ready</code> khi dùng được và <code>merging</code> lúc chốt/gộp. Lúc khởi động, host đối chiếu hàng registry với thư mục thật dưới thư mục worktrees của profile và với <code>git worktree list</code>: hàng không có thư mục bị loại khỏi dùng được, thư mục thật không có hàng được liệt kê như sót không gắn run — không chiều nào bị mù.</li>
+                <li>Worktree sót không bị host tự xóa: chỉ gộp tay, mở xem hoặc xóa có xác nhận trong manager; xóa đi qua <code>git worktree remove</code> sẵn có và cập nhật registry thành <code>discarded</code>. Hai đường host tự loại bỏ có chủ đích là thu hồi attempt và chạy lại sau duyệt (vứt worktree cũ, DES-G5-306) — không áp cho worktree sót chưa có quyết định của người.</li>
+                <li>Khóa workspace dùng chung (DES-G5-304) không áp cho run trong worktree riêng; ngược lại run dùng chung không bao giờ chạy song song với run nền khác trên cùng workspace đó.</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> worktree là cô lập theo cây phiên bản, không phải sandbox: tiến trình của run vẫn chạy bằng token người dùng và đọc được tệp ngoài worktree nếu policy/sandbox của từng lệnh cho phép; cô lập ở đây chống sửa trúng cây của người dùng, không thay thế sandbox lệnh (như đã ghi ở SEC-G5-001 của M3a cho Job Object).</p>
+              <p><strong>Kiểm chứng:</strong> test H2/NFR-M3B-003 giết host giữa run và kiểm danh sách sót.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-010" data-relation="references" href="../adr/ADR-G5-010-background-runs-scheduler.html#ADR-G5-010">ADR-G5-010 · Bộ lập lịch và run nền</a> ·
+                  <a data-ref="DES-G5-307" data-relation="references" href="manager-m3b.html#DES-G5-307">DES-G5-307 · Worktree registry và gộp kết quả</a> ·
+                  <a data-ref="REQ-M3B-004" data-relation="references" href="manager-m3b.html#REQ-M3B-004">REQ-M3B-004</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G5-105" data-type="security" data-status="draft">
+              <h3>SEC-G5-105 · Tin cậy agent ACP</h3>
+              <p><strong>Mục tiêu:</strong> agent ngoài qua ACP là mã chạy tùy ý của bên thứ ba; nó chỉ được dùng khi người đã biết và (với lần đầu/run nền) đã khai báo, và không có đường nào của nó tự nới policy của WindAgent.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li>Mọi phiên ACP chạy trong Job Object của đường agent ngoài hiện có (<code>crates/agent/src/external/acp.rs</code>, <code>kill_on_close</code>) với env đã lọc; <code>terminal: false</code> giữ nguyên — agent không được mượn terminal của WindAgent.</li>
+                <li><strong>Hai quyết định tách bạch:</strong> quyết định lần đầu dùng agent ngoài ở <code>spawn_agent</code> (đích ngoài trong <code>delegate_agents</code> thì tùy chọn nội bộ của phiên xóa yêu cầu hỏi và giới hạn đích đúng danh sách, DES-G5-306) khác với quyền trong phiên ACP ở <code>session/request_permission</code>. Quyết định thứ hai không suy từ khai báo ủy thác: khai báo chỉ mở cửa cho agent được xuất hiện, không tự duyệt từng quyền của nó.</li>
+                <li><strong>Phân loại quyền ACP fail-closed, không tin agent tự khai:</strong> <code>kind</code>/<code>rawInput</code> do agent gửi không được dùng để nới quyền. Trong run nền, một <code>session/request_permission</code> chỉ được tự cho phép khi cả ba điều kiện cùng đúng: agent nằm trong <code>delegate_agents</code> của lịch; mọi <code>location</code> phân giải được sau chuẩn hóa đường và phân giải junction/symlink đều nằm trong workspace/worktree thực thi của run (location thiếu hoặc không phân giải được thì không thỏa); và <code>kind</code> thuộc <code>read/edit/search</code>. <code>execute</code>, <code>fetch</code>, <code>delete</code>, <code>move</code> và mọi <code>kind</code> còn lại đều dừng run <code>needs_approval</code>. Ngoài run nền, quyền không phân loại được thì trả <code>cancelled</code> chứ không đoán cho phép.</li>
+                <li><strong>Client chỉ chọn <code>allow_once</code>:</strong> khi trả lời <code>session/request_permission</code>, client chọn đúng tùy chọn có <code>kind</code> là <code>allow_once</code>; agent chỉ đưa <code>allow_always</code> (kể cả đưa trước trong danh sách) thì client trả <code>cancelled</code> và trong run nền run dừng <code>needs_approval</code>. Không có “cho phép luôn” nào được tự chọn hay suy ra từ thứ tự lựa chọn của agent.</li>
+                <li>Proxy <code>fs/read_text_file</code> và <code>fs/write_text_file</code> đi qua Workspace Engine và policy như hiện có, ghi đều qua ChangeSet nguồn agent ngoài.</li>
+                <li>Trong run nền, dùng agent ngoài/ACP chỉ khi lịch khai báo <code>delegate_agents</code> bởi người; chưa khai báo thì dừng <code>needs_approval</code> (SEC-G5-101).</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> agent ACP tự chạy tool của chính nó nếu nó bỏ qua proxy <code>fs/*</code> — đây là giới hạn đã ghi ở tài liệu M2 và R7 xác nhận lại: quyền hỏi của WindAgent với agent ngoài là tư vấn, không phải biên thực thi; Job Object chặn vòng đời tiến trình chứ không chặn quyền đọc tệp của token người dùng. Rủi ro này phải hiện ở bộ chọn ACP (UI-G5-105), không để người dùng hiểu nhầm là đã được sandbox đầy đủ.</p>
+              <p><strong>Kiểm chứng:</strong> test H3 gồm danh sách tùy chọn chỉ có <code>allow_always</code> và <code>allow_always</code> đứng trước (đều phải <code>cancelled</code>/<code>needs_approval</code>); request_permission tự khai <code>read</code> nhưng location trỏ qua symlink ra ngoài workspace (phải dừng); từng <code>kind</code> ngoài <code>read/edit/search</code> trong run nền đã khai báo (phải dừng <code>needs_approval</code>); run nền chưa khai báo <code>delegate_agents</code> dừng đúng chỗ.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-011" data-relation="references" href="../adr/ADR-G5-011-acp-client-registry.html#ADR-G5-011">ADR-G5-011 · Client ACP và registry</a> ·
+                  <a data-ref="DES-G5-311" data-relation="references" href="manager-m3b.html#DES-G5-311">DES-G5-311 · Bắt tay và phương thức ACP</a> ·
+                  <a data-ref="SEC-G5-001" data-relation="references" href="security-m3a.html#SEC-G5-001">SEC-G5-001 · Mô hình tin cậy cho mã chạy tùy ý (M3a)</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G5-106" data-type="security" data-status="draft">
+              <h3>SEC-G5-106 · Toàn vẹn tải registry ACP</h3>
+              <p><strong>Mục tiêu:</strong> dữ liệu registry từ mạng không bao giờ thành lệnh được chạy nguyên văn; mất mạng không thành lý do chạy thứ chưa kiểm.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li>Registry JSON tải về được xử lý như dữ liệu không tin cậy: chỉ trích <code>id</code>, tên, phương thức cài đặt (<code>binary|npx|uvx</code>) và tham số tuyên bố; mọi chuỗi dạng lệnh/shell trong JSON bị bỏ qua, không bao giờ chuyển thẳng thành argv.</li>
+                <li>Phân giải ra đường tuyệt đối do Host tự làm trên PATH/PATHEXT hiện có (gồm cả thư mục npm của người dùng) và qua wrapper <code>.cmd</code> sẵn có; <code>resolved_command</code> được lưu lại để lần dùng sau đối chiếu — lệnh đổi đường phân giải thì probe lại.</li>
+                <li><strong>Ghim lúc khai báo ủy thác:</strong> khi người dùng khai báo ủy thác cho một agent registry trong lịch, Host lưu ghim <code>{resolved_command, args, package_version, hash}</code> của đúng bản đã phân giải lúc đó (DES-G5-310) — với đường <code>npx</code>/<code>uvx</code>, spec gói được ghim đúng phiên bản đã khai báo chứ không trôi theo bản mới nhất mỗi lần chạy. Phân giải sau này khác ghim (lệnh/args/phiên bản/hash đổi, kể cả vì cache registry làm mới) thì agent đó không được dùng trong run nền vô-gây-chân-chạm cho tới khi người dùng xem và xác nhận lại ghim mới; probe <code>initialize</code> thành công không thay thế bước xác nhận này vì bắt tay không chứng minh danh tính gói.</li>
+                <li>Cache trong profile kèm <code>fetched_at_ms</code>; tải lỗi thì dùng cache cũ và đánh dấu <code>stale</code>, không cache thì <code>registry_unavailable</code> — không tự tải/khởi chạy bản chưa có trong cache.</li>
+                <li><code>env</code> khai báo cho agent ACP hợp nhất sau danh sách trắng của supervisor như biến riêng của server/hook ở M3a; tên khớp mẫu bí mật cấm (<code>*_TOKEN</code>, <code>*SECRET*</code>,…) chỉ được xuất hiện dạng tham chiếu Credential Manager, giá trị trần bị từ chối, và luôn qua lọc đỏ trước khi vào log (kế thừa SEC-G5-002 của M3a, không lặp lại ở đây).</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> toàn vẹn ở đây là toàn vẹn diễn giải (không chạy chuỗi lạ), không phải chữ ký mật mã cho registry: URL CDN cụ thể và schema JSON là quyết định ở bước thiết kế; nếu nguồn registry đổi schema, bộ đọc khoan dung phải bỏ mục không hợp lệ thay vì đoán.</p>
+              <p><strong>Kiểm chứng:</strong> test H3 với registry giả chứa chuỗi lệnh độc hại: chuỗi đó không xuất hiện trong argv đã phân giải; mất mạng có/không cache cho đúng hai kết quả ở trên; registry đổi lệnh/args của agent đã ghim thì run nền không dùng agent đó trước khi người dùng xác nhận lại ghim, và spec <code>npx</code>/<code>uvx</code> chạy đúng phiên bản đã ghim.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-011" data-relation="references" href="../adr/ADR-G5-011-acp-client-registry.html#ADR-G5-011">ADR-G5-011 · Client ACP và registry</a> ·
+                  <a data-ref="DES-G5-310" data-relation="references" href="manager-m3b.html#DES-G5-310">DES-G5-310 · Cấu hình ACP registry</a> ·
+                  <a data-ref="SEC-G5-002" data-relation="references" href="security-m3a.html#SEC-G5-002">SEC-G5-002 · Môi trường danh sách trắng và bí mật (M3a)</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G5-107" data-type="security" data-status="draft">
+              <h3>SEC-G5-107 · Tray, autostart và single-instance</h3>
+              <p><strong>Mục tiêu:</strong> ẩn cửa sổ xuống tray giữ lịch chạy mà không mở đường tắt máy mới; khởi động cùng Windows và mở lần hai không tạo host thứ hai không kiểm soát.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li>Hiện tại shell Tauri chưa có tray/single-instance/<code>prevent_close</code>/autostart (đã kiểm chứng ở R8: <code>apps/desktop/src-tauri/Cargo.toml</code> chỉ có <code>tauri =2.13.0</code> và plugin dialog). H4 thêm các cơ chế này; tên plugin/crate cụ thể là <strong>quyết định ở bước thiết kế</strong> sau khi đối chiếu Tauri 2.13, trang này không khẳng định tên.</li>
+                <li>Đóng cửa sổ khi <code>tray.close_to_tray</code> hiệu lực thì ẩn xuống tray, không hủy cửa sổ; Quit ở menu tray là đường duy nhất tới tắt host (đường <code>RunEvent::Exit</code> hiện có với ngân sách dừng 3 giây). Bật/tắt ẩn-tray nằm trong Settings (UI-G5-106). Tạm dừng lịch từ tray ghi riêng trường <code>background.enabled</code> qua RPC hẹp <code>background/set_enabled</code> thay vì đọc-sửa-ghi toàn bộ <code>HostSettings</code>, để một lần đọc cũ ở tray không thể cuốn ngược thay đổi Settings vừa làm ở cửa sổ chính.</li>
+                <li>Single-instance: lần mở thứ hai tập trung cửa sổ đang có thay vì sinh <code>windagent-runtime-host.exe</code> thứ hai; cơ chế nhận diện không được tin PID đã ghi trên đĩa để giết tiến trình (PID tái dùng trên Windows — cảnh báo của R8/Cline), chỉ dùng để nhận diện phiên đang sống qua kênh của chính ứng dụng.</li>
+                <li>Autostart theo người dùng (cài đặt hiện tại là <code>currentUser</code>), mặc định tắt theo lựa chọn của chủ dự án; bật thì đăng ký khởi động ở tray thu nhỏ. Tắt autostart gỡ đăng ký kèm.</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> tray không phải bất tử: đăng xuất, tắt máy, cập nhật Windows vẫn dừng host; hàng đợi <code>queued</code> sống trên đĩa và run <code>running</code> chuyển <code>interrupted</code> (NFR-M3B-006), đó là toàn bộ hứa hẹn.</p>
+              <p><strong>Kiểm chứng:</strong> nghiệm thu H4 bằng tay trên Windows thật: đóng cửa sổ lịch vẫn bắn, Quit dừng host, mở lần hai không sinh host thứ hai, autostart bật/tắt đúng đăng ký.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-012" data-relation="references" href="../adr/ADR-G5-012-background-permissions-tray-shell.html#ADR-G5-012">ADR-G5-012 · Quyền nền và vỏ tray</a> ·
+                  <a data-ref="DES-G5-316" data-relation="references" href="manager-m3b.html#DES-G5-316">DES-G5-316 · Mục HostSettings mới</a> ·
+                  <a data-ref="REQ-M3B-012" data-relation="references" href="manager-m3b.html#REQ-M3B-012">REQ-M3B-012</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G5-108" data-type="security" data-status="draft">
+              <h3>SEC-G5-108 · Nội dung thông báo desktop</h3>
+              <p><strong>Mục tiêu:</strong> thông báo hệ điều hành báo “có việc cần xem” chứ không mang nội dung nhạy cảm ra ngoài ứng dụng.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li>Thông báo khi run <code>needs_approval</code>, <code>failed</code> hoặc <code>done</code> (từng loại tắt được ở <code>tray.notify_*</code>) chỉ gồm tên lịch do người dùng đặt, trạng thái bằng chữ và số mục chờ duyệt nếu có; không gồm nội dung prompt, đường dẫn tệp, trích đoạn đầu ra hay giá trị bí mật.</li>
+                <li>Bấm thông báo mở cửa sổ chính thẳng vào manager (hộp thư nếu là <code>needs_approval</code>); chi tiết chỉ xem trong ứng dụng sau khi mở.</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> tên lịch do người dùng tự đặt có thể tự chứa thông tin nhạy cảm nếu người dùng gõ vào; đó là lựa chọn hiển thị của người dùng, nhưng thân thông báo không được tự thêm nội dung suy ra từ run.</p>
+              <p><strong>Kiểm chứng:</strong> nghiệm thu H4 kiểm nội dung thông báo của một run lỗi có đường dẫn dài và một run cần duyệt.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-012" data-relation="references" href="../adr/ADR-G5-012-background-permissions-tray-shell.html#ADR-G5-012">ADR-G5-012 · Quyền nền và vỏ tray</a> ·
+                  <a data-ref="DES-G5-316" data-relation="references" href="manager-m3b.html#DES-G5-316">DES-G5-316 · Mục HostSettings mới</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G5-109" data-type="security" data-status="draft">
+              <h3>SEC-G5-109 · Bí mật trong dữ liệu lịch</h3>
+              <p><strong>Mục tiêu:</strong> prompt và cấu hình lịch là dữ liệu người dùng có thể gõ nhầm bí mật vào; chúng không rò qua log, thông báo hay đường hiển thị ngoài những nơi vốn chứa nó.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li>Prompt lịch lưu trong kho SQLite của profile cùng các hàng lịch; nó được gửi đúng một nơi là làm prompt đầu tiên của phiên run (nơi người dùng đặt lịch đã dự định). Mọi đường ghi log/kiểm toán/thông báo nhắc tới prompt đều qua lọc đỏ <code>redact_secrets</code> như các trường văn bản khác.</li>
+                <li>Giá trị bí mật cần cho lịch (ví dụ khóa API trong <code>env</code> của agent ACP được lịch ủy thác) không lưu trần trong hàng lịch: dùng tham chiếu Credential Manager như SEC-G5-106; DB lịch chỉ chứa tên tham chiếu.</li>
+                <li>Trình soạn lịch cảnh báo ngay tại ô prompt nếu văn bản khớp mẫu bí mật đã biết và khuyên đưa vào biến môi trường/credential thay vì gõ trần; cảnh báo không chặn lưu, nhưng lịch chứa bí mật trần hiện nhãn cảnh báo trong danh sách lịch cho tới khi sửa. Cảnh báo là trường suy phía server: Host tính <code>warnings</code> bằng đúng mẫu <code>redact_secrets</code> trong Rust và trả trong <code>Schedule</code> ở <code>schedule/upsert</code> cũng như khi list/get lịch (DES-G5-302/DES-G5-313) — giao diện chỉ hiển thị cờ server trả về, không tự biên dịch lại mẫu lọc đỏ ở TypeScript.</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> lọc đỏ khớp mẫu đã biết và giá trị đã đăng ký, không phải bộ phân loại ngữ nghĩa (giới hạn đã ghi ở SEC-G5-006 của M3a); prompt do người dùng chủ động gõ khóa mới lạ vẫn nằm trong DB lịch của profile — lớp cuối vẫn là người dùng tự rà trước khi đặt lịch.</p>
+              <p><strong>Kiểm chứng:</strong> test H2/H5: prompt chứa chuỗi khớp mẫu bí mật bị cảnh báo ở soạn lịch và mất dấu trong log liên quan tới run đó.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-010" data-relation="references" href="../adr/ADR-G5-010-background-runs-scheduler.html#ADR-G5-010">ADR-G5-010 · Bộ lập lịch và run nền</a> ·
+                  <a data-ref="DES-G5-302" data-relation="references" href="manager-m3b.html#DES-G5-302">DES-G5-302 · Bảng schedules</a> ·
+                  <a data-ref="SEC-G5-106" data-relation="references" href="#SEC-G5-106">SEC-G5-106</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="SEC-G5-110" data-type="security" data-status="draft">
+              <h3>SEC-G5-110 · Hooks trong run nền</h3>
+              <p><strong>Mục tiêu:</strong> hooks là mã tùy ý chạy quanh vòng đời phiên (kể cả trước khi policy đánh giá tool) nên trong run không người trực chúng hoặc là đã được con người duyệt rõ ràng, hoặc không chạy.</p>
+              <p><strong>Cơ chế:</strong></p>
+              <ul>
+                <li>Run nền thực thi hooks đúng như đã được duyệt cho workspace/profile đó: hook chỉ chạy trong run nền khi bản hook hiện tại khớp hash đã được người phê duyệt trước (cơ chế duyệt hook theo hash hiện có của M3a), gồm cả hook vòng đời như <code>SessionStart</code>/<code>UserPromptSubmit</code> và <code>PreToolUse</code>. Chấp nhận này là ranh giới tin cậy đã khai báo ngoài lớp quyền: hook đã duyệt là mã của chính người dùng/profile, không qua bảng <code>Ask</code> của SEC-G5-101 và không được bảng đó tự duyệt thay.</li>
+                <li>Hook chưa được duyệt hoặc nội dung đã đổi so với hash đã duyệt thì <strong>không bao giờ chạy trong run nền</strong>: hook bị bỏ qua, việc bỏ qua được báo cáo vào log của run/chi tiết run để người dùng biết, và run tiếp tục không có hook đó — không dừng máy móc, không chạy âm thầm.</li>
+                <li>Lệnh của hook đã duyệt chạy trên cùng nền tiến trình như lệnh thường của run (Job Object do Host sở hữu), không có thêm quyền hệ thống nào theo diện run nền; kết quả hook chặn tool (<code>PreToolUse</code> deny) vẫn chặn như ở phiên thường.</li>
+              </ul>
+              <p><strong>Giới hạn đã biết:</strong> vì hook chạy trước/song song với đánh giá quyền của tool, một hook đã duyệt có thể tự nó thực hiện hành động ngoài bảng SEC-G5-101 (chạy lệnh tùy ý bằng token người dùng trong Job Object). Đó là hậu quả đã chấp nhận của việc hook vốn là mã người dùng tin cậy đã duyệt theo hash; muốn thu hẹp hơn nữa phải đổi mô hình duyệt hook nói chung, ngoài phạm vi M3b.</p>
+              <p><strong>Kiểm chứng:</strong> test H2: run nền với hook đã duyệt chạy hook; run nền với hook chưa duyệt/đã đổi hash thì hook bị bỏ qua có báo cáo trong log run và run vẫn hoàn tất phần việc không phụ thuộc hook đó.</p>
+              <ul>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-012" data-relation="references" href="../adr/ADR-G5-012-background-permissions-tray-shell.html#ADR-G5-012">ADR-G5-012 · Quyền nền và vỏ tray</a> ·
+                  <a data-ref="DES-G5-308" data-relation="references" href="manager-m3b.html#DES-G5-308">DES-G5-308 · Chế độ quyền nền</a> ·
+                  <a data-ref="SEC-G5-101" data-relation="references" href="#SEC-G5-101">SEC-G5-101</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="giao-dien-m3b">
+            <h2>Giao diện manager M3b</h2>
+            <p>Manager là view ở side view mở từ activity bar trong cửa sổ chính (theo khung M2/ADR-G4-007), giữ tiếng Việt qua <code>src/i18n/vi.ts</code>. Hình dạng dây thuộc DOC-G5-012; mục này chỉ nói người dùng thấy và bấm gì.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-ui-m3b">
+              <table>
+                <caption id="caption-ui-m3b">Chín thực thể giao diện M3b</caption>
+                <thead><tr><th scope="col">Thực thể</th><th scope="col">Trạng thái</th><th scope="col">Nội dung</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a href="#UI-G5-101">UI-G5-101 · View manager ở activity bar</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Danh sách run theo trạng thái sống, bộ đếm chi phí, badge số cần duyệt kèm chữ</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-102">UI-G5-102 · Hộp thư phê duyệt</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Duyệt/từ chối trong manager, ngữ cảnh hành động, một lần áp dụng</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-103">UI-G5-103 · Trình soạn lịch</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Trigger, workspace, prompt, model, chế độ, cô lập, ủy thác ACP</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-104">UI-G5-104 · Chi tiết run</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Tóm tắt, ChangeSet xem/gộp, checkpoint diff/tua lại, log, chạy lại/hủy</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-105">UI-G5-105 · Bộ chọn agent ACP</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Preset và registry, trạng thái probe, cảnh báo giới hạn agent ngoài</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-106">UI-G5-106 · Settings tray, autostart và ngân sách nền</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Ẩn-tray, khởi động cùng Windows, thông báo, trần song song, budget nền</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-107">UI-G5-107 · Menu tray</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Mở manager, tạm dừng lịch toàn cục, thoát hẳn</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-108">UI-G5-108 · Bàn phím và aria</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Radio group, focus hộp thoại, nhãn chữ kèm màu, badge kèm chữ</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-109">UI-G5-109 · Worktree còn sót và trạng thái trống/lỗi</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Danh sách sót, mở/gộp/xóa có xác nhận, các trạng thái không-data có hướng dẫn</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <section id="UI-G5-101" data-type="ui" data-status="draft">
+              <h3>UI-G5-101 · View manager ở activity bar</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> một chỗ thấy mọi việc nền đang diễn ra trên mọi workspace mà không phải mở từng phiên.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Mục <strong>Quản lý nền</strong> trên activity bar mở side view manager; icon hiện badge số run <code>needs_approval</code> kèm chữ đọc được cho trình đọc màn hình (số 0 thì không badge).</li>
+                    <li>Trên cùng là dải tóm tắt từ <code>manager/summary</code>: số run đang chạy, xếp hàng, cần duyệt, lỗi gần nhất, chi tiêu ngân sách nền trong kỳ, và mốc đến hạn kế tiếp. Dưới là danh sách run mới nhất trước (lọc theo trạng thái và theo lịch), mỗi dòng gồm tên lịch, workspace, chip trạng thái kèm chữ (Đang chạy/Xếp hàng/Cần duyệt/Xong/Lỗi/Đã hủy/Bị gián đoạn), tiến độ/<code>activity</code> nếu là ACP, bộ đếm lượt/token và chi phí suy từ các cột của run.</li>
+                    <li>Danh sách tự cập nhật theo <code>runs/changed</code> và <code>approvals/changed</code>; không thăm dò định kỳ. Bấm một dòng mở chi tiết run (UI-G5-104).</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-010" data-relation="references" href="../adr/ADR-G5-010-background-runs-scheduler.html#ADR-G5-010">ADR-G5-010</a> ·
+                  <a data-ref="REQ-M3B-011" data-relation="references" href="manager-m3b.html#REQ-M3B-011">REQ-M3B-011</a> ·
+                  <a data-ref="DES-G5-314" data-relation="references" href="manager-m3b.html#DES-G5-314">DES-G5-314</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-102" data-type="ui" data-status="draft">
+              <h3>UI-G5-102 · Hộp thư phê duyệt</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> duyệt/từ chối các hành động run nền dừng chờ người, ngay trong manager, với ngữ cảnh đủ để quyết định.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Khối đầu view manager liệt kê mục từ <code>approvals/list</code>: tên lịch/run, hạng mục quyền bằng tiếng Việt, lý do policy, đường dẫn liên quan đã lọc đỏ, và thời điểm chờ. Có nút <strong>Xem chi tiết run</strong> trước khi quyết.</li>
+                    <li>Hộp thư chỉ hiện mục của run nền (đọc từ <code>approvals/list</code>); phê duyệt của phiên tương tác không xuất hiện ở đây mà ở giao diện phiên như hiện nay. <strong>Duyệt</strong> gọi <code>approvals/decide {run_id, action_key, decision: allow}</code> với đúng <code>action_key</code> của mục đang hiện kèm nhãn rõ “chạy lại từ đầu prompt, chỉ cho hành động này”; <strong>Từ chối</strong> gọi cùng RPC với <code>decision: deny</code> và nêu run sẽ bị hủy còn lịch vẫn chạy mốc kế. Lỗi <code>run_state_conflict</code> (khóa cũ/không khớp) hiện thành dòng “hành động chờ đã đổi, tải lại hộp thư” kèm nút gọi lại <code>approvals/list</code>, không tự gửi lại quyết định cũ. Không có lựa chọn nhớ lâu dài nào trên màn hình này.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-012" data-relation="references" href="../adr/ADR-G5-012-background-permissions-tray-shell.html#ADR-G5-012">ADR-G5-012</a> ·
+                  <a data-ref="SEC-G5-102" data-relation="references" href="#SEC-G5-102">SEC-G5-102</a> ·
+                  <a data-ref="REQ-M3B-005" data-relation="references" href="manager-m3b.html#REQ-M3B-005">REQ-M3B-005</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-103" data-type="ui" data-status="draft">
+              <h3>UI-G5-103 · Trình soạn lịch</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> tạo/sửa lịch gồm đủ các trường ảnh hưởng tới quyền và chi phí, với cảnh báo ngay tại chỗ.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Biểu mẫu theo đúng cột của DES-G5-302: tên; loại trigger (<strong>Tại thời điểm</strong>/<strong>Mỗi khoảng</strong>/<strong>Cron</strong>) kèm ô nhập tương ứng và ô múi giờ cho cron (tên IANA; trống nghĩa là múi giờ cục bộ của hệ thống, kèm chú thích quy tắc DST ở DES-G5-302) — khoảng dưới 1 phút, cron dày hơn một phút mỗi lần hoặc biểu thức cron không hợp lệ bị chặn ngay với lý do; workspace chọn từ các workspace đã mở/đã biết; prompt nhiều dòng; model chọn từ catalog với lựa chọn “Mặc định miễn phí/cục bộ trước” khi để trống <code>model_ref</code>; chế độ phiên (Thường/Plan/Spec); các trần lượt/token/thời hạn để trống thì hiện rõ mặc định hiệu lực (60 lượt, 2.000.000 token, 1800 giây).</li>
+                    <li><strong>Cô lập:</strong> lựa chọn <strong>Worktree riêng từ HEAD</strong> (mặc định cho việc sửa mã) kèm chú thích cố định “run không thấy thay đổi chưa commit của bạn” và lựa chọn <strong>Workspace dùng chung</strong> kèm chú thích bị khóa khi run nền khác đang ghi cùng workspace; khi checkpoints đang tắt thì lựa chọn dùng chung bị chặn kèm lý do vì run nền dùng chung khi đó từ chối khởi động (DES-G5-306). <strong>Ủy thác agent ngoài:</strong> bộ chọn ACP (UI-G5-105) cho chọn danh sách <code>delegate_agents</code> của lịch này — không chọn agent nào thì run dừng <code>needs_approval</code> khi cần dùng agent ngoài.</li>
+                    <li><strong>MCP được phép:</strong> danh sách chọn <code>mcp_servers</code> (mặc định không server nào) với chú thích cố định “run nền chỉ gọi được tool MCP của các server đã chọn tại đây” theo SEC-G5-101.</li>
+                    <li>Cảnh báo bí mật trong prompt hiện từ trường <code>warnings</code> do Host tính và trả về (SEC-G5-109), không tự quét ở giao diện. Lưu gọi <code>schedule/upsert</code>; lỗi <code>invalid_params</code>/<code>not_found</code>/<code>acp_not_probed</code> hiện tại trường gây lỗi (riêng <code>acp_not_probed</code> dẫn tới nút Kiểm tra kết nối ở bộ chọn ACP).</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-010" data-relation="references" href="../adr/ADR-G5-010-background-runs-scheduler.html#ADR-G5-010">ADR-G5-010</a> ·
+                  <a data-ref="DES-G5-302" data-relation="references" href="manager-m3b.html#DES-G5-302">DES-G5-302 · Bảng schedules</a> ·
+                  <a data-ref="SEC-G5-109" data-relation="references" href="#SEC-G5-109">SEC-G5-109</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-104" data-type="ui" data-status="draft">
+              <h3>UI-G5-104 · Chi tiết run</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> xem một run đã làm gì và quyết định tiếp theo (gộp, tua lại, chạy lại, hủy) từ một màn hình.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Đầu trang: tên lịch, trạng thái kèm chữ và <code>merge_state</code> khi có (đặc biệt nhãn <strong>Xung đột khi gộp</strong> chữ kèm icon), thời gian bắt đầu/kết thúc, bộ đếm lượt/token/chi phí, và lý do dừng (<code>stop_reason</code>/<code>error</code> rút gọn đã lọc đỏ).</li>
+                    <li>Thân trang gồm: mục tóm tắt cuối của phiên run và toàn bộ dòng thời gian của phiên (<code>session/load</code>); khối ChangeSet kết quả xem/duyệt/gộp bằng các màn hình ChangeSet sẵn có khi <code>changeset_id</code> có mặt; khối checkpoint đầu attempt của run với <strong>Xem khác biệt</strong> (<code>checkpoint/diff</code>) và khôi phục/tua lại theo màn hình checkpoint của M3a (chỉ khi checkpoint của attempt có mặt); log kiểm toán liên quan tới run (kể cả các bản ghi tự duyệt nền) và dòng báo cáo hook bị bỏ qua khi có (SEC-G5-110); khối hành động chờ duyệt hiện đúng <code>pending_approval</code> đã lưu khi run ở <code>needs_approval</code>.</li>
+                    <li>Nút hành động theo trạng thái: <strong>Chạy lại</strong> (<code>run/retry</code>) cho run lỗi/bị gián đoạn, kèm chú thích cố định “chạy lại từ đầu prompt trong attempt mới”; run <code>needs_approval</code> không có nút chạy lại riêng mà duyệt/từ chối ở hộp thư (UI-G5-102). <strong>Hủy</strong> (<code>run/cancel</code>) cho run đang chạy/xếp hàng/chờ duyệt/bị gián đoạn; run đã kết thúc thì hai nút mờ kèm chú thích trạng thái.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-010" data-relation="references" href="../adr/ADR-G5-010-background-runs-scheduler.html#ADR-G5-010">ADR-G5-010</a> ·
+                  <a data-ref="DES-G5-306" data-relation="references" href="manager-m3b.html#DES-G5-306">DES-G5-306</a> ·
+                  <a data-ref="REQ-M3B-003" data-relation="references" href="manager-m3b.html#REQ-M3B-003">REQ-M3B-003</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-105" data-type="ui" data-status="draft">
+              <h3>UI-G5-105 · Bộ chọn agent ACP</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> chọn agent ngoài cho lịch/phiên từ preset và registry, biết agent nào đã kiểm chứng chạm tới được và giới hạn quyền của nó.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Danh sách hợp nhất từ <code>acp/agents/list</code> (và khối registry từ <code>acp/registry</code> với nút tải lại và nhãn “dữ liệu cache từ …” khi <code>stale</code>): tên, nhãn nguồn (Preset/Registry/Cấu hình của bạn), lệnh đã phân giải, chip trạng thái probe (Đã kiểm tra/Chưa kiểm tra/Không chạm tới được kèm lý do rút gọn).</li>
+                    <li>Preset <code>agy</code> hiện ở trạng thái chưa bật kèm nút <strong>Kiểm tra kết nối</strong> (<code>acp/agents/probe</code>) cho tới khi probe thành công; không có đường bật trực tiếp bỏ qua probe. Lỗi <code>acp_not_probed</code> hiện thành dòng giải thích tại bộ chọn.</li>
+                    <li>Khi một agent đã có ghim khai báo (SEC-G5-106) mà lệnh/phiên bản đã phân giải hiện tại khác ghim, dòng agent hiện nhãn <strong>Đã đổi so với lúc khai báo</strong> kèm nút xem khác biệt ghim và <strong>Xác nhận ghim mới</strong>; chạy nền chưa xác nhận thì không dùng agent đó và <code>schedule/upsert</code> khai báo nó trả <code>acp_not_probed</code> khi chưa có khóa probe đạt theo DES-G5-315.</li>
+                    <li>Chú thích cố định dưới danh sách: agent ngoài tự chạy công cụ của nó và những công cụ đó không qua danh sách hỏi quyền của WindAgent; WindAgent chỉ chặn được qua proxy tệp và quyền hỏi mà agent tự gửi, tiến trình chạy trong Job Object.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-011" data-relation="references" href="../adr/ADR-G5-011-acp-client-registry.html#ADR-G5-011">ADR-G5-011</a> ·
+                  <a data-ref="DES-G5-310" data-relation="references" href="manager-m3b.html#DES-G5-310">DES-G5-310</a> ·
+                  <a data-ref="SEC-G5-105" data-relation="references" href="#SEC-G5-105">SEC-G5-105</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-106" data-type="ui" data-status="draft">
+              <h3>UI-G5-106 · Settings tray, autostart và ngân sách nền</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> mọi lựa chọn vận hành nền (ẩn tray, autostart, thông báo, trần song song, ngân sách) nằm trong Settings bằng tiếng Việt, mặc định đúng lựa chọn của chủ dự án.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Mục <strong>Chạy nền và khay</strong> trong Settings: công tắc <strong>Đóng cửa sổ thì ẩn xuống khay</strong> (<code>tray.close_to_tray</code>) kèm chú thích thoát hẳn bằng Quit ở khay; công tắc <strong>Khởi động cùng Windows</strong> (<code>tray.autostart</code>, mặc định tắt) kèm chú thích khởi động thu nhỏ ở khay; ba công tắc thông báo cho <em>cần duyệt</em>/<em>lỗi</em>/<em>xong</em>; số ô trần song song (1–6) bị chặn nhập ngoài khoảng kèm lý do; ba ô trần mặc định mỗi run (lượt/token/thời hạn, mặc định 60 / 2.000.000 / 1800 giây) bị chặn nhập không dương kèm lý do.</li>
+                    <li>Khối ngân sách nền: các budget scope <code>background</code> hiện có trong danh sách ngân sách kèm chi tiêu kỳ hiện tại (<code>budgets/status</code>), để người dùng thấy phần nền đang tốn bao nhiêu tách khỏi tương tác; chú thích kèm theo nói rõ ngân sách <code>Total</code> vẫn trừ cả lượt gọi nền còn budget <code>Background</code> chỉ trừ lượt gọi mang thẻ nền (DES-G5-309).</li>
+                    <li>Mọi thay đổi cấu hình đi qua <code>settings/update</code> ngoại trừ công tắc nền toàn cục, vốn đi qua RPC hẹp <code>background/set_enabled</code> giống menu tray để tránh ghi lại toàn bộ <code>HostSettings</code> từ một lần đọc cũ; giá trị ngoài khoảng bị Host từ chối bằng <code>invalid_params</code> và hiện tại trường.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-012" data-relation="references" href="../adr/ADR-G5-012-background-permissions-tray-shell.html#ADR-G5-012">ADR-G5-012</a> ·
+                  <a data-ref="DES-G5-316" data-relation="references" href="manager-m3b.html#DES-G5-316">DES-G5-316</a> ·
+                  <a data-ref="REQ-M3B-012" data-relation="references" href="manager-m3b.html#REQ-M3B-012">REQ-M3B-012</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-107" data-type="ui" data-status="draft">
+              <h3>UI-G5-107 · Menu tray</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> điều khiển tối thiểu từ khay hệ thống khi cửa sổ đã ẩn: mở lại đúng manager, tạm dừng mọi lịch, hoặc thoát hẳn.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Menu chuột phải biểu tượng tray gồm: <strong>Mở WindAgent</strong> (hiện cửa sổ và mở thẳng view manager), <strong>Tạm dừng lịch</strong>/<strong>Tiếp tục lịch</strong> (gọi RPC hẹp <code>background/set_enabled {enabled}</code> chỉ đổi công tắc nền toàn cục, không đọc-sửa-ghi toàn bộ <code>HostSettings</code>; nhãn đổi theo trạng thái hiện tại), <strong>Thoát hẳn</strong> kèm hộp xác nhận nếu còn run đang chạy nêu số run sẽ dừng.</li>
+                    <li>Biểu tượng tray kèm chú thích trạng thái bằng chữ khi rê chuột: có bao nhiêu run đang chạy/cần duyệt. Không có thao tác lịch riêng lẻ nào trên menu tray (việc đó thuộc manager); Pause toàn cục không hủy run đang chạy.</li>
+                    <li>Mở ứng dụng lần hai khi đang ở tray chỉ hiện cửa sổ (single-instance, SEC-G5-107), không hiện hộp lỗi.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-012" data-relation="references" href="../adr/ADR-G5-012-background-permissions-tray-shell.html#ADR-G5-012">ADR-G5-012</a> ·
+                  <a data-ref="SEC-G5-107" data-relation="references" href="#SEC-G5-107">SEC-G5-107</a> ·
+                  <a data-ref="UI-G5-106" data-relation="references" href="#UI-G5-106">UI-G5-106</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-108" data-type="ui" data-status="draft">
+              <h3>UI-G5-108 · Bàn phím và aria</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> manager, hộp duyệt và trình soạn lịch dùng được hoàn toàn bằng bàn phím và trình đọc màn hình, không dựa vào màu để truyền trạng thái.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Nhóm trigger, nhóm chế độ và nhóm cô lập là radio group có nhãn nhóm; danh sách run và danh sách lịch dùng điều hướng mũi tên lên/xuống với <code>Enter</code> mở chi tiết, theo mẫu các danh sách hiện có.</li>
+                    <li>Hộp xác nhận (xóa lịch, xóa worktree sót, thoát hẳn khi còn run chạy) gom focus vào nút an toàn mặc định và trả focus về chỗ mở khi đóng hộp bằng Esc.</li>
+                    <li>Mọi chip trạng thái có chữ kèm theo, badge số ở activity bar tray có văn bản mô tả cho công nghệ hỗ trợ (<code>aria-label</code> gồm số mục cần duyệt), và vùng tóm tắt của manager có <code>aria-live="polite"</code> để số liệu đổi được thông báo mà không giành focus.</li>
+                    <li>Tất cả chuỗi hiển thị mới đi qua <code>src/i18n/vi.ts</code>; không hiển thị tiếng Anh ngoài tên riêng/thuật ngữ kỹ thuật đã có trong giao diện.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="REQ-M3B-011" data-relation="references" href="manager-m3b.html#REQ-M3B-011">REQ-M3B-011</a> ·
+                  <a data-ref="UI-G5-012" data-relation="references" href="desktop-ui-m3a.html#UI-G5-012">UI-G5-012 · Truy cập và ghi chú triển khai (M3a)</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-109" data-type="ui" data-status="draft">
+              <h3>UI-G5-109 · Worktree còn sót và trạng thái trống/lỗi</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> worktree sót sau host chết là danh sách có chủ xử lý, và các trạng thái không có dữ liệu đều có lối đi tiếp.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Khối <strong>Worktree còn sót</strong> trong manager liệt kê hàng registry <code>leftover</code>: đường dẫn, run và lịch gốc (hoặc nhãn “không gắn run” với thư mục thật được phát hiện lúc đối chiếu khởi động mà không có hàng registry, DES-G5-307), HEAD cơ sở, nút <strong>Mở thư mục</strong>, <strong>Xem khác biệt</strong> (diff đối chiếu HEAD cơ sở qua màn hình diff sẵn có) và <strong>Xóa worktree</strong> sau hộp xác nhận nêu rõ thư mục bị xóa; hàng không còn thư mục thật không hiện ở khối này. Khi sửa xong khối trống thì hiện dòng “Không có worktree còn sót”.</li>
+                    <li>Trạng thái trống của danh sách lịch và danh sách run đều có nút hành động đầu tiên (<strong>Tạo lịch đầu tiên</strong>, hướng dẫn mở trình soạn) chứ không để trang trắng; lỗi tải <code>manager/summary</code>/danh sách hiện dòng lỗi kèm nút <strong>Thử lại</strong> gọi lại đúng RPC đó.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-010" data-relation="references" href="../adr/ADR-G5-010-background-runs-scheduler.html#ADR-G5-010">ADR-G5-010</a> ·
+                  <a data-ref="DES-G5-307" data-relation="references" href="manager-m3b.html#DES-G5-307">DES-G5-307</a> ·
+                  <a data-ref="NFR-M3B-003" data-relation="references" href="manager-m3b.html#NFR-M3B-003">NFR-M3B-003</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="manager-m3b.html"><span>← Trước</span>Agent manager, lịch chạy và ACP (M3b)</a>
+          <a class="next" href="implementation-plan-m3b.html"><span>Tiếp →</span>Kế hoạch triển khai M3b</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G5-013</code> · rev 1 · Nguồn: <code>docs/G5/security-ui-m3b.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#cac-co-che-bao-mat-m3b">Mười cơ chế bảo mật M3b</a>
+          <ul>
+            <li><a href="#SEC-G5-101">SEC-G5-101 · Chế độ quyền nền và giới hạn của nó</a></li>
+            <li><a href="#SEC-G5-102">SEC-G5-102 · Hộp thư phê duyệt</a></li>
+            <li><a href="#SEC-G5-103">SEC-G5-103 · Kiểm toán tự duyệt nền</a></li>
+            <li><a href="#SEC-G5-104">SEC-G5-104 · Cô lập worktree của run nền</a></li>
+            <li><a href="#SEC-G5-105">SEC-G5-105 · Tin cậy agent ACP</a></li>
+            <li><a href="#SEC-G5-106">SEC-G5-106 · Toàn vẹn tải registry ACP</a></li>
+            <li><a href="#SEC-G5-107">SEC-G5-107 · Tray, autostart và single-instance</a></li>
+            <li><a href="#SEC-G5-108">SEC-G5-108 · Nội dung thông báo desktop</a></li>
+            <li><a href="#SEC-G5-109">SEC-G5-109 · Bí mật trong dữ liệu lịch</a></li>
+            <li><a href="#SEC-G5-110">SEC-G5-110 · Hooks trong run nền</a></li>
+          </ul>
+        </li>
+        <li><a href="#giao-dien-m3b">Giao diện manager M3b</a>
+          <ul>
+            <li><a href="#UI-G5-101">UI-G5-101 · View manager ở activity bar</a></li>
+            <li><a href="#UI-G5-102">UI-G5-102 · Hộp thư phê duyệt</a></li>
+            <li><a href="#UI-G5-103">UI-G5-103 · Trình soạn lịch</a></li>
+            <li><a href="#UI-G5-104">UI-G5-104 · Chi tiết run</a></li>
+            <li><a href="#UI-G5-105">UI-G5-105 · Bộ chọn agent ACP</a></li>
+            <li><a href="#UI-G5-106">UI-G5-106 · Settings tray, autostart và ngân sách nền</a></li>
+            <li><a href="#UI-G5-107">UI-G5-107 · Menu tray</a></li>
+            <li><a href="#UI-G5-108">UI-G5-108 · Bàn phím và aria</a></li>
+            <li><a href="#UI-G5-109">UI-G5-109 · Worktree còn sót và trạng thái trống/lỗi</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

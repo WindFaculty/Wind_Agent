@@ -102,7 +102,10 @@
         { "path": "docs/G5/desktop-ui-m3a.html", "title": "Giao diện desktop M3a" },
         { "path": "docs/G5/baseline-swebench.html", "title": "Baseline benchmark giữ năng lực" },
         { "path": "docs/G5/implementation-plan.html", "title": "Kế hoạch triển khai M3a" },
-        { "path": "docs/G5/implementation-report.html", "title": "Báo cáo triển khai M3a" }
+        { "path": "docs/G5/implementation-report.html", "title": "Báo cáo triển khai M3a" },
+        { "path": "docs/G5/manager-m3b.html", "title": "Agent manager, lịch chạy và ACP (M3b)" },
+        { "path": "docs/G5/security-ui-m3b.html", "title": "Bảo mật và giao diện M3b" },
+        { "path": "docs/G5/implementation-plan-m3b.html", "title": "Kế hoạch triển khai M3b" }
       ]
     },
     {
@@ -150,7 +153,10 @@
         { "path": "docs/adr/ADR-G5-006-memory.html", "title": "G5-006 · Memory" },
         { "path": "docs/adr/ADR-G5-007-lsp.html", "title": "G5-007 · LSP cho agent" },
         { "path": "docs/adr/ADR-G5-008-checkpoint-rewind.html", "title": "G5-008 · Checkpoint và tua lại" },
-        { "path": "docs/adr/ADR-G5-009-m2-leftovers.html", "title": "G5-009 · Vết còn lại của M2" }
+        { "path": "docs/adr/ADR-G5-009-m2-leftovers.html", "title": "G5-009 · Vết còn lại của M2" },
+        { "path": "docs/adr/ADR-G5-010-background-runs-scheduler.html", "title": "G5-010 · Lần chạy nền và lịch" },
+        { "path": "docs/adr/ADR-G5-011-acp-client-registry.html", "title": "G5-011 · Client ACP và registry" },
+        { "path": "docs/adr/ADR-G5-012-background-permissions-tray-shell.html", "title": "G5-012 · Quyền chạy nền, khay hệ thống" }
       ]
     },
     {
