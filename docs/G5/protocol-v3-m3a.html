@@ -111,6 +111,7 @@
         <li><a href="desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
         <li><a href="baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
         <li><a href="implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M3a</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -699,6 +700,29 @@ checkpoints: Option&lt;CheckpointSettings&gt; // { enabled, keep_turns,
             </ul>
           </section>
 
+          <section id="doi-chieu-ma">
+            <h2>Đối chiếu với mã: permission/respond và các RPC đã đăng ký</h2>
+            <p><strong><code>PermissionRespondParams.remember</code>.</strong> RPC có từ trước <code>permission/respond</code> được bổ sung trường tùy chọn <code>remember: Option&lt;bool&gt;</code> trong <code>crates/protocol/src/v3/permission.rs</code> (<code>#[serde(default, skip_serializing_if = "Option::is_none")]</code>, cạnh <code>request_id</code>, <code>approval_token</code> và <code>decision</code>). Handler của host truyền <code>params.remember.unwrap_or(false)</code> vào tầng agent (<code>crates/runtime-host/src/rpc/handlers/session.rs</code>, hàm <code>respond</code>). Ở tầng agent, <code>respond_with</code> trong <code>crates/agent/src/permission.rs</code> chỉ ghi cờ đã nhớ khi cả <code>remember</code> đúng lẫn <code>decision == AllowOnce</code>; vòng lặp lấy cờ bằng <code>take_remember</code> và chỉ áp dụng cho lời gọi tool MCP: với mỗi <code>Action::ExternalToolCall</code> nó ghi khóa <code>(server, tool, schema_hash)</code> qua <code>remember_mcp_approval</code> (<code>crates/agent/src/loop_.rs</code> và <code>crates/agent/src/session/mod.rs</code>). Nói ngắn gọn: <code>remember</code> chỉ có hiệu lực với <code>allow_once</code> cho câu hỏi tool MCP; câu hỏi khác không tạo ghi nhớ MCP. Giao diện cũng chỉ gửi <code>remember: true</code> khi quyết định là <code>allow_once</code>, người dùng đã chọn ô nhớ và loại câu hỏi là <code>external_agent</code> (<code>canRememberPermission</code> trong <code>apps/desktop/src/features/permissions/permissionActions.ts</code>; test <code>remember checkbox renders only for external_agent and sends remember: true only with allow_once</code> trong <code>extensions.test.tsx</code>). Ghi nhớ được tra trong <code>crates/policy/src/decision.rs</code> theo đúng khóa <code>(server, tool, schema_hash)</code> nên schema đổi thì hỏi lại; test <code>policy_auto_ask_remember_schema_change_and_plan_mode_gate</code> trong <code>crates/runtime-host/tests/mcp_client.rs</code> bao phủ hành vi này.</p>
+            <p><strong>RPC đã đăng ký.</strong> Đối chiếu này so tên RPC trong các mục DES-G5-006..013 của trang này với các lệnh <code>router.register</code>/<code>register_detailed</code> trong <code>crates/runtime-host/src/rpc/handlers/</code> và hằng số method trong <code>crates/protocol/src/v3/</code>:</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-rpc-dang-ky">
+              <table>
+                <caption id="bang-rpc-dang-ky">Nhóm RPC của M3a và nơi đăng ký trong runtime host</caption>
+                <thead><tr><th scope="col">Nhóm RPC</th><th scope="col">RPC</th><th scope="col">Nơi đăng ký</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Phiên và chế độ</th><td><code>session/set_mode</code>, <code>plan/execute</code>, <code>spec/get</code>, <code>spec/update_task</code></td><td><code>crates/runtime-host/src/rpc/handlers/session.rs</code> (<code>register</code>); <code>permission/respond</code> đăng ký tại <code>register_permission</code> cùng tệp</td></tr>
+                  <tr><th scope="row">Quyền ghi workspace</th><td><code>workspace/revoke_write</code>, <code>workspace/grant_write</code></td><td><code>crates/runtime-host/src/rpc/handlers/workspace.rs</code> (<code>register</code>)</td></tr>
+                  <tr><th scope="row">Skills</th><td><code>skills/list|install|confirm_install|upsert|remove|set_enabled</code></td><td><code>crates/runtime-host/src/rpc/handlers/skills.rs</code> (<code>register</code>; <code>confirm_install</code> dùng <code>register_detailed</code>)</td></tr>
+                  <tr><th scope="row">MCP</th><td><code>mcp/list|upsert|remove|import|login|logout|restart</code></td><td><code>crates/runtime-host/src/rpc/handlers/m3a.rs</code> (<code>register_mcp</code>)</td></tr>
+                  <tr><th scope="row">Hooks</th><td><code>hooks/list|approve|set_enabled</code></td><td><code>crates/runtime-host/src/rpc/handlers/m3a.rs</code> (<code>register_hooks</code>)</td></tr>
+                  <tr><th scope="row">Memory</th><td><code>memory/list|update|delete|undo</code></td><td><code>crates/runtime-host/src/rpc/handlers/m3a.rs</code> (<code>register_memory</code>)</td></tr>
+                  <tr><th scope="row">Checkpoint</th><td><code>checkpoint/list|diff|restore</code></td><td><code>crates/runtime-host/src/rpc/handlers/m3a.rs</code> (<code>register_checkpoint</code>)</td></tr>
+                  <tr><th scope="row">LSP</th><td><code>lsp/install</code></td><td><code>crates/runtime-host/src/rpc/handlers/m3a.rs</code> (<code>register_lsp</code>, <code>register_detailed</code>)</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Các nhóm trên được gắn vào router chung trong <code>crates/runtime-host/src/rpc/handlers/mod.rs</code>. Kết quả đối chiếu trong lần cập nhật này: cả 30 RPC mới được đặc tả ở DES-G5-006..013 đều đã đăng ký với đúng tên trên dây theo hằng số trong <code>crates/protocol/src/v3/</code> (ví dụ <code>SKILLS_CONFIRM_INSTALL = "skills/confirm_install"</code>); không có RPC nào trong số đó bị thiếu hoặc đổi tên. <code>permission/respond</code> là RPC có từ trước, chỉ được bổ sung trường <code>remember</code> như mô tả ở trên.</p>
+          </section>
+
         </div>
         <!-- winddoc:sync pager -->
         <nav class="pager" aria-label="Trang trước và sau">
@@ -729,6 +753,7 @@ checkpoints: Option&lt;CheckpointSettings&gt; // { enabled, keep_turns,
         <li><a href="#DES-G5-014">DES-G5-014 · Schema tool mới ở phía model</a></li>
         <li><a href="#DES-G5-015">DES-G5-015 · Sáu mục mới của HostSettings</a></li>
         <li><a href="#DES-G5-016">DES-G5-016 · Sự kiện log, kiểm toán, tương thích ngược và đường nối RPC</a></li>
+        <li><a href="#doi-chieu-ma">Đối chiếu với mã: permission/respond và các RPC đã đăng ký</a></li>
       </ul>
     </aside>
     <!-- /winddoc:sync toc -->
