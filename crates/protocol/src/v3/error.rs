@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
+use crate::v3::manager::RunState;
 
 /// Stable JSON-RPC numeric codes, one per [`ErrorCode`] variant.
 pub const ERROR_RPC_CODES: &[(&str, i32)] = &[
@@ -33,6 +34,11 @@ pub const ERROR_RPC_CODES: &[(&str, i32)] = &[
     ("plan_not_executable", -32024),
     ("skill_exists", -32025),
     ("hook_changed", -32026),
+    // -32028 is intentionally unused: `claim_lost` is an internal settle
+    // outcome, not a wire code (DES-G5-301).
+    ("run_state_conflict", -32027),
+    ("acp_not_probed", -32029),
+    ("registry_unavailable", -32030),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -93,6 +99,21 @@ pub enum ErrorCode {
         hook_id: String,
         current_hash: String,
     },
+    RunStateConflict {
+        run_id: String,
+        state: RunState,
+    },
+    AcpNotProbed {
+        agent_id: String,
+    },
+    RegistryUnavailable {
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        agent_id: Option<String>,
+    },
 }
 
 impl ErrorCode {
@@ -125,6 +146,9 @@ impl ErrorCode {
             Self::PlanNotExecutable { .. } => "plan_not_executable",
             Self::SkillExists { .. } => "skill_exists",
             Self::HookChanged { .. } => "hook_changed",
+            Self::RunStateConflict { .. } => "run_state_conflict",
+            Self::AcpNotProbed { .. } => "acp_not_probed",
+            Self::RegistryUnavailable { .. } => "registry_unavailable",
         }
     }
 
@@ -157,6 +181,9 @@ impl ErrorCode {
             Self::PlanNotExecutable { .. } => -32024,
             Self::SkillExists { .. } => -32025,
             Self::HookChanged { .. } => -32026,
+            Self::RunStateConflict { .. } => -32027,
+            Self::AcpNotProbed { .. } => -32029,
+            Self::RegistryUnavailable { .. } => -32030,
         }
     }
 
@@ -189,6 +216,11 @@ impl ErrorCode {
             Self::PlanNotExecutable { .. } => "Kế hoạch hoặc spec không thể thực thi.",
             Self::SkillExists { .. } => "Skill đã tồn tại trong kho.",
             Self::HookChanged { .. } => "Nội dung hook hoặc script tham chiếu đã thay đổi.",
+            Self::RunStateConflict { .. } => "Thao tác không khớp trạng thái hiện tại của run.",
+            Self::AcpNotProbed { .. } => "Agent ACP chưa đạt probe kết nối.",
+            Self::RegistryUnavailable { .. } => {
+                "Registry ACP không khả dụng và không có cache dự phòng."
+            }
         }
     }
 }
@@ -273,6 +305,16 @@ mod tests {
                 "hook_changed" => ErrorCode::HookChanged {
                     hook_id: "h-1".into(),
                     current_hash: "abc".into(),
+                },
+                "run_state_conflict" => ErrorCode::RunStateConflict {
+                    run_id: "run-1".into(),
+                    state: RunState::Done,
+                },
+                "acp_not_probed" => ErrorCode::AcpNotProbed {
+                    agent_id: "opencode".into(),
+                },
+                "registry_unavailable" => ErrorCode::RegistryUnavailable {
+                    agent_id: Some("opencode".into()),
                 },
                 other => panic!("undocumented code {other}"),
             };

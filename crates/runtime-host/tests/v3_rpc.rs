@@ -521,6 +521,8 @@ fn m1_settings_file_on_disk_loads_with_defaults() {
     assert!(settings.get("memory").is_none(), "{response}");
     assert!(settings.get("lsp").is_none(), "{response}");
     assert!(settings.get("checkpoints").is_none(), "{response}");
+    assert!(settings.get("background").is_none(), "{response}");
+    assert!(settings.get("tray").is_none(), "{response}");
     assert!(
         settings["external_agents"][0].get("model").is_none(),
         "{response}"
@@ -1338,4 +1340,171 @@ fn workspace_ready_timing() {
     let cold_median = stats("cold profile", cold);
     let warm_median = stats("existing profile", warm);
     assert!(cold_median <= 3500.0 && warm_median <= 3500.0);
+}
+
+#[test]
+fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
+    let temp = TempDirGuard::new("windagent-v3-m3b-router");
+    let mut host = HostProcess::spawn(temp.path());
+    let init = host.initialize_with(&["schedules", "runs", "acp", "settings"]);
+    let negotiated = init["result"]["capabilities"]
+        .as_array()
+        .expect("capabilities array");
+    for cap in ["schedules", "runs", "acp"] {
+        assert!(
+            negotiated.iter().any(|item| item == cap),
+            "missing capability {cap} in {init}"
+        );
+    }
+
+    let schedule = json!({
+        "name": "Nightly",
+        "enabled": true,
+        "paused": false,
+        "trigger": { "type": "every", "every_seconds": 3600 },
+        "workspace_id": "ws-1",
+        "prompt": "Fix the failing tests"
+    });
+
+    let mut id = 10u64;
+    let mut call = |host: &mut HostProcess, method: &str, params: Value| {
+        let current = id;
+        id += 1;
+        host.request(current, method, params)
+    };
+
+    // List/summary stubs return empty defaults (H0).
+    for (method, params, field) in [
+        ("schedule/list", json!({}), "schedules"),
+        ("run/list", json!({}), "runs"),
+        ("approvals/list", json!({}), "approvals"),
+        ("acp/agents/list", json!({}), "agents"),
+    ] {
+        let res = call(&mut host, method, params);
+        assert_eq!(res["result"][field], json!([]), "{method}: {res}");
+    }
+    let summary = call(&mut host, "manager/summary", json!({}));
+    assert_eq!(summary["result"]["counts_by_state"], json!({}), "{summary}");
+    assert!(
+        summary["result"].get("background_budget").is_none(),
+        "{summary}"
+    );
+    assert!(
+        summary["result"].get("next_due_at_ms").is_none(),
+        "{summary}"
+    );
+
+    let registry = call(&mut host, "acp/registry", json!({ "force_refresh": true }));
+    assert_eq!(registry["result"]["agents"], json!([]), "{registry}");
+    assert_eq!(registry["result"]["stale"], false, "{registry}");
+
+    let probe = call(&mut host, "acp/agents/probe", json!({ "agent_id": "agy" }));
+    assert_eq!(probe["result"]["agent_id"], "agy", "{probe}");
+    assert_eq!(probe["result"]["reachable"], false, "{probe}");
+    assert!(
+        probe["result"]["error"]
+            .as_str()
+            .is_some_and(|e| !e.is_empty()),
+        "{probe}"
+    );
+
+    // Lookup/mutating stubs report not_found for unknown ids.
+    for (method, params) in [
+        ("schedule/upsert", json!({ "schedule": schedule.clone() })),
+        ("schedule/remove", json!({ "schedule_id": "sched-1" })),
+        ("schedule/run_now", json!({ "schedule_id": "sched-1" })),
+        (
+            "schedule/pause",
+            json!({ "schedule_id": "sched-1", "paused": true }),
+        ),
+        ("run/get", json!({ "run_id": "run-1" })),
+        ("run/cancel", json!({ "run_id": "run-1" })),
+        ("run/retry", json!({ "run_id": "run-1" })),
+        (
+            "approvals/decide",
+            json!({ "run_id": "run-1", "action_key": "k-1", "decision": "allow" }),
+        ),
+    ] {
+        let res = call(&mut host, method, params);
+        assert_eq!(
+            error_data_code(&res),
+            "not_found",
+            "{method} stub should be not_found: {res}"
+        );
+    }
+
+    // Pure DTO validation still runs in the stub: interval below one
+    // minute and unknown run-state values are invalid_params.
+    let mut too_fast = schedule.clone();
+    too_fast["trigger"] = json!({ "type": "every", "every_seconds": 30 });
+    let res = call(
+        &mut host,
+        "schedule/upsert",
+        json!({ "schedule": too_fast }),
+    );
+    assert_eq!(error_data_code(&res), "invalid_params", "{res}");
+
+    let res = call(&mut host, "run/list", json!({ "state": "bogus" }));
+    assert_eq!(error_data_code(&res), "invalid_params", "{res}");
+
+    let mut bad_params = json!({});
+    bad_params
+        .as_object_mut()
+        .expect("object")
+        .insert("unexpected_field".to_string(), json!(true));
+    let res = call(&mut host, "schedule/list", bad_params);
+    assert_eq!(error_data_code(&res), "invalid_params", "{res}");
+
+    // background/set_enabled is the real narrow write (DES-G5-313).
+    let res = call(
+        &mut host,
+        "background/set_enabled",
+        json!({ "enabled": false }),
+    );
+    assert_eq!(res["result"], json!({ "enabled": false }), "{res}");
+    let settings = call(&mut host, "settings/get", json!({}));
+    assert_eq!(
+        settings["result"]["settings"]["background"]["enabled"], false,
+        "{settings}"
+    );
+    assert_eq!(
+        settings["result"]["settings"]["background"]["max_parallel_runs"], 6,
+        "{settings}"
+    );
+    assert_eq!(
+        settings["result"]["settings"]["background"]["per_run_max_tokens"], 2_000_000,
+        "{settings}"
+    );
+    let res = call(
+        &mut host,
+        "background/set_enabled",
+        json!({ "enabled": true }),
+    );
+    assert_eq!(res["result"], json!({ "enabled": true }), "{res}");
+
+    host.close_input();
+    assert!(host.wait_for_exit(Duration::from_secs(2)).is_some());
+
+    // Without the negotiated capabilities every M3b method is refused.
+    let mut bare = HostProcess::spawn(temp.path());
+    bare.initialize_with(&["settings"]);
+    for (bare_id, (method, params)) in (10u64..).zip([
+        ("schedule/list", json!({})),
+        ("run/list", json!({})),
+        ("approvals/list", json!({})),
+        ("manager/summary", json!({})),
+        ("background/set_enabled", json!({ "enabled": true })),
+        ("acp/registry", json!({})),
+        ("acp/agents/list", json!({})),
+        ("acp/agents/probe", json!({ "agent_id": "agy" })),
+    ]) {
+        let res = bare.request(bare_id, method, params);
+        assert_eq!(
+            error_data_code(&res),
+            "capability_not_negotiated",
+            "{method} without capability: {res}"
+        );
+    }
+    bare.close_input();
+    assert!(bare.wait_for_exit(Duration::from_secs(2)).is_some());
 }

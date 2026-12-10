@@ -1,6 +1,19 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
+  AcpAgentsListParams,
+  AcpAgentsListResult,
+  AcpAgentsProbeParams,
+  AcpAgentsProbeResult,
+  AcpRegistryParams,
+  AcpRegistryResult,
   AgentsListResult,
+  ApprovalsChangedNotification,
+  ApprovalsDecideParams,
+  ApprovalsDecideResult,
+  ApprovalsListParams,
+  ApprovalsListResult,
+  BackgroundSetEnabledParams,
+  BackgroundSetEnabledResult,
   BlobReadParams,
   BlobReadResult,
   BrowserOpenProfileParams,
@@ -54,6 +67,8 @@ import type {
   LspInstallParams,
   LspInstallResult,
   LspStatusNotification,
+  ManagerSummaryParams,
+  ManagerSummaryResult,
   McpImportParams,
   McpImportResult,
   McpListParams,
@@ -97,6 +112,26 @@ import type {
   ProvidersTestResult,
   ProvidersUpsertParams,
   ProvidersUpsertResult,
+  RunCancelParams,
+  RunCancelResult,
+  RunGetParams,
+  RunGetResult,
+  RunListParams,
+  RunListResult,
+  RunRetryParams,
+  RunRetryResult,
+  RunsChangedNotification,
+  ScheduleListParams,
+  ScheduleListResult,
+  SchedulePauseParams,
+  SchedulePauseResult,
+  ScheduleRemoveParams,
+  ScheduleRemoveResult,
+  ScheduleRunNowParams,
+  ScheduleRunNowResult,
+  ScheduleUpsertParams,
+  ScheduleUpsertResult,
+  SchedulesChangedNotification,
   SessionCancelParams,
   SessionCancelResult,
   SessionCompactParams,
@@ -291,6 +326,25 @@ export interface MethodTypes {
   "checkpoint/diff": { params: CheckpointDiffParams; result: CheckpointDiffResult };
   "checkpoint/restore": { params: CheckpointRestoreParams; result: CheckpointRestoreResult };
   "lsp/install": { params: LspInstallParams; result: LspInstallResult };
+  "schedule/list": { params: ScheduleListParams; result: ScheduleListResult };
+  "schedule/upsert": { params: ScheduleUpsertParams; result: ScheduleUpsertResult };
+  "schedule/remove": { params: ScheduleRemoveParams; result: ScheduleRemoveResult };
+  "schedule/run_now": { params: ScheduleRunNowParams; result: ScheduleRunNowResult };
+  "schedule/pause": { params: SchedulePauseParams; result: SchedulePauseResult };
+  "run/list": { params: RunListParams; result: RunListResult };
+  "run/get": { params: RunGetParams; result: RunGetResult };
+  "run/cancel": { params: RunCancelParams; result: RunCancelResult };
+  "run/retry": { params: RunRetryParams; result: RunRetryResult };
+  "approvals/list": { params: ApprovalsListParams; result: ApprovalsListResult };
+  "approvals/decide": { params: ApprovalsDecideParams; result: ApprovalsDecideResult };
+  "background/set_enabled": {
+    params: BackgroundSetEnabledParams;
+    result: BackgroundSetEnabledResult;
+  };
+  "manager/summary": { params: ManagerSummaryParams; result: ManagerSummaryResult };
+  "acp/registry": { params: AcpRegistryParams; result: AcpRegistryResult };
+  "acp/agents/list": { params: AcpAgentsListParams; result: AcpAgentsListResult };
+  "acp/agents/probe": { params: AcpAgentsProbeParams; result: AcpAgentsProbeResult };
 }
 
 export type Method = keyof MethodTypes;
@@ -321,7 +375,10 @@ export type UpdateEnvelope =
   | { method: "browser/update"; params: BrowserUpdate }
   | { method: "mcp/status"; params: McpStatusNotification }
   | { method: "lsp/status"; params: LspStatusNotification }
-  | { method: "skills/changed"; params: SkillsChangedNotification };
+  | { method: "skills/changed"; params: SkillsChangedNotification }
+  | { method: "schedules/changed"; params: SchedulesChangedNotification }
+  | { method: "runs/changed"; params: RunsChangedNotification }
+  | { method: "approvals/changed"; params: ApprovalsChangedNotification };
 
 /**
  * Subscribe to host notifications. Returns an unsubscribe function; the bridge

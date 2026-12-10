@@ -571,6 +571,9 @@ pub fn budget_applies(budget: &Budget, provider_id: &ProviderId) -> bool {
     match budget.scope {
         BudgetScope::Total => true,
         BudgetScope::Provider => budget.provider_id.as_ref() == Some(provider_id),
+        // H0 adds the wire value only; the background call-context tag that
+        // makes this predicate match lands with H2 (DES-G5-309).
+        BudgetScope::Background => false,
     }
 }
 

@@ -470,6 +470,12 @@ while ($null -ne ($line = $in.ReadLine())) {
             name: "test".to_string(),
             command: script.to_string_lossy().into_owned(),
             args: Vec::new(),
+            id: None,
+            env: Vec::new(),
+            install_method: None,
+            resolved_command: None,
+            source: windagent_protocol::v3::AcpAgentSource::User,
+            declaration_pin: None,
         }),
         loopback: None,
     };

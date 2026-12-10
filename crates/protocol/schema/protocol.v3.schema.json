@@ -1,5 +1,31 @@
 {
   "$defs": {
+    "AcpActivity": {
+      "additionalProperties": false,
+      "description": "Live ACP session projection for the manager (DES-G5-312); derived only,\nnever the source of truth (the session timeline is).",
+      "properties": {
+        "current_tool": {
+          "type": "string"
+        },
+        "diff_by_path": {
+          "items": {
+            "$ref": "#/$defs/AcpDiffEntry"
+          },
+          "type": "array"
+        },
+        "phase": {
+          "$ref": "#/$defs/ActivityPhase"
+        },
+        "usage": {
+          "$ref": "#/$defs/TokenUsage"
+        }
+      },
+      "required": [
+        "phase",
+        "diff_by_path"
+      ],
+      "type": "object"
+    },
     "AcpAgentConfig": {
       "additionalProperties": false,
       "properties": {
@@ -12,8 +38,32 @@
         "command": {
           "type": "string"
         },
+        "declaration_pin": {
+          "$ref": "#/$defs/AcpDeclarationPin"
+        },
+        "env": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AcpEnvVar"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "Stable registry/preset/user id; absent in pre-M3b configs.",
+          "type": "string"
+        },
+        "install_method": {
+          "$ref": "#/$defs/AcpInstallMethod"
+        },
         "name": {
           "type": "string"
+        },
+        "resolved_command": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/AcpAgentSource",
+          "default": "user"
         }
       },
       "required": [
@@ -22,6 +72,224 @@
         "args"
       ],
       "type": "object"
+    },
+    "AcpAgentInfo": {
+      "additionalProperties": false,
+      "description": "Merged preset/registry/user ACP agent view (DES-G5-315); `probed` is\nderived from the durable probe key, never from `resolved_command`.",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "probed": {
+          "type": "boolean"
+        },
+        "resolved_command": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/AcpAgentSource"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "source",
+        "command",
+        "enabled",
+        "probed"
+      ],
+      "type": "object"
+    },
+    "AcpAgentSource": {
+      "enum": [
+        "preset",
+        "registry",
+        "user"
+      ],
+      "type": "string"
+    },
+    "AcpAgentsListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AcpAgentsListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/AcpAgentInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "agents"
+      ],
+      "type": "object"
+    },
+    "AcpAgentsProbeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id"
+      ],
+      "type": "object"
+    },
+    "AcpAgentsProbeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "error": {
+          "type": "string"
+        },
+        "protocol_version": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "reachable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agent_id",
+        "reachable",
+        "capabilities"
+      ],
+      "type": "object"
+    },
+    "AcpDeclarationPin": {
+      "additionalProperties": false,
+      "description": "Integrity pin recorded when the user declares delegation to an agent\n(DES-G5-310, SEC-G5-106).",
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "package_version": {
+          "type": "string"
+        },
+        "resolved_command": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "resolved_command",
+        "args",
+        "hash"
+      ],
+      "type": "object"
+    },
+    "AcpDiffEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "added_lines": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "path": {
+          "type": "string"
+        },
+        "removed_lines": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "path",
+        "added_lines",
+        "removed_lines"
+      ],
+      "type": "object"
+    },
+    "AcpEnvVar": {
+      "additionalProperties": false,
+      "description": "One explicit environment entry for an ACP agent (DES-G5-310).\nExactly one of `value` (plain) or `credential` (Credential Manager\nreference, for secret-shaped names per SEC-G5-106) is set; plain secret\nvalues are rejected by settings validation in the owning phase.",
+      "properties": {
+        "credential": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "AcpInstallMethod": {
+      "enum": [
+        "binary",
+        "npx",
+        "uvx"
+      ],
+      "type": "string"
+    },
+    "AcpRegistryParams": {
+      "additionalProperties": false,
+      "properties": {
+        "force_refresh": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "AcpRegistryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/RegistryAgent"
+          },
+          "type": "array"
+        },
+        "fetched_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "stale": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agents",
+        "stale"
+      ],
+      "type": "object"
+    },
+    "ActivityPhase": {
+      "enum": [
+        "thinking",
+        "tool",
+        "blocked",
+        "done"
+      ],
+      "type": "string"
     },
     "AgentInfo": {
       "additionalProperties": false,
@@ -55,6 +323,118 @@
         "$ref": "#/$defs/AgentInfo"
       },
       "type": "array"
+    },
+    "ApprovalEntry": {
+      "additionalProperties": false,
+      "description": "One background-approval inbox entry (DES-G5-314): a projection of a run\nrow in `needs_approval`, never an interactive-session approval.",
+      "properties": {
+        "action_key": {
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/PermissionCategory"
+        },
+        "details": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "since_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "run_id",
+        "category",
+        "reason",
+        "details",
+        "action_key",
+        "since_at_ms"
+      ],
+      "type": "object"
+    },
+    "ApprovalsChangedNotification": {
+      "additionalProperties": false,
+      "description": "Host-to-UI notification: the background approval inbox size changed\n(DES-G5-314). Refresh via `approvals/list`.",
+      "properties": {
+        "pending_count": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "pending_count"
+      ],
+      "type": "object"
+    },
+    "ApprovalsDecideParams": {
+      "additionalProperties": false,
+      "properties": {
+        "action_key": {
+          "type": "string"
+        },
+        "decision": {
+          "$ref": "#/$defs/RunApprovalDecision"
+        },
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "action_key",
+        "decision"
+      ],
+      "type": "object"
+    },
+    "ApprovalsDecideResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "run_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ApprovalsListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ApprovalsListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "approvals": {
+          "items": {
+            "$ref": "#/$defs/ApprovalEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "approvals"
+      ],
+      "type": "object"
     },
     "ApprovedHook": {
       "additionalProperties": false,
@@ -105,6 +485,56 @@
         "deadline_ms",
         "tiers"
       ],
+      "type": "object"
+    },
+    "BackgroundSetEnabledParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "BackgroundSetEnabledResult": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "BackgroundSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "max_parallel_runs": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 6
+        },
+        "per_run_max_tokens": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 2000000
+        },
+        "per_run_max_turns": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 60
+        },
+        "per_run_timeout_secs": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 1800
+        }
+      },
       "type": "object"
     },
     "BlobEncoding": {
@@ -352,11 +782,20 @@
       "type": "string"
     },
     "BudgetScope": {
-      "enum": [
-        "total",
-        "provider"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "total",
+            "provider"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "background",
+          "description": "Only calls carrying the background call-context tag count (DES-G5-309).",
+          "type": "string"
+        }
+      ]
     },
     "BudgetState": {
       "enum": [
@@ -1023,7 +1462,23 @@
         "checkpoint/list",
         "checkpoint/diff",
         "checkpoint/restore",
-        "lsp/install"
+        "lsp/install",
+        "schedule/list",
+        "schedule/upsert",
+        "schedule/remove",
+        "schedule/run_now",
+        "schedule/pause",
+        "run/list",
+        "run/get",
+        "run/cancel",
+        "run/retry",
+        "approvals/list",
+        "approvals/decide",
+        "background/set_enabled",
+        "manager/summary",
+        "acp/registry",
+        "acp/agents/list",
+        "acp/agents/probe"
       ],
       "type": "string"
     },
@@ -1554,6 +2009,60 @@
             "code",
             "hook_id",
             "current_hash"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "run_state_conflict",
+              "type": "string"
+            },
+            "run_id": {
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/RunState"
+            }
+          },
+          "required": [
+            "code",
+            "run_id",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "agent_id": {
+              "type": "string"
+            },
+            "code": {
+              "const": "acp_not_probed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "agent_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "agent_id": {
+              "type": "string"
+            },
+            "code": {
+              "const": "registry_unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
           ],
           "type": "object"
         }
@@ -2149,6 +2658,9 @@
         "auto_model": {
           "$ref": "#/$defs/AutoModelSettings"
         },
+        "background": {
+          "$ref": "#/$defs/BackgroundSettings"
+        },
         "browser": {
           "$ref": "#/$defs/BrowserSettings"
         },
@@ -2204,6 +2716,9 @@
         },
         "summary_model": {
           "$ref": "#/$defs/ModelRef"
+        },
+        "tray": {
+          "$ref": "#/$defs/TraySettings"
         },
         "ui_layout": {
           "description": "Persisted Monaco layout; the host caps it at 64 KiB.",
@@ -2749,6 +3264,52 @@
         "workspace_id",
         "language",
         "state"
+      ],
+      "type": "object"
+    },
+    "ManagerSummaryParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "ManagerSummaryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "background_budget": {
+          "$ref": "#/$defs/BudgetStatus"
+        },
+        "counts_by_state": {
+          "additionalProperties": false,
+          "properties": {
+            "cancelled": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "done": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "failed": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "interrupted": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "needs_approval": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "queued": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "running": {
+              "$ref": "#/$defs/SafeU64"
+            }
+          },
+          "type": "object"
+        },
+        "next_due_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "counts_by_state"
       ],
       "type": "object"
     },
@@ -3337,6 +3898,16 @@
       ],
       "type": "object"
     },
+    "MergeState": {
+      "enum": [
+        "none",
+        "pending_review",
+        "merged",
+        "conflict",
+        "cleaned"
+      ],
+      "type": "string"
+    },
     "ModeSource": {
       "enum": [
         "user",
@@ -3597,6 +4168,31 @@
       "required": [
         "running",
         "loaded"
+      ],
+      "type": "object"
+    },
+    "PendingApproval": {
+      "additionalProperties": false,
+      "description": "Action a background run stopped on, awaiting a human (DES-G5-303/314).\n`action_key` is the hash of category + normalised details; no approval\ntoken ever travels on the wire for background approvals.",
+      "properties": {
+        "action_key": {
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/PermissionCategory"
+        },
+        "details": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "reason",
+        "details",
+        "action_key"
       ],
       "type": "object"
     },
@@ -3917,6 +4513,41 @@
       ],
       "type": "object"
     },
+    "RegistryAgent": {
+      "additionalProperties": false,
+      "description": "One ACP Registry catalogue entry (DES-G5-315): declares an install\nmethod and parameters only; it never carries an executable shell string.",
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "install_method": {
+          "$ref": "#/$defs/AcpInstallMethod"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "install_method",
+        "command",
+        "args"
+      ],
+      "type": "object"
+    },
     "ReviewAction": {
       "enum": [
         "keep",
@@ -4037,6 +4668,358 @@
       ],
       "type": "object"
     },
+    "RunApprovalDecision": {
+      "description": "`approvals/decide` decision (DES-G5-314): one-shot, never persistent.",
+      "enum": [
+        "allow",
+        "deny"
+      ],
+      "type": "string"
+    },
+    "RunCancelParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "RunCancelResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "run_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "RunDetail": {
+      "additionalProperties": false,
+      "description": "Full run row plus the config snapshot taken at materialize time and the\nderived fields the manager detail view needs (DES-G5-303/313). Internal\nclaim/lease columns are deliberately not on the wire.",
+      "properties": {
+        "activity": {
+          "$ref": "#/$defs/AcpActivity"
+        },
+        "attempt": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "catch_up": {
+          "type": "boolean"
+        },
+        "changeset_id": {
+          "type": "string"
+        },
+        "checkpoint_id": {
+          "type": "string"
+        },
+        "delegate_agents": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "due_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "error": {
+          "type": "string"
+        },
+        "finished_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "isolation": {
+          "$ref": "#/$defs/RunIsolation"
+        },
+        "leftover_worktrees": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WorktreeRegistryEntry"
+          },
+          "type": "array"
+        },
+        "mcp_servers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "merge_state": {
+          "$ref": "#/$defs/MergeState"
+        },
+        "mode": {
+          "$ref": "#/$defs/SessionMode"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "pending_approval": {
+          "$ref": "#/$defs/PendingApproval"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "spent_usd": {
+          "description": "Decimal string, USD.",
+          "type": "string"
+        },
+        "started_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "stop_reason": {
+          "type": "string"
+        },
+        "summary_item_id": {
+          "type": "string"
+        },
+        "tokens_used": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "turns_used": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "workspace_id": {
+          "type": "string"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "schedule_id",
+        "workspace_id",
+        "state",
+        "due_at_ms",
+        "catch_up",
+        "attempt",
+        "turns_used",
+        "tokens_used",
+        "spent_usd",
+        "merge_state",
+        "prompt",
+        "mode",
+        "isolation"
+      ],
+      "type": "object"
+    },
+    "RunGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "RunGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/RunDetail"
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "type": "object"
+    },
+    "RunIsolation": {
+      "enum": [
+        "shared",
+        "worktree"
+      ],
+      "type": "string"
+    },
+    "RunListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RunListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/RunSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "runs"
+      ],
+      "type": "object"
+    },
+    "RunRetryParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "RunRetryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "run_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "RunState": {
+      "enum": [
+        "queued",
+        "running",
+        "needs_approval",
+        "done",
+        "failed",
+        "cancelled",
+        "interrupted"
+      ],
+      "type": "string"
+    },
+    "RunSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "catch_up": {
+          "type": "boolean"
+        },
+        "due_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "error": {
+          "type": "string"
+        },
+        "finished_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "merge_state": {
+          "$ref": "#/$defs/MergeState"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "spent_usd": {
+          "description": "Decimal string, USD.",
+          "type": "string"
+        },
+        "started_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "stop_reason": {
+          "type": "string"
+        },
+        "tokens_used": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "turns_used": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "schedule_id",
+        "workspace_id",
+        "state",
+        "due_at_ms",
+        "catch_up",
+        "attempt",
+        "turns_used",
+        "tokens_used",
+        "spent_usd",
+        "merge_state"
+      ],
+      "type": "object"
+    },
+    "RunsChangedNotification": {
+      "additionalProperties": false,
+      "description": "Host-to-UI notification: a run changed state (DES-G5-314).\nRefresh via `run/list`, `run/get` or `manager/summary`.",
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "run_id",
+        "schedule_id",
+        "state"
+      ],
+      "type": "object"
+    },
     "SafeU64": {
       "maximum": 9007199254740991,
       "minimum": 0,
@@ -4058,6 +5041,312 @@
       },
       "required": [
         "mode"
+      ],
+      "type": "object"
+    },
+    "Schedule": {
+      "additionalProperties": false,
+      "description": "One schedule row (DES-G5-302). Used for both `schedule/upsert` input\n(absent `id` creates) and list/upsert results; host-derived counters and\ntimestamps default so a composer payload may omit them, and `warnings`\nis computed server-side from the prompt (SEC-G5-109).",
+      "properties": {
+        "created_at_ms": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0
+        },
+        "delegate_agents": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "isolation": {
+          "$ref": "#/$defs/RunIsolation",
+          "default": "worktree"
+        },
+        "last_outcome": {
+          "$ref": "#/$defs/RunState"
+        },
+        "last_run_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "mcp_servers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/SessionMode",
+          "default": "normal"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "name": {
+          "type": "string"
+        },
+        "next_run_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "per_run_max_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "per_run_max_turns": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "per_run_timeout_secs": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "run_count": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0
+        },
+        "skipped_count": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0
+        },
+        "trigger": {
+          "$ref": "#/$defs/ScheduleTrigger"
+        },
+        "updated_at_ms": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "enabled",
+        "paused",
+        "trigger",
+        "workspace_id",
+        "prompt"
+      ],
+      "type": "object"
+    },
+    "ScheduleListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ScheduleListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "schedules": {
+          "items": {
+            "$ref": "#/$defs/Schedule"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "schedules"
+      ],
+      "type": "object"
+    },
+    "SchedulePauseParams": {
+      "additionalProperties": false,
+      "properties": {
+        "paused": {
+          "type": "boolean"
+        },
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id",
+        "paused"
+      ],
+      "type": "object"
+    },
+    "SchedulePauseResult": {
+      "additionalProperties": false,
+      "properties": {
+        "paused": {
+          "type": "boolean"
+        },
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id",
+        "paused"
+      ],
+      "type": "object"
+    },
+    "ScheduleRemoveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id"
+      ],
+      "type": "object"
+    },
+    "ScheduleRemoveResult": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id"
+      ],
+      "type": "object"
+    },
+    "ScheduleRunNowParams": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id"
+      ],
+      "type": "object"
+    },
+    "ScheduleRunNowResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "run_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ScheduleTrigger": {
+      "description": "Schedule trigger (DES-G5-302): `at` once, `every` interval or 5-field cron.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at_ms": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "type": {
+              "const": "at",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "at_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "every_seconds": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "type": {
+              "const": "every",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "every_seconds"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "expr": {
+              "type": "string"
+            },
+            "timezone": {
+              "type": "string"
+            },
+            "type": {
+              "const": "cron",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "expr"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ScheduleUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule": {
+          "$ref": "#/$defs/Schedule"
+        }
+      },
+      "required": [
+        "schedule"
+      ],
+      "type": "object"
+    },
+    "ScheduleUpsertResult": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule": {
+          "$ref": "#/$defs/Schedule"
+        }
+      },
+      "required": [
+        "schedule"
+      ],
+      "type": "object"
+    },
+    "SchedulesChangedNotification": {
+      "additionalProperties": false,
+      "description": "Host-to-UI notification: a schedule was created/edited/removed/paused\nor its next due time changed (DES-G5-314). Refresh via `schedule/list`.",
+      "properties": {
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id"
       ],
       "type": "object"
     },
@@ -5872,6 +7161,32 @@
       ],
       "type": "string"
     },
+    "TraySettings": {
+      "additionalProperties": false,
+      "properties": {
+        "autostart": {
+          "default": false,
+          "type": "boolean"
+        },
+        "close_to_tray": {
+          "default": true,
+          "type": "boolean"
+        },
+        "notify_done": {
+          "default": true,
+          "type": "boolean"
+        },
+        "notify_failed": {
+          "default": true,
+          "type": "boolean"
+        },
+        "notify_needs_approval": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "TreeEntryKind": {
       "enum": [
         "file",
@@ -6283,6 +7598,57 @@
         "update"
       ],
       "type": "object"
+    },
+    "WorktreeRegistryEntry": {
+      "additionalProperties": false,
+      "description": "One durable worktree-registry row (DES-G5-307).",
+      "properties": {
+        "base_head_sha": {
+          "type": "string"
+        },
+        "changeset_id": {
+          "type": "string"
+        },
+        "created_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "finished_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "path": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/WorktreeState"
+        },
+        "workspace_id": {
+          "type": "string"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree_id",
+        "path",
+        "base_head_sha",
+        "state",
+        "created_at_ms"
+      ],
+      "type": "object"
+    },
+    "WorktreeState": {
+      "enum": [
+        "creating",
+        "ready",
+        "merging",
+        "discarded",
+        "leftover"
+      ],
+      "type": "string"
     },
     "WriteGrant": {
       "enum": [

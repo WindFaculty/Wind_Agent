@@ -16,6 +16,7 @@ pub mod fs;
 pub mod hooks;
 pub mod host;
 pub mod lsp;
+pub mod manager;
 pub mod mcp;
 pub mod memory;
 pub mod models;
@@ -39,6 +40,7 @@ pub use fs::*;
 pub use hooks::*;
 pub use host::*;
 pub use lsp::*;
+pub use manager::*;
 pub use mcp::*;
 pub use memory::*;
 pub use models::*;
@@ -212,6 +214,38 @@ pub enum ClientMethod {
     CheckpointRestore,
     #[serde(rename = "lsp/install")]
     LspInstall,
+    #[serde(rename = "schedule/list")]
+    ScheduleList,
+    #[serde(rename = "schedule/upsert")]
+    ScheduleUpsert,
+    #[serde(rename = "schedule/remove")]
+    ScheduleRemove,
+    #[serde(rename = "schedule/run_now")]
+    ScheduleRunNow,
+    #[serde(rename = "schedule/pause")]
+    SchedulePause,
+    #[serde(rename = "run/list")]
+    RunList,
+    #[serde(rename = "run/get")]
+    RunGet,
+    #[serde(rename = "run/cancel")]
+    RunCancel,
+    #[serde(rename = "run/retry")]
+    RunRetry,
+    #[serde(rename = "approvals/list")]
+    ApprovalsList,
+    #[serde(rename = "approvals/decide")]
+    ApprovalsDecide,
+    #[serde(rename = "background/set_enabled")]
+    BackgroundSetEnabled,
+    #[serde(rename = "manager/summary")]
+    ManagerSummary,
+    #[serde(rename = "acp/registry")]
+    AcpRegistry,
+    #[serde(rename = "acp/agents/list")]
+    AcpAgentsList,
+    #[serde(rename = "acp/agents/probe")]
+    AcpAgentsProbe,
 }
 
 impl ClientMethod {
@@ -296,6 +330,22 @@ impl ClientMethod {
             Self::CheckpointDiff => CHECKPOINT_DIFF,
             Self::CheckpointRestore => CHECKPOINT_RESTORE,
             Self::LspInstall => LSP_INSTALL,
+            Self::ScheduleList => SCHEDULE_LIST,
+            Self::ScheduleUpsert => SCHEDULE_UPSERT,
+            Self::ScheduleRemove => SCHEDULE_REMOVE,
+            Self::ScheduleRunNow => SCHEDULE_RUN_NOW,
+            Self::SchedulePause => SCHEDULE_PAUSE,
+            Self::RunList => RUN_LIST,
+            Self::RunGet => RUN_GET,
+            Self::RunCancel => RUN_CANCEL,
+            Self::RunRetry => RUN_RETRY,
+            Self::ApprovalsList => APPROVALS_LIST,
+            Self::ApprovalsDecide => APPROVALS_DECIDE,
+            Self::BackgroundSetEnabled => BACKGROUND_SET_ENABLED,
+            Self::ManagerSummary => MANAGER_SUMMARY,
+            Self::AcpRegistry => ACP_REGISTRY,
+            Self::AcpAgentsList => ACP_AGENTS_LIST,
+            Self::AcpAgentsProbe => ACP_AGENTS_PROBE,
         }
     }
 
@@ -387,6 +437,22 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::CheckpointDiff
         | ClientMethod::CheckpointRestore => "checkpoint",
         ClientMethod::LspInstall => "lsp",
+        ClientMethod::ScheduleList
+        | ClientMethod::ScheduleUpsert
+        | ClientMethod::ScheduleRemove
+        | ClientMethod::ScheduleRunNow
+        | ClientMethod::SchedulePause => "schedules",
+        ClientMethod::RunList
+        | ClientMethod::RunGet
+        | ClientMethod::RunCancel
+        | ClientMethod::RunRetry
+        | ClientMethod::ApprovalsList
+        | ClientMethod::ApprovalsDecide
+        | ClientMethod::BackgroundSetEnabled
+        | ClientMethod::ManagerSummary => "runs",
+        ClientMethod::AcpRegistry | ClientMethod::AcpAgentsList | ClientMethod::AcpAgentsProbe => {
+            "acp"
+        }
     }
 }
 
@@ -475,6 +541,22 @@ mod tests {
             ClientMethod::CheckpointDiff,
             ClientMethod::CheckpointRestore,
             ClientMethod::LspInstall,
+            ClientMethod::ScheduleList,
+            ClientMethod::ScheduleUpsert,
+            ClientMethod::ScheduleRemove,
+            ClientMethod::ScheduleRunNow,
+            ClientMethod::SchedulePause,
+            ClientMethod::RunList,
+            ClientMethod::RunGet,
+            ClientMethod::RunCancel,
+            ClientMethod::RunRetry,
+            ClientMethod::ApprovalsList,
+            ClientMethod::ApprovalsDecide,
+            ClientMethod::BackgroundSetEnabled,
+            ClientMethod::ManagerSummary,
+            ClientMethod::AcpRegistry,
+            ClientMethod::AcpAgentsList,
+            ClientMethod::AcpAgentsProbe,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -491,6 +573,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 78);
+        assert_eq!(names.len(), 94);
     }
 }

@@ -1256,6 +1256,8 @@ pub fn default_settings() -> HostSettings {
         memory: None,
         lsp: None,
         checkpoints: None,
+        background: None,
+        tray: None,
     }
 }
 
@@ -1302,12 +1304,26 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
         }
     }
     let mut names = HashSet::new();
+    let mut ids = HashSet::new();
     for agent in &settings.acp_agents {
         if agent.name.trim().is_empty() || agent.command.trim().is_empty() {
             return Err("ACP agent cần name và command".to_string());
         }
         if !names.insert(agent.name.trim()) {
             return Err(format!("ACP agent trùng tên: {}", agent.name));
+        }
+        if let Some(id) = agent.id.as_deref().map(str::trim) {
+            if id.is_empty() {
+                return Err("ACP agent id không được rỗng".to_string());
+            }
+            if !ids.insert(id) {
+                return Err(format!("ACP agent trùng id: {id}"));
+            }
+        }
+        for var in &agent.env {
+            if var.name.trim().is_empty() {
+                return Err(format!("ACP agent '{}' có biến env rỗng", agent.name));
+            }
         }
     }
     if settings
@@ -1375,6 +1391,22 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
         && memory.idle_after_s.get() > 86_400
     {
         return Err("memory.idle_after_s phải từ 0 đến 86400".to_string());
+    }
+    if let Some(background) = &settings.background {
+        // DES-G5-316: the parallel cap is 1..=6 and every per-run ceiling
+        // must be positive.
+        if !(1..=6).contains(&background.max_parallel_runs.get()) {
+            return Err("background.max_parallel_runs phải từ 1 đến 6".to_string());
+        }
+        if background.per_run_max_turns.get() == 0 {
+            return Err("background.per_run_max_turns phải dương".to_string());
+        }
+        if background.per_run_max_tokens.get() == 0 {
+            return Err("background.per_run_max_tokens phải dương".to_string());
+        }
+        if background.per_run_timeout_secs.get() == 0 {
+            return Err("background.per_run_timeout_secs phải dương".to_string());
+        }
     }
     Ok(())
 }
@@ -1551,6 +1583,54 @@ mod tests {
             .as_mut()
             .expect("web_search")
             .max_results = SafeU64::new(8);
+        assert!(validate_settings(&settings).is_ok());
+    }
+
+    #[test]
+    fn settings_validation_covers_the_m3b_background_fields() {
+        use windagent_protocol::v3::{BackgroundSettings, TraySettings};
+
+        let mut settings = default_settings();
+        // Absent sections mean the DES-G5-316 defaults and are valid.
+        assert!(settings.background.is_none());
+        assert!(settings.tray.is_none());
+        settings.background = Some(BackgroundSettings::default());
+        settings.tray = Some(TraySettings::default());
+        assert!(validate_settings(&settings).is_ok());
+
+        let set_background = |settings: &mut HostSettings, f: &dyn Fn(&mut BackgroundSettings)| {
+            f(settings.background.as_mut().expect("background"));
+        };
+        set_background(&mut settings, &|bg| {
+            bg.max_parallel_runs = SafeU64::new(0);
+        });
+        assert!(validate_settings(&settings).is_err());
+        set_background(&mut settings, &|bg| {
+            bg.max_parallel_runs = SafeU64::new(7);
+        });
+        assert!(validate_settings(&settings).is_err());
+        set_background(&mut settings, &|bg| {
+            bg.max_parallel_runs = SafeU64::new(6);
+        });
+        assert!(validate_settings(&settings).is_ok());
+
+        set_background(&mut settings, &|bg| {
+            bg.per_run_max_turns = SafeU64::new(0);
+        });
+        assert!(validate_settings(&settings).is_err());
+        set_background(&mut settings, &|bg| {
+            bg.per_run_max_turns = SafeU64::new(60);
+            bg.per_run_max_tokens = SafeU64::new(0);
+        });
+        assert!(validate_settings(&settings).is_err());
+        set_background(&mut settings, &|bg| {
+            bg.per_run_max_tokens = SafeU64::new(2_000_000);
+            bg.per_run_timeout_secs = SafeU64::new(0);
+        });
+        assert!(validate_settings(&settings).is_err());
+        set_background(&mut settings, &|bg| {
+            bg.per_run_timeout_secs = SafeU64::new(1800);
+        });
         assert!(validate_settings(&settings).is_ok());
     }
 }

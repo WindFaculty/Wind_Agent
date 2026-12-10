@@ -6,6 +6,7 @@
 mod changeset;
 mod files;
 mod m3a;
+mod m3b;
 mod misc;
 mod session;
 pub(crate) mod skills;
@@ -61,6 +62,9 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, m3a::register_memory);
     register_group(&mut router, m3a::register_checkpoint);
     register_group(&mut router, m3a::register_lsp);
+    register_group(&mut router, m3b::register_schedules);
+    register_group(&mut router, m3b::register_runs);
+    register_group(&mut router, m3b::register_acp);
 
     #[cfg(feature = "g2-test-directives")]
     router.register(

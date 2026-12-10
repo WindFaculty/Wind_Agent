@@ -495,6 +495,8 @@ fn m2_host_settings_round_trip_all_new_fields() {
         memory: None,
         lsp: None,
         checkpoints: None,
+        background: None,
+        tray: None,
     };
     round_trip(&settings);
 }
@@ -1108,6 +1110,20 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             keep_rescues: SafeU64::new(10),
             max_untracked_bytes: SafeU64::new(1_048_576),
         }),
+        background: Some(BackgroundSettings {
+            enabled: false,
+            max_parallel_runs: SafeU64::new(2),
+            per_run_max_turns: SafeU64::new(10),
+            per_run_max_tokens: SafeU64::new(1000),
+            per_run_timeout_secs: SafeU64::new(60),
+        }),
+        tray: Some(TraySettings {
+            close_to_tray: false,
+            autostart: true,
+            notify_needs_approval: false,
+            notify_failed: true,
+            notify_done: false,
+        }),
     };
     round_trip_strict(&full);
     // Verify HookDecl wire field name `commandWindows` is preserved.
@@ -1142,4 +1158,403 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             .expect("existing settings fixture still deserializes");
     assert!(old_fixture.settings.skills.is_none());
     assert!(old_fixture.settings.checkpoints.is_none());
+}
+
+fn sample_schedule() -> Schedule {
+    Schedule {
+        id: Some(ScheduleId::from("sched-1")),
+        name: "Nightly fix".to_string(),
+        enabled: true,
+        paused: false,
+        trigger: ScheduleTrigger::Cron {
+            expr: "0 2 * * *".to_string(),
+            timezone: Some("Asia/Ho_Chi_Minh".to_string()),
+        },
+        workspace_id: WorkspaceId::from("ws-1"),
+        prompt: "Fix the failing tests".to_string(),
+        model_ref: Some(model("ollama", "qwen3:4b")),
+        mode: SessionMode::Normal,
+        isolation: RunIsolation::Worktree,
+        delegate_agents: vec!["opencode".to_string()],
+        mcp_servers: vec!["local".to_string()],
+        per_run_max_turns: Some(SafeU64::new(30)),
+        per_run_max_tokens: None,
+        per_run_timeout_secs: None,
+        next_run_at_ms: Some(SafeU64::new(1_800_000_000_000)),
+        last_run_at_ms: Some(SafeU64::new(1_700_000_000_000)),
+        last_outcome: Some(RunState::Done),
+        run_count: SafeU64::new(3),
+        skipped_count: SafeU64::new(1),
+        created_at_ms: SafeU64::new(1_600_000_000_000),
+        updated_at_ms: SafeU64::new(1_700_000_000_000),
+        warnings: vec!["prompt looks like it contains a secret".to_string()],
+    }
+}
+
+fn sample_run_summary() -> RunSummary {
+    RunSummary {
+        id: RunId::from("run-1"),
+        schedule_id: ScheduleId::from("sched-1"),
+        workspace_id: WorkspaceId::from("ws-1"),
+        state: RunState::NeedsApproval,
+        due_at_ms: SafeU64::new(1_800_000_000_000),
+        catch_up: true,
+        session_id: Some(SessionId::from("ses-1")),
+        attempt: SafeU64::new(2),
+        turns_used: SafeU64::new(4),
+        tokens_used: SafeU64::new(12_345),
+        spent_usd: "0.01".to_string(),
+        merge_state: MergeState::PendingReview,
+        stop_reason: None,
+        error: None,
+        started_at_ms: Some(SafeU64::new(1_800_000_001_000)),
+        finished_at_ms: None,
+    }
+}
+
+#[test]
+fn m3b_protocol_types_round_trip_and_reject_unknown_fields() {
+    use std::collections::BTreeMap;
+
+    round_trip_strict(&sample_schedule());
+    round_trip_strict(&ScheduleTrigger::At {
+        at_ms: SafeU64::new(1_800_000_000_000),
+    });
+    round_trip_strict(&ScheduleTrigger::Every {
+        every_seconds: SafeU64::new(3600),
+    });
+    round_trip_strict(&PendingApproval {
+        category: PermissionCategory::Delete,
+        reason: "Xoá tệp ngoài workspace".to_string(),
+        details: "src/old.rs".to_string(),
+        action_key: "abc123".to_string(),
+    });
+    round_trip_strict(&sample_run_summary());
+    round_trip_strict(&RunDetail {
+        id: RunId::from("run-1"),
+        schedule_id: ScheduleId::from("sched-1"),
+        workspace_id: WorkspaceId::from("ws-1"),
+        state: RunState::Running,
+        due_at_ms: SafeU64::new(1_800_000_000_000),
+        catch_up: false,
+        session_id: Some(SessionId::from("ses-1")),
+        attempt: SafeU64::new(1),
+        turns_used: SafeU64::new(1),
+        tokens_used: SafeU64::new(100),
+        spent_usd: "0".to_string(),
+        merge_state: MergeState::None,
+        stop_reason: None,
+        error: None,
+        started_at_ms: Some(SafeU64::new(1_800_000_001_000)),
+        finished_at_ms: None,
+        prompt: "Fix the failing tests".to_string(),
+        model_ref: None,
+        mode: SessionMode::Normal,
+        isolation: RunIsolation::Shared,
+        delegate_agents: Vec::new(),
+        mcp_servers: Vec::new(),
+        pending_approval: None,
+        checkpoint_id: Some("cp-1".to_string()),
+        summary_item_id: Some(ItemId::from("item-1")),
+        worktree_id: Some("wt-1".to_string()),
+        changeset_id: Some(ChangeSetId::from("cs-1")),
+        activity: Some(AcpActivity {
+            phase: ActivityPhase::Tool,
+            current_tool: Some("edit_file".to_string()),
+            diff_by_path: vec![AcpDiffEntry {
+                path: "src/main.rs".to_string(),
+                added_lines: SafeU64::new(2),
+                removed_lines: SafeU64::new(1),
+            }],
+            usage: Some(TokenUsage {
+                input_tokens: SafeU64::new(10),
+                output_tokens: SafeU64::new(5),
+                reasoning_tokens: SafeU64::new(0),
+                cache_tokens: SafeU64::new(0),
+            }),
+        }),
+        leftover_worktrees: vec![WorktreeRegistryEntry {
+            worktree_id: "wt-0".to_string(),
+            run_id: Some(RunId::from("run-0")),
+            workspace_id: Some(WorkspaceId::from("ws-1")),
+            path: "C:/profile/worktrees/wt-0".to_string(),
+            base_head_sha: "deadbeef".to_string(),
+            state: WorktreeState::Leftover,
+            changeset_id: None,
+            created_at_ms: SafeU64::new(1),
+            finished_at_ms: None,
+        }],
+    });
+    round_trip_strict(&ApprovalEntry {
+        run_id: RunId::from("run-1"),
+        session_id: Some(SessionId::from("ses-1")),
+        schedule_id: Some(ScheduleId::from("sched-1")),
+        category: PermissionCategory::OutsideWorkspace,
+        reason: "Ghi ngoài workspace".to_string(),
+        details: "C:/elsewhere/x.txt".to_string(),
+        action_key: "def456".to_string(),
+        since_at_ms: SafeU64::new(1_800_000_002_000),
+    });
+
+    // Params/results for every M3b RPC.
+    round_trip_strict(&ScheduleListParams {
+        workspace_id: Some(WorkspaceId::from("ws-1")),
+    });
+    round_trip_strict(&ScheduleListResult {
+        schedules: vec![sample_schedule()],
+    });
+    round_trip_strict(&ScheduleUpsertParams {
+        schedule: sample_schedule(),
+    });
+    round_trip_strict(&ScheduleUpsertResult {
+        schedule: sample_schedule(),
+    });
+    round_trip_strict(&ScheduleRemoveParams {
+        schedule_id: ScheduleId::from("sched-1"),
+    });
+    round_trip_strict(&ScheduleRemoveResult {
+        schedule_id: ScheduleId::from("sched-1"),
+    });
+    round_trip_strict(&ScheduleRunNowParams {
+        schedule_id: ScheduleId::from("sched-1"),
+    });
+    round_trip_strict(&ScheduleRunNowResult {
+        run_id: RunId::from("run-1"),
+        state: RunState::Queued,
+    });
+    round_trip_strict(&SchedulePauseParams {
+        schedule_id: ScheduleId::from("sched-1"),
+        paused: true,
+    });
+    round_trip_strict(&SchedulePauseResult {
+        schedule_id: ScheduleId::from("sched-1"),
+        paused: true,
+    });
+    round_trip_strict(&RunListParams {
+        schedule_id: Some(ScheduleId::from("sched-1")),
+        workspace_id: None,
+        state: Some(RunState::Failed),
+        limit: Some(SafeU64::new(10)),
+    });
+    round_trip_strict(&RunListResult {
+        runs: vec![sample_run_summary()],
+    });
+    round_trip_strict(&RunGetParams {
+        run_id: RunId::from("run-1"),
+    });
+    round_trip_strict(&RunCancelParams {
+        run_id: RunId::from("run-1"),
+    });
+    round_trip_strict(&RunCancelResult {
+        run_id: RunId::from("run-1"),
+        state: RunState::Cancelled,
+    });
+    round_trip_strict(&RunRetryParams {
+        run_id: RunId::from("run-1"),
+    });
+    round_trip_strict(&RunRetryResult {
+        run_id: RunId::from("run-1"),
+        state: RunState::Queued,
+    });
+    round_trip_strict(&ApprovalsListParams { workspace_id: None });
+    round_trip_strict(&ApprovalsListResult {
+        approvals: Vec::new(),
+    });
+    round_trip_strict(&ApprovalsDecideParams {
+        run_id: RunId::from("run-1"),
+        action_key: "abc123".to_string(),
+        decision: RunApprovalDecision::Allow,
+    });
+    round_trip_strict(&ApprovalsDecideResult {
+        run_id: RunId::from("run-1"),
+        state: RunState::Queued,
+    });
+    round_trip_strict(&BackgroundSetEnabledParams { enabled: false });
+    round_trip_strict(&BackgroundSetEnabledResult { enabled: false });
+    round_trip_strict(&ManagerSummaryParams {});
+    round_trip_strict(&ManagerSummaryResult {
+        counts_by_state: BTreeMap::from([
+            (RunState::Queued, SafeU64::new(1)),
+            (RunState::NeedsApproval, SafeU64::new(2)),
+        ]),
+        background_budget: Some(BudgetStatus {
+            id: "bg".to_string(),
+            scope: BudgetScope::Background,
+            provider_id: None,
+            period: BudgetPeriod::Month,
+            limit_usd: "10".to_string(),
+            spent_usd: "1.5".to_string(),
+            reserved_usd: "0".to_string(),
+            state: BudgetState::Ok,
+        }),
+        next_due_at_ms: Some(SafeU64::new(1_800_000_000_000)),
+    });
+    round_trip_strict(&RegistryAgent {
+        id: "opencode".to_string(),
+        name: "OpenCode".to_string(),
+        install_method: AcpInstallMethod::Binary,
+        command: "opencode".to_string(),
+        args: vec!["acp".to_string()],
+        description: Some("OpenCode ACP agent".to_string()),
+    });
+    round_trip_strict(&AcpAgentInfo {
+        id: "opencode".to_string(),
+        name: "OpenCode".to_string(),
+        source: AcpAgentSource::Preset,
+        command: "opencode".to_string(),
+        resolved_command: Some("C:/tools/opencode.exe".to_string()),
+        enabled: true,
+        probed: false,
+    });
+    round_trip_strict(&AcpRegistryParams {
+        force_refresh: Some(true),
+    });
+    round_trip_strict(&AcpRegistryResult {
+        agents: Vec::new(),
+        fetched_at_ms: Some(SafeU64::new(1_800_000_000_000)),
+        stale: true,
+    });
+    round_trip_strict(&AcpAgentsListParams {});
+    round_trip_strict(&AcpAgentsListResult { agents: Vec::new() });
+    round_trip_strict(&AcpAgentsProbeParams {
+        agent_id: "agy".to_string(),
+    });
+    round_trip_strict(&AcpAgentsProbeResult {
+        agent_id: "agy".to_string(),
+        reachable: false,
+        protocol_version: None,
+        capabilities: Vec::new(),
+        error: Some("connect failed".to_string()),
+    });
+    round_trip_strict(&SchedulesChangedNotification {
+        schedule_id: ScheduleId::from("sched-1"),
+    });
+    round_trip_strict(&RunsChangedNotification {
+        run_id: RunId::from("run-1"),
+        schedule_id: ScheduleId::from("sched-1"),
+        state: RunState::Running,
+    });
+    round_trip_strict(&ApprovalsChangedNotification {
+        pending_count: SafeU64::new(3),
+    });
+    round_trip_strict(&AcpAgentConfig {
+        name: "opencode".to_string(),
+        command: "opencode".to_string(),
+        args: vec!["acp".to_string()],
+        id: Some("opencode".to_string()),
+        env: vec![AcpEnvVar {
+            name: "FOO".to_string(),
+            value: Some("bar".to_string()),
+            credential: None,
+        }],
+        install_method: Some(AcpInstallMethod::Binary),
+        resolved_command: Some("C:/tools/opencode.exe".to_string()),
+        source: AcpAgentSource::Preset,
+        declaration_pin: Some(AcpDeclarationPin {
+            resolved_command: "C:/tools/opencode.exe".to_string(),
+            args: vec!["acp".to_string()],
+            package_version: None,
+            hash: "feedface".to_string(),
+        }),
+    });
+
+    // Schedule trigger wire tags follow the house `type` discriminator.
+    let at: ScheduleTrigger =
+        serde_json::from_value(json!({ "type": "at", "at_ms": 5 })).expect("at trigger");
+    assert_eq!(
+        at,
+        ScheduleTrigger::At {
+            at_ms: SafeU64::new(5)
+        }
+    );
+    let every: ScheduleTrigger =
+        serde_json::from_value(json!({ "type": "every", "every_seconds": 60 }))
+            .expect("every trigger");
+    assert_eq!(
+        every,
+        ScheduleTrigger::Every {
+            every_seconds: SafeU64::new(60)
+        }
+    );
+
+    // An upsert payload for a new schedule omits host-derived fields.
+    let draft: Schedule = serde_json::from_value(json!({
+        "name": "Daily",
+        "enabled": true,
+        "paused": false,
+        "trigger": { "type": "every", "every_seconds": 3600 },
+        "workspace_id": "ws-1",
+        "prompt": "Do the thing"
+    }))
+    .expect("composer schedule deserializes");
+    assert!(draft.id.is_none());
+    assert_eq!(draft.mode, SessionMode::Normal);
+    assert_eq!(draft.isolation, RunIsolation::Worktree);
+    assert_eq!(draft.run_count, SafeU64::new(0));
+    assert!(draft.warnings.is_empty());
+    assert!(draft.delegate_agents.is_empty());
+}
+
+#[test]
+fn m3b_host_settings_defaults_and_backward_compat() {
+    // DES-G5-316 defaults.
+    let background: BackgroundSettings =
+        serde_json::from_value(json!({})).expect("default background");
+    assert_eq!(background, BackgroundSettings::default());
+    assert!(background.enabled);
+    assert_eq!(background.max_parallel_runs, SafeU64::new(6));
+    assert_eq!(background.per_run_max_turns, SafeU64::new(60));
+    assert_eq!(background.per_run_max_tokens, SafeU64::new(2_000_000));
+    assert_eq!(background.per_run_timeout_secs, SafeU64::new(1800));
+
+    let tray: TraySettings = serde_json::from_value(json!({})).expect("default tray");
+    assert_eq!(tray, TraySettings::default());
+    assert!(tray.close_to_tray);
+    assert!(!tray.autostart);
+    assert!(tray.notify_needs_approval);
+    assert!(tray.notify_failed);
+    assert!(tray.notify_done);
+
+    // Partial sections fill the remaining defaults (DES-G5-316).
+    let partial: BackgroundSettings =
+        serde_json::from_value(json!({ "enabled": false })).expect("partial background");
+    assert!(!partial.enabled);
+    assert_eq!(partial.max_parallel_runs, SafeU64::new(6));
+    assert_eq!(partial.per_run_max_tokens, SafeU64::new(2_000_000));
+
+    // Lease parameters are code constants for H1 (DES-G5-316).
+    assert_eq!(BACKGROUND_LEASE_SECONDS, SafeU64::new(90));
+    assert_eq!(BACKGROUND_HEARTBEAT_SECONDS, SafeU64::new(30));
+    assert!(
+        BACKGROUND_HEARTBEAT_SECONDS.get() < BACKGROUND_LEASE_SECONDS.get(),
+        "heartbeat must stay shorter than the lease"
+    );
+
+    // Pre-M3b settings file (no background/tray, legacy acp_agents row)
+    // still loads; absent sections mean the documented defaults.
+    let old: HostSettings = serde_json::from_value(json!({
+        "max_steps": 120,
+        "command_timeout_s": 90,
+        "external_agents": [{ "agent": "codex", "enabled": true }],
+        "acp_agents": [{ "name": "mine", "command": "mine-acp", "args": ["--stdio"] }]
+    }))
+    .expect("old settings deserialize");
+    assert!(old.background.is_none());
+    assert!(old.tray.is_none());
+    assert_eq!(
+        old.background.unwrap_or_default(),
+        BackgroundSettings::default()
+    );
+    assert_eq!(old.tray.unwrap_or_default(), TraySettings::default());
+    let legacy = &old.acp_agents[0];
+    assert!(legacy.id.is_none());
+    assert!(legacy.env.is_empty());
+    assert!(legacy.install_method.is_none());
+    assert!(legacy.resolved_command.is_none());
+    assert_eq!(legacy.source, AcpAgentSource::User);
+    assert!(legacy.declaration_pin.is_none());
+
+    // BudgetScope::Background is an additive wire value.
+    let scope: BudgetScope = serde_json::from_value(json!("background")).expect("background scope");
+    assert_eq!(scope, BudgetScope::Background);
 }

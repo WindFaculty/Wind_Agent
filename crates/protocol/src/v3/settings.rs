@@ -26,12 +26,96 @@ pub struct ExternalAgentSetting {
     pub model: Option<ModelRef>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AcpInstallMethod {
+    Binary,
+    Npx,
+    Uvx,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AcpAgentSource {
+    Preset,
+    Registry,
+    #[default]
+    User,
+}
+
+/// One explicit environment entry for an ACP agent (DES-G5-310).
+/// Exactly one of `value` (plain) or `credential` (Credential Manager
+/// reference, for secret-shaped names per SEC-G5-106) is set; plain secret
+/// values are rejected by settings validation in the owning phase.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AcpEnvVar {
+    pub name: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub value: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub credential: Option<String>,
+}
+
+/// Integrity pin recorded when the user declares delegation to an agent
+/// (DES-G5-310, SEC-G5-106).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AcpDeclarationPin {
+    pub resolved_command: String,
+    pub args: Vec<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub package_version: Option<String>,
+    pub hash: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AcpAgentConfig {
     pub name: String,
     pub command: String,
     pub args: Vec<String>,
+    /// Stable registry/preset/user id; absent in pre-M3b configs.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub env: Vec<AcpEnvVar>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub install_method: Option<AcpInstallMethod>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub resolved_command: Option<String>,
+    #[serde(default)]
+    pub source: AcpAgentSource,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub declaration_pin: Option<AcpDeclarationPin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -303,6 +387,82 @@ impl Default for CheckpointSettings {
     }
 }
 
+/// Monotonic claim lease for a background run attempt (DES-G5-304/316).
+/// A code constant, not a setting: H1 reads it from here.
+pub const BACKGROUND_LEASE_SECONDS: SafeU64 = SafeU64::new(90);
+/// Lease heartbeat period; must stay below [`BACKGROUND_LEASE_SECONDS`].
+pub const BACKGROUND_HEARTBEAT_SECONDS: SafeU64 = SafeU64::new(30);
+
+const fn default_background_max_parallel_runs() -> SafeU64 {
+    SafeU64::new(6)
+}
+
+const fn default_per_run_max_turns() -> SafeU64 {
+    SafeU64::new(60)
+}
+
+const fn default_per_run_max_tokens() -> SafeU64 {
+    SafeU64::new(2_000_000)
+}
+
+const fn default_per_run_timeout_secs() -> SafeU64 {
+    SafeU64::new(1800)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BackgroundSettings {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_background_max_parallel_runs")]
+    pub max_parallel_runs: SafeU64,
+    #[serde(default = "default_per_run_max_turns")]
+    pub per_run_max_turns: SafeU64,
+    #[serde(default = "default_per_run_max_tokens")]
+    pub per_run_max_tokens: SafeU64,
+    #[serde(default = "default_per_run_timeout_secs")]
+    pub per_run_timeout_secs: SafeU64,
+}
+
+impl Default for BackgroundSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_parallel_runs: default_background_max_parallel_runs(),
+            per_run_max_turns: default_per_run_max_turns(),
+            per_run_max_tokens: default_per_run_max_tokens(),
+            per_run_timeout_secs: default_per_run_timeout_secs(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TraySettings {
+    #[serde(default = "default_true")]
+    pub close_to_tray: bool,
+    #[serde(default)]
+    pub autostart: bool,
+    #[serde(default = "default_true")]
+    pub notify_needs_approval: bool,
+    #[serde(default = "default_true")]
+    pub notify_failed: bool,
+    #[serde(default = "default_true")]
+    pub notify_done: bool,
+}
+
+impl Default for TraySettings {
+    fn default() -> Self {
+        Self {
+            close_to_tray: true,
+            autostart: false,
+            notify_needs_approval: true,
+            notify_failed: true,
+            notify_done: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HostSettings {
@@ -404,6 +564,18 @@ pub struct HostSettings {
         deserialize_with = "optional::deserialize"
     )]
     pub checkpoints: Option<CheckpointSettings>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub background: Option<BackgroundSettings>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub tray: Option<TraySettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

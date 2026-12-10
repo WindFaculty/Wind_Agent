@@ -8,6 +8,21 @@ export const DEFAULT_HOST_SETTINGS: HostSettings = {
   external_agents: [],
   acp_agents: [],
   budgets: [],
+  // DES-G5-316 defaults, mirrored from the host's BackgroundSettings/TraySettings.
+  background: {
+    enabled: true,
+    max_parallel_runs: 6,
+    per_run_max_turns: 60,
+    per_run_max_tokens: 2_000_000,
+    per_run_timeout_secs: 1800,
+  },
+  tray: {
+    close_to_tray: true,
+    autostart: false,
+    notify_needs_approval: true,
+    notify_failed: true,
+    notify_done: true,
+  },
 };
 
 const MAX_COMMAND_TIMEOUT_SECONDS = 1800;

@@ -25,27 +25,32 @@ use windagent_platform::job::Job;
 use windagent_protocol::{
     JSON_RPC,
     v3::{
-        BROWSER_UPDATE, BlobReadParams, BrowserOpenProfileParams, BrowserRunParams,
-        BrowserStatusParams, BudgetsStatusParams, CAPABILITIES, ChangesetGetParams,
-        ChangesetListParams, ChangesetReviewParams, CheckpointDiffParams, CheckpointListParams,
-        CheckpointRestoreParams, ClientMethod, CredentialsDeleteParams, CredentialsPromptParams,
-        CredentialsStatusParams, DEFAULT_MAX_FRAME_BYTES, ErrorCode, FsReadParams, FsSearchParams,
-        FsTreeParams, FsWriteParams, HOST_UPDATE, HealthParams, HooksApproveParams,
-        HooksListParams, HooksSetEnabledParams, HostStatusParams, InitializeResult, LSP_STATUS,
-        LspInstallParams, MCP_STATUS, McpImportParams, McpListParams, McpLoginParams,
+        APPROVALS_CHANGED, AcpAgentsListParams, AcpAgentsProbeParams, AcpRegistryParams,
+        ApprovalsDecideParams, ApprovalsListParams, BROWSER_UPDATE, BackgroundSetEnabledParams,
+        BlobReadParams, BrowserOpenProfileParams, BrowserRunParams, BrowserStatusParams,
+        BudgetsStatusParams, CAPABILITIES, ChangesetGetParams, ChangesetListParams,
+        ChangesetReviewParams, CheckpointDiffParams, CheckpointListParams, CheckpointRestoreParams,
+        ClientMethod, CredentialsDeleteParams, CredentialsPromptParams, CredentialsStatusParams,
+        DEFAULT_MAX_FRAME_BYTES, ErrorCode, FsReadParams, FsSearchParams, FsTreeParams,
+        FsWriteParams, HOST_UPDATE, HealthParams, HooksApproveParams, HooksListParams,
+        HooksSetEnabledParams, HostStatusParams, InitializeResult, LSP_STATUS, LspInstallParams,
+        MCP_STATUS, ManagerSummaryParams, McpImportParams, McpListParams, McpLoginParams,
         McpLogoutParams, McpRemoveParams, McpRestartParams, McpUpsertParams, MemoryDeleteParams,
         MemoryListParams, MemoryUndoParams, MemoryUpdateParams, ModelsListParams,
         ModelsRefreshParams, OllamaPullParams, OllamaStatusParams, PermissionRespondParams,
         PlanExecuteParams, ProviderId, ProvidersListParams, ProvidersRemoveParams,
-        ProvidersTestParams, ProvidersUpsertParams, SESSION_UPDATE, SHUTDOWN, SKILLS_CHANGED,
-        SafeU64, SessionCancelParams, SessionCompactParams, SessionDeleteParams, SessionListParams,
-        SessionLoadParams, SessionNewParams, SessionPromptParams, SessionRenameParams,
-        SessionResumeParams, SessionSetModeParams, SessionSetModelParams, SettingsGetParams,
-        SettingsUpdateParams, SkillsConfirmInstallParams, SkillsInstallParams, SkillsListParams,
-        SkillsRemoveParams, SkillsSetEnabledParams, SkillsUpsertParams, SpecGetParams,
-        SpecUpdateTaskParams, UsageSummaryParams, WORKSPACE_UPDATE, WorkspaceCloseParams,
-        WorkspaceGrantWriteParams, WorkspaceListParams, WorkspaceOpenParams,
-        WorkspaceRevokeWriteParams, WorkspaceSetStorageParams, read_frame, write_frame,
+        ProvidersTestParams, ProvidersUpsertParams, RUNS_CHANGED, RunCancelParams, RunGetParams,
+        RunListParams, RunRetryParams, SCHEDULES_CHANGED, SESSION_UPDATE, SHUTDOWN, SKILLS_CHANGED,
+        SafeU64, ScheduleListParams, SchedulePauseParams, ScheduleRemoveParams,
+        ScheduleRunNowParams, ScheduleUpsertParams, SessionCancelParams, SessionCompactParams,
+        SessionDeleteParams, SessionListParams, SessionLoadParams, SessionNewParams,
+        SessionPromptParams, SessionRenameParams, SessionResumeParams, SessionSetModeParams,
+        SessionSetModelParams, SettingsGetParams, SettingsUpdateParams, SkillsConfirmInstallParams,
+        SkillsInstallParams, SkillsListParams, SkillsRemoveParams, SkillsSetEnabledParams,
+        SkillsUpsertParams, SpecGetParams, SpecUpdateTaskParams, UsageSummaryParams,
+        WORKSPACE_UPDATE, WorkspaceCloseParams, WorkspaceGrantWriteParams, WorkspaceListParams,
+        WorkspaceOpenParams, WorkspaceRevokeWriteParams, WorkspaceSetStorageParams, read_frame,
+        write_frame,
     },
 };
 
@@ -233,6 +238,22 @@ pub fn prepare_params(
         ClientMethod::CheckpointDiff => typed_params::<CheckpointDiffParams>(params),
         ClientMethod::CheckpointRestore => typed_params::<CheckpointRestoreParams>(params),
         ClientMethod::LspInstall => typed_params::<LspInstallParams>(params),
+        ClientMethod::ScheduleList => typed_params::<ScheduleListParams>(params),
+        ClientMethod::ScheduleUpsert => typed_params::<ScheduleUpsertParams>(params),
+        ClientMethod::ScheduleRemove => typed_params::<ScheduleRemoveParams>(params),
+        ClientMethod::ScheduleRunNow => typed_params::<ScheduleRunNowParams>(params),
+        ClientMethod::SchedulePause => typed_params::<SchedulePauseParams>(params),
+        ClientMethod::RunList => typed_params::<RunListParams>(params),
+        ClientMethod::RunGet => typed_params::<RunGetParams>(params),
+        ClientMethod::RunCancel => typed_params::<RunCancelParams>(params),
+        ClientMethod::RunRetry => typed_params::<RunRetryParams>(params),
+        ClientMethod::ApprovalsList => typed_params::<ApprovalsListParams>(params),
+        ClientMethod::ApprovalsDecide => typed_params::<ApprovalsDecideParams>(params),
+        ClientMethod::BackgroundSetEnabled => typed_params::<BackgroundSetEnabledParams>(params),
+        ClientMethod::ManagerSummary => typed_params::<ManagerSummaryParams>(params),
+        ClientMethod::AcpRegistry => typed_params::<AcpRegistryParams>(params),
+        ClientMethod::AcpAgentsList => typed_params::<AcpAgentsListParams>(params),
+        ClientMethod::AcpAgentsProbe => typed_params::<AcpAgentsProbeParams>(params),
     }
 }
 
@@ -368,6 +389,9 @@ fn handle_message(message: Value, pending: &PendingRequests, sink: &Notification
             | MCP_STATUS
             | LSP_STATUS
             | SKILLS_CHANGED
+            | SCHEDULES_CHANGED
+            | RUNS_CHANGED
+            | APPROVALS_CHANGED
     ) {
         let params = message.get("params").cloned().unwrap_or(Value::Null);
         sink(json!({ "method": method, "params": params }));
@@ -991,5 +1015,94 @@ mod tests {
             .filter_map(|v| v.get("method").and_then(Value::as_str))
             .collect();
         assert_eq!(methods, vec![MCP_STATUS, LSP_STATUS, SKILLS_CHANGED]);
+    }
+
+    #[test]
+    fn m3b_methods_are_exposed_and_notifications_are_forwarded() {
+        let schedule = json!({
+            "name": "Nightly",
+            "enabled": true,
+            "paused": false,
+            "trigger": { "type": "every", "every_seconds": 3600 },
+            "workspace_id": "ws-1",
+            "prompt": "Fix tests"
+        });
+        let cases: &[(&str, Value)] = &[
+            ("schedule/list", json!({})),
+            ("schedule/upsert", json!({ "schedule": schedule.clone() })),
+            ("schedule/remove", json!({ "schedule_id": "sched-1" })),
+            ("schedule/run_now", json!({ "schedule_id": "sched-1" })),
+            (
+                "schedule/pause",
+                json!({ "schedule_id": "sched-1", "paused": true }),
+            ),
+            ("run/list", json!({ "state": "failed", "limit": 5 })),
+            ("run/get", json!({ "run_id": "run-1" })),
+            ("run/cancel", json!({ "run_id": "run-1" })),
+            ("run/retry", json!({ "run_id": "run-1" })),
+            ("approvals/list", json!({})),
+            (
+                "approvals/decide",
+                json!({ "run_id": "run-1", "action_key": "k-1", "decision": "allow" }),
+            ),
+            ("background/set_enabled", json!({ "enabled": false })),
+            ("manager/summary", json!({})),
+            ("acp/registry", json!({ "force_refresh": true })),
+            ("acp/agents/list", json!({})),
+            ("acp/agents/probe", json!({ "agent_id": "opencode" })),
+        ];
+        assert_eq!(cases.len(), 16);
+
+        for (name, params) in cases {
+            let method = parse_client_method(name).expect("method in allowlist");
+            assert!(is_exposed(method), "{name}");
+            prepare_params(method, params.clone(), 0).expect("valid params accepted");
+            let mut bad = params.clone();
+            bad.as_object_mut()
+                .expect("object")
+                .insert("bogus".to_string(), json!(1));
+            assert_eq!(
+                prepare_params(method, bad, 0)
+                    .expect_err("unknown field rejected")
+                    .data,
+                Some(Box::new(ErrorCode::InvalidParams)),
+                "{name}"
+            );
+        }
+
+        let seen = Arc::new(StdMutex::new(Vec::<Value>::new()));
+        let sink_seen = Arc::clone(&seen);
+        let sink: NotificationSink = Arc::new(move |value| {
+            sink_seen.lock().expect("sink lock").push(value);
+        });
+        let pending = PendingRequests::default();
+        for notification in [
+            json!({
+                "jsonrpc": "2.0",
+                "method": SCHEDULES_CHANGED,
+                "params": { "schedule_id": "sched-1" }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "method": RUNS_CHANGED,
+                "params": { "run_id": "run-1", "schedule_id": "sched-1", "state": "running" }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "method": APPROVALS_CHANGED,
+                "params": { "pending_count": 2 }
+            }),
+        ] {
+            handle_message(notification, &pending, &sink);
+        }
+        let seen = seen.lock().expect("sink lock");
+        let methods: Vec<&str> = seen
+            .iter()
+            .filter_map(|v| v.get("method").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            methods,
+            vec![SCHEDULES_CHANGED, RUNS_CHANGED, APPROVALS_CHANGED]
+        );
     }
 }

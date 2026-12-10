@@ -123,6 +123,14 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
     useHostStore.getState().bumpSkillsRevision(envelope.params.workspace_id);
     return;
   }
+  if (
+    envelope.method === "schedules/changed" ||
+    envelope.method === "runs/changed" ||
+    envelope.method === "approvals/changed"
+  ) {
+    // The manager view (M3b H5) consumes these; H0 only defines the wire.
+    return;
+  }
   if (envelope.method === "workspace/update") {
     const { workspace_id, seq, update } = envelope.params;
     useWorkspaceStore.getState().applyUpdate(workspace_id, seq, update);

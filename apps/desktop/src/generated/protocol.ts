@@ -2,9 +2,57 @@
 
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SafeU64".
+ */
+export type SafeU64 = number;
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ActivityPhase".
+ */
+export type ActivityPhase = "thinking" | "tool" | "blocked" | "done";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpInstallMethod".
+ */
+export type AcpInstallMethod = "binary" | "npx" | "uvx";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpAgentSource".
+ */
+export type AcpAgentSource = "preset" | "registry" | "user";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AgentsListResult".
  */
 export type AgentsListResult = AgentInfo[];
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "PermissionCategory".
+ */
+export type PermissionCategory =
+  | "delete"
+  | "install_or_download"
+  | "outside_workspace"
+  | "git_remote_or_reset"
+  | "secret_file"
+  | "external_agent"
+  | "private_network"
+  | "browser_submit"
+  | "browser_credential"
+  | "browser_download";
+/**
+ * `approvals/decide` decision (DES-G5-314): one-shot, never persistent.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunApprovalDecision".
+ */
+export type RunApprovalDecision = "allow" | "deny";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunState".
+ */
+export type RunState =
+  "queued" | "running" | "needs_approval" | "done" | "failed" | "cancelled" | "interrupted";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AuthKind".
@@ -15,11 +63,6 @@ export type AuthKind = ("bearer" | "x-api-key") | "none";
  * via the `definition` "DecisionBackend".
  */
 export type DecisionBackend = "ollama" | "openrouter" | "gemini";
-/**
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "SafeU64".
- */
-export type SafeU64 = number;
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "BlobEncoding".
@@ -39,7 +82,7 @@ export type BudgetPeriod = "day" | "month";
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "BudgetScope".
  */
-export type BudgetScope = "total" | "provider";
+export type BudgetScope = ("total" | "provider") | "background";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "BudgetState".
@@ -169,7 +212,23 @@ export type ClientMethod =
   | "checkpoint/list"
   | "checkpoint/diff"
   | "checkpoint/restore"
-  | "lsp/install";
+  | "lsp/install"
+  | "schedule/list"
+  | "schedule/upsert"
+  | "schedule/remove"
+  | "schedule/run_now"
+  | "schedule/pause"
+  | "run/list"
+  | "run/get"
+  | "run/cancel"
+  | "run/retry"
+  | "approvals/list"
+  | "approvals/decide"
+  | "background/set_enabled"
+  | "manager/summary"
+  | "acp/registry"
+  | "acp/agents/list"
+  | "acp/agents/probe";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ContentBlock".
@@ -283,6 +342,19 @@ export type ErrorCode =
       code: "hook_changed";
       current_hash: string;
       hook_id: string;
+    }
+  | {
+      code: "run_state_conflict";
+      run_id: string;
+      state: RunState;
+    }
+  | {
+      agent_id: string;
+      code: "acp_not_probed";
+    }
+  | {
+      agent_id?: string;
+      code: "registry_unavailable";
     };
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -428,6 +500,11 @@ export type MemoryScope = "user" | "workspace";
 export type MemorySource = "tool" | "extraction" | "user";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "MergeState".
+ */
+export type MergeState = "none" | "pending_review" | "merged" | "conflict" | "cleaned";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ModeSource".
  */
 export type ModeSource = "user" | "approve" | "execute";
@@ -446,21 +523,6 @@ export type ModelEffective = "next_call";
  * via the `definition` "ModelTier".
  */
 export type ModelTier = "light" | "standard" | "strong";
-/**
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "PermissionCategory".
- */
-export type PermissionCategory =
-  | "delete"
-  | "install_or_download"
-  | "outside_workspace"
-  | "git_remote_or_reset"
-  | "secret_file"
-  | "external_agent"
-  | "private_network"
-  | "browser_submit"
-  | "browser_credential"
-  | "browser_download";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "PermissionDecision".
@@ -501,6 +563,36 @@ export type RoutingCause = "auto" | "failover" | "budget_downgrade" | "escalatio
  * via the `definition` "RoutingSource".
  */
 export type RoutingSource = "decision_model" | "deterministic" | "none";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunIsolation".
+ */
+export type RunIsolation = "shared" | "worktree";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeState".
+ */
+export type WorktreeState = "creating" | "ready" | "merging" | "discarded" | "leftover";
+/**
+ * Schedule trigger (DES-G5-302): `at` once, `every` interval or 5-field cron.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ScheduleTrigger".
+ */
+export type ScheduleTrigger =
+  | {
+      at_ms: SafeU64;
+      type: "at";
+    }
+  | {
+      every_seconds: SafeU64;
+      type: "every";
+    }
+  | {
+      expr: string;
+      timezone?: string;
+      type: "cron";
+    };
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SessionUpdate".
@@ -789,12 +881,157 @@ export interface HttpsWindagentInvalidProtocolV3SchemaJson {
   [k: string]: any;
 }
 /**
+ * Live ACP session projection for the manager (DES-G5-312); derived only,
+ * never the source of truth (the session timeline is).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpActivity".
+ */
+export interface AcpActivity {
+  current_tool?: string;
+  diff_by_path: AcpDiffEntry[];
+  phase: ActivityPhase;
+  usage?: TokenUsage;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpDiffEntry".
+ */
+export interface AcpDiffEntry {
+  added_lines: SafeU64;
+  path: string;
+  removed_lines: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TokenUsage".
+ */
+export interface TokenUsage {
+  cache_tokens: SafeU64;
+  input_tokens: SafeU64;
+  output_tokens: SafeU64;
+  reasoning_tokens: SafeU64;
+}
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "AcpAgentConfig".
  */
 export interface AcpAgentConfig {
   args: string[];
   command: string;
+  declaration_pin?: AcpDeclarationPin;
+  env?: AcpEnvVar[];
+  /**
+   * Stable registry/preset/user id; absent in pre-M3b configs.
+   */
+  id?: string;
+  install_method?: AcpInstallMethod;
+  name: string;
+  resolved_command?: string;
+  source?: "preset" | "registry" | "user";
+}
+/**
+ * Integrity pin recorded when the user declares delegation to an agent
+ * (DES-G5-310, SEC-G5-106).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpDeclarationPin".
+ */
+export interface AcpDeclarationPin {
+  args: string[];
+  hash: string;
+  package_version?: string;
+  resolved_command: string;
+}
+/**
+ * One explicit environment entry for an ACP agent (DES-G5-310).
+ * Exactly one of `value` (plain) or `credential` (Credential Manager
+ * reference, for secret-shaped names per SEC-G5-106) is set; plain secret
+ * values are rejected by settings validation in the owning phase.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpEnvVar".
+ */
+export interface AcpEnvVar {
+  credential?: string;
+  name: string;
+  value?: string;
+}
+/**
+ * Merged preset/registry/user ACP agent view (DES-G5-315); `probed` is
+ * derived from the durable probe key, never from `resolved_command`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpAgentInfo".
+ */
+export interface AcpAgentInfo {
+  command: string;
+  enabled: boolean;
+  id: string;
+  name: string;
+  probed: boolean;
+  resolved_command?: string;
+  source: AcpAgentSource;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpAgentsListParams".
+ */
+export interface AcpAgentsListParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpAgentsListResult".
+ */
+export interface AcpAgentsListResult {
+  agents: AcpAgentInfo[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpAgentsProbeParams".
+ */
+export interface AcpAgentsProbeParams {
+  agent_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpAgentsProbeResult".
+ */
+export interface AcpAgentsProbeResult {
+  agent_id: string;
+  capabilities: string[];
+  error?: string;
+  protocol_version?: SafeU64;
+  reachable: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpRegistryParams".
+ */
+export interface AcpRegistryParams {
+  force_refresh?: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "AcpRegistryResult".
+ */
+export interface AcpRegistryResult {
+  agents: RegistryAgent[];
+  fetched_at_ms?: SafeU64;
+  stale: boolean;
+}
+/**
+ * One ACP Registry catalogue entry (DES-G5-315): declares an install
+ * method and parameters only; it never carries an executable shell string.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RegistryAgent".
+ */
+export interface RegistryAgent {
+  args: string[];
+  command: string;
+  description?: string;
+  id: string;
+  install_method: AcpInstallMethod;
   name: string;
 }
 /**
@@ -812,6 +1049,64 @@ export interface AgentInfo {
  * via the `definition` "AgentsListParams".
  */
 export interface AgentsListParams {}
+/**
+ * One background-approval inbox entry (DES-G5-314): a projection of a run
+ * row in `needs_approval`, never an interactive-session approval.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ApprovalEntry".
+ */
+export interface ApprovalEntry {
+  action_key: string;
+  category: PermissionCategory;
+  details: string;
+  reason: string;
+  run_id: string;
+  schedule_id?: string;
+  session_id?: string;
+  since_at_ms: SafeU64;
+}
+/**
+ * Host-to-UI notification: the background approval inbox size changed
+ * (DES-G5-314). Refresh via `approvals/list`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ApprovalsChangedNotification".
+ */
+export interface ApprovalsChangedNotification {
+  pending_count: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ApprovalsDecideParams".
+ */
+export interface ApprovalsDecideParams {
+  action_key: string;
+  decision: RunApprovalDecision;
+  run_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ApprovalsDecideResult".
+ */
+export interface ApprovalsDecideResult {
+  run_id: string;
+  state: RunState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ApprovalsListParams".
+ */
+export interface ApprovalsListParams {
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ApprovalsListResult".
+ */
+export interface ApprovalsListResult {
+  approvals: ApprovalEntry[];
+}
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ApprovedHook".
@@ -855,6 +1150,31 @@ export interface ModelTiers {
 export interface ModelRef {
   model_id: string;
   provider_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BackgroundSetEnabledParams".
+ */
+export interface BackgroundSetEnabledParams {
+  enabled: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BackgroundSetEnabledResult".
+ */
+export interface BackgroundSetEnabledResult {
+  enabled: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "BackgroundSettings".
+ */
+export interface BackgroundSettings {
+  enabled?: boolean;
+  max_parallel_runs?: number;
+  per_run_max_tokens?: number;
+  per_run_max_turns?: number;
+  per_run_timeout_secs?: number;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1533,6 +1853,7 @@ export interface HostInfo {
 export interface HostSettings {
   acp_agents: AcpAgentConfig[];
   auto_model?: AutoModelSettings;
+  background?: BackgroundSettings;
   browser?: BrowserSettings;
   /**
    * Empty means budgets are off.
@@ -1551,6 +1872,7 @@ export interface HostSettings {
   sandbox?: SandboxSettings;
   skills?: SkillsSettings;
   summary_model?: ModelRef;
+  tray?: TraySettings;
   /**
    * Persisted Monaco layout; the host caps it at 64 KiB.
    */
@@ -1659,6 +1981,17 @@ export interface SkillStateEntry {
   name: string;
   source: SkillSource;
   workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "TraySettings".
+ */
+export interface TraySettings {
+  autostart?: boolean;
+  close_to_tray?: boolean;
+  notify_done?: boolean;
+  notify_failed?: boolean;
+  notify_needs_approval?: boolean;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1780,6 +2113,28 @@ export interface LspStatusNotification {
   state: LspServerState;
   version?: string;
   workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ManagerSummaryParams".
+ */
+export interface ManagerSummaryParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ManagerSummaryResult".
+ */
+export interface ManagerSummaryResult {
+  background_budget?: BudgetStatus;
+  counts_by_state: {
+    cancelled?: SafeU64;
+    done?: SafeU64;
+    failed?: SafeU64;
+    interrupted?: SafeU64;
+    needs_approval?: SafeU64;
+    queued?: SafeU64;
+    running?: SafeU64;
+  };
+  next_due_at_ms?: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -2086,6 +2441,20 @@ export interface OllamaStatusResult {
   version?: string;
 }
 /**
+ * Action a background run stopped on, awaiting a human (DES-G5-303/314).
+ * `action_key` is the hash of category + normalised details; no approval
+ * token ever travels on the wire for background approvals.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "PendingApproval".
+ */
+export interface PendingApproval {
+  action_key: string;
+  category: PermissionCategory;
+  details: string;
+  reason: string;
+}
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "PermissionRespondParams".
  */
@@ -2212,6 +2581,280 @@ export interface RpcError {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunCancelParams".
+ */
+export interface RunCancelParams {
+  run_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunCancelResult".
+ */
+export interface RunCancelResult {
+  run_id: string;
+  state: RunState;
+}
+/**
+ * Full run row plus the config snapshot taken at materialize time and the
+ * derived fields the manager detail view needs (DES-G5-303/313). Internal
+ * claim/lease columns are deliberately not on the wire.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunDetail".
+ */
+export interface RunDetail {
+  activity?: AcpActivity;
+  attempt: SafeU64;
+  catch_up: boolean;
+  changeset_id?: string;
+  checkpoint_id?: string;
+  delegate_agents?: string[];
+  due_at_ms: SafeU64;
+  error?: string;
+  finished_at_ms?: SafeU64;
+  id: string;
+  isolation: RunIsolation;
+  leftover_worktrees?: WorktreeRegistryEntry[];
+  mcp_servers?: string[];
+  merge_state: MergeState;
+  mode: SessionMode;
+  model_ref?: ModelRef;
+  pending_approval?: PendingApproval;
+  prompt: string;
+  schedule_id: string;
+  session_id?: string;
+  /**
+   * Decimal string, USD.
+   */
+  spent_usd: string;
+  started_at_ms?: SafeU64;
+  state: RunState;
+  stop_reason?: string;
+  summary_item_id?: string;
+  tokens_used: SafeU64;
+  turns_used: SafeU64;
+  workspace_id: string;
+  worktree_id?: string;
+}
+/**
+ * One durable worktree-registry row (DES-G5-307).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "WorktreeRegistryEntry".
+ */
+export interface WorktreeRegistryEntry {
+  base_head_sha: string;
+  changeset_id?: string;
+  created_at_ms: SafeU64;
+  finished_at_ms?: SafeU64;
+  path: string;
+  run_id?: string;
+  state: WorktreeState;
+  workspace_id?: string;
+  worktree_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunGetParams".
+ */
+export interface RunGetParams {
+  run_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunGetResult".
+ */
+export interface RunGetResult {
+  run: RunDetail;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunListParams".
+ */
+export interface RunListParams {
+  limit?: SafeU64;
+  schedule_id?: string;
+  state?: RunState;
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunListResult".
+ */
+export interface RunListResult {
+  runs: RunSummary[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunSummary".
+ */
+export interface RunSummary {
+  attempt: SafeU64;
+  catch_up: boolean;
+  due_at_ms: SafeU64;
+  error?: string;
+  finished_at_ms?: SafeU64;
+  id: string;
+  merge_state: MergeState;
+  schedule_id: string;
+  session_id?: string;
+  /**
+   * Decimal string, USD.
+   */
+  spent_usd: string;
+  started_at_ms?: SafeU64;
+  state: RunState;
+  stop_reason?: string;
+  tokens_used: SafeU64;
+  turns_used: SafeU64;
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunRetryParams".
+ */
+export interface RunRetryParams {
+  run_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunRetryResult".
+ */
+export interface RunRetryResult {
+  run_id: string;
+  state: RunState;
+}
+/**
+ * Host-to-UI notification: a run changed state (DES-G5-314).
+ * Refresh via `run/list`, `run/get` or `manager/summary`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "RunsChangedNotification".
+ */
+export interface RunsChangedNotification {
+  run_id: string;
+  schedule_id: string;
+  state: RunState;
+}
+/**
+ * One schedule row (DES-G5-302). Used for both `schedule/upsert` input
+ * (absent `id` creates) and list/upsert results; host-derived counters and
+ * timestamps default so a composer payload may omit them, and `warnings`
+ * is computed server-side from the prompt (SEC-G5-109).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "Schedule".
+ */
+export interface Schedule {
+  created_at_ms?: number;
+  delegate_agents?: string[];
+  enabled: boolean;
+  id?: string;
+  isolation?: "shared" | "worktree";
+  last_outcome?: RunState;
+  last_run_at_ms?: SafeU64;
+  mcp_servers?: string[];
+  mode?: "normal" | "plan" | "spec";
+  model_ref?: ModelRef;
+  name: string;
+  next_run_at_ms?: SafeU64;
+  paused: boolean;
+  per_run_max_tokens?: SafeU64;
+  per_run_max_turns?: SafeU64;
+  per_run_timeout_secs?: SafeU64;
+  prompt: string;
+  run_count?: number;
+  skipped_count?: number;
+  trigger: ScheduleTrigger;
+  updated_at_ms?: number;
+  warnings?: string[];
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ScheduleListParams".
+ */
+export interface ScheduleListParams {
+  workspace_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ScheduleListResult".
+ */
+export interface ScheduleListResult {
+  schedules: Schedule[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SchedulePauseParams".
+ */
+export interface SchedulePauseParams {
+  paused: boolean;
+  schedule_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SchedulePauseResult".
+ */
+export interface SchedulePauseResult {
+  paused: boolean;
+  schedule_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ScheduleRemoveParams".
+ */
+export interface ScheduleRemoveParams {
+  schedule_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ScheduleRemoveResult".
+ */
+export interface ScheduleRemoveResult {
+  schedule_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ScheduleRunNowParams".
+ */
+export interface ScheduleRunNowParams {
+  schedule_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ScheduleRunNowResult".
+ */
+export interface ScheduleRunNowResult {
+  run_id: string;
+  state: RunState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ScheduleUpsertParams".
+ */
+export interface ScheduleUpsertParams {
+  schedule: Schedule;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ScheduleUpsertResult".
+ */
+export interface ScheduleUpsertResult {
+  schedule: Schedule;
+}
+/**
+ * Host-to-UI notification: a schedule was created/edited/removed/paused
+ * or its next due time changed (DES-G5-314). Refresh via `schedule/list`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SchedulesChangedNotification".
+ */
+export interface SchedulesChangedNotification {
+  schedule_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SearchCitation".
  */
 export interface SearchCitation {
@@ -2265,16 +2908,6 @@ export interface SessionDeleteResult {}
 export interface SessionItem {
   seq: SafeU64;
   update: SessionUpdate;
-}
-/**
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "TokenUsage".
- */
-export interface TokenUsage {
-  cache_tokens: SafeU64;
-  input_tokens: SafeU64;
-  output_tokens: SafeU64;
-  reasoning_tokens: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

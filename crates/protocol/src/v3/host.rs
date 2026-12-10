@@ -34,6 +34,9 @@ pub const CAPABILITIES: &[&str] = &[
     "memory",
     "checkpoint",
     "lsp",
+    "schedules",
+    "runs",
+    "acp",
 ];
 
 /// Capability that is always available and therefore not negotiated.
