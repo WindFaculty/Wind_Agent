@@ -11,14 +11,19 @@ custom-protocol = ["tauri/custom-protocol"]
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "=2.13.0", default-features = false, features = ["wry", "compression", "common-controls-v6"] }
+tauri = { version = "=2.13.0", default-features = false, features = ["wry", "compression", "common-controls-v6", "tray-icon"] }
 tauri-plugin-dialog.workspace = true
+tauri-plugin-notification = "=2.8.1"
+tauri-plugin-single-instance = "=2.5.5"
 tokio.workspace = true
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }
 uuid.workspace = true
 windagent-platform.workspace = true
 windagent-protocol.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "=0.6.1"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

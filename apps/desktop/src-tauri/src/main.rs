@@ -4,6 +4,7 @@ mod logging;
 mod probe;
 mod profile;
 mod rpc_v3;
+mod tray;
 
 use probe::RuntimeProbe;
 use profile::ProfilePaths;
@@ -14,6 +15,7 @@ use tauri_plugin_dialog::DialogExt;
 use windagent_protocol::{
     AppInfo, CancelAck, CancelTaskRequest, ErrorCode, Health, PROTOCOL_VERSION, ProbeStatus,
     Profile, StartTaskRequest, SubmitApprovalRequest, SubmitApprovalResult, TaskHandle,
+    v3::{BACKGROUND_SET_ENABLED, SETTINGS_UPDATE},
 };
 
 #[tauri::command]
@@ -81,6 +83,7 @@ async fn rpc_call(
     params: serde_json::Value,
     window: tauri::WebviewWindow,
     host: State<'_, Arc<RpcV3Host>>,
+    shell: State<'_, tray::Shell>,
 ) -> Result<serde_json::Value, RpcErrorDto> {
     // The WebView cannot choose the owner of the credential dialog.
     #[cfg(windows)]
@@ -90,7 +93,11 @@ async fn rpc_call(
         .unwrap_or(0);
     #[cfg(not(windows))]
     let parent_hwnd = 0u64;
-    host.rpc_call(&method, params, parent_hwnd).await
+    let result = host.rpc_call(&method, params, parent_hwnd).await;
+    if result.is_ok() && matches!(method.as_str(), SETTINGS_UPDATE | BACKGROUND_SET_ENABLED) {
+        shell.settings_changed();
+    }
+    result
 }
 
 #[tauri::command]
@@ -138,7 +145,13 @@ fn main() {
     }
 
     let app = tauri::Builder::default()
+        .manage(tray::SecondLaunch::default())
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            tray::on_second_launch(app);
+        }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .on_window_event(tray::on_window_event)
         .setup(|app| {
             let paths = ProfilePaths::initialize(app.handle())?;
             logging::initialize(&paths.log_dir, paths.profile == Profile::Dev)?;
@@ -188,21 +201,20 @@ fn main() {
 
             let update_hub = Arc::new(UpdateHub::default());
             let hub_sink = Arc::clone(&update_hub);
-            let notification_sink: rpc_v3::NotificationSink =
-                Arc::new(move |value| hub_sink.broadcast(value));
+            let tray_events = tray::setup(app.handle())?;
+            let app_handle = app.handle().clone();
+            let notification_sink: rpc_v3::NotificationSink = Arc::new(move |value| {
+                app_handle.state::<tray::Shell>().on_notification(&value);
+                hub_sink.broadcast(value);
+            });
             let v3_host = Arc::new(RpcV3Host::new(executable, launch_args, notification_sink));
-            let warmup = Arc::clone(&v3_host);
 
             app.manage(paths);
             app.manage(Arc::clone(&probe));
             app.manage(Arc::clone(&update_hub));
             app.manage(Arc::clone(&v3_host));
             tauri::async_runtime::spawn(async move { probe.health().await });
-            tauri::async_runtime::spawn(async move {
-                if let Err(error) = warmup.ensure_started().await {
-                    tracing::warn!(event = "v3_host_start_failed", error = %error.message);
-                }
-            });
+            tray::start(app.handle(), v3_host, tray_events);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -219,12 +231,18 @@ fn main() {
         .expect("WindAgent could not initialize");
 
     app.run(|handle, event| {
-        if matches!(event, RunEvent::Exit) {
-            tauri::async_runtime::block_on(async {
-                // GAP-22: the v3 host gets 3 s before its Job is terminated.
-                handle.state::<Arc<RpcV3Host>>().stop().await;
-                handle.state::<Arc<RuntimeProbe>>().stop().await;
-            });
+        let shell = handle.state::<tray::Shell>();
+        match event {
+            RunEvent::ExitRequested { api, .. } if !shell.quitting() => api.prevent_exit(),
+            RunEvent::Exit if shell.quitting() => {
+                tauri::async_runtime::block_on(async {
+                    shell.stop_worker().await;
+                    // GAP-22: the v3 host gets 3 s before its Job is terminated.
+                    handle.state::<Arc<RpcV3Host>>().stop().await;
+                    handle.state::<Arc<RuntimeProbe>>().stop().await;
+                });
+            }
+            _ => {}
         }
     });
 }
