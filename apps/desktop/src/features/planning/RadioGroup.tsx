@@ -7,6 +7,13 @@ export function activateOnEnter(event: KeyboardEvent<HTMLInputElement>): void {
   }
 }
 
+/** Next tab index for ArrowLeft/ArrowRight (wrapping), or null for other keys. */
+export function arrowTabIndex(key: string, index: number, count: number): number | null {
+  if (count <= 0) return null;
+  if (key !== "ArrowLeft" && key !== "ArrowRight") return null;
+  return (index + (key === "ArrowRight" ? 1 : -1) + count) % count;
+}
+
 export function RadioGroup<T extends string>({
   label, options, value, onChange, disabled, title, prefix,
 }: {

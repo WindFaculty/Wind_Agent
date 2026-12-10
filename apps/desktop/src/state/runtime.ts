@@ -77,6 +77,19 @@ async function hydrateWorkspace(host: HostClient, workspaceId: string): Promise<
   await hydrateTree(host, workspaceId);
 }
 
+function workspaceIdForSession(sessionId: string): string | undefined {
+  const state = useWorkspaceStore.getState();
+  for (const [workspaceId, entry] of Object.entries(state.workspaces)) {
+    if (entry.sessions.some((session) => session.session_id === sessionId)) {
+      return workspaceId;
+    }
+  }
+  for (const [workspaceId, activeId] of Object.entries(state.activeSessionByWorkspace)) {
+    if (activeId === sessionId) return workspaceId;
+  }
+  return state.activeWorkspaceId;
+}
+
 function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostClient["subscribe"]>[0]>[0]): void {
   if (envelope.method === "session/update") {
     const { session_id, seq, update } = envelope.params;
@@ -89,17 +102,25 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
         void useReviewStore.getState().refresh(host, workspaceId).catch(() => {});
       }
     }
+    if (update.type === "memory_updated") {
+      useHostStore.getState().applyMemoryUpdated(update, workspaceIdForSession(session_id));
+    }
     return;
   }
   if (envelope.method === "browser/update") {
     useBrowserStore.getState().applyBrowserUpdate(envelope.params);
     return;
   }
-  if (
-    envelope.method === "mcp/status" ||
-    envelope.method === "lsp/status" ||
-    envelope.method === "skills/changed"
-  ) {
+  if (envelope.method === "mcp/status") {
+    useHostStore.getState().applyMcpStatus(envelope.params);
+    return;
+  }
+  if (envelope.method === "lsp/status") {
+    useHostStore.getState().applyLspStatus(envelope.params);
+    return;
+  }
+  if (envelope.method === "skills/changed") {
+    useHostStore.getState().bumpSkillsRevision(envelope.params.workspace_id);
     return;
   }
   if (envelope.method === "workspace/update") {
@@ -138,6 +159,10 @@ export async function startRuntime(): Promise<void> {
     ]);
     useWorkspaceStore.getState().setRecent(workspaces.workspaces);
     useCatalogStore.getState().setModels(models.models);
+    void host
+      .call("mcp/list", {})
+      .then((mcp) => hostStore.setMcpServers(mcp.servers))
+      .catch(() => {});
     for (const workspace of workspaces.workspaces) {
       if (workspace.is_open) void hydrateWorkspace(host, workspace.workspace_id);
     }

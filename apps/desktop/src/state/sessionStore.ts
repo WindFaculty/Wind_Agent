@@ -20,8 +20,15 @@ export type PermissionRequested = Extract<SessionUpdate, { type: "permission_req
 export type RoutingDecision = Extract<SessionUpdate, { type: "routing_decided" }>;
 export type BrowserStep = Extract<SessionUpdate, { type: "browser_step" }>;
 export type PlanProposal = Extract<SessionUpdate, { type: "plan_proposed" }>;
+export type HookRanEvent = Extract<SessionUpdate, { type: "hook_ran" }>;
 type SpecUpdate = Extract<SessionUpdate, { type: "spec_updated" }>;
 type RewindEvent = Extract<SessionUpdate, { type: "rewound" }>;
+
+export interface HookRunRecord {
+  seq: number;
+  turnId?: string;
+  update: HookRanEvent;
+}
 
 export interface PendingPermission {
   request: PermissionRequested;
@@ -138,6 +145,8 @@ export interface SessionRecord {
   spec?: { seq: number; update: SpecUpdate };
   checkpointSeq: number;
   rewinds: { seq: number; update: RewindEvent }[];
+  hookRuns: HookRunRecord[];
+  memorySeq: number;
   restoredFiles?: { checkpointId: string; rescueId: string };
   loadingPlanHistory: boolean;
   planHistoryError: boolean;
@@ -182,6 +191,8 @@ function emptySession(sessionId: string): SessionRecord {
     executedPlans: new Set(),
     checkpointSeq: 0,
     rewinds: [],
+    hookRuns: [],
+    memorySeq: 0,
     loadingPlanHistory: false,
     planHistoryError: false,
     hasMoreBefore: false,
@@ -199,6 +210,7 @@ function cloneSession(session: SessionRecord): SessionRecord {
     permissions: { ...session.permissions },
     changesets: [...session.changesets],
     browserSteps: [...session.browserSteps],
+    hookRuns: [...session.hookRuns],
   };
 }
 
@@ -262,6 +274,7 @@ function sortSessionOrder(session: SessionRecord): void {
   }
   session.changesets.sort((left, right) => left.seq - right.seq);
   session.browserSteps.sort((left, right) => left.seq - right.seq);
+  session.hookRuns.sort((left, right) => left.seq - right.seq);
 }
 
 function replaceTurn(session: SessionRecord, index: number, turn: TurnRecord): void {
@@ -664,9 +677,19 @@ function applyUpdate(session: SessionRecord, seq: number, update: SessionUpdate)
     case "checkpoint_created":
       session.checkpointSeq = Math.max(session.checkpointSeq, seq);
       return;
-    case "skill_activated":
     case "hook_ran":
+      if (!session.hookRuns.some((entry) => entry.seq === seq)) {
+        session.hookRuns.push({
+          seq,
+          ...(session.currentTurnId === undefined ? {} : { turnId: session.currentTurnId }),
+          update,
+        });
+      }
+      return;
     case "memory_updated":
+      session.memorySeq = Math.max(session.memorySeq, seq);
+      return;
+    case "skill_activated":
       return;
     default:
       // Sub-agent cards and future update kinds still advance the sequence.

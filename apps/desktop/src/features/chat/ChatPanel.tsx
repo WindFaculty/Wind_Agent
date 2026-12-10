@@ -1,7 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertTriangle, ArrowDown, FileText, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowDown, Check, Clock, FileText, Loader2, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { ContentBlock } from "../../generated/protocol";
+import type { ContentBlock, HookOutcome } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import {
   activeHost,
@@ -15,6 +15,7 @@ import {
   useSessionStore,
   type AppliedChangeSet,
   type ChatItemState,
+  type HookRanEvent,
   type PendingPermission,
   type TurnRecord,
 } from "../../state/sessionStore";
@@ -112,7 +113,7 @@ function MessageItem({
   );
 }
 
-function ExternalWarningRow({ text, long }: { text: string; long: boolean }) {
+export function ExternalWarningRow({ text, long }: { text: string; long: boolean }) {
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="external-warning" data-testid="external-warning" role="status">
@@ -138,6 +139,43 @@ function ExternalWarningRow({ text, long }: { text: string; long: boolean }) {
           <span className="external-warning-text">{text}</span>
         )}
       </div>
+    </div>
+  );
+}
+
+function HookOutcomeIcon({ outcome }: { outcome: HookOutcome }) {
+  if (outcome === "ran") return <Check size={12} aria-hidden="true" />;
+  if (outcome === "blocked" || outcome === "skipped_unapproved") {
+    return <ShieldAlert size={12} aria-hidden="true" />;
+  }
+  if (outcome === "timeout") return <Clock size={12} aria-hidden="true" />;
+  return <X size={12} aria-hidden="true" />;
+}
+
+export function HookRanRow({ hook }: { hook: HookRanEvent }) {
+  const outcomeLabel = vi.chat.hookRan.outcomes[hook.outcome];
+  return (
+    <div
+      className={`hook-ran-row hook-ran-${hook.outcome}`}
+      data-testid="hook-ran-row"
+      data-outcome={hook.outcome}
+      role="status"
+    >
+      <span className="hook-ran-icon">
+        <HookOutcomeIcon outcome={hook.outcome} />
+      </span>
+      <span className="hook-ran-event">{vi.chat.hookRan.label} · {hook.event}</span>
+      {hook.tool ? <code className="hook-ran-tool">{hook.tool}</code> : null}
+      <span className="hook-ran-outcome">{outcomeLabel}</span>
+      <span className="muted">{vi.chat.hookRan.duration(Number(hook.duration_ms))}</span>
+      {hook.exit_code !== undefined ? (
+        <span className="muted">{vi.chat.hookRan.exitCode(Number(hook.exit_code))}</span>
+      ) : null}
+      {hook.summary ? (
+        <span className="hook-ran-summary" title={hook.summary}>
+          {hook.summary}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -410,12 +448,14 @@ function TurnView({
   );
   const pending = useSessionStore((state) => state.sessions[sessionId]?.permissions);
   const allChangesets = useSessionStore((state) => state.sessions[sessionId]?.changesets);
+  const hookRuns = useSessionStore((state) => state.sessions[sessionId]?.hookRuns);
   const items = useSessionStore((state) => state.sessions[sessionId]?.items);
   const running = useSessionStore(
     (state) => state.sessions[sessionId]?.currentTurnId === turnId,
   );
   if (!turn) return null;
   const changesets = changesetsForTurn(allChangesets, turnId);
+  const turnHooks = (hookRuns ?? []).filter((entry) => entry.turnId === turnId);
   const showError =
     turn.state === "failed" ||
     turn.state === "failed_cleanup" ||
@@ -433,6 +473,21 @@ function TurnView({
   const entries = groupReadCalls(
     turn.itemIds.map((itemId) => ({ itemId, item: items?.[itemId] })),
   );
+  const timeline = [
+    ...entries.map((entry) => ({
+      kind: "entry" as const,
+      seq:
+        entry.kind === "readGroup"
+          ? (items?.[entry.itemIds[0] ?? ""]?.seq ?? 0)
+          : (items?.[entry.itemId]?.seq ?? 0),
+      entry,
+    })),
+    ...turnHooks.map((hook) => ({
+      kind: "hook" as const,
+      seq: hook.seq,
+      hook: hook.update,
+    })),
+  ].sort((left, right) => left.seq - right.seq);
   const lastItemId = turn.itemIds[turn.itemIds.length - 1];
   const streamingItemId =
     running && lastItemId !== undefined && items?.[lastItemId]?.kind === "assistant"
@@ -475,7 +530,11 @@ function TurnView({
         {duration ? <span className="turn-duration">{duration}</span> : null}
         {stopReason ? <span className="turn-stop">{stopReason}</span> : null}
       </header>
-      {entries.map((entry) => {
+      {timeline.map((node) => {
+        if (node.kind === "hook") {
+          return <HookRanRow key={`hook-${node.seq}`} hook={node.hook} />;
+        }
+        const entry = node.entry;
         if (entry.kind === "readGroup") {
           return (
             <ReadGroup
@@ -615,6 +674,7 @@ export function ChatPanel({
         .join("\n") ?? "",
   );
   const rewinds = useSessionStore((state) => state.sessions[sessionId]?.rewinds);
+  const hookRuns = useSessionStore((state) => state.sessions[sessionId]?.hookRuns);
   const restoredFiles = useSessionStore((state) => state.sessions[sessionId]?.restoredFiles);
   const compacting = useSessionStore((state) => state.sessions[sessionId]?.compacting != null);
   const loadError = useSessionStore((state) => state.sessions[sessionId]?.loadError);
@@ -631,9 +691,22 @@ export function ChatPanel({
   const list = [
     ...(turnKeys.length === 0 ? [] : turnKeys.split("\n")).map((line) => {
       const [turnId = "", startedSeq = "0"] = line.split("\t");
-      return { key: turnId, seq: Number(startedSeq), turnId };
+      return { kind: "turn" as const, key: turnId, seq: Number(startedSeq), turnId };
     }),
-    ...(rewinds ?? []).map(({ seq, update }) => ({ key: `rewound-${seq}`, seq, update })),
+    ...(rewinds ?? []).map(({ seq, update }) => ({
+      kind: "rewound" as const,
+      key: `rewound-${seq}`,
+      seq,
+      update,
+    })),
+    ...(hookRuns ?? [])
+      .filter((entry) => entry.turnId === undefined)
+      .map(({ seq, update }) => ({
+        kind: "hook" as const,
+        key: `hook-${seq}`,
+        seq,
+        update,
+      })),
   ].sort((left, right) => left.seq - right.seq);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [following, setFollowing] = useState(true);
@@ -731,8 +804,10 @@ export function ChatPanel({
                   className="chat-virtual-row"
                   style={{ transform: `translateY(${row.start}px)` }}
                 >
-                  {"turnId" in entry ? (
+                  {entry.kind === "turn" ? (
                     <TurnView workspaceId={workspaceId} sessionId={sessionId} turnId={entry.turnId} />
+                  ) : entry.kind === "hook" ? (
+                    <HookRanRow hook={entry.update} />
                   ) : (
                     <p className="checkpoint-notice" role="status">
                       {vi.checkpoints.rewound(entry.update.checkpoint_id, vi.checkpoints.scope[entry.update.scope])}

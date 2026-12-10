@@ -20,6 +20,8 @@ export type CentreTabKind =
   | "models"
   | "settings";
 
+export type SettingsSection = "general" | "skills" | "mcp" | "hooks" | "memory" | "lsp";
+
 export type ThemeSetting = "system" | "dark" | "light";
 export type DensitySetting = "compact" | "comfortable";
 
@@ -74,6 +76,7 @@ export interface UiStoreState extends WorkspaceLayout {
   layouts: Record<string, WorkspaceLayout>;
   hydrated: boolean;
   reviewTarget: ReviewTarget | null;
+  settingsSection: SettingsSection;
   /** Read-only tool output shown in output tabs; in-memory only. */
   outputs: Record<string, OutputEntry>;
   setActivity(view: ActivityView): void;
@@ -95,6 +98,8 @@ export interface UiStoreState extends WorkspaceLayout {
   openOutputTab(workspaceId: string, title: string, content: string): void;
   openModelsTab(): void;
   openSettingsTab(): void;
+  setSettingsSection(section: SettingsSection): void;
+  openSettingsSection(section: SettingsSection): void;
   activateTab(groupIndex: number, tabId: string): void;
   closeTab(groupIndex: number, tabId: string): void;
   closeSessionTab(workspaceId: string, sessionId: string): void;
@@ -429,6 +434,7 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
   layouts: {},
   hydrated: false,
   reviewTarget: null,
+  settingsSection: "general",
   outputs: {},
 
   setActivity(view) {
@@ -543,6 +549,17 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
 
   openSettingsTab() {
     set(withOpenTab(get(), { id: "settings", kind: "settings" }));
+  },
+
+  setSettingsSection(section) {
+    set({ settingsSection: section });
+  },
+
+  openSettingsSection(section) {
+    set({
+      ...withOpenTab(get(), { id: "settings", kind: "settings" }, { activity: "settings" }),
+      settingsSection: section,
+    });
   },
 
   activateTab(groupIndex, tabId) {

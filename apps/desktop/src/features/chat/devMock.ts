@@ -27,6 +27,8 @@ export function buildStressSession(sessionId: string, count: number): SessionRec
     executedPlans: new Set(),
     checkpointSeq: 0,
     rewinds: [],
+    hookRuns: [],
+    memorySeq: 0,
     loadingPlanHistory: false,
     planHistoryError: false,
     hasMoreBefore: false,

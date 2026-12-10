@@ -8,15 +8,35 @@ import { RpcCallError } from "../../ipc/client";
 import type { HostClient } from "../../ipc/host";
 import type { PermissionRequested } from "../../state/sessionStore";
 
+// Mirrors REASON_EXTERNAL_TOOL / REASON_EXTERNAL_AGENT in crates/policy/src/decision.rs.
+// The agent loop maps a decision's reason to `summary` and its details to
+// `paths`, so an MCP tool ask carries the tool reason and a "server/tool"
+// path, while an external-agent spawn ask carries the spawn reason and the
+// bare agent name. Only MCP tool asks may be remembered.
+const REASON_EXTERNAL_TOOL =
+  "Công cụ MCP này có thể thay đổi dữ liệu hoặc gọi dịch vụ ngoài nên cần bạn xác nhận.";
+
+export function canRememberPermission(request: PermissionRequested): boolean {
+  if (request.category !== "external_agent") return false;
+  return (
+    request.summary === REASON_EXTERNAL_TOOL ||
+    request.paths.some((path) => /^[^/\s]+\/.+$/.test(path.trim()))
+  );
+}
+
 /** Builds the response verbatim; the approval token is opaque to the UI. */
 export function permissionParams(
   request: PermissionRequested,
   decision: PermissionDecision,
+  remember = false,
 ): PermissionRespondParams {
   return {
     request_id: request.request_id,
     approval_token: request.approval_token,
     decision,
+    ...(decision === "allow_once" && remember && canRememberPermission(request)
+      ? { remember: true }
+      : {}),
   };
 }
 
@@ -31,11 +51,12 @@ export function permissionErrorKind(error: unknown): PermissionErrorKind {
 }
 
 export async function answerPermission(
-  host: HostClient,
+  host: Pick<HostClient, "call">,
   request: PermissionRequested,
   decision: PermissionDecision,
+  remember = false,
 ): Promise<void> {
-  await host.call("permission/respond", permissionParams(request, decision));
+  await host.call("permission/respond", permissionParams(request, decision, remember));
 }
 
 export type BrowserPermissionCategory =

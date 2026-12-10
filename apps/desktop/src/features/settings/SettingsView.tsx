@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type {
   AcpAgentConfig,
   AgentInfo,
@@ -15,9 +15,25 @@ import {
   clampMaxSteps,
   useSettingsStore,
 } from "../../state/settingsStore";
-import { useUiStore } from "../../state/uiStore";
+import { useUiStore, type SettingsSection } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
+import { HooksPanel } from "../extensions/HooksPanel";
+import { LspSettingsPanel } from "../extensions/LspSettingsPanel";
+import { McpPanel } from "../extensions/McpPanel";
+import { MemoryPanel } from "../extensions/MemoryPanel";
+import { SkillsPanel } from "../extensions/SkillsPanel";
+import { WorkspaceWritePanel } from "../extensions/WorkspaceWritePanel";
+import { arrowTabIndex } from "../planning/RadioGroup";
 import { ModelSelectors } from "./ModelSelectors";
+
+const SETTINGS_SECTIONS: SettingsSection[] = [
+  "general",
+  "skills",
+  "mcp",
+  "hooks",
+  "memory",
+  "lsp",
+];
 
 function blankAgent(): AcpAgentConfig {
   return { name: "", command: "", args: [] };
@@ -33,6 +49,36 @@ function mergeAgentSettings(
   });
 }
 
+/**
+ * Builds the settings/update payload for the General section.
+ * settings/update replaces every field, so start from the host's current
+ * settings and overlay only the fields this section owns; everything other
+ * panels own (mcp_servers, skills, hooks, lsp, auto_model, routing, …) is
+ * preserved even when `draft` predates their saves.
+ */
+export function buildGeneralSettingsUpdate(
+  current: HostSettings,
+  draft: HostSettings,
+  agents: AgentInfo[],
+  uiLayout: string,
+): HostSettings {
+  return {
+    ...current,
+    max_steps: clampMaxSteps(draft.max_steps),
+    command_timeout_s: clampCommandTimeout(draft.command_timeout_s),
+    worktree_check_command: draft.worktree_check_command,
+    ui_layout: uiLayout,
+    external_agents: mergeAgentSettings(draft.external_agents, agents),
+    acp_agents: draft.acp_agents
+      .map((entry) => ({
+        name: entry.name.trim(),
+        command: entry.command.trim(),
+        args: entry.args.map((arg) => arg.trim()).filter((arg) => arg.length > 0),
+      }))
+      .filter((entry) => entry.name.length > 0 && entry.command.length > 0),
+  };
+}
+
 export function SettingsView({ workspaceId }: { workspaceId?: string }) {
   const version = useHostStore((state) => state.version);
   const profile = useHostStore((state) => state.profile);
@@ -44,6 +90,8 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
   const save = useSettingsStore((state) => state.save);
   const theme = useUiStore((state) => state.theme);
   const density = useUiStore((state) => state.density);
+  const section = useUiStore((state) => state.settingsSection);
+  const setSection = useUiStore((state) => state.setSettingsSection);
   const storageMode = useWorkspaceStore((state) =>
     workspaceId ? state.workspaces[workspaceId]?.storageMode : undefined,
   );
@@ -55,6 +103,7 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [storageBusy, setStorageBusy] = useState(false);
   const [storageMessage, setStorageMessage] = useState<string | null>(null);
+  const sectionRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     try {
@@ -156,23 +205,22 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
       setFieldError(vi.settings.invalidTimeout);
       return;
     }
+    // settings/update replaces every field: reload the host's current
+    // settings first (as AppShell.saveLayout does) and overlay only the
+    // fields this section owns, so panels that saved through their own RPCs
+    // (skills, MCP, hooks, LSP, auto-model…) are not reverted by `draft`.
+    try {
+      await load(activeHost(), true);
+    } catch {
+      // Keep the cached copy; load() records the error itself.
+    }
     const current = useSettingsStore.getState().settings;
-    const next: HostSettings = {
-      ...draft,
-      default_model: current.default_model,
-      summary_model: current.summary_model,
-      max_steps: clampMaxSteps(draft.max_steps),
-      command_timeout_s: clampCommandTimeout(draft.command_timeout_s),
-      ui_layout: useUiStore.getState().serialize(),
-      external_agents: mergeAgentSettings(draft.external_agents, agents),
-      acp_agents: draft.acp_agents
-        .map((entry) => ({
-          name: entry.name.trim(),
-          command: entry.command.trim(),
-          args: entry.args.map((arg) => arg.trim()).filter((arg) => arg.length > 0),
-        }))
-        .filter((entry) => entry.name.length > 0 && entry.command.length > 0),
-    };
+    const next = buildGeneralSettingsUpdate(
+      current,
+      draft,
+      agents,
+      useUiStore.getState().serialize(),
+    );
     try {
       await save(activeHost(), next);
       if (useSettingsStore.getState().error === undefined) {
@@ -187,6 +235,15 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
   const profileLabel =
     profile === "production" ? vi.settings.profileProduction : vi.settings.profileDev;
 
+  function handleSectionKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const nextIndex = arrowTabIndex(event.key, index, SETTINGS_SECTIONS.length);
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextSection = SETTINGS_SECTIONS[nextIndex];
+    if (nextSection) setSection(nextSection);
+    sectionRefs.current[nextIndex]?.focus();
+  }
+
   return (
     <section className="page settings-view" aria-label={vi.settings.ariaLabel} data-testid="settings-view">
       <header className="page-header">
@@ -194,19 +251,53 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
           <h1>{vi.settings.title}</h1>
           <p className="muted">{vi.settings.hostOwned}</p>
         </div>
-        <button
-          type="button"
-          className="ghost small"
-          onClick={() => {
-            setDraft({ ...DEFAULT_HOST_SETTINGS });
-            setSaved(false);
-          }}
-        >
-          {vi.settings.reset}
-        </button>
+        <div className="segmented" role="tablist" aria-label={vi.settings.sectionNavLabel}>
+          {SETTINGS_SECTIONS.map((candidate, index) => (
+            <button
+              key={candidate}
+              ref={(element) => {
+                sectionRefs.current[index] = element;
+              }}
+              type="button"
+              role="tab"
+              aria-selected={section === candidate}
+              data-testid={`settings-section-${candidate}`}
+              className={`ghost small${section === candidate ? " is-active" : ""}`}
+              onClick={() => setSection(candidate)}
+              onKeyDown={(event) => handleSectionKeyDown(event, index)}
+            >
+              {vi.settings.sections[candidate]}
+            </button>
+          ))}
+        </div>
+        {section === "general" ? (
+          <button
+            type="button"
+            className="ghost small"
+            onClick={() => {
+              setDraft({ ...DEFAULT_HOST_SETTINGS });
+              setSaved(false);
+            }}
+          >
+            {vi.settings.reset}
+          </button>
+        ) : null}
       </header>
 
       {error ? <p className="error-text">{error}</p> : null}
+
+      {section === "skills" ? (
+        <SkillsPanel workspaceId={workspaceId} />
+      ) : section === "mcp" ? (
+        <McpPanel />
+      ) : section === "hooks" ? (
+        <HooksPanel workspaceId={workspaceId} />
+      ) : section === "memory" ? (
+        <MemoryPanel key={workspaceId} workspaceId={workspaceId} />
+      ) : section === "lsp" ? (
+        <LspSettingsPanel workspaceId={workspaceId} />
+      ) : (
+        <>
 
       <section className="panel">
         <h2>{vi.settings.profile}</h2>
@@ -257,21 +348,24 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
       </section>
 
       {workspaceId ? (
-        <section className="panel">
-          <h2>{vi.history.storage}</h2>
-          <label className="storage-field">
-            <span>{vi.history.storage}</span>
-            <select
-              value={storageMode ?? "app_data"}
-              onChange={(event) => void changeStorage(event.target.value as StorageMode)}
-              disabled={storageBusy}
-            >
-              <option value="app_data">{vi.history.storageAppData}</option>
-              <option value="workspace">{vi.history.storageWorkspace}</option>
-            </select>
-          </label>
-          {storageMessage ? <p className="muted">{storageMessage}</p> : null}
-        </section>
+        <>
+          <section className="panel">
+            <h2>{vi.history.storage}</h2>
+            <label className="storage-field">
+              <span>{vi.history.storage}</span>
+              <select
+                value={storageMode ?? "app_data"}
+                onChange={(event) => void changeStorage(event.target.value as StorageMode)}
+                disabled={storageBusy}
+              >
+                <option value="app_data">{vi.history.storageAppData}</option>
+                <option value="workspace">{vi.history.storageWorkspace}</option>
+              </select>
+            </label>
+            {storageMessage ? <p className="muted">{storageMessage}</p> : null}
+          </section>
+          <WorkspaceWritePanel key={workspaceId} workspaceId={workspaceId} />
+        </>
       ) : null}
 
       <section className="panel">
@@ -419,6 +513,8 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
           {vi.settings.addAcpAgent}
         </button>
       </section>
+        </>
+      )}
     </section>
   );
 }

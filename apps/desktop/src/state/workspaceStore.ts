@@ -6,6 +6,7 @@ import type {
   StorageMode,
   WorkspaceUpdate,
   WorkspaceSummary,
+  WriteGrant,
 } from "../generated/protocol";
 
 export interface WorkspaceEntry {
@@ -13,6 +14,7 @@ export interface WorkspaceEntry {
   name: string;
   root: string;
   storageMode: StorageMode;
+  writeGrant?: WriteGrant;
   locked: boolean;
   lockTurnId?: string;
   tree: Record<string, FsTreeEntry[]>;
@@ -74,6 +76,7 @@ export interface WorkspaceStoreState {
   renameSession(workspaceId: string, sessionId: string, title: string): void;
   removeSession(workspaceId: string, sessionId: string): void;
   setStorageMode(workspaceId: string, mode: StorageMode): void;
+  setWriteGrant(workspaceId: string, grant: WriteGrant): void;
   applyUpdate(workspaceId: string, seq: number, update: WorkspaceUpdate): void;
 }
 
@@ -83,6 +86,7 @@ function toEntry(workspace: WorkspaceSummary): WorkspaceEntry {
     name: workspace.name,
     root: workspace.root,
     storageMode: workspace.storage_mode,
+    ...(workspace.write_grant === undefined ? {} : { writeGrant: workspace.write_grant }),
     locked: false,
     tree: {},
     treeLoading: {},
@@ -102,6 +106,7 @@ function summaryOf(entry: WorkspaceEntry, isOpen: boolean): WorkspaceSummary {
     root: entry.root,
     storage_mode: entry.storageMode,
     is_open: isOpen,
+    ...(entry.writeGrant === undefined ? {} : { write_grant: entry.writeGrant }),
   };
 }
 
@@ -120,6 +125,11 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
       for (const workspace of workspaces) {
         if (workspace.is_open && !workspacesCopy[workspace.workspace_id]) {
           workspacesCopy[workspace.workspace_id] = toEntry(workspace);
+        } else if (workspace.is_open && workspacesCopy[workspace.workspace_id] && workspace.write_grant !== undefined) {
+          workspacesCopy[workspace.workspace_id] = {
+            ...workspacesCopy[workspace.workspace_id]!,
+            writeGrant: workspace.write_grant,
+          };
         }
       }
       const openOrder = workspaces
@@ -146,6 +156,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
             name: workspace.name,
             root: workspace.root,
             storageMode: workspace.storage_mode,
+            ...(workspace.write_grant === undefined ? {} : { writeGrant: workspace.write_grant }),
           }
         : toEntry(workspace);
       const recent = state.recent.filter(
@@ -380,6 +391,25 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
         },
         recent: state.recent.map((item) =>
           item.workspace_id === workspaceId ? { ...item, storage_mode: mode } : item,
+        ),
+      };
+    });
+  },
+
+  setWriteGrant(workspaceId, grant) {
+    set((state) => {
+      const workspace = state.workspaces[workspaceId];
+      return {
+        ...(workspace
+          ? {
+              workspaces: {
+                ...state.workspaces,
+                [workspaceId]: { ...workspace, writeGrant: grant },
+              },
+            }
+          : {}),
+        recent: state.recent.map((item) =>
+          item.workspace_id === workspaceId ? { ...item, write_grant: grant } : item,
         ),
       };
     });
