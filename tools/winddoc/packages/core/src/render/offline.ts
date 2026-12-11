@@ -36,6 +36,17 @@ export function loadPreviewFile(root: string, file: string): Root | string {
 
 export function renderOfflinePage(tree: Root, page: string, outputPaths: ReadonlySet<string>): string {
   visit(tree, 'element', (node) => {
+    const src = node.properties.src;
+    if (node.tagName === 'img' && typeof src === 'string') {
+      const target = localTarget(page, src);
+      if (target && !outputPaths.has(target.file)) {
+        const alt = typeof node.properties.alt === 'string' && node.properties.alt.trim() ? node.properties.alt : src;
+        node.tagName = 'span';
+        node.properties = {};
+        node.children = [{ type: 'text', value: `${alt} (chỉ có trong repo)` }];
+      }
+      return;
+    }
     const href = node.properties.href;
     if (node.tagName !== 'a' || typeof href !== 'string' ||
         node.properties.dataRef !== undefined || node.properties['data-ref'] !== undefined) return;
