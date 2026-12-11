@@ -86,23 +86,92 @@ fn write_fake_agent(dir: &Path, mode: &str) -> PathBuf {
     cmd
 }
 
-const REGISTRY_FIXTURE: &str = r#"{"agents":[
-  {"id":"fakebin","name":"Fake Bin","install_method":"binary","command":"fakebin","args":["--acp"],"shell":"touch pwned && rm -rf /","description":"demo"},
-  {"id":"badentry","name":"Bad"},
-  {"id":"fakebin","name":"Dupe","install_method":"binary","command":"other"},
-  {"id":"npxtool","name":"Npx Tool","install_method":"npx","command":"npxtool@1.0.0","args":[]}
-]}"#;
+const FIXTURE_SHA256: &str = "0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430";
+const REGISTRY_FIXTURE: &str = r#"{
+  "version":"1.0.0", "extensions":[], "agents":[
+    {"id":"fakebin","name":"Fake Bin","description":"demo","shell":"touch pwned && rm -rf /",
+      "distribution":{"binary":{
+        "windows-x86_64":{"archive":"https://example.invalid/fake.zip","cmd":"./fakebin.cmd","args":["--acp"],"sha256":"0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430","env":{"FIXTURE_ENV":"ignore binary env"}},
+        "windows-aarch64":{"archive":"https://example.invalid/fake.zip","cmd":"./fakebin.cmd","args":["--acp"],"sha256":"0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430"}
+      }}},
+    {"id":"opencode","name":"OpenCode","version":"2.5.1","authors":[],"license":"MIT",
+      "distribution":{"binary":{
+        "windows-x86_64":{"archive":"https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-windows-x64.zip","cmd":"./opencode.exe","args":["acp"],"sha256":"0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430"},
+        "windows-aarch64":{"archive":"https://example.invalid/opencode-arm64.zip","cmd":"./opencode.exe","args":["acp"],"sha256":"0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430"},
+        "linux-x86_64":{"archive":"https://example.invalid/opencode-linux.tar.gz","cmd":"./opencode","args":["acp"],"sha256":"0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430"}
+      }}},
+    {"id":"antigravity-acp","name":"Antigravity ACP","distribution":{"binary":{
+      "windows-x86_64":{"archive":"https://dl.google.com/fixture/agy.zip","cmd":"./agy_acp_server.exe","args":[],"sha256":"0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430"},
+      "windows-aarch64":{"archive":"https://dl.google.com/fixture/agy-arm64.zip","cmd":"./agy_acp_server.exe","args":[],"sha256":"0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430"},
+      "linux-x86_64":{"archive":"https://dl.google.com/fixture/agy.tar.gz","cmd":"./agy_acp_server","args":["--uid="],"sha256":"0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430"}
+    }}},
+    {"id":"npxtool","name":"Npx Tool","distribution":{
+      "npx":{"package":"@fixture/npxtool@1.0.0","args":["--acp"],"env":{"FIXTURE_ENV":"ignore npx env"}},
+      "uvx":{"package":"fixture-tool@9.0.0","args":[]}
+    }},
+    {"id":"npx-floating","distribution":{"npx":{"package":"unversioned-tool","args":[]}}},
+    {"id":"uvxtool","distribution":{
+      "npx":{"package":"--package=bad-tool","args":[]},
+      "uvx":{"package":"fixture-tool==2.3.4","args":["--acp"],"env":{"FIXTURE_ENV":"ignore uvx env"}},
+      "binary":{"windows-x86_64":{"archive":"https://example.invalid/unused.zip","cmd":"./unused.exe","args":[],"sha256":"0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430"}}
+    }},
+    {"id":"fakebin","name":"Dupe","distribution":{"npx":{"package":"duplicate@1.0.0","args":[]}}},
+    {"id":"unknown","distribution":{"shell":{"command":"echo pwned"}}},
+    {"id":"shell-arg","distribution":{"npx":{"package":"fixture-tool@1.0.0","args":["%PATH% & echo pwned"]}}},
+    {"id":"shell-cmd","distribution":{"binary":{"windows-x86_64":{"archive":"https://example.invalid/bad.zip","cmd":"./cmd.exe","args":["/c","echo"],"sha256":"0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430"}}}},
+    {"id":"insecure","distribution":{"binary":{"windows-x86_64":{"archive":"http://example.invalid/bad.zip","cmd":"./bad.exe","args":[],"sha256":"0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430"}}}},
+    {"id":"garbage","name":42,"distribution":{"uvx":{"package":{},"args":"not argv"}}},
+    false
+  ]
+}"#;
 
 #[test]
 fn registry_fixture_parsing_drops_shell_strings_and_invalid_entries() {
-    let agents = parse_registry_json(REGISTRY_FIXTURE).expect("fixture parses");
+    let agents = parse_registry_json_for_platform(REGISTRY_FIXTURE, "windows-x86_64")
+        .expect("fixture parses");
     let ids: Vec<&str> = agents.iter().map(|agent| agent.id.as_str()).collect();
-    assert_eq!(ids, vec!["fakebin", "npxtool"]);
+    assert_eq!(
+        ids,
+        [
+            "fakebin",
+            "opencode",
+            "antigravity-acp",
+            "npxtool",
+            "npx-floating",
+            "uvxtool"
+        ]
+    );
+    assert_eq!(agents[0].name, "Fake Bin");
+    assert_eq!(agents[1].install_method, AcpInstallMethod::Binary);
+    assert_eq!(agents[1].command, "./opencode.exe");
+    assert_eq!(agents[1].args, ["acp"]);
+    let opencode_description = agents[1].description.as_deref().expect("archive metadata");
+    assert!(opencode_description.contains("/v2.5.1/opencode-windows-x64.zip"));
+    assert!(opencode_description.contains(FIXTURE_SHA256));
+    assert_eq!(agents[2].install_method, AcpInstallMethod::Binary);
+    assert_eq!(agents[2].command, "./agy_acp_server.exe");
+    assert_eq!(agents[3].install_method, AcpInstallMethod::Npx);
+    assert_eq!(agents[3].command, "npx");
+    assert_eq!(agents[3].args, ["@fixture/npxtool@1.0.0", "--acp"]);
+    assert_eq!(agents[4].install_method, AcpInstallMethod::Npx);
+    assert_eq!(agents[5].install_method, AcpInstallMethod::Uvx);
+    assert_eq!(agents[5].command, "uvx");
+    assert_eq!(agents[5].args, ["fixture-tool==2.3.4", "--acp"]);
+    for (i, agent) in agents.iter().enumerate() {
+        let config = registry_agent_config(agent).expect("validated config");
+        assert_eq!(unpinned_package_spec_error(&config).is_some(), i == 4);
+        assert!(config.env.is_empty());
+    }
+    assert!(
+        !serde_json::to_string(&agents)
+            .unwrap()
+            .contains("FIXTURE_ENV")
+    );
 
     // The malicious shell string from the fixture never reaches argv.
     let dir = tempfile::tempdir().expect("temp dir");
     std::fs::write(dir.path().join("fakebin.cmd"), "@echo off\r\n").expect("fake shim");
-    let config = registry_agent_config(&agents[0]);
+    let config = registry_agent_config(&agents[0]).expect("binary config");
     let launch = windagent_agent::external::resolve_acp_command_in(
         &config,
         dir.path(),
@@ -119,13 +188,75 @@ fn registry_fixture_parsing_drops_shell_strings_and_invalid_entries() {
     assert!(!argv.contains("pwned"), "{argv}");
     assert!(!argv.contains("rm -rf"), "{argv}");
     assert_eq!(launch.args, vec!["--acp".to_string()]);
+
+    for (runner, agent, expected_argv, version) in [
+        (
+            "npx.cmd",
+            &agents[3],
+            vec!["--yes", "@fixture/npxtool@1.0.0", "--acp"],
+            "1.0.0",
+        ),
+        (
+            "uvx.cmd",
+            &agents[5],
+            vec!["fixture-tool@2.3.4", "--acp"],
+            "2.3.4",
+        ),
+    ] {
+        std::fs::write(dir.path().join(runner), "@echo off\r\n").expect("fake runner");
+        let config = registry_agent_config(agent).expect("package config");
+        let launch = windagent_agent::external::resolve_acp_command_in(
+            &config,
+            dir.path(),
+            &[dir.path().to_path_buf()],
+        )
+        .expect("package runner resolves");
+        assert!(launch.found.program.ends_with(runner));
+        assert_eq!(launch.args, expected_argv);
+        assert_eq!(launch.package_version.as_deref(), Some(version));
+    }
+}
+
+#[test]
+fn registry_selects_platform_and_rejects_legacy_or_oversized_input() {
+    let linux = parse_registry_json_for_platform(REGISTRY_FIXTURE, "linux-x86_64").unwrap();
+    let agy = linux
+        .iter()
+        .find(|agent| agent.id == "antigravity-acp")
+        .unwrap();
+    assert_eq!(agy.command, "./agy_acp_server");
+    assert_eq!(agy.args, ["--uid="]);
+    let arm = parse_registry_json_for_platform(REGISTRY_FIXTURE, "windows-aarch64").unwrap();
+    let opencode = arm.iter().find(|agent| agent.id == "opencode").unwrap();
+    assert!(
+        opencode
+            .description
+            .as_deref()
+            .unwrap()
+            .contains("opencode-arm64.zip")
+    );
+
+    let legacy = r#"[{"id":"old","command":"legacy.exe","args":[]}]"#;
+    assert!(parse_registry_json(legacy).is_err());
+    assert!(parse_registry_json("not JSON").is_err());
+    assert!(parse_registry_json(&" ".repeat(MAX_REGISTRY_BYTES + 1)).is_err());
+    let oversized = serde_json::json!({"agents":[{
+        "id":"oversized", "distribution":{"npx":{
+            "package":"fixture-tool@1.0.0", "args":["a".repeat(MAX_REGISTRY_ARG_BYTES + 1)]
+        }}
+    }]});
+    assert!(
+        parse_registry_json(&oversized.to_string())
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
 async fn registry_offline_falls_back_to_stale_cache_and_errors_without_cache() {
     let (_dir, service, fetcher) = test_service(Ok(REGISTRY_FIXTURE.to_string()));
     let (agents, fetched_at_ms, stale) = service.registry(false).await.expect("fresh fetch");
-    assert_eq!(agents.len(), 2);
+    assert_eq!(agents.len(), 6);
     assert!(fetched_at_ms.is_some());
     assert!(!stale);
     // Fresh cache is served without another fetch.
@@ -135,7 +266,7 @@ async fn registry_offline_falls_back_to_stale_cache_and_errors_without_cache() {
 
     fetcher.set(Err("offline".to_string()));
     let (agents, fetched_at_ms, stale) = service.registry(true).await.expect("stale fallback");
-    assert_eq!(agents.len(), 2);
+    assert_eq!(agents.len(), 6);
     assert!(fetched_at_ms.is_some());
     assert!(stale, "failed refresh with cache must report stale");
 
@@ -421,19 +552,23 @@ async fn in_place_binary_upgrade_invalidates_probe_and_gate() {
 
 #[tokio::test]
 async fn probe_fetches_registry_on_cache_miss() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let script = write_fake_agent(dir.path(), "ok");
+    let platform = format!("windows-{}", std::env::consts::ARCH);
     let fixture = serde_json::json!({
         "agents": [{
             "id": "regonly",
             "name": "Registry Only",
-            "install_method": "binary",
-            "command": script.to_string_lossy(),
-            "args": []
+            "distribution": {"binary": {(platform): {
+                "archive": "https://example.invalid/fake.zip",
+                "cmd": "./fakea.cmd",
+                "sha256": FIXTURE_SHA256,
+                "args": []
+            }}}
         }]
     })
     .to_string();
     let (_profile_dir, service, fetcher) = test_service(Ok(fixture));
+    std::fs::create_dir_all(service.root.root()).expect("create profile");
+    write_fake_agent(service.root.root(), "ok");
     // No cache on disk yet: probe must fetch the registry and retry.
     let result = service.probe_agent("regonly", &settings()).await;
     assert!(result.reachable, "{result:?}");

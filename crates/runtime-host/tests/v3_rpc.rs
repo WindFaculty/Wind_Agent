@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 const MAX_FRAME_BYTES: usize = 1_048_576;
+const OFFLINE_ACP_REGISTRY: &str = "http://127.0.0.1:9/registry.json";
 
 struct TempDirGuard(PathBuf);
 
@@ -68,9 +69,16 @@ impl HostProcess {
             ])
             .env("WINDAGENT_TEST_OLLAMA_BASE", "http://127.0.0.1:1")
             .env("WINDAGENT_TEST_DISABLE_GPU_PROBE", "1")
+            .env("WINDAGENT_ACP_REGISTRY_URL", OFFLINE_ACP_REGISTRY)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
         for (key, value) in extra_env {
             command.env(key, value);
         }
@@ -171,6 +179,15 @@ impl HostProcess {
                 return None;
             }
             std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for HostProcess {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
         }
     }
 }
@@ -1345,7 +1362,11 @@ fn workspace_ready_timing() {
 #[test]
 fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
     let temp = TempDirGuard::new("windagent-v3-m3b-router");
-    let mut host = HostProcess::spawn(temp.path());
+    let local_only = temp.path().to_str().expect("UTF-8 test directory");
+    let mut host = HostProcess::spawn_with_env(
+        temp.path(),
+        &[("PATH", local_only), ("APPDATA", local_only)],
+    );
     let init = host.initialize_with(&["schedules", "runs", "acp", "settings"]);
     let negotiated = init["result"]["capabilities"]
         .as_array()
@@ -1433,15 +1454,11 @@ fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
     // H3: acp/registry really fetches (or falls back to cache); with no
     // network and no cache the honest answer is registry_unavailable.
     let registry = call(&mut host, "acp/registry", json!({ "force_refresh": true }));
-    if let Some(result) = registry.get("result") {
-        assert!(result["agents"].is_array(), "{registry}");
-        assert!(result["stale"].is_boolean(), "{registry}");
-    } else {
-        assert!(
-            registry.to_string().contains("registry_unavailable"),
-            "{registry}"
-        );
-    }
+    assert_eq!(
+        error_data_code(&registry),
+        "registry_unavailable",
+        "{registry}"
+    );
 
     // H3: probing agy runs a real initialize handshake; reachability is
     // machine-dependent (R7 found no source evidence for `agy acp`).
@@ -1562,6 +1579,120 @@ fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
     }
     bare.close_input();
     assert!(bare.wait_for_exit(Duration::from_secs(2)).is_some());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acp_registry_fixture_is_exposed_in_registry_and_agent_list() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let temp = TempDirGuard::new("windagent-v3-acp-registry");
+    let bin = temp.path().join("bin");
+    fs::create_dir(&bin).expect("create fixture PATH directory");
+    fs::write(bin.join("fixture-local-acp.exe"), []).expect("local executable marker");
+    fs::write(bin.join("npx.cmd"), "@echo off\r\n").expect("local runner marker");
+
+    let platform = format!("windows-{}", std::env::consts::ARCH);
+    let binary = |cmd: &str| {
+        json!({"binary": {(&platform): {
+            "archive": "https://example.invalid/fixture.zip",
+            "sha256": "0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430",
+            "cmd": cmd, "args": ["acp"]
+        }}})
+    };
+    let fixture = json!({"version":"1.0.0", "extensions":[], "agents":[
+        {"id":"fixture-local", "name":"Fixture Local", "distribution":binary("./fixture-local-acp.exe")},
+        {"id":"antigravity-acp", "name":"Antigravity ACP", "distribution":binary("./agy_acp_server.exe")},
+        {"id":"fixture-npx", "name":"Fixture Npx", "distribution":{"npx":{"package":"fixture-acp@1.2.3", "args":["--acp"]}}},
+        {"id":"fixture-floating", "name":"Fixture Floating", "distribution":{"npx":{"package":"fixture-unpinned", "args":[]}}}
+    ]}).to_string();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind fixture HTTP server");
+    let url = format!("http://{}/registry.json", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        tokio::time::timeout(Duration::from_secs(10), async move {
+            let (stream, _) = listener.accept().await.expect("receive registry request");
+            let mut stream = BufReader::new(stream);
+            let mut line = String::new();
+            stream.read_line(&mut line).await.expect("read request line");
+            assert_eq!(line, "GET /registry.json HTTP/1.1\r\n");
+            loop {
+                line.clear();
+                let count = stream.read_line(&mut line).await.expect("read request header");
+                assert_ne!(count, 0, "truncated HTTP headers");
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{fixture}",
+                fixture.len()
+            );
+            stream.get_mut().write_all(response.as_bytes()).await.expect("send registry fixture");
+        }).await.expect("serve registry fixture within timeout");
+    });
+
+    let mut host = HostProcess::spawn_with_env(
+        temp.path(),
+        &[
+            ("WINDAGENT_ACP_REGISTRY_URL", &url),
+            ("PATH", bin.to_str().unwrap()),
+            ("APPDATA", temp.path().to_str().unwrap()),
+        ],
+    );
+    host.initialize_with(&["acp"]);
+    let registry = host.request(2, "acp/registry", json!({"force_refresh":true}));
+    server.await.expect("fixture server finished");
+    let agents = registry["result"]["agents"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{registry}"));
+    assert_eq!(registry["result"]["stale"], false);
+    assert!(registry["result"]["fetched_at_ms"].is_number());
+    assert_eq!(agents.len(), 4);
+    assert_eq!(agents[0]["id"], "fixture-local");
+    assert_eq!(agents[0]["command"], "./fixture-local-acp.exe");
+    assert!(
+        agents[0]["description"]
+            .as_str()
+            .unwrap()
+            .starts_with("available")
+    );
+    assert_eq!(agents[1]["id"], "antigravity-acp");
+    assert_eq!(agents[1]["install_method"], "binary");
+    let reason = agents[1]["description"].as_str().unwrap();
+    assert!(reason.starts_with("needs_install"), "{reason}");
+    assert!(reason.contains("https://example.invalid/fixture.zip") && reason.contains("SHA-256"));
+    assert_eq!(agents[2]["command"], "npx");
+    assert_eq!(agents[2]["args"], json!(["fixture-acp@1.2.3", "--acp"]));
+    assert!(
+        agents[3]["description"]
+            .as_str()
+            .unwrap()
+            .contains("chưa ghim phiên bản chính xác")
+    );
+
+    // The single HTTP response has been consumed. The list uses the saved cache.
+    let list = host.request(3, "acp/agents/list", json!({}));
+    let listed = list["result"]["agents"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{list}"));
+    for (id, available, reason) in [
+        ("fixture-local", true, "available"),
+        ("antigravity-acp", false, "needs_install"),
+        ("fixture-npx", true, "available"),
+        ("fixture-floating", false, "chưa ghim phiên bản chính xác"),
+    ] {
+        let agent = listed
+            .iter()
+            .find(|agent| agent["id"] == id)
+            .unwrap_or_else(|| panic!("{id}: {list}"));
+        assert_eq!(agent["source"], "registry");
+        assert_eq!(agent["enabled"], available, "{agent}");
+        assert_eq!(agent["probed"], false, "{agent}");
+        assert!(agent["name"].as_str().unwrap().contains(reason), "{agent}");
+    }
+    host.close_input();
+    assert!(host.wait_for_exit(Duration::from_secs(2)).is_some());
 }
 
 /// Finding 8: drive the real H1 schedule/run handlers over the wire

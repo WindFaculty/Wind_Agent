@@ -1,9 +1,8 @@
 //! ACP registry cache, durable probe store and agent merging (DES-G5-310,
 //! DES-G5-315, SEC-G5-106; ADR-G5-011 D6).
 //!
-//! The registry JSON is untrusted data: only `id`, name, install method and
-//! declared parameters are read, and resolution to an absolute argv happens
-//! in `windagent-agent` — a shell string from the wire is never executed.
+//! The registry JSON is untrusted data. Only catalogue fields and validated
+//! distribution parameters are read. Launch resolution lives in `windagent-agent`.
 //! Fetching goes through the injectable [`RegistryFetcher`] trait so tests
 //! run on local fixtures and never touch the network.
 
@@ -19,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use windagent_agent::external::{
     acp_preset, declaration_pin_for, launch_command_hash, pin_matches, probe_acp_agent,
-    resolve_acp_command_current, unpinned_package_spec_error,
+    resolve_acp_command_current, split_package_spec, unpinned_package_spec_error,
 };
 use windagent_protocol::v3::{
     AcpAgentConfig, AcpAgentInfo, AcpAgentSource, AcpAgentsProbeResult, AcpInstallMethod,
@@ -27,14 +26,16 @@ use windagent_protocol::v3::{
 };
 use windagent_store::{ProfileRoot, now_ms};
 
-/// CDN endpoint of the ACP Registry. The exact URL/schema were not verified
-/// against a live registry at design time (R7), so the fetcher sits behind
-/// a trait and `WINDAGENT_ACP_REGISTRY_URL` may override it.
-pub const ACP_REGISTRY_URL: &str = "https://agentclientprotocol.com/registry.json";
+/// ACP Registry v1 CDN endpoint, overridable with `WINDAGENT_ACP_REGISTRY_URL`.
+pub const ACP_REGISTRY_URL: &str =
+    "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 /// How long a cached registry counts as fresh before a refetch is attempted.
 pub const REGISTRY_CACHE_TTL_MS: u64 = 24 * 60 * 60 * 1000;
 const MAX_REGISTRY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_REGISTRY_AGENTS: usize = 512;
+const MAX_REGISTRY_ARG_BYTES: usize = 1024;
+const MAX_REGISTRY_ARGS: usize = 64;
+const REGISTRY_CACHE_FORMAT: u8 = 1;
 const PROBE_ERROR_MAX_CHARS: usize = 300;
 
 /// Source of registry JSON; production is HTTPS, tests inject fixtures.
@@ -42,20 +43,24 @@ pub trait RegistryFetcher: Send + Sync {
     fn fetch<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<String, String>>;
 }
 
-/// Production fetcher: HTTPS only, no redirects, bounded time and size.
+/// HTTPS with no redirects, bounded time and size. Local fixtures may use HTTP.
 pub struct HttpRegistryFetcher;
 
 impl RegistryFetcher for HttpRegistryFetcher {
     fn fetch<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
-            let client = reqwest::Client::builder()
-                .https_only(true)
+            let parsed = reqwest::Url::parse(url).map_err(|error| error.to_string())?;
+            let loopback_http = parsed.scheme() == "http"
+                && matches!(parsed.host_str(), Some("127.0.0.1" | "[::1]"));
+            let mut builder = reqwest::Client::builder()
+                .https_only(!loopback_http)
                 .redirect(reqwest::redirect::Policy::none())
                 .connect_timeout(Duration::from_secs(5))
-                .timeout(Duration::from_secs(15))
-                .build()
-                .map_err(|error| error.to_string())?;
-            let parsed = reqwest::Url::parse(url).map_err(|error| error.to_string())?;
+                .timeout(Duration::from_secs(15));
+            if loopback_http {
+                builder = builder.no_proxy();
+            }
+            let client = builder.build().map_err(|error| error.to_string())?;
             let response = client
                 .get(parsed)
                 .send()
@@ -79,6 +84,7 @@ impl RegistryFetcher for HttpRegistryFetcher {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct RegistryCacheFile {
+    format_version: u8,
     fetched_at_ms: u64,
     agents: Vec<RegistryAgent>,
 }
@@ -185,11 +191,13 @@ impl AcpService {
 
     fn read_cache(&self) -> Option<RegistryCacheFile> {
         let raw = std::fs::read_to_string(self.registry_cache_path()).ok()?;
-        serde_json::from_str(&raw).ok()
+        let cache: RegistryCacheFile = serde_json::from_str(&raw).ok()?;
+        (cache.format_version == REGISTRY_CACHE_FORMAT).then_some(cache)
     }
 
     fn write_cache(&self, agents: &[RegistryAgent], fetched_at_ms: u64) {
         let file = RegistryCacheFile {
+            format_version: REGISTRY_CACHE_FORMAT,
             fetched_at_ms,
             agents: agents.to_vec(),
         };
@@ -220,19 +228,54 @@ impl AcpService {
             && let Some(cached) = &cache
             && now_ms_u64().saturating_sub(cached.fetched_at_ms) < REGISTRY_CACHE_TTL_MS
         {
-            return Ok((cached.agents.clone(), Some(cached.fetched_at_ms), false));
+            return Ok((
+                self.registry_view(cached.agents.clone()),
+                Some(cached.fetched_at_ms),
+                false,
+            ));
         }
         if let Ok(text) = self.fetcher.fetch(&self.url).await
             && let Ok(agents) = parse_registry_json(&text)
         {
             let fetched_at_ms = now_ms_u64();
             self.write_cache(&agents, fetched_at_ms);
-            return Ok((agents, Some(fetched_at_ms), false));
+            return Ok((self.registry_view(agents), Some(fetched_at_ms), false));
         }
         match cache {
-            Some(cached) => Ok((cached.agents, Some(cached.fetched_at_ms), true)),
+            Some(cached) => Ok((
+                self.registry_view(cached.agents),
+                Some(cached.fetched_at_ms),
+                true,
+            )),
             None => Err(ErrorCode::RegistryUnavailable { agent_id: None }),
         }
+    }
+
+    fn registry_view(&self, mut agents: Vec<RegistryAgent>) -> Vec<RegistryAgent> {
+        agents.retain_mut(|agent| {
+            let Some(config) = self.registry_config(agent) else {
+                return false;
+            };
+            let resolved = resolve_acp_command_current(&config, self.root.root()).is_ok();
+            let (_, reason) = registry_availability(&config, resolved);
+            agent.description = Some(match agent.description.take() {
+                Some(description) => format!("{reason}\n{description}"),
+                None => reason,
+            });
+            true
+        });
+        agents
+    }
+
+    fn registry_config(&self, agent: &RegistryAgent) -> Option<AcpAgentConfig> {
+        let mut config = registry_agent_config(agent)?;
+        if agent.install_method == AcpInstallMethod::Binary {
+            let local = self.root.root().join(&config.command);
+            if local.is_file() {
+                config.resolved_command = Some(local.to_string_lossy().into_owned());
+            }
+        }
+        Some(config)
     }
 
     fn probe_records(&self) -> Vec<ProbeRecord> {
@@ -311,7 +354,7 @@ impl AcpService {
         registry_agents
             .iter()
             .find(|agent| agent.id == agent_id)
-            .map(registry_agent_config)
+            .and_then(|agent| self.registry_config(agent))
     }
 
     /// Merged preset/registry/user view for `acp/agents/list` (DES-G5-315).
@@ -337,7 +380,9 @@ impl AcpService {
         // `find_agent_config`): user > preset > registry. Registry data is
         // untrusted and must not shadow the host-authored presets.
         for agent in registry_agents {
-            upsert(&mut configs, registry_agent_config(agent));
+            if let Some(config) = self.registry_config(agent) {
+                upsert(&mut configs, config);
+            }
         }
         for preset_id in ["opencode", "agy"] {
             if let Some(preset) = acp_preset(preset_id) {
@@ -351,13 +396,26 @@ impl AcpService {
             .iter()
             .map(|config| {
                 let id = agent_id_of(config);
-                let probed = self.is_config_probed(config);
+                let launch = resolve_acp_command_current(config, self.root.root()).ok();
+                let probed = launch
+                    .as_ref()
+                    .is_some_and(|launch| self.is_probed(&id, &launch_command_hash(launch)));
+                let mut name = config.name.clone();
+                let mut command = config.command.clone();
                 // The `agy` preset stays disabled until a live probe passes
                 // (R7 found no source evidence for `agy acp`).
                 // Floating npx/uvx specs (no exact version / dist-tag) are
                 // never enabled for unattended runs (SEC-G5-106); the probe
                 // result carries the human-readable reason.
-                let enabled = if unpinned_package_spec_error(config).is_some() {
+                let enabled = if config.source == AcpAgentSource::Registry {
+                    let (available, reason) = registry_availability(config, launch.is_some());
+                    // AcpAgentInfo has no description/reason field.
+                    name = format!("{name} ({reason})");
+                    if let Some(runner) = config.install_method.and_then(registry_runner) {
+                        command = runner.to_string();
+                    }
+                    available && external_enabled(settings, config)
+                } else if unpinned_package_spec_error(config).is_some() {
                     false
                 } else if config.source == AcpAgentSource::Preset && id == "agy" {
                     probed
@@ -366,11 +424,10 @@ impl AcpService {
                 };
                 AcpAgentInfo {
                     id,
-                    name: config.name.clone(),
+                    name,
                     source: config.source,
-                    command: config.command.clone(),
-                    resolved_command: resolve_acp_command_current(config, self.root.root())
-                        .ok()
+                    command,
+                    resolved_command: launch
                         .map(|launch| launch.found.program.to_string_lossy().into_owned())
                         .or_else(|| config.resolved_command.clone()),
                     enabled,
@@ -540,96 +597,270 @@ fn external_enabled(settings: &HostSettings, config: &AcpAgentConfig) -> bool {
 }
 
 #[must_use]
-pub fn registry_agent_config(agent: &RegistryAgent) -> AcpAgentConfig {
-    AcpAgentConfig {
+fn registry_agent_config(agent: &RegistryAgent) -> Option<AcpAgentConfig> {
+    // The catalogue shows the runner and its argv. The existing resolver
+    // takes the package spec as `command` and constructs the runner argv.
+    let (command, args) = if registry_runner(agent.install_method).is_some() {
+        let (package, args) = agent.args.split_first()?;
+        let package = if agent.install_method == AcpInstallMethod::Uvx {
+            package.replacen("==", "@", 1)
+        } else {
+            package.clone()
+        };
+        (package, args.to_vec())
+    } else {
+        let basename = agent.command.rsplit('/').next().unwrap_or(&agent.command);
+        (basename.to_string(), agent.args.clone())
+    };
+    Some(AcpAgentConfig {
         name: agent.name.clone(),
-        command: agent.command.clone(),
-        args: agent.args.clone(),
+        command,
+        args,
         id: Some(agent.id.clone()),
         env: Vec::new(),
         install_method: Some(agent.install_method),
         resolved_command: None,
         source: AcpAgentSource::Registry,
         declaration_pin: None,
+    })
+}
+
+fn registry_runner(method: AcpInstallMethod) -> Option<&'static str> {
+    match method {
+        AcpInstallMethod::Npx => Some("npx"),
+        AcpInstallMethod::Uvx => Some("uvx"),
+        AcpInstallMethod::Binary => None,
     }
 }
 
-fn registry_install_method(value: &Value) -> Option<AcpInstallMethod> {
-    let text = value.as_str()?.trim().to_ascii_lowercase();
-    match text.as_str() {
-        "binary" | "executable" | "bin" => Some(AcpInstallMethod::Binary),
+fn registry_install_method(key: &str) -> Option<AcpInstallMethod> {
+    match key {
         "npx" => Some(AcpInstallMethod::Npx),
         "uvx" => Some(AcpInstallMethod::Uvx),
+        "binary" => Some(AcpInstallMethod::Binary),
         _ => None,
     }
 }
 
-/// Tolerant reader for registry JSON (SEC-G5-106): accepts a bare array or
-/// an `{agents:[...]}`/`{registry:[...]}` envelope, reads only the
-/// whitelisted fields, and skips entries it cannot interpret instead of
-/// guessing. Unknown fields (including any shell-shaped string) are dropped.
-pub fn parse_registry_json(text: &str) -> Result<Vec<RegistryAgent>, String> {
-    let value: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    let entries = match &value {
-        Value::Array(items) => items.clone(),
-        Value::Object(_) => value
-            .get("agents")
-            .or_else(|| value.get("registry"))
-            .and_then(Value::as_array)
-            .cloned()
-            .ok_or_else(|| "registry JSON thiếu danh sách agents".to_string())?,
-        _ => return Err("registry JSON không hợp lệ".to_string()),
+fn registry_availability(config: &AcpAgentConfig, resolved: bool) -> (bool, String) {
+    let runner = config.install_method.and_then(registry_runner);
+    if unpinned_package_spec_error(config).is_some() {
+        (
+            false,
+            format!(
+                "needs_install — Gói `{}` chưa ghim phiên bản chính xác.",
+                config.command
+            ),
+        )
+    } else if resolved {
+        let reason = match runner {
+            Some(runner) => {
+                format!("available — Đã tìm thấy `{runner}`; gói được phân giải khi chạy.")
+            }
+            None => format!("available — Đã tìm thấy tệp thực thi `{}`.", config.command),
+        };
+        (true, reason)
+    } else {
+        let program = runner.unwrap_or(&config.command);
+        (
+            false,
+            format!("needs_install — Cần cài `{program}` và thêm thư mục chứa tệp vào PATH."),
+        )
+    }
+}
+
+fn registry_token(value: &str) -> bool {
+    value.starts_with(|ch: char| ch.is_ascii_alphanumeric())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && !value.ends_with('.')
+}
+
+fn registry_package(spec: &str, method: AcpInstallMethod) -> bool {
+    if spec.len() > MAX_REGISTRY_ARG_BYTES || spec != spec.trim() {
+        return false;
+    }
+    let normalized = if method == AcpInstallMethod::Uvx {
+        spec.replacen("==", "@", 1)
+    } else {
+        spec.to_string()
     };
+    let (name, version) = split_package_spec(&normalized);
+    let valid_name = if let Some(scope_and_name) = name.strip_prefix('@') {
+        method == AcpInstallMethod::Npx
+            && scope_and_name
+                .split_once('/')
+                .is_some_and(|(scope, name)| registry_token(scope) && registry_token(name))
+    } else {
+        registry_token(&name)
+    };
+    valid_name
+        && version.is_none_or(|version| {
+            version.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric()
+                    || matches!(byte, b'.' | b'_' | b'-' | b'+' | b'~' | b'*')
+            })
+        })
+}
+
+fn registry_args(distribution: &Value) -> Option<Vec<String>> {
+    let Some(raw) = distribution.get("args") else {
+        return Some(Vec::new());
+    };
+    let args = raw.as_array()?;
+    if args.len() > MAX_REGISTRY_ARGS {
+        return None;
+    }
+    args.iter()
+        .map(|arg| {
+            let arg = arg.as_str()?;
+            (arg.len() <= MAX_REGISTRY_ARG_BYTES
+                && arg.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric()
+                        || matches!(
+                            byte,
+                            b'-' | b'_' | b'.' | b':' | b'/' | b'=' | b'@' | b'+' | b','
+                        )
+                }))
+            .then(|| arg.to_string())
+        })
+        .collect()
+}
+
+fn registry_binary(
+    distribution: &Value,
+    description: Option<&str>,
+) -> Option<(String, Vec<String>, String)> {
+    let cmd = distribution.get("cmd")?.as_str()?;
+    if cmd.len() > MAX_REGISTRY_ARG_BYTES
+        || !cmd
+            .strip_prefix("./")
+            .unwrap_or(cmd)
+            .split('/')
+            .all(registry_token)
+    {
+        return None;
+    }
+    let basename = cmd.rsplit('/').next()?;
+    let stem = basename.split('.').next()?.to_ascii_lowercase();
+    if matches!(
+        stem.as_str(),
+        "cmd" | "powershell" | "pwsh" | "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh"
+    ) {
+        return None;
+    }
+    let archive_url = distribution.get("archive")?.as_str()?;
+    if archive_url.len() > 2048
+        || !archive_url.starts_with("https://")
+        || archive_url.chars().any(|ch| {
+            ch.is_whitespace()
+                || ch.is_control()
+                || matches!(ch, '"' | '\'' | '<' | '>' | '`' | '\\' | '|')
+        })
+    {
+        return None;
+    }
+    let url = reqwest::Url::parse(archive_url).ok()?;
+    if !url.username().is_empty() || url.password().is_some() || url.host_str().is_none() {
+        return None;
+    }
+    let sha256 = distribution.get("sha256")?.as_str()?;
+    if sha256.len() != 64 || !sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    // RegistryAgent has no archive fields. Keep the installation metadata in
+    // its description so it is available offline too.
+    let metadata = format!("Tệp cài đặt: {archive_url}\nSHA-256: {sha256}");
+    let description = match description {
+        Some(description) => format!("{description}\n{metadata}"),
+        None => metadata,
+    };
+    Some((cmd.to_string(), registry_args(distribution)?, description))
+}
+
+/// Reads only whitelisted fields from ACP Registry v1 (SEC-G5-106).
+pub fn parse_registry_json(text: &str) -> Result<Vec<RegistryAgent>, String> {
+    let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+    let platform = if cfg!(all(target_os = "linux", target_env = "musl")) {
+        format!("{platform}-musl")
+    } else {
+        platform.replace("macos-", "darwin-")
+    };
+    parse_registry_json_for_platform(text, &platform)
+}
+
+fn parse_registry_json_for_platform(
+    text: &str,
+    platform: &str,
+) -> Result<Vec<RegistryAgent>, String> {
+    if text.len() > MAX_REGISTRY_BYTES {
+        return Err("registry ACP vượt quá giới hạn kích thước".to_string());
+    }
+    let value: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let entries = value
+        .get("agents")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "registry JSON thiếu danh sách agents".to_string())?;
     let mut agents = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    for entry in &entries {
+    let mut seen = HashSet::new();
+    for entry in entries {
         if agents.len() >= MAX_REGISTRY_AGENTS {
             break;
         }
-        let Some(id) = entry.get("id").and_then(Value::as_str).map(str::trim) else {
+        let Some(id) = entry.get("id").and_then(Value::as_str) else {
             continue;
         };
-        if id.is_empty() || !seen.insert(id.to_string()) {
+        if id.len() > 128 || !registry_token(id) || seen.contains(id) {
             continue;
         }
-        let Some(command) = ["command", "package", "binary", "path"]
-            .iter()
-            .find_map(|key| entry.get(*key).and_then(Value::as_str))
-            .map(str::trim)
-            .filter(|command| !command.is_empty())
-        else {
+        let Some(distribution) = entry.get("distribution") else {
             continue;
         };
-        let install_method = ["install_method", "installMethod", "type", "method"]
-            .iter()
-            .find_map(|key| entry.get(*key))
-            .and_then(registry_install_method)
-            .unwrap_or(AcpInstallMethod::Binary);
-        let args = entry
-            .get("args")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        agents.push(RegistryAgent {
-            id: id.to_string(),
-            name: entry
-                .get("name")
-                .and_then(Value::as_str)
-                .map_or_else(|| id.to_string(), str::to_string),
-            install_method,
-            command: command.to_string(),
-            args,
-            description: entry
-                .get("description")
-                .and_then(Value::as_str)
-                .map(str::to_string),
+        let description = entry
+            .get("description")
+            .and_then(Value::as_str)
+            .filter(|text| text.len() <= 4096 && !text.chars().any(char::is_control));
+        let launch = ["npx", "uvx", "binary"].into_iter().find_map(|key| {
+            let method = registry_install_method(key)?;
+            let dist = distribution.get(key)?;
+            if method == AcpInstallMethod::Binary {
+                let (cmd, args, description) = registry_binary(dist.get(platform)?, description)?;
+                return Some((method, cmd, args, Some(description)));
+            }
+            let package = dist.get("package")?.as_str()?;
+            if !registry_package(package, method) {
+                return None;
+            }
+            let mut args = registry_args(dist)?;
+            args.insert(0, package.to_string());
+            Some((
+                method,
+                key.to_string(),
+                args,
+                description.map(str::to_string),
+            ))
         });
+        if let Some((install_method, command, args, description)) = launch {
+            seen.insert(id);
+            agents.push(RegistryAgent {
+                id: id.to_string(),
+                name: entry
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .filter(|name| {
+                        !name.trim().is_empty()
+                            && name.len() <= 256
+                            && !name.chars().any(char::is_control)
+                    })
+                    .unwrap_or(id)
+                    .to_string(),
+                install_method,
+                command,
+                args,
+                description,
+            });
+        }
     }
     Ok(agents)
 }
