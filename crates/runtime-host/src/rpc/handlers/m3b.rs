@@ -118,12 +118,29 @@ async fn schedule_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     if let Some(model_ref) = &schedule.model_ref {
         validate_model(state, model_ref).await?;
     }
-    // H3 owns the durable probe store (DES-G5-315); until then no agent
-    // can hold a successful probe, so delegation is refused at upsert.
-    if let Some(agent_id) = schedule.delegate_agents.first() {
-        return Err(ErrorCode::AcpNotProbed {
-            agent_id: agent_id.clone(),
-        });
+    // H3 delegation gate (DES-G5-315, SEC-G5-106): a schedule may only
+    // delegate to ACP agents with a durable probe success for their current
+    // resolution (and a still-matching declaration pin).
+    if !schedule.delegate_agents.is_empty() {
+        // Lock first, snapshot inside it, gate and pin on that same
+        // snapshot: a settings update landing between two snapshots must
+        // never get a pin for a configuration the gate never approved.
+        let _guard = state.settings_lock.lock().await;
+        let settings = state.settings_snapshot();
+        state
+            .acp
+            .delegate_gate(&settings, &schedule.delegate_agents)?;
+        let mut next_settings = settings;
+        if state
+            .acp
+            .ensure_declaration_pins(&mut next_settings, &schedule.delegate_agents)
+        {
+            crate::state::save_settings(&state.profile_root, &next_settings)
+                .map_err(|_| ErrorCode::Internal)?;
+            if let Ok(mut slot) = state.settings.write() {
+                *slot = next_settings;
+            }
+        }
     }
     let saved = state
         .scheduler
@@ -272,27 +289,41 @@ async fn manager_summary(_ctx: Arc<HostContext>, params: Value) -> HandlerResult
     })
 }
 
-async fn acp_registry(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let _: AcpRegistryParams = parse(params)?;
+async fn acp_registry(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: AcpRegistryParams = parse(params)?;
+    let (agents, fetched_at_ms, stale) = ctx
+        .state()
+        .acp
+        .registry(params.force_refresh.unwrap_or(false))
+        .await?;
     to_value(AcpRegistryResult {
-        agents: Vec::new(),
-        fetched_at_ms: None,
-        stale: false,
+        agents,
+        fetched_at_ms: fetched_at_ms.map(windagent_protocol::v3::SafeU64::new),
+        stale,
     })
 }
 
-async fn acp_agents_list(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+async fn acp_agents_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: AcpAgentsListParams = parse(params)?;
-    to_value(AcpAgentsListResult { agents: Vec::new() })
+    let state = ctx.state();
+    // Registry entries join the merge when available (fresh fetch or
+    // cache); without either, presets and user configs still list.
+    let registry_agents = match state.acp.registry(false).await {
+        Ok((agents, _, _)) => agents,
+        Err(_) => state.acp.cached_registry_agents(),
+    };
+    let agents = state
+        .acp
+        .merged_agent_infos(&state.settings_snapshot(), &registry_agents);
+    to_value(AcpAgentsListResult { agents })
 }
 
-async fn acp_agents_probe(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+async fn acp_agents_probe(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: AcpAgentsProbeParams = parse(params)?;
-    to_value(AcpAgentsProbeResult {
-        agent_id: params.agent_id,
-        reachable: false,
-        protocol_version: None,
-        capabilities: Vec::new(),
-        error: Some("Chưa probe được agent trong bản dựng này.".to_string()),
-    })
+    let state = ctx.state();
+    let result = state
+        .acp
+        .probe_agent(&params.agent_id, &state.settings_snapshot())
+        .await;
+    to_value::<AcpAgentsProbeResult>(result)
 }

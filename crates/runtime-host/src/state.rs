@@ -378,6 +378,7 @@ pub struct HostState {
     pub hook_approvals: Arc<HookApprovalStore>,
     pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,
     pub mcp: Arc<crate::mcp::McpManager>,
+    pub acp: Arc<crate::acp::AcpService>,
     pub memory_extractor: Arc<MemoryExtractor>,
     pub shutdown: CancellationToken,
     notifier: RwLock<Option<crate::rpc::Notifier>>,
@@ -602,6 +603,7 @@ impl HostState {
             hook_approvals,
             mcp_credentials,
             mcp,
+            acp: Arc::new(crate::acp::AcpService::new(profile_root.clone())),
             memory_extractor: Arc::new(MemoryExtractor::new()),
             shutdown,
             notifier: RwLock::new(None),
@@ -1366,6 +1368,29 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
         for var in &agent.env {
             if var.name.trim().is_empty() {
                 return Err(format!("ACP agent '{}' có biến env rỗng", agent.name));
+            }
+            // SEC-G5-106: exactly one of plain value / credential reference;
+            // secret-shaped names may only use the credential form.
+            match (&var.value, &var.credential) {
+                (Some(_), None) => {
+                    if windagent_agent::exec::is_scrubbed_variable(std::ffi::OsStr::new(
+                        var.name.trim(),
+                    )) {
+                        return Err(format!(
+                            "ACP agent '{}' biến env '{}' có tên dạng bí mật: chỉ được dùng credential",
+                            agent.name, var.name
+                        ));
+                    }
+                }
+                (None, Some(target)) => {
+                    crate::mcp::naming::validate_credential_target(target)?;
+                }
+                _ => {
+                    return Err(format!(
+                        "ACP agent '{}' biến env '{}' cần đúng một giá trị value hoặc credential",
+                        agent.name, var.name
+                    ));
+                }
             }
         }
     }

@@ -1379,11 +1379,46 @@ fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
         ("schedule/list", json!({}), "schedules"),
         ("run/list", json!({}), "runs"),
         ("approvals/list", json!({}), "approvals"),
-        ("acp/agents/list", json!({}), "agents"),
     ] {
         let res = call(&mut host, method, params);
         assert_eq!(res["result"][field], json!([]), "{method}: {res}");
     }
+
+    // H3: acp/agents/list merges presets/registry/user configs. On a fresh
+    // profile nothing is probed yet, and the agy preset stays disabled.
+    let agents_res = call(&mut host, "acp/agents/list", json!({}));
+    let agents = agents_res["result"]["agents"]
+        .as_array()
+        .expect("agents array");
+    let by_id = |id: &str| {
+        agents
+            .iter()
+            .find(|agent| agent["id"] == id)
+            .unwrap_or_else(|| panic!("agent {id} missing from {agents_res}"))
+    };
+    let opencode = by_id("opencode").clone();
+    assert_eq!(opencode["source"], "preset", "{opencode}");
+    assert_eq!(opencode["enabled"], true, "{opencode}");
+    assert_eq!(opencode["probed"], false, "{opencode}");
+    let agy = by_id("agy").clone();
+    assert_eq!(agy["source"], "preset", "{agy}");
+    assert_eq!(agy["enabled"], false, "{agy}");
+    assert_eq!(agy["probed"], false, "{agy}");
+
+    // The delegation gate itself (schedule/upsert -> acp_not_probed) is asserted
+    // with a real workspace in the schedule round-trip test below; here we only
+    // check that the unprobed agy preset stays unprobed and disabled.
+    let agents_after = call(&mut host, "acp/agents/list", json!({}));
+    let agents_after = agents_after["result"]["agents"]
+        .as_array()
+        .expect("agents array after gate rejection");
+    let agy_after = agents_after
+        .iter()
+        .find(|agent| agent["id"] == "agy")
+        .expect("agy still listed");
+    assert_eq!(agy_after["probed"], false, "{agy_after}");
+    assert_eq!(agy_after["enabled"], false, "{agy_after}");
+
     let summary = call(&mut host, "manager/summary", json!({}));
     assert_eq!(summary["result"]["counts_by_state"], json!({}), "{summary}");
     assert!(
@@ -1395,19 +1430,36 @@ fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
         "{summary}"
     );
 
+    // H3: acp/registry really fetches (or falls back to cache); with no
+    // network and no cache the honest answer is registry_unavailable.
     let registry = call(&mut host, "acp/registry", json!({ "force_refresh": true }));
-    assert_eq!(registry["result"]["agents"], json!([]), "{registry}");
-    assert_eq!(registry["result"]["stale"], false, "{registry}");
+    if let Some(result) = registry.get("result") {
+        assert!(result["agents"].is_array(), "{registry}");
+        assert!(result["stale"].is_boolean(), "{registry}");
+    } else {
+        assert!(
+            registry.to_string().contains("registry_unavailable"),
+            "{registry}"
+        );
+    }
 
+    // H3: probing agy runs a real initialize handshake; reachability is
+    // machine-dependent (R7 found no source evidence for `agy acp`).
     let probe = call(&mut host, "acp/agents/probe", json!({ "agent_id": "agy" }));
     assert_eq!(probe["result"]["agent_id"], "agy", "{probe}");
-    assert_eq!(probe["result"]["reachable"], false, "{probe}");
-    assert!(
-        probe["result"]["error"]
-            .as_str()
-            .is_some_and(|e| !e.is_empty()),
-        "{probe}"
-    );
+    let reachable = probe["result"]["reachable"]
+        .as_bool()
+        .expect("reachable flag");
+    if reachable {
+        assert!(probe["result"]["protocol_version"].is_number(), "{probe}");
+    } else {
+        assert!(
+            probe["result"]["error"]
+                .as_str()
+                .is_some_and(|e| !e.is_empty()),
+            "{probe}"
+        );
+    }
 
     // Unknown workspace/id lookups report not_found from the real H1
     // handlers (ws-1 was never opened); valid-workspace success paths

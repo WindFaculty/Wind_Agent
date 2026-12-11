@@ -389,6 +389,16 @@ impl HostSubagents {
             session: Arc::clone(&actor.session),
             turn_id: turn.clone(),
             workspace: Arc::clone(workspace),
+            acp_options: windagent_agent::external::AcpRunOptions {
+                model: match &acp {
+                    Some(_) => request
+                        .model_ref
+                        .as_ref()
+                        .map(|reference| reference.model_id.as_str().to_string()),
+                    None => None,
+                },
+                background: None,
+            },
             acp,
             loopback: loopback_config,
         };

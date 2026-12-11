@@ -1,3 +1,4 @@
+pub mod acp;
 pub mod actors;
 pub mod budget;
 pub mod checkpoints;

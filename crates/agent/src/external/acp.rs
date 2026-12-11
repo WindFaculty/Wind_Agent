@@ -9,12 +9,422 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use windagent_platform::job::{Job, JobLimits};
-use windagent_protocol::v3::{PermissionCategory, ToolCallId, ToolKind};
+use windagent_protocol::v3::{PermissionCategory, SessionMode, ToolCallId, ToolKind};
 
 use super::{
-    ACP_PROTOCOL_VERSION, EXTERNAL_TIMEOUT, ExternalContext, ExternalError, ExternalRunResult,
-    ItemSink, PROBE_TIMEOUT, acp_command, acp_spawn, kind_of, status_of,
+    ACP_PROTOCOL_VERSION, AcpActivity, AcpAgentConfig, AcpProbeOutcome, EXTERNAL_TIMEOUT,
+    ExternalContext, ExternalError, ExternalRunResult, ItemSink, PROBE_TIMEOUT, acp_environment,
+    acp_spawn, command_spec, kind_of, pin_matches, resolve_acp_command,
+    resolve_acp_command_current, status_of, unpinned_package_spec_error,
 };
+use windagent_workspace::registry::Workspace;
+
+/// Capability-based negotiation outcome (DES-G5-311): any negotiated
+/// protocol version is accepted; there is no strict `protocolVersion == 1`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AcpNegotiated {
+    pub protocol_version: u64,
+    pub reported_version: Option<String>,
+    pub agent_name: Option<String>,
+    pub auth_method_ids: Vec<String>,
+    pub capabilities: Vec<String>,
+}
+
+fn flatten_capabilities(value: &Value, prefix: &str, out: &mut Vec<String>) {
+    match value {
+        Value::Bool(true) => {
+            if !prefix.is_empty() {
+                out.push(prefix.to_string());
+            }
+        }
+        Value::Object(map) => {
+            for (key, nested) in map {
+                let path = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix}.{key}")
+                };
+                flatten_capabilities(nested, &path, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Parses an `initialize` result into the negotiated view.
+#[must_use]
+pub fn negotiate_acp_initialize(result: &Value) -> AcpNegotiated {
+    let mut capabilities = Vec::new();
+    if let Some(caps) = result.get("agentCapabilities") {
+        flatten_capabilities(caps, "", &mut capabilities);
+    }
+    capabilities.sort();
+    AcpNegotiated {
+        protocol_version: result
+            .get("protocolVersion")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        reported_version: result
+            .get("agentInfo")
+            .and_then(|info| info.get("version"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        agent_name: result
+            .get("agentInfo")
+            .and_then(|info| info.get("name"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        auth_method_ids: result
+            .get("authMethods")
+            .and_then(Value::as_array)
+            .map(|methods| {
+                methods
+                    .iter()
+                    .filter_map(|method| method.get("id").and_then(Value::as_str))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        capabilities,
+    }
+}
+
+/// Fail-closed permission classification for the auto-allow decision
+/// (SEC-G5-105): only `read`/`edit`/`search` kinds whose every location
+/// resolves inside the workspace (junctions included) may be auto-allowed.
+/// Agent-supplied `kind`/`rawInput` never widen this on their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcpPermissionClass {
+    AutoAllowable,
+    NeedsApproval,
+}
+
+#[must_use]
+pub fn classify_acp_permission(tool_call: &Value, workspace: &Workspace) -> AcpPermissionClass {
+    let kind = tool_call
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(kind.as_str(), "read" | "edit" | "search") {
+        return AcpPermissionClass::NeedsApproval;
+    }
+    let Some(locations) = tool_call.get("locations").and_then(Value::as_array) else {
+        return AcpPermissionClass::NeedsApproval;
+    };
+    if locations.is_empty() {
+        return AcpPermissionClass::NeedsApproval;
+    }
+    for location in locations {
+        let Some(path) = location.get("path").and_then(Value::as_str) else {
+            return AcpPermissionClass::NeedsApproval;
+        };
+        match windagent_workspace::paths::resolve(workspace, path, None) {
+            Ok(resolved) if !resolved.secret => {}
+            _ => return AcpPermissionClass::NeedsApproval,
+        }
+    }
+    AcpPermissionClass::AutoAllowable
+}
+
+/// The only option the client ever auto-selects is `allow_once` (DES-G5-311):
+/// an agent offering only `allow_always` yields `None` (cancelled outcome).
+#[must_use]
+pub fn select_permission_option(options: &[Value], allow: bool) -> Option<String> {
+    let wanted: &[&str] = if allow {
+        &["allow_once"]
+    } else {
+        &["reject_once", "reject_always"]
+    };
+    for kind in wanted {
+        if let Some(option) = options
+            .iter()
+            .find(|option| option.get("kind").and_then(Value::as_str) == Some(kind))
+            && let Some(id) = option.get("optionId").and_then(Value::as_str)
+        {
+            return Some(id.to_string());
+        }
+    }
+    None
+}
+
+fn option_outcome(option_id: Option<String>) -> Value {
+    match option_id {
+        Some(option_id) => json!({ "outcome": { "outcome": "selected", "optionId": option_id } }),
+        None => json!({ "outcome": { "outcome": "cancelled" } }),
+    }
+}
+
+fn find_mode_exact<'a>(available: &'a [String], wanted: &str) -> Option<&'a String> {
+    available
+        .iter()
+        .find(|id| id.eq_ignore_ascii_case(wanted))
+        .or_else(|| {
+            available
+                .iter()
+                .find(|id| id.to_ascii_lowercase().contains(wanted))
+        })
+}
+
+/// Maps a WindAgent session mode onto an advertised agent mode id via a
+/// small per-agent table with a generic fallback (DES-G5-311, R7 goose).
+#[must_use]
+pub fn resolve_acp_mode_id(
+    agent_key: &str,
+    mode: SessionMode,
+    available: &[String],
+) -> Option<String> {
+    if available.is_empty() {
+        return None;
+    }
+    let key = agent_key.to_ascii_lowercase();
+    let table: &[&str] = if key.contains("opencode") {
+        match mode {
+            SessionMode::Normal => &["build", "default"],
+            SessionMode::Plan | SessionMode::Spec => &["plan"],
+        }
+    } else if key.contains("claude") {
+        match mode {
+            SessionMode::Normal => &["default", "acceptedits"],
+            SessionMode::Plan | SessionMode::Spec => &["plan"],
+        }
+    } else if key.contains("codex") {
+        match mode {
+            SessionMode::Normal => &["agent"],
+            SessionMode::Plan | SessionMode::Spec => &["read-only", "plan"],
+        }
+    } else {
+        match mode {
+            SessionMode::Normal => &["default", "build", "agent"],
+            SessionMode::Plan => &["plan"],
+            SessionMode::Spec => &["spec", "plan"],
+        }
+    };
+    for wanted in table {
+        if let Some(found) = find_mode_exact(available, wanted) {
+            return Some(found.clone());
+        }
+    }
+    None
+}
+
+/// One resolved `session/set_config_option` call (DES-G5-311).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcpConfigOptionChoice {
+    pub config_id: String,
+    pub value: String,
+}
+
+/// Finds the config option for `wanted_id` (by id or name) that accepts
+/// `value`; a fixed value list that does not contain it yields `None`.
+#[must_use]
+pub fn resolve_acp_config_option(
+    options: &[Value],
+    wanted_id: &str,
+    value: &str,
+) -> Option<AcpConfigOptionChoice> {
+    for option in options {
+        let id = option.get("id").and_then(Value::as_str);
+        let name = option.get("name").and_then(Value::as_str);
+        if !id.is_some_and(|id| id.eq_ignore_ascii_case(wanted_id))
+            && !name.is_some_and(|name| name.eq_ignore_ascii_case(wanted_id))
+        {
+            continue;
+        }
+        if let Some(values) = option.get("options").and_then(Value::as_array)
+            && !values.is_empty()
+        {
+            let accepted = values.iter().any(|entry| {
+                entry.as_str() == Some(value)
+                    || entry.get("value").and_then(Value::as_str) == Some(value)
+            });
+            if !accepted {
+                return None;
+            }
+        }
+        return Some(AcpConfigOptionChoice {
+            config_id: id.unwrap_or(wanted_id).to_string(),
+            value: value.to_string(),
+        });
+    }
+    None
+}
+
+/// Multiset line diff: (added, removed) between two texts.
+fn diff_line_counts(old_text: &str, new_text: &str) -> (u64, u64) {
+    let mut remaining: Vec<&str> = old_text.lines().collect();
+    let mut added = 0u64;
+    for line in new_text.lines() {
+        if let Some(position) = remaining.iter().position(|candidate| *candidate == line) {
+            remaining.remove(position);
+        } else {
+            added += 1;
+        }
+    }
+    (added, remaining.len() as u64)
+}
+
+fn record_diff_blocks(activity: &mut AcpActivity, tool_call_id: &str, content: Option<&Value>) {
+    let Some(blocks) = content.and_then(Value::as_array) else {
+        return;
+    };
+    for block in blocks {
+        if block.get("type").and_then(Value::as_str) != Some("diff") {
+            continue;
+        }
+        let Some(path) = block.get("path").and_then(Value::as_str) else {
+            continue;
+        };
+        let old_text = block.get("oldText").and_then(Value::as_str).unwrap_or("");
+        let new_text = block.get("newText").and_then(Value::as_str).unwrap_or("");
+        let (added, removed) = diff_line_counts(old_text, new_text);
+        activity.record_diff_block(tool_call_id, path, added, removed);
+    }
+}
+
+/// One short blocking `initialize` handshake in its own Job Object
+/// (DES-G5-311 probe). The process is terminated on every path.
+#[must_use]
+pub fn probe_agent(config: &AcpAgentConfig, cwd: &std::path::Path) -> AcpProbeOutcome {
+    let unreachable = |error: String| AcpProbeOutcome {
+        reachable: false,
+        error: Some(error),
+        ..AcpProbeOutcome::default()
+    };
+    // A probe handshakes whatever the config resolves to *now*; the pin
+    // only governs real launches.
+    let launch = match resolve_acp_command_current(config, cwd) {
+        Ok(launch) => launch,
+        Err(error) => return unreachable(error.0),
+    };
+    let environment = match acp_environment(config) {
+        Ok(env) => env,
+        Err(error) => return unreachable(error.0),
+    };
+    let job = match Job::create(JobLimits {
+        kill_on_close: true,
+        active_process_limit: Some(16),
+        job_memory_limit_bytes: Some(1024 * 1024 * 1024),
+        ui_restrictions: true,
+    }) {
+        Ok(job) => job,
+        Err(error) => return unreachable(error.to_string()),
+    };
+    let spec = command_spec(&launch.found, &launch.args, cwd);
+    let mut child = match acp_spawn(&spec, &job, &environment) {
+        Ok(child) => child,
+        Err(error) => return unreachable(error.0),
+    };
+    let Some(mut stdin) = child.take_stdin() else {
+        return unreachable("ACP probe: không mở được stdin.".to_string());
+    };
+    let Some(stdout) = child.take_stdout() else {
+        return unreachable("ACP probe: không mở được stdout.".to_string());
+    };
+    if let Some(stderr) = child.take_stderr() {
+        std::thread::spawn(move || {
+            let reader = BufReader::new(stderr);
+            for _ in reader.lines() {}
+        });
+    }
+    let (tx, rx) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        let reader = BufReader::new(stdout);
+        for line in reader.lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let request = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": ACP_PROTOCOL_VERSION,
+            "clientCapabilities": {
+                "fs": { "readTextFile": true, "writeTextFile": true },
+                "terminal": false,
+            },
+            "clientInfo": { "name": "WindAgent", "version": env!("CARGO_PKG_VERSION") },
+        },
+    });
+    let mut line = match serde_json::to_string(&request) {
+        Ok(line) => line,
+        Err(error) => return unreachable(error.to_string()),
+    };
+    line.push('\n');
+    if stdin
+        .write_all(line.as_bytes())
+        .and_then(|_| stdin.flush())
+        .is_err()
+    {
+        let _ = job.terminate(1);
+        return unreachable("ACP probe: không ghi được stdin.".to_string());
+    }
+    let deadline = Instant::now() + PROBE_TIMEOUT;
+    let outcome = loop {
+        if Instant::now() >= deadline {
+            break unreachable(
+                "Agent ACP không trả lời probe trong thời gian cho phép.".to_string(),
+            );
+        }
+        match rx.try_recv() {
+            Ok(raw) => {
+                let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+                    continue;
+                };
+                if value.get("id").and_then(Value::as_u64) != Some(1)
+                    || value.get("method").is_some()
+                {
+                    continue;
+                }
+                if let Some(error) = value.get("error") {
+                    let message = error
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("agent trả lỗi khi initialize");
+                    break unreachable(message.to_string());
+                }
+                // A bare JSON-RPC result is not a negotiation: the agent
+                // must report a protocolVersion (any u64) before the probe
+                // may mark it reachable (DES-G5-311).
+                let Some(result) = value.get("result") else {
+                    break unreachable(
+                        "Agent ACP trả lời initialize không kèm kết quả.".to_string(),
+                    );
+                };
+                if result
+                    .get("protocolVersion")
+                    .and_then(Value::as_u64)
+                    .is_none()
+                {
+                    break unreachable(
+                        "Agent ACP trả lời initialize thiếu protocolVersion.".to_string(),
+                    );
+                }
+                let negotiated = negotiate_acp_initialize(result);
+                break AcpProbeOutcome {
+                    reachable: true,
+                    protocol_version: Some(negotiated.protocol_version),
+                    reported_version: negotiated.reported_version,
+                    agent_name: negotiated.agent_name,
+                    capabilities: negotiated.capabilities,
+                    auth_method_ids: negotiated.auth_method_ids,
+                    error: None,
+                };
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                break unreachable("Agent ACP đã đóng stdout trước khi trả lời probe.".to_string());
+            }
+        }
+    };
+    let _ = job.terminate(1);
+    outcome
+}
 use crate::session::ApproveOutcome;
 use crate::tools::FileActionKind;
 
@@ -26,6 +436,7 @@ struct Client {
     stderr: Arc<Mutex<String>>,
     next_id: u64,
     session_id: Option<String>,
+    activity: AcpActivity,
 }
 
 impl Client {
@@ -144,30 +555,20 @@ impl Client {
             }
             "session/request_permission" => {
                 let params = value.get("params").cloned().unwrap_or(Value::Null);
-                let decision = self.ask_permission(&params, ctx).await?;
+                self.activity.on_permission_pending();
+                let decision = self.decide_permission(&params, ctx).await?;
+                self.activity.on_permission_answered();
                 let options = params
                     .get("options")
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
+                // Only `allow_once` is ever selected (DES-G5-311); a missing
+                // rating, a background stop, or an agent offering only
+                // `allow_always` all answer `cancelled`.
                 let result = match decision {
-                    Some(allow) => {
-                        let option = options.iter().find(|option| {
-                            let kind = option.get("kind").and_then(Value::as_str).unwrap_or("");
-                            if allow {
-                                matches!(kind, "allow_once" | "allow_always")
-                            } else {
-                                matches!(kind, "reject_once" | "reject_always")
-                            }
-                        });
-                        match option.and_then(|option| option.get("optionId")) {
-                            Some(option_id) => json!({
-                                "outcome": { "outcome": "selected", "optionId": option_id }
-                            }),
-                            None => json!({ "outcome": { "outcome": "cancelled" } }),
-                        }
-                    }
-                    None => json!({ "outcome": { "outcome": "cancelled" } }),
+                    Some(allow) => option_outcome(select_permission_option(&options, allow)),
+                    None => option_outcome(None),
                 };
                 if let Some(id) = value.get("id") {
                     self.respond_result(id, result)?;
@@ -224,9 +625,13 @@ impl Client {
                 }
             }
             "agent_thought_chunk" => {
+                self.activity.on_thought_chunk();
                 if let Some(text) = content_text(update.get("content")) {
                     sink.reasoning(&text).await?;
                 }
+            }
+            "usage_update" => {
+                self.activity.record_usage(&update);
             }
             "tool_call" => {
                 let id = update
@@ -250,6 +655,16 @@ impl Client {
                     .map(|value| value.to_string())
                     .unwrap_or_default();
                 sink.tool(id, title, tool_kind, status, &args, None).await?;
+                self.activity.on_tool_call(id, title, status);
+                record_diff_blocks(&mut self.activity, id, update.get("content"));
+                // rawInput path is the last fallback (DES-G5-312): it only
+                // lists the path (zero counts) and is a no-op when a diff
+                // block for this tool+path was already recorded.
+                if matches!(tool_kind, ToolKind::Edit)
+                    && let Some(path) = raw_input_path(update.get("rawInput"))
+                {
+                    self.activity.record_diff_fallback(id, &path, 0, 0);
+                }
             }
             "tool_call_update" => {
                 let id = update
@@ -267,10 +682,35 @@ impl Client {
                     output.as_deref(),
                 )
                 .await?;
+                self.activity.on_tool_call(id, "ACP tool", status);
+                record_diff_blocks(&mut self.activity, id, update.get("content"));
             }
             _ => {}
         }
         Ok(())
+    }
+
+    /// Background turns never block on a human: only a declared agent with
+    /// an auto-allowable classification (SEC-G5-105) is allowed silently;
+    /// everything else answers `cancelled` and the run stops for approval.
+    /// Interactive turns always ask the present user.
+    async fn decide_permission(
+        &mut self,
+        params: &Value,
+        ctx: &ExternalContext,
+    ) -> Result<Option<bool>, ExternalError> {
+        if let Some(background) = &ctx.acp_options.background {
+            let tool_call = params.get("toolCall").cloned().unwrap_or(Value::Null);
+            let class = classify_acp_permission(&tool_call, &ctx.workspace);
+            return Ok(
+                if background.declared && class == AcpPermissionClass::AutoAllowable {
+                    Some(true)
+                } else {
+                    None
+                },
+            );
+        }
+        self.ask_permission(params, ctx).await
     }
 
     async fn ask_permission(
@@ -374,6 +814,7 @@ impl Client {
             turn_id: Some(ctx.turn_id.clone()),
             tool_call_id: None,
         });
+        let added_lines = content.lines().count() as u64;
         let draft = if resolved.absolute.exists() {
             let read = windagent_workspace::read::read_text(&ctx.workspace, &resolved)
                 .map_err(|error| error.to_string())?;
@@ -395,6 +836,18 @@ impl Client {
             .record_changeset(&changeset)
             .await
             .map_err(|error| error.to_string())?;
+        // Diff fallback for the aggregator when the agent sends no diff
+        // block of its own (DES-G5-312): the ChangeSet above is the truth.
+        // `record_diff_fallback` is a no-op when a diff block for the
+        // current tool call already covered this path, and a later diff
+        // block replaces this fallback instead of adding to it.
+        let tool_id = self
+            .activity
+            .current_tool_id()
+            .unwrap_or_default()
+            .to_string();
+        self.activity
+            .record_diff_fallback(&tool_id, path, added_lines, 0);
         Ok(())
     }
 
@@ -422,6 +875,22 @@ impl Client {
             ApproveOutcome::Cancelled => false,
         })
     }
+}
+
+/// Last-resort diff path from a tool call's `rawInput` (DES-G5-312): only a
+/// path listing, never a permission input.
+fn raw_input_path(raw_input: Option<&Value>) -> Option<String> {
+    let raw_input = raw_input?;
+    [
+        "path",
+        "filePath",
+        "file_path",
+        "targetFilePath",
+        "target_file_path",
+    ]
+    .iter()
+    .find_map(|key| raw_input.get(*key).and_then(Value::as_str))
+    .map(str::to_string)
 }
 
 fn content_text(value: Option<&Value>) -> Option<String> {
@@ -454,7 +923,31 @@ pub(super) async fn run(ctx: &ExternalContext) -> Result<ExternalRunResult, Stri
         .acp
         .as_ref()
         .ok_or_else(|| "ACP agent chưa được cấu hình.".to_string())?;
-    let spec = acp_command(config, &ctx.cwd).map_err(|error| error.0)?;
+    // Defense in depth (SEC-G5-106): the delegation gate already refuses a
+    // floating npx/uvx spec at schedule declaration, but a background run
+    // must refuse it at launch too instead of re-resolving the newest
+    // release unattended. Interactive runs keep their own-login behaviour.
+    if ctx.acp_options.background.is_some()
+        && let Some(reason) = unpinned_package_spec_error(config)
+    {
+        return Err(reason);
+    }
+    let launch = resolve_acp_command(config, &ctx.cwd).map_err(|error| error.0)?;
+    // Fail closed at launch (SEC-G5-106): a present declaration pin must
+    // still match the current resolution, never silently launch whatever
+    // the config resolves to now.
+    if let Some(pin) = &config.declaration_pin {
+        let current = resolve_acp_command_current(config, &ctx.cwd).map_err(|error| error.0)?;
+        if !pin_matches(pin, &current) {
+            return Err(
+                "Lệnh ACP đã phân giải không còn khớp ghim khai báo: từ chối chạy \
+                 cho tới khi người dùng xác nhận lại ghim."
+                    .to_string(),
+            );
+        }
+    }
+    let environment = acp_environment(config).map_err(|error| error.0)?;
+    let spec = command_spec(&launch.found, &launch.args, &ctx.cwd);
     let job = Job::create(JobLimits {
         kill_on_close: true,
         active_process_limit: Some(64),
@@ -462,7 +955,7 @@ pub(super) async fn run(ctx: &ExternalContext) -> Result<ExternalRunResult, Stri
         ui_restrictions: true,
     })
     .map_err(|error| error.to_string())?;
-    let mut child = acp_spawn(&spec, &job).map_err(|error| error.0)?;
+    let mut child = acp_spawn(&spec, &job, &environment).map_err(|error| error.0)?;
     let stdin = child
         .take_stdin()
         .ok_or_else(|| "ACP: không mở được stdin.".to_string())?;
@@ -504,6 +997,7 @@ pub(super) async fn run(ctx: &ExternalContext) -> Result<ExternalRunResult, Stri
         stderr,
         next_id: 1,
         session_id: None,
+        activity: AcpActivity::default(),
     };
     let started = Instant::now();
     let outcome = run_client(&mut client, ctx, started).await;
@@ -557,14 +1051,21 @@ async fn run_client(
         )
         .await
         .map_err(|error| error.0)?;
-    let protocol = init
-        .get("protocolVersion")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    if protocol != ACP_PROTOCOL_VERSION {
-        return Err(format!(
-            "ACP protocol version {protocol} chưa được hỗ trợ (hỗ trợ: {ACP_PROTOCOL_VERSION})."
-        ));
+    // Capability negotiation, no strict equality (DES-G5-311): any version
+    // the agent negotiated is accepted and the session proceeds on the
+    // methods both sides implement.
+    let negotiated = negotiate_acp_initialize(&init);
+    if let Some(method_id) = negotiated.auth_method_ids.first() {
+        client
+            .request(
+                "authenticate",
+                json!({ "methodId": method_id }),
+                ctx,
+                &mut sink,
+                Instant::now() + PROBE_TIMEOUT,
+            )
+            .await
+            .map_err(|error| error.0)?;
     }
     let created = client
         .request(
@@ -585,6 +1086,65 @@ async fn run_client(
     if ctx.cancel.is_cancelled() {
         return Err("Đã hủy.".to_string());
     }
+    // Mode/model mapping (DES-G5-311): only calls the agent advertised in
+    // `session/new`; an agent that rejects one keeps its own default and the
+    // prompt still runs.
+    let agent_key = ctx.acp.as_ref().map_or_else(String::new, |config| {
+        config.id.clone().unwrap_or_else(|| config.name.clone())
+    });
+    let available_modes: Vec<String> = created
+        .get("modes")
+        .and_then(|modes| modes.get("availableModes"))
+        .and_then(Value::as_array)
+        .map(|modes| {
+            modes
+                .iter()
+                .filter_map(|mode| mode.get("id").and_then(Value::as_str))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let current_mode = created
+        .get("modes")
+        .and_then(|modes| modes.get("currentModeId"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let session_mode = ctx.session.mode().unwrap_or_default();
+    if let Some(mode_id) = resolve_acp_mode_id(&agent_key, session_mode, &available_modes)
+        && current_mode.as_deref() != Some(mode_id.as_str())
+    {
+        let _ = client
+            .request(
+                "session/set_mode",
+                json!({ "sessionId": session_id, "modeId": mode_id }),
+                ctx,
+                &mut sink,
+                deadline,
+            )
+            .await;
+    }
+    if let Some(model) = ctx.acp_options.model.as_deref() {
+        let config_options = created
+            .get("configOptions")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if let Some(choice) = resolve_acp_config_option(&config_options, "model", model) {
+            let _ = client
+                .request(
+                    "session/set_config_option",
+                    json!({
+                        "sessionId": session_id,
+                        "configId": choice.config_id,
+                        "value": choice.value,
+                    }),
+                    ctx,
+                    &mut sink,
+                    deadline,
+                )
+                .await;
+        }
+    }
     let prompt = client
         .request(
             "session/prompt",
@@ -598,11 +1158,12 @@ async fn run_client(
         )
         .await
         .map_err(|error| error.0)?;
-    let _stop_reason = prompt
+    let stop_reason = prompt
         .get("stopReason")
         .and_then(Value::as_str)
         .unwrap_or("end_turn")
         .to_string();
+    client.activity.on_stop_reason();
     Ok(ExternalRunResult {
         exit_code: None,
         duration_ms: 0,
@@ -610,5 +1171,266 @@ async fn run_client(
         timed_out: false,
         final_text: sink.final_text.clone(),
         stderr_tail: String::new(),
+        stop_reason: Some(stop_reason),
+        acp_activity: Some(client.activity.clone()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use windagent_store::ProfileRoot;
+    use windagent_workspace::registry::WorkspaceRegistry;
+
+    fn test_workspace() -> (tempfile::TempDir, Arc<Workspace>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(repo.join("src")).expect("repo dir");
+        std::fs::write(repo.join("a.txt"), "hello\n").expect("a.txt");
+        std::fs::write(repo.join("src").join("main.rs"), "fn main() {}\n").expect("main.rs");
+        let profile = ProfileRoot::new(dir.path().join("profile"));
+        let registry = WorkspaceRegistry::new(profile);
+        let workspace = registry.open(&repo).expect("open workspace");
+        (dir, workspace)
+    }
+
+    fn tool_call(kind: &str, locations: Value) -> Value {
+        json!({
+            "toolCallId": "t1",
+            "title": "tool",
+            "kind": kind,
+            "status": "pending",
+            "locations": locations,
+        })
+    }
+
+    #[test]
+    fn negotiate_accepts_protocol_version_newer_than_one() {
+        let init = json!({
+            "protocolVersion": 2,
+            "agentInfo": { "name": "fake", "version": "3.2.1" },
+            "agentCapabilities": { "loadSession": true },
+            "authMethods": [{ "id": "token-method", "name": "Token" }],
+        });
+        let negotiated = negotiate_acp_initialize(&init);
+        assert_eq!(negotiated.protocol_version, 2);
+        assert_eq!(negotiated.reported_version.as_deref(), Some("3.2.1"));
+        assert_eq!(negotiated.agent_name.as_deref(), Some("fake"));
+        assert_eq!(negotiated.auth_method_ids, vec!["token-method".to_string()]);
+        assert!(negotiated.capabilities.contains(&"loadSession".to_string()));
+    }
+
+    #[test]
+    fn negotiate_collects_nested_capabilities_and_missing_version_is_zero() {
+        let init = json!({
+            "agentCapabilities": {
+                "promptCapabilities": { "image": true, "audio": false },
+                "mcpCapabilities": { "http": true },
+            },
+        });
+        let negotiated = negotiate_acp_initialize(&init);
+        assert_eq!(negotiated.protocol_version, 0);
+        assert_eq!(
+            negotiated.capabilities,
+            vec![
+                "mcpCapabilities.http".to_string(),
+                "promptCapabilities.image".to_string(),
+            ]
+        );
+        assert!(negotiated.auth_method_ids.is_empty());
+    }
+
+    #[test]
+    fn permission_selection_never_picks_allow_always() {
+        let only_always = vec![json!({ "optionId": "always", "kind": "allow_always" })];
+        assert_eq!(select_permission_option(&only_always, true), None);
+        let reject_only = vec![json!({ "optionId": "r", "kind": "reject_once" })];
+        assert_eq!(select_permission_option(&reject_only, true), None);
+        assert_eq!(
+            select_permission_option(&only_always, false),
+            None,
+            "deny must not fall back to an allow option"
+        );
+    }
+
+    #[test]
+    fn permission_selection_picks_allow_once_even_when_allow_always_is_first() {
+        let options = vec![
+            json!({ "optionId": "always", "kind": "allow_always" }),
+            json!({ "optionId": "once", "kind": "allow_once" }),
+        ];
+        assert_eq!(
+            select_permission_option(&options, true).as_deref(),
+            Some("once")
+        );
+        let rejects = vec![
+            json!({ "optionId": "ra", "kind": "reject_always" }),
+            json!({ "optionId": "ro", "kind": "reject_once" }),
+        ];
+        assert_eq!(
+            select_permission_option(&rejects, false).as_deref(),
+            Some("ro")
+        );
+    }
+
+    #[test]
+    fn permission_classification_blocks_execute_fetch_delete_move_and_unknown_kinds() {
+        let (_dir, workspace) = test_workspace();
+        let inside = workspace.root().join("a.txt");
+        for kind in ["execute", "fetch", "delete", "move", "think", "other", ""] {
+            let call = tool_call(kind, json!([{ "path": inside.to_string_lossy() }]));
+            assert_eq!(
+                classify_acp_permission(&call, &workspace),
+                AcpPermissionClass::NeedsApproval,
+                "kind {kind:?} must never auto-allow"
+            );
+        }
+    }
+
+    #[test]
+    fn permission_classification_requires_resolved_in_workspace_locations() {
+        let (dir, workspace) = test_workspace();
+        let inside = workspace.root().join("a.txt");
+        for kind in ["read", "edit", "search"] {
+            let call = tool_call(kind, json!([{ "path": inside.to_string_lossy() }]));
+            assert_eq!(
+                classify_acp_permission(&call, &workspace),
+                AcpPermissionClass::AutoAllowable,
+                "kind {kind:?} inside the workspace"
+            );
+        }
+        // Agent self-declares `read` but the location is outside.
+        let outside = dir.path().join("outside.txt");
+        let call = tool_call("read", json!([{ "path": outside.to_string_lossy() }]));
+        assert_eq!(
+            classify_acp_permission(&call, &workspace),
+            AcpPermissionClass::NeedsApproval
+        );
+        // Missing or empty locations never auto-allow.
+        let missing = json!({ "toolCallId": "t1", "kind": "read" });
+        assert_eq!(
+            classify_acp_permission(&missing, &workspace),
+            AcpPermissionClass::NeedsApproval
+        );
+        let empty = tool_call("read", json!([]));
+        assert_eq!(
+            classify_acp_permission(&empty, &workspace),
+            AcpPermissionClass::NeedsApproval
+        );
+        // One outside location poisons the whole request.
+        let mixed = tool_call(
+            "edit",
+            json!([
+                { "path": inside.to_string_lossy() },
+                { "path": outside.to_string_lossy() },
+            ]),
+        );
+        assert_eq!(
+            classify_acp_permission(&mixed, &workspace),
+            AcpPermissionClass::NeedsApproval
+        );
+    }
+
+    #[test]
+    fn permission_classification_blocks_junction_escape() {
+        let (dir, workspace) = test_workspace();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).expect("outside dir");
+        std::fs::write(outside.join("secret.txt"), "secret").expect("outside file");
+        let junction = workspace.root().join("escape-link");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let status = std::process::Command::new("cmd")
+                .creation_flags(0x0800_0000)
+                .args([
+                    "/d",
+                    "/s",
+                    "/c",
+                    "mklink",
+                    "/J",
+                    &junction.to_string_lossy(),
+                    &outside.to_string_lossy(),
+                ])
+                .status()
+                .expect("run mklink");
+            assert!(status.success(), "mklink /J must succeed on Windows");
+        }
+        #[cfg(not(windows))]
+        std::os::unix::fs::symlink(&outside, &junction).expect("symlink");
+        // The agent declares `read`; the canonical target is outside.
+        let through_link = junction.join("secret.txt");
+        let call = tool_call("read", json!([{ "path": through_link.to_string_lossy() }]));
+        assert_eq!(
+            classify_acp_permission(&call, &workspace),
+            AcpPermissionClass::NeedsApproval
+        );
+    }
+
+    #[test]
+    fn mode_mapping_uses_per_agent_tables() {
+        let available = || {
+            vec![
+                "build".to_string(),
+                "plan".to_string(),
+                "default".to_string(),
+                "agent".to_string(),
+                "read-only".to_string(),
+            ]
+        };
+        assert_eq!(
+            resolve_acp_mode_id("opencode", SessionMode::Normal, &available()).as_deref(),
+            Some("build")
+        );
+        assert_eq!(
+            resolve_acp_mode_id("opencode", SessionMode::Plan, &available()).as_deref(),
+            Some("plan")
+        );
+        assert_eq!(
+            resolve_acp_mode_id("claude-agent-acp", SessionMode::Normal, &available()).as_deref(),
+            Some("default")
+        );
+        assert_eq!(
+            resolve_acp_mode_id("codex-acp", SessionMode::Normal, &available()).as_deref(),
+            Some("agent")
+        );
+        assert_eq!(
+            resolve_acp_mode_id("codex-acp", SessionMode::Plan, &available()).as_deref(),
+            Some("read-only")
+        );
+        assert_eq!(
+            resolve_acp_mode_id("some-registry-agent", SessionMode::Plan, &available()).as_deref(),
+            Some("plan")
+        );
+        assert_eq!(
+            resolve_acp_mode_id("opencode", SessionMode::Normal, &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn config_option_resolution_checks_advertised_values() {
+        let options = vec![json!({
+            "id": "model",
+            "name": "Model",
+            "type": "enum",
+            "options": [
+                { "value": "fake-model-1", "name": "Fake 1" },
+                { "value": "fake-model-2", "name": "Fake 2" },
+            ],
+            "currentValue": "fake-model-2",
+        })];
+        let choice = resolve_acp_config_option(&options, "model", "fake-model-1")
+            .expect("advertised value resolves");
+        assert_eq!(choice.config_id, "model");
+        assert_eq!(choice.value, "fake-model-1");
+        assert!(
+            resolve_acp_config_option(&options, "model", "not-a-model").is_none(),
+            "unadvertised values keep the agent model"
+        );
+        assert!(resolve_acp_config_option(&options, "temperature", "1").is_none());
+        let free_form = vec![json!({ "id": "model", "name": "Model", "type": "string" })];
+        assert!(resolve_acp_config_option(&free_form, "model", "anything").is_some());
+    }
 }
