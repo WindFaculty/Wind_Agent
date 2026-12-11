@@ -105,7 +105,8 @@
         { "path": "docs/G5/implementation-report.html", "title": "Báo cáo triển khai M3a" },
         { "path": "docs/G5/manager-m3b.html", "title": "Agent manager, lịch chạy và ACP (M3b)" },
         { "path": "docs/G5/security-ui-m3b.html", "title": "Bảo mật và giao diện M3b" },
-        { "path": "docs/G5/implementation-plan-m3b.html", "title": "Kế hoạch triển khai M3b" }
+        { "path": "docs/G5/implementation-plan-m3b.html", "title": "Kế hoạch triển khai M3b" },
+        { "path": "docs/G5/implementation-report-m3b.html", "title": "Báo cáo triển khai M3b" }
       ]
     },
     {

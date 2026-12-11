@@ -115,6 +115,7 @@
         <li><a href="manager-m3b.html" aria-current="page">Agent manager, lịch chạy và ACP (M3b)</a></li>
         <li><a href="security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
         <li><a href="implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
       </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
@@ -525,7 +526,7 @@
                 </tbody>
               </table>
             </div>
-            <p>DTO <code>Schedule</code> mang thêm trường suy <code>warnings</code> (danh sách cảnh báo, có thể rỗng) do Host tính phía server bằng đúng bộ mẫu <code>redact_secrets</code> sẵn có mỗi khi <code>schedule/list</code>, <code>schedule/get</code> (qua list) và <code>schedule/upsert</code> trả về lịch — trình soạn lịch không tự quét bằng bản sao mẫu ở TypeScript. Cảnh báo có mặt nghĩa là prompt khớp mẫu bí mật đã biết (SEC-G5-109); nó không chặn lưu.</p>
+            <p>DTO <code>Schedule</code> mang thêm trường suy <code>warnings</code> (danh sách cảnh báo, có thể rỗng) do Host tính phía server bằng đúng bộ mẫu <code>redact_secrets</code> sẵn có mỗi khi <code>schedule/list</code> và <code>schedule/upsert</code> trả về lịch — trình soạn lịch không tự quét bằng bản sao mẫu ở TypeScript. Cảnh báo có mặt nghĩa là prompt khớp mẫu bí mật đã biết (SEC-G5-109); nó không chặn lưu.</p>
             <ul class="relations">
               <li>governed-by <a data-ref="ADR-G5-010" data-relation="governed-by" href="../adr/ADR-G5-010-background-runs-scheduler.html#ADR-G5-010">ADR-G5-010 · Bộ lập lịch và run nền</a></li>
               <li>references <a data-ref="REQ-M3B-001" data-relation="references" href="#REQ-M3B-001">REQ-M3B-001 · Lịch chạy khi cửa sổ ẩn ở tray</a></li>
