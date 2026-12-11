@@ -10,6 +10,7 @@
     "windows": [
       {
         "label": "main",
+        "visible": false,
         "title": "WindAgent",
         "width": 920,
         "height": 680,

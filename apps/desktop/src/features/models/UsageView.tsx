@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type {
+  Budget,
   ProviderInfo,
   UsageGroup,
 } from "../../generated/protocol";
@@ -77,7 +78,6 @@ export function UsageView({ providers }: { providers: ProviderInfo[] }) {
   const usageRevision = useHostStore((state) => state.usageRevision);
   const statuses = useBudgetStore((state) => state.statuses);
   const loadBudgets = useBudgetStore((state) => state.load);
-  const settings = useSettingsStore((state) => state.settings);
   const saveSettings = useSettingsStore((state) => state.save);
   const [days, setDays] = useState<(typeof RANGES)[number]>(7);
   const [dayGroups, setDayGroups] = useState<UsageGroup[]>([]);
@@ -130,11 +130,13 @@ export function UsageView({ providers }: { providers: ProviderInfo[] }) {
 
   const warnings = budgetWarnings(statuses);
 
-  async function saveBudgets(next: typeof settings.budgets) {
+  async function saveBudgets(update: (budgets: Budget[]) => Budget[]) {
     setSavingBudget(true);
     setBudgetMessage(null);
     try {
-      await saveSettings(activeHost(), { ...settings, budgets: next });
+      await saveSettings(activeHost(), (current) => ({
+        ...current, budgets: update(current.budgets ?? []),
+      }));
       if (useSettingsStore.getState().error === undefined) {
         await loadBudgets(activeHost());
         setForm(EMPTY_BUDGET_FORM);
@@ -155,13 +157,11 @@ export function UsageView({ providers }: { providers: ProviderInfo[] }) {
       setFormError(budgetFormErrorLabel(errorKey));
       return;
     }
-    const existing = settings.budgets ?? [];
-    await saveBudgets([...existing, budgetFromForm(form, existing)]);
+    await saveBudgets((existing) => [...existing, budgetFromForm(form, existing)]);
   }
 
   async function removeBudget(id: string) {
-    const existing = settings.budgets ?? [];
-    await saveBudgets(existing.filter((budget) => budget.id !== id));
+    await saveBudgets((existing) => existing.filter((budget) => budget.id !== id));
   }
 
   const dayRows = usageBarRows(

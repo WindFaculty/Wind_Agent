@@ -8,6 +8,7 @@ import { cancelSession, sendPrompt, setSessionModel } from "../../state/runtime"
 import { latestUsage, useSessionStore } from "../../state/sessionStore";
 import { contextUsagePercent } from "../workspace/StatusBar";
 import { healthDotClass, pickerEntry, pickerGroups } from "../models/picker";
+import { composerMode, ModeSwitcher } from "../planning/ModeSwitcher";
 import {
   AUTO_MODEL,
   autoModelOptionValue,
@@ -59,6 +60,7 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
   const modelRef = useSessionStore((state) => state.sessions[sessionId]?.modelRef);
   const session = useSessionStore((state) => state.sessions[sessionId]);
   const streaming = session?.currentTurnId !== undefined;
+  const mode = composerMode(session);
   const selection = useEditorStore((state) => state.selection);
   const [text, setText] = useState("");
   const [attachment, setAttachment] = useState<Attachment | null>(null);
@@ -164,7 +166,7 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
       <textarea
         className="composer-input"
         value={text}
-        placeholder={vi.chat.placeholder}
+        placeholder={mode && mode !== "normal" ? vi.planning.placeholder : vi.chat.placeholder}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
         rows={3}
@@ -256,6 +258,7 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
             </div>
           ) : null}
         </div>
+        <ModeSwitcher key={sessionId} sessionId={sessionId} sending={busy} />
         {entry?.health ? (
           <span
             className={`health-dot health-${entry.health.state}`}

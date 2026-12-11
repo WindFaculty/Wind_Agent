@@ -1,5 +1,6 @@
 import {
   Cpu,
+  CalendarClock,
   Files,
   GitPullRequest,
   Globe,
@@ -8,6 +9,7 @@ import {
 } from "lucide-react";
 import { vi } from "../i18n/vi";
 import { useReviewStore } from "../state/reviewStore";
+import { useManagerStore } from "../state/managerStore";
 import { useUiStore, type ActivityView } from "../state/uiStore";
 
 const ITEMS: { view: ActivityView; label: string; icon: typeof Files }[] = [
@@ -15,6 +17,7 @@ const ITEMS: { view: ActivityView; label: string; icon: typeof Files }[] = [
   { view: "sessions", label: vi.shell.activity.sessions, icon: MessagesSquare },
   { view: "review", label: vi.shell.activity.review, icon: GitPullRequest },
   { view: "browser", label: vi.shell.activity.browser, icon: Globe },
+  { view: "manager", label: vi.manager.title, icon: CalendarClock },
 ];
 
 const BOTTOM_ITEMS: { view: ActivityView; label: string; icon: typeof Files }[] = [
@@ -22,12 +25,13 @@ const BOTTOM_ITEMS: { view: ActivityView; label: string; icon: typeof Files }[] 
   { view: "settings", label: vi.shell.activity.settings, icon: Settings },
 ];
 
-export function ActivityBar({ workspaceId }: { workspaceId: string }) {
+export function ActivityBar({ workspaceId }: { workspaceId?: string }) {
   const activity = useUiStore((state) => state.activity);
   const sideVisible = useUiStore((state) => state.sideVisible);
   const reviewCount = useReviewStore(
-    (state) => state.summaries[workspaceId]?.length ?? 0,
+    (state) => (workspaceId ? state.summaries[workspaceId]?.length ?? 0 : 0),
   );
+  const pendingCount = useManagerStore((state) => state.pendingCount);
 
   function select(view: ActivityView) {
     const store = useUiStore.getState();
@@ -48,19 +52,29 @@ export function ActivityBar({ workspaceId }: { workspaceId: string }) {
     store.showActivity(view);
   }
 
+  return <ActivityBarView activity={activity} sideVisible={sideVisible} hasWorkspace={!!workspaceId}
+    reviewCount={reviewCount} pendingCount={pendingCount} onSelect={select} />;
+}
+
+export function ActivityBarView({ activity, sideVisible, hasWorkspace, reviewCount, pendingCount, onSelect }: {
+  activity: ActivityView; sideVisible: boolean; hasWorkspace: boolean;
+  reviewCount: number; pendingCount: number; onSelect: (view: ActivityView) => void;
+}) {
   function button(item: { view: ActivityView; label: string; icon: typeof Files }) {
     const Icon = item.icon;
     const active = activity === item.view && (sideVisible || item.view === "models" || item.view === "settings");
+    const approvalBadge = item.view === "manager" && pendingCount > 0;
+    const label = approvalBadge ? `${item.label} · ${vi.manager.badge(pendingCount)}` : item.label;
     return (
       <button
         key={item.view}
         type="button"
         className={`activity-button${active ? " is-active" : ""}`}
         data-testid={`activity-${item.view}`}
-        aria-label={item.label}
+        aria-label={label}
         aria-pressed={active}
-        title={item.label}
-        onClick={() => select(item.view)}
+        title={label}
+        onClick={() => onSelect(item.view)}
       >
         <Icon size={20} aria-hidden="true" />
         {item.view === "review" && reviewCount > 0 ? (
@@ -68,15 +82,16 @@ export function ActivityBar({ workspaceId }: { workspaceId: string }) {
             {vi.review.badge(reviewCount)}
           </span>
         ) : null}
+        {approvalBadge ? <span className="activity-badge" aria-hidden="true">{pendingCount}</span> : null}
       </button>
     );
   }
 
   return (
     <nav className="activity-bar" aria-label={vi.shell.activityLabel} data-testid="activity-bar">
-      {ITEMS.map(button)}
+      {ITEMS.filter((item) => hasWorkspace || item.view === "manager").map(button)}
       <span className="activity-spacer" />
-      {BOTTOM_ITEMS.map(button)}
+      {hasWorkspace ? BOTTOM_ITEMS.map(button) : null}
     </nav>
   );
 }

@@ -52,6 +52,11 @@ impl ProfileRoot {
         self.root.join("usage").join("budgets.sqlite")
     }
 
+    /// Background scheduler store, beside the budget ledger (DES-G5-302).
+    pub fn schedules_path(&self) -> PathBuf {
+        self.root.join("usage").join("schedules.sqlite")
+    }
+
     pub fn audit_dir(&self) -> PathBuf {
         self.root.join("audit")
     }
@@ -83,6 +88,11 @@ impl ProfileRoot {
         self.root.join("config")
     }
 
+    /// Host-owned workspace hook approval store (`<profile>/config/hook-approvals.json`, SEC-G5-003).
+    pub fn hook_approvals_path(&self) -> PathBuf {
+        self.config_dir().join("hook-approvals.json")
+    }
+
     pub fn logs_dir(&self) -> PathBuf {
         self.root.join("logs")
     }
@@ -99,6 +109,36 @@ impl ProfileRoot {
 
     pub fn cache_dir(&self) -> PathBuf {
         self.root.join("cache")
+    }
+
+    /// Profile skill store root (`<profile>/skills`).
+    pub fn skills_dir(&self) -> PathBuf {
+        self.root.join("skills")
+    }
+
+    /// Skills installed from Git after preview confirmation (`<profile>/skills/installed`).
+    pub fn skills_installed_dir(&self) -> PathBuf {
+        self.skills_dir().join("installed")
+    }
+
+    /// User-authored skills created via `skills/upsert` (`<profile>/skills/authored`).
+    pub fn skills_authored_dir(&self) -> PathBuf {
+        self.skills_dir().join("authored")
+    }
+
+    /// Host staging directory for two-phase Git skill installs (`<profile>/cache/skills-staging`).
+    pub fn skills_staging_dir(&self) -> PathBuf {
+        self.cache_dir().join("skills-staging")
+    }
+
+    /// Per-workspace checkpoint storage directory (`<profile>/checkpoints/<workspace_id>`).
+    pub fn checkpoints_dir(&self, workspace_id: &WorkspaceId) -> PathBuf {
+        self.root.join("checkpoints").join(workspace_id.as_str())
+    }
+
+    /// Persistent memory directory (`<profile>/memory/` or `<workspace>/.windagent/memory/`).
+    pub fn memory_dir(&self) -> PathBuf {
+        self.root.join("memory")
     }
 }
 
@@ -141,6 +181,10 @@ mod tests {
             PathBuf::from("C:/profile/index/windagent.sqlite")
         );
         assert_eq!(
+            profile.schedules_path(),
+            PathBuf::from("C:/profile/usage/schedules.sqlite")
+        );
+        assert_eq!(
             profile.audit_path(2026, 1),
             PathBuf::from("C:/profile/audit/2026-01.jsonl")
         );
@@ -148,7 +192,16 @@ mod tests {
             profile.journal_dir(&WorkspaceId::from("w1")),
             PathBuf::from("C:/profile/journal/w1")
         );
+        assert_eq!(
+            profile.checkpoints_dir(&WorkspaceId::from("w1")),
+            PathBuf::from("C:/profile/checkpoints/w1")
+        );
         assert_eq!(profile.catalog_dir(), PathBuf::from("C:/profile/catalog"));
+        assert_eq!(profile.memory_dir(), PathBuf::from("C:/profile/memory"));
+        assert_eq!(
+            ProfileRoot::workspace_local(Path::new("C:/repo")).memory_dir(),
+            PathBuf::from("C:/repo/.windagent/memory")
+        );
         assert_eq!(
             ProfileRoot::workspace_local(Path::new("C:/repo")).root(),
             Path::new("C:/repo/.windagent")

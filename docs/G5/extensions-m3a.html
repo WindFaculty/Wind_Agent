@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G5-005">
+  <meta name="winddoc:type" content="design">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Mở rộng M3a: tiến trình, skills, MCP và hooks · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G5 · Kiến trúc M3</a></li>
+        <li aria-current="page">Tiến trình, skills, MCP và hooks</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="extensions-m3a.html" aria-current="page">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G5-005" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G5 · Thiết kế M3a</p>
+          <h1>Mở rộng M3a: tiến trình, cổng chế độ, skills, MCP và hooks</h1>
+          <p class="lede">Mười thiết kế nền mở rộng của M3a theo ADR-G5-001..004: trình quản lý tiến trình do Host sở hữu trong Job Object với env danh sách trắng, cổng chế độ phía Rust trong vòng lặp agent, Agent Skills từ ba nguồn với catalog có ngân sách và tool activate_skill, client MCP bằng rmcp hai thế hệ với duyệt theo annotation và OAuth, cùng hooks tương thích Claude Code chạy trong Job. Payload giao thức thuộc DOC-G5-004; quy tắc tin cậy thuộc DOC-G5-007.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G5-005</code></dd></div>
+            <div><dt>Loại</dt><dd>design</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Trang đặc tả các thực thể mở rộng của M3a: nền tiến trình chung, cổng chế độ trong vòng lặp, Agent Skills, client MCP và hooks (<a href="#DES-G5-101">DES-G5-101</a>–<a href="#DES-G5-110">DES-G5-110</a>). Payload của RPC, thông báo và <code>HostSettings</code> thuộc trang giao thức (<a data-ref="DOC-G5-004" data-relation="references" href="protocol-v3-m3a.html#DOC-G5-004">DOC-G5-004</a>); các quy tắc tin cậy, env và credential thuộc trang bảo mật (<a data-ref="DOC-G5-007" data-relation="references" href="security-m3a.html#DOC-G5-007">DOC-G5-007</a>). Plan mode, spec, memory, LSP và checkpoint thuộc trang chất lượng agent (<a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006</a>); trang này chỉ dùng các tiến trình đó qua nền tiến trình chung. Mọi lựa chọn do ADR để mở được ghi rõ là <strong>lựa chọn thiết kế G5</strong>.</p>
+
+          <section id="DES-G5-101" class="entity" data-type="design" data-status="draft">
+            <div class="entity-head">
+              <h2>DES-G5-101 · Trình quản lý tiến trình do Host sở hữu</h2>
+              <span class="chip" data-state="draft">Draft</span>
+            </div>
+            <p><strong>Mục đích:</strong> một điểm sở hữu duy nhất vòng đời mọi tiến trình con dài hạn của M3a — server MCP stdio, language server và hook — theo mẫu <code>BrowserManager</code> đã có trong <code>HostState</code> (<code>crates/runtime-host/src/state.rs</code>), dùng lại các nguyên thủy Job trong <code>crates/platform/src/job.rs</code>. Không tính năng nào tự sinh tiến trình con ngoài trình quản lý này.</p>
+            <figure class="code">
+              <figcaption>Rust · hình dạng thiết kế G5 (tên API do G5 chốt, ADR-G5-001 để mở)</figcaption>
+              <pre><code>pub struct ProcessSupervisor { /* registry theo ProcessKey, mỗi mục giữ một Job */ }
+pub enum ProcessKey {
+    Mcp { server_id: String },
+    Lsp { workspace_id: String, language: String },
+    Hook { session_id: String, run_id: String },
+}
+pub struct ManagedEnv { pub extra: Vec&lt;(String, ManagedEnvValue)&gt; }
+pub enum ManagedEnvValue { Plain(String), Credential(String) } // target Credential Manager, không lưu trần
+impl ProcessSupervisor {
+    pub fn job_for(&amp;self, key: &amp;ProcessKey) -&gt; Result&lt;Arc&lt;Job&gt;, SupervisorError&gt;;
+    pub fn close(&amp;self, key: &amp;ProcessKey);          // đóng Job, không giết tiến trình gốc trực tiếp
+    pub fn close_all(&amp;self);                        // gọi cùng đường tắt máy của Host
+}</code></pre>
+            </figure>
+            <p><strong>Hành vi:</strong> <code>HostState</code> giữ một <code>Arc&lt;ProcessSupervisor&gt;</code> khởi tạo cùng Host. Mỗi khóa tiến trình sở hữu một Job riêng tạo với <code>kill_on_close: true</code> và <code>active_process_limit</code> 64 (hằng <code>ACTIVE_PROCESS_LIMIT</code> sẵn có trong <code>crates/platform/src/sandbox.rs</code>). Tiến trình con sinh ở trạng thái suspended, gán Job ngay lúc tạo qua <code>spawn_in_job_piped*</code> sẵn có, rồi mới resume — tiến trình cháu không bao giờ nằm ngoài Job. <code>CREATE_NO_WINDOW</code> đặt một lần tại điểm sinh; với MCP stdio qua process-wrap, cờ này đặt qua wrapper <code>CreationFlags</code> như PoC đã kiểm chứng, không đặt thẳng trên <code>Command</code>. Quy tắc phân giải shim <code>.cmd</code>/<code>.bat</code> qua <code>PATH</code>/<code>PATHEXT</code> và quote <code>cmd /d /s /c</code> tập trung ở đây, theo mẫu <code>command_spec</code> trong <code>crates/agent/src/external/mod.rs</code>. Stderr được pipe và rút vào vòng đệm đuôi 32 KiB (theo mẫu head/tail 32 KiB của <code>crates/agent/src/exec.rs</code>), không kế thừa ra console của Host và không lưu đầy đủ. Stdout của MCP/LSP/hook đi về đúng chủ sở hữu theo khóa; supervisor không đọc giao thức của chúng.</p>
+            <p><strong>Môi trường:</strong> tiến trình con chỉ nhận danh sách trắng lõi của Windows (<code>PATH</code>, <code>PATHEXT</code>, <code>COMSPEC</code>, <code>SYSTEMROOT</code>, <code>WINDIR</code>, <code>USERPROFILE</code>, <code>APPDATA</code>, <code>LOCALAPPDATA</code>, <code>TEMP</code>, <code>TMP</code>), so khớp không phân biệt hoa thường và khử trùng lặp; biến khai báo tường minh theo từng server/hook được hợp nhất sau danh sách trắng (xem <a data-ref="SEC-G5-002" data-relation="references" href="security-m3a.html#SEC-G5-002">SEC-G5-002</a>). Danh sách trắng này áp dụng cho tiến trình do supervisor sinh — server MCP stdio, language server và hook. Script trong skill không sinh qua supervisor: model chạy chúng qua <code>run_command</code> nên chịu biên của lệnh đó (restricted token và denylist scrub), một biên yếu hơn danh sách trắng (xem SEC-G5-002 và <a data-ref="SEC-G5-005" data-relation="references" href="security-m3a.html#SEC-G5-005">SEC-G5-005</a>). Timeout và hủy của từng tính năng áp dụng tại tầng tính năng; supervisor chỉ ghi kiểm toán.</p>
+            <p><strong>Lỗi và giới hạn:</strong> đóng hoặc hủy Job là cách giết duy nhất được phép — giết tiến trình gốc trực tiếp để lại mồ côi (PoC MCP: cây bốn tiến trình <code>cmd → node → cmd → node</code> qua npx). Mỗi lần sinh, dừng, hủy, đóng Job và timeout đều ghi nhật ký kiểm toán (<code>crates/store/src/audit.rs</code>). Job Object không phải sandbox quyền: tiến trình chạy bằng token người dùng, biên bảo mật của nó là env đã lọc, cwd và việc phải được người dùng tin cậy trước (<a data-ref="SEC-G5-001" data-relation="references" href="security-m3a.html#SEC-G5-001">SEC-G5-001</a>).</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G5-001" data-relation="governed-by" href="../adr/ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001 · Nền tiến trình Host và cổng chế độ phía Rust</a></li>
+              <li>references <a data-ref="REQ-M3A-001" data-relation="references" href="index.html#REQ-M3A-001">REQ-M3A-001 · Trình quản lý tiến trình do Host sở hữu</a></li>
+              <li>references <a data-ref="NFR-M3A-002" data-relation="references" href="index.html#NFR-M3A-002">NFR-M3A-002 · Không tiến trình mồ côi</a></li>
+              <li>references <a data-ref="POC-G5-001" data-relation="references" href="poc-results.html#POC-G5-001">POC-G5-001 · Client MCP bằng rmcp trên Windows</a>, <a data-ref="POC-G5-003" data-relation="references" href="poc-results.html#POC-G5-003">POC-G5-003 · Client LSP cho agent</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G5-102" class="entity" data-type="design" data-status="draft">
+            <div class="entity-head">
+              <h2>DES-G5-102 · Cổng chế độ phía Rust trong vòng lặp agent</h2>
+              <span class="chip" data-state="draft">Draft</span>
+            </div>
+            <p><strong>Mục đích:</strong> thực thi chế độ phiên ở tầng mã, không ở prompt hay giao diện. Cổng nằm trong <code>execute_one</code> (<code>crates/agent/src/loop_.rs</code>) — điểm chặn duy nhất trước khi chạy tool — nên nó bao phủ tool tích hợp, tool MCP, tool skill và sub-agent.</p>
+            <figure class="code">
+              <figcaption>Rust · thứ tự kiểm tra trong execute_one (thiết kế G5)</figcaption>
+              <pre><code>// sau khi phân tích đối số và sau tool.actions(), trước đánh giá quyền:
+// đầu vào cổng: tên tool, ToolKind, đối số đã phân tích, actions đã đánh giá
+if !mode_gate_allows(&amp;session_mode, &amp;tool_name, &amp;tool.kind(), &amp;parsed_args, &amp;actions) {
+    return ToolOutcome::error("Chế độ hiện tại không cho phép công cụ này.");
+}
+// tiếp theo: evaluate(action, rules) -&gt; hỏi quyền -&gt; execute()</code></pre>
+            </figure>
+            <p><strong>Hành vi:</strong> chế độ là trạng thái của phiên do Rust giữ; RPC <code>session/set_mode</code> đổi chế độ và phát <code>ModeChanged</code> theo trang giao thức (<a data-ref="DOC-G5-004" data-relation="references" href="protocol-v3-m3a.html#DOC-G5-004">DOC-G5-004</a>). Lựa chọn thiết kế G5: đổi chế độ áp dụng ngoài lượt đang chạy — yêu cầu đổi chế độ khi một lượt đang chạy bị từ chối, người dùng đổi chế độ giữa hai lượt. Cổng chạy sau khi phân tích đối số và sau <code>tool.actions()</code>, trước cả bước đánh giá quyền thường; đầu vào của cổng là tên tool, <code>ToolKind</code>, đối số đã phân tích và các action đã đánh giá. Quyền “cho phép” của policy (<code>crates/policy/src/decision.rs</code>, chỉ có danh sách cấm) không mở được tool nằm ngoài allow-list của chế độ, và tool bị cổng chặn không phát sinh thẻ hỏi quyền. Ở chế độ thường, cổng không đổi hành vi hiện có.</p>
+            <p><strong>Allow-list:</strong> allow-list của từng chế độ tính từ manifest thật của tool (<code>ToolManifest</code> trong <code>crates/agent/src/tools/mod.rs</code>: tên, <code>ToolKind</code>), không từ nhãn do model tự khai. Danh sách tool dùng chung của M3a là <code>activate_skill</code>, <code>memory</code>, <code>lsp</code>, <code>lsp_rename</code>, <code>write_plan</code> và <code>mcp__&lt;server&gt;__&lt;tool&gt;</code>. <code>lsp</code> là tool chỉ-đọc (<code>ToolKind</code> Read) với các thao tác <code>definition, references, hover, symbols, implementation, diagnostics</code>; <code>lsp_rename {path, line, character, new_name}</code> là tool riêng với <code>ToolKind</code> Edit, bị chặn ở plan và spec và không bao giờ chạy trong phân vùng đọc song song. <code>memory</code> với action <code>view</code> được phép ở plan/spec; <code>add/update/remove</code> bị chặn ở plan và, theo allow-list hiện tại, cũng bị chặn ở spec. Danh sách cụ thể của plan mode thuộc trang chất lượng agent (<a data-ref="DOC-G5-006" data-relation="references" href="agent-quality-m3a.html#DOC-G5-006">DOC-G5-006</a>); cổng này chỉ chốt cơ chế: tool không có trong allow-list của chế độ hiện tại bị trả lỗi tool có lý do ngắn bằng tiếng Việt, không chạy, không hỏi quyền. Tool không tồn tại hoặc manifest thiếu cũng bị chặn ở mọi chế độ không phải thường (fail-closed).</p>
+            <p><strong>Lỗi và giới hạn:</strong> cổng không chặn đường chạy tiến trình ngoài vòng lặp (hook đã duyệt, lệnh do người dùng chạy tay) và không thay policy/sandbox của từng tool được phép. Chuyển chế độ không làm mất item plan/tool đã ghi trong event log; việc nới chế độ sau khi duyệt plan thuộc trang chất lượng agent.</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G5-001" data-relation="governed-by" href="../adr/ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001 · Nền tiến trình Host và cổng chế độ phía Rust</a></li>
+              <li>governed-by <a data-ref="ADR-G5-005" data-relation="governed-by" href="../adr/ADR-G5-005-plan-mode-specs.html#ADR-G5-005">ADR-G5-005 · Plan mode và spec đầy đủ</a></li>
+              <li>references <a data-ref="REQ-M3A-002" data-relation="references" href="index.html#REQ-M3A-002">REQ-M3A-002 · Cổng chế độ phiên ở phía Rust</a></li>
+              <li>depends-on <a data-ref="DES-G5-101" data-relation="depends-on" href="#DES-G5-101">DES-G5-101 · Trình quản lý tiến trình do Host sở hữu</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G5-103" class="entity" data-type="design" data-status="draft">
+            <div class="entity-head">
+              <h2>DES-G5-103 · Khám phá skill, catalog và ngân sách token</h2>
+              <span class="chip" data-state="draft">Draft</span>
+            </div>
+            <p><strong>Mục đích:</strong> quét ba nguồn skill phía Host, hợp nhất theo thứ tự ưu tiên và đưa catalog <code>name</code> + <code>description</code> của skill đã bật vào prompt hệ thống qua tham số <code>extra</code> của <code>build_system</code> sẵn có (hiện truyền chuỗi rỗng tại <code>crates/agent/src/loop_.rs</code>). Trình quét là API riêng phía Host: walker hiện tại (<code>crates/workspace/src/search.rs</code>) bỏ qua thư mục ẩn, tệp gitignore và <code>.windagent</code>, và profile bị policy chặn với tool (<code>crates/policy/src/action.rs</code>) nên agent không tự quét kho riêng.</p>
+            <figure class="code">
+              <figcaption>Rust · hình dạng mục lục skill (thiết kế G5)</figcaption>
+              <pre><code>pub struct SkillEntry {
+    pub name: String,          // trùng tên thư mục, tối đa 64 ký tự
+    pub description: String,   // tối đa 1024 ký tự
+    pub source: SkillSource,   // WorkspaceAgents | WorkspaceClaude | Profile
+    pub root: PathBuf,
+    pub enabled: bool,
+}
+pub enum SkillSource { WorkspaceAgents, WorkspaceClaude, Profile }</code></pre>
+            </figure>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-nguon-skill">
+              <table>
+                <caption id="bang-nguon-skill">Ba nguồn skill và thứ tự ưu tiên</caption>
+                <thead><tr><th scope="col">Thứ tự</th><th scope="col">Nguồn</th><th scope="col">Ghi chú</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">1</th><td><code>.agents/skills</code> trong workspace</td><td>Thắng khi trùng tên; cảnh báo trùng</td></tr>
+                  <tr><th scope="row">2</th><td><code>.claude/skills</code> trong workspace</td><td>Thắng kho riêng; cảnh báo trùng</td></tr>
+                  <tr><th scope="row">3</th><td><code>&lt;profile&gt;/skills/installed</code> + <code>&lt;profile&gt;/skills/authored</code></td><td>Kho riêng và skill cài từ Git (DES-G5-105)</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p><strong>Ưu tiên (lựa chọn thiết kế G5):</strong> giá trị dây của <code>SkillSource</code> là <code>workspace_agents | workspace_claude | profile</code>. <code>.agents/skills</code> thắng <code>.claude/skills</code> khi trùng <code>name</code>, vì <code>.agents</code> là thư mục chuẩn chung của agent và được liệt kê trước trong Q-M3-05; cả hai thư mục workspace đều thắng kho riêng. Trùng tên ở bất kỳ tầng nào: mục thắng được dùng, mục còn lại bị loại khỏi catalog và được báo là trùng tên trong <code>skills/list</code> và nhật ký kiểm toán. Trong cùng một nguồn, thứ tự là tên tăng dần để tất nhiên. Không đọc thư mục skill global của Claude Code hay Codex.</p>
+            <p><strong>Phân tích (parse đúng đặc tả, nạp khoan dung):</strong> bộ đọc frontmatter <code>SKILL.md</code> kiểm <code>name</code> tối đa 64 ký tự, chỉ chữ thường/số/gạch nối và trùng tên thư mục; <code>description</code> tối đa 1024 ký tự. Lựa chọn thiết kế G5: bộ đọc tối giản chỉ đọc khối <code>---</code> đầu tệp với các dòng <code>key: value</code> vô hướng (<code>name</code>, <code>description</code>, <code>license</code>, <code>compatibility</code>); giá trị dạng danh sách nhiều dòng làm skill không hợp lệ. Skill không phân tích được hoặc thiếu <code>description</code> bị bỏ qua kèm cảnh báo, phiên không hỏng. Trường <code>allowed-tools</code> chỉ để tham khảo, không nới policy ở bất kỳ tầng nào.</p>
+            <p><strong>Ngân sách catalog:</strong> ngân sách là <code>min(2 % cửa sổ ngữ cảnh của model, 10.000 token)</code>, ước lượng bằng <code>estimate_tokens</code> sẵn có trong <code>crates/agent/src/context/mod.rs</code> và cửa sổ lấy theo danh mục model như đường auto model hiện dùng (<a href="index.html#NFR-M3A-004">NFR-M3A-004</a>). Catalog sắp theo thứ tự ưu tiên rồi tên; mục được thêm nguyên vẹn (<code>name</code> + <code>description</code>) cho tới khi hết ngân sách, mục vượt bị bỏ qua nguyên vẹn — không cắt giữa mô tả. Số mục bị bỏ được báo trong <code>skills/list</code>. Thay đổi tập skill đã bật phát thông báo host <code>skills/changed</code> theo trang giao thức.</p>
+            <p><strong>Lỗi và giới hạn:</strong> quét chạy lại khi khởi tạo phiên và khi nhận <code>skills/changed</code>; thư mục skill tự sửa giữa phiên chỉ có hiệu lực từ lượt sau. Skill trong thư mục bị gitignore của workspace vẫn được quét (trình quét riêng không dùng walker gitignore).</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G5-002" data-relation="governed-by" href="../adr/ADR-G5-002-agent-skills.html#ADR-G5-002">ADR-G5-002 · Skills theo đặc tả agentskills</a></li>
+              <li>references <a data-ref="REQ-M3A-003" data-relation="references" href="index.html#REQ-M3A-003">REQ-M3A-003 · Agent Skills</a></li>
+              <li>references <a data-ref="NFR-M3A-004" data-relation="references" href="index.html#NFR-M3A-004">NFR-M3A-004 · Ngân sách catalog skill ≤ 2 % và ≤ 10.000 token</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G5-104" class="entity" data-type="design" data-status="draft">
+            <div class="entity-head">
+              <h2>DES-G5-104 · Tool activate_skill và truy cập tài nguyên</h2>
+              <span class="chip" data-state="draft">Draft</span>
+            </div>
+            <p><strong>Mục đích:</strong> nạp thân <code>SKILL.md</code> và tài nguyên của một skill đã bật qua đúng một tool, theo mô hình tiết lộ dần của đặc tả. Tool cài đặt qua trait <code>Tool</code> sẵn có (<code>crates/agent/src/tools/mod.rs</code>) nên nó đi qua cổng chế độ (DES-G5-102) và policy như mọi tool khác.</p>
+            <figure class="code">
+              <figcaption>JSON · đối số của activate_skill và dạng kết quả rút gọn (thiết kế G5)</figcaption>
+              <pre><code>{ "name": "pdf-tools" }                                  // không có path: trả thân skill
+{ "name": "pdf-tools", "path": "scripts/x.py", "offset": 32768 } // có path: trả một tệp tài nguyên
+
+// kết quả khi không có path (cắt ở tối đa 100 mục, kèm truncated)
+// kết quả khi còn phần văn bản chưa trả: kèm next_offset, gọi lại với offset đó
+{ "name": "pdf-tools", "root": "&lt;thư mục gốc của skill&gt;",
+  "body": "&lt;thân SKILL.md&gt;", "files": ["scripts/x.py", "reference.md"], "truncated": false }</code></pre>
+            </figure>
+            <p><strong>Hành vi:</strong> Schema của tool là <code>{name, path?, offset?}</code> ở mọi nơi. Không có <code>path</code> thì tool trả thân skill (phần sau frontmatter), thư mục gốc và danh sách tệp hỗ trợ: danh sách tối đa 100 mục sắp theo đường dẫn tăng dần, không gồm <code>SKILL.md</code>, kèm <code>truncated: bool</code> cho biết còn mục bị cắt hay không. Có <code>path</code> thì tool trả nội dung đúng tệp đó: đường dẫn tương đối với thư mục gốc của skill, phải chuẩn hóa và nằm trong thư mục gốc sau khi giải quyết liên kết tượng trưng; tệp nhị phân được báo là nhị phân thay vì trả nội dung. Văn bản được trả theo từng đoạn 32 KiB: nếu còn phần chưa trả, kết quả mang <code>next_offset</code> và model gọi lại với <code>offset</code> đó. Không bao giờ trả <code>content_ref</code> CAS cho nội dung skill về model — model không đọc được nó và đường dẫn profile bị <code>read_file</code> từ chối. Kết quả vẫn đi qua cơ chế bọc nhãn không tin cậy của vòng lặp. Lượt kích hoạt thành công phát biến thể <code>SkillActivated</code> theo trang giao thức. Thân skill yêu cầu tool nào vẫn phải qua cổng quyền như mọi tool khác; trường <code>allowed-tools</code> không có tác dụng thực thi.</p>
+            <p><strong>Lỗi và giới hạn:</strong> skill đã tắt, không tồn tại trong catalog đã bật hoặc <code>path</code> ngoài thư mục gốc trả lỗi tool, không đọc tệp. Tool không thực thi script nào trong skill: script chỉ chạy qua đường lệnh hiện có (<code>run_command</code>) và chịu sandbox, phê duyệt như lệnh thường (<a data-ref="SEC-G5-005" data-relation="references" href="security-m3a.html#SEC-G5-005">SEC-G5-005</a>). Ở plan mode, tool này bị cổng chế độ chặn như mọi tool ghi/hành động khác trừ khi allow-list của plan liệt kê nó tường minh.</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G5-002" data-relation="governed-by" href="../adr/ADR-G5-002-agent-skills.html#ADR-G5-002">ADR-G5-002 · Skills theo đặc tả agentskills</a></li>
+              <li>references <a data-ref="REQ-M3A-003" data-relation="references" href="index.html#REQ-M3A-003">REQ-M3A-003 · Agent Skills</a></li>
+              <li>depends-on <a data-ref="DES-G5-103" data-relation="depends-on" href="#DES-G5-103">DES-G5-103 · Khám phá skill, catalog và ngân sách token</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G5-105" class="entity" data-type="design" data-status="draft">
+            <div class="entity-head">
+              <h2>DES-G5-105 · Kho riêng và cài skill hai pha từ Git</h2>
+              <span class="chip" data-state="draft">Draft</span>
+            </div>
+            <p><strong>Mục đích:</strong> quản lý kho skill riêng trong profile và cài skill từ Git phía Host. Cả hai đều không qua tool của agent vì profile là đường bị chặn (<code>crates/policy/src/action.rs</code>); RPC thuộc trang giao thức (<code>skills/list</code>, <code>skills/install</code>, <code>skills/confirm_install</code>, <code>skills/upsert</code>, <code>skills/remove</code>, <code>skills/set_enabled</code>), màn hình quản lý thuộc trang giao diện.</p>
+            <figure class="code">
+              <figcaption>Thư mục · bố cục kho riêng trong profile (lựa chọn thiết kế G5)</figcaption>
+              <pre><code>&lt;profile&gt;/skills/authored/&lt;name&gt;/SKILL.md   // skill người dùng tạo/sửa trong UI qua skills/upsert (xem dưới)
+&lt;profile&gt;/skills/installed/&lt;name&gt;/SKILL.md  // skill cài từ Git, sau khi xem trước và xác nhận
+&lt;host staging&gt;/&lt;staging_id&gt;/                // bản tải chờ xem trước, hết hạn sau 30 phút hoặc khi host khởi động lại</code></pre>
+            </figure>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-skill-preview">
+              <table>
+                <caption id="bang-skill-preview">Trường của SkillInstallPreview và SkillPreviewFile</caption>
+                <thead><tr><th scope="col">Trường</th><th scope="col">Ý nghĩa</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>staging_id</code>, <code>name</code>, <code>description</code></th><td>Định danh bản staging và mô tả skill ứng viên</td></tr>
+                  <tr><th scope="row"><code>existing: bool</code></th><td>Đã có skill trùng tên trong kho hay chưa</td></tr>
+                  <tr><th scope="row"><code>files: [SkillPreviewFile]</code></th><td><code>path</code>, <code>size</code>, <code>binary</code>, <code>script</code> và <code>content?</code> của từng tệp</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p><strong>Hành vi kho riêng:</strong> Host quét các thư mục trong profile ở trên như nguồn <code>Profile</code> (DES-G5-103). RPC <code>skills/upsert {name, description, body}</code> tạo hoặc sửa skill do người dùng tự viết tại <code>&lt;profile&gt;/skills/authored/&lt;name&gt;/SKILL.md</code> — đây là đường cho biểu mẫu tạo/sửa trong giao diện; <code>skills/remove</code> cũng xóa được skill authored. Tạo/sửa/bật/tắt của người dùng sửa trực tiếp thư mục kho; skill đã tắt không vào catalog và <code>activate_skill</code> không kích hoạt được. Xóa skill trong kho chỉ xóa thư mục của chính skill đó trong profile, không đụng thư mục workspace.</p>
+            <p><strong>Cài từ Git:</strong> RPC <code>skills/install {source_url}</code> tải URL Git xuống một thư mục staging phía host bằng <code>git clone</code> thuần (không chạy script cài đặt hay hook của repo nguồn), kiểm tra và trả <code>SkillInstallPreview {staging_id, name, description, existing: bool, files: [SkillPreviewFile]}</code>. Bước này không chép gì vào kho và không bật gì; staging hết hạn sau 30 phút hoặc khi host khởi động lại. Repo gốc có <code>SKILL.md</code> là một skill; không thì mỗi thư mục con trực tiếp có <code>SKILL.md</code> là một skill ứng viên, thư mục sâu hơn bị bỏ qua. <code>SkillPreviewFile {path, size, binary: bool, script: bool, content?: String}</code>: <code>content</code> chứa toàn văn của mọi tệp không nhị phân tới 256 KiB; tệp văn bản lớn hơn không có <code>content</code> và việc cài bị từ chối bằng <code>invalid_params</code>. <code>script</code> đúng khi tệp có đuôi <code>.ps1</code>, <code>.bat</code>, <code>.cmd</code>, <code>.sh</code>, <code>.py</code>, <code>.js</code>, <code>.ts</code>, <code>.exe</code>, khi nội dung bắt đầu bằng shebang <code>#!</code>, hoặc khi tệp là nhị phân. Giao diện hiện thân <code>SKILL.md</code> và toàn văn của mọi script trong bản xem trước trước khi nút xác nhận được bật. RPC <code>skills/confirm_install {staging_id, replace: bool}</code> mới chép cây đã kiểm vào <code>&lt;profile&gt;/skills/installed/&lt;name&gt;/</code> và bật skill; <code>existing=true</code> kèm <code>replace=false</code> trả mã lỗi mới <code>skill_exists</code> (không dùng <code>conflict</code> của phiên bản tệp). Sau khi xác nhận, Host ghi nguồn gốc (URL và tên skill) vào mục cấu hình <code>skills</code> của <code>HostSettings</code>. Lựa chọn thiết kế G5: M3a chỉ nhận URL <code>https://</code>; URL SSH và đường dẫn cục bộ bị từ chối với lỗi rõ.</p>
+            <p><strong>Lỗi và giới hạn:</strong> nhân bản thất bại, repo không có ứng viên hợp lệ hoặc ứng viên không hợp lệ từng phần: ứng viên hỏng bị liệt kê trong bản xem trước kèm cảnh báo và không được cài; thư mục staging hết hạn sau 30 phút, bị xóa sau khi xác nhận hoặc thất bại, và staging đã hết hạn thì không xác nhận được nữa. Cài đặt cần phê duyệt hạng <code>install_or_download</code> hiện có khi qua đường hỏi quyền, và ghi nhật ký kiểm toán (<a data-ref="SEC-G5-005" data-relation="references" href="security-m3a.html#SEC-G5-005">SEC-G5-005</a>). Gỡ cài đặt xóa thư mục trong <code>installed/</code> và mục cấu hình tương ứng.</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G5-002" data-relation="governed-by" href="../adr/ADR-G5-002-agent-skills.html#ADR-G5-002">ADR-G5-002 · Skills theo đặc tả agentskills</a></li>
+              <li>references <a data-ref="REQ-M3A-003" data-relation="references" href="index.html#REQ-M3A-003">REQ-M3A-003 · Agent Skills</a></li>
+              <li>depends-on <a data-ref="DES-G5-103" data-relation="depends-on" href="#DES-G5-103">DES-G5-103 · Khám phá skill, catalog và ngân sách token</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G5-106" class="entity" data-type="design" data-status="draft">
+            <div class="entity-head">
+              <h2>DES-G5-106 · Client MCP: cấu hình, vòng đời và hai transport</h2>
+              <span class="chip" data-state="draft">Draft</span>
+            </div>
+            <p><strong>Mục đích:</strong> nối các server MCP đã cấu hình bằng engine rmcp 3.12.x với <code>ClientLifecycleMode::Auto</code>, thứ tự phiên bản <code>[2026-07-28, 2025-11-25]</code>, dò thế hệ một lần mỗi server rồi nhớ trong trạng thái Host tới khi khởi động lại hoặc <code>mcp/restart</code>. Tiến trình stdio do trình quản lý tiến trình sinh (DES-G5-101) với process-wrap bọc <code>CreationFlags(CREATE_NO_WINDOW)</code>, <code>JobObject</code> và <code>KillOnDrop</code> đúng cấu hình PoC; HTTP nối bằng streamable HTTP. Cấu hình nằm trong mục <code>mcp_servers</code> của <code>HostSettings</code> (<code>crates/protocol/src/v3/settings.rs</code>), nhập theo đối tượng <code>mcpServers</code> kiểu Claude gồm <code>command</code>/<code>args</code>/<code>env</code> cho stdio hoặc <code>url</code>/<code>headers</code> cho HTTP; payload và RPC (<code>mcp/list</code>, <code>mcp/upsert</code>, <code>mcp/remove</code>, <code>mcp/import</code>, <code>mcp/restart</code>) thuộc trang giao thức.</p>
+            <figure class="code">
+              <figcaption>Rust · hằng số thời gian mặc định theo ADR-G5-003 (mỗi server ghi đè được)</figcaption>
+              <pre><code>pub const MCP_START_TIMEOUT_MS: u64 = 30_000;
+pub const MCP_CATALOG_TIMEOUT_MS: u64 = 30_000;
+pub const MCP_TOOL_TIMEOUT_MS: u64 = 300_000;</code></pre>
+            </figure>
+            <p><strong>Vòng đời (lựa chọn thiết kế G5):</strong> khởi động lười theo phiên, không theo ứng dụng: máy chủ chưa chạy khi Host khởi động; khi một phiên được nối dây tool, Host nối các server đã bật, đọc catalog một lần và đăng ký tool của chúng cho phiên đó. Server không nối được thì tool của nó vắng trong phiên, trạng thái lỗi được phát qua thông báo host <code>mcp/status</code>, và Host thử lại ở lần nối dây phiên sau hoặc khi <code>mcp/restart</code>. Giữa phiên, nếu một lời gọi tool lỗi vì transport đã đóng (server chết), Host tự nối lại và đọc lại catalog một lần rồi thử lại đúng lời gọi đó một lần; thất bại nữa thì trả lỗi tool và đánh dấu server suy biến tới <code>mcp/restart</code> hoặc phiên sau. Kết nối được giữ một bản cho mỗi server ở tầng Host và dùng chung cho các phiên; đóng một phiên chỉ gỡ tool của phiên đó, còn kết nối và Job của server chỉ đóng khi server bị tắt/<code>mcp/restart</code>/Host thoát. Trạng thái kết nối suy biến không tự khởi động lại vô hạn.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-mcp-counts">
+              <table>
+                <caption id="bang-mcp-counts">Trường đếm tool trong McpServerView và thông báo mcp/status</caption>
+                <thead><tr><th scope="col">Trường</th><th scope="col">Ý nghĩa</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>read_only_tools: u32</code></th><td>Tool được tính chỉ-đọc từ lần tải catalog gần nhất; chỉ tính khi annotation <code>readOnlyHint: true</code></td></tr>
+                  <tr><th scope="row"><code>ask_tools: u32</code></th><td>Tool còn lại phải hỏi quyền từ lần tải catalog gần nhất</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p><strong>Nhập cấu hình:</strong> <code>mcp/import</code> nhận đối tượng <code>mcpServers</code>, hiện bản xem trước gồm tên server, transport và <code>command</code>/<code>args</code>/<code>url</code> với giá trị <code>env</code>/<code>headers</code> được khử đỏ. <code>mcp/import</code> không có tham số <code>enabled</code>: server nhập vào luôn được tạo ở trạng thái tắt, và người dùng bật từng server qua <code>mcp/upsert</code> với <code>enabled: true</code> mới là lúc chấp nhận chạy mã đó. Giá trị bí mật trong bản nhập (khóa trong <code>env</code> hoặc header <code>Authorization</code>) không được lưu trần vào settings: mục đó được đổi thành tham chiếu credential hoặc bị từ chối kèm hướng dẫn nhập qua màn hình credential (<a data-ref="SEC-G5-002" data-relation="references" href="security-m3a.html#SEC-G5-002">SEC-G5-002</a>).</p>
+            <p><strong>Lỗi và giới hạn:</strong> tên chương trình phân giải qua <code>PATH</code>/<code>PATHEXT</code> để chạy được shim <code>.cmd</code> như <code>npx</code>. Lần tải npx đầu có thể mất vài giây (PoC đo 4,0 s lạnh, warm 1,2–1,4 s) nằm trong ngân sách khởi động 30 s. Server tự khai thế hệ sai với thực tế khiến lần nối đầu thất bại và được thử lại ở lần nối sau; hệ quả này ghi nhận ở ADR-G5-003.</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G5-003" data-relation="governed-by" href="../adr/ADR-G5-003-mcp-client.html#ADR-G5-003">ADR-G5-003 · Client MCP hai thế hệ bằng rmcp</a></li>
+              <li>governed-by <a data-ref="ADR-G5-001" data-relation="governed-by" href="../adr/ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001 · Nền tiến trình Host và cổng chế độ phía Rust</a></li>
+              <li>references <a data-ref="REQ-M3A-004" data-relation="references" href="index.html#REQ-M3A-004">REQ-M3A-004 · Client MCP</a></li>
+              <li>references <a data-ref="POC-G5-001" data-relation="references" href="poc-results.html#POC-G5-001">POC-G5-001 · Client MCP bằng rmcp trên Windows</a></li>
+              <li>depends-on <a data-ref="DES-G5-101" data-relation="depends-on" href="#DES-G5-101">DES-G5-101 · Trình quản lý tiến trình do Host sở hữu</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G5-107" class="entity" data-type="design" data-status="draft">
+            <div class="entity-head">
+              <h2>DES-G5-107 · Tool MCP trong registry và cổng duyệt theo annotation</h2>
+              <span class="chip" data-state="draft">Draft</span>
+            </div>
+            <p><strong>Mục đích:</strong> đưa mỗi tool MCP thành một tool <code>mcp__&lt;server&gt;__&lt;tool&gt;</code> trong <code>ToolRegistry</code> (<code>crates/agent/src/tools/mod.rs</code>) để vòng lặp gọi như mọi tool khác, và áp cổng duyệt theo annotation của ADR-G5-003 tại chính pipeline quyền hiện có (<code>tool.actions()</code> → <code>evaluate</code> → token duyệt một lần).</p>
+            <figure class="code">
+              <figcaption>Rust · ánh xạ annotation thành hành động quyền (thiết kế G5)</figcaption>
+              <pre><code>// Action::ExternalToolCall { server, tool, schema_hash, read_only_hint }
+// Allow khi read_only_hint đúng và server đang bật; ngược lại Ask
+// với PermissionCategory::ExternalAgent. "Luôn cho phép" nhớ theo
+// đúng bộ ba (server, tool, schema_hash); schema đổi thì hỏi lại.
+// Chạm vào policy: crates/policy/src/decision.rs và enum Action.</code></pre>
+            </figure>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-mcp-policy">
+              <table>
+                <caption id="bang-mcp-policy">Action quyền cho tool MCP và memory</caption>
+                <thead><tr><th scope="col">Action</th><th scope="col">Quyết định</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>Action::ExternalToolCall { server, tool, schema_hash, read_only_hint }</code></th><td>Allow khi <code>read_only_hint</code> đúng và server đang bật; ngược lại Ask với <code>PermissionCategory::ExternalAgent</code>; ghi nhớ theo <code>(server, tool, schema_hash)</code></td></tr>
+                  <tr><th scope="row"><code>Action::MemoryWrite { scope }</code></th><td>Giữ hành vi auto/ask theo từng scope mà DES-G5-205 đặc tả, biểu diễn qua action riêng này tại <code>crates/policy/src/decision.rs</code> và enum <code>Action</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p><strong>Đặt tên:</strong> tên tool làm sạch ký tự ngoài <code>[A-Za-z0-9_-]</code>, dài tối đa 64 ký tự; quá dài thì cắt và thêm hậu tố băm của khóa server+tool như dạng PoC đã kiểm chứng (5/5 unit test). Hai tool trùng tên sau khi làm sạch không được đăng ký lần thứ hai; server có một tool bị loại như vậy được báo lỗi cấu hình.</p>
+            <p><strong>Cổng duyệt:</strong> <code>Action::ExternalToolCall { server, tool, schema_hash, read_only_hint }</code> là action quyền của lời gọi MCP: Allow khi <code>read_only_hint</code> đúng và server đang bật, ngược lại Ask với <code>PermissionCategory::ExternalAgent</code>. Chỉ tool có <code>readOnlyHint = true</code> tường minh trong catalog trực tiếp mới tự chạy; annotation đọc từ cache không bao giờ dùng để tự chạy (lần nối nào cũng đọc lại catalog từ server trước khi đăng ký). Tool còn lại đi qua thẻ hỏi quyền hiện có. Quyết định “nhớ” chỉ áp dụng khi người dùng chọn nhớ trong thẻ hỏi, với khóa đúng <code>(server, tool, schema_hash)</code>; tool đổi schema thì phải hỏi lại (chi tiết lưu trữ ở <a data-ref="SEC-G5-004" data-relation="references" href="security-m3a.html#SEC-G5-004">SEC-G5-004</a>). Kết quả tool luôn bọc nhãn nội dung không tin cậy ở <code>append_tool_result</code> như các tool khác.</p>
+            <p><strong>Hiệu năng:</strong> bộ chuyển đổi phải giữ độ cao thêm của WindAgent không quá 5 ms trên thời gian của server (<a href="index.html#NFR-M3A-006">NFR-M3A-006</a>; PoC echo trung vị 0,64 ms): không đọc lại catalog, không hash lại schema trên mỗi lời gọi — hash schema tính một lần lúc đăng ký.</p>
+            <p><strong>Lỗi và giới hạn:</strong> output của server quá trần inline hiện có được chuyển thành <code>content_ref</code> như tool thường. Tool MCP không tự được vào allow-list plan mode nhờ nhãn readOnlyHint: allow-list của chế độ tính theo tên tool tường minh ở trang chất lượng agent, không suy ra từ annotation.</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G5-003" data-relation="governed-by" href="../adr/ADR-G5-003-mcp-client.html#ADR-G5-003">ADR-G5-003 · Client MCP hai thế hệ bằng rmcp</a></li>
+              <li>references <a data-ref="REQ-M3A-004" data-relation="references" href="index.html#REQ-M3A-004">REQ-M3A-004 · Client MCP</a></li>
+              <li>references <a data-ref="NFR-M3A-006" data-relation="references" href="index.html#NFR-M3A-006">NFR-M3A-006 · Độ cao thêm của lời gọi tool MCP ≤ 5 ms</a></li>
+              <li>depends-on <a data-ref="DES-G5-106" data-relation="depends-on" href="#DES-G5-106">DES-G5-106 · Client MCP: cấu hình, vòng đời và hai transport</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G5-108" class="entity" data-type="design" data-status="draft">
+            <div class="entity-head">
+              <h2>DES-G5-108 · Đăng nhập MCP: OAuth, GitHub tiền đăng ký và PAT dự phòng</h2>
+              <span class="chip" data-state="draft">Draft</span>
+            </div>
+            <p><strong>Mục đích:</strong> xác thực các server HTTP từ xa cần đăng nhập, bằng OAuth do Host thực hiện với rmcp, token lưu bền trong Windows Credential Manager qua đường credential hiện có (<code>crates/platform/src/cred.rs</code>), không dùng kho trong bộ nhớ mặc định của rmcp. RPC <code>mcp/login</code> và <code>mcp/logout</code> thuộc trang giao thức.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-oauth-mcp">
+              <table>
+                <caption id="bang-oauth-mcp">Luồng đăng nhập MCP theo loại server</caption>
+                <thead><tr><th scope="col">Trường hợp</th><th scope="col">Luồng</th><th scope="col">Ghi chú</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Server thường</th><td>Đăng ký client theo thứ tự: tiền đăng ký, CIMD khi máy chủ quảng bá hỗ trợ, rồi DCR; PKCE theo đặc tả của rmcp</td><td>Callback về loopback <code>127.0.0.1</code> cổng tạm; token khóa theo issuer và kiểm tra <code>iss</code></td></tr>
+                  <tr><th scope="row">GitHub MCP</th><td>Dùng <code>client_id</code> tiền đăng ký của GitHub App riêng của WindAgent với PKCE S256, redirect loopback</td><td>GitHub không có CIMD hay DCR; đăng nhập thật thuộc P1b chưa chạy, chờ chủ dự án cấp <code>client_id</code> hoặc PAT</td></tr>
+                  <tr><th scope="row">Không có OAuth</th><td>PAT/token tĩnh do người dùng nhập qua hộp thoại credential, gửi làm <code>Authorization: Bearer</code></td><td>Dự phòng cho GitHub và server không có OAuth</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p><strong>Hành vi:</strong> <code>mcp/login</code> mở luồng đăng nhập, nhận callback loopback một lần, đổi code lấy token rồi ghi vào Credential Manager trước khi nối lại server; <code>mcp/logout</code> xóa credential của server và đóng kết nối của nó. Token hết hạn được làm mới bằng refresh token khi có; làm mới thất bại thì server ở trạng thái chưa đăng nhập và tool của nó vắng cho tới lần đăng nhập lại. Giá trị <code>client_id</code> tiền đăng ký của GitHub App là hằng cấu hình của bản build do chủ dự án cung cấp — trang này không chứa giá trị đó vì repo chưa có (xem câu hỏi mở).</p>
+            <p><strong>Lỗi và giới hạn:</strong> callback không tới hoặc <code>state</code> không khớp thì đăng nhập thất bại, không lưu token dở. Token của một issuer không được dùng cho issuer khác: khi server đổi issuer đã phát hiện, Host buộc đăng nhập lại thay vì gửi token cũ. Việc lưu, khử đỏ và xóa token ở <a data-ref="SEC-G5-006" data-relation="references" href="security-m3a.html#SEC-G5-006">SEC-G5-006</a> (credential) và <a data-ref="SEC-G5-008" data-relation="references" href="security-m3a.html#SEC-G5-008">SEC-G5-008</a> (mạng).</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G5-003" data-relation="governed-by" href="../adr/ADR-G5-003-mcp-client.html#ADR-G5-003">ADR-G5-003 · Client MCP hai thế hệ bằng rmcp</a></li>
+              <li>references <a data-ref="REQ-M3A-004" data-relation="references" href="index.html#REQ-M3A-004">REQ-M3A-004 · Client MCP</a></li>
+              <li>depends-on <a data-ref="DES-G5-106" data-relation="depends-on" href="#DES-G5-106">DES-G5-106 · Client MCP: cấu hình, vòng đời và hai transport</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G5-109" class="entity" data-type="design" data-status="draft">
+            <div class="entity-head">
+              <h2>DES-G5-109 · Cấu hình hook và danh sách sự kiện M3a</h2>
+              <span class="chip" data-state="draft">Draft</span>
+            </div>
+            <p><strong>Mục đích:</strong> đọc khai báo hook theo hợp đồng Claude Code từ hai nguồn — khối <code>hooks</code> trong <code>.claude/settings.json</code> của workspace và cấu hình riêng của WindAgent trong mục <code>hooks</code> của <code>HostSettings</code> trong profile, sửa qua <code>settings/update</code> trên <code>HostSettings.hooks.profile_hooks</code> — và chốt danh sách sự kiện hook của M3a.</p>
+            <figure class="code">
+              <figcaption>JSON · hình dạng khối hooks theo mẫu Claude Code</figcaption>
+              <pre><code>{ "hooks": { "PreToolUse": [
+  { "matcher": "Edit|Write",
+    "hooks": [ { "type": "command",
+                 "command": "scripts/check.ps1",
+                 "commandWindows": "pwsh -File scripts/check.ps1",
+                 "timeout": 60,
+                 "onFailure": "block" } ] } ] } }</code></pre>
+            </figure>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-su-kien-hook">
+              <table>
+                <caption id="bang-su-kien-hook">Sự kiện hook của M3a và điểm chạm trong mã hiện có</caption>
+                <thead><tr><th scope="col">Sự kiện</th><th scope="col">Điểm chạm</th><th scope="col">Chặn được</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>SessionStart</code></th><td>Đầu lượt đầu tiên của phiên sau khi tạo/tải lại (<code>start_turn</code> trong <code>crates/agent/src/session/mod.rs</code>)</td><td>không chặn lượt đã bắt đầu</td></tr>
+                  <tr><th scope="row"><code>UserPromptSubmit</code></th><td>Trước lời gọi model của lượt, sau khi nhận prompt người dùng</td><td>có</td></tr>
+                  <tr><th scope="row"><code>PreToolUse</code></th><td><code>execute_one</code> trong <code>crates/agent/src/loop_.rs</code>, sau cổng chế độ</td><td>có</td></tr>
+                  <tr><th scope="row"><code>PostToolUse</code></th><td>Sau khi tool chạy xong, trước khi ghi kết quả vào ngữ cảnh (<code>append_tool_result</code>)</td><td>không hủy tool đã chạy</td></tr>
+                  <tr><th scope="row"><code>Stop</code></th><td><code>finish_turn</code> khi lượt kết thúc bình thường hoặc lỗi</td><td>không</td></tr>
+                  <tr><th scope="row"><code>Interrupt</code></th><td>Đường hủy lượt (<code>cancel</code>)</td><td>không</td></tr>
+                  <tr><th scope="row"><code>SessionEnd</code></th><td>Đóng phiên ở phía Host</td><td>không</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p><strong>Danh sách sự kiện (lựa chọn thiết kế G5):</strong> M3a có bảy sự kiện trên — đúng các điểm chạm phiên/lượt/tool mà repo đã có. Các sự kiện model, nén và sub-agent (<code>PreModelRequest</code>, <code>PreCompact</code>, <code>SubagentStart</code>…) không đưa vào M3a; khai báo của chúng trong cấu hình bị bỏ qua kèm cảnh báo, không ảnh hưởng các hook còn lại.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-hookdecl">
+              <table>
+                <caption id="bang-hookdecl">Hình dạng HookDecl cho hook profile (trang giao thức chốt dây)</caption>
+                <thead><tr><th scope="col">Trường</th><th scope="col">Ý nghĩa</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>event</code></th><td>Một trong bảy tên sự kiện ở bảng dưới</td></tr>
+                  <tr><th scope="row"><code>matcher?</code></th><td>Biểu thức khớp tên tool; rỗng hoặc <code>*</code> khớp mọi tool</td></tr>
+                  <tr><th scope="row"><code>type: "command"</code></th><td>Loại hook duy nhất của M3a</td></tr>
+                  <tr><th scope="row"><code>command</code>, <code>commandWindows?</code></th><td>Lệnh chạy mặc định và lệnh riêng cho Windows</td></tr>
+                  <tr><th scope="row"><code>timeout_secs?</code>, <code>on_failure?: "ignore"|"block"</code></th><td>Thời gian chờ tùy chọn và hành vi khi hook lỗi</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p><strong>Định danh hook:</strong> <code>hook_id</code> là SHA-256 dạng hex thường trên JSON chuẩn tắc của đúng tập trường <code>{source, event, matcher, type, command, commandWindows, timeout, onFailure}</code> — trường vắng mặt bị bỏ qua, khóa đã sắp xếp. Đây là cùng tập trường mà SEC-G5-003 dùng để tính băm duyệt.</p>
+            <p><strong>Hợp nhất và matcher:</strong> hook cấu hình riêng của WindAgent (trong profile) và hook workspace đã duyệt chạy cùng nhau theo thứ tự: cấu hình profile trước, workspace sau, trong mỗi nguồn theo thứ tự khai báo. Matcher là biểu thức chính quy trên tên tool cho các sự kiện tool; rỗng hoặc <code>*</code> khớp mọi tool; sự kiện không phải tool bỏ qua matcher. Matcher không biên dịch được làm cả nhóm bị bỏ qua kèm cảnh báo. Hook của workspace chỉ được xét chạy khi approval hash hiện hành khớp — gồm cả nội dung script mà lệnh tham chiếu (<a data-ref="SEC-G5-003" data-relation="references" href="security-m3a.html#SEC-G5-003">SEC-G5-003</a>); hook chưa duyệt hoặc lệch hash bị từ chối im lặng kèm một cảnh báo cho người dùng qua <code>hooks/list</code>.</p>
+            <p><strong>Lỗi và giới hạn:</strong> tệp <code>.claude/settings.json</code> hỏng làm nguồn workspace trống kèm cảnh báo, không hỏng cấu hình profile. <code>hooks/set_enabled {workspace_id?, hook_id, enabled}</code> chỉ bật/tắt từng hook theo trang giao thức, không có khóa bật/tắt toàn nguồn; <code>workspace_id</code> bắt buộc khi source của hook là <code>workspace</code>. Tắt không xóa khai báo. Duyệt lại qua <code>hooks/approve {workspace_id?, hook_id, approved_hash}</code>: host tính lại băm hiện hành, lệch thì trả <code>hook_changed {hook_id, current_hash}</code>.</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G5-004" data-relation="governed-by" href="../adr/ADR-G5-004-hooks.html#ADR-G5-004">ADR-G5-004 · Hooks tương thích Claude Code</a></li>
+              <li>references <a data-ref="REQ-M3A-005" data-relation="references" href="index.html#REQ-M3A-005">REQ-M3A-005 · Hooks</a></li>
+              <li>depends-on <a data-ref="DES-G5-101" data-relation="depends-on" href="#DES-G5-101">DES-G5-101 · Trình quản lý tiến trình do Host sở hữu</a></li>
+            </ul>
+          </section>
+
+          <section id="DES-G5-110" class="entity" data-type="design" data-status="draft">
+            <div class="entity-head">
+              <h2>DES-G5-110 · Hợp đồng thực thi hook và điểm chạm vòng lặp</h2>
+              <span class="chip" data-state="draft">Draft</span>
+            </div>
+            <p><strong>Mục đích:</strong> engine chạy hook tại các điểm chặn sẵn có của vòng lặp/phiên, theo hợp đồng stdin/stdout của Claude Code, mà không cho đầu ra của hook nới quyền.</p>
+            <figure class="code">
+              <figcaption>JSON · đầu vào stdin của một hook PreToolUse (thiết kế G5)</figcaption>
+              <pre><code>{ "session_id": "…", "turn_id": "…", "cwd": "…",
+  "hook_event_name": "PreToolUse", "tool_name": "Edit",
+  "tool_input": { }, "tool_use_id": "…" }
+// stdout khi hook chặn:
+{ "decision": "block", "reason": "tường bị thiếu kiểm tra X" }
+// exit 2 cũng chặn, với stderr làm lý do; stdout rỗng khi exit 0 nghĩa là không ý kiến</code></pre>
+            </figure>
+            <p><strong>Thực thi:</strong> mỗi hook là một tiến trình ngắn qua nền tiến trình chung (DES-G5-101) trong Job Object với <code>CREATE_NO_WINDOW</code>, cwd là gốc workspace, env theo danh sách trắng cộng biến hook khai báo tường minh. Lệnh mặc định chạy qua <code>COMSPEC /C</code> với quote riêng cho Windows theo mẫu <code>crates/agent/src/external/mod.rs</code>; hook ghi <code>commandWindows</code> thì dùng lệnh đó trên Windows; hook PowerShell được cộng hậu tố suy ra từ <code>$LASTEXITCODE</code>. Không dùng <code>sh -c</code> vô điều kiện. Các hook của một sự kiện chạy tuần tự theo thứ tự hợp nhất (DES-G5-109); quyết định chặn hoặc <code>continue: false</code> dừng các hook còn lại của sự kiện đó. Hook workspace chỉ chạy khi approval hash hiện hành khớp; đổi khai báo hay bất kỳ tệp script mà lệnh tham chiếu nào cũng vô hiệu hóa bản duyệt cho tới khi duyệt lại. Mỗi lần chạy phát biến thể <code>HookRan</code> theo trang giao thức và ghi nhật ký kiểm toán.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-timeout-hook">
+              <table>
+                <caption id="bang-timeout-hook">Timeout mặc định theo sự kiện (lựa chọn thiết kế G5, ghi đè được theo từng hook)</caption>
+                <thead><tr><th scope="col">Sự kiện</th><th scope="col">Mặc định</th><th scope="col">Trần cấu hình</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>SessionStart</code>, <code>Stop</code></th><td>30 giây</td><td>trong [1, 600] giây</td></tr>
+                  <tr><th scope="row"><code>UserPromptSubmit</code>, <code>PreToolUse</code>, <code>PostToolUse</code></th><td>60 giây</td><td>trong [1, 600] giây</td></tr>
+                  <tr><th scope="row"><code>SessionEnd</code>, <code>Interrupt</code></th><td>1 giây</td><td>tối đa 3 giây</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p><strong>Kết quả:</strong> exit 0 đọc JSON ở stdout; exit 2 chặn với stderr làm lý do; exit khác hoặc quá giờ là hook lỗi — không tự thành chặn, trừ khi hook khai báo <code>onFailure: "block"</code>. Đầu ra được chấp nhận gồm <code>decision: "block"</code> kèm <code>reason</code> (phản hồi về model và người dùng ở <code>PreToolUse</code>/<code>UserPromptSubmit</code>), <code>additionalContext</code> được chèn thêm vào ngữ cảnh (ở <code>PostToolUse</code> thì gắn vào kết quả tool), và <code>continue: false</code> kèm <code>stopReason</code> dừng lượt. Lựa chọn bảo thủ thiết kế G5: M3a không nhận <code>updatedInput</code> hay <code>permissionDecision: "allow"</code> — hook chỉ có thể chặn, góp ngữ cảnh hoặc dừng; nó không sửa đối số tool và không nới policy, phê duyệt hay sandbox. Hook không tự khởi chạy tool hay lượt mới, và hook của một sự kiện không kích hoạt lại chính sự kiện đó (không đệ quy).</p>
+            <p><strong>Thứ tự với quyền:</strong> ở <code>PreToolUse</code>, hook chạy sau cổng chế độ và trước đánh giá quyền thường; hook chặn thì tool không chạy và không phát sinh thẻ hỏi quyền. Hook cho qua không làm mất bước hỏi quyền của policy. Ở <code>PostToolUse</code>, tool đã chạy xong nên quyết định chặn chỉ thành phản hồi cho model ở lượt kế, không hoàn tác tác dụng đã xảy ra.</p>
+            <p><strong>Lỗi và giới hạn:</strong> stdout không phải JSON khi exit 0 bị coi là hook lỗi kèm cảnh báo (không tự thành chặn). <code>additionalContext</code> của nhiều hook được nối theo thứ tự và cắt tại trần inline hiện có của vòng lặp. Hook chặn đồng bộ làm chậm lượt theo timeout của nó; các sự kiện kết thúc giữ trần ngắn để không treo việc đóng phiên.</p>
+            <ul class="relations">
+              <li>governed-by <a data-ref="ADR-G5-004" data-relation="governed-by" href="../adr/ADR-G5-004-hooks.html#ADR-G5-004">ADR-G5-004 · Hooks tương thích Claude Code</a></li>
+              <li>references <a data-ref="REQ-M3A-005" data-relation="references" href="index.html#REQ-M3A-005">REQ-M3A-005 · Hooks</a></li>
+              <li>depends-on <a data-ref="DES-G5-109" data-relation="depends-on" href="#DES-G5-109">DES-G5-109 · Cấu hình hook và danh sách sự kiện M3a</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="protocol-v3-m3a.html"><span>← Trước</span>Bổ sung giao thức v3 cho M3a</a>
+          <a class="next" href="agent-quality-m3a.html"><span>Tiếp →</span>Plan, memory, LSP và checkpoint</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G5-005</code> · rev 1 · Nguồn: <code>docs/G5/extensions-m3a.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#DES-G5-101">DES-G5-101 · Trình quản lý tiến trình do Host sở hữu</a></li>
+        <li><a href="#DES-G5-102">DES-G5-102 · Cổng chế độ phía Rust trong vòng lặp agent</a></li>
+        <li><a href="#DES-G5-103">DES-G5-103 · Khám phá skill, catalog và ngân sách token</a></li>
+        <li><a href="#DES-G5-104">DES-G5-104 · Tool activate_skill và truy cập tài nguyên</a></li>
+        <li><a href="#DES-G5-105">DES-G5-105 · Kho riêng và cài skill hai pha từ Git</a></li>
+        <li><a href="#DES-G5-106">DES-G5-106 · Client MCP: cấu hình, vòng đời và hai transport</a></li>
+        <li><a href="#DES-G5-107">DES-G5-107 · Tool MCP trong registry và cổng duyệt theo annotation</a></li>
+        <li><a href="#DES-G5-108">DES-G5-108 · Đăng nhập MCP: OAuth, GitHub tiền đăng ký và PAT dự phòng</a></li>
+        <li><a href="#DES-G5-109">DES-G5-109 · Cấu hình hook và danh sách sự kiện M3a</a></li>
+        <li><a href="#DES-G5-110">DES-G5-110 · Hợp đồng thực thi hook và điểm chạm vòng lặp</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

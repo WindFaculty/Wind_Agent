@@ -10,24 +10,34 @@ publish.workspace = true
 g2-test-directives = []
 
 [dependencies]
+flate2.workspace = true
 futures-util.workspace = true
+jiff.workspace = true
+lsp-types.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+rmcp.workspace = true
+rusqlite.workspace = true
+tempfile.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio = { workspace = true, features = ["net"] }
 tokio-util.workspace = true
+url.workspace = true
 uuid.workspace = true
 windagent-agent.workspace = true
 windagent-browser.workspace = true
 windagent-gateway.workspace = true
 windagent-platform.workspace = true
+windagent-policy.workspace = true
 windagent-protocol.workspace = true
 windagent-store.workspace = true
 windagent-workspace.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 # Enables the test-only directives (and the debug notification producer) for
 # this crate's own tests only; `cargo build`/release never activates it.
 windagent-runtime-host = { path = ".", features = ["g2-test-directives"] }
 axum.workspace = true
-sha2.workspace = true
-tempfile.workspace = true

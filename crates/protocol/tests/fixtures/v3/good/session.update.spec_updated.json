@@ -1,0 +1,28 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 25,
+  "update": {
+    "type": "spec_updated",
+    "spec_id": "spec-m3a",
+    "requirements_path": ".windagent/specs/spec-m3a/requirements.md",
+    "design_path": ".windagent/specs/spec-m3a/design.md",
+    "tasks_path": ".windagent/specs/spec-m3a/tasks.md",
+    "tasks": [
+      {
+        "id": "T1",
+        "title": "Hợp đồng giao thức",
+        "status": "done",
+        "blocked": false,
+        "depends_on": []
+      },
+      {
+        "id": "T2",
+        "title": "Kiểm thử tích hợp",
+        "status": "pending",
+        "blocked": false,
+        "depends_on": ["T1"],
+        "parent_id": "T1"
+      }
+    ]
+  }
+}

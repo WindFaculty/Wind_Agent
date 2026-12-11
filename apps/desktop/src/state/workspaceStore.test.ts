@@ -13,6 +13,7 @@ function entry(): WorkspaceEntry {
     treeError: {},
     expanded: { "": true },
     sessions: [],
+    sessionsLoading: false,
     nextSeq: 1,
     revision: 0,
   };

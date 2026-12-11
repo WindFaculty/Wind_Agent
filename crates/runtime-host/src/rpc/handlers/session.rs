@@ -4,14 +4,18 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    ErrorCode, PERMISSION_RESPOND, PermissionDecision, PermissionRespondParams,
-    PermissionRespondResult, SESSION_CANCEL, SESSION_COMPACT, SESSION_DELETE, SESSION_LIST,
-    SESSION_LOAD, SESSION_NEW, SESSION_PROMPT, SESSION_RENAME, SESSION_RESUME, SESSION_SET_MODEL,
+    ContentBlock, ErrorCode, ModeSource, PERMISSION_RESPOND, PLAN_EXECUTE, PermissionDecision,
+    PermissionRespondParams, PermissionRespondResult, PlanExecuteParams, PlanExecutePlace,
+    PlanExecuteResult, PlanNotExecutableReason, PlanTargetKind, SESSION_CANCEL, SESSION_COMPACT,
+    SESSION_DELETE, SESSION_LIST, SESSION_LOAD, SESSION_NEW, SESSION_PROMPT, SESSION_RENAME,
+    SESSION_RESUME, SESSION_SET_MODE, SESSION_SET_MODEL, SPEC_GET, SPEC_UPDATE_TASK,
     SessionCancelParams, SessionCancelResult, SessionCompactParams, SessionCompactResult,
     SessionDeleteParams, SessionDeleteResult, SessionListParams, SessionListResult,
-    SessionLoadParams, SessionLoadResult, SessionNewParams, SessionNewResult, SessionPromptParams,
-    SessionPromptResult, SessionRenameParams, SessionRenameResult, SessionResumeParams,
-    SessionResumeResult, SessionSetModelParams, SessionSetModelResult, SessionSummary, TurnState,
+    SessionLoadParams, SessionLoadResult, SessionMode, SessionNewParams, SessionNewResult,
+    SessionPromptParams, SessionPromptResult, SessionRenameParams, SessionRenameResult,
+    SessionResumeParams, SessionResumeResult, SessionSetModeParams, SessionSetModeResult,
+    SessionSetModelParams, SessionSetModelResult, SessionSummary, SpecGetParams, SpecGetResult,
+    SpecTaskStatus, SpecUpdateTaskParams, SpecUpdateTaskResult, TurnState,
 };
 use windagent_store::index::IndexReader;
 
@@ -52,6 +56,18 @@ pub(crate) fn register(router: &mut Router) {
     router.register(SESSION_RENAME, "session", |ctx, params| {
         Box::pin(rename(ctx, params))
     });
+    router.register(SESSION_SET_MODE, "session", |ctx, params| {
+        Box::pin(set_mode(ctx, params))
+    });
+    router.register(PLAN_EXECUTE, "session", |ctx, params| {
+        Box::pin(plan_execute(ctx, params))
+    });
+    router.register(SPEC_GET, "session", |ctx, params| {
+        Box::pin(spec_get(ctx, params))
+    });
+    router.register(SPEC_UPDATE_TASK, "session", |ctx, params| {
+        Box::pin(spec_update_task(ctx, params))
+    });
 }
 
 pub(crate) fn register_permission(router: &mut Router) {
@@ -65,6 +81,7 @@ fn spawn_turn(
     actor: Arc<SessionActor>,
     turn_id: windagent_protocol::v3::TurnId,
 ) {
+    state.memory_extractor.cancel_pending(actor.session.id());
     let session = Arc::clone(&actor.session);
     let workspace = state.workspace(&actor.workspace_id);
     tokio::spawn(async move {
@@ -74,6 +91,9 @@ fn spawn_turn(
         if let Some(workspace) = workspace {
             workspace.end_turn(&turn_id).await;
         }
+        state
+            .memory_extractor
+            .schedule_after_turn(Arc::clone(&state), actor);
     });
 }
 
@@ -82,8 +102,14 @@ async fn new_session(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let workspace = require_workspace(state, &params.workspace_id).await?;
     validate_model(state, &params.model_ref).await?;
-    let actor =
-        SessionActor::create(Arc::clone(state), workspace, params.model_ref, params.title).await?;
+    let actor = SessionActor::create(
+        Arc::clone(state),
+        workspace,
+        params.model_ref,
+        params.title,
+        params.mode,
+    )
+    .await?;
     let session_id = actor.session.id().clone();
     state.register_session(Arc::clone(&actor));
     to_value(SessionNewResult { session_id })
@@ -193,6 +219,7 @@ async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     if let Some(turn_id) = actor.remembered_turn(params.client_request_id.as_str()) {
         return to_value(SessionPromptResult { turn_id });
     }
+    state.memory_extractor.cancel_pending(actor.session.id());
     if let Some(model) = &params.model_ref {
         validate_model(state, model).await?;
     }
@@ -253,6 +280,7 @@ async fn resume(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SessionResumeParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
+    state.memory_extractor.cancel_pending(actor.session.id());
     let parent = actor
         .session
         .turn(&params.interrupted_turn_id)
@@ -278,6 +306,7 @@ async fn compact(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SessionCompactParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
+    state.memory_extractor.cancel_pending(actor.session.id());
     actor
         .session
         .compact_now(Arc::clone(&state.gateway))
@@ -291,6 +320,7 @@ async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SessionDeleteParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
+    state.memory_extractor.cancel_pending(actor.session.id());
     actor.cancel_running().await;
     let session_id = actor.session.id().clone();
     state.unregister_session(&session_id);
@@ -314,6 +344,303 @@ async fn rename(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     to_value(SessionRenameResult {})
 }
 
+async fn set_mode(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: SessionSetModeParams = parse(params)?;
+    let state = ctx.state();
+    let actor = require_session(state, &params.session_id).await?;
+    let mode = actor
+        .session
+        .set_mode(params.mode, ModeSource::User)
+        .await
+        .map_err(|error| error.code())?;
+    actor.index_now().await;
+    to_value(SessionSetModeResult { mode })
+}
+
+async fn plan_execute(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: PlanExecuteParams = parse(params)?;
+    let state = ctx.state();
+    let origin = require_session(state, &params.session_id).await?;
+    let workspace = require_workspace(state, &origin.workspace_id).await?;
+
+    if params.place == PlanExecutePlace::Here
+        && let Ok(Some(turn_id)) = origin.session.active_turn()
+    {
+        let terminal = origin
+            .session
+            .turn(&turn_id)
+            .ok()
+            .flatten()
+            .map(|turn| turn.is_terminal())
+            .unwrap_or(true);
+        if !terminal {
+            return Err(ErrorCode::WorkspaceBusy { turn_id });
+        }
+    }
+
+    let (execution_key, seed_prompt, target_title, spec_task) = match params.target.kind {
+        PlanTargetKind::Plan => {
+            if params.task_id.is_some() {
+                return Err(ErrorCode::NotFound);
+            }
+            let plan_id = params.target.id.clone();
+            if origin
+                .session
+                .is_plan_executed(&plan_id)
+                .map_err(|error| error.code())?
+            {
+                return Err(ErrorCode::PlanNotExecutable {
+                    reason: PlanNotExecutableReason::AlreadyExecuted,
+                });
+            }
+            let proposed = origin
+                .session
+                .proposed_plans()
+                .map_err(|error| error.code())?;
+            let Some(plan) = proposed.iter().find(|entry| entry.plan_id == plan_id) else {
+                return Err(ErrorCode::PlanNotExecutable {
+                    reason: PlanNotExecutableReason::NotFound,
+                });
+            };
+            let is_latest = proposed
+                .last()
+                .is_some_and(|latest| latest.plan_id == plan_id);
+            if !is_latest {
+                return Err(ErrorCode::PlanNotExecutable {
+                    reason: PlanNotExecutableReason::Superseded,
+                });
+            }
+            // Prefer the file on disk in case the user edited the plan in the editor.
+            let plan_text = windagent_agent::plan::resolve_plan_target(
+                &workspace.workspace,
+                &format!("{plan_id}.md"),
+            )
+            .ok()
+            .and_then(|(abs, _)| std::fs::read_to_string(abs).ok())
+            .unwrap_or_else(|| plan.text.clone());
+            let prompt =
+                format!("Thực hiện kế hoạch đã được người dùng duyệt sau đây:\n\n{plan_text}");
+            (plan_id, prompt, plan.title.clone(), None)
+        }
+        PlanTargetKind::Spec => {
+            let spec_id = params.target.id.clone();
+            let spec = windagent_agent::plan::load_spec(&workspace.workspace, &spec_id).map_err(
+                |code| match code {
+                    ErrorCode::NotFound => ErrorCode::PlanNotExecutable {
+                        reason: PlanNotExecutableReason::NotFound,
+                    },
+                    other => other,
+                },
+            )?;
+            if let Some(task_id) = params.task_id.clone() {
+                let Some(task) = spec.tasks.iter().find(|entry| entry.id == task_id) else {
+                    return Err(ErrorCode::NotFound);
+                };
+                let unmet = windagent_agent::plan::unmet_dependencies(&spec.tasks, task);
+                if !unmet.is_empty() {
+                    return Err(ErrorCode::DependencyUnmet { task_ids: unmet });
+                }
+                if matches!(task.status, SpecTaskStatus::Done | SpecTaskStatus::Running) {
+                    return Err(ErrorCode::PlanNotExecutable {
+                        reason: PlanNotExecutableReason::AlreadyExecuted,
+                    });
+                }
+                let prompt = format_spec_execution_prompt(&spec, Some((&task.id, &task.title)));
+                let title = Some(format!("Spec {}: {}", spec.spec_id, task.id));
+                let key = format!("{spec_id}:{task_id}");
+                (key, prompt, title, Some((spec_id, task_id)))
+            } else {
+                if origin
+                    .session
+                    .is_plan_executed(&spec_id)
+                    .map_err(|error| error.code())?
+                {
+                    return Err(ErrorCode::PlanNotExecutable {
+                        reason: PlanNotExecutableReason::AlreadyExecuted,
+                    });
+                }
+                let prompt = format_spec_execution_prompt(&spec, None);
+                let title = Some(format!("Spec {}", spec.spec_id));
+                (spec_id, prompt, title, None)
+            }
+        }
+    };
+
+    let seed_content = vec![ContentBlock::Text { text: seed_prompt }];
+
+    match params.place {
+        PlanExecutePlace::Here => {
+            let target_session_id = origin.session.id().clone();
+            origin
+                .session
+                .record_plan_executed(
+                    execution_key,
+                    PlanExecutePlace::Here,
+                    target_session_id.clone(),
+                )
+                .await
+                .map_err(|error| error.code())?;
+            origin
+                .session
+                .set_mode(SessionMode::Normal, ModeSource::Execute)
+                .await
+                .map_err(|error| error.code())?;
+            if let Some((ref spec_id, ref task_id)) = spec_task {
+                let updated = windagent_agent::plan::mark_spec_task_running(
+                    &workspace.workspace,
+                    spec_id,
+                    task_id,
+                )?;
+                let _ = origin.session.emit_spec_updated(&updated, None).await;
+            }
+            let turn_id = origin
+                .session
+                .prompt(seed_content, None)
+                .await
+                .map_err(|error| error.code())?;
+            if let Some((spec_id, task_id)) = spec_task {
+                origin
+                    .session
+                    .set_active_spec_task(turn_id.clone(), spec_id, task_id);
+            }
+            workspace.begin_turn(&turn_id).await;
+            origin.index_now().await;
+            spawn_turn(Arc::clone(state), Arc::clone(&origin), turn_id.clone());
+            to_value(PlanExecuteResult {
+                session_id: target_session_id,
+                turn_id,
+                mode: SessionMode::Normal,
+            })
+        }
+        PlanExecutePlace::NewSession => {
+            let model_ref = origin.session.model_ref().map_err(|error| error.code())?;
+            let target = SessionActor::create(
+                Arc::clone(state),
+                Arc::clone(&workspace),
+                model_ref,
+                target_title,
+                Some(SessionMode::Normal),
+            )
+            .await?;
+            let target_session_id = target.session.id().clone();
+            state.register_session(Arc::clone(&target));
+            origin
+                .session
+                .record_plan_executed(
+                    execution_key,
+                    PlanExecutePlace::NewSession,
+                    target_session_id.clone(),
+                )
+                .await
+                .map_err(|error| error.code())?;
+            if let Some((ref spec_id, ref task_id)) = spec_task {
+                let updated = windagent_agent::plan::mark_spec_task_running(
+                    &workspace.workspace,
+                    spec_id,
+                    task_id,
+                )?;
+                let _ = origin.session.emit_spec_updated(&updated, None).await;
+                let _ = target.session.emit_spec_updated(&updated, None).await;
+            }
+            origin.index_now().await;
+            let turn_id = target
+                .session
+                .prompt(seed_content, None)
+                .await
+                .map_err(|error| error.code())?;
+            if let Some((spec_id, task_id)) = spec_task {
+                target
+                    .session
+                    .set_active_spec_task(turn_id.clone(), spec_id, task_id);
+            }
+            workspace.begin_turn(&turn_id).await;
+            target.index_now().await;
+            spawn_turn(Arc::clone(state), Arc::clone(&target), turn_id.clone());
+            to_value(PlanExecuteResult {
+                session_id: target_session_id,
+                turn_id,
+                mode: SessionMode::Normal,
+            })
+        }
+    }
+}
+
+fn format_spec_execution_prompt(
+    spec: &windagent_agent::plan::SpecRecord,
+    selected_task: Option<(&str, &str)>,
+) -> String {
+    let mut prompt = String::new();
+    match selected_task {
+        Some((task_id, task_title)) => {
+            prompt.push_str(&format!(
+                "Thực hiện task `{task_id}` ({task_title}) của spec `{}`.\n\
+                 Sau khi hoàn thành, cập nhật `tasks.md` đánh dấu `[x]` cho `{task_id}` bằng `write_plan` trước khi kết thúc.\n",
+                spec.spec_id
+            ));
+        }
+        None => {
+            prompt.push_str(&format!(
+                "Thực hiện spec `{}` theo thứ tự phụ thuộc trong `tasks.md`.\n",
+                spec.spec_id
+            ));
+        }
+    }
+    if let Some(req) = &spec.requirements {
+        prompt.push_str(&format!("\n## {}\n\n{req}\n", spec.requirements_path));
+    }
+    if let Some(design) = &spec.design {
+        prompt.push_str(&format!("\n## {}\n\n{design}\n", spec.design_path));
+    }
+    if let Some(tasks_md) = &spec.tasks_markdown {
+        prompt.push_str(&format!("\n## {}\n\n{tasks_md}\n", spec.tasks_path));
+    }
+    prompt
+}
+
+async fn spec_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: SpecGetParams = parse(params)?;
+    let state = ctx.state();
+    let workspace = require_workspace(state, &params.workspace_id).await?;
+    let record = windagent_agent::plan::load_spec(&workspace.workspace, &params.spec_id)?;
+    to_value(SpecGetResult {
+        spec_id: record.spec_id,
+        requirements_path: record.requirements_path,
+        design_path: record.design_path,
+        tasks_path: record.tasks_path,
+        tasks: record.tasks,
+    })
+}
+
+async fn spec_update_task(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: SpecUpdateTaskParams = parse(params)?;
+    let state = ctx.state();
+    let workspace = require_workspace(state, &params.workspace_id).await?;
+    let record = windagent_agent::plan::update_spec_task(
+        &workspace.workspace,
+        &params.spec_id,
+        &params.task_id,
+        params.status,
+    )?;
+    let actors: Vec<Arc<SessionActor>> = state
+        .sessions
+        .read()
+        .map(|sessions| {
+            sessions
+                .values()
+                .filter(|actor| actor.workspace_id == params.workspace_id)
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    for actor in actors {
+        let _ = actor.session.emit_spec_updated(&record, None).await;
+        actor.index_now().await;
+    }
+    to_value(SpecUpdateTaskResult {
+        tasks: record.tasks,
+    })
+}
+
 async fn respond(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: PermissionRespondParams = parse(params)?;
     let state = ctx.state();
@@ -325,10 +652,11 @@ async fn respond(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let decision: PermissionDecision = params.decision;
     let mut outcome = Err(ErrorCode::ApprovalInvalid);
     for actor in actors {
-        match actor.session.permissions().respond(
+        match actor.session.permissions().respond_with(
             &params.request_id,
             decision,
             &params.approval_token,
+            params.remember.unwrap_or(false),
         ) {
             Ok(()) => return to_value(PermissionRespondResult {}),
             Err(code) => {

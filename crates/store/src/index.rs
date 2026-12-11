@@ -557,15 +557,21 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
             update_turn_completed(conn, session_id, payload, ts)?;
         }
         StoredEvent::UserMessage(payload) => {
+            let kind = if payload.system.unwrap_or(false) {
+                "system_note"
+            } else {
+                "user_message"
+            };
             conn.execute(
                 "INSERT OR IGNORE INTO items \
                  (session_id, seq, turn_id, item_id, type, ts, text_preview) \
-                 VALUES (?1, ?2, ?3, ?4, 'user_message', ?5, ?6)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     session_id,
                     seq,
                     record.turn_id.as_ref().map(TurnId::as_str),
                     payload.item_id.as_str(),
+                    kind,
                     ts,
                     payload.text_preview
                 ],
@@ -676,6 +682,15 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
         | StoredEvent::TodoUpdated(_)
         | StoredEvent::RoutingDecided(_)
         | StoredEvent::BrowserStep(_)
+        | StoredEvent::ModeChanged(_)
+        | StoredEvent::PlanProposed(_)
+        | StoredEvent::PlanExecuted(_)
+        | StoredEvent::SpecUpdated(_)
+        | StoredEvent::SkillActivated(_)
+        | StoredEvent::HookRan(_)
+        | StoredEvent::MemoryUpdated(_)
+        | StoredEvent::CheckpointCreated(_)
+        | StoredEvent::Rewound(_)
         | StoredEvent::Raw(_) => {}
     }
 

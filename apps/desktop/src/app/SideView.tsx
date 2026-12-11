@@ -5,6 +5,7 @@ import { activeHost, closeWorkspace, openWorkspace } from "../state/runtime";
 import { useUiStore, type ActivityView } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { BrowserSideView } from "../features/browser/BrowserSideView";
+import { ManagerView } from "../features/manager/ManagerView";
 import { ReviewList } from "../features/review/ReviewList";
 import { FileTree } from "../features/workspace/FileTree";
 import { SessionsView } from "../features/workspace/SessionsView";
@@ -14,6 +15,7 @@ const TITLES: Partial<Record<ActivityView, string>> = {
   sessions: vi.shell.activity.sessions,
   review: vi.shell.activity.review,
   browser: vi.shell.activity.browser,
+  manager: vi.manager.title,
 };
 
 function WorkspaceSwitcher({ workspaceId }: { workspaceId: string }) {
@@ -152,6 +154,8 @@ export function SideView({ workspaceId }: { workspaceId: string }) {
           <ReviewList key={workspaceId} workspaceId={workspaceId} />
         ) : activity === "browser" ? (
           <BrowserSideView key={workspaceId} workspaceId={workspaceId} />
+        ) : activity === "manager" ? (
+          <ManagerView host={activeHost()} />
         ) : null}
       </div>
     </aside>

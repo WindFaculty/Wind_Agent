@@ -91,4 +91,16 @@ describe('D1 source, reference and offline output gates', () => {
     expect(() => build(['README.html'])).toThrow('Broken offline link in README.html');
     expect(fs.readFileSync(path.join(output, 'manifest.json'), 'utf8')).toBe(manifest);
   });
+
+  it('replaces images that are not published with their alt text instead of failing the build', () => {
+    fs.mkdirSync(path.join(source, 'evidence'), { recursive: true });
+    fs.writeFileSync(path.join(source, 'evidence', 'shot.png'), 'png');
+    edit('00-gov.html', '</main>',
+      '<img src="evidence/shot.png" alt="Screenshot of the review" style="width:100%"><img src="evidence/shot.png"></main>');
+    expect(build().valid).toBe(true);
+    const page = fs.readFileSync(path.join(output, '00-gov.html'), 'utf8');
+    expect(page).not.toContain('<img');
+    expect(page).toContain('<span>Screenshot of the review (chỉ có trong repo)</span>');
+    expect(page).toContain('<span>evidence/shot.png (chỉ có trong repo)</span>');
+  });
 });

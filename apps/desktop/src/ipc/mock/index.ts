@@ -1,5 +1,7 @@
 import type {
   AgentInfo,
+  AcpAgentConfig,
+  AcpAgentInfo,
   BrowserRunState,
   ChangeSetFile,
   ChangeSetSummary,
@@ -11,11 +13,15 @@ import type {
   FsTreeResult,
   HostSettings,
   HostUpdate,
+  ManagerSummaryResult,
   ModelCatalogEntry,
   ModelRef,
   ProviderInfo,
   ReviewConflict,
   ReviewState,
+  RunDetail,
+  RunState,
+  Schedule,
   SessionItem,
   SessionLoadResult,
   SessionSummary,
@@ -1408,11 +1414,170 @@ export function createMockHost(): HostClient {
       .map(summaryOf);
   }
 
+  const schedules = new Map<string, Schedule>();
+  const runs = new Map<string, RunDetail>();
+  const probedAgents = new Map<string, string>();
+  let nextSchedule = 0;
+  let nextRun = 0;
+
+  function scheduleById(id: string) {
+    const schedule = schedules.get(id);
+    if (!schedule) throw mockError("Không tìm thấy lịch", { code: "not_found" });
+    return schedule;
+  }
+
+  function runById(id: string) {
+    const run = runs.get(id);
+    if (!run) throw mockError("Không tìm thấy lần chạy", { code: "not_found" });
+    return run;
+  }
+
+  const activeRun = (run: RunDetail) => ["queued", "running", "needs_approval"].includes(run.state);
+  const conflict = (run: RunDetail) => mockError("Trạng thái lần chạy đã thay đổi", {
+    code: "run_state_conflict", run_id: run.id, state: run.state,
+  });
+  const notifySchedule = (schedule_id: string) => notify(state, { method: "schedules/changed", params: { schedule_id } });
+  const pendingRuns = () => [...runs.values()].filter((run) => run.state === "needs_approval" && run.pending_approval);
+
+  function recordRun(run: RunDetail, next: RunState) {
+    const wasPending = run.state === "needs_approval";
+    run.state = next;
+    runs.set(run.id, run);
+    const event = { run_id: run.id, schedule_id: run.schedule_id, state: next };
+    notify(state, { method: "runs/changed", params: event });
+    if (wasPending) notify(state, { method: "approvals/changed", params: { pending_count: pendingRuns().length } });
+    return { run_id: run.id, state: next };
+  }
+
+  function cancelRun(run: RunDetail) {
+    run.finished_at_ms = Date.now();
+    run.pending_approval = undefined;
+    return recordRun(run, "cancelled");
+  }
+
+  function requeueRun(run: RunDetail) {
+    run.attempt += 1;
+    run.pending_approval = undefined;
+    run.finished_at_ms = undefined;
+    run.error = undefined;
+    return recordRun(run, "queued");
+  }
+
+  function acpConfigs() {
+    const configs = new Map<string, AcpAgentConfig>(["opencode", "agy"].map((id) => [
+      id, { id, name: id, command: id, args: ["acp"], source: "preset" },
+    ]));
+    for (const config of state.settings.acp_agents) configs.set(config.id?.trim() ? config.id : config.name, config);
+    return configs;
+  }
+
+  const acpSignature = (config: AcpAgentConfig) =>
+    JSON.stringify([config.command, config.args, config.install_method, config.resolved_command]);
+
+  function listAcp(): AcpAgentInfo[] {
+    return [...acpConfigs()].map(([id, config]) => {
+      const probed = probedAgents.get(id) === acpSignature(config);
+      const setting = state.settings.external_agents.find((entry) =>
+        [id, config.name, `acp:${config.name}`].includes(entry.agent));
+      return {
+        id, name: config.name, source: config.source ?? "user", command: config.command,
+        resolved_command: config.resolved_command, probed,
+        enabled: config.source === "preset" && id === "agy" ? probed : setting?.enabled ?? true,
+      };
+    });
+  }
+
   const handlers: {
     [M in Method]?: (
       params: MethodTypes[M]["params"],
     ) => MethodTypes[M]["result"] | Promise<MethodTypes[M]["result"]>;
   } = {
+    "schedule/list": ({ workspace_id }) => ({
+      schedules: structuredClone([...schedules.values()].filter((schedule) =>
+        !workspace_id || schedule.workspace_id === workspace_id)),
+    }),
+    "schedule/upsert": ({ schedule }) => {
+      workspaceById(schedule.workspace_id);
+      if (schedule.id) scheduleById(schedule.id);
+      const eligible = listAcp();
+      const invalidAgent = schedule.delegate_agents?.find((id) => !eligible.some((agent) =>
+        agent.id === id && agent.enabled && agent.probed));
+      if (invalidAgent) throw mockError("Agent ACP chưa đủ điều kiện ủy thác", { code: "acp_not_probed", agent_id: invalidAgent });
+      const now = Date.now();
+      const id = schedule.id ?? `mock-schedule-${++nextSchedule}`;
+      const saved = structuredClone({ ...schedule, id, updated_at_ms: now, created_at_ms: schedules.get(id)?.created_at_ms ?? now });
+      schedules.set(id, saved);
+      notifySchedule(id);
+      return { schedule: structuredClone(saved) };
+    },
+    "schedule/pause": ({ schedule_id, paused }) => {
+      scheduleById(schedule_id).paused = paused;
+      notifySchedule(schedule_id);
+      return { schedule_id, paused };
+    },
+    "schedule/remove": ({ schedule_id }) => {
+      scheduleById(schedule_id);
+      schedules.delete(schedule_id);
+      for (const run of runs.values()) if (run.schedule_id === schedule_id && activeRun(run)) cancelRun(run);
+      notifySchedule(schedule_id);
+      return { schedule_id };
+    },
+    "schedule/run_now": ({ schedule_id }) => {
+      const schedule = scheduleById(schedule_id);
+      const active = [...runs.values()].find((run) => run.schedule_id === schedule_id && activeRun(run));
+      if (active) throw conflict(active);
+      return recordRun({
+        id: `mock-run-${++nextRun}`, schedule_id, workspace_id: schedule.workspace_id,
+        prompt: schedule.prompt, mode: schedule.mode ?? "normal", isolation: schedule.isolation ?? "worktree",
+        model_ref: schedule.model_ref, delegate_agents: schedule.delegate_agents, mcp_servers: schedule.mcp_servers,
+        due_at_ms: Date.now(), state: "queued", attempt: 1, catch_up: false, merge_state: "none",
+        spent_usd: "0", tokens_used: 0, turns_used: 0,
+      }, "queued");
+    },
+    "run/list": ({ schedule_id, workspace_id, state: runState, limit = 50 }) => ({
+      runs: structuredClone([...runs.values()].reverse().filter((run) =>
+        (!schedule_id || run.schedule_id === schedule_id) && (!workspace_id || run.workspace_id === workspace_id)
+        && (!runState || run.state === runState)).slice(0, Math.min(200, Math.max(1, limit)))),
+    }),
+    "run/get": ({ run_id }) => ({ run: structuredClone(runById(run_id)) }),
+    "run/cancel": ({ run_id }) => {
+      const run = runById(run_id);
+      if (!activeRun(run) && run.state !== "interrupted") throw conflict(run);
+      return cancelRun(run);
+    },
+    "run/retry": ({ run_id }) => {
+      const run = runById(run_id);
+      if (run.state !== "failed" && run.state !== "interrupted") throw conflict(run);
+      return requeueRun(run);
+    },
+    "approvals/list": ({ workspace_id }) => ({
+      approvals: pendingRuns().flatMap((run) => run.pending_approval && (!workspace_id || run.workspace_id === workspace_id)
+        ? [{ ...run.pending_approval, run_id: run.id, schedule_id: run.schedule_id, since_at_ms: run.finished_at_ms ?? run.due_at_ms }]
+        : []),
+    }),
+    "approvals/decide": ({ run_id, action_key, decision }) => {
+      const run = runById(run_id);
+      if (run.state !== "needs_approval" || run.pending_approval?.action_key !== action_key) throw conflict(run);
+      return decision === "deny" ? cancelRun(run) : requeueRun(run);
+    },
+    "manager/summary": () => {
+      const counts_by_state: ManagerSummaryResult["counts_by_state"] = {};
+      for (const run of runs.values()) counts_by_state[run.state] = (counts_by_state[run.state] ?? 0) + 1;
+      return { counts_by_state };
+    },
+    "background/set_enabled": ({ enabled }) => {
+      state.settings.background = { ...state.settings.background, enabled };
+      return { enabled };
+    },
+    "acp/registry": () => ({ agents: [], stale: false }),
+    "acp/agents/list": () => ({ agents: listAcp() }),
+    "acp/agents/probe": ({ agent_id }) => {
+      const config = acpConfigs().get(agent_id);
+      if (!config) return { agent_id, reachable: false, capabilities: [], error: "Không tìm thấy agent ACP" };
+      probedAgents.set(agent_id, acpSignature(config));
+      return { agent_id, reachable: true, protocol_version: 1, capabilities: [] };
+    },
+
     "host/status": () => ({
       version: "0.1.0-mock",
       profile: "dev",

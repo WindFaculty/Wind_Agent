@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-050">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR-G5-003 · Client MCP hai thế hệ bằng rmcp · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Quyết định kiến trúc</a></li>
+        <li aria-current="page">G5-003 · Client MCP</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Sổ ADR</a></li>
+        <li><a href="ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="ADR-G5-003-mcp-client.html" aria-current="page">G5-003 · Client MCP</a></li>
+        <li><a href="ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ADR-050" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G5 Architecture Decision Record</p>
+          <h1>ADR-G5-003 · Client MCP hai thế hệ bằng rmcp</h1>
+          <p class="lede">Client MCP bằng rmcp 3.12.x ở chế độ <code>Auto</code> hai thế hệ 2026-07-28 và 2025-11-25, tiến trình stdio do WindAgent sinh và chứa trong Job Object, streamable HTTP với OAuth lưu token trong Credential Manager; riêng GitHub MCP dùng <code>client_id</code> tiền đăng ký của GitHub App với PKCE S256 vì GitHub không có CIMD hay DCR.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ADR-050</code></dd></div>
+            <div><dt>Loại</dt><dd>adr</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ADR-G5-003" data-type="adr" data-status="in-review">
+            <h2>Trạng thái và định danh quyết định</h2>
+            <dl class="metadata">
+              <div><dt>Decision ID</dt><dd><code>ADR-G5-003</code> (Document <code>DOC-ADR-050</code>)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">Chờ duyệt văn bản</span> · hướng quyết định theo câu trả lời của chủ dự án ngày 08/12/2026, nghiên cứu và PoC G5</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-TOOL-001</code> · <code>MOD-HOST-001</code> · <code>MOD-PROTO-001</code></dd></div>
+            </dl>
+
+            <h3 id="context">Bối cảnh</h3>
+            <p>WindAgent chưa có client MCP; M2 đã chủ ý dời MCP sang M3. Chủ dự án chọn các server sẽ dùng gồm GitHub qua HTTP từ xa cần xác thực, server thiết kế như Stitch/Figma, server tra cứu tài liệu và server cục bộ qua stdio như DB hay server tự viết (Q-M3-06). Client vì thế phải có cả stdio lẫn streamable HTTP kèm OAuth/token.</p>
+            <p>Đặc tả MCP 2026-07-28 bỏ handshake <code>initialize</code> và phiên HTTP: mỗi request mang phiên bản và năng lực trong <code>_meta</code>, thêm <code>server/discover</code>, còn Tasks thành extension. SDK Rust chính thức rmcp 3.12.1 triển khai ổn định bản 2026-07-28 và tương thích 2025-11-25 trở về trước, nhưng phải dùng <code>ClientLifecycleMode::Auto</code> mới có hành vi mới; kho credential mặc định của rmcp chỉ nằm trong bộ nhớ nên Host phải tự lưu token bền. rmcp tự nó không giết cây tiến trình trên Windows.</p>
+            <p>PoC-G5-001 (P1a) đã chạy đạt: client <code>Auto</code> với <code>[2026-07-28, 2025-11-25]</code> nhận đúng cả hai thế hệ trên stdio lẫn HTTP. Server npm qua <code>npx</code> sẵn sàng warm trong 1,29 s, 20 lần gọi <code>echo</code> cho trung vị 0,64 ms; server tự viết khởi động stdio warm 73 ms, HTTP connect 1,3 ms ở bản mới và 5,2 ms ở bản cũ; gọi tool 0,5–1,5 ms. Kiểm chứng trong PoC cũng cho biết <code>process-wrap</code> chỉ giết cây khi bọc cả <code>CreationFlags</code>, <code>JobObject</code> và <code>KillOnDrop</code>, và tên tool dạng <code>mcp__server__tool</code> dài tối đa 64 ký tự kèm hậu tố băm đạt 5/5 unit test. Về duyệt theo annotation, hàm Auto/Ask thuần theo <code>readOnly/destructive/idempotent/openWorld</code> cho kết quả 14 trong 23 tool của server-everything tự chạy, còn lại phải hỏi.</p>
+            <p>Thăm dò GitHub MCP không xác thực cho kết quả quan trọng: <code>api.githubcopilot.com/mcp/</code> trả 401, metadata tài nguyên trỏ tới máy chủ OAuth của github.com, có PKCE S256 nhưng <strong>không có CIMD và không có Dynamic Client Registration</strong>. Vì vậy luồng đăng ký client tự động của rmcp không dùng được với GitHub. Phần đăng nhập thật P1b chưa chạy, chờ chủ dự án cấp <code>client_id</code> của GitHub App hoặc PAT.</p>
+
+            <h3 id="assumptions">Giả định</h3>
+            <ul>
+              <li>Chủ dự án tạo một GitHub App của WindAgent để lấy <code>client_id</code> tiền đăng ký cho luồng OAuth, hoặc cung cấp PAT làm dự phòng; không có một trong hai thì nhánh GitHub không đăng nhập được và P1b vẫn chờ.</li>
+              <li>Các server mục tiêu hoặc nói 2026-07-28, hoặc nói một thế hệ trước đó có <code>initialize</code>; client hai thế hệ dò thế hệ một lần rồi nhớ theo server.</li>
+              <li>Chính sách khởi động lười và khởi động lại tự động sau khi server sập chưa được chốt trong nguồn; thiết kế G5 quyết định hai hành vi này.</li>
+            </ul>
+
+            <h3 id="alternatives">Phương án đã cân nhắc</h3>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="adrg5-3-alt">
+              <table>
+                <caption id="adrg5-3-alt">So sánh cách làm client MCP cho WindAgent</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Phương án</th>
+                    <th scope="col">Nội dung</th>
+                    <th scope="col">Đánh giá</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">A · rmcp 3.12.x chế độ Auto, tiến trình do WindAgent sở hữu (chọn)</th>
+                    <td>Dùng rmcp làm engine giao thức với <code>Auto</code> hai thế hệ; server stdio do WindAgent sinh trong Job Object; token lưu trong Credential Manager; duyệt theo annotation với khóa ghi nhớ gồm server, tool và hash schema.</td>
+                    <td>P1a đã kiểm chứng cả hai thế hệ trên hai transport và cây tiến trình qua <code>npx</code> được Job giết sạch. Đổi lại phải tự sở hữu vòng đời tiến trình và kho token, vì mặc định của rmcp không làm hai việc đó.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">B · Tự viết client MCP từ đầu</th>
+                    <td>Không dùng rmcp, tự cài đặt dò hai thế hệ, <code>_meta</code>, <code>server/discover</code> và OAuth.</td>
+                    <td>Phải làm lại toàn bộ phần dò thế hệ, xử lý lỗi <code>-32022</code> và đăng ký OAuth mà rmcp đã có; không có lợi thế nào được ghi trong nguồn để bù cho chi phí đó.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">C · Chỉ hỗ trợ thế hệ cũ 2025-11-25</th>
+                    <td>Client chỉ đi đường handshake <code>initialize</code> như các SDK trước đây.</td>
+                    <td>Server mới theo 2026-07-28 không còn handshake này; client sẽ mất khả năng nối các server chỉ nói bản mới, trái với hướng spec hiện tại mà rmcp đã ổn định.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">D · Giao vòng đời stdio cho rmcp mặc định</th>
+                    <td>Để rmcp tự sinh tiến trình con bằng <code>process-wrap</code> mặc định, không bọc Job Object riêng.</td>
+                    <td>PoC loại: thiếu <code>KillOnDrop</code> thì <code>KILL_ON_JOB_CLOSE</code> không được đặt, và cây <code>npx</code> bốn tiến trình để lại mồ côi; <code>stderr</code> mặc định kế thừa còn làm hỏng giao diện.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 id="decision">Quyết định</h3>
+            <ol>
+              <li><strong>Engine rmcp 3.12.x với <code>ClientLifecycleMode::Auto</code>.</strong> Thứ tự phiên bản ưu tiên <code>[2026-07-28, 2025-11-25]</code>, phiên bản legacy là 2025-11-25; thế hệ đã dò được nhớ theo từng server. Timeout mặc định theo mẫu đã khảo sát: khởi động 30 s, đọc catalog 30 s, gọi tool 300 s, mỗi server ghi đè được. Các feature của rmcp gồm <code>client</code>, <code>transport-child-process</code>, <code>transport-streamable-http-client-reqwest</code>, <code>auth</code> và <code>which-command</code>.</li>
+              <li><strong>Tiến trình stdio do WindAgent sở hữu.</strong> Mọi server stdio sinh qua nền tiến trình chung của ADR-G5-001: <code>process-wrap</code> với <code>CreationFlags(CREATE_NO_WINDOW)</code>, <code>JobObject</code> và <code>KillOnDrop</code>, môi trường theo danh sách trắng, <code>stderr</code> vào vòng đệm giới hạn. Tên chương trình phân giải qua <code>PATH</code>/<code>PATHEXT</code> để chạy được shim <code>.cmd</code> như <code>npx</code>.</li>
+              <li><strong>Streamable HTTP và OAuth.</strong> Server HTTP từ xa nối bằng streamable HTTP; token lưu trong Windows Credential Manager do Host triển khai cho rmcp, không dùng kho trong bộ nhớ mặc định. Thứ tự đăng ký client là tiền đăng ký, rồi CIMD khi máy chủ xác thực quảng bá hỗ trợ, rồi DCR. Callback OAuth quay về loopback <code>127.0.0.1</code> với cổng tạm, token khóa theo issuer và kiểm tra <code>iss</code> theo đặc tả mới.</li>
+              <li><strong>GitHub MCP dùng client_id tiền đăng ký.</strong> Vì GitHub không có CIMD và không có DCR, WindAgent đăng ký một GitHub App của riêng mình và dùng <code>client_id</code> đó với PKCE S256 và redirect loopback; PAT là phương án dự phòng. Luồng này mới được thăm dò ở mức 401 và metadata, đăng nhập thật thuộc P1b chưa chạy.</li>
+              <li><strong>Tên tool và cấu hình nhập.</strong> Tool MCP mang tên <code>mcp__server__tool</code>, làm sạch ký tự và dài tối đa 64 ký tự kèm hậu tố băm như dạng PoC đã kiểm chứng. Cấu hình nhập theo đối tượng <code>mcpServers</code> kiểu Claude gồm <code>command</code>/<code>args</code>/<code>env</code> cho stdio hoặc <code>url</code>/<code>headers</code> cho HTTP; bí mật môi trường không lưu dạng văn bản trần trong settings mà qua đường credential hiện có. Kết quả tool luôn bọc nhãn nội dung không tin cậy như các kết quả tool khác.</li>
+              <li><strong>Duyệt theo annotation.</strong> Chỉ tool có <code>readOnlyHint = true</code> tường minh mới tự chạy; tool ghi, destructive, open-world hoặc thiếu annotation đều hỏi người dùng. Annotation chỉ dùng để tự chạy khi catalog lấy trực tiếp từ server, không dùng annotation đọc từ cache. Quyết định đồng ý được nhớ theo khóa gồm server, tool và hash schema, để tool đổi schema thì phải hỏi lại.</li>
+              <li><strong>HTTP không bỏ qua chính sách mạng.</strong> URL server từ xa vẫn chịu kiểm tra SSRF và phê duyệt mạng hiện có của host. Việc dùng lại hạng mục quyền sẵn có hay thêm hạng mục mới cho MCP do thiết kế G5 quyết định.</li>
+            </ol>
+
+            <h3 id="consequences">Hệ quả</h3>
+            <ul>
+              <li>Thêm dependency rmcp 3.12.x và một tầng Host sở hữu tiến trình cùng kho token, thay vì dựa vào mặc định trong bộ nhớ của rmcp.</li>
+              <li>Thêm mục cấu hình MCP trong settings của Host và các điểm chạm protocol cho tên tool, quyền và cấu hình mới.</li>
+              <li>Nhánh GitHub phụ thuộc việc chủ dự án tạo GitHub App lấy <code>client_id</code> hoặc cấp PAT; tới khi đó tính năng GitHub MCP chỉ ở mức thăm dò.</li>
+            </ul>
+
+            <h3 id="affected-ids">ID bị ảnh hưởng</h3>
+            <ul>
+              <li><a data-ref="MOD-TOOL-001" data-relation="references" href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001 · Tools, Policy, Sandbox &amp; Integrations</a> · <a data-ref="MOD-HOST-001" data-relation="references" href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001 · Runtime Host &amp; Process Lifecycle</a> · <a data-ref="MOD-PROTO-001" data-relation="references" href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001 · Protocol &amp; Versioned Contracts</a></li>
+              <li><a data-ref="ADR-G3-001" data-relation="references" href="ADR-G3-001-protocol-v3-acp.html#ADR-G3-001">ADR-G3-001 · Protocol v3 (ACP)</a> · <a data-ref="ADR-G3-005" data-relation="references" href="ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động</a></li>
+              <li>Phụ thuộc: <a data-ref="ADR-G5-001" data-relation="references" href="ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001 · Nền tiến trình Host và cổng chế độ phía Rust</a></li>
+            </ul>
+
+            <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
+            <p>Xem xét lại khi P1b chạy đăng nhập GitHub thật: nếu <code>client_id</code> tiền đăng ký với PKCE S256 không được GitHub chấp nhận thì phải đổi riêng nhánh GitHub. Cũng xem xét lại nếu GitHub bổ sung CIMD hoặc DCR, hoặc rmcp đổi hành vi <code>Auto</code>. Rollback là tắt từng server MCP trong cấu hình; các tool còn lại của agent không bị ảnh hưởng.</p>
+
+            <h3 id="evidence">Bằng chứng &amp; nghiên cứu</h3>
+            <ul>
+              <li><a data-ref="RSR-G5-002" data-relation="justified-by" href="../G5/oss-research.html#RSR-G5-002">RSR-G5-002 · Client MCP bằng Rust</a> · <a data-ref="RSR-G5-006" data-relation="justified-by" href="../G5/oss-research.html#RSR-G5-006">RSR-G5-006 · Bản đồ tích hợp vào WindAgent</a></li>
+              <li><a data-ref="POC-G5-001" data-relation="justified-by" href="../G5/poc-results.html#POC-G5-001">POC-G5-001 · Client MCP bằng rmcp 3.12.1 trên Windows</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="ADR-G5-002-agent-skills.html"><span>← Trước</span>G5-002 · Agent Skills</a>
+          <a class="next" href="ADR-G5-004-hooks.html"><span>Tiếp →</span>G5-004 · Hooks</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ADR-050</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G5-003-mcp-client.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ADR-G5-003">Trạng thái và định danh quyết định</a>
+          <ul>
+            <li><a href="#context">Bối cảnh</a></li>
+            <li><a href="#assumptions">Giả định</a></li>
+            <li><a href="#alternatives">Phương án đã cân nhắc</a></li>
+            <li><a href="#decision">Quyết định</a></li>
+            <li><a href="#consequences">Hệ quả</a></li>
+            <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+            <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
+            <li><a href="#evidence">Bằng chứng &amp; nghiên cứu</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

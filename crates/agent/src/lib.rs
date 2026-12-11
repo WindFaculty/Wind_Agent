@@ -8,25 +8,56 @@
 //! command runner (DES-G3-032).
 
 pub mod browser_agent;
+pub mod checkpoint;
 pub mod context;
 pub mod exec;
 pub mod external;
+pub mod hooks;
 pub mod loop_;
+pub mod lsp;
+pub mod memory;
+pub mod mode_gate;
 pub mod permission;
+pub mod plan;
 pub mod prompt;
 pub mod session;
 pub mod sink;
+pub mod skills;
 pub mod subagent;
 pub mod tools;
 pub mod turn;
 
-pub use context::{CompactionRecord, Thresholds, plan_compaction};
+pub use checkpoint::{CapturedCheckpoint, CheckpointService};
+pub use context::{
+    CompactionRecord, ContextLogEntry, ReplayedContext, SystemExtraSegments, Thresholds,
+    apply_rewound, build_messages, build_messages_from_log, build_system_extra, plan_compaction,
+    replay_context,
+};
 pub use exec::{
     CommandResult, DEFAULT_TIMEOUT, ExecError, MAX_TIMEOUT, OutputPreview, OutputSink, RunSpec,
     RunStatus, Shell, ShellFlavor, run_command,
 };
 pub use external::{ExternalContext, ExternalLoopback};
-pub use permission::{PermissionBroker, WaitOutcome};
+pub use hooks::{
+    AfterToolEffect, AfterToolHookInput, BeforeToolDecision, BeforeToolHookInput,
+    HookLifecycleOutcome, InterruptHookInput, NoopToolHookRunner, SessionEndHookInput,
+    SessionStartHookInput, StopHookInput, ToolHookRunner, UserPromptHookInput,
+};
+pub use loop_::{BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER};
+pub use memory::{
+    ExtractionOutcome, ExtractionRunReport, MAX_INJECTED_MEMORY_TOKENS, MAX_MEMORY_FILE_TOKENS,
+    ScopeExtractionLocks, USER_INJECT_BASE_TOKENS, WORKSPACE_INJECT_BASE_TOKENS, add_entry,
+    build_prompt_memory_segment, build_prompt_memory_segment_from_dirs, delete_entry,
+    extract_session_memories, filter_memory_evidence, filter_memory_markdown, filter_memory_text,
+    find_entry_scope, has_new_user_messages, list_memories, list_scope_entries,
+    render_memory_markdown, scope_dir_from_roots, scope_memory_dir, truncate_to_tokens, undo_batch,
+    update_entry,
+};
+pub use mode_gate::{mode_gate_allows, mode_gate_check};
+pub use permission::{
+    BackgroundGuard, BackgroundOptions, BackgroundVerdict, PermissionBroker, WaitOutcome,
+};
+pub use plan::ProposedPlanRecord;
 pub use session::{
     DEFAULT_MAX_STEPS, Item, PreparedSummary, RESUME_NOTE, ReviewEvent, SNAPSHOT_PAGE_LIMIT,
     Session, SessionError, SessionLoadParams, SessionParams, SnapshotPage,

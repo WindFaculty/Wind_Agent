@@ -299,6 +299,16 @@ pub fn is_scrubbed_variable(name: &OsStr) -> bool {
         || name.starts_with("NVIDIA_API")
         || name.starts_with("ANTHROPIC")
         || name.starts_with("OPENAI")
+        || name.ends_with("_TOKEN")
+        || name.contains("_SECRET")
+        || name.contains("PASSWORD")
+        || name.ends_with("_PAT")
+        || name == "DATABASE_URL"
+        || name.starts_with("AWS_")
+        || name.starts_with("AZURE_")
+        || name.starts_with("GH_")
+        || name.starts_with("GITHUB_")
+        || name == "NPM_TOKEN"
 }
 
 fn scrubbed_environment_from<I>(variables: I) -> Vec<(std::ffi::OsString, std::ffi::OsString)>
@@ -348,41 +358,52 @@ pub async fn run_command(
     let mut backend = SandboxBackend::JobOnly;
     let mut sandbox_note = None;
     let mut sandbox_run = None;
-    if let Some(config) = &spec.sandbox
-        && config.mode == SandboxMode::Restricted
-        && !config.network
-    {
-        if config.fail_restricted_for_test {
-            sandbox_note = Some("restricted sandbox disabled by test hook".to_string());
-            eprintln!(
-                "windagent: restricted sandbox disabled by test hook; falling back to job_only"
-            );
-        } else {
-            let env = environment.get_or_insert_with(|| std::env::vars_os().collect());
-            match prepare_sandbox(config, env) {
-                Ok(run) => {
-                    match job.set_process_memory_limit(sandbox::PROCESS_MEMORY_LIMIT_BYTES) {
-                        Ok(()) => {
-                            backend = SandboxBackend::Restricted;
-                            sandbox_run = Some(run);
-                        }
-                        Err(error) => {
-                            sandbox_note = Some(format!(
-                                "restricted sandbox setup failed ({error}); ran with job_only"
-                            ));
-                            eprintln!(
-                                "windagent: restricted sandbox setup failed ({error}); falling back to job_only"
-                            );
-                        }
-                    }
-                }
+    let mut is_revoked = false;
+    if let Some(config) = &spec.sandbox {
+        is_revoked = if config.mode == SandboxMode::Restricted {
+            match sandbox::is_workspace_write_revoked(&config.profile_root, &config.workspace_root)
+            {
+                Ok(revoked) => revoked,
                 Err(error) => {
-                    sandbox_note = Some(format!(
-                        "restricted sandbox setup failed ({error}); ran with job_only"
-                    ));
-                    eprintln!(
-                        "windagent: restricted sandbox setup failed ({error}); falling back to job_only"
-                    );
+                    return Err(ExecError::Platform(format!(
+                        "không thể xác minh quyền ghi workspace có bị thu hồi hay không: {error}"
+                    )));
+                }
+            }
+        } else {
+            false
+        };
+        let env = environment.get_or_insert_with(|| std::env::vars_os().collect());
+        match decide_sandbox_execution(
+            config.mode,
+            config.network,
+            is_revoked,
+            config.fail_restricted_for_test,
+            |read_only| prepare_sandbox(config, env, read_only),
+        )? {
+            SandboxExecution::JobOnly { note } => {
+                if let Some(message) = note {
+                    eprintln!("windagent: {message}");
+                    sandbox_note = Some(message);
+                }
+            }
+            SandboxExecution::Restricted(run) => {
+                match job.set_process_memory_limit(sandbox::PROCESS_MEMORY_LIMIT_BYTES) {
+                    Ok(()) => {
+                        backend = SandboxBackend::Restricted;
+                        sandbox_run = Some(run);
+                    }
+                    Err(error) if is_revoked => {
+                        return Err(platform_error(error));
+                    }
+                    Err(error) => {
+                        sandbox_note = Some(format!(
+                            "restricted sandbox setup failed ({error}); ran with job_only"
+                        ));
+                        eprintln!(
+                            "windagent: restricted sandbox setup failed ({error}); falling back to job_only"
+                        );
+                    }
                 }
             }
         }
@@ -396,7 +417,9 @@ pub async fn run_command(
     };
     let mut child = match spawned {
         Ok(child) => child,
-        Err(error) if sandbox_run.is_some() && error.op() != "CreateProcessAsUserW" => {
+        Err(error)
+            if sandbox_run.is_some() && !is_revoked && error.op() != "CreateProcessAsUserW" =>
+        {
             eprintln!("windagent: restricted sandbox failed ({error}); falling back to job_only");
             sandbox_note = Some(format!(
                 "restricted sandbox failed ({error}); ran with job_only"
@@ -532,18 +555,72 @@ fn set_environment(
     environment.push((name.into(), value.as_os_str().to_os_string()));
 }
 
-/// Ensure the persistent profile and workspace grants, create the per-run
-/// scratch (which inherits the profile ACE), and point TEMP/TMP and package
-/// caches inside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SandboxExecution<T> {
+    JobOnly { note: Option<String> },
+    Restricted(T),
+}
+
+/// Decides how a command executes under sandbox rules (SEC-G5-009, DES-G5-013).
+///
+/// When `revoked` is true in `SandboxMode::Restricted`, the command MUST
+/// prepare a read-only grant (without the workspace write ACE) and MUST fail
+/// closed if preparation fails or is disabled; it never falls back to `JobOnly`.
+pub fn decide_sandbox_execution<T>(
+    mode: SandboxMode,
+    network: bool,
+    revoked: bool,
+    fail_for_test: bool,
+    prepare: impl FnOnce(bool) -> Result<T, String>,
+) -> Result<SandboxExecution<T>, ExecError> {
+    if mode == SandboxMode::Restricted && revoked {
+        if fail_for_test {
+            return Err(ExecError::Platform(
+                "quyền ghi workspace đã bị thu hồi và sandbox chỉ đọc bị vô hiệu hóa".to_string(),
+            ));
+        }
+        let grant = prepare(true).map_err(|error| {
+            ExecError::Platform(format!(
+                "quyền ghi workspace đã bị thu hồi và không chuẩn bị được sandbox chỉ đọc: {error}"
+            ))
+        })?;
+        return Ok(SandboxExecution::Restricted(grant));
+    }
+
+    if mode != SandboxMode::Restricted || network {
+        return Ok(SandboxExecution::JobOnly { note: None });
+    }
+
+    if fail_for_test {
+        return Ok(SandboxExecution::JobOnly {
+            note: Some("restricted sandbox disabled by test hook".to_string()),
+        });
+    }
+
+    match prepare(false) {
+        Ok(grant) => Ok(SandboxExecution::Restricted(grant)),
+        Err(error) => Ok(SandboxExecution::JobOnly {
+            note: Some(format!(
+                "restricted sandbox setup failed ({error}); ran with job_only"
+            )),
+        }),
+    }
+}
+
+/// Ensure the persistent profile grant (and workspace grant when not read-only),
+/// create the per-run scratch (which inherits the profile ACE), and point
+/// TEMP/TMP and package caches inside it.
 fn prepare_sandbox(
     config: &SandboxSpec,
     environment: &mut Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    read_only: bool,
 ) -> Result<SandboxGrant, String> {
-    let grant = SandboxGrant::prepare(
-        &config.profile_root,
-        &config.workspace_root,
-        &sandbox_run_id(),
-    )
+    let run_id = sandbox_run_id();
+    let grant = if read_only {
+        SandboxGrant::prepare_read_only(&config.profile_root, &run_id)
+    } else {
+        SandboxGrant::prepare(&config.profile_root, &config.workspace_root, &run_id)
+    }
     .map_err(|error| error.to_string())?;
     let cache = config.profile_root.join("sandbox").join("cache");
     set_environment(environment, "TEMP", grant.scratch());
@@ -624,5 +701,132 @@ mod tests {
         assert!(!is_scrubbed_variable(OsStr::new("PATH")));
         assert!(is_scrubbed_variable(OsStr::new("openai_api_key")));
         assert!(is_scrubbed_variable(OsStr::new("windagent_test_secret")));
+    }
+
+    #[test]
+    fn is_scrubbed_variable_covers_existing_and_m3a_patterns() {
+        let cases: &[(&str, bool)] = &[
+            // Existing patterns (must keep existing behavior)
+            ("WINDAGENT_ENCRYPTION_KEY", true),
+            ("windagent_home", true),
+            ("SOME_API_KEY", true),
+            ("custom_api_key", true),
+            ("OPENROUTER_API_KEY", true),
+            ("openrouter_key", true),
+            ("NVIDIA_API_KEY", true),
+            ("nvidia_api_token", true),
+            ("ANTHROPIC_AUTH_TOKEN", true),
+            ("anthropic_version", true),
+            ("OPENAI_BASE_URL", true),
+            ("openai_org", true),
+            // New M3a patterns (SEC-G5-002 / TASK-G5-003)
+            ("FAKE_API_TOKEN", true),
+            ("auth_token", true),
+            ("NPM_TOKEN", true),
+            ("npm_token", true),
+            ("CLIENT_SECRET", true),
+            ("client_secret_value", true),
+            ("MY_SECRET_KEY", true),
+            ("my_secret", true),
+            ("PASSWORD", true),
+            ("DB_PASSWORD", true),
+            ("postgres_password_file", true),
+            ("MyPasswordHash", true),
+            ("DEVOPS_PAT", true),
+            ("personal_pat", true),
+            ("DATABASE_URL", true),
+            ("database_url", true),
+            ("Database_Url", true),
+            ("AWS_ACCESS_KEY_ID", true),
+            ("aws_secret_access_key", true),
+            ("AWS_REGION", true),
+            ("AZURE_CLIENT_ID", true),
+            ("azure_tenant_id", true),
+            ("GH_TOKEN", true),
+            ("gh_host", true),
+            ("GITHUB_TOKEN", true),
+            ("github_actions", true),
+            ("GITHUB_PAT", true),
+            // Must NOT be scrubbed
+            ("PATH", false),
+            ("PATHEXT", false),
+            ("HOMEPATH", false),
+            ("COMSPEC", false),
+            ("SYSTEMROOT", false),
+            ("WINDIR", false),
+            ("TEMP", false),
+            ("TMP", false),
+            ("USERPROFILE", false),
+            ("APPDATA", false),
+            ("LOCALAPPDATA", false),
+            ("MY_API_KEYSTORE", false),
+            ("MAX_TOKENS", false),
+            ("TOKENIZER", false),
+            ("SECRETARY", false),
+            ("AWESOME_VAR", false),
+            ("GHOST_MODE", false),
+            ("DATABASE_URL_EXTRA", false),
+            ("CUSTOM_DECLARED_VAR", false),
+        ];
+
+        for &(name, expected) in cases {
+            assert_eq!(
+                is_scrubbed_variable(OsStr::new(name)),
+                expected,
+                "unexpected scrub decision for {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn revoked_workspace_sandbox_decision_is_read_only_and_fail_closed() {
+        // Revoked + prepare ok -> Restricted(read_only = true), never JobOnly.
+        let mut saw_read_only = None;
+        let ok = decide_sandbox_execution(SandboxMode::Restricted, false, true, false, |ro| {
+            saw_read_only = Some(ro);
+            Ok("ro-grant")
+        })
+        .expect("revoked + prepare ok must succeed");
+        assert_eq!(saw_read_only, Some(true));
+        assert_eq!(ok, SandboxExecution::Restricted("ro-grant"));
+
+        // Even with network = true, a revoked restricted workspace must NOT fall back to JobOnly.
+        let ok_net = decide_sandbox_execution(SandboxMode::Restricted, true, true, false, |ro| {
+            assert!(ro);
+            Ok("ro-grant-net")
+        })
+        .expect("revoked + network must still use read-only restricted");
+        assert_eq!(ok_net, SandboxExecution::Restricted("ro-grant-net"));
+
+        // Revoked + prepare fails -> refused (Err), never falls back to JobOnly.
+        let refused =
+            decide_sandbox_execution::<&str>(SandboxMode::Restricted, false, true, false, |_| {
+                Err("acl boom".to_string())
+            })
+            .expect_err("revoked + prepare failure must refuse");
+        assert!(refused.to_string().contains("acl boom"), "{refused}");
+
+        // Revoked + fail_for_test -> refused (Err), never falls back to JobOnly.
+        let refused_hook =
+            decide_sandbox_execution::<&str>(SandboxMode::Restricted, false, true, true, |_| {
+                Ok("unused")
+            })
+            .expect_err("revoked + test hook must refuse");
+        assert!(
+            matches!(refused_hook, ExecError::Platform(_)),
+            "{refused_hook}"
+        );
+
+        // Non-revoked + prepare fails -> preserves existing job_only fallback note.
+        let fallback =
+            decide_sandbox_execution::<&str>(SandboxMode::Restricted, false, false, false, |ro| {
+                assert!(!ro);
+                Err("transient".to_string())
+            })
+            .expect("non-revoked falls back to job_only");
+        assert!(matches!(
+            fallback,
+            SandboxExecution::JobOnly { note: Some(_) }
+        ));
     }
 }

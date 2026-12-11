@@ -5,7 +5,7 @@
 mod context;
 mod handlers;
 
-use std::{collections::HashMap, io, sync::Arc};
+use std::{collections::HashMap, future::Future, io, pin::Pin, sync::Arc};
 
 use serde_json::{Map, Value};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
@@ -13,7 +13,7 @@ use windagent_protocol::{
     JSON_RPC,
     v3::{
         CAPABILITIES, ClientMethod, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HEALTH, INITIALIZE,
-        SHUTDOWN,
+        RpcError, SHUTDOWN,
     },
 };
 
@@ -23,9 +23,17 @@ pub(crate) use context::{Handler, HostContext};
 pub use context::{Notifier, ShutdownHook};
 
 #[derive(Clone, Copy)]
+enum HandlerEntry {
+    Standard(Handler),
+    Detailed(fn(Arc<HostContext>, Value) -> DetailedFuture),
+}
+
+type DetailedFuture = Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send>>;
+
+#[derive(Clone, Copy)]
 pub(crate) struct RegisteredHandler {
     capability: &'static str,
-    handler: Handler,
+    handler: HandlerEntry,
 }
 
 #[derive(Default)]
@@ -44,7 +52,22 @@ impl Router {
             method,
             RegisteredHandler {
                 capability,
-                handler,
+                handler: HandlerEntry::Standard(handler),
+            },
+        );
+    }
+
+    pub(crate) fn register_detailed(
+        &mut self,
+        method: &'static str,
+        capability: &'static str,
+        handler: fn(Arc<HostContext>, Value) -> DetailedFuture,
+    ) {
+        self.entries.insert(
+            method,
+            RegisteredHandler {
+                capability,
+                handler: HandlerEntry::Detailed(handler),
             },
         );
     }
@@ -203,7 +226,13 @@ async fn dispatch(router: Arc<Router>, context: Arc<HostContext>, body: Vec<u8>)
         return;
     }
 
-    match (entry.handler)(Arc::clone(&context), params).await {
+    let result = match entry.handler {
+        HandlerEntry::Standard(handler) => handler(Arc::clone(&context), params)
+            .await
+            .map_err(RpcError::from_code),
+        HandlerEntry::Detailed(handler) => handler(Arc::clone(&context), params).await,
+    };
+    match result {
         Ok(result) => {
             context.send_result(id, result).await;
             if method == SHUTDOWN {
@@ -211,12 +240,12 @@ async fn dispatch(router: Arc<Router>, context: Arc<HostContext>, body: Vec<u8>)
                 std::process::exit(0);
             }
         }
-        Err(code) => {
+        Err(error) => {
             context.state().log.log(
                 "handler_failed",
-                serde_json::json!({ "method": method, "code": code.as_str() }),
+                serde_json::json!({ "method": method, "code": error.data.as_str() }),
             );
-            context.send_error(id, code).await
+            context.send_rpc_error(id, error).await
         }
     }
 }

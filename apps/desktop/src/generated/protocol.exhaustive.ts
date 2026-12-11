@@ -50,6 +50,24 @@ export function describeSessionUpdate(update: SessionUpdate): string {
       return `subagent ${update.child_session_id} ${update.status}`;
     case "turn_completed":
       return `turn ${update.turn_id} ${update.state}`;
+    case "mode_changed":
+      return `mode ${update.previous_mode} -> ${update.mode} (${update.source})`;
+    case "plan_proposed":
+      return `plan ${update.plan_id} (${update.path})`;
+    case "plan_executed":
+      return `plan ${update.plan_id} -> ${update.target_session_id} (${update.place})`;
+    case "spec_updated":
+      return `spec ${update.spec_id} (${update.tasks.length} tasks)`;
+    case "skill_activated":
+      return `skill ${update.skill_name} (${update.source})`;
+    case "hook_ran":
+      return `hook ${update.hook_id} ${update.event} (${update.outcome})`;
+    case "memory_updated":
+      return `memory ${update.memory_id} ${update.scope} ${update.action}`;
+    case "checkpoint_created":
+      return `checkpoint ${update.checkpoint_id} (${update.kind})`;
+    case "rewound":
+      return `rewound ${update.checkpoint_id} (${update.scope})`;
     default:
       return assertNever(update);
   }

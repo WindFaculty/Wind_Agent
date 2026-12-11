@@ -4,10 +4,12 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    ErrorCode, StorageMode, WORKSPACE_CLOSE, WORKSPACE_LIST, WORKSPACE_OPEN, WORKSPACE_SET_STORAGE,
-    WorkspaceCloseParams, WorkspaceCloseResult, WorkspaceListParams, WorkspaceListResult,
-    WorkspaceOpenParams, WorkspaceOpenResult, WorkspaceSetStorageParams, WorkspaceSetStorageResult,
-    WorkspaceSummary,
+    ErrorCode, SafeU64, SandboxMode, StorageMode, WORKSPACE_CLOSE, WORKSPACE_GRANT_WRITE,
+    WORKSPACE_LIST, WORKSPACE_OPEN, WORKSPACE_REVOKE_WRITE, WORKSPACE_SET_STORAGE,
+    WorkspaceCloseParams, WorkspaceCloseResult, WorkspaceGrantWriteParams,
+    WorkspaceGrantWriteResult, WorkspaceListParams, WorkspaceListResult, WorkspaceOpenParams,
+    WorkspaceOpenResult, WorkspaceRevokeWriteParams, WorkspaceRevokeWriteResult,
+    WorkspaceSetStorageParams, WorkspaceSetStorageResult, WorkspaceSummary, WriteGrant,
 };
 use windagent_store::ensure_workspace_gitignore;
 use windagent_store::index::WorkspaceInfo;
@@ -27,6 +29,12 @@ pub(crate) fn register(router: &mut Router) {
     });
     router.register(WORKSPACE_SET_STORAGE, "workspace", |ctx, params| {
         Box::pin(set_storage(ctx, params))
+    });
+    router.register(WORKSPACE_REVOKE_WRITE, "workspace", |ctx, params| {
+        Box::pin(revoke_write(ctx, params))
+    });
+    router.register(WORKSPACE_GRANT_WRITE, "workspace", |ctx, params| {
+        Box::pin(grant_write(ctx, params))
     });
 }
 
@@ -116,6 +124,30 @@ async fn close(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     if removed.is_none() {
         return Err(ErrorCode::NotFound);
     }
+    // Close open sessions belonging to this workspace so SessionEnd hooks run
+    // before workspace processes are terminated (DES-G5-109, TASK-G5-007).
+    let closing_sessions: Vec<Arc<crate::actors::SessionActor>> = state
+        .sessions
+        .write()
+        .map(|mut sessions| {
+            let ids: Vec<_> = sessions
+                .iter()
+                .filter(|(_, actor)| actor.workspace_id == params.workspace_id)
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| sessions.remove(&id))
+                .collect()
+        })
+        .unwrap_or_default();
+    for actor in closing_sessions {
+        actor.cancel_running().await;
+        actor.close().await;
+    }
+    state.lsp.close_workspace(&params.workspace_id).await;
+    state
+        .supervisor
+        .stop_workspace(params.workspace_id.as_str());
     let _ = state.registry.close(&params.workspace_id);
     to_value(WorkspaceCloseResult {})
 }
@@ -130,14 +162,38 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .unwrap_or_default();
     let mut records = state.records();
     records.sort_by_key(|record| std::cmp::Reverse(record.last_opened));
+    let sandbox_mode = state
+        .settings_snapshot()
+        .sandbox
+        .map(|sandbox| sandbox.mode)
+        .unwrap_or(SandboxMode::Restricted);
     let workspaces = records
         .into_iter()
-        .map(|record| WorkspaceSummary {
-            is_open: open.contains(&record.workspace_id),
-            workspace_id: record.workspace_id,
-            root: record.root,
-            name: record.name,
-            storage_mode: record.storage_mode,
+        .map(|record| {
+            let write_grant = match sandbox_mode {
+                SandboxMode::Restricted => {
+                    if windagent_platform::sandbox::is_workspace_write_revoked(
+                        state.profile_root.root(),
+                        std::path::Path::new(&record.root),
+                    )
+                    // Unknown state is shown as revoked: run_command refuses then.
+                    .unwrap_or(true)
+                    {
+                        WriteGrant::Revoked
+                    } else {
+                        WriteGrant::Granted
+                    }
+                }
+                SandboxMode::JobOnly => WriteGrant::NotApplicable,
+            };
+            WorkspaceSummary {
+                is_open: open.contains(&record.workspace_id),
+                workspace_id: record.workspace_id,
+                root: record.root,
+                name: record.name,
+                storage_mode: record.storage_mode,
+                write_grant,
+            }
         })
         .collect();
     to_value(WorkspaceListResult { workspaces })
@@ -174,4 +230,51 @@ async fn set_storage(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         });
     }
     to_value(WorkspaceSetStorageResult {})
+}
+
+async fn revoke_write(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: WorkspaceRevokeWriteParams = parse(params)?;
+    let state = ctx.state();
+    let (root, active_runs) = if let Some(actor) = state.workspace(&params.workspace_id) {
+        (
+            actor.workspace.display_root().to_path_buf(),
+            actor.workspace.active_command_runs(),
+        )
+    } else if let Some(record) = state.record(&params.workspace_id) {
+        (std::path::PathBuf::from(record.root), 0)
+    } else {
+        return Err(ErrorCode::NotFound);
+    };
+    windagent_platform::sandbox::revoke_workspace_write(state.profile_root.root(), &root)
+        .map_err(|_| ErrorCode::Internal)?;
+    state.log.log(
+        "workspace_revoke_write",
+        serde_json::json!({
+            "workspace_id": params.workspace_id.as_str(),
+            "active_runs": active_runs,
+        }),
+    );
+    to_value(WorkspaceRevokeWriteResult {
+        workspace_id: params.workspace_id,
+        active_runs: SafeU64::saturating(active_runs),
+    })
+}
+
+async fn grant_write(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: WorkspaceGrantWriteParams = parse(params)?;
+    let state = ctx.state();
+    let root = if let Some(actor) = state.workspace(&params.workspace_id) {
+        actor.workspace.display_root().to_path_buf()
+    } else if let Some(record) = state.record(&params.workspace_id) {
+        std::path::PathBuf::from(record.root)
+    } else {
+        return Err(ErrorCode::NotFound);
+    };
+    windagent_platform::sandbox::grant_workspace_write(state.profile_root.root(), &root)
+        .map_err(|_| ErrorCode::Internal)?;
+    state.log.log(
+        "workspace_grant_write",
+        serde_json::json!({ "workspace_id": params.workspace_id.as_str() }),
+    );
+    to_value(WorkspaceGrantWriteResult {})
 }

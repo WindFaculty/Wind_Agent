@@ -825,6 +825,7 @@ pub fn request(fixture: &Fixture) -> ModelRequest {
         temperature: None,
         reasoning_effort: None,
         stop: Vec::new(),
+        background: false,
     }
 }
 

@@ -12,6 +12,8 @@ pub const BUDGETS_STATUS: &str = "budgets/status";
 pub enum BudgetScope {
     Total,
     Provider,
+    /// Only calls carrying the background call-context tag count (DES-G5-309).
+    Background,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

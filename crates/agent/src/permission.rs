@@ -6,15 +6,64 @@
 //! the one-time token before allowing the tool to run. Turn end or cancel
 //! expires every remaining token of that turn.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
-use windagent_policy::ApprovalTokens;
+use windagent_policy::{Action, ApprovalTokens, Decision};
 use windagent_protocol::v3::{
-    ErrorCode, PermissionDecision, RequestId, SessionId, ToolCallId, TurnId,
+    ErrorCode, PendingApproval, PermissionDecision, RequestId, SessionId, ToolCallId, TurnId,
 };
+
+/// Verdict of the host's background permission evaluator for one action
+/// (DES-G5-308). Interactive sessions never install a guard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackgroundVerdict {
+    /// Proceed without a question (policy `Allow`, or an `Ask` the
+    /// background table waives, e.g. a declared external-agent target).
+    Allow,
+    /// Proceed under the background table's two auto-allow groups (or a
+    /// pre-approved `action_key`); the host already wrote its audit entry.
+    AutoAllow,
+    /// Preserve a hard policy denial.
+    Deny(String),
+    /// Stop the attempt: the loop records this pending approval and ends
+    /// the turn without executing the tool.
+    NeedsApproval(PendingApproval),
+}
+
+/// Host-implemented background evaluator consulted by the loop for every
+/// policy decision of a background-run session. The interactive
+/// [`PermissionBroker`] is untouched.
+pub trait BackgroundGuard: Send + Sync {
+    fn on_decision<'a>(
+        &'a self,
+        session: &'a crate::Session,
+        action: &'a Action,
+        decision: &'a Decision,
+        args: &'a serde_json::Value,
+        tool: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, BackgroundVerdict>;
+}
+
+/// Narrow per-session background options installed by the host session
+/// factory (no RPC surface): the guard plus the per-run step/token caps the
+/// loop enforces with marker messages the executor maps to stop reasons.
+#[derive(Clone)]
+pub struct BackgroundOptions {
+    pub guard: std::sync::Arc<dyn BackgroundGuard>,
+    pub step_limit: usize,
+    pub token_limit: u64,
+    pub usage: std::sync::Arc<BackgroundUsage>,
+}
+
+/// Model usage shared by all sessions in one background attempt.
+#[derive(Default)]
+pub struct BackgroundUsage {
+    pub(crate) calls: std::sync::atomic::AtomicU64,
+    pub(crate) tokens: std::sync::atomic::AtomicU64,
+}
 
 /// Outcome of waiting for one permission question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +100,8 @@ pub struct PermissionBroker {
     tokens: ApprovalTokens,
     bindings: Mutex<HashMap<String, Binding>>,
     pending: Mutex<HashMap<String, Pending>>,
+    /// Request ids answered with "remember" (SEC-G5-004), taken by the loop.
+    remembered: Mutex<HashSet<String>>,
 }
 
 impl PermissionBroker {
@@ -116,6 +167,18 @@ impl PermissionBroker {
         decision: PermissionDecision,
         token: &str,
     ) -> Result<(), ErrorCode> {
+        self.respond_with(request_id, decision, token, false)
+    }
+
+    /// Like [`Self::respond`], also recording whether the user asked to
+    /// remember an `allow_once` answer (SEC-G5-004).
+    pub fn respond_with(
+        &self,
+        request_id: &RequestId,
+        decision: PermissionDecision,
+        token: &str,
+        remember: bool,
+    ) -> Result<(), ErrorCode> {
         let binding = {
             let bindings = self.bindings.lock().map_err(|_| ErrorCode::Internal)?;
             bindings
@@ -134,8 +197,23 @@ impl PermissionBroker {
         let Some(entry) = pending.remove(request_id.as_str()) else {
             return Err(ErrorCode::ApprovalInvalid);
         };
+        if remember
+            && decision == PermissionDecision::AllowOnce
+            && let Ok(mut remembered) = self.remembered.lock()
+        {
+            remembered.insert(request_id.as_str().to_string());
+        }
         let _ = entry.sender.send(decision);
         Ok(())
+    }
+
+    /// Whether the answer to `request_id` asked to remember the approval.
+    /// Consumes the flag.
+    pub fn take_remember(&self, request_id: &RequestId) -> bool {
+        self.remembered
+            .lock()
+            .map(|mut remembered| remembered.remove(request_id.as_str()))
+            .unwrap_or(false)
     }
 
     /// Waits for an answer. Cancellation resolves the question as cancelled and
@@ -179,6 +257,9 @@ impl PermissionBroker {
     fn remove_pending(&self, request_id: &RequestId) {
         if let Ok(mut pending) = self.pending.lock() {
             pending.remove(request_id.as_str());
+        }
+        if let Ok(mut remembered) = self.remembered.lock() {
+            remembered.remove(request_id.as_str());
         }
     }
 }

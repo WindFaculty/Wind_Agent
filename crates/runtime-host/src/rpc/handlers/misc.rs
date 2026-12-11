@@ -678,6 +678,18 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
             .external_agents
             .iter()
             .filter_map(|entry| entry.model.as_ref()),
+    )
+    .chain(
+        params
+            .settings
+            .memory
+            .as_ref()
+            .into_iter()
+            .flat_map(|memory| {
+                [memory.model.as_ref(), memory.fallback_model.as_ref()]
+                    .into_iter()
+                    .flatten()
+            }),
     ) {
         super::validate_model(state, model).await?;
     }
@@ -702,9 +714,19 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     {
         state.gateway.track_decision_model(&driver.model);
     }
+    let previous_skills = state.settings_snapshot().skills;
     if let Ok(mut settings) = state.settings.write() {
         *settings = params.settings.clone();
     }
+    state
+        .lsp
+        .configure(params.settings.lsp.clone().unwrap_or_default())
+        .await;
+    state
+        .mcp
+        .sync_configs(params.settings.mcp_servers.as_deref().unwrap_or(&[]))
+        .await;
+    state.refresh_sessions_mcp().await;
     let sessions: Vec<Arc<crate::actors::SessionActor>> = state
         .sessions
         .read()
@@ -725,6 +747,9 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
             .set_web_search_settings(params.settings.web_search.clone());
         session
             .session
+            .set_skills_settings(params.settings.skills.clone());
+        session
+            .session
             .set_browser_settings(params.settings.browser.clone());
         let browser_enabled = params
             .settings
@@ -733,6 +758,18 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
             .map(|browser| browser.enabled)
             .unwrap_or(true);
         let _ = session.session.set_browser_enabled(browser_enabled);
+        let memory_enabled = params
+            .settings
+            .memory
+            .as_ref()
+            .map(|memory| memory.enabled)
+            .unwrap_or(true);
+        session.session.set_memory_enabled(memory_enabled);
+    }
+    let skills_changed = params.settings.skills != previous_skills;
+    drop(_guard);
+    if skills_changed {
+        super::skills::notify_all_workspaces_skills_changed(state).await;
     }
     to_value(SettingsUpdateResult {
         settings: params.settings,

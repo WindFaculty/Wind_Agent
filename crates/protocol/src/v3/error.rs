@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
+use crate::v3::manager::RunState;
 
 /// Stable JSON-RPC numeric codes, one per [`ErrorCode`] variant.
 pub const ERROR_RPC_CODES: &[(&str, i32)] = &[
@@ -27,7 +28,26 @@ pub const ERROR_RPC_CODES: &[(&str, i32)] = &[
     ("cancelled", -32018),
     ("frame_too_large", -32019),
     ("internal", -32020),
+    ("hash_mismatch", -32021),
+    ("download_failed", -32022),
+    ("dependency_unmet", -32023),
+    ("plan_not_executable", -32024),
+    ("skill_exists", -32025),
+    ("hook_changed", -32026),
+    // -32028 is intentionally unused: `claim_lost` is an internal settle
+    // outcome, not a wire code (DES-G5-301).
+    ("run_state_conflict", -32027),
+    ("acp_not_probed", -32029),
+    ("registry_unavailable", -32030),
 ];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanNotExecutableReason {
+    NotFound,
+    AlreadyExecuted,
+    Superseded,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "code", rename_all = "snake_case", deny_unknown_fields)]
@@ -64,6 +84,36 @@ pub enum ErrorCode {
     Cancelled,
     FrameTooLarge,
     Internal,
+    HashMismatch,
+    DownloadFailed,
+    DependencyUnmet {
+        task_ids: Vec<String>,
+    },
+    PlanNotExecutable {
+        reason: PlanNotExecutableReason,
+    },
+    SkillExists {
+        name: String,
+    },
+    HookChanged {
+        hook_id: String,
+        current_hash: String,
+    },
+    RunStateConflict {
+        run_id: String,
+        state: RunState,
+    },
+    AcpNotProbed {
+        agent_id: String,
+    },
+    RegistryUnavailable {
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        agent_id: Option<String>,
+    },
 }
 
 impl ErrorCode {
@@ -90,6 +140,15 @@ impl ErrorCode {
             Self::Cancelled => "cancelled",
             Self::FrameTooLarge => "frame_too_large",
             Self::Internal => "internal",
+            Self::HashMismatch => "hash_mismatch",
+            Self::DownloadFailed => "download_failed",
+            Self::DependencyUnmet { .. } => "dependency_unmet",
+            Self::PlanNotExecutable { .. } => "plan_not_executable",
+            Self::SkillExists { .. } => "skill_exists",
+            Self::HookChanged { .. } => "hook_changed",
+            Self::RunStateConflict { .. } => "run_state_conflict",
+            Self::AcpNotProbed { .. } => "acp_not_probed",
+            Self::RegistryUnavailable { .. } => "registry_unavailable",
         }
     }
 
@@ -116,6 +175,15 @@ impl ErrorCode {
             Self::Cancelled => -32018,
             Self::FrameTooLarge => -32019,
             Self::Internal => -32020,
+            Self::HashMismatch => -32021,
+            Self::DownloadFailed => -32022,
+            Self::DependencyUnmet { .. } => -32023,
+            Self::PlanNotExecutable { .. } => -32024,
+            Self::SkillExists { .. } => -32025,
+            Self::HookChanged { .. } => -32026,
+            Self::RunStateConflict { .. } => -32027,
+            Self::AcpNotProbed { .. } => -32029,
+            Self::RegistryUnavailable { .. } => -32030,
         }
     }
 
@@ -142,6 +210,17 @@ impl ErrorCode {
             Self::Cancelled => "Yêu cầu đã bị hủy.",
             Self::FrameTooLarge => "Khung vượt quá giới hạn byte.",
             Self::Internal => "Lỗi nội bộ của host.",
+            Self::HashMismatch => "Mã băm SHA-256 của bản tải không khớp danh mục đã ghim.",
+            Self::DownloadFailed => "Tải bản ghim thất bại.",
+            Self::DependencyUnmet { .. } => "Các tác vụ phụ thuộc chưa hoàn thành.",
+            Self::PlanNotExecutable { .. } => "Kế hoạch hoặc spec không thể thực thi.",
+            Self::SkillExists { .. } => "Skill đã tồn tại trong kho.",
+            Self::HookChanged { .. } => "Nội dung hook hoặc script tham chiếu đã thay đổi.",
+            Self::RunStateConflict { .. } => "Thao tác không khớp trạng thái hiện tại của run.",
+            Self::AcpNotProbed { .. } => "Agent ACP chưa đạt probe kết nối.",
+            Self::RegistryUnavailable { .. } => {
+                "Registry ACP không khả dụng và không có cache dự phòng."
+            }
         }
     }
 }
@@ -212,6 +291,31 @@ mod tests {
                 "cancelled" => ErrorCode::Cancelled,
                 "frame_too_large" => ErrorCode::FrameTooLarge,
                 "internal" => ErrorCode::Internal,
+                "hash_mismatch" => ErrorCode::HashMismatch,
+                "download_failed" => ErrorCode::DownloadFailed,
+                "dependency_unmet" => ErrorCode::DependencyUnmet {
+                    task_ids: vec!["t-1".into()],
+                },
+                "plan_not_executable" => ErrorCode::PlanNotExecutable {
+                    reason: PlanNotExecutableReason::AlreadyExecuted,
+                },
+                "skill_exists" => ErrorCode::SkillExists {
+                    name: "demo-skill".into(),
+                },
+                "hook_changed" => ErrorCode::HookChanged {
+                    hook_id: "h-1".into(),
+                    current_hash: "abc".into(),
+                },
+                "run_state_conflict" => ErrorCode::RunStateConflict {
+                    run_id: "run-1".into(),
+                    state: RunState::Done,
+                },
+                "acp_not_probed" => ErrorCode::AcpNotProbed {
+                    agent_id: "opencode".into(),
+                },
+                "registry_unavailable" => ErrorCode::RegistryUnavailable {
+                    agent_id: Some("opencode".into()),
+                },
                 other => panic!("undocumented code {other}"),
             };
             assert_eq!(variant.as_str(), *code);

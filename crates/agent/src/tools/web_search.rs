@@ -2,23 +2,143 @@
 //! structured citations (DES-G4-050, SEC-G4-001, ADR-G4-004).
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
+use tokio_util::sync::CancellationToken;
+use windagent_browser::{BrowserError, BrowserManager};
 use windagent_gateway::MemoryCredentials;
 use windagent_gateway::search::{
-    MAX_RESULT_BYTES, MAX_RESULTS_LIMIT, SearchClient, SearchClientConfig, SearchError,
-    SearchRequest, backend_name,
+    BrowserSearchBackend, BrowserSearchError, MAX_RESULT_BYTES, MAX_RESULTS_LIMIT, SearchClient,
+    SearchClientConfig, SearchEntry, SearchError, SearchRequest, backend_name,
 };
 use windagent_policy::Action;
 use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::ToolKind;
+use windagent_protocol::v3::{SearchBackend, SessionId, ToolKind};
 
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 const GEMINI_STATE_FILE: &str = "gemini_search.json";
+const DEFAULT_BROWSER_SEARCH_BASE: &str = "https://html.duckduckgo.com/html/";
+
+/// [`BrowserSearchBackend`] backed by the host [`BrowserManager`]
+/// (DES-G5-213, ADR-G5-009). Navigates an ephemeral browser session to a
+/// search results page, extracts links and snippets from the DOM, and stops
+/// the ephemeral session on completion or cancellation.
+pub struct BrowserManagerSearchBackend {
+    manager: Arc<BrowserManager>,
+    search_base_url: String,
+    next_id: AtomicU64,
+}
+
+impl BrowserManagerSearchBackend {
+    #[must_use]
+    pub fn new(manager: Arc<BrowserManager>) -> Self {
+        Self {
+            manager,
+            search_base_url: DEFAULT_BROWSER_SEARCH_BASE.to_string(),
+            next_id: AtomicU64::new(1),
+        }
+    }
+
+    #[must_use]
+    pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
+        self.search_base_url = base_url.into();
+        self
+    }
+
+    fn build_search_url(&self, request: &SearchRequest) -> String {
+        let mut query = request.query.trim().to_string();
+        for domain in &request.include_domains {
+            let trimmed = domain.trim();
+            if !trimmed.is_empty() {
+                query.push_str(" site:");
+                query.push_str(trimmed);
+            }
+        }
+        for domain in &request.exclude_domains {
+            let trimmed = domain.trim();
+            if !trimmed.is_empty() {
+                query.push_str(" -site:");
+                query.push_str(trimmed);
+            }
+        }
+        let encoded = encode_query_component(&query);
+        let sep = if self.search_base_url.contains('?') {
+            '&'
+        } else {
+            '?'
+        };
+        format!("{}{}q={encoded}", self.search_base_url, sep)
+    }
+}
+
+impl BrowserSearchBackend for BrowserManagerSearchBackend {
+    fn search<'a>(
+        &'a self,
+        request: &'a SearchRequest,
+        max_results: usize,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<Vec<SearchEntry>, BrowserSearchError>> {
+        Box::pin(async move {
+            if cancel.is_cancelled() {
+                return Err(BrowserSearchError::cancelled());
+            }
+            let seq = self.next_id.fetch_add(1, Ordering::Relaxed);
+            let session_id = SessionId::from(format!("web-search-{seq}"));
+            let url = self.build_search_url(request);
+
+            let result = async {
+                self.manager.open_url(&session_id, &url, cancel).await?;
+                self.manager
+                    .extract_search_results(&session_id, max_results, cancel)
+                    .await
+            }
+            .await;
+
+            self.manager.stop_session(&session_id).await;
+            self.manager.discard_session(&session_id).await;
+
+            match result {
+                Ok(items) if items.is_empty() => Err(BrowserSearchError::failed(
+                    "không trích xuất được kết quả tìm kiếm từ trình duyệt",
+                )),
+                Ok(items) => Ok(items
+                    .into_iter()
+                    .map(|item| SearchEntry {
+                        title: item.title,
+                        url: item.url,
+                        date: None,
+                        snippet: item.snippet,
+                        backend: SearchBackend::Browser,
+                    })
+                    .collect()),
+                Err(BrowserError::Cancelled) => Err(BrowserSearchError::cancelled()),
+                Err(error) => Err(BrowserSearchError::failed(error.to_string())),
+            }
+        })
+    }
+}
+
+fn encode_query_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char);
+            }
+            b' ' => out.push('+'),
+            _ => {
+                out.push('%');
+                out.push_str(&format!("{byte:02X}"));
+            }
+        }
+    }
+    out
+}
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -119,7 +239,11 @@ impl Tool for WebSearch {
                 .join("usage")
                 .join(GEMINI_STATE_FILE);
 
-            let client = SearchClient::with_config(credentials, self.config.clone());
+            let mut config = self.config.clone();
+            if config.browser.is_none() {
+                config.browser = ctx.session.browser_search();
+            }
+            let client = SearchClient::with_config(credentials, config);
             let outcome = client
                 .search(&request, settings.as_ref(), Some(&state_path), &ctx.cancel)
                 .await;

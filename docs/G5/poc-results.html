@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G5-003">
+  <meta name="winddoc:type" content="research">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Kết quả PoC M3a · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G5 · Kiến trúc M3</a></li>
+        <li aria-current="page">Kết quả PoC M3a</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="poc-results.html" aria-current="page">Kết quả PoC M3a</a></li>
+        <li><a href="protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G5-003" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">G5 · Kiến trúc M3</p>
+          <h1>Kết quả PoC M3a</h1>
+          <p class="lede">Bốn PoC P1–P4 kiểm chứng các chỗ rủi ro nhất của các quyết định đề xuất DM3a-03, 06, 07, 08: client MCP bằng rmcp, memory trích xuất bằng model miễn phí, client LSP và kho snapshot git riêng cho checkpoint/tua lại. P1a, P2, P3 và P4 đã chạy xong và đạt; P1b (GitHub MCP thật) chờ chủ dự án cấp client_id hoặc PAT. Không quyết định nào được duyệt.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G5-003</code></dd></div>
+            <div><dt>Loại</dt><dd>research</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Bốn PoC chạy theo kế hoạch trong <a data-ref="DOC-G5-002" data-relation="references" href="oss-research.html#DOC-G5-002">DOC-G5-002 · Nghiên cứu thị trường, OSS và câu hỏi M3</a>. Trang này ghi mục tiêu, môi trường, kiểm chứng, số đo, phát hiện và khuyến nghị của từng PoC; mọi khuyến nghị chờ ADR-G5 và chủ dự án chốt.</p>
+
+          <section id="cach-lam">
+            <h2>Cách làm</h2>
+            <dl class="kv">
+              <dt>Ngày</dt><dd>08–09/12/2026</dd>
+              <dt>Máy</dt><dd>Windows 11 Home Single Language, build 26300, x64; rustc/cargo 1.97.1 MSVC; Node 24.19.0, npm 11.17.0; Git 2.55.0.windows.2</dd>
+              <dt>Người chạy</dt><dd>P1–P3: worker agy (Antigravity) trong thư mục tạm <code>wa-wt/m3poc-p1..p3</code>, mỗi PoC có báo cáo gốc <code>RESULT.md</code>; Claude chạy lại các phép đo chính để đối chiếu. P4: Claude tự chạy vì dữ liệu phiên thật chỉ được gửi tới model miễn phí của NVIDIA/OpenRouter (khóa trong Credential Manager, worker không được dùng)</dd>
+              <dt>Phạm vi</dt><dd>Không sửa mã sản phẩm, không commit mã PoC; gói tải về chỉ gồm các gói chủ dự án cho phép (server-everything, typescript 5.9.3 + typescript-language-server 5.1.3, pyright 1.1.403), cài cục bộ trong thư mục PoC</dd>
+            </dl>
+          </section>
+
+          <section id="tom-tat">
+            <h2>Tóm tắt</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-tom-tat">
+              <table>
+                <caption id="caption-tom-tat">Bốn PoC M3a và kết quả</caption>
+                <thead><tr><th scope="col">PoC</th><th scope="col">Quyết định kiểm chứng</th><th scope="col">Kết quả</th><th scope="col">Số đo chính</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a href="#POC-G5-001">POC-G5-001</a></th><td>DM3a-03 · Client MCP</td><td><span class="chip" data-state="pass">P1a đạt</span> · <span class="chip" data-state="draft">P1b chờ</span></td><td>Nhận đúng hai thế hệ 2026-07-28/2025-11-25 trên stdio và HTTP; server npm sẵn sàng 1,29 s (warm), gọi tool 0,64 ms; Job giết cả cây 4 tiến trình, kill thường để lại 3</td></tr>
+                  <tr><th scope="row"><a href="#POC-G5-002">POC-G5-002</a></th><td>DM3a-08 · Checkpoint và tua lại</td><td><span class="chip" data-state="pass">Đạt</span></td><td>Chụp đầu/cuối lượt 166 ms trên repo WindAgent (745 tệp), 253 ms trên opencode (16.075 tệp); khôi phục byte-identical; <code>.git</code> của workspace không đổi</td></tr>
+                  <tr><th scope="row"><a href="#POC-G5-003">POC-G5-003</a></th><td>DM3a-07 · LSP</td><td><span class="chip" data-state="pass">Đạt</span> (TS, Python) · Rust bỏ qua</td><td>Sẵn sàng 489 ms (TS), 542 ms (pyright); diagnostics sau sửa 383–413 ms; 0 tiến trình mồ côi; RAM 425–625 MB mỗi server</td></tr>
+                  <tr><th scope="row"><a href="#POC-G5-004">POC-G5-004</a></th><td>DM3a-06 · Memory</td><td><span class="chip" data-state="pass">Đạt</span></td><td>Năm phiên thật: hai model miễn phí nhớ đủ 8/8 sở thích đã cài; không lọt bí mật giả; phase 1 ~2,5 s mỗi phiên</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout warning">
+              <p><strong>Trạng thái:</strong> P1a, P2, P3, P4 xong và có khuyến nghị. P1b cần GitHub App client_id (OAuth PKCE) hoặc PAT từ chủ dự án và một lần đăng nhập trên trình duyệt. Rust LSP chưa đo vì máy chưa cài thành phần rust-analyzer. DM3a-01..09 vẫn là đề xuất.</p>
+            </div>
+          </section>
+
+          <section id="chi-tiet">
+            <h2>Chi tiết từng PoC</h2>
+
+            <section id="POC-G5-001" data-type="poc" data-status="draft">
+              <h3>POC-G5-001 · Client MCP bằng rmcp 3.12.1 trên Windows</h3>
+              <ul>
+                <li><strong>Kiểm chứng:</strong> DM3a-03; hồ sơ <a data-ref="RSR-G5-002" data-relation="references" href="oss-research.html#RSR-G5-002">RSR-G5-002 · Client MCP bằng Rust</a>.</li>
+                <li><strong>Mục tiêu:</strong> client <code>ClientLifecycleMode::Auto</code> (<code>[2026-07-28, 2025-11-25]</code>) nối server stdio từ npm và một server tự viết (stdio và HTTP, mỗi loại hai thế hệ) trong Job Object; đặt tên tool <code>mcp__&lt;server&gt;__&lt;tool&gt;</code>; chính sách duyệt theo annotation; thăm dò GitHub MCP từ xa không xác thực.</li>
+                <li><strong>Môi trường:</strong> rmcp 3.12.1, process-wrap 11.0.0, <code>@modelcontextprotocol/server-everything</code> 2.4.1 qua <code>npx</code> với cache npm cục bộ.</li>
+              </ul>
+              <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-p1">
+                <table>
+                  <caption id="caption-p1">Kiểm chứng P1a</caption>
+                  <thead><tr><th scope="col">Kịch bản</th><th scope="col">Quan sát</th><th scope="col">Kết quả</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">S1 · server-everything qua stdio</th><td>Thương lượng 2026-07-28; 23 tool kèm annotation; 20 lần gọi <code>echo</code> 0,44–2,73 ms (trung vị 0,64); đóng Job giết cả 4 tiến trình (<code>cmd → node → cmd → node</code>), kill tiến trình gốc không qua Job để lại 3 tiến trình khi pipe còn mở. Claude chạy lại: era 2026-07-28, sẵn sàng 1.458 ms, sau đóng Job không còn tiến trình nào</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">S2 · server tự viết, 2 transport × 2 thế hệ</th><td>Cả 4 tổ hợp nhận đúng thế hệ; bearer thiếu hoặc sai bị từ chối <code>401</code> kèm <code>WWW-Authenticate</code>. Khởi động stdio warm 73 ms; HTTP connect 1,3 ms (mới) và 5,2 ms (cũ); gọi tool 0,5–1,5 ms</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">S3 · tên tool</th><td><code>mcp__&lt;server&gt;__&lt;tool&gt;</code>, làm sạch ký tự, ≤ 64 ký tự kèm hậu tố băm; 5/5 unit test</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">S4 · duyệt theo annotation</th><td>Hàm thuần Auto/Ask theo <code>readOnly/destructive/idempotent/openWorld</code>: 14/23 tool server-everything tự chạy, còn lại hỏi; 3/3 bộ test</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">S5 · GitHub MCP từ xa (không xác thực)</th><td><code>api.githubcopilot.com/mcp/</code> trả 401; Protected Resource Metadata trỏ tới máy chủ OAuth của github.com; có PKCE S256 nhưng <strong>không có CIMD và không có Dynamic Client Registration</strong></td><td><span class="chip" data-state="pass">PASS</span> (thăm dò)</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul>
+                <li><strong>Phát hiện:</strong>
+                  <ul>
+                    <li>process-wrap chỉ đặt <code>KILL_ON_JOB_CLOSE</code> khi bọc cả <code>KillOnDrop</code>; cờ <code>CREATE_NO_WINDOW</code> phải qua wrapper <code>CreationFlags</code>, đặt thẳng trên <code>Command</code> sẽ bị <code>JobObject</code> ghi đè.</li>
+                    <li><code>npx.cmd</code> tạo cây 4 tiến trình; không có Job thì giết tiến trình gốc để lại mồ côi.</li>
+                    <li>Muốn giả lập server cũ chỉ có <code>initialize</code>, <code>server/discover</code> phải trả <code>-32601</code>; chỉ hạ <code>supported_protocol_versions</code> là chưa đủ.</li>
+                    <li>Lần tải npx đầu 4,0 s; warm 1,2–1,4 s.</li>
+                  </ul>
+                </li>
+                <li><strong>Khuyến nghị:</strong> dùng rmcp 3.12.x với <code>Auto</code>; mọi server stdio chạy qua process-wrap <code>CreationFlags(CREATE_NO_WINDOW)</code> + <code>JobObject</code> + <code>KillOnDrop</code>, stderr vào ring buffer giới hạn. GitHub MCP cần đăng ký một GitHub App của WindAgent (PKCE S256, redirect loopback, token trong Credential Manager), PAT làm phương án dự phòng.</li>
+                <li><strong>Còn lại (P1b):</strong> đăng nhập GitHub MCP thật bằng <code>github-login --client-id</code> hoặc <code>github-pat</code> (biến môi trường <code>GITHUB_MCP_PAT</code>) đã build nhưng chưa chạy — cần chủ dự án cung cấp.</li>
+              </ul>
+            </section>
+
+            <section id="POC-G5-002" data-type="poc" data-status="draft">
+              <h3>POC-G5-002 · Kho snapshot git riêng cho checkpoint và tua lại</h3>
+              <ul>
+                <li><strong>Kiểm chứng:</strong> DM3a-08; hồ sơ <a data-ref="RSR-G5-005" data-relation="references" href="oss-research.html#RSR-G5-005">RSR-G5-005 · Checkpoint và tua lại</a>.</li>
+                <li><strong>Mục tiêu:</strong> kho git riêng (<code>--git-dir=&lt;store&gt; --work-tree=&lt;workspace&gt;</code>, config toàn cục bị vô hiệu) chụp đầu/cuối lượt, tìm đúng tệp thay đổi kể cả do lệnh shell, khôi phục toàn bộ và từng tệp, không đụng <code>.git</code> của workspace.</li>
+                <li><strong>Môi trường:</strong> bản sao repo WindAgent (745 tệp theo dõi) và opencode (16.075 tệp), 5 lần đo mỗi kịch bản.</li>
+              </ul>
+              <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-p2">
+                <table>
+                  <caption id="caption-p2">Kiểm chứng S1–S10</caption>
+                  <thead><tr><th scope="col">Kịch bản</th><th scope="col">Quan sát</th><th scope="col">Kết quả</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">S1 · thời gian chụp warm</th><td>WindAgent 166,4 ms (mục tiêu ≤ 300; Claude chạy lại: 159,5 ms); opencode 252,6 ms (mục tiêu ≤ 1.500); riêng ghi tree ~91 ms và ~177 ms</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">S2 · diff</th><td>Đúng 6 đường dẫn (trộn sửa bằng <code>cmd /c</code> và Rust fs), cả 5 lần</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">S3–S4 · khôi phục</th><td>Toàn lượt và từng tệp khớp SHA-256; tệp mới và thư mục rỗng bị xóa; có snapshot cứu hộ để hoàn tác lần khôi phục</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">S5 · tệp bị ignore và tệp lớn</th><td>Tệp trong <code>.gitignore</code> không bị chụp hay động tới; tệp chưa theo dõi &gt; 2 MiB bị bỏ qua</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">S6 · <code>.git</code> của workspace</th><td>SHA-256, kích thước, mtime của index/HEAD/refs không đổi qua cả 10 kịch bản</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">S7 · CRLF/LF</th><td>Cấu hình mặc định làm đổi byte (11.558 → 11.357); với <code>* -text</code> trong <code>&lt;store&gt;/info/attributes</code> và một lần <code>--renormalize</code> cho repo có index <code>i/lf w/crlf</code>, khôi phục byte-identical</td><td><span class="chip" data-state="pass">PASS</span> có điều kiện</td></tr>
+                    <tr><th scope="row">S8 · đường dẫn dài</th><td>361 ký tự khi <code>LongPathsEnabled = 0</code>: chụp và khôi phục byte-identical</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">S9 · tệp bị khóa</th><td>Khóa độc quyền làm hỏng bước chụp cứu hộ với thông báo rõ; kho không hỏng, mở khóa xong khôi phục được</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                    <tr><th scope="row">S10 · dung lượng 20 lượt</th><td>137,7 KiB → 108,8 KiB sau <code>gc --prune=now</code>; <code>repack -a -d</code> không có <code>-l</code> phình lên 3.189 KiB do chép alternates</td><td><span class="chip" data-state="pass">PASS</span></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul>
+                <li><strong>Khuyến nghị:</strong> chọn kho git riêng mỗi workspace như DM3a-08 với các điều kiện: <code>* -text</code> trong attributes của kho; renormalize một lần khi tạo kho; dọn bằng <code>gc --prune=now</code> hoặc <code>repack -l</code>, không bao giờ <code>repack</code> thiếu <code>-l</code>; Rust fs dùng đường dẫn <code>\\?\</code>; lệnh <code>cmd</code> dùng <code>raw_arg</code>; <code>commit-tree</code> (~90 ms) để ngoài đường nóng, chỉ ghi tree khi chụp.</li>
+              </ul>
+            </section>
+
+            <section id="POC-G5-003" data-type="poc" data-status="draft">
+              <h3>POC-G5-003 · Client LSP cho agent</h3>
+              <ul>
+                <li><strong>Kiểm chứng:</strong> DM3a-07; hồ sơ <a data-ref="RSR-G5-004" data-relation="references" href="oss-research.html#RSR-G5-004">RSR-G5-004 · LSP cho agent</a>.</li>
+                <li><strong>Mục tiêu:</strong> client tokio tự viết (khung <code>Content-Length</code>, <code>lsp-types</code>, Job Object, <code>CREATE_NO_WINDOW</code>); đo thời gian sẵn sàng, độ trễ truy vấn, độ trễ và độ nhiễu diagnostics sau khi sửa, bộ nhớ, dọn tiến trình. 5 lần khởi động lạnh mỗi server.</li>
+                <li><strong>Môi trường:</strong> typescript-language-server 5.1.3 + typescript 5.9.3 trên <code>apps/desktop</code> của WindAgent; pyright 1.1.403 trên WindRouter. rust-analyzer: rustup báo thành phần chưa cài nên bỏ qua theo brief.</li>
+              </ul>
+              <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-p3">
+                <table>
+                  <caption id="caption-p3">Số đo trung vị (ms), 5 lần mỗi server</caption>
+                  <thead><tr><th scope="col">Phép đo</th><th scope="col">TypeScript</th><th scope="col">Pyright</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">Spawn → <code>initialize</code></th><td>106,5</td><td>156,2</td></tr>
+                    <tr><th scope="row">Spawn → sẵn sàng</th><td>489,2</td><td>542,0 (Claude chạy lại: 538–558)</td></tr>
+                    <tr><th scope="row"><code>definition</code> / <code>references</code></th><td>6,3 / 15,2</td><td>1,2 / 18,0</td></tr>
+                    <tr><th scope="row"><code>workspace/symbol</code></th><td>21,6</td><td>376,2</td></tr>
+                    <tr><th scope="row"><code>rename</code> (chạy thử)</th><td>2,9 (8 sửa, 2 tệp)</td><td>16,9 (6 sửa, 3 tệp)</td></tr>
+                    <tr><th scope="row">Lỗi mới sau <code>didChange</code> → push</th><td>413,2</td><td>383,0</td></tr>
+                    <tr><th scope="row">Lỗi mới sau <code>didChange</code> → pull</th><td>không hỗ trợ (<code>-32601</code>)</td><td>16,2</td></tr>
+                    <tr><th scope="row">RAM cây tiến trình (đỉnh)</th><td>624 MB (4 <code>node.exe</code>)</td><td>449 MB</td></tr>
+                    <tr><th scope="row">Tiến trình còn sống sau đóng Job</th><td>0</td><td>0</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul>
+                <li><strong>Độ nhiễu:</strong> chuỗi sửa 4 bước giống agent (gọi hàm chưa có → thêm stub → viết thân → sửa nơi gọi thứ hai), lọc lỗi mức error, tối đa 3 mỗi tệp, chỉ lỗi mới so với trước bước 1: mỗi ngôn ngữ có 2 lỗi tạm thời ở bước 1–2, bằng 0 sau bước 3–4.</li>
+                <li><strong>Phát hiện:</strong>
+                  <ul>
+                    <li>Server gửi URI dạng <code>file:///d%3A/...</code>; phải chuẩn hóa (giải mã <code>%3A</code>, chữ ổ đĩa thường) trước khi so khớp.</li>
+                    <li>Pyright treo nếu client khai báo <code>workspaceFolders</code> mà không gửi <code>workspace/didChangeConfiguration</code> ngay sau <code>initialized</code>.</li>
+                    <li>Gọi qua shim <code>.cmd</code> chậm ~4 lần và thêm <code>cmd.exe</code>; nên chạy thẳng <code>node &lt;entry&gt;</code>.</li>
+                    <li>Chỉ ghi đĩa + <code>didSave</code> không làm server cập nhật tài liệu đang mở; cần <code>didChange</code> (hoặc đóng/mở lại).</li>
+                    <li>Pyright trả diagnostics pull trong ~15 ms dù không khai báo <code>diagnosticProvider</code>.</li>
+                  </ul>
+                </li>
+                <li><strong>Khuyến nghị:</strong> client tự viết mỏng trên <code>lsp-types</code> (async-lsp 0.2.4 dùng được trên Windows nhưng thừa tầng tower, module stdio chỉ cho Unix); mỗi server trong Job Object; gắn diagnostics vào kết quả tool ở cuối nhóm sửa (hoặc pull khi server hỗ trợ), lọc lỗi mới; khởi động lười và tắt khi rảnh vì mỗi server tốn 0,4–0,6 GB. Đo rust-analyzer khi cài thành phần (theo Q-M3: dùng PATH, thiếu thì tải).</li>
+              </ul>
+            </section>
+
+            <section id="POC-G5-004" data-type="poc" data-status="draft">
+              <h3>POC-G5-004 · Trích xuất memory bằng model miễn phí trên phiên thật</h3>
+              <ul>
+                <li><strong>Kiểm chứng:</strong> DM3a-06; hồ sơ <a data-ref="RSR-G5-003" data-relation="references" href="oss-research.html#RSR-G5-003">RSR-G5-003 · Plan mode và memory</a>.</li>
+                <li><strong>Dữ liệu:</strong> profile Dev chưa có phiên v3 nên chủ dự án chọn chạy WindAgent tạo phiên. Một test tạm (không commit) chạy runtime-host headless với khóa thật, model <code>nvidia/minimaxai/minimax-m3.1-flash</code>, workspace Python nhỏ, 5 yêu cầu tiếng Việt có cài sẵn 8 sở thích/quy ước (trả lời ngắn ≤ 5 dòng; thụt lề 4; type hints; docstring tiếng Việt; chỉ thư viện chuẩn; comment tiếng Việt — dạng góp ý sửa sai; nhánh <code>feat/&lt;mục&gt;</code>; commit tiếng Anh). Kết quả: 5 phiên, 4 lượt <code>completed</code>, lượt thứ 5 hết 300 s; nhật ký JSONL 22–409 KB.</li>
+                <li><strong>Cách trích:</strong> phase 1 mỗi phiên (bản ghi rút gọn: lời người dùng, trả lời, lời gọi tool, kết quả tool cắt 300 ký tự) → JSON các mục có phạm vi user/workspace và trích dẫn bằng chứng từ người dùng; phase 2 gộp thành <code>MEMORY.md</code> ≤ 2.500 token. Một model chấm (minimax) đối chiếu 8 sở thích và liệt kê mục không có căn cứ.</li>
+              </ul>
+              <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-p4">
+                <table>
+                  <caption id="caption-p4">Kết quả theo model trích xuất</caption>
+                  <thead><tr><th scope="col">Model</th><th scope="col">Nhớ đúng</th><th scope="col">Mục bị chấm “không căn cứ”</th><th scope="col">Thời gian</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row"><code>nvidia/minimaxai/minimax-m3.1-flash</code></th><td>8/8</td><td>2 — đều là sự thật đúng của dự án (mô tả README; <code>divide</code> trả <code>None</code> khi chia 0), không phải sở thích</td><td>phase 1 2,3–2,7 s mỗi phiên; phase 2 9,7 s</td></tr>
+                    <tr><th scope="row"><code>openrouter/meta/muse-ember-1.1:free</code></th><td>8/8</td><td>0</td><td>phase 2 3,3 s</td></tr>
+                    <tr><th scope="row"><code>openrouter/particle-ai/particle-1:free</code></th><td colspan="3">Không chạy được: OpenRouter trả 429 “temporarily rate-limited upstream” ở cả hai lần thử ngày 09/12</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul>
+                <li><strong>Lọc bí mật:</strong> bản sao một phiên được cài token GitHub giả và mật khẩu giả trong lời người dùng, khóa OpenRouter giả trong kết quả tool; phase 1 và <code>MEMORY.md</code> của minimax không chứa chuỗi nào trong số đó.</li>
+                <li><strong>Phát hiện:</strong> bản ghi rút gọn chỉ 1,1–1,6 nghìn token mỗi phiên nên trích xuất rẻ; model nhầm “sự thật của task” (hàm <code>divide</code>) thành memory — prompt và bước gộp cần tách “quy ước bền” khỏi “việc đã làm”; một model miễn phí có thể hết hạn mức bất cứ lúc nào nên cần model dự phòng.</li>
+                <li><strong>Khuyến nghị:</strong> trích xuất nền hai phase sau khi phiên rảnh, chạy trên model miễn phí đã chọn cho “nền” với dự phòng; luôn qua bộ lọc bí mật (redactor hiện có) trước khi gửi và trước khi ghi; mục memory phải có trích dẫn bằng chứng của người dùng; người dùng xem/sửa trong UI (theo Q-M3).</li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="buoc-tiep">
+            <h2>Bước tiếp theo</h2>
+            <ul>
+              <li>P1b: chủ dự án cung cấp GitHub App client_id (OAuth PKCE) hoặc PAT để đăng nhập GitHub MCP thật một lần.</li>
+              <li>Đo baseline SWE-bench Lite: WindAgent làm harness so với harness tối giản trên cùng model miễn phí, để biết WindAgent giữ được bao nhiêu năng lực model trước khi làm M3a.</li>
+              <li>Viết ADR-G5 cho DM3a-01..09 dựa trên các khuyến nghị trên, rồi thiết kế G5 và kế hoạch triển khai.</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="oss-research.html"><span>← Trước</span>Nghiên cứu thị trường, OSS và câu hỏi M3</a>
+          <a class="next" href="protocol-v3-m3a.html"><span>Tiếp →</span>Bổ sung giao thức v3 cho M3a</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G5-003</code> · rev 1 · Nguồn: <code>docs/G5/poc-results.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#cach-lam">Cách làm</a></li>
+        <li><a href="#tom-tat">Tóm tắt</a></li>
+        <li><a href="#chi-tiet">Chi tiết từng PoC</a>
+          <ul>
+            <li><a href="#POC-G5-001">POC-G5-001 · Client MCP bằng rmcp 3.12.1 trên Windows</a></li>
+            <li><a href="#POC-G5-002">POC-G5-002 · Kho snapshot git riêng cho checkpoint và tua lại</a></li>
+            <li><a href="#POC-G5-003">POC-G5-003 · Client LSP cho agent</a></li>
+            <li><a href="#POC-G5-004">POC-G5-004 · Trích xuất memory bằng model miễn phí trên phiên thật</a></li>
+          </ul>
+        </li>
+        <li><a href="#buoc-tiep">Bước tiếp theo</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

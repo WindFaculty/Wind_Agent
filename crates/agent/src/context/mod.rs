@@ -93,6 +93,98 @@ pub struct CompactionRecord {
     pub tokens_after: u64,
 }
 
+/// Context-relevant entry from the append-only session log (DES-G5-211).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ContextLogEntry {
+    Item { seq: u64, item: Item },
+    Rewound { seq: u64, cutoff_seq: u64 },
+}
+
+/// Result of replaying [`ContextLogEntry`] records in log order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplayedContext {
+    pub items: Vec<(u64, Item)>,
+    pub compaction: Option<CompactionRecord>,
+}
+
+/// Applies one `Rewound { cutoff_seq }` event to accumulated items and active
+/// compaction summary (DES-G5-004, DES-G5-211): drops accumulated items with
+/// `seq > cutoff_seq` and discards any compaction whose `covers_until_seq`
+/// exceeds `cutoff_seq` (falling back to the newest surviving compaction, if any).
+pub fn apply_rewound(
+    items: &mut Vec<(u64, Item)>,
+    compaction: &mut Option<CompactionRecord>,
+    cutoff_seq: u64,
+) {
+    items.retain(|(seq, _)| *seq <= cutoff_seq);
+    if compaction
+        .as_ref()
+        .is_some_and(|record| record.covers_until_seq > cutoff_seq)
+    {
+        *compaction = items.iter().rev().find_map(|(_, item)| match item {
+            Item::Compaction {
+                summary,
+                covers_until_seq,
+                tokens_before,
+                tokens_after,
+                ..
+            } if *covers_until_seq <= cutoff_seq => Some(CompactionRecord {
+                summary: summary.clone(),
+                covers_until_seq: *covers_until_seq,
+                tokens_before: *tokens_before,
+                tokens_after: *tokens_after,
+            }),
+            _ => None,
+        });
+    }
+}
+
+/// Replays context-relevant log entries in order so multiple `Rewound` events
+/// compose sequentially without resurrecting items dropped by an earlier rewind.
+#[must_use]
+pub fn replay_context(entries: &[ContextLogEntry]) -> ReplayedContext {
+    let mut items = Vec::new();
+    let mut compaction = None;
+    for entry in entries {
+        match entry {
+            ContextLogEntry::Item { seq, item } => {
+                if let Item::Compaction {
+                    summary,
+                    covers_until_seq,
+                    tokens_before,
+                    tokens_after,
+                    ..
+                } = item
+                {
+                    compaction = Some(CompactionRecord {
+                        summary: summary.clone(),
+                        covers_until_seq: *covers_until_seq,
+                        tokens_before: *tokens_before,
+                        tokens_after: *tokens_after,
+                    });
+                }
+                items.push((*seq, item.clone()));
+            }
+            ContextLogEntry::Rewound { cutoff_seq, .. } => {
+                apply_rewound(&mut items, &mut compaction, *cutoff_seq);
+            }
+        }
+    }
+    ReplayedContext { items, compaction }
+}
+
+/// Rebuilds the active compaction record and gateway messages by replaying the
+/// session log in order (DES-G5-211).
+#[must_use]
+pub fn build_messages_from_log(
+    workspace: &Workspace,
+    entries: &[ContextLogEntry],
+) -> (Option<CompactionRecord>, Vec<Message>) {
+    let replayed = replay_context(entries);
+    let messages = build_messages(workspace, &replayed.items, replayed.compaction.as_ref());
+    (replayed.compaction, messages)
+}
+
 /// The boundary between summarised history and the verbatim tail.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompactionPlan {
@@ -220,7 +312,7 @@ pub fn build_messages(
                     parts.push(Part::ToolCall {
                         id: call.tool_call_id.to_string(),
                         name: call.tool.clone(),
-                        arguments_json: call.arguments.clone(),
+                        arguments_json: sanitize_tool_arguments(&call.arguments),
                     });
                 }
                 if !parts.is_empty() {
@@ -253,6 +345,13 @@ pub fn build_messages(
         }
     }
     messages
+}
+
+fn sanitize_tool_arguments(raw: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(value) if value.is_object() => raw.to_string(),
+        _ => "{}".to_string(),
+    }
 }
 
 fn render_file(
@@ -292,6 +391,38 @@ fn render_file(
     }
 }
 
+/// Ordered extra segments appended to the system prompt via [`build_system`]
+/// (TASK-G5-004, DES-G5-206, DES-G5-103, DES-G5-201).
+///
+/// Fixed order across all M3a phases:
+/// 1. `memory` — persistent user/workspace memory summary (filled by F7)
+/// 2. `skills_catalog` — enabled skills catalog within token budget (filled by F4)
+/// 3. `mode_instructions` — plan/spec mode instructions (filled by F3)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SystemExtraSegments<'a> {
+    pub memory: Option<&'a str>,
+    pub skills_catalog: Option<&'a str>,
+    pub mode_instructions: Option<&'a str>,
+}
+
+/// Builds the `extra` string passed to [`build_system`] from ordered segments:
+/// memory, then skills catalog, then mode instructions. Empty or whitespace-only
+/// segments are omitted.
+#[must_use]
+pub fn build_system_extra(segments: &SystemExtraSegments<'_>) -> String {
+    let parts: Vec<&str> = [
+        segments.memory,
+        segments.skills_catalog,
+        segments.mode_instructions,
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .filter(|part| !part.is_empty())
+    .collect();
+    parts.join("\n\n")
+}
+
 /// Builds the system prompt including workspace instructions and the latest
 /// compaction summary.
 #[must_use]
@@ -319,6 +450,7 @@ pub fn summary_request(
     model: ModelRef,
     previous_summary: Option<&str>,
     source_items: &[(u64, Item)],
+    background: bool,
 ) -> ModelRequest {
     let mut transcript = String::new();
     if let Some(previous) = previous_summary {
@@ -347,13 +479,20 @@ pub fn summary_request(
         temperature: None,
         reasoning_effort: None,
         stop: Vec::new(),
+        background,
     }
 }
 
 fn render_transcript_item(item: &Item, out: &mut String) {
     match item {
-        Item::UserMessage { content, .. } => {
-            out.push_str("NGƯỜI DÙNG: ");
+        Item::UserMessage {
+            content, system, ..
+        } => {
+            out.push_str(if *system {
+                "HỆ THỐNG: "
+            } else {
+                "NGƯỜI DÙNG: "
+            });
             for block in content {
                 match block {
                     ContentBlock::Text { text } => out.push_str(text.as_str()),
@@ -452,5 +591,28 @@ mod spec_tests {
         assert_eq!(estimate_tokens(1), 1);
         assert_eq!(estimate_tokens(7), 2);
         assert_eq!(estimate_tokens(8), 3);
+    }
+
+    #[test]
+    fn system_extra_segments_follow_fixed_memory_skills_mode_order() {
+        assert_eq!(build_system_extra(&SystemExtraSegments::default()), "");
+
+        let full = build_system_extra(&SystemExtraSegments {
+            memory: Some("## Memory\nUser prefers Rust."),
+            skills_catalog: Some("## Skills\n- rust-style"),
+            mode_instructions: Some("## Plan Mode\nUse write_plan."),
+        });
+        let mem_idx = full.find("## Memory").expect("memory segment");
+        let skill_idx = full.find("## Skills").expect("skills segment");
+        let mode_idx = full.find("## Plan Mode").expect("mode segment");
+        assert!(mem_idx < skill_idx, "memory must precede skills: {full}");
+        assert!(skill_idx < mode_idx, "skills must precede mode: {full}");
+
+        let mode_only = build_system_extra(&SystemExtraSegments {
+            memory: Some("   "),
+            skills_catalog: None,
+            mode_instructions: Some("## Plan Mode"),
+        });
+        assert_eq!(mode_only, "## Plan Mode");
     }
 }

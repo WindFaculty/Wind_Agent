@@ -567,10 +567,13 @@ pub fn period_key(period: BudgetPeriod) -> String {
 }
 
 #[must_use]
-pub fn budget_applies(budget: &Budget, provider_id: &ProviderId) -> bool {
+pub fn budget_applies(budget: &Budget, provider_id: &ProviderId, background: bool) -> bool {
     match budget.scope {
         BudgetScope::Total => true,
         BudgetScope::Provider => budget.provider_id.as_ref() == Some(provider_id),
+        // DES-G5-309: only calls carrying the host's background call-context
+        // tag charge a Background budget; interactive calls never do.
+        BudgetScope::Background => background,
     }
 }
 
@@ -698,6 +701,29 @@ mod tests {
         assert_eq!(budget_state(99, 0, 100), BudgetState::Warn);
         assert_eq!(budget_state(100, 0, 100), BudgetState::Exceeded);
         assert_eq!(budget_state(0, 0, 0), BudgetState::Exceeded);
+    }
+
+    #[test]
+    fn background_budget_only_applies_to_tagged_calls() {
+        let provider = ProviderId::from("openai");
+        let background = Budget {
+            id: "bg".to_string(),
+            scope: BudgetScope::Background,
+            provider_id: None,
+            period: BudgetPeriod::Day,
+            limit_usd: "1".to_string(),
+        };
+        let total = Budget {
+            id: "all".to_string(),
+            scope: BudgetScope::Total,
+            provider_id: None,
+            period: BudgetPeriod::Day,
+            limit_usd: "1".to_string(),
+        };
+        assert!(budget_applies(&background, &provider, true));
+        assert!(!budget_applies(&background, &provider, false));
+        assert!(budget_applies(&total, &provider, true));
+        assert!(budget_applies(&total, &provider, false));
     }
 
     #[test]

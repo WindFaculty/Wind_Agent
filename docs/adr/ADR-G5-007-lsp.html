@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-054">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR-G5-007 · LSP cho agent · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Quyết định kiến trúc</a></li>
+        <li aria-current="page">G5-007 · LSP cho agent</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Sổ ADR</a></li>
+        <li><a href="ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="ADR-G5-007-lsp.html" aria-current="page">G5-007 · LSP cho agent</a></li>
+        <li><a href="ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ADR-054" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G5 Architecture Decision Record</p>
+          <h1>ADR-G5-007 · LSP cho agent</h1>
+          <p class="lede">Một client LSP tự viết mỏng trên <code>lsp-types</code>, một server mỗi ngôn ngữ mỗi workspace khởi động lười trong Job Object, một tool <code>lsp</code> cho định nghĩa, tham chiếu, hover, symbol, implementation, rename và chẩn đoán, cộng tự gắn lỗi mới (chỉ error, tối đa 3 mỗi tệp) vào kết quả sửa tệp.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ADR-054</code></dd></div>
+            <div><dt>Loại</dt><dd>adr</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ADR-G5-007" data-type="adr" data-status="in-review">
+            <h2>Trạng thái và định danh quyết định</h2>
+            <dl class="metadata">
+              <div><dt>Decision ID</dt><dd><code>ADR-G5-007</code> (Document <code>DOC-ADR-054</code>)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">Chờ duyệt văn bản</span> · hướng quyết định theo câu trả lời của chủ dự án ngày 08/12/2026, nghiên cứu và PoC G5</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-TOOL-001</code>, <code>MOD-HOST-001</code></dd></div>
+            </dl>
+            <h3 id="context">Bối cảnh</h3>
+            <p>WindAgent hiện tìm mã bằng grep và đọc tệp, chưa có LSP. Chủ dự án chọn LSP vào M3a mà không chọn semantic index thêm (Q-M3-02), trong phạm vi mục tiêu “agent code tốt hơn” (Q-M3-04). Q-M3-09 chốt ba ngôn ngữ: Rust, TypeScript/JS và Python, không chọn C#.</p>
+            <p>Vòng 6, sau khi biết thị trường đã rút LSP, chủ dự án vẫn chọn LSP đầy đủ ở Q-M3-22: một tool <code>lsp</code> và tự gắn lỗi — chỉ error, tối đa 3 mỗi tệp — vào kết quả mỗi lần sửa tệp. Q-M3-19 chốt cách cài server: dùng bản trên PATH trước, thiếu thì hỏi rồi tải bản ghim phiên bản vào profile WindAgent. Trang này chốt đề xuất DM3a-07 của <a href="../G5/oss-research.html#quyet-dinh">DOC-G5-002</a>.</p>
+            <p>Nghiên cứu <a href="../G5/oss-research.html#RSR-G5-004">RSR-G5-004</a> (mục 6) ghi nhận: OpenCode V2 bỏ hẳn phần chạy LSP — cấu hình được giữ nhưng không chạy language server, không có tool LSP và không tạo chẩn đoán; V1 trước đó có tool <code>lsp</code> chín thao tác và hiển thị tối đa 3 lỗi mỗi tệp sau khi sửa. Serena là tham chiếu đầy đủ nhất với tool theo symbol, chẩn đoán kéo trước rồi chờ publish bằng bộ đếm thế hệ, chờ 2,5 giây (Rust tối thiểu 8 giây), và chẩn đoán sau mỗi lần sửa bị tắt mặc định vì gây nhiễu. Bản ghim Serena dùng cho TypeScript là <code>typescript@5.9.3</code> kèm <code>typescript-language-server@5.1.3</code> qua npm, cho Python là Pyright <code>1.1.403</code> qua uvx; rust-analyzer đi qua rustup hoặc PATH chứ không tự tải bản ghim. Ứng dụng Serena là GPL-3.0-or-later (chỉ tham khảo), riêng SolidLSP là MIT.</p>
+            <p><a href="../G5/poc-results.html#POC-G5-003">POC-G5-003</a> đo một client tokio tự viết trên <code>typescript-language-server</code> và Pyright: sẵn sàng ở trung vị 489,2 ms (TypeScript) và 542,0 ms (Pyright); <code>definition</code>/<code>references</code> ở mức 1,2–18,0 ms; lỗi mới sau <code>didChange</code> đến trong 383,0–413,2 ms; RAM đỉnh 624 MB cho cây tiến trình TypeScript (bốn <code>node.exe</code>) và 449 MB cho Pyright; sau khi đóng Job không còn tiến trình nào. Chuỗi sửa bốn bước giống agent, lọc chỉ lỗi mới tối đa 3 mỗi tệp, có hai lỗi tạm thời ở bước 1–2 mỗi ngôn ngữ và bằng 0 sau bước 3–4. Nhánh Rust chưa đo được vì thành phần rust-analyzer báo chưa cài qua rustup. PoC khuyến nghị client tự viết mỏng trên <code>lsp-types</code>, mỗi server trong Job Object, khởi động lười và tắt khi rảnh vì mỗi server tốn 0,4–0,6 GB.</p>
+
+            <h3 id="assumptions">Giả định</h3>
+            <ul>
+              <li>Danh mục language server kèm nguồn tải, phiên bản ghim và SHA-256 được duy trì cùng thiết kế G5, như hệ quả Q-M3-19 đã ghi; các bản ghim TypeScript và Python ở trên lấy từ RSR-G5-004 và đã chạy trong POC-G5-003.</li>
+              <li>Host giữ được tiến trình language server sống lâu theo mẫu <code>BrowserManager</code> trong HostState, như bản đồ tích hợp R6 đã ghi cho LSP.</li>
+              <li>Server TypeScript và Python đủ RAM riêng như PoC đo (449–624 MB mỗi cây tiến trình), nên số server chạy đồng thời phải có giới hạn trong thiết kế G5.</li>
+            </ul>
+
+            <h3 id="alternatives">Phương án đã cân nhắc</h3>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="adrg5-7-alt">
+              <table>
+                <caption id="adrg5-7-alt">So sánh phương án đưa LSP vào WindAgent</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Phương án</th>
+                    <th scope="col">Nội dung</th>
+                    <th scope="col">Đánh giá</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">A · LSP đầy đủ: tool <code>lsp</code> cộng tự gắn lỗi mới (chọn)</th>
+                    <td>Client tự viết, một server mỗi ngôn ngữ mỗi workspace khởi động lười; tool <code>lsp</code> cho các thao tác LSP, và kết quả sửa tệp tự mang lỗi mới (chỉ error, tối đa 3 mỗi tệp) như Q-M3-22.</td>
+                    <td>Khớp Q-M3-09 và Q-M3-22. POC-G5-003 đạt trên TypeScript và Python: sẵn sàng khoảng 0,5 giây, truy vấn nhanh, chẩn đoán lỗi mới trong 383–413 ms, không mồ côi tiến trình. Đổi lại tốn RAM mỗi server và có thể gắn lỗi tạm thời lúc đang sửa dở.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">B · Không LSP, chỉ grep và đọc tệp</th>
+                    <td>Giữ hiện trạng tìm mã bằng grep/đọc tệp; không chạy language server nào, như Codex, gemini-cli và goose không có LSP trong khảo sát, và OpenCode V2 đã bỏ runtime LSP.</td>
+                    <td>Nhẹ nhất, không thêm tiến trình dài hạn hay RAM. Nhưng mất tra cứu định nghĩa/tham chiếu chính xác và phản hồi chẩn đoán tự nhiên, trái lựa chọn LSP ở Q-M3-02, Q-M3-09 và Q-M3-22.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">C · Bộ tool theo symbol kiểu Serena</th>
+                    <td>Thay tool <code>lsp</code> theo thao tác bằng các tool theo symbol như <code>find_symbol</code> và <code>replace_symbol_body</code> của Serena, sửa và đổi tên theo symbol thay vì theo dòng.</td>
+                    <td>Bề mặt tool nhỏ và ổn định qua các lần sửa theo RSR-G5-004, nhưng DM3a-07 đã chốt một tool <code>lsp</code> theo thao tác; ứng dụng Serena là GPL-3.0-or-later chỉ được tham khảo, không chép mã vào sản phẩm đóng; bằng chứng đánh giá của Serena dùng backend JetBrains chứ không phải LSP, nên không đủ cơ sở đổi surface.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 id="decision">Quyết định</h3>
+            <ol>
+              <li><strong>Client tự viết mỏng.</strong> Client tokio tự viết khung <code>Content-Length</code> trên <code>lsp-types</code>, không dùng <code>async-lsp</code>: PoC ghi nhận async-lsp 0.2.4 dùng được trên Windows nhưng thừa tầng tower và module stdio của nó chỉ cho Unix. Mỗi server chạy trong Job Object với <code>CREATE_NO_WINDOW</code> qua nền tiến trình chung của <a data-ref="ADR-G5-001" data-relation="references" href="ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001</a>; PoC đóng Job và đo 0 tiến trình còn sống trên cả hai server.</li>
+              <li><strong>Vòng đời server.</strong> Một server mỗi ngôn ngữ mỗi workspace, khởi động lười khi cần ngôn ngữ đó và tắt khi nhàn rỗi (DM3a-07). Ngưỡng nhàn rỗi, trần số server đồng thời và chính sách xử lý server chết do thiết kế G5 chốt; lý do là RAM đỉnh PoC đo 624 MB (TypeScript, bốn <code>node.exe</code>) và 449 MB (Pyright).</li>
+              <li><strong>Tool <code>lsp</code>.</strong> Một tool <code>lsp</code> với các thao tác definition, references, hover, symbols, implementation, rename và diagnostics (DM3a-07). Schema tham số cụ thể và cách phân loại quyền cho thao tác đọc so với rename do thiết kế G5 chốt theo <a href="ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005</a>.</li>
+              <li><strong>Tự gắn chẩn đoán vào kết quả sửa.</strong> Sau khi sửa tệp, gắn các lỗi mới so với trước khi sửa — chỉ mức error, tối đa 3 mỗi tệp — vào kết quả sửa tệp (Q-M3-22, DM3a-07). PoC khuyến nghị gắn ở cuối nhóm sửa hoặc pull khi server hỗ trợ, luôn lọc lỗi mới; chuỗi sửa bốn bước trong PoC bằng 0 lỗi sau bước 3–4. Phần tự gắn này có cờ tắt riêng, vì <a href="../G5/oss-research.html#rui-ro">DOC-G5-002</a> ghi thiết kế phải cho phép tắt. Thời gian chờ chẩn đoán tối đa do thiết kế G5 chốt; mức 2,5 giây của Serena và tối thiểu 8 giây cho Rust trong RSR-G5-004 chỉ là tham chiếu.</li>
+              <li><strong>Tìm và cài server.</strong> Thứ tự: bản trên PATH trước; thiếu thì hỏi người dùng rồi mới tải bản ghim có SHA-256 vào profile (Q-M3-19, DM3a-07). Bản ghim đã kiểm chứng trong PoC: <code>typescript@5.9.3</code> kèm <code>typescript-language-server@5.1.3</code> và Pyright <code>1.1.403</code>. Nguồn tải và phiên bản ghim của rust-analyzer do danh mục trong thiết kế G5 chốt. Tránh chạy qua shim <code>.cmd</code> khi chạy thẳng <code>node</code> với entry được: PoC đo qua shim chậm khoảng 4 lần và thêm một <code>cmd.exe</code>.</li>
+              <li><strong>Đồng bộ tài liệu và URI trên Windows.</strong> Chuẩn hóa URI ổ đĩa trước khi so khớp — server gửi dạng <code>file:///d%3A/...</code>, phải giải mã <code>%3A</code> và đưa chữ ổ đĩa về thường (POC-G5-003). Ghi đĩa kèm <code>didSave</code> một mình không làm server cập nhật tài liệu đang mở; client phải gửi <code>didChange</code>. Dạng full hay range và cách xử lý tệp đổi từ bên ngoài do thiết kế G5 chốt. Nếu client khai báo <code>workspaceFolders</code> thì phải gửi <code>workspace/didChangeConfiguration</code> ngay sau <code>initialized</code>, nếu không Pyright treo (PoC).</li>
+              <li><strong>Nhánh Rust chưa được PoC kiểm chứng.</strong> POC-G5-003 bỏ qua rust-analyzer vì rustup báo thành phần chưa cài. Quyết định vẫn chọn Rust theo Q-M3-09, nhưng thời gian sẵn sàng, độ trễ truy vấn và RAM của rust-analyzer phải đo khi cài thành phần này trước khi coi nhánh Rust đã kiểm chứng, đúng khuyến nghị của PoC.</li>
+            </ol>
+
+            <h3 id="consequences">Hệ quả</h3>
+            <ul>
+              <li>Thêm tool <code>lsp</code> vào registry và protocol, kèm vùng tiến trình dài hạn do host sở hữu theo mẫu <code>BrowserManager</code>; dừng server hoặc host đóng Job để không để tiến trình mồ côi.</li>
+              <li>Tải language server vào profile là thao tác của host — profile bị chặn với tool thường — và là mã chạy tùy ý: phải qua hỏi người dùng, bản ghim, SHA-256, Job Object và nhật ký kiểm toán như các loại mã chạy tùy ý khác đã ghi trong DOC-G5-002.</li>
+              <li>Mỗi server tốn 449–624 MB RAM đỉnh theo PoC, nên khởi động lười, tắt khi nhàn rỗi và giới hạn đồng thời là điều kiện của quyết định này, không phải tối ưu sau.</li>
+              <li>Chẩn đoán tự gắn có thể báo lỗi tạm thời ở các bước sửa dở (PoC: hai lỗi ở bước 1–2 mỗi ngôn ngữ); lọc lỗi mới và cờ tắt riêng giới hạn tác hại này.</li>
+            </ul>
+
+            <h3 id="affected-ids">ID bị ảnh hưởng</h3>
+            <ul>
+              <li><a data-ref="ADR-G3-005" data-relation="references" href="ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động mặc định, phê duyệt có chọn lọc và cô lập credential</a> · <a data-ref="ADR-G4-006" data-relation="references" href="ADR-G4-006-command-sandbox.html#ADR-G4-006">ADR-G4-006 · Sandbox cho lệnh chạy</a></li>
+              <li><a data-ref="MOD-TOOL-001" data-relation="references" href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001 · Tools, Policy, Sandbox &amp; Integrations</a> · <a data-ref="MOD-HOST-001" data-relation="references" href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001 · Runtime Host &amp; Process Lifecycle</a> · <a data-ref="MOD-EXEC-001" data-relation="references" href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001 · Goal &amp; Agent Execution Runtime</a></li>
+            </ul>
+
+            <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
+            <p>Xem xét lại nếu phép đo rust-analyzer khi cài thành phần cho thấy thời gian sẵn sàng hoặc chẩn đoán không chấp nhận được; nếu độ nhiễu chẩn đoán trên các lần sửa thật vượt chuỗi bốn bước của PoC (hai lỗi tạm thời ở bước 1–2, sạch sau bước 3–4); hoặc nếu RAM tích lũy buộc phải giảm số ngôn ngữ chạy đồng thời. Rollback là tắt tool <code>lsp</code> và phần tự gắn chẩn đoán, giữ nguyên tìm mã bằng grep/đọc tệp.</p>
+
+            <h3 id="evidence">Bằng chứng &amp; nghiên cứu</h3>
+            <ul>
+              <li><a data-ref="RSR-G5-004" data-relation="justified-by" href="../G5/oss-research.html#RSR-G5-004">RSR-G5-004 · LSP cho agent</a></li>
+              <li><a data-ref="POC-G5-003" data-relation="justified-by" href="../G5/poc-results.html#POC-G5-003">POC-G5-003 · Client LSP cho agent</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="ADR-G5-006-memory.html"><span>← Trước</span>G5-006 · Memory</a>
+          <a class="next" href="ADR-G5-008-checkpoint-rewind.html"><span>Tiếp →</span>G5-008 · Checkpoint và tua lại</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ADR-054</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G5-007-lsp.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ADR-G5-007">Trạng thái và định danh quyết định</a>
+          <ul>
+            <li><a href="#context">Bối cảnh</a></li>
+            <li><a href="#assumptions">Giả định</a></li>
+            <li><a href="#alternatives">Phương án đã cân nhắc</a></li>
+            <li><a href="#decision">Quyết định</a></li>
+            <li><a href="#consequences">Hệ quả</a></li>
+            <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+            <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
+            <li><a href="#evidence">Bằng chứng &amp; nghiên cứu</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

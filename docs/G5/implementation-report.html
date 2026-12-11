@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G5-011">
+  <meta name="winddoc:type" content="testing">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Báo cáo triển khai M3a · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G5 · Kiến trúc M3</a></li>
+        <li aria-current="page">Báo cáo triển khai M3a</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="implementation-report.html" aria-current="page">Báo cáo triển khai M3a</a></li>
+        <li><a href="manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G5-011" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">G5 · Kiến trúc M3a</p>
+          <h1>Báo cáo triển khai M3a</h1>
+          <p class="lede">Báo cáo phần tài liệu của F12: M3a đã đưa nền tiến trình Host, cổng chế độ với plan/spec, Agent Skills, client MCP, hooks, memory, LSP, checkpoint/tua lại và bốn vết còn lại của M2 vào nhánh, với bảng giai đoạn–commit, truy vết <code>REQ-M3A-001..013</code> sang test và số đo <code>NFR-M3A-001..006</code> ở các test chọn lọc. Nghiệm thu trong ứng dụng theo từng REQ và lượt benchmark sau M3a trên cùng 27 instance vẫn chờ chủ dự án.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G5-011</code></dd></div>
+            <div><dt>Loại</dt><dd>testing</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <dl class="metadata">
+            <div><dt>Phạm vi bằng chứng</dt><dd>Mã và test tại HEAD <code>350bf668</code> trên nhánh <code>feat/m3a</code>; lịch sử giai đoạn từ <code>git log --oneline main..HEAD</code></div>
+            <div><dt>Lượt đo trong báo cáo này</dt><dd>Chỉ các test NFR chọn lọc nêu ở <a href="#yeu-cau-phi-chuc-nang">mục Yêu cầu phi chức năng</a>, chạy với <code>CARGO_TARGET_DIR=./target CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0</code>. Không chạy toàn bộ workspace test suite; không có nghiệm thu trong ứng dụng ở lượt này.</div>
+            <div><dt>Kế hoạch liên quan</dt><dd><a href="implementation-plan.html">Kế hoạch triển khai M3a</a> · <a href="index.html">Tổng quan kiến trúc M3a</a></div>
+          </dl>
+
+          <section id="tom-tat">
+            <h2>Tóm tắt</h2>
+            <p>M3a đưa vào WindAgent: nền tiến trình do Host sở hữu cho MCP/LSP/hook, cổng chế độ phía Rust với plan và spec, Agent Skills, client MCP, hooks tương thích Claude Code, memory bền, LSP cho agent, checkpoint và tua lại, bốn vết còn lại của M2, độ bền vòng lặp agent và benchmark giữ năng lực. Yêu cầu chức năng là <code>REQ-M3A-001..013</code>, yêu cầu phi chức năng là <code>NFR-M3A-001..006</code> trên <a href="index.html">trang tổng quan G5</a>.</p>
+            <p>Trạng thái từng giai đoạn tại thời điểm viết báo cáo này:</p>
+            <ul>
+              <li>F0 · Độ bền vòng lặp và benchmark — <span class="chip" data-state="done">Hoàn thành</span> (<a data-ref="TASK-G5-001" data-relation="references" href="implementation-plan.html#TASK-G5-001">TASK-G5-001</a>)</li>
+              <li>F1 · Giao thức và cài đặt M3a — <span class="chip" data-state="done">Hoàn thành</span> (<a data-ref="TASK-G5-002" data-relation="references" href="implementation-plan.html#TASK-G5-002">TASK-G5-002</a>)</li>
+              <li>F2 · Nền tiến trình Host — <span class="chip" data-state="done">Hoàn thành</span> (<a data-ref="TASK-G5-003" data-relation="references" href="implementation-plan.html#TASK-G5-003">TASK-G5-003</a>)</li>
+              <li>F3 · Cổng chế độ, plan và spec — <span class="chip" data-state="done">Hoàn thành</span> (<a data-ref="TASK-G5-004" data-relation="references" href="implementation-plan.html#TASK-G5-004">TASK-G5-004</a>)</li>
+              <li>F4 · Agent Skills — <span class="chip" data-state="done">Hoàn thành</span> (<a data-ref="TASK-G5-005" data-relation="references" href="implementation-plan.html#TASK-G5-005">TASK-G5-005</a>)</li>
+              <li>F5 · Client MCP — <span class="chip" data-state="done">Hoàn thành</span> (<a data-ref="TASK-G5-006" data-relation="references" href="implementation-plan.html#TASK-G5-006">TASK-G5-006</a>)</li>
+              <li>F6 · Hooks — <span class="chip" data-state="done">Hoàn thành</span> (<a data-ref="TASK-G5-007" data-relation="references" href="implementation-plan.html#TASK-G5-007">TASK-G5-007</a>)</li>
+              <li>F7 · Memory — <span class="chip" data-state="done">Hoàn thành</span> (<a data-ref="TASK-G5-008" data-relation="references" href="implementation-plan.html#TASK-G5-008">TASK-G5-008</a>)</li>
+              <li>F8 · LSP cho agent — <span class="chip" data-state="done">Hoàn thành</span> (<a data-ref="TASK-G5-009" data-relation="references" href="implementation-plan.html#TASK-G5-009">TASK-G5-009</a>)</li>
+              <li>F9 · Checkpoint và tua lại — <span class="chip" data-state="done">Hoàn thành</span> (<a data-ref="TASK-G5-010" data-relation="references" href="implementation-plan.html#TASK-G5-010">TASK-G5-010</a>)</li>
+              <li>F10 · Vết còn lại của M2 — <span class="chip" data-state="done">Hoàn thành</span> (<a data-ref="TASK-G5-011" data-relation="references" href="implementation-plan.html#TASK-G5-011">TASK-G5-011</a>)</li>
+              <li>F11 · Giao diện M3a (đợt 1 F11a, đợt 2 F11b) — <span class="chip" data-state="done">Hoàn thành</span> (<a data-ref="TASK-G5-012" data-relation="references" href="implementation-plan.html#TASK-G5-012">TASK-G5-012</a>)</li>
+              <li>F12 · Tài liệu và nghiệm thu M3a — <span class="chip" data-state="in-review">Đang làm</span> (<a data-ref="TASK-G5-013" data-relation="references" href="implementation-plan.html#TASK-G5-013">TASK-G5-013</a>): báo cáo này là phần tài liệu; nghiệm thu trong ứng dụng từng REQ và lượt benchmark sau M3a chưa xong.</li>
+            </ul>
+            <p>“Hoàn thành” ở danh sách trên nghĩa là mã của giai đoạn đã nằm trong lịch sử của nhánh này (xem <a href="#giai-doan-commit">bảng giai đoạn và commit</a>), không phải đã được chủ dự án nghiệm thu trong ứng dụng.</p>
+          </section>
+
+          <section id="giai-doan-commit">
+            <h2>Giai đoạn và commit</h2>
+            <p>Bảng dưới lấy từ <code>git log --oneline main..HEAD</code> và thân commit (<code>git show -s --format=%B</code>) của từng commit giai đoạn. Mã ngắn là 8 ký tự đầu của hash.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-giai-doan-m3a">
+              <table>
+                <caption id="bang-giai-doan-m3a">Giai đoạn triển khai M3a và commit tương ứng</caption>
+                <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Commit</th><th scope="col">Nội dung bàn giao</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">F0</th><td><code>df96152f</code>, <code>232fe330</code>, <code>2cd6419f</code>, <code>584db2d0</code></td><td>Nhắc tiếp tối đa 3 lần khi lượt rỗng hoặc bị cắt bởi <code>length</code> (lần thứ tư kết thúc với stop reason <code>empty_response_limit</code>); đối số tool không phải JSON object trả lỗi tool và <code>build_messages</code> gửi <code>{}</code> thay đối số thô; đưa harness SWE-bench Lite offline vào <code>tools/bench/</code> với 27 instance sympy; baseline trước M3a và lượt sau F0 ghi ở <a href="baseline-swebench.html">trang baseline</a>.</td></tr>
+                  <tr><th scope="row">F1</th><td><code>c1f3aadf</code></td><td>Toàn bộ hợp đồng giao thức v3 của M3a: <code>session/set_mode</code>, <code>plan/execute</code>, <code>spec/*</code>, <code>skills/*</code>, <code>mcp/*</code>, <code>hooks/*</code>, <code>memory/*</code>, <code>checkpoint/*</code>, <code>lsp/install</code>, <code>workspace/revoke_write</code> và <code>workspace/grant_write</code>; chín biến thể <code>SessionUpdate</code> mới với bản ghi event log; ba thông báo host; mã lỗi typed <code>-32021..-32026</code>; sáu mục <code>HostSettings</code> mới; schema/TS sinh lại và router đủ bốn đầu mối.</td></tr>
+                  <tr><th scope="row">F2</th><td><code>046afc8c</code></td><td>Supervisor tiến trình do Host sở hữu (<code>crates/runtime-host/src/supervisor.rs</code>): Job Object cho từng tiến trình, <code>CREATE_NO_WINDOW</code>, môi trường danh sách trắng cộng biến đã khai báo, khởi động lại theo backoff mũ, dừng theo phạm vi phiên/workspace/host, chạy hook ngắn hạn có timeout, bản ghi kiểm toán.</td></tr>
+                  <tr><th scope="row">F3</th><td><code>26b603f5</code></td><td>Cổng chế độ trong <code>execute_one</code> (mặc định chặn ở plan/spec, chặn cả tool <code>mcp__…</code>), tool <code>write_plan</code> chỉ ghi trong <code>.windagent/plans|specs</code>, phương án dự phòng thẻ <code>&lt;proposed_plan&gt;</code> chỉ ở plan mode, handler <code>session/set_mode</code>, <code>plan/execute</code>, <code>spec/get</code>, <code>spec/update_task</code>, các đoạn <code>extra</code> của prompt hệ thống theo thứ tự cố định và điểm gọi hook trước/sau tool.</td></tr>
+                  <tr><th scope="row">F4</th><td><code>ed35a33b</code></td><td>Khám phá Agent Skills từ workspace, kho người dùng và kho cài đặt với báo cáo mục bị che và mục không hợp lệ; tool <code>activate_skill</code> đọc thân skill theo khối; catalog skill trong prompt hệ thống trong ngân sách; cài skill từ Git hai pha (xem trước rồi xác nhận) và handler nhóm <code>skills/*</code>.</td></tr>
+                  <tr><th scope="row">F5</th><td><code>1e553d43</code></td><td>Client MCP: quản lý kết nối lười, catalog tool, gọi tool, khởi động lại khi sập qua supervisor; streamable HTTP có kiểm tra SSRF; duyệt theo annotation và ghi nhớ theo hash schema qua <code>permission/respond</code> (<code>remember</code>); handler nhóm <code>mcp/*</code> gồm OAuth và PAT dự phòng.</td></tr>
+                  <tr><th scope="row">F6</th><td><code>ae90e477</code></td><td>Công cụ hooks cho bảy sự kiện của DES-G5-109; hook workspace từ <code>.claude/settings.json</code> được duyệt bằng hash do host sở hữu; handler nhóm <code>hooks/*</code>; sự kiện <code>HookRan</code> và loại bản ghi kiểm toán hook.</td></tr>
+                  <tr><th scope="row">F7</th><td><code>32c97d66</code></td><td>Memory bền hai phạm vi (<code>entries.json</code> + <code>MEMORY.md</code>, lô hoàn tác); tool <code>memory</code> qua <code>Action::MemoryWrite</code>; trích xuất nền hai pha sau lượt, ngoài đường nóng; chèn vào prompt tối đa 2.500 token; handler nhóm <code>memory/*</code>; bộ lọc bí mật trên mọi đường ghi.</td></tr>
+                  <tr><th scope="row">F8</th><td><code>3bc01a7a</code></td><td>Quản lý LSP (một server mỗi ngôn ngữ mỗi workspace qua supervisor, dừng khi rảnh, khởi động lại một lần khi sập); tool <code>lsp</code> chỉ đọc và <code>lsp_rename</code>; gắn chẩn đoán lỗi mới vào kết quả sửa tệp; cài language server bằng tarball npm đã kiểm tra qua <code>lsp/install</code>; thông báo trạng thái LSP.</td></tr>
+                  <tr><th scope="row">F9</th><td><code>11d862d8</code></td><td>Kho snapshot git riêng theo workspace trong profile; checkpoint đầu/cuối lượt (đầu lượt chụp ở nền và chờ trước tool đột biến đầu tiên hoặc hook đã cấu hình đầu tiên); <code>checkpoint/list|diff|restore</code> với phạm vi tệp/hội thoại/cả hai và snapshot cứu hộ trước khôi phục; dọn giữ theo cấu hình.</td></tr>
+                  <tr><th scope="row">F10</th><td><code>ed12addd</code></td><td>Bốn vết còn lại của M2: backend trình duyệt cho <code>web_search</code> sau trait tiêm ở gateway; <code>workspace/revoke_write</code> và <code>workspace/grant_write</code> với restricted token chỉ đọc, thất bại thì đóng (fail closed); biến thể cảnh báo cho agent ngoài; mở workspace không chờ dựng lại chỉ mục.</td></tr>
+                  <tr><th scope="row">F11a</th><td><code>b2160e31</code></td><td>Giao diện đợt 1: bộ chuyển chế độ ở composer, tab Plan với thực thi tại chỗ/phiên mới, bảng spec theo task, dòng thời gian checkpoint với xem diff và khôi phục; truy cập bằng bàn phím theo UI-G5-012.</td></tr>
+                  <tr><th scope="row">F11b</th><td><code>a1f3403c</code>; bổ sung <code>350bf668</code></td><td>Giao diện đợt 2 cho skills, MCP, hooks, memory, trạng thái MCP/LSP, quyền ghi workspace và mở workspace không chặn; <code>350bf668</code> làm <code>hooks/approve</code> trả thông báo tiếng Việt khi script vượt 1 MiB.</td></tr>
+                  <tr><th scope="row">F12</th><td>chưa có commit tại thời điểm viết</td><td>Trang báo cáo này, đồng bộ <code>docs/G5/protocol-v3-m3a.html</code> với mã và trạng thái giai đoạn trong <a href="implementation-plan.html">kế hoạch triển khai M3a</a>. Lượt benchmark sau M3a và nghiệm thu trong ứng dụng còn chờ (xem <a href="#viec-cho-chu-du-an">Việc chờ chủ dự án</a>).</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Ngoài các commit giai đoạn trên, lịch sử còn có commit công cụ benchmark <code>26c397f7</code> (provider tùy biến cho runner SWE-bench) và các commit merge trung gian; bảng này chỉ liệt kê commit bàn giao của từng giai đoạn.</p>
+          </section>
+
+          <section id="truy-vet-kiem-thu">
+            <h2>Truy vết yêu cầu sang kiểm thử</h2>
+            <p>Mỗi yêu cầu <code>REQ-M3A-001..013</code> có ít nhất một test tự động bao phủ trong repo. Tên test dưới đây được đối chiếu trực tiếp trong <code>crates/*/tests</code>, <code>crates/runtime-host/src/lsp/tests.rs</code> và <code>apps/desktop/src/**/*.test.ts(x)</code> tại HEAD <code>350bf668</code>. Báo cáo này không chạy toàn bộ các test đó và chưa có nghiệm thu trong ứng dụng của chủ dự án cho từng REQ, nên cột cuối ghi trạng thái ghi nhận thay vì khẳng định PASS hàng loạt.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-truy-vet-m3a">
+              <table>
+                <caption id="bang-truy-vet-m3a">REQ-M3A-001..013: test tự động bao phủ</caption>
+                <thead><tr><th scope="col">Yêu cầu</th><th scope="col">Test tự động bao phủ (tệp · tên test)</th><th scope="col">Ghi nhận trong báo cáo này</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-001" data-relation="references" href="index.html#REQ-M3A-001">REQ-M3A-001</a> · Trình quản lý tiến trình Host</th><td><code>crates/runtime-host/tests/process_supervisor.rs</code> (<code>four_process_tree_is_fully_gone_after_job_close</code>, <code>stopping_single_child_leaves_no_orphans</code>, <code>dropping_supervisor_without_explicit_stop_kills_all_process_trees</code>, <code>child_sees_only_whitelisted_and_declared_env_vars</code>); <code>crates/platform/tests/job.rs</code> (<code>piped_child_is_killed_with_the_job</code>, <code>terminating_the_job_kills_the_command_and_its_children</code>)</td><td><span class="chip" data-state="not-run">Chưa chạy lượt này</span> Test tồn tại trong repo.</td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-002" data-relation="references" href="index.html#REQ-M3A-002">REQ-M3A-002</a> · Cổng chế độ phía Rust</th><td><code>crates/agent/tests/mode_plan_spec.rs</code> (<code>plan_and_spec_modes_block_mutating_tools_without_permission_prompt_and_allow_reads</code>, <code>tool_hook_call_sites_run_after_mode_gate_and_before_policy</code>); <code>crates/runtime-host/tests/plan_spec_rpc.rs</code> (<code>session_new_plan_mode_gates_first_turn_and_plan_execute_here_and_twice</code>); <code>planning.test.tsx</code> (mode selector follows ModeChanged…)</td><td><span class="chip" data-state="not-run">Chưa chạy lượt này</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-003" data-relation="references" href="index.html#REQ-M3A-003">REQ-M3A-003</a> · Agent Skills</th><td><code>crates/agent/tests/skills.rs</code> (<code>discovery_precedence_dedup_and_invalid_frontmatter_reporting</code>, <code>activate_skill_body_files_chunking_binary_and_path_traversal_with_junction</code>); <code>crates/runtime-host/tests/skills_rpc.rs</code> (<code>git_install_preview_flags_scripts_shebang_binary_and_two_phase_confirm</code>, <code>rpc_skills_upsert_list_set_enabled_remove_workspace_guard_and_changed_notifications</code>); <code>extensions.test.tsx</code> (skills two-step install…)</td><td><span class="chip" data-state="not-run">Chưa chạy lượt này</span> riêng test ngân sách catalog đã chạy ở <a href="#yeu-cau-phi-chuc-nang">mục NFR bên dưới</a>.</td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-004" data-relation="references" href="index.html#REQ-M3A-004">REQ-M3A-004</a> · Client MCP</th><td><code>crates/runtime-host/tests/mcp_client.rs</code> (<code>stdio_echo_list_call_large_output_env_whitelist_and_legacy_fallback</code>, <code>streamable_http_list_call_large_output_pat_and_redirect_block</code>, <code>policy_auto_ask_remember_schema_change_and_plan_mode_gate</code>, <code>rpc_import_creates_disabled_and_upsert_enables</code>, <code>oauth_mock_flow_injected_opener_logout_and_no_secret_in_logs</code>); <code>extensions.test.tsx</code> (MCP restart…, MCP secrets…)</td><td><span class="chip" data-state="not-run">Chưa chạy lượt này</span> riêng test overhead đã chạy ở <a href="#yeu-cau-phi-chuc-nang">mục NFR bên dưới</a>.</td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-005" data-relation="references" href="index.html#REQ-M3A-005">REQ-M3A-005</a> · Hooks</th><td><code>crates/runtime-host/tests/hooks.rs</code> (<code>workspace_hook_approval_script_mutation_stale_hash_and_per_workspace_isolation</code>, <code>before_tool_block_ignore_and_mode_gate_precedence</code>, <code>all_seven_hook_events_fire_exactly_once_in_scripted_session</code>, <code>oversized_referenced_script_warns_blocks_approval_and_never_runs</code>); <code>extensions.test.tsx</code> (hooks list groups by event…)</td><td><span class="chip" data-state="not-run">Chưa chạy lượt này</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-006" data-relation="references" href="index.html#REQ-M3A-006">REQ-M3A-006</a> · Plan mode</th><td><code>crates/agent/tests/mode_plan_spec.rs</code> (<code>two_write_plan_calls_in_one_turn_coalesce_to_one_plan_proposed</code>, <code>proposed_plan_tag_fallback_works_only_when_write_plan_not_called</code>); <code>crates/runtime-host/tests/plan_spec_rpc.rs</code> (<code>plan_execute_new_session_keeps_origin_in_plan_and_records_plan_executed_and_superseded</code>); <code>planning.test.tsx</code> (plan execution resets only the origin…, plan history above the chat page…)</td><td><span class="chip" data-state="not-run">Chưa chạy lượt này</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-007" data-relation="references" href="index.html#REQ-M3A-007">REQ-M3A-007</a> · Spec mode</th><td><code>crates/agent/tests/mode_plan_spec.rs</code> (<code>spec_tasks_md_with_checked_unmet_dependency_sets_blocked_and_warns</code>); <code>crates/runtime-host/tests/plan_spec_rpc.rs</code> (<code>spec_get_update_task_dependency_unmet_and_plan_execute_task_lifecycle</code>); <code>planning.test.tsx</code> (spec run and status update show dependency_unmet ids…)</td><td><span class="chip" data-state="not-run">Chưa chạy lượt này</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-008" data-relation="references" href="index.html#REQ-M3A-008">REQ-M3A-008</a> · Memory bền</th><td><code>crates/agent/tests/memory.rs</code> (<code>memory_tool_actions_mode_gates_and_policy_decisions</code>, <code>secret_filter_blocks_leaks_across_all_three_paths_and_undo_restores_state</code>, <code>prompt_budget_enforces_2500_cap_split_and_unused_budget_transfer</code>); <code>crates/runtime-host/tests/memory_rpc.rs</code> (<code>memory_rpcs_list_update_delete_undo_and_workspace_validation</code>, <code>background_extraction_runs_after_turn_completed_supports_undo_and_resists_failures</code>); <code>extensions.test.tsx</code> (memory undo calls RPC…)</td><td><span class="chip" data-state="not-run">Chưa chạy lượt này</span> riêng hai test ngân sách đã chạy ở <a href="#yeu-cau-phi-chuc-nang">mục NFR bên dưới</a>.</td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-009" data-relation="references" href="index.html#REQ-M3A-009">REQ-M3A-009</a> · LSP cho agent</th><td><code>crates/runtime-host/src/lsp/tests.rs</code> (<code>fake_lsp_round_trips_and_sessions_share_one_server_until_idle</code>, <code>lsp_rename_refuses_outside_and_denied_targets_then_commits_inside_as_one_changeset</code>, <code>edit_attaches_only_new_errors_and_times_out_without_failing_the_edit</code>, <code>real_lsp_diagnostics_timing_when_locally_available</code>); <code>extensions.test.tsx</code> (StatusBar renders MCP and LSP segments…)</td><td><span class="chip" data-state="not-run">Server thật chưa đo</span> lượt chạy trong báo cáo này: test server giả lập đạt, test server thật bị bỏ qua vì máy không có language server trên PATH (xem <a href="#yeu-cau-phi-chuc-nang">mục NFR</a>).</td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-010" data-relation="references" href="index.html#REQ-M3A-010">REQ-M3A-010</a> · Checkpoint và tua lại</th><td><code>crates/runtime-host/tests/checkpoints.rs</code> (<code>restore_whole_per_file_deleted_rescue_crlf_long_paths_and_cross_workspace_refusal</code>, <code>diff_baselines_per_kind</code>, <code>rpc_end_to_end_turn_capture_diff_and_multi_rewind</code>); <code>crates/agent/tests/rewind.rs</code> (<code>session_rewind_continue_rewind_again_and_reload_rebuilds_exact_messages</code>, <code>replay_context_composes_multiple_rewinds_and_discards_covered_compaction</code>); <code>planning.test.tsx</code> (checkpoint confirmation calls restore once per submit…)</td><td><span class="chip" data-state="not-run">Chưa chạy lượt này</span> riêng test thời gian chụp đã chạy ở <a href="#yeu-cau-phi-chuc-nang">mục NFR bên dưới</a>.</td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-011" data-relation="references" href="index.html#REQ-M3A-011">REQ-M3A-011</a> · Vết còn lại của M2</th><td><code>crates/agent/tests/web_search.rs</code> (<code>web_search_uses_injected_browser_backend_and_skips_when_absent</code>); <code>crates/agent/tests/exec_sandbox.rs</code> (<code>revoked_workspace_blocks_write_fails_closed_and_grant_restores</code>, <code>corrupt_workspaces_journal_refuses_restricted_command_without_spawning</code>); <code>crates/platform/tests/sandbox.rs</code> (<code>prepare_read_only_blocks_workspace_write_and_persists_revoked_state</code>); <code>crates/agent/tests/external_agents.rs</code> (<code>codex_warnings_do_not_emit_error_prefix_while_real_errors_keep_it</code>); <code>crates/runtime-host/tests/v3_rpc.rs</code> (<code>workspace_open_returns_before_slow_index_rebuild_while_session_callers_wait</code>); <code>runtime.test.ts</code> (openWorkspaceWith resolves before a slow session/list…); <code>extensions.test.tsx</code> (workspace write revoke confirm…, external-agent warning…)</td><td><span class="chip" data-state="not-run">Chưa chạy lượt này</span> riêng test mốc workspace sẵn sàng đã chạy ở <a href="#yeu-cau-phi-chuc-nang">mục NFR bên dưới</a>.</td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-012" data-relation="references" href="index.html#REQ-M3A-012">REQ-M3A-012</a> · Độ bền vòng lặp agent</th><td><code>crates/agent/tests/agent_loop.rs</code> (<code>empty_response_then_tool_call_nudges_once_and_runs_tool</code>, <code>length_truncated_response_without_tool_calls_is_nudged_then_completes</code>, <code>four_consecutive_empty_responses_end_after_three_nudges</code>, <code>malformed_tool_arguments_return_error_and_sanitize_next_request_to_empty_object</code>); <code>turnFormat.test.ts</code> (empty_response_limit stop reason is shown in Vietnamese)</td><td><span class="chip" data-state="not-run">Chưa chạy lượt này</span></td></tr>
+                  <tr><th scope="row"><a data-ref="REQ-M3A-013" data-relation="references" href="index.html#REQ-M3A-013">REQ-M3A-013</a> · Benchmark giữ năng lực</th><td><code>crates/runtime-host/tests/bench_swebench.rs</code> (<code>swebench_one_instance</code>, có <code>#[ignore]</code> vì dùng khóa Credential Manager thật và mạng; do <code>tools/bench/run.py</code> điều khiển); <code>tools/bench/sympy27.txt</code> (27 instance); kết quả baseline ở <a href="baseline-swebench.html">DOC-G5-010</a></td><td><span class="chip" data-state="not-run">Chưa đo sau M3a</span> xem <a href="#benchmark-giu-nang-luc">mục Benchmark bên dưới</a>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="yeu-cau-phi-chuc-nang">
+            <h2>Yêu cầu phi chức năng</h2>
+            <p>Giới hạn lấy từ <a href="index.html#yeu-cau-phi-chuc-nang-m3a">trang tổng quan G5</a> và tiêu chí thoát của <a href="implementation-plan.html">kế hoạch triển khai</a>. Cột “Kết quả” chỉ ghi những lượt chạy thật trong lần viết báo cáo này (test chọn lọc, <code>--nocapture</code>); hàng nào không chạy thì ghi <span class="chip" data-state="not-run">Chưa đo</span> và nêu test sẽ đo.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-nfr-m3a">
+              <table>
+                <caption id="bang-nfr-m3a">NFR-M3A-001..006 và tiêu chí thoát số học: nguồn cưỡng chế/đo và kết quả lượt này</caption>
+                <thead><tr><th scope="col">Yêu cầu / tiêu chí</th><th scope="col">Giới hạn</th><th scope="col">Nguồn cưỡng chế hoặc đo trong mã</th><th scope="col">Kết quả lượt đo trong báo cáo này</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a data-ref="NFR-M3A-001" data-relation="references" href="index.html#NFR-M3A-001">NFR-M3A-001</a> · Chụp checkpoint</th><td>Warm ≤ 300 ms trên repo WindAgent; ≤ 1.500 ms trên repo 16.075 tệp</td><td><code>crates/runtime-host/tests/checkpoints.rs</code> · <code>capture_timing_windagent_and_16k_repo_meets_nfr_m3a_001</code> (<code>#[ignore]</code>, chạy riêng với <code>--ignored</code>; khẳng định trung vị của 5 lần chụp ấm)</td><td><span class="chip" data-state="pass">PASS</span> WindAgent: trung vị 92,7 ms (min 91,6 · max 101,2); repo 16.075 tệp: trung vị 482,0 ms (min 472,8 · max 483,0).</td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M3A-002" data-relation="references" href="index.html#NFR-M3A-002">NFR-M3A-002</a> · Không tiến trình mồ côi</th><td>0 tiến trình còn sống sau khi phiên kết thúc, workspace đóng hoặc Host thoát</td><td><code>crates/runtime-host/src/supervisor.rs</code> (Job Object <code>KILL_ON_JOB_CLOSE</code> cho từng tiến trình con); test <code>four_process_tree_is_fully_gone_after_job_close</code>, <code>host_shutdown_kills_all_supervised_process_trees</code>, <code>dropping_supervisor_without_explicit_stop_kills_all_process_trees</code> trong <code>process_supervisor.rs</code></td><td><span class="chip" data-state="not-run">Chưa đo</span> lượt này không chạy các test supervisor.</td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M3A-003" data-relation="references" href="index.html#NFR-M3A-003">NFR-M3A-003</a> · Độ trễ và vòng đời LSP (kèm tiêu chí thoát “chẩn đoán ≤ 5 s” của F8)</th><td>Chẩn đoán lỗi mới gắn vào kết quả sửa trong 5 s đối với TypeScript/Python; tối đa một server mỗi ngôn ngữ mỗi workspace; server rảnh bị dừng</td><td>Hằng số ngân sách trong <code>crates/agent/src/tools/lsp_diagnostics.rs</code> (<code>budget()</code>: Rust 8 s, ngôn ngữ khác 2 s — ghi rõ ở “Giới hạn đã biết”); test <code>real_lsp_diagnostics_timing_when_locally_available</code> trong <code>crates/runtime-host/src/lsp/tests.rs</code> khẳng định ≤ 5 s cho TypeScript/Python khi máy có server thật; <code>fake_lsp_round_trips_and_sessions_share_one_server_until_idle</code> khẳng định một server dùng chung tới khi rảnh</td><td><span class="chip" data-state="not-run">Chưa đo với server thật</span> test server thật in “SKIPPED typescript/python: no local language server on PATH or in the test profile” trên máy này. Test giả lập <code>edit_attaches_only_new_errors_and_times_out_without_failing_the_edit</code> đạt: lỗi mới xuất hiện sau 139,8 ms, server chậm bị chặn ở khoảng 2.029,6 ms.</td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M3A-004" data-relation="references" href="index.html#NFR-M3A-004">NFR-M3A-004</a> · Ngân sách catalog skill</th><td>Catalog ≤ 2 % cửa sổ ngữ cảnh và ≤ 10.000 token</td><td><code>crates/agent/src/skills.rs</code>: <code>MAX_CATALOG_TOKENS = 10_000</code>, <code>catalog_budget_tokens()</code> = <code>min(2% × cửa sổ, 10_000)</code>; test <code>catalog_stays_within_nfr_m3a_004_budget_with_100_generated_skills</code> trong <code>crates/agent/tests/skills.rs</code></td><td><span class="chip" data-state="pass">PASS</span> Với 100 skill sinh ra: cửa sổ 128.000 → ngân sách 2.560 token, đo 2.471 token (gồm 20, bỏ 80); cửa sổ 1.000.000 → ngân sách 10.000 token, đo 9.982 token (gồm 82, bỏ 18).</td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M3A-005" data-relation="references" href="index.html#NFR-M3A-005">NFR-M3A-005</a> · Ngân sách memory đưa vào ngữ cảnh</th><td>Tổng ≤ 2.500 token (workspace tối đa 1.500, user tối đa 1.000, phần thừa chuyển cho khối kia); trích xuất chạy ngoài đường nóng</td><td><code>crates/agent/src/memory.rs</code>: <code>MAX_INJECTED_MEMORY_TOKENS = 2_500</code>, nền workspace 1.500 và user 1.000; test <code>prompt_budget_enforces_2500_cap_split_and_unused_budget_transfer</code> (<code>crates/agent/tests/memory.rs</code>) và <code>budget_split_and_transfer_never_exceed_2500_tokens</code> (unit test trong <code>crates/agent/src/memory.rs</code>)</td><td><span class="chip" data-state="pass">PASS</span> Cả hai test đạt trong lượt này; test khẳng định tổng không vượt 2.500 và phần ngân sách không dùng được chuyển cho khối còn lại (test không in ra số token đo).</td></tr>
+                  <tr><th scope="row"><a data-ref="NFR-M3A-006" data-relation="references" href="index.html#NFR-M3A-006">NFR-M3A-006</a> · Độ cao thêm của lời gọi tool MCP</th><td>Độ cao thêm của WindAgent ≤ 5 ms trên thời gian của chính server</td><td><code>crates/runtime-host/tests/mcp_client.rs</code> · <code>nfr_m3a_006_echo_call_overhead_under_5ms</code> (100 lời gọi echo stdio; khẳng định trung vị và p95 của độ cao thêm đều ≤ 5,0 ms)</td><td><span class="chip" data-state="pass">PASS</span> Độ cao thêm: min 0,178 ms, trung vị 0,232 ms, p95 0,309 ms (100 lời gọi).</td></tr>
+                  <tr><th scope="row">Tiêu chí thoát F10 · Workspace sẵn sàng</th><td>Mốc “workspace sẵn sàng” ≤ 3,5 s</td><td><code>crates/runtime-host/tests/v3_rpc.rs</code> · <code>workspace_ready_timing</code> (<code>#[ignore]</code>, chạy riêng; đo từ <code>workspace/open</code> tới câu trả lời <code>fs/tree</code> đầu tiên, 5 lần cold và 5 lần warm, khẳng định cả hai trung vị ≤ 3.500 ms)</td><td><span class="chip" data-state="pass">PASS</span> Cold: trung vị 6,1 ms (5,7–6,4); profile đã có: trung vị 17,1 ms (11,2–19,7). Số đo này là thời gian RPC mở workspace như test định nghĩa, không phải toàn bộ thời gian khởi động giao diện.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="benchmark-giu-nang-luc">
+            <h2>Benchmark giữ năng lực</h2>
+            <!-- BENCH-POST-M3A -->
+            <p>Lượt chạy sau M3a trên cùng 27 instance sympy của SWE-bench Lite (tập <code>tools/bench/sympy27.txt</code>) <strong>chưa chạy</strong> tại thời điểm viết báo cáo này, nên chưa có tỉ lệ giữ năng lực sau M3a để so với baseline. Kết quả hiện có ghi ở <a href="baseline-swebench.html">trang baseline</a>: trước M3a WindAgent giải 17/27, harness tối giản giải 19/27 (tỉ lệ giữ 0,895); lượt chạy lại sau riêng F0 trên 26 instance sạch (loại <code>sympy__sympy-19254</code> bị nhiễm) là 18 so với 19 (0,947), và trang baseline ghi chênh một bài này nằm trong dao động giữa các lần chạy vì cả hai lượt đều không có phản hồi rỗng. Khi lượt sau M3a chạy xong, kết quả sẽ bổ sung vào <a href="baseline-swebench.html">trang baseline</a>; trang này không tự suy ra tỉ lệ sau M3a từ lượt sau F0.</p>
+          </section>
+
+          <section id="sua-loi-review">
+            <h2>Sửa lỗi phát hiện khi review</h2>
+            <p>Mỗi hàng dưới đây trích từ thân commit của commit giai đoạn tương ứng (<code>git show -s --format=%B &lt;hash&gt;</code>); giai đoạn nào thân commit không có mục sửa lỗi review riêng thì ghi đúng như vậy.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-sua-loi-review">
+              <table>
+                <caption id="bang-sua-loi-review">Sửa lỗi review ghi trong thân commit từng giai đoạn</caption>
+                <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Commit</th><th scope="col">Sửa lỗi review ghi trong thân commit</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">F0</th><td><code>584db2d0</code>, <code>232fe330</code></td><td>Kiểm tra nhiễm bằng <code>tools/bench/netcheck.py</code> phát hiện lượt sau F0 ở <code>sympy__sympy-19254</code> đã xóa biến proxy và đọc pull request gốc; instance bị loại khỏi mọi phép so sánh và proxy chết được ghi là không đủ cách ly.</td></tr>
+                  <tr><th scope="row">F1</th><td><code>c1f3aadf</code></td><td>Thân commit không liệt kê mục sửa lỗi review riêng; chỉ ghi bổ sung định dạng test runner benchmark.</td></tr>
+                  <tr><th scope="row">F2</th><td><code>046afc8c</code></td><td>Sửa đua dừng theo phạm vi; ghi kiểm toán cho lượt chạy bị bỏ; từ chối giá trị biến môi trường chứa NUL trước khi sinh tiến trình; phát sự kiện Failed khi sinh tiến trình lỗi.</td></tr>
+                  <tr><th scope="row">F3</th><td><code>26b603f5</code></td><td>Thân commit không liệt kê mục sửa lỗi review riêng.</td></tr>
+                  <tr><th scope="row">F4</th><td><code>ed35a33b</code></td><td>Tuần tự hóa ghi kho và nguồn gốc kèm tệp tạm duy nhất; cài đặt không bao giờ xóa skill tự viết (trả <code>invalid_params</code> tiếng Việt); thay thế nguyên tử kèm bản sao lưu; môi trường git cô lập không filter driver; clone trong Job Object đóng-khi-giết; giới hạn đọc <code>SKILL.md</code> và tài nguyên; thông báo sau khi thả khóa settings; ghi kiểm toán skill bị che/không hợp lệ.</td></tr>
+                  <tr><th scope="row">F5</th><td><code>1e553d43</code></td><td>Tuần tự hóa kết nối/đồng bộ/khởi động lại/đăng xuất; vòng đệm stdout có giới hạn; <code>mcp/restart</code> chạy nền; trần kết quả 32 MiB; lưu duyệt ghi nhớ không đua dữ liệu.</td></tr>
+                  <tr><th scope="row">F6</th><td><code>ae90e477</code></td><td>Giới hạn script tham chiếu 1 MiB kèm duyệt toàn văn; script bị giữ khóa đọc và băm lại tới khi hook chạy xong; chứa đường dẫn settings trong workspace; dò đuôi mở rộng PATHEXT; <code>continue: false</code> dừng phần còn lại của mẻ tool; duyệt lưu-trước-phát; hook <code>SessionEnd</code> trong ngân sách tắt máy.</td></tr>
+                  <tr><th scope="row">F7</th><td><code>32c97d66</code></td><td>Gộp mẻ trích xuất dưới khóa cuối để không mất cập nhật đồng thời; thực thi bằng đối số thô, chỉ ghi log bản đã lọc đỏ; tôn trọng hủy; lọc đỏ dữ liệu vào của pha 2.</td></tr>
+                  <tr><th scope="row">F8</th><td><code>3bc01a7a</code></td><td>Ngân sách chẩn đoán Rust 8 s theo DES-G5-209; dọn worktree thì dừng server LSP của nó; kết quả LSP không bọc trong <code>&lt;untrusted&gt;</code>; cài lại sửa được bản cài hỏng.</td></tr>
+                  <tr><th scope="row">F9</th><td><code>11d862d8</code></td><td>Đọc <code>cat-file</code> dạng luồng để không tắc ống; khôi phục từ chối đường dẫn junction/symlink; <code>finish_turn</code> không bị chụp cuối lượt chặn; tua lại làm mất hiệu lực chuẩn bị nén đang chạy; <code>list</code> phân giải đúng workspace.</td></tr>
+                  <tr><th scope="row">F10</th><td><code>ed12addd</code></td><td>Trạng thái thu hồi không đọc được thì từ chối lệnh; quét mã nhà cung cấp an toàn UTF-8; giữ watcher trên workspace mới; lượt tìm kiếm tạm thời bị bỏ; tiền tố cảnh báo chính xác; thêm test trích xuất thật.</td></tr>
+                  <tr><th scope="row">F11a</th><td><code>b2160e31</code></td><td>Thân commit không liệt kê mục sửa lỗi review riêng; chỉ ghi ChatPanel giữ bộ chọn chuỗi để chunk truyền về không vẽ lại danh sách lượt.</td></tr>
+                  <tr><th scope="row">F11b</th><td><code>a1f3403c</code></td><td>Review SubQ cho 12 phát hiện (2 cao: SettingsView lưu bản nháp cũ đè cài đặt của panel mới, sửa skill tự viết làm mất nội dung; 6 trung bình/thấp về trạng thái theo workspace, hoàn tác memory, timeouts MCP, form hook, đánh dấu mới, focus bàn phím); đã sửa, riêng việc điền sẵn nội dung skill chỉ chặn và cảnh báo vì host không trả body. Ô “Luôn cho phép” chỉ hiện cho ask tool MCP.</td></tr>
+                  <tr><th scope="row">F12</th><td>—</td><td>Chưa có commit; mục này sẽ cập nhật khi F12 đóng.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="gioi-han-rui-ro">
+            <h2>Giới hạn đã biết và rủi ro</h2>
+            <ul>
+              <li><strong>Chưa nghiệm thu trong ứng dụng theo từng REQ:</strong> chủ dự án chưa chạy lượt nghiệm thu thật trong ứng dụng cho <code>REQ-M3A-001..013</code>; báo cáo này chỉ đối chiếu test tự động tồn tại trong repo và đo chọn lọc vài NFR.</li>
+              <li><strong>Benchmark sau M3a chưa chạy:</strong> lượt trên cùng 27 instance sympy còn chờ quota model miễn phí, nên điều kiện “tỉ lệ giữ năng lực sau M3a không thấp hơn baseline” của <a  href="implementation-plan.html#TASK-G5-013">TASK-G5-013</a> chưa có bằng chứng (xem <a href="#benchmark-giu-nang-luc">mục Benchmark</a>).</li>
+              <li><strong><code>hooks/approve</code> với script quá lớn trả lỗi chung chung:</strong> khi script tham chiếu vượt 1 MiB, handler trả <code>invalid_params</code> trước mọi so sánh hash và không lưu duyệt (<code>crates/runtime-host/src/rpc/handlers/m3a.rs</code>, hàm <code>hooks_approve</code>); test <code>oversized_referenced_script_warns_blocks_approval_and_never_runs</code> khẳng định mã lỗi này. Thông điệp không phân biệt trường hợp quá lớn với tham số sai khác.</li>
+              <li><strong>Ngân sách chẩn đoán Rust lệch mục tiêu 5 s:</strong> <code>budget()</code> trong <code>crates/agent/src/tools/lsp_diagnostics.rs</code> cho Rust 8 s (TypeScript/Python 2 s), nên tiêu chí “≤ 5 s” của kế hoạch chỉ đúng với ngân sách đã đặt cho TypeScript/Python; riêng Rust có thể chờ tới 8 s trước khi bỏ qua chẩn đoán.</li>
+              <li><strong>Chưa đo LSP với server thật trên máy này:</strong> test timing thật bị bỏ qua vì không có language server trên PATH hoặc trong profile của test.</li>
+              <li><strong>Cách ly mạng của benchmark chưa chặt:</strong> proxy chết không ngăn model xóa biến proxy rồi gọi thẳng ra ngoài, như lượt nhiễm <code>sympy__sympy-19254</code> ở trang baseline; cần chặn ở tầng mạng nếu cần kết quả có thể công bố.</li>
+              <li><strong>M3b là mốc riêng:</strong> agent manager, tác vụ theo lịch và ACP registry nằm ngoài phạm vi M3a và thuộc M3b theo <a href="index.html#ngoai-pham-vi">trang tổng quan G5</a>.</li>
+              <li><strong>P1b GitHub App chưa bắt đầu:</strong> PoC P1b còn chờ <code>client_id</code> GitHub App tiền đăng ký hoặc PAT; F5 đã có đường PAT dự phòng và luồng OAuth với bộ mở trình duyệt được tiêm thử nghiệm, nhưng GitHub App của chủ dự án chưa được cung cấp.</li>
+            </ul>
+          </section>
+
+          <section id="viec-cho-chu-du-an">
+            <h2>Việc chờ chủ dự án</h2>
+            <ol>
+              <li>Chạy lượt nghiệm thu trong ứng dụng cho từng <code>REQ-M3A-001..013</code> và ghi kết quả; đây là phần còn thiếu để đóng <a  href="implementation-plan.html#TASK-G5-013">TASK-G5-013</a> theo <a href="implementation-plan.html#dinh-nghia-hoan-thanh">định nghĩa hoàn thành của M3a</a>.</li>
+              <li>Cấp quota model miễn phí và chạy lượt benchmark sau M3a trên cùng 27 instance sympy với cùng model như baseline, rồi bổ sung kết quả vào <a href="baseline-swebench.html">trang baseline</a>.</li>
+              <li>Cung cấp GitHub App <code>client_id</code> cho đường đăng nhập MCP P1b, hoặc xác nhận tiếp tục dùng PAT dự phòng của F5.</li>
+              <li>Chuẩn bị language server thật trên PATH (hoặc trong profile) để chạy lại test timing LSP và đo <a  href="index.html#NFR-M3A-003">NFR-M3A-003</a> với server thật.</li>
+              <li>Duyệt các trang G5 và quyết định các bước tiếp theo của mốc M3a; kế hoạch quy định không merge vào <code>main</code> khi chưa hỏi chủ dự án.</li>
+            </ol>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="implementation-plan.html"><span>← Trước</span>Kế hoạch triển khai M3a</a>
+          <a class="next" href="manager-m3b.html"><span>Tiếp →</span>Agent manager, lịch chạy và ACP (M3b)</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G5-011</code> · rev 1 · Nguồn: <code>docs/G5/implementation-report.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#tom-tat">Tóm tắt</a></li>
+        <li><a href="#giai-doan-commit">Giai đoạn và commit</a></li>
+        <li><a href="#truy-vet-kiem-thu">Truy vết yêu cầu sang kiểm thử</a></li>
+        <li><a href="#yeu-cau-phi-chuc-nang">Yêu cầu phi chức năng</a></li>
+        <li><a href="#benchmark-giu-nang-luc">Benchmark giữ năng lực</a></li>
+        <li><a href="#sua-loi-review">Sửa lỗi phát hiện khi review</a></li>
+        <li><a href="#gioi-han-rui-ro">Giới hạn đã biết và rủi ro</a></li>
+        <li><a href="#viec-cho-chu-du-an">Việc chờ chủ dự án</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

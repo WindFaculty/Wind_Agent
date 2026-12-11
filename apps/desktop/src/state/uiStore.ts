@@ -7,10 +7,11 @@ export type ActivityView =
   | "sessions"
   | "review"
   | "browser"
+  | "manager"
   | "models"
   | "settings";
 
-export type InfoTab = "changes" | "plan" | "subagents" | "browser" | "context";
+export type InfoTab = "changes" | "plan" | "subagents" | "browser" | "context" | "checkpoints";
 
 export type CentreTabKind =
   | "session"
@@ -19,6 +20,8 @@ export type CentreTabKind =
   | "output"
   | "models"
   | "settings";
+
+export type SettingsSection = "general" | "skills" | "mcp" | "hooks" | "memory" | "lsp" | "background";
 
 export type ThemeSetting = "system" | "dark" | "light";
 export type DensitySetting = "compact" | "comfortable";
@@ -74,6 +77,7 @@ export interface UiStoreState extends WorkspaceLayout {
   layouts: Record<string, WorkspaceLayout>;
   hydrated: boolean;
   reviewTarget: ReviewTarget | null;
+  settingsSection: SettingsSection;
   /** Read-only tool output shown in output tabs; in-memory only. */
   outputs: Record<string, OutputEntry>;
   setActivity(view: ActivityView): void;
@@ -95,6 +99,8 @@ export interface UiStoreState extends WorkspaceLayout {
   openOutputTab(workspaceId: string, title: string, content: string): void;
   openModelsTab(): void;
   openSettingsTab(): void;
+  setSettingsSection(section: SettingsSection): void;
+  openSettingsSection(section: SettingsSection): void;
   activateTab(groupIndex: number, tabId: string): void;
   closeTab(groupIndex: number, tabId: string): void;
   closeSessionTab(workspaceId: string, sessionId: string): void;
@@ -121,6 +127,7 @@ function nextOutputId(): string {
 }
 
 const ACTIVITIES: ActivityView[] = [
+  "manager",
   "explorer",
   "sessions",
   "review",
@@ -128,7 +135,7 @@ const ACTIVITIES: ActivityView[] = [
   "models",
   "settings",
 ];
-const INFO_TABS: InfoTab[] = ["changes", "plan", "subagents", "browser", "context"];
+const INFO_TABS: InfoTab[] = ["changes", "plan", "subagents", "browser", "context", "checkpoints"];
 const TAB_KINDS: CentreTabKind[] = [
   "session",
   "file",
@@ -429,6 +436,7 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
   layouts: {},
   hydrated: false,
   reviewTarget: null,
+  settingsSection: "general",
   outputs: {},
 
   setActivity(view) {
@@ -543,6 +551,17 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
 
   openSettingsTab() {
     set(withOpenTab(get(), { id: "settings", kind: "settings" }));
+  },
+
+  setSettingsSection(section) {
+    set({ settingsSection: section });
+  },
+
+  openSettingsSection(section) {
+    set({
+      ...withOpenTab(get(), { id: "settings", kind: "settings" }, { activity: "settings" }),
+      settingsSection: section,
+    });
   },
 
   activateTab(groupIndex, tabId) {

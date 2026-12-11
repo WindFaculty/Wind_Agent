@@ -6,10 +6,12 @@ use std::time::Duration;
 
 use common::*;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::external::{self, AgentVersion, ExternalContext, FoundCommand};
+use windagent_agent::external::{
+    self, AcpBackground, AcpRunOptions, AgentVersion, ExternalContext, FoundCommand,
+};
 use windagent_agent::{Session, SessionParams};
 use windagent_protocol::v3::{
-    AcpAgentConfig, ContentBlock, PermissionDecision, RequestId, SessionUpdate,
+    AcpAgentConfig, ContentBlock, PermissionDecision, RequestId, SessionMode, SessionUpdate, TurnId,
 };
 use windagent_store::SessionKind;
 
@@ -46,6 +48,7 @@ async fn child_session(fixture: &Fixture) -> (Arc<Session>, Arc<windagent_agent:
         context_window: Some(128_000),
         max_steps: None,
         summary_model: None,
+        mode: None,
     })
     .await
     .expect("child session");
@@ -143,6 +146,7 @@ async fn task_reaches_a_cmd_shim_through_stdin_unchanged() {
         turn_id: turn,
         workspace: Arc::clone(&fixture.workspace),
         acp: None,
+        acp_options: Default::default(),
         loopback: None,
     };
     let found = FoundCommand {
@@ -190,6 +194,7 @@ async fn codex_jsonl_events_are_mapped_to_child_items() {
         turn_id: turn.clone(),
         workspace: Arc::clone(&fixture.workspace),
         acp: None,
+        acp_options: Default::default(),
         loopback: None,
     };
     let found = FoundCommand {
@@ -251,6 +256,7 @@ async fn unknown_codex_major_is_refused() {
         turn_id: turn,
         workspace: Arc::clone(&fixture.workspace),
         acp: None,
+        acp_options: Default::default(),
         loopback: None,
     };
     let error = external::run_with_command(
@@ -301,6 +307,7 @@ async fn claude_stream_json_is_mapped_and_final_message_is_captured() {
         turn_id: turn,
         workspace: Arc::clone(&fixture.workspace),
         acp: None,
+        acp_options: Default::default(),
         loopback: None,
     };
     let result = external::run_with_command(
@@ -377,6 +384,7 @@ exit /b 0
         turn_id: turn,
         workspace: Arc::clone(&fixture.workspace),
         acp: None,
+        acp_options: Default::default(),
         loopback: None,
     };
     let found = FoundCommand {
@@ -469,7 +477,14 @@ while ($null -ne ($line = $in.ReadLine())) {
             name: "test".to_string(),
             command: script.to_string_lossy().into_owned(),
             args: Vec::new(),
+            id: None,
+            env: Vec::new(),
+            install_method: None,
+            resolved_command: None,
+            source: windagent_protocol::v3::AcpAgentSource::User,
+            declaration_pin: None,
         }),
+        acp_options: Default::default(),
         loopback: None,
     };
     let runner = tokio::spawn(async move { external::run(context).await });
@@ -563,6 +578,7 @@ exit /b 0
         turn_id: turn,
         workspace: Arc::clone(&fixture.workspace),
         acp: None,
+        acp_options: Default::default(),
         loopback: Some(loopback),
     };
     let result = external::run_with_command(
@@ -697,6 +713,7 @@ exit /b 0
         turn_id: turn,
         workspace: Arc::clone(&fixture.workspace),
         acp: None,
+        acp_options: Default::default(),
         loopback: Some(loopback),
     };
     let result = external::run_with_command(
@@ -729,6 +746,428 @@ exit /b 0
     assert!(captured.contains("model_provider=windagent"), "{captured}");
 }
 
+#[tokio::test]
+async fn codex_warnings_do_not_emit_error_prefix_while_real_errors_keep_it() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, sink) = child_session(&fixture).await;
+    let script = write_script(
+        fixture.temp_root(),
+        "codex-warn.cmd",
+        r#"@echo off
+if "%~1"=="--version" (
+  echo codex-cli 0.48.2
+  exit /b 0
+)
+if "%~1"=="exec" if "%~2"=="--help" (
+  echo Usage: codex exec --json --sandbox workspace-write --skip-git-repo-check -C dir
+  exit /b 0
+)
+echo {"type":"error","message":"Reconnecting... 1/5"}
+echo {"type":"error","severity":"warning","message":"deprecated flag"}
+echo {"type":"error","message":"HTTP 401 invalid_api_key"}
+echo WARNING: stderr advisory without provider code 1>&2
+echo {"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"done"}}
+exit /b 0
+"#,
+    );
+    let turn = session
+        .prompt_with_parent(
+            vec![ContentBlock::Text {
+                text: "test warnings".to_string(),
+            }],
+            None,
+            None,
+        )
+        .await
+        .expect("turn");
+    let context = ExternalContext {
+        agent: "codex".to_string(),
+        version: codex_version(),
+        task: "test warnings".to_string(),
+        cwd: fixture.workspace.display_root().to_path_buf(),
+        cancel: CancellationToken::new(),
+        session: Arc::clone(&session),
+        turn_id: turn,
+        workspace: Arc::clone(&fixture.workspace),
+        acp: None,
+        acp_options: Default::default(),
+        loopback: None,
+    };
+    let result = external::run_with_command(
+        context,
+        FoundCommand {
+            program: script,
+            via_cmd: true,
+        },
+        codex_version(),
+    )
+    .await
+    .expect("run codex");
+    assert_eq!(result.exit_code, Some(0));
+
+    let chunks: Vec<String> = sink
+        .updates()
+        .into_iter()
+        .filter_map(|notif| match notif.update {
+            SessionUpdate::AgentMessageChunk { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+
+    assert!(
+        chunks.iter().any(|c| c == "[cảnh báo] Reconnecting... 1/5"),
+        "missing warning for Reconnecting: {chunks:?}"
+    );
+    assert!(
+        chunks.iter().any(|c| c == "[cảnh báo] deprecated flag"),
+        "missing warning for severity=warning: {chunks:?}"
+    );
+    assert!(
+        chunks
+            .iter()
+            .any(|c| c == "[cảnh báo] WARNING: stderr advisory without provider code"),
+        "missing stderr warning: {chunks:?}"
+    );
+    assert!(
+        chunks.iter().any(|c| c == "[lỗi] HTTP 401 invalid_api_key"),
+        "real error must keep [lỗi] prefix: {chunks:?}"
+    );
+    assert!(
+        !chunks.iter().any(|c| c.contains("[lỗi] Reconnecting")),
+        "warning must not use [lỗi]: {chunks:?}"
+    );
+}
+
+async fn child_session_with_mode(
+    fixture: &Fixture,
+    mode: Option<SessionMode>,
+) -> (Arc<Session>, Arc<windagent_agent::MemorySink>) {
+    let sink = Arc::new(windagent_agent::MemorySink::new());
+    let session = Session::create(SessionParams {
+        workspace: fixture.workspace.clone(),
+        model_ref: model_ref("external-child"),
+        title: Some("agent ngoài".to_string()),
+        kind: SessionKind::Subagent,
+        parent_session_id: None,
+        sink: sink.clone(),
+        workspace_sink: Arc::new(windagent_agent::MemoryWorkspaceSink::new()),
+        log_path: Some(fixture.temp_root().join("child.jsonl")),
+        log_dir: None,
+        record_workspace_id: None,
+        context_window: Some(128_000),
+        max_steps: None,
+        summary_model: None,
+        mode,
+    })
+    .await
+    .expect("child session");
+    (session, sink)
+}
+
+/// Fake ACP agent (PowerShell, Job-Object spawned like the real thing).
+/// Task text selects the permission scenario; every client request and
+/// permission answer is appended to `acp-capture.log` for assertions.
+fn write_acp_fake(fixture: &Fixture) -> std::path::PathBuf {
+    let script = write_script(
+        fixture.temp_root(),
+        "acp-fake.cmd",
+        r#"@echo off
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0acp-fake.ps1"
+"#,
+    );
+    write_script(
+        fixture.temp_root(),
+        "acp-fake.ps1",
+        r##"$ErrorActionPreference = "Stop"
+$in = [Console]::In
+$out = [Console]::Out
+$capture = Join-Path $PSScriptRoot "acp-capture.log"
+function Send($obj) { $out.WriteLine(($obj | ConvertTo-Json -Compress -Depth 20)) }
+function Log($obj) { ($obj | ConvertTo-Json -Compress -Depth 20) | Add-Content -Path $capture -Encoding utf8 }
+trap { ($_ | Out-String) | Add-Content -Path (Join-Path $PSScriptRoot "acp-error.log") -Encoding utf8; break }
+while ($null -ne ($line = $in.ReadLine())) {
+  $msg = $line | ConvertFrom-Json
+  $id = $msg.id
+  if ($msg.method) { Log $msg }
+  if ($msg.method -eq "initialize") {
+    Send @{jsonrpc="2.0"; id=$id; result=@{protocolVersion=2; agentInfo=@{name="fake"; version="3.2.1"}; agentCapabilities=@{loadSession=$true}; authMethods=@(@{id="token-method"; name="Token"})}}
+  } elseif ($msg.method -eq "authenticate") {
+    Send @{jsonrpc="2.0"; id=$id; result=@{}}
+  } elseif ($msg.method -eq "session/new") {
+    Send @{jsonrpc="2.0"; id=$id; result=@{sessionId="acp-test"; modes=@{availableModes=@(@{id="build"; name="Build"}, @{id="plan"; name="Plan"}); currentModeId="build"}; configOptions=@(@{id="model"; name="Model"; type="enum"; options=@(@{value="fake-model-1"; name="Fake 1"}); currentValue="fake-model-0"})}}
+  } elseif ($msg.method -eq "session/set_mode" -or $msg.method -eq "session/set_config_option") {
+    Send @{jsonrpc="2.0"; id=$id; result=@{}}
+  } elseif ($msg.method -eq "session/prompt") {
+    $task = $msg.params.prompt[0].text
+    if ($task -like "*only-always*") {
+      Send @{jsonrpc="2.0"; id=100; method="session/request_permission"; params=@{sessionId="acp-test"; toolCall=@{toolCallId="t1"; title="Ghi tep"; kind="edit"; status="pending"}; options=@(@{optionId="allow-always-1"; name="Always"; kind="allow_always"})}}
+      $answer = $in.ReadLine() | ConvertFrom-Json
+      Log $answer
+    } elseif ($task -like "*always-first*") {
+      Send @{jsonrpc="2.0"; id=100; method="session/request_permission"; params=@{sessionId="acp-test"; toolCall=@{toolCallId="t1"; title="Ghi tep"; kind="edit"; status="pending"}; options=@(@{optionId="allow-always-1"; name="Always"; kind="allow_always"}, @{optionId="allow-once-1"; name="Once"; kind="allow_once"}, @{optionId="reject-1"; name="Reject"; kind="reject_once"})}}
+      $answer = $in.ReadLine() | ConvertFrom-Json
+      Log $answer
+    } elseif ($task -like "*bg-block*") {
+      $inside = Join-Path (Get-Location).Path "a.txt"
+      Send @{jsonrpc="2.0"; id=100; method="session/request_permission"; params=@{sessionId="acp-test"; toolCall=@{toolCallId="t1"; title="Chay lenh"; kind="execute"; status="pending"; locations=@(@{path=$inside})}; options=@(@{optionId="allow-once-1"; name="Once"; kind="allow_once"}, @{optionId="reject-1"; name="Reject"; kind="reject_once"})}}
+      $answer1 = $in.ReadLine() | ConvertFrom-Json
+      Log $answer1
+      $outside = Join-Path (Split-Path (Get-Location).Path -Parent) "outside.txt"
+      Send @{jsonrpc="2.0"; id=101; method="session/request_permission"; params=@{sessionId="acp-test"; toolCall=@{toolCallId="t2"; title="Doc ngoai"; kind="read"; status="pending"; locations=@(@{path=$outside})}; options=@(@{optionId="allow-once-1"; name="Once"; kind="allow_once"}, @{optionId="reject-1"; name="Reject"; kind="reject_once"})}}
+      $answer2 = $in.ReadLine() | ConvertFrom-Json
+      Log $answer2
+    } else {
+      Send @{jsonrpc="2.0"; method="session/update"; params=@{sessionId="acp-test"; update=@{sessionUpdate="agent_thought_chunk"; content=@{type="text"; text="thinking"}}}}
+      Send @{jsonrpc="2.0"; method="session/update"; params=@{sessionId="acp-test"; update=@{sessionUpdate="tool_call"; toolCallId="tc1"; title="ghi b.txt"; kind="edit"; status="in_progress"; content=@(@{type="diff"; path="b.txt"; oldText="a`nb"; newText="a`nb`nc"})}}}
+      Send @{jsonrpc="2.0"; method="session/update"; params=@{sessionId="acp-test"; update=@{sessionUpdate="tool_call_update"; toolCallId="tc1"; status="completed"}}}
+      Send @{jsonrpc="2.0"; method="session/update"; params=@{sessionId="acp-test"; update=@{sessionUpdate="usage_update"; used=4321; size=128000}}}
+      Send @{jsonrpc="2.0"; method="session/update"; params=@{sessionId="acp-test"; update=@{sessionUpdate="agent_message_chunk"; content=@{type="text"; text="da xong"}}}}
+    }
+    Send @{jsonrpc="2.0"; id=$id; result=@{stopReason="end_turn"}}
+  } elseif ($id) {
+    Send @{jsonrpc="2.0"; id=$id; error=@{code=-32601; message="unknown method"}}
+  }
+}
+"##,
+    );
+    script
+}
+
+fn acp_test_context(
+    fixture: &Fixture,
+    session: Arc<Session>,
+    turn: TurnId,
+    script: &Path,
+    task: &str,
+    options: AcpRunOptions,
+) -> ExternalContext {
+    ExternalContext {
+        agent: "acp:test".to_string(),
+        version: AgentVersion {
+            major: 1,
+            minor: 0,
+            patch: 0,
+            raw: "acp-1".to_string(),
+        },
+        task: task.to_string(),
+        cwd: fixture.workspace.display_root().to_path_buf(),
+        cancel: CancellationToken::new(),
+        session,
+        turn_id: turn,
+        workspace: Arc::clone(&fixture.workspace),
+        acp: Some(AcpAgentConfig {
+            name: "test".to_string(),
+            command: script.to_string_lossy().into_owned(),
+            args: Vec::new(),
+            id: Some("test".to_string()),
+            env: Vec::new(),
+            install_method: None,
+            resolved_command: None,
+            source: windagent_protocol::v3::AcpAgentSource::User,
+            declaration_pin: None,
+        }),
+        acp_options: options,
+        loopback: None,
+    }
+}
+
+async fn start_turn(session: &Arc<Session>, task: &str) -> TurnId {
+    session
+        .prompt_with_parent(
+            vec![ContentBlock::Text {
+                text: task.to_string(),
+            }],
+            None,
+            None,
+        )
+        .await
+        .expect("turn")
+}
+
+fn capture_log(fixture: &Fixture) -> String {
+    std::fs::read_to_string(fixture.temp_root().join("acp-capture.log"))
+        .expect("fake agent capture log")
+}
+
+#[tokio::test]
+async fn acp_negotiates_authenticates_and_applies_mode_config() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, _sink) = child_session_with_mode(&fixture, Some(SessionMode::Plan)).await;
+    let script = write_acp_fake(&fixture);
+    let turn = start_turn(&session, "hello").await;
+    let context = acp_test_context(
+        &fixture,
+        Arc::clone(&session),
+        turn,
+        &script,
+        "hello",
+        AcpRunOptions {
+            model: Some("fake-model-1".to_string()),
+            background: None,
+        },
+    );
+    let result = tokio::time::timeout(Duration::from_secs(15), external::run(context))
+        .await
+        .expect("acp timeout")
+        .expect("run");
+    // protocolVersion 2 was negotiated without a strict equality failure.
+    assert_eq!(
+        result.stop_reason.as_deref(),
+        Some("end_turn"),
+        "{result:?}"
+    );
+    assert!(result.final_text.contains("da xong"), "{result:?}");
+    let activity = result.acp_activity.expect("activity snapshot");
+    assert_eq!(activity.phase, external::ActivityPhase::Done);
+    assert_eq!(
+        activity.usage.as_ref().expect("usage retained").used,
+        Some(4321)
+    );
+    assert!(
+        activity
+            .diff_by_path
+            .iter()
+            .any(|entry| entry.path == "b.txt"
+                && entry.added_lines == 1
+                && entry.removed_lines == 0),
+        "{activity:?}"
+    );
+    let capture = capture_log(&fixture);
+    assert!(capture.contains("\"authenticate\""), "{capture}");
+    assert!(capture.contains("token-method"), "{capture}");
+    assert!(capture.contains("\"session/set_mode\""), "{capture}");
+    assert!(capture.contains("\"modeId\":\"plan\""), "{capture}");
+    assert!(
+        capture.contains("\"session/set_config_option\""),
+        "{capture}"
+    );
+    assert!(capture.contains("fake-model-1"), "{capture}");
+}
+
+#[tokio::test]
+async fn acp_permission_only_allow_always_is_cancelled_never_selected() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, sink) = child_session(&fixture).await;
+    let script = write_acp_fake(&fixture);
+    let turn = start_turn(&session, "only-always please").await;
+    let context = acp_test_context(
+        &fixture,
+        Arc::clone(&session),
+        turn,
+        &script,
+        "only-always please",
+        AcpRunOptions::default(),
+    );
+    let runner = tokio::spawn(async move { external::run(context).await });
+    assert!(
+        wait_for(Duration::from_secs(10), || !permission_events(&sink)
+            .is_empty())
+        .await,
+        "interactive permission must ask the present user"
+    );
+    let event = permission_events(&sink).remove(0);
+    allow(&session, &event);
+    let result = tokio::time::timeout(Duration::from_secs(10), runner)
+        .await
+        .expect("acp timeout")
+        .expect("join")
+        .expect("run");
+    assert_eq!(
+        result.stop_reason.as_deref(),
+        Some("end_turn"),
+        "{result:?}"
+    );
+    let capture = capture_log(&fixture);
+    assert!(capture.contains("\"outcome\":\"cancelled\""), "{capture}");
+    assert!(
+        !capture.contains("\"selected\""),
+        "allow_always must never be selected: {capture}"
+    );
+}
+
+#[tokio::test]
+async fn acp_permission_allow_once_selected_even_when_allow_always_is_first() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, sink) = child_session(&fixture).await;
+    let script = write_acp_fake(&fixture);
+    let turn = start_turn(&session, "always-first please").await;
+    let context = acp_test_context(
+        &fixture,
+        Arc::clone(&session),
+        turn,
+        &script,
+        "always-first please",
+        AcpRunOptions::default(),
+    );
+    let runner = tokio::spawn(async move { external::run(context).await });
+    assert!(
+        wait_for(Duration::from_secs(10), || !permission_events(&sink)
+            .is_empty())
+        .await,
+        "interactive permission must ask the present user"
+    );
+    let event = permission_events(&sink).remove(0);
+    allow(&session, &event);
+    let result = tokio::time::timeout(Duration::from_secs(10), runner)
+        .await
+        .expect("acp timeout")
+        .expect("join")
+        .expect("run");
+    assert_eq!(
+        result.stop_reason.as_deref(),
+        Some("end_turn"),
+        "{result:?}"
+    );
+    let capture = capture_log(&fixture);
+    assert!(capture.contains("allow-once-1"), "{capture}");
+    assert!(
+        capture.contains("\"outcome\":\"selected\""),
+        "allow_once must be selected: {capture}"
+    );
+}
+
+#[tokio::test]
+async fn acp_background_classification_blocks_execute_and_outside_read_without_asking() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, sink) = child_session(&fixture).await;
+    let script = write_acp_fake(&fixture);
+    let turn = start_turn(&session, "bg-block please").await;
+    let context = acp_test_context(
+        &fixture,
+        Arc::clone(&session),
+        turn,
+        &script,
+        "bg-block please",
+        AcpRunOptions {
+            model: None,
+            background: Some(AcpBackground {
+                agent_id: "test".to_string(),
+                declared: true,
+            }),
+        },
+    );
+    let result = tokio::time::timeout(Duration::from_secs(15), external::run(context))
+        .await
+        .expect("acp timeout")
+        .expect("run");
+    assert_eq!(
+        result.stop_reason.as_deref(),
+        Some("end_turn"),
+        "{result:?}"
+    );
+    assert!(
+        permission_events(&sink).is_empty(),
+        "background permissions must never block on a human"
+    );
+    let capture = capture_log(&fixture);
+    assert_eq!(
+        capture.matches("\"outcome\":\"cancelled\"").count(),
+        2,
+        "execute-inside and read-outside must both stop: {capture}"
+    );
+    assert!(!capture.contains("\"selected\""), "{capture}");
+}
+
 /// Manual smoke test launching the real locally installed `codex` CLI against a
 /// local loopback gateway (orchestrator runs by hand with `--ignored`).
 #[tokio::test]
@@ -751,4 +1190,29 @@ async fn real_claude_cli_via_loopback_smoke() {
     };
     assert!(external::CLAUDE_MAJORS.contains(&version.major));
     assert!(found.program.is_file());
+}
+
+/// Manual probe of the real `opencode acp` binary (orchestrator runs by hand
+/// with `--ignored`); prints the negotiated handshake, asserts nothing
+/// about model behaviour.
+#[tokio::test]
+#[ignore = "probes real opencode acp; run manually by orchestrator"]
+async fn real_opencode_acp_initialize_probe_smoke() {
+    let config = external::acp_preset("opencode").expect("opencode preset");
+    let cwd = std::env::current_dir().expect("cwd");
+    let outcome = external::probe_acp_agent(&config, &cwd);
+    eprintln!("opencode probe: {outcome:?}");
+    assert!(outcome.reachable, "opencode acp must answer initialize");
+}
+
+/// Manual probe of the real `agy` binary (orchestrator runs by hand with
+/// `--ignored`). R7 found no source evidence for `agy acp`; this records
+/// the live result without asserting reachability.
+#[tokio::test]
+#[ignore = "probes real agy binary; run manually by orchestrator"]
+async fn real_agy_initialize_probe_smoke() {
+    let config = external::acp_preset("agy").expect("agy preset");
+    let cwd = std::env::current_dir().expect("cwd");
+    let outcome = external::probe_acp_agent(&config, &cwd);
+    eprintln!("agy probe: {outcome:?}");
 }

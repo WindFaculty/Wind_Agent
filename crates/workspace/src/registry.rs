@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use tokio::sync::broadcast;
@@ -51,6 +51,18 @@ impl Drop for WorkspaceGuard {
     }
 }
 
+/// Active `run_command` guard for a workspace; increments on creation and
+/// decrements on drop so `workspace/revoke_write` can report `active_runs`.
+pub struct CommandRunGuard<'a> {
+    counter: &'a AtomicU64,
+}
+
+impl Drop for CommandRunGuard<'_> {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// One open workspace.
 pub struct Workspace {
     id: WorkspaceId,
@@ -67,6 +79,7 @@ pub struct Workspace {
     own_writes: Mutex<HashMap<String, OwnWrite>>,
     read_cache: Mutex<ReadCache>,
     review: RwLock<ReviewStore>,
+    active_command_runs: AtomicU64,
 }
 
 impl Workspace {
@@ -98,6 +111,7 @@ impl Workspace {
             own_writes: Mutex::new(HashMap::new()),
             read_cache: Mutex::new(ReadCache::new(256)),
             review: RwLock::new(ReviewStore::default()),
+            active_command_runs: AtomicU64::new(0),
         }
     }
 
@@ -142,6 +156,17 @@ impl Workspace {
         match self.relative_of(path) {
             Some(relative) => path_string(&relative),
             None => path_string(path),
+        }
+    }
+
+    pub fn active_command_runs(&self) -> u64 {
+        self.active_command_runs.load(Ordering::SeqCst)
+    }
+
+    pub fn enter_command_run(&self) -> CommandRunGuard<'_> {
+        self.active_command_runs.fetch_add(1, Ordering::SeqCst);
+        CommandRunGuard {
+            counter: &self.active_command_runs,
         }
     }
 

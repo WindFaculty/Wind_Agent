@@ -71,6 +71,8 @@ mod imp {
         profile: Option<String>,
         #[serde(default)]
         workspaces: Vec<WorkspaceGrantEntry>,
+        #[serde(default)]
+        revoked: Vec<String>,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -253,6 +255,16 @@ mod imp {
         let canonical = crate::fs::final_path_display(path)?;
         let key = canonical.to_string_lossy().to_lowercase();
         Ok((canonical, key))
+    }
+
+    fn canonical_key_lossy(path: &Path) -> Result<(PathBuf, String), PlatformError> {
+        match canonical_key(path) {
+            Ok(value) => Ok(value),
+            Err(_) if !path.exists() => {
+                Ok((path.to_path_buf(), path.to_string_lossy().to_lowercase()))
+            }
+            Err(error) => Err(error),
+        }
     }
 
     fn wide(value: &OsStr) -> Vec<u16> {
@@ -566,10 +578,18 @@ mod imp {
 
     /// The restrictive SIDs for one run plus its own scratch directory.
     pub struct SandboxGrant {
-        workspace_sid: String,
+        workspace_sid: Option<String>,
         profile_sid: String,
         scratch: PathBuf,
         first_grant_ms: Option<u64>,
+    }
+
+    fn validate_run_id(op: &'static str, run_id: &str) -> Result<(), PlatformError> {
+        if run_id.is_empty() || run_id == "." || run_id == ".." || run_id.contains(['/', '\\', ':'])
+        {
+            return Err(PlatformError::invalid_argument(op, "invalid run id"));
+        }
+        Ok(())
     }
 
     impl SandboxGrant {
@@ -580,16 +600,7 @@ mod imp {
             workspace: &Path,
             run_id: &str,
         ) -> Result<Self, PlatformError> {
-            if run_id.is_empty()
-                || run_id == "."
-                || run_id == ".."
-                || run_id.contains(['/', '\\', ':'])
-            {
-                return Err(PlatformError::invalid_argument(
-                    "SandboxGrant::prepare",
-                    "invalid run id",
-                ));
-            }
+            validate_run_id("SandboxGrant::prepare", run_id)?;
             let profile_sid = ensure_profile_grant(profile)?;
             let (workspace_sid, first_grant_ms) = ensure_workspace_grant(profile, workspace)?;
             let scratch = sandbox_root(profile).join("scratch").join(run_id);
@@ -597,15 +608,36 @@ mod imp {
                 PlatformError::new("create sandbox scratch", None, error.to_string())
             })?;
             Ok(Self {
-                workspace_sid,
+                workspace_sid: Some(workspace_sid),
                 profile_sid,
                 scratch,
                 first_grant_ms,
             })
         }
 
+        /// Prepare a restricted-token grant WITHOUT any workspace write ACE
+        /// (SEC-G5-009, DES-G5-013). Used when workspace write has been revoked.
+        pub fn prepare_read_only(profile: &Path, run_id: &str) -> Result<Self, PlatformError> {
+            validate_run_id("SandboxGrant::prepare_read_only", run_id)?;
+            let profile_sid = ensure_profile_grant(profile)?;
+            let scratch = sandbox_root(profile).join("scratch").join(run_id);
+            fs::create_dir_all(&scratch).map_err(|error| {
+                PlatformError::new("create sandbox scratch", None, error.to_string())
+            })?;
+            Ok(Self {
+                workspace_sid: None,
+                profile_sid,
+                scratch,
+                first_grant_ms: None,
+            })
+        }
+
         pub fn workspace_sid(&self) -> &str {
-            &self.workspace_sid
+            self.workspace_sid.as_deref().unwrap_or("")
+        }
+
+        pub fn is_read_only(&self) -> bool {
+            self.workspace_sid.is_none()
         }
 
         pub fn profile_sid(&self) -> &str {
@@ -628,19 +660,53 @@ mod imp {
         }
     }
 
+    /// Returns whether persistent workspace write access has been revoked in
+    /// `<profile>/sandbox/workspaces.json`. A missing journal is `Ok(false)`;
+    /// any other read, parse or canonicalisation error is `Err` so callers in
+    /// the restricted path can fail closed instead of assuming a grant.
+    pub fn is_workspace_write_revoked(
+        profile: &Path,
+        workspace: &Path,
+    ) -> Result<bool, PlatformError> {
+        let (_, key) = canonical_key_lossy(workspace)?;
+        with_workspaces(profile, |state| {
+            (state.revoked.iter().any(|entry| entry == &key), false)
+        })
+    }
+
+    /// Revoke the workspace ACE and persist the workspace in the profile's
+    /// revoked set (SEC-G5-009, DES-G5-013).
+    pub fn revoke_workspace_write(profile: &Path, workspace: &Path) -> Result<(), PlatformError> {
+        revoke_workspace_grant(profile, workspace)?;
+        let (_, key) = canonical_key_lossy(workspace)?;
+        with_workspaces(profile, |state| {
+            if state.revoked.iter().any(|entry| entry == &key) {
+                ((), false)
+            } else {
+                state.revoked.push(key.clone());
+                ((), true)
+            }
+        })
+    }
+
+    /// Clear the workspace from the revoked set and re-apply its persistent
+    /// write ACE (SEC-G5-009, DES-G5-013).
+    pub fn grant_workspace_write(profile: &Path, workspace: &Path) -> Result<(), PlatformError> {
+        let (_, key) = canonical_key(workspace)?;
+        ensure_workspace_grant(profile, workspace)?;
+        with_workspaces(profile, |state| {
+            let before = state.revoked.len();
+            state.revoked.retain(|entry| entry != &key);
+            ((), state.revoked.len() != before)
+        })
+    }
+
     /// Remove the persistent ACE for one workspace and its journal entry. Only
     /// this grant's SID is revoked. The host calls this on workspace removal or
     /// when the owner switches the workspace to job_only.
     pub fn revoke_workspace_grant(profile: &Path, workspace: &Path) -> Result<(), PlatformError> {
         // A removed workspace has no ACE left; only its journal entry remains.
-        let (canonical, key) = match canonical_key(workspace) {
-            Ok(value) => value,
-            Err(_) if !workspace.exists() => (
-                workspace.to_path_buf(),
-                workspace.to_string_lossy().to_lowercase(),
-            ),
-            Err(error) => return Err(error),
-        };
+        let (canonical, key) = canonical_key_lossy(workspace)?;
         let lock = path_lock(&format!("workspace:{key}"));
         let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let sid = with_workspaces(profile, |state| {
@@ -894,7 +960,7 @@ mod imp {
     }
 
     impl TokenHandle {
-        fn create(workspace_sid: &str, profile_sid: &str) -> Result<Self, PlatformError> {
+        fn create(workspace_sid: Option<&str>, profile_sid: &str) -> Result<Self, PlatformError> {
             let mut base: HANDLE = ptr::null_mut();
             // SAFETY: GetCurrentProcess has no preconditions; `base` is an out pointer.
             if unsafe {
@@ -909,7 +975,10 @@ mod imp {
             }
             let base = TokenHandle(base);
             let logon = logon_sid(base.0)?;
-            let workspace = sid_from_string(workspace_sid)?;
+            let workspace = workspace_sid
+                .filter(|sid| !sid.is_empty())
+                .map(sid_from_string)
+                .transpose()?;
             let profile = sid_from_string(profile_sid)?;
             let mut world = [0u8; SECURITY_MAX_SID_SIZE as usize];
             let mut world_len = world.len() as u32;
@@ -928,24 +997,25 @@ mod imp {
                 ));
             }
             let mut logon_buffer = logon;
-            let entries = [
-                SID_AND_ATTRIBUTES {
+            let mut entries = Vec::with_capacity(4);
+            if let Some(workspace) = &workspace {
+                entries.push(SID_AND_ATTRIBUTES {
                     Sid: workspace.0,
                     Attributes: 0,
-                },
-                SID_AND_ATTRIBUTES {
-                    Sid: profile.0,
-                    Attributes: 0,
-                },
-                SID_AND_ATTRIBUTES {
-                    Sid: logon_buffer.as_mut_ptr().cast::<c_void>(),
-                    Attributes: 0,
-                },
-                SID_AND_ATTRIBUTES {
-                    Sid: world.as_mut_ptr().cast::<c_void>(),
-                    Attributes: 0,
-                },
-            ];
+                });
+            }
+            entries.push(SID_AND_ATTRIBUTES {
+                Sid: profile.0,
+                Attributes: 0,
+            });
+            entries.push(SID_AND_ATTRIBUTES {
+                Sid: logon_buffer.as_mut_ptr().cast::<c_void>(),
+                Attributes: 0,
+            });
+            entries.push(SID_AND_ATTRIBUTES {
+                Sid: world.as_mut_ptr().cast::<c_void>(),
+                Attributes: 0,
+            });
             let mut token: HANDLE = ptr::null_mut();
             // SAFETY: all SIDs are valid for the call; `token` is an out pointer.
             let ok = unsafe {
@@ -971,8 +1041,8 @@ mod imp {
         }
     }
 
-    /// Start `spec` suspended under a restricted token (workspace SID, profile
-    /// sandbox SID, logon SID, Everyone) with `job` attached at creation.
+    /// Start `spec` suspended under a restricted token (optional workspace SID,
+    /// profile sandbox SID, logon SID, Everyone) with `job` attached at creation.
     /// `environment` replaces the inherited block.
     pub fn spawn_restricted_in_job_piped(
         spec: &CommandSpec,
@@ -980,7 +1050,7 @@ mod imp {
         sandbox: &SandboxGrant,
         environment: Option<&[(OsString, OsString)]>,
     ) -> Result<ChildPipes, PlatformError> {
-        let token = TokenHandle::create(sandbox.workspace_sid(), sandbox.profile_sid())?;
+        let token = TokenHandle::create(sandbox.workspace_sid.as_deref(), sandbox.profile_sid())?;
         job::spawn_piped_with_token(spec, job, environment, token.0)
     }
 }
@@ -1008,8 +1078,18 @@ mod imp {
             Err(PlatformError::unsupported("SandboxGrant::prepare"))
         }
 
+        pub fn prepare_read_only(_profile: &Path, _run_id: &str) -> Result<Self, PlatformError> {
+            Err(PlatformError::unsupported(
+                "SandboxGrant::prepare_read_only",
+            ))
+        }
+
         pub fn workspace_sid(&self) -> &str {
             ""
+        }
+
+        pub fn is_read_only(&self) -> bool {
+            true
         }
 
         pub fn profile_sid(&self) -> &str {
@@ -1023,6 +1103,21 @@ mod imp {
         pub fn first_grant_ms(&self) -> Option<u64> {
             None
         }
+    }
+
+    pub fn is_workspace_write_revoked(
+        _profile: &Path,
+        _workspace: &Path,
+    ) -> Result<bool, PlatformError> {
+        Ok(false)
+    }
+
+    pub fn revoke_workspace_write(_profile: &Path, _workspace: &Path) -> Result<(), PlatformError> {
+        Err(PlatformError::unsupported("revoke_workspace_write"))
+    }
+
+    pub fn grant_workspace_write(_profile: &Path, _workspace: &Path) -> Result<(), PlatformError> {
+        Err(PlatformError::unsupported("grant_workspace_write"))
     }
 
     pub fn revoke_workspace_grant(_profile: &Path, _workspace: &Path) -> Result<(), PlatformError> {
@@ -1048,6 +1143,7 @@ mod imp {
 }
 
 pub use imp::{
-    ACTIVE_PROCESS_LIMIT, PROCESS_MEMORY_LIMIT_BYTES, SandboxGrant, revoke_all_grants,
-    revoke_workspace_grant, spawn_restricted_in_job_piped, sweep_dangling,
+    ACTIVE_PROCESS_LIMIT, PROCESS_MEMORY_LIMIT_BYTES, SandboxGrant, grant_workspace_write,
+    is_workspace_write_revoked, revoke_all_grants, revoke_workspace_grant, revoke_workspace_write,
+    spawn_restricted_in_job_piped, sweep_dangling,
 };

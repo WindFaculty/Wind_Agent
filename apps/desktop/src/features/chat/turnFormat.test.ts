@@ -14,6 +14,7 @@ import {
   modelPickerGroups,
   outputTail,
   parseExitCode,
+  parseExternalWarning,
   patchStats,
   shouldCollapsePrompt,
   shouldFollow,
@@ -110,6 +111,11 @@ test("failover and budget downgrade become amber notes, not the header label", (
 test("budget_exhausted stop reason is shown in Vietnamese", () => {
   const record = turn({ state: "failed", stopReason: "budget_exhausted" });
   expect(turnStopReason(record)).toBe("Hết ngân sách");
+});
+
+test("empty_response_limit stop reason is shown in Vietnamese", () => {
+  const record = turn({ state: "failed", stopReason: "empty_response_limit" });
+  expect(turnStopReason(record)).toBe("Model trả lời rỗng hoặc bị cắt");
 });
 
 test("interrupted, shutdown and cancelled turns are neutral; failed and error stay failures", () => {
@@ -324,4 +330,20 @@ test("model picker starts with Tự động, then groups full names by provider 
   expect(modelOptionLabel(sonnet)).toBe("Claude Sonnet");
   expect(modelOptionLabel(local)).toBe("Qwen 2.5 Coder (Cục bộ)");
   expect(shortModelName("nvidia/minimaxai/minimax-m3.1-flash")).toBe("minimax-m3.1-flash");
+});
+
+test("parseExternalWarning extracts warning body without matching [lỗi] notices", () => {
+  expect(parseExternalWarning("[cảnh báo] slow connection")).toEqual({
+    body: "slow connection",
+    long: false,
+  });
+  expect(parseExternalWarning(`[cảnh báo] ${"x".repeat(160)}`)).toEqual({
+    body: "x".repeat(160),
+    long: true,
+  });
+  // Only the host prefix marks a warning; an assistant message starting with
+  // "Cảnh báo: " renders as a normal message.
+  expect(parseExternalWarning(`Cảnh báo: ${"x".repeat(160)}`)).toBeNull();
+  expect(parseExternalWarning("[lỗi] real error")).toBeNull();
+  expect(parseExternalWarning("normal assistant reply")).toBeNull();
 });

@@ -149,6 +149,8 @@ macro_rules! string_id {
 }
 
 string_id!(WorkspaceId);
+string_id!(ScheduleId);
+string_id!(RunId);
 string_id!(SessionId);
 string_id!(TurnId);
 string_id!(ItemId);

@@ -11,31 +11,44 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use futures_util::FutureExt as _;
+use futures_util::future::{BoxFuture, Shared};
 use windagent_gateway::{CredentialSource, DecisionClient, Gateway, ModelGateway, ToolSpec};
 use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_protocol::v3::{
-    BrowserSettings, CallId, ChangeSetFileChange, ChangeSource, ContentBlock, ErrorCode, HunkId,
-    ItemId, ModelRef, PermissionCategory, PermissionDecision, PermissionExpiry,
-    PermissionResolvedBy, Protocol, RequestId, SafeU64, SessionId, SessionItem, SessionUpdate,
-    SessionUpdateNotification, ToolCallId, TurnId, TurnState, VersionToken, WebSearchSettings,
-    WorkspaceId, WorkspaceUpdate,
+    BrowserSettings, CallId, ChangeSetFileChange, ChangeSource, CheckpointKind, ContentBlock,
+    ErrorCode, HunkId, ItemId, ModeSource, ModelRef, PermissionCategory, PermissionDecision,
+    PermissionExpiry, PermissionResolvedBy, PlanExecutePlace, Protocol, RequestId, RewindScope,
+    SafeU64, SessionId, SessionItem, SessionMode, SessionUpdate, SessionUpdateNotification,
+    SkillsSettings, ToolCallId, TurnId, TurnState, VersionToken, WebSearchSettings, WorkspaceId,
+    WorkspaceUpdate,
 };
 use windagent_store::eventlog::{
-    BrowserStep as StoredBrowserStep, ChangeSetFileEntry, Compaction as StoredCompaction,
-    CompactionStarted as StoredCompactionStarted, EventRecord, ItemCompleted,
+    BrowserStep as StoredBrowserStep, ChangeSetFileEntry,
+    CheckpointCreated as StoredCheckpointCreated, Compaction as StoredCompaction,
+    CompactionStarted as StoredCompactionStarted, EventRecord, HookRan as StoredHookRan,
+    ItemCompleted, MemoryUpdated as StoredMemoryUpdated, ModeChanged as StoredModeChanged,
     ModelCallFinished as StoredModelCallFinished, ModelCallStarted as StoredModelCallStarted,
     ModelChanged as StoredModelChanged, PermissionRequested as StoredPermissionRequested,
-    PermissionResolved as StoredPermissionResolved, RoutingDecided as StoredRoutingDecided,
-    SessionCreated, SessionKind, SessionRenamed, StoredEvent, TodoUpdated as StoredTodoUpdated,
-    ToolCallRecorded, ToolCallUpdated as StoredToolCallUpdated, TurnCompleted,
-    TurnStarted as StoredTurnStarted, TurnStateChanged, UserMessage,
+    PermissionResolved as StoredPermissionResolved, PlanExecuted as StoredPlanExecuted,
+    PlanProposed as StoredPlanProposed, Rewound as StoredRewound,
+    RoutingDecided as StoredRoutingDecided, SessionCreated, SessionKind, SessionRenamed,
+    SkillActivated as StoredSkillActivated, SpecUpdated as StoredSpecUpdated, StoredEvent,
+    TodoUpdated as StoredTodoUpdated, ToolCallRecorded, ToolCallUpdated as StoredToolCallUpdated,
+    TurnCompleted, TurnStarted as StoredTurnStarted, TurnStateChanged, UserMessage,
 };
 use windagent_store::{BatchWriter, StoreError, read_log};
 use windagent_workspace::registry::Workspace;
 use windagent_workspace::{ChangeSet, WorkspaceError};
 
-use crate::context::{CompactionRecord, TokenState};
+use crate::checkpoint::CheckpointService;
+use crate::context::{CompactionRecord, TokenState, apply_rewound};
+use crate::hooks::{NoopToolHookRunner, ToolHookRunner};
 use crate::permission::PermissionBroker;
+use crate::plan::{ProposedPlanRecord, SpecRecord};
+
+/// Persists a remembered MCP approval on the host (SEC-G5-004).
+pub type McpApprovalSink = Arc<dyn Fn(windagent_policy::McpApprovalKey) + Send + Sync>;
 use crate::prompt::SYSTEM_PROMPT;
 use crate::sink::{UpdateSink, WorkspaceSink};
 use crate::tools::{Tool, ToolRegistry};
@@ -147,6 +160,8 @@ pub struct SessionParams {
     pub context_window: Option<u64>,
     pub max_steps: Option<usize>,
     pub summary_model: Option<ModelRef>,
+    /// Initial session mode (`session/new` optional `mode`, defaults to `Normal`).
+    pub mode: Option<SessionMode>,
 }
 
 /// Parameters for [`Session::load`].
@@ -181,6 +196,13 @@ pub struct ReviewEvent {
     pub review_state: String,
 }
 
+#[derive(Debug, Clone)]
+struct TurnPlanTracker {
+    turn_id: TurnId,
+    write_plan_called: bool,
+    last_plan: Option<ProposedPlanRecord>,
+}
+
 struct Inner {
     title: String,
     kind: SessionKind,
@@ -188,7 +210,10 @@ struct Inner {
     items: Vec<(u64, Item)>,
     turns: Vec<TurnRecord>,
     compaction: Option<CompactionRecord>,
+    last_rewind_seq: Option<u64>,
     review_events: Vec<ReviewEvent>,
+    proposed_plans: Vec<ProposedPlanRecord>,
+    executed_plans: HashSet<String>,
 }
 
 impl Inner {
@@ -200,7 +225,10 @@ impl Inner {
             items: Vec::new(),
             turns: Vec::new(),
             compaction: None,
+            last_rewind_seq: None,
             review_events: Vec::new(),
+            proposed_plans: Vec::new(),
+            executed_plans: HashSet::new(),
         }
     }
 
@@ -211,6 +239,21 @@ impl Inner {
     fn turn_mut(&mut self, turn_id: &TurnId) -> Option<&mut TurnRecord> {
         self.turns.iter_mut().find(|turn| &turn.turn_id == turn_id)
     }
+}
+
+type StartCheckpointTask = Shared<BoxFuture<'static, bool>>;
+type EndCheckpointTask = Shared<BoxFuture<'static, ()>>;
+
+struct StartCheckpoint {
+    turn_id: TurnId,
+    cancel: CancellationToken,
+    task: StartCheckpointTask,
+}
+
+#[derive(Default)]
+struct TurnCheckpointState {
+    start: Option<StartCheckpoint>,
+    end: Option<EndCheckpointTask>,
 }
 
 /// One agent session. All writers of its event log go through this object.
@@ -225,6 +268,7 @@ pub struct Session {
     emit_lock: tokio::sync::Mutex<()>,
     inner: Mutex<Inner>,
     current_model: Mutex<ModelRef>,
+    current_mode: Mutex<SessionMode>,
     summary_model: Mutex<Option<ModelRef>>,
     protocol: Mutex<Protocol>,
     active: Mutex<Option<ActiveTurn>>,
@@ -238,17 +282,40 @@ pub struct Session {
     prepare_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     rules: Mutex<Rules>,
     tools: Mutex<ToolRegistry>,
+    tool_hook_runner: Mutex<Option<Arc<dyn ToolHookRunner>>>,
+    session_start_hook_fired: AtomicBool,
+    session_end_hook_fired: AtomicBool,
+    hook_stop: Mutex<Option<(TurnId, String)>>,
+    turn_plan: Mutex<Option<TurnPlanTracker>>,
+    mcp_approval_sink: Mutex<Option<McpApprovalSink>>,
+    active_spec_task: Mutex<Option<(TurnId, String, String)>>,
     subagent_service: Mutex<Option<Arc<dyn crate::subagent::SubagentService>>>,
     external_agents_used: Mutex<HashSet<String>>,
     credentials: Mutex<Option<Arc<dyn CredentialSource>>>,
     web_search_settings: Mutex<Option<WebSearchSettings>>,
+    skills_settings: Mutex<Option<SkillsSettings>>,
+    skills_cache: Mutex<Option<crate::skills::SkillDiscovery>>,
     browser_settings: Mutex<Option<BrowserSettings>>,
     browser_decision_client: Mutex<Option<Arc<dyn DecisionClient>>>,
     gateway: Mutex<Option<Arc<Gateway>>>,
     browser_manager: Mutex<Option<Arc<windagent_browser::BrowserManager>>>,
+    browser_search: Mutex<Option<Arc<dyn windagent_gateway::search::BrowserSearchBackend>>>,
+    lsp_service: Mutex<Option<Arc<dyn crate::lsp::LspService>>>,
+    checkpoint_service: Mutex<Option<Arc<dyn CheckpointService>>>,
+    turn_checkpoint: Mutex<TurnCheckpointState>,
+    checkpoint_shutdown: CancellationToken,
     context_window: AtomicU64,
     max_steps: AtomicUsize,
     command_timeout_s: AtomicU64,
+    memory_enabled: AtomicBool,
+    /// Background-run options (DES-G5-306); `None` for interactive sessions.
+    background: Mutex<Option<crate::permission::BackgroundOptions>>,
+    /// First background `NeedsApproval` verdict of the current turn.
+    background_pending: Mutex<Option<windagent_protocol::v3::PendingApproval>>,
+    /// Cumulative model usage of this session (input/output tokens, calls).
+    usage_input_total: AtomicU64,
+    usage_output_total: AtomicU64,
+    model_call_count: AtomicU64,
 }
 
 impl Session {
@@ -261,6 +328,7 @@ impl Session {
         });
         let writer = BatchWriter::open(&log_path)?;
         let title = params.title.unwrap_or_else(|| "Phiên mới".to_string());
+        let initial_mode = params.mode.unwrap_or_default();
         let session = Arc::new(Self {
             id: id.clone(),
             workspace: params.workspace,
@@ -276,6 +344,7 @@ impl Session {
                 params.parent_session_id.clone(),
             )),
             current_model: Mutex::new(params.model_ref.clone()),
+            current_mode: Mutex::new(initial_mode),
             summary_model: Mutex::new(params.summary_model),
             protocol: Mutex::new(Protocol::OpenaiChat),
             active: Mutex::new(None),
@@ -287,14 +356,28 @@ impl Session {
             prepare_task: Mutex::new(None),
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
+            tool_hook_runner: Mutex::new(None),
+            session_start_hook_fired: AtomicBool::new(false),
+            session_end_hook_fired: AtomicBool::new(false),
+            hook_stop: Mutex::new(None),
+            turn_plan: Mutex::new(None),
+            mcp_approval_sink: Mutex::new(None),
+            active_spec_task: Mutex::new(None),
             subagent_service: Mutex::new(None),
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
             web_search_settings: Mutex::new(None),
+            skills_settings: Mutex::new(None),
+            skills_cache: Mutex::new(None),
             browser_settings: Mutex::new(None),
             browser_decision_client: Mutex::new(None),
             gateway: Mutex::new(None),
             browser_manager: Mutex::new(None),
+            browser_search: Mutex::new(None),
+            lsp_service: Mutex::new(None),
+            checkpoint_service: Mutex::new(None),
+            turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
+            checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(
                 params
                     .context_window
@@ -302,6 +385,12 @@ impl Session {
             ),
             max_steps: AtomicUsize::new(params.max_steps.unwrap_or(DEFAULT_MAX_STEPS)),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
+            memory_enabled: AtomicBool::new(true),
+            background: Mutex::new(None),
+            background_pending: Mutex::new(None),
+            usage_input_total: AtomicU64::new(0),
+            usage_output_total: AtomicU64::new(0),
+            model_call_count: AtomicU64::new(0),
         });
         session
             .emit_only(
@@ -318,6 +407,18 @@ impl Session {
                 None,
             )
             .await?;
+        if initial_mode != SessionMode::Normal {
+            session
+                .emit_internal(
+                    SessionUpdate::ModeChanged {
+                        mode: initial_mode,
+                        previous_mode: SessionMode::Normal,
+                        source: ModeSource::User,
+                    },
+                    None,
+                )
+                .await?;
+        }
         Ok(session)
     }
 
@@ -349,6 +450,7 @@ impl Session {
             created.parent_session_id.clone(),
         );
         let mut current_model = created.model_ref.clone();
+        let mut current_mode = SessionMode::Normal;
         let mut last_seq = 0u64;
         for record in &read.events {
             last_seq = last_seq.max(record.seq);
@@ -392,6 +494,7 @@ impl Session {
                                 .clone()
                                 .unwrap_or_else(|| TurnId::from("unknown")),
                             content,
+                            system: payload.system.unwrap_or(false),
                         },
                     ));
                 }
@@ -440,29 +543,33 @@ impl Session {
                     ));
                 }
                 StoredEvent::ModelChanged(payload) => current_model = payload.model_ref.clone(),
+                StoredEvent::ModeChanged(payload) => current_mode = payload.mode,
+                StoredEvent::PlanProposed(payload) => {
+                    inner.proposed_plans.push(ProposedPlanRecord {
+                        plan_id: payload.plan_id.clone(),
+                        path: payload.path.clone(),
+                        title: payload.title.clone(),
+                        text: payload.text.clone(),
+                    });
+                }
+                StoredEvent::PlanExecuted(payload) => {
+                    inner.executed_plans.insert(payload.plan_id.clone());
+                }
                 StoredEvent::ChangeSetReview(payload) => inner.review_events.push(ReviewEvent {
                     changeset_id: payload.changeset_id.clone(),
                     path: payload.path.clone(),
                     hunk_id: payload.hunk_id.clone(),
                     review_state: payload.review_state.clone(),
                 }),
+                StoredEvent::Rewound(payload) => {
+                    if let Some(cutoff_seq) = payload.cutoff_seq {
+                        apply_rewound(&mut inner.items, &mut inner.compaction, cutoff_seq);
+                    }
+                }
                 _ => {}
             }
         }
-        let token_state = match &inner.compaction {
-            Some(compaction) => {
-                let mut state = TokenState::from_bytes(compaction.summary.len() as u64);
-                for (seq, item) in &inner.items {
-                    if *seq > compaction.covers_until_seq
-                        && !matches!(item, Item::Compaction { .. })
-                    {
-                        state.add_bytes(item.context_bytes());
-                    }
-                }
-                state
-            }
-            None => TokenState::from_items(&inner.items),
-        };
+        let token_state = token_state_for(&inner.items, inner.compaction.as_ref());
         let writer = BatchWriter::open(&params.log_path)?;
         let session = Arc::new(Self {
             id: session_id,
@@ -475,6 +582,7 @@ impl Session {
             emit_lock: tokio::sync::Mutex::new(()),
             inner: Mutex::new(inner),
             current_model: Mutex::new(current_model),
+            current_mode: Mutex::new(current_mode),
             summary_model: Mutex::new(None),
             protocol: Mutex::new(Protocol::OpenaiChat),
             active: Mutex::new(None),
@@ -486,17 +594,37 @@ impl Session {
             prepare_task: Mutex::new(None),
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
+            tool_hook_runner: Mutex::new(None),
+            session_start_hook_fired: AtomicBool::new(false),
+            session_end_hook_fired: AtomicBool::new(false),
+            hook_stop: Mutex::new(None),
+            turn_plan: Mutex::new(None),
+            mcp_approval_sink: Mutex::new(None),
+            active_spec_task: Mutex::new(None),
             subagent_service: Mutex::new(None),
             external_agents_used: Mutex::new(HashSet::new()),
             credentials: Mutex::new(None),
             web_search_settings: Mutex::new(None),
+            skills_settings: Mutex::new(None),
+            skills_cache: Mutex::new(None),
             browser_settings: Mutex::new(None),
             browser_decision_client: Mutex::new(None),
             gateway: Mutex::new(None),
             browser_manager: Mutex::new(None),
+            browser_search: Mutex::new(None),
+            lsp_service: Mutex::new(None),
+            checkpoint_service: Mutex::new(None),
+            turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
+            checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
+            memory_enabled: AtomicBool::new(true),
+            background: Mutex::new(None),
+            background_pending: Mutex::new(None),
+            usage_input_total: AtomicU64::new(0),
+            usage_output_total: AtomicU64::new(0),
+            model_call_count: AtomicU64::new(0),
         });
         let interrupted: Vec<TurnId> = session
             .inner()?
@@ -536,6 +664,450 @@ impl Session {
 
     pub fn model_ref(&self) -> Result<ModelRef, SessionError> {
         Ok(self.lock(&self.current_model)?.clone())
+    }
+
+    pub fn mode(&self) -> Result<SessionMode, SessionError> {
+        Ok(*self.lock(&self.current_mode)?)
+    }
+
+    /// Changes the session mode between turns (DES-G5-102, DES-G5-006).
+    /// Rejects with [`SessionError::Busy`] while a turn is running.
+    pub async fn set_mode(
+        &self,
+        mode: SessionMode,
+        source: ModeSource,
+    ) -> Result<SessionMode, SessionError> {
+        if let Some(turn_id) = self.active_turn()? {
+            let terminal = self
+                .turn(&turn_id)?
+                .map(|turn| turn.is_terminal())
+                .unwrap_or(true);
+            if !terminal {
+                return Err(SessionError::Busy(turn_id));
+            }
+        }
+        let previous_mode = {
+            let mut slot = self.lock(&self.current_mode)?;
+            let previous = *slot;
+            *slot = mode;
+            previous
+        };
+        if mode != previous_mode {
+            self.emit_internal(
+                SessionUpdate::ModeChanged {
+                    mode,
+                    previous_mode,
+                    source,
+                },
+                None,
+            )
+            .await?;
+        }
+        Ok(mode)
+    }
+
+    /// All plans proposed in this session in chronological order (including replayed).
+    pub fn proposed_plans(&self) -> Result<Vec<ProposedPlanRecord>, SessionError> {
+        Ok(self.inner()?.proposed_plans.clone())
+    }
+
+    /// All plan/spec IDs recorded as executed in this session's log.
+    pub fn executed_plans(&self) -> Result<HashSet<String>, SessionError> {
+        Ok(self.inner()?.executed_plans.clone())
+    }
+
+    /// Returns `true` when `PlanExecuted` for `plan_id` is already recorded in this session.
+    pub fn is_plan_executed(&self, plan_id: &str) -> Result<bool, SessionError> {
+        Ok(self.inner()?.executed_plans.contains(plan_id))
+    }
+
+    /// Persists and emits `PlanProposed`, recording it in the session's plan list.
+    pub async fn record_plan_proposed(
+        &self,
+        plan: ProposedPlanRecord,
+        turn_id: Option<&TurnId>,
+    ) -> Result<u64, SessionError> {
+        let seq = self
+            .emit_internal(
+                SessionUpdate::PlanProposed {
+                    plan_id: plan.plan_id.clone(),
+                    path: plan.path.clone(),
+                    title: plan.title.clone(),
+                    text: plan.text.clone(),
+                },
+                turn_id,
+            )
+            .await?;
+        self.inner()?.proposed_plans.push(plan);
+        Ok(seq)
+    }
+
+    /// Persists and emits `PlanExecuted` in this session's event log.
+    pub async fn record_plan_executed(
+        &self,
+        plan_id: String,
+        place: PlanExecutePlace,
+        target_session_id: SessionId,
+    ) -> Result<u64, SessionError> {
+        let seq = self
+            .emit_internal(
+                SessionUpdate::PlanExecuted {
+                    plan_id: plan_id.clone(),
+                    place,
+                    target_session_id,
+                },
+                None,
+            )
+            .await?;
+        self.inner()?.executed_plans.insert(plan_id);
+        Ok(seq)
+    }
+
+    /// Emits `SpecUpdated` for a full spec task table.
+    pub async fn emit_spec_updated(
+        &self,
+        spec: &SpecRecord,
+        turn_id: Option<&TurnId>,
+    ) -> Result<u64, SessionError> {
+        self.emit_internal(
+            SessionUpdate::SpecUpdated {
+                spec_id: spec.spec_id.clone(),
+                requirements_path: spec.requirements_path.clone(),
+                design_path: spec.design_path.clone(),
+                tasks_path: spec.tasks_path.clone(),
+                tasks: spec.tasks.clone(),
+            },
+            turn_id,
+        )
+        .await
+    }
+
+    /// Emits `MemoryUpdated` for host RPCs and background extraction.
+    pub async fn emit_memory_updated(
+        &self,
+        memory_id: String,
+        scope: windagent_protocol::v3::MemoryScope,
+        action: windagent_protocol::v3::MemoryAction,
+        is_new: bool,
+        batch_id: Option<String>,
+    ) -> Result<u64, SessionError> {
+        self.emit_internal(
+            SessionUpdate::MemoryUpdated {
+                memory_id,
+                scope,
+                action,
+                is_new,
+                batch_id,
+            },
+            None,
+        )
+        .await
+    }
+
+    pub fn set_memory_enabled(&self, enabled: bool) {
+        self.memory_enabled.store(enabled, Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub fn memory_enabled(&self) -> bool {
+        self.memory_enabled.load(Ordering::SeqCst)
+    }
+
+    /// Installs the host's background-run options (DES-G5-306): permission
+    /// guard plus per-run step/token caps. Never set for interactive sessions.
+    pub fn set_background_options(&self, options: crate::permission::BackgroundOptions) {
+        if let Ok(mut slot) = self.background.lock() {
+            *slot = Some(options);
+        }
+        if let Ok(mut pending) = self.background_pending.lock() {
+            *pending = None;
+        }
+    }
+
+    #[must_use]
+    pub fn background_options(&self) -> Option<crate::permission::BackgroundOptions> {
+        self.background.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    #[must_use]
+    pub fn background_guard(
+        &self,
+    ) -> Option<std::sync::Arc<dyn crate::permission::BackgroundGuard>> {
+        self.background_options().map(|options| options.guard)
+    }
+
+    #[must_use]
+    pub fn is_background(&self) -> bool {
+        self.background.lock().is_ok_and(|slot| slot.is_some())
+    }
+
+    /// Records the first background approval verdict of a turn.
+    pub fn record_background_pending(&self, pending: windagent_protocol::v3::PendingApproval) {
+        if let Ok(mut slot) = self.background_pending.lock()
+            && slot.is_none()
+        {
+            *slot = Some(pending);
+        }
+    }
+
+    /// Takes the pending background approval recorded during the turn, if any.
+    pub fn take_background_pending(&self) -> Option<windagent_protocol::v3::PendingApproval> {
+        self.background_pending
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+    }
+
+    /// Cumulative input+output tokens across this session's model calls.
+    #[must_use]
+    pub fn total_tokens_used(&self) -> u64 {
+        if let Some(options) = self.background_options() {
+            return options.usage.tokens.load(Ordering::SeqCst);
+        }
+        self.usage_input_total
+            .load(Ordering::SeqCst)
+            .saturating_add(self.usage_output_total.load(Ordering::SeqCst))
+    }
+
+    /// Number of model calls (loop steps) this session has made.
+    #[must_use]
+    pub fn model_call_count(&self) -> u64 {
+        if let Some(options) = self.background_options() {
+            return options.usage.calls.load(Ordering::SeqCst);
+        }
+        self.model_call_count.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn record_model_usage(&self, input: u64, output: u64) {
+        self.usage_input_total.fetch_add(input, Ordering::SeqCst);
+        self.usage_output_total.fetch_add(output, Ordering::SeqCst);
+        self.model_call_count.fetch_add(1, Ordering::SeqCst);
+        if let Some(options) = self.background_options() {
+            options
+                .usage
+                .tokens
+                .fetch_add(input.saturating_add(output), Ordering::SeqCst);
+        }
+    }
+
+    /// Appends the run's closing summary item to the timeline (DES-G5-306)
+    /// and returns its id for the run row.
+    pub async fn record_run_summary(
+        &self,
+        text: String,
+        turn_id: &TurnId,
+    ) -> Result<ItemId, SessionError> {
+        let item_id = new_item_id();
+        self.complete_item(Item::AssistantMessage {
+            item_id: item_id.clone(),
+            turn_id: turn_id.clone(),
+            text,
+            reasoning: None,
+            tool_calls: Vec::new(),
+        })
+        .await?;
+        Ok(item_id)
+    }
+
+    /// Tracks the spec task currently being executed by `turn_id` so turn
+    /// completion resets it from `running` back to `pending` if the agent did
+    /// not mark it `[x]` in `tasks.md` (DES-G5-203).
+    pub fn set_active_spec_task(&self, turn_id: TurnId, spec_id: String, task_id: String) {
+        if let Ok(mut slot) = self.active_spec_task.lock() {
+            *slot = Some((turn_id, spec_id, task_id));
+        }
+    }
+
+    /// Installs the before/after tool hook runner (owned by F3, implemented by F6).
+    pub fn set_tool_hook_runner(&self, runner: Arc<dyn ToolHookRunner>) {
+        if let Ok(mut slot) = self.tool_hook_runner.lock() {
+            *slot = Some(runner);
+        }
+    }
+
+    #[must_use]
+    pub fn tool_hook_runner(&self) -> Arc<dyn ToolHookRunner> {
+        self.configured_tool_hook_runner()
+            .unwrap_or_else(|| Arc::new(NoopToolHookRunner))
+    }
+
+    pub(crate) fn configured_tool_hook_runner(&self) -> Option<Arc<dyn ToolHookRunner>> {
+        self.tool_hook_runner
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    /// Persists and emits a `HookRan` update in this session's event log (DES-G5-003).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn emit_hook_ran(
+        &self,
+        event: String,
+        hook_id: String,
+        tool: Option<String>,
+        outcome: windagent_protocol::v3::HookOutcome,
+        exit_code: Option<SafeU64>,
+        duration_ms: SafeU64,
+        summary: Option<String>,
+        turn_id: Option<&TurnId>,
+    ) -> Result<u64, SessionError> {
+        self.emit_internal(
+            SessionUpdate::HookRan {
+                event,
+                hook_id,
+                tool,
+                outcome,
+                exit_code,
+                duration_ms,
+                summary,
+            },
+            turn_id,
+        )
+        .await
+    }
+
+    /// Records a hook-requested stop (`{"continue": false}`) for `turn_id`.
+    pub fn request_hook_stop(&self, turn_id: &TurnId, reason: String) {
+        if let Ok(mut slot) = self.hook_stop.lock() {
+            *slot = Some((turn_id.clone(), reason));
+        }
+    }
+
+    pub(crate) fn clear_hook_stop(&self, turn_id: &TurnId) {
+        if let Ok(mut slot) = self.hook_stop.lock()
+            && slot.as_ref().is_some_and(|(tid, _)| tid == turn_id)
+        {
+            slot.take();
+        }
+    }
+
+    pub(crate) fn take_hook_stop(&self, turn_id: &TurnId) -> Option<String> {
+        let mut slot = self.hook_stop.lock().ok()?;
+        if slot.as_ref().is_some_and(|(tid, _)| tid == turn_id) {
+            slot.take().map(|(_, reason)| reason)
+        } else {
+            None
+        }
+    }
+
+    /// Appends additional context injected by a hook as a system note item.
+    pub async fn record_hook_context(
+        &self,
+        turn_id: &TurnId,
+        text: String,
+    ) -> Result<u64, SessionError> {
+        self.complete_item(Item::Note {
+            item_id: new_item_id(),
+            turn_id: turn_id.clone(),
+            text,
+        })
+        .await
+    }
+
+    /// Fires the `SessionEnd` hook at most once for this session (DES-G5-109).
+    pub async fn fire_session_end_hook(&self) {
+        if self.session_end_hook_fired.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let runner = self.tool_hook_runner();
+        let _ = runner
+            .on_session_end(
+                crate::hooks::SessionEndHookInput {
+                    session_id: self.id(),
+                },
+                &CancellationToken::new(),
+            )
+            .await;
+    }
+
+    async fn maybe_fire_session_start_hook(&self, turn_id: &TurnId) {
+        if self.session_start_hook_fired.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let runner = self.tool_hook_runner();
+        let outcome = runner
+            .on_session_start(
+                crate::hooks::SessionStartHookInput {
+                    session_id: self.id(),
+                    turn_id,
+                },
+                &CancellationToken::new(),
+            )
+            .await;
+        if let Some(ctx) = outcome.additional_context
+            && !ctx.trim().is_empty()
+        {
+            let _ = self.record_hook_context(turn_id, ctx).await;
+        }
+    }
+
+    pub(crate) fn reset_turn_plan(&self, turn_id: &TurnId) {
+        if let Ok(mut slot) = self.turn_plan.lock() {
+            *slot = Some(TurnPlanTracker {
+                turn_id: turn_id.clone(),
+                write_plan_called: false,
+                last_plan: None,
+            });
+        }
+    }
+
+    pub(crate) fn mark_turn_write_plan_called(&self, turn_id: &TurnId) {
+        if let Ok(mut slot) = self.turn_plan.lock() {
+            match slot.as_mut() {
+                Some(tracker) if tracker.turn_id == *turn_id => {
+                    tracker.write_plan_called = true;
+                }
+                _ => {
+                    *slot = Some(TurnPlanTracker {
+                        turn_id: turn_id.clone(),
+                        write_plan_called: true,
+                        last_plan: None,
+                    });
+                }
+            }
+        }
+    }
+
+    pub(crate) fn record_turn_plan(&self, turn_id: &TurnId, plan: ProposedPlanRecord) {
+        if let Ok(mut slot) = self.turn_plan.lock() {
+            match slot.as_mut() {
+                Some(tracker) if tracker.turn_id == *turn_id => {
+                    tracker.write_plan_called = true;
+                    tracker.last_plan = Some(plan);
+                }
+                _ => {
+                    *slot = Some(TurnPlanTracker {
+                        turn_id: turn_id.clone(),
+                        write_plan_called: true,
+                        last_plan: Some(plan),
+                    });
+                }
+            }
+        }
+    }
+
+    pub(crate) fn turn_write_plan_called(&self, turn_id: &TurnId) -> bool {
+        self.turn_plan
+            .lock()
+            .ok()
+            .and_then(|slot| {
+                slot.as_ref()
+                    .filter(|tracker| tracker.turn_id == *turn_id)
+                    .map(|tracker| tracker.write_plan_called)
+            })
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn take_turn_plan(&self, turn_id: &TurnId) -> Option<ProposedPlanRecord> {
+        let mut slot = self.turn_plan.lock().ok()?;
+        if slot
+            .as_ref()
+            .is_some_and(|tracker| tracker.turn_id == *turn_id)
+        {
+            slot.take().and_then(|tracker| tracker.last_plan)
+        } else {
+            None
+        }
     }
 
     pub fn protocol(&self) -> Result<Protocol, SessionError> {
@@ -611,6 +1183,47 @@ impl Session {
         Ok(())
     }
 
+    /// Replaces all dynamic `mcp__*` tools registered on this session (DES-G5-107).
+    pub fn replace_mcp_tools(&self, tools: Vec<Arc<dyn Tool>>) -> Result<(), SessionError> {
+        self.lock(&self.tools)?.replace_mcp_tools(tools);
+        Ok(())
+    }
+
+    /// Synchronises the MCP server disable list and remembered approvals into
+    /// this session's policy rules (DES-G5-107, SEC-G5-004).
+    pub fn update_mcp_rules(
+        &self,
+        disabled_servers: HashSet<String>,
+        approved_tools: HashSet<windagent_policy::McpApprovalKey>,
+    ) -> Result<(), SessionError> {
+        let mut rules = self.lock(&self.rules)?;
+        rules.disabled_mcp_servers = disabled_servers;
+        rules.approved_mcp_tools = approved_tools;
+        Ok(())
+    }
+
+    /// Adds one remembered MCP approval key to this session's policy rules
+    /// and hands it to the host's persistent store, when one is wired.
+    pub fn remember_mcp_approval(
+        &self,
+        key: windagent_policy::McpApprovalKey,
+    ) -> Result<(), SessionError> {
+        self.lock(&self.rules)?
+            .approved_mcp_tools
+            .insert(key.clone());
+        let sink = self.lock(&self.mcp_approval_sink)?.clone();
+        if let Some(sink) = sink {
+            sink(key);
+        }
+        Ok(())
+    }
+
+    /// Host hook that persists remembered MCP approvals (SEC-G5-004).
+    pub fn set_mcp_approval_sink(&self, sink: McpApprovalSink) -> Result<(), SessionError> {
+        *self.lock(&self.mcp_approval_sink)? = Some(sink);
+        Ok(())
+    }
+
     /// Replaces the tool set (child sessions inherit the parent's tools).
     pub fn set_tools(&self, registry: ToolRegistry) -> Result<(), SessionError> {
         *self.lock(&self.tools)? = registry;
@@ -660,6 +1273,61 @@ impl Session {
         }
     }
 
+    pub fn set_skills_settings(&self, settings: Option<SkillsSettings>) {
+        if let Ok(mut slot) = self.skills_settings.lock() {
+            *slot = settings;
+        }
+        self.invalidate_skills();
+    }
+
+    #[must_use]
+    pub fn skills_settings(&self) -> Option<SkillsSettings> {
+        self.skills_settings
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    /// Clears the cached skill discovery snapshot so the next lookup or turn
+    /// rescans the workspace and profile skill directories (DES-G5-103).
+    pub fn invalidate_skills(&self) {
+        if let Ok(mut cache) = self.skills_cache.lock() {
+            *cache = None;
+        }
+    }
+
+    /// Rescans workspace and profile skill sources with current settings and
+    /// caches the result for the active turn (DES-G5-103).
+    pub fn refresh_skills(&self) -> Result<crate::skills::SkillDiscovery, SessionError> {
+        let settings = self.skills_settings();
+        let discovery = crate::skills::discover_skills(
+            Some(self.workspace.display_root()),
+            Some(self.workspace.id()),
+            self.workspace.profile(),
+            settings.as_ref(),
+        );
+        *self.lock(&self.skills_cache)? = Some(discovery.clone());
+        Ok(discovery)
+    }
+
+    /// Returns the cached skill discovery snapshot, scanning lazily if empty.
+    pub fn skills(&self) -> Result<crate::skills::SkillDiscovery, SessionError> {
+        if let Some(cached) = self.lock(&self.skills_cache)?.clone() {
+            return Ok(cached);
+        }
+        self.refresh_skills()
+    }
+
+    /// Builds the system-prompt skills catalog bounded by NFR-M3A-004 for this
+    /// session's current model context window.
+    pub fn skills_catalog(&self) -> Result<crate::skills::CatalogBuildResult, SessionError> {
+        let discovery = self.skills()?;
+        Ok(crate::skills::build_skills_catalog(
+            &discovery,
+            self.context_window(),
+        ))
+    }
+
     #[must_use]
     pub fn web_search_settings(&self) -> Option<WebSearchSettings> {
         self.web_search_settings
@@ -674,9 +1342,39 @@ impl Session {
         }
     }
 
+    pub fn set_lsp_service(&self, service: Arc<dyn crate::lsp::LspService>) {
+        if let Ok(mut slot) = self.lsp_service.lock() {
+            *slot = Some(service);
+        }
+    }
+
+    #[must_use]
+    pub fn lsp_service(&self) -> Option<Arc<dyn crate::lsp::LspService>> {
+        self.lsp_service.lock().ok().and_then(|slot| slot.clone())
+    }
+
     #[must_use]
     pub fn browser_manager(&self) -> Option<Arc<windagent_browser::BrowserManager>> {
         self.browser_manager
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    pub fn set_browser_search(
+        &self,
+        backend: Arc<dyn windagent_gateway::search::BrowserSearchBackend>,
+    ) {
+        if let Ok(mut slot) = self.browser_search.lock() {
+            *slot = Some(backend);
+        }
+    }
+
+    #[must_use]
+    pub fn browser_search(
+        &self,
+    ) -> Option<Arc<dyn windagent_gateway::search::BrowserSearchBackend>> {
+        self.browser_search
             .lock()
             .ok()
             .and_then(|slot| slot.clone())
@@ -719,6 +1417,182 @@ impl Session {
     #[must_use]
     pub fn gateway(&self) -> Option<Arc<Gateway>> {
         self.gateway.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    pub fn set_checkpoint_service(&self, service: Arc<dyn CheckpointService>) {
+        if let Ok(mut slot) = self.checkpoint_service.lock() {
+            *slot = Some(service);
+        }
+    }
+
+    #[must_use]
+    pub fn checkpoint_service(&self) -> Option<Arc<dyn CheckpointService>> {
+        self.checkpoint_service
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    #[must_use]
+    pub fn current_seq(&self) -> u64 {
+        self.seq.load(Ordering::SeqCst)
+    }
+
+    fn start_turn_checkpoint(self: &Arc<Self>, turn_id: &TurnId, turn_cancel: &CancellationToken) {
+        let Some(service) = self.checkpoint_service() else {
+            return;
+        };
+        let Ok(mut state) = self.turn_checkpoint.lock() else {
+            return;
+        };
+        if turn_cancel.is_cancelled() {
+            return;
+        }
+        let previous_end = state.end.clone();
+        let seq = self.current_seq();
+        let session = Arc::clone(self);
+        let turn_id = turn_id.clone();
+        let task_turn = turn_id.clone();
+        let cancel = self.checkpoint_shutdown.child_token();
+        let task_cancel = cancel.clone();
+        let task = tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                () = task_cancel.cancelled() => false,
+                captured = async {
+                    if let Some(previous_end) = previous_end {
+                        previous_end.await;
+                    }
+                    let Ok(Some(captured)) = service
+                        .capture_turn_start(&session.id, &task_turn, seq, &task_cancel)
+                        .await
+                    else {
+                        return false;
+                    };
+                    let _ = session.emit_checkpoint_created(
+                        captured.checkpoint_id,
+                        task_turn,
+                        CheckpointKind::TurnStart,
+                        captured.files_changed,
+                    ).await;
+                    true
+                } => captured,
+            }
+        });
+        state.start = Some(StartCheckpoint {
+            turn_id,
+            cancel,
+            task: task.map(|result| result.unwrap_or(false)).boxed().shared(),
+        });
+    }
+
+    /// Waits for the background `turn_start` capture before a mutating tool.
+    pub async fn ensure_turn_start_checkpoint(&self, turn_id: &TurnId) {
+        let task = self.turn_checkpoint.lock().ok().and_then(|state| {
+            state
+                .start
+                .as_ref()
+                .filter(|start| &start.turn_id == turn_id)
+                .map(|start| start.task.clone())
+        });
+        if let Some(task) = task {
+            task.await;
+        }
+    }
+
+    /// Captures `turn_end` once the turn is closed and its start capture succeeded.
+    async fn capture_turn_end_checkpoint(
+        &self,
+        turn_id: &TurnId,
+        seq: u64,
+        cancel: &CancellationToken,
+    ) {
+        let Some(service) = self.checkpoint_service() else {
+            return;
+        };
+        if let Ok(Some(captured)) = service
+            .capture_turn_end(&self.id, turn_id, seq, cancel)
+            .await
+        {
+            let _ = self
+                .emit_checkpoint_created(
+                    captured.checkpoint_id,
+                    turn_id.clone(),
+                    CheckpointKind::TurnEnd,
+                    captured.files_changed,
+                )
+                .await;
+        }
+    }
+
+    pub async fn emit_checkpoint_created(
+        &self,
+        checkpoint_id: String,
+        turn_id: TurnId,
+        kind: CheckpointKind,
+        files_changed: u64,
+    ) -> Result<u64, SessionError> {
+        self.emit_internal(
+            SessionUpdate::CheckpointCreated {
+                checkpoint_id,
+                turn_id: turn_id.clone(),
+                kind,
+                files_changed: SafeU64::saturating(files_changed),
+            },
+            Some(&turn_id),
+        )
+        .await
+    }
+
+    /// Appends a `Rewound` event to the append-only log and updates in-memory
+    /// model-context items, compaction, and token estimate (DES-G5-211).
+    pub async fn record_rewound(
+        &self,
+        checkpoint_id: &str,
+        scope: RewindScope,
+        cutoff_seq: Option<u64>,
+        rescue_checkpoint_id: Option<&str>,
+    ) -> Result<u64, SessionError> {
+        let _guard = self.emit_lock.lock().await;
+        let seq = self
+            .append_locked(
+                StoredEvent::Rewound(StoredRewound {
+                    checkpoint_id: checkpoint_id.to_string(),
+                    scope,
+                    cutoff_seq,
+                    rescue_checkpoint_id: rescue_checkpoint_id.map(str::to_string),
+                }),
+                None,
+            )
+            .await?;
+        if let Some(cutoff) = cutoff_seq {
+            if let Some(task) = self.lock(&self.prepare_task)?.take() {
+                task.abort();
+            }
+            let token_state = {
+                let mut inner_guard = self.inner()?;
+                let inner = &mut *inner_guard;
+                apply_rewound(&mut inner.items, &mut inner.compaction, cutoff);
+                inner.last_rewind_seq = Some(seq);
+                self.store_prepared(None);
+                token_state_for(&inner.items, inner.compaction.as_ref())
+            };
+            if let Ok(mut tokens) = self.tokens.lock() {
+                *tokens = token_state;
+            }
+        }
+        drop(_guard);
+        self.send_update(
+            seq,
+            SessionUpdate::Rewound {
+                checkpoint_id: checkpoint_id.to_string(),
+                scope,
+                cutoff_seq: cutoff_seq.map(SafeU64::saturating),
+                rescue_checkpoint_id: rescue_checkpoint_id.map(str::to_string),
+            },
+        )
+        .await;
+        Ok(seq)
     }
 
     pub fn set_browser_enabled(&self, enabled: bool) -> Result<(), SessionError> {
@@ -947,6 +1821,40 @@ impl Session {
         details: Vec<String>,
         cancel: &CancellationToken,
     ) -> Result<crate::permission::WaitOutcome, SessionError> {
+        // Background runs never wait on the interactive broker: the host
+        // guard decides, and a refusal records the run's pending approval
+        // instead of minting a token (DES-G5-308).
+        if let Some(guard) = self.background_guard() {
+            let decision = Decision::Ask {
+                category,
+                reason: reason.to_string(),
+                details: details.clone(),
+            };
+            return Ok(
+                match guard
+                    .on_decision(
+                        self,
+                        &windagent_policy::Action::Other,
+                        &decision,
+                        args,
+                        tool,
+                    )
+                    .await
+                {
+                    crate::permission::BackgroundVerdict::Allow
+                    | crate::permission::BackgroundVerdict::AutoAllow => {
+                        crate::permission::WaitOutcome::Allow
+                    }
+                    crate::permission::BackgroundVerdict::Deny(_) => {
+                        crate::permission::WaitOutcome::Deny
+                    }
+                    crate::permission::BackgroundVerdict::NeedsApproval(pending) => {
+                        self.record_background_pending(pending);
+                        crate::permission::WaitOutcome::Cancelled
+                    }
+                },
+            );
+        }
         let request_id = new_request_id();
         let hash = action_hash(tool, args);
         let pending = self
@@ -992,7 +1900,26 @@ impl Session {
         action: &windagent_policy::Action,
         cancel: &CancellationToken,
     ) -> Result<ApproveOutcome, SessionError> {
-        match evaluate(action, &self.rules()?) {
+        let decision = evaluate(action, &self.rules()?);
+        // Background sessions consult the host guard for Allow and Ask
+        // alike (browser-private and MCP-allow-list downgrades live there);
+        // hard Deny is never relaxed.
+        if let Some(guard) = self.background_guard() {
+            return Ok(
+                match guard.on_decision(self, action, &decision, args, tool).await {
+                    crate::permission::BackgroundVerdict::Allow
+                    | crate::permission::BackgroundVerdict::AutoAllow => ApproveOutcome::Allow,
+                    crate::permission::BackgroundVerdict::Deny(reason) => {
+                        ApproveOutcome::Deny(reason)
+                    }
+                    crate::permission::BackgroundVerdict::NeedsApproval(pending) => {
+                        self.record_background_pending(pending);
+                        ApproveOutcome::Cancelled
+                    }
+                },
+            );
+        }
+        match decision {
             Decision::Allow => Ok(ApproveOutcome::Allow),
             Decision::Deny { reason } => Ok(ApproveOutcome::Deny(reason)),
             Decision::Ask {
@@ -1106,7 +2033,7 @@ impl Session {
     /// Creates a turn (Queued -> Running), persists `turn_started` and the user
     /// message, and returns its id. At most one turn runs per session.
     pub async fn prompt(
-        &self,
+        self: &Arc<Self>,
         content: Vec<ContentBlock>,
         model_ref: Option<ModelRef>,
     ) -> Result<TurnId, SessionError> {
@@ -1116,7 +2043,7 @@ impl Session {
     /// Same as [`Self::prompt`] with the parent turn recorded on
     /// `turn_started` (sub-agent child sessions, DES-G3-033).
     pub async fn prompt_with_parent(
-        &self,
+        self: &Arc<Self>,
         content: Vec<ContentBlock>,
         model_ref: Option<ModelRef>,
         parent_turn_id: Option<TurnId>,
@@ -1125,7 +2052,7 @@ impl Session {
     }
 
     async fn start_turn(
-        &self,
+        self: &Arc<Self>,
         content: Vec<ContentBlock>,
         model_ref: Option<ModelRef>,
         parent_turn_id: Option<TurnId>,
@@ -1165,7 +2092,7 @@ impl Session {
             *active = Some(ActiveTurn {
                 turn_id: turn_id.clone(),
                 model_ref: model.clone(),
-                cancel,
+                cancel: cancel.clone(),
             });
         }
         let started_seq = self
@@ -1190,14 +2117,16 @@ impl Session {
                 ended_seq: None,
             });
         }
+        self.start_turn_checkpoint(&turn_id, &cancel);
         self.persist_user_message(new_item_id(), &turn_id, content)
             .await?;
+        self.maybe_fire_session_start_hook(&turn_id).await;
         Ok(turn_id)
     }
 
     /// Starts a new turn continuing the last interrupted or failed turn. No
     /// tool call is replayed; the context gets a Vietnamese resume note.
-    pub async fn resume(&self) -> Result<TurnId, SessionError> {
+    pub async fn resume(self: &Arc<Self>) -> Result<TurnId, SessionError> {
         let parent = {
             let inner = self.inner()?;
             inner
@@ -1213,7 +2142,7 @@ impl Session {
 
     /// Same as [`Self::resume`] with an explicit parent turn
     /// (`session/resume {interrupted_turn_id}`).
-    pub async fn resume_from(&self, parent: TurnId) -> Result<TurnId, SessionError> {
+    pub async fn resume_from(self: &Arc<Self>, parent: TurnId) -> Result<TurnId, SessionError> {
         let existing = self.active_turn()?;
         if let Some(turn_id) = existing {
             let terminal = self
@@ -1232,7 +2161,7 @@ impl Session {
             *active = Some(ActiveTurn {
                 turn_id: turn_id.clone(),
                 model_ref: model.clone(),
-                cancel,
+                cancel: cancel.clone(),
             });
         }
         let started_seq = self
@@ -1257,12 +2186,14 @@ impl Session {
                 ended_seq: None,
             });
         }
+        self.start_turn_checkpoint(&turn_id, &cancel);
         self.complete_item(Item::Note {
             item_id: new_item_id(),
             turn_id: turn_id.clone(),
             text: RESUME_NOTE.to_string(),
         })
         .await?;
+        self.maybe_fire_session_start_hook(&turn_id).await;
         Ok(turn_id)
     }
 
@@ -1312,6 +2243,21 @@ impl Session {
         {
             active.cancel.cancel();
         }
+        if let Some(start) = self.lock(&self.turn_checkpoint)?.start.as_ref()
+            && start.turn_id == target
+        {
+            start.cancel.cancel();
+        }
+        let runner = self.tool_hook_runner();
+        let _ = runner
+            .on_interrupt(
+                crate::hooks::InterruptHookInput {
+                    session_id: self.id(),
+                    turn_id: &target,
+                },
+                &CancellationToken::new(),
+            )
+            .await;
         Ok(TurnState::CancelRequested)
     }
 
@@ -1323,6 +2269,7 @@ impl Session {
         turn_id: Option<&TurnId>,
     ) -> Result<TurnState, SessionError> {
         self.shutting_down.store(true, Ordering::SeqCst);
+        self.checkpoint_shutdown.cancel();
         self.cancel(turn_id).await
     }
 
@@ -1374,32 +2321,110 @@ impl Session {
 
     /// Finishes one turn exactly once. Repeated calls return the first outcome.
     pub async fn finish_turn(
-        &self,
+        self: &Arc<Self>,
         turn_id: &TurnId,
         state: TurnState,
         stop_reason: &str,
         error: Option<String>,
     ) -> Result<TurnOutcome, SessionError> {
-        let existing = {
+        let (existing, checkpoint_finished) = {
+            let mut checkpoints = self.lock(&self.turn_checkpoint)?;
             let mut inner = self.inner()?;
             let Some(turn) = inner.turn_mut(turn_id) else {
                 return Err(SessionError::TurnNotFound(turn_id.clone()));
             };
             if turn.is_terminal() {
-                Some(TurnOutcome {
-                    turn_id: turn_id.clone(),
-                    state: turn.state,
-                    stop_reason: turn.stop_reason.clone().unwrap_or_default(),
-                    error: None,
-                })
+                (
+                    Some(TurnOutcome {
+                        turn_id: turn_id.clone(),
+                        state: turn.state,
+                        stop_reason: turn.stop_reason.clone().unwrap_or_default(),
+                        error: None,
+                    }),
+                    None,
+                )
             } else {
                 turn.state = state;
                 turn.stop_reason = Some(stop_reason.to_string());
-                None
+                let start = checkpoints.start.take_if(|start| &start.turn_id == turn_id);
+                drop(inner);
+                let end = match start {
+                    Some(StartCheckpoint {
+                        cancel,
+                        task: start,
+                        ..
+                    }) if !self.is_shutting_down()
+                        && !cancel.is_cancelled()
+                        && !matches!(state, TurnState::Cancelled | TurnState::FailedCleanup) =>
+                    {
+                        let (ready, completed) = tokio::sync::oneshot::channel();
+                        let session = Arc::clone(self);
+                        let turn_id = turn_id.clone();
+                        let task = tokio::spawn(async move {
+                            let _cancel_on_exit = cancel.clone().drop_guard();
+                            tokio::select! {
+                                biased;
+                                () = cancel.cancelled() => {}
+                                () = async {
+                                    if let Ok(seq) = completed.await
+                                        && start.await
+                                    {
+                                        session.capture_turn_end_checkpoint(&turn_id, seq, &cancel).await;
+                                    }
+                                } => {}
+                            }
+                        });
+                        // The next start capture waits for this one without blocking its model call.
+                        checkpoints.end = Some(task.map(|_| ()).boxed().shared());
+                        Some(ready)
+                    }
+                    Some(start) => {
+                        start.cancel.cancel();
+                        None
+                    }
+                    None => None,
+                };
+                (None, end)
             }
         };
         if let Some(existing) = existing {
+            if let Some(active) = self.take_active_turn(turn_id)? {
+                active.cancel.cancel();
+            }
             return Ok(existing);
+        }
+        // Clear any unconsumed turn plan tracker and hook stop for this turn.
+        let _ = self.take_turn_plan(turn_id);
+        self.clear_hook_stop(turn_id);
+        // DES-G5-109: `Stop` fires on normal or error turn completion (not cancel/interrupt).
+        if matches!(state, TurnState::Completed | TurnState::Failed) {
+            let runner = self.tool_hook_runner();
+            let _ = runner
+                .on_stop(
+                    crate::hooks::StopHookInput {
+                        session_id: self.id(),
+                        turn_id,
+                        turn_state: state,
+                        stop_reason,
+                    },
+                    &CancellationToken::new(),
+                )
+                .await;
+        }
+        // DES-G5-203: if a spec task launched for this turn is still `running`
+        // when the turn ends, reset it to `pending` and emit `SpecUpdated`.
+        let pending_spec_reset = self.active_spec_task.lock().ok().and_then(|mut slot| {
+            if slot.as_ref().is_some_and(|(tid, _, _)| tid == turn_id) {
+                slot.take()
+            } else {
+                None
+            }
+        });
+        if let Some((_, spec_id, task_id)) = pending_spec_reset
+            && let Ok(Some(updated)) =
+                crate::plan::reset_running_spec_task(&self.workspace, &spec_id, &task_id)
+        {
+            let _ = self.emit_spec_updated(&updated, Some(turn_id)).await;
         }
         let seq = self
             .emit_update(
@@ -1425,11 +2450,11 @@ impl Session {
             }
         }
         self.permissions.end_turn(turn_id);
-        let mut active = self.lock(&self.active)?;
-        if active.as_ref().is_some_and(|turn| turn.turn_id == *turn_id)
-            && let Some(turn) = active.take()
-        {
+        if let Some(turn) = self.take_active_turn(turn_id)? {
             turn.cancel.cancel();
+        }
+        if let Some(ready) = checkpoint_finished {
+            let _ = ready.send(seq);
         }
         Ok(TurnOutcome {
             turn_id: turn_id.clone(),
@@ -1437,6 +2462,12 @@ impl Session {
             stop_reason: stop_reason.to_string(),
             error,
         })
+    }
+
+    fn take_active_turn(&self, turn_id: &TurnId) -> Result<Option<ActiveTurn>, SessionError> {
+        Ok(self
+            .lock(&self.active)?
+            .take_if(|turn| turn.turn_id == *turn_id))
     }
 
     async fn emit_only(
@@ -1536,11 +2567,39 @@ impl Session {
         turn_id: &TurnId,
         content: Vec<ContentBlock>,
     ) -> Result<u64, SessionError> {
+        self.persist_user_item(item_id, turn_id, content, false)
+            .await
+    }
+
+    /// Persists a loop-generated user-role continue nudge so replay rebuilds
+    /// the exact model conversation without marking it as human-typed.
+    pub(crate) async fn persist_continue_nudge(
+        &self,
+        turn_id: &TurnId,
+        text: String,
+    ) -> Result<u64, SessionError> {
+        self.persist_user_item(
+            new_item_id(),
+            turn_id,
+            vec![ContentBlock::Text { text }],
+            true,
+        )
+        .await
+    }
+
+    async fn persist_user_item(
+        &self,
+        item_id: ItemId,
+        turn_id: &TurnId,
+        content: Vec<ContentBlock>,
+        system: bool,
+    ) -> Result<u64, SessionError> {
         let preview = preview_of(&content);
         let item = Item::UserMessage {
             item_id: item_id.clone(),
             turn_id: turn_id.clone(),
             content: content.clone(),
+            system,
         };
         let bytes = item.context_bytes();
         let _guard = self.emit_lock.lock().await;
@@ -1550,6 +2609,7 @@ impl Session {
                     item_id: item_id.clone(),
                     text_preview: preview,
                     content: content.clone(),
+                    system: system.then_some(true),
                 }),
                 Some(turn_id),
             )
@@ -1559,8 +2619,15 @@ impl Session {
             inner.items.push((seq, item));
         }
         self.add_context_bytes(bytes)?;
-        self.send_update(seq, SessionUpdate::UserMessage { item_id, content })
-            .await;
+        self.send_update(
+            seq,
+            SessionUpdate::UserMessage {
+                item_id,
+                content,
+                system: system.then_some(true),
+            },
+        )
+        .await;
         Ok(seq)
     }
 
@@ -1686,17 +2753,28 @@ impl Session {
     where
         G: ModelGateway + Send + Sync + 'static,
     {
-        let items = self.items()?;
-        let estimated = self.estimated_tokens()?;
+        let (items, previous, last_rewind_seq, prepared_at_seq, estimated) = {
+            let inner = self.inner()?;
+            (
+                inner.items.clone(),
+                inner
+                    .compaction
+                    .as_ref()
+                    .map(|record| record.summary.clone()),
+                inner.last_rewind_seq,
+                self.last_seq(),
+                self.estimated_tokens()?,
+            )
+        };
         let Some(plan) = crate::context::plan_compaction(&items, estimated) else {
             return Ok(None);
         };
-        let previous = self.compaction()?.map(|record| record.summary);
         let request = crate::context::summary_request(
             new_call_id(),
             self.summary_model()?,
             previous.as_deref(),
             &plan.source_items,
+            self.is_background(),
         );
         let summary = match crate::loop_::collect_summary(gateway.as_ref(), request, &cancel).await
         {
@@ -1707,8 +2785,14 @@ impl Session {
         let prepared = PreparedSummary {
             summary,
             covers_until_seq: plan.covers_until_seq,
-            prepared_at_seq: self.last_seq(),
+            prepared_at_seq,
         };
+        // A request spanning a rewind used older history, possibly past the cutoff.
+        // Serialize this check and publication with the rewind's invalidation.
+        let inner = self.inner()?;
+        if inner.last_rewind_seq != last_rewind_seq || cancel.is_cancelled() {
+            return Ok(None);
+        }
         self.store_prepared(Some(prepared.clone()));
         Ok(Some(prepared))
     }
@@ -1750,6 +2834,7 @@ impl Session {
                     self.summary_model()?,
                     previous.as_deref(),
                     &plan.source_items,
+                    self.is_background(),
                 );
                 let summary = crate::loop_::collect_summary(gateway.as_ref(), request, &cancel)
                     .await
@@ -1886,6 +2971,13 @@ impl Session {
     }
 
     pub async fn close(&self) -> Result<(), SessionError> {
+        self.fire_session_end_hook().await;
+        self.close_without_hook().await
+    }
+
+    /// Closes session storage without starting a new hook after revocation.
+    pub async fn close_without_hook(&self) -> Result<(), SessionError> {
+        self.checkpoint_shutdown.cancel();
         let writer = self.writer.lock().await.take();
         if let Some(writer) = writer {
             writer.close().await?;
@@ -2042,10 +3134,15 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             parent_turn_id: parent_turn_id.clone(),
             model_ref: model_ref.clone(),
         }),
-        SessionUpdate::UserMessage { item_id, content } => StoredEvent::UserMessage(UserMessage {
+        SessionUpdate::UserMessage {
+            item_id,
+            content,
+            system,
+        } => StoredEvent::UserMessage(UserMessage {
             item_id: item_id.clone(),
             text_preview: preview_of(content),
             content: content.clone(),
+            system: *system,
         }),
         SessionUpdate::AgentMessageChunk { item_id, text } => {
             StoredEvent::ItemDelta(windagent_store::eventlog::ItemDelta {
@@ -2230,6 +3327,109 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             stop_reason: Some(stop_reason.clone()),
             error: error.clone(),
         }),
+        SessionUpdate::ModeChanged {
+            mode,
+            previous_mode,
+            source,
+        } => StoredEvent::ModeChanged(StoredModeChanged {
+            mode: *mode,
+            previous_mode: *previous_mode,
+            source: *source,
+        }),
+        SessionUpdate::PlanProposed {
+            plan_id,
+            path,
+            title,
+            text,
+        } => StoredEvent::PlanProposed(StoredPlanProposed {
+            plan_id: plan_id.clone(),
+            path: path.clone(),
+            title: title.clone(),
+            text: text.clone(),
+        }),
+        SessionUpdate::PlanExecuted {
+            plan_id,
+            place,
+            target_session_id,
+        } => StoredEvent::PlanExecuted(StoredPlanExecuted {
+            plan_id: plan_id.clone(),
+            place: *place,
+            target_session_id: target_session_id.clone(),
+        }),
+        SessionUpdate::SpecUpdated {
+            spec_id,
+            requirements_path,
+            design_path,
+            tasks_path,
+            tasks,
+        } => StoredEvent::SpecUpdated(StoredSpecUpdated {
+            spec_id: spec_id.clone(),
+            requirements_path: requirements_path.clone(),
+            design_path: design_path.clone(),
+            tasks_path: tasks_path.clone(),
+            tasks: tasks.clone(),
+        }),
+        SessionUpdate::SkillActivated {
+            skill_name,
+            source,
+            path,
+        } => StoredEvent::SkillActivated(StoredSkillActivated {
+            skill_name: skill_name.clone(),
+            source: *source,
+            path: path.clone(),
+        }),
+        SessionUpdate::HookRan {
+            event,
+            hook_id,
+            tool,
+            outcome,
+            exit_code,
+            duration_ms,
+            summary,
+        } => StoredEvent::HookRan(StoredHookRan {
+            event: event.clone(),
+            hook_id: hook_id.clone(),
+            tool: tool.clone(),
+            outcome: *outcome,
+            exit_code: exit_code.map(SafeU64::get),
+            duration_ms: duration_ms.get(),
+            summary: summary.clone(),
+        }),
+        SessionUpdate::MemoryUpdated {
+            memory_id,
+            scope,
+            action,
+            is_new,
+            batch_id,
+        } => StoredEvent::MemoryUpdated(StoredMemoryUpdated {
+            memory_id: memory_id.clone(),
+            scope: *scope,
+            action: *action,
+            is_new: *is_new,
+            batch_id: batch_id.clone(),
+        }),
+        SessionUpdate::CheckpointCreated {
+            checkpoint_id,
+            turn_id,
+            kind,
+            files_changed,
+        } => StoredEvent::CheckpointCreated(StoredCheckpointCreated {
+            checkpoint_id: checkpoint_id.clone(),
+            turn_id: turn_id.clone(),
+            kind: *kind,
+            files_changed: files_changed.get(),
+        }),
+        SessionUpdate::Rewound {
+            checkpoint_id,
+            scope,
+            cutoff_seq,
+            rescue_checkpoint_id,
+        } => StoredEvent::Rewound(StoredRewound {
+            checkpoint_id: checkpoint_id.clone(),
+            scope: *scope,
+            cutoff_seq: cutoff_seq.map(SafeU64::get),
+            rescue_checkpoint_id: rescue_checkpoint_id.clone(),
+        }),
         SessionUpdate::ChangesetApplied { .. } => {
             return Err(SessionError::Internal(
                 "changeset_applied needs a changeset_recorded event".to_string(),
@@ -2316,6 +3516,7 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
             } else {
                 payload.content.clone()
             },
+            system: payload.system.filter(|value| *value),
         }),
         StoredEvent::ItemDelta(payload) => match payload.kind.as_deref() {
             Some(item::KIND_AGENT_REASONING) => Some(SessionUpdate::AgentReasoningChunk {
@@ -2446,6 +3647,62 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
             stop_reason: payload.stop_reason.clone().unwrap_or_default(),
             error: payload.error.clone(),
         }),
+        StoredEvent::ModeChanged(payload) => Some(SessionUpdate::ModeChanged {
+            mode: payload.mode,
+            previous_mode: payload.previous_mode,
+            source: payload.source,
+        }),
+        StoredEvent::PlanProposed(payload) => Some(SessionUpdate::PlanProposed {
+            plan_id: payload.plan_id.clone(),
+            path: payload.path.clone(),
+            title: payload.title.clone(),
+            text: payload.text.clone(),
+        }),
+        StoredEvent::PlanExecuted(payload) => Some(SessionUpdate::PlanExecuted {
+            plan_id: payload.plan_id.clone(),
+            place: payload.place,
+            target_session_id: payload.target_session_id.clone(),
+        }),
+        StoredEvent::SpecUpdated(payload) => Some(SessionUpdate::SpecUpdated {
+            spec_id: payload.spec_id.clone(),
+            requirements_path: payload.requirements_path.clone(),
+            design_path: payload.design_path.clone(),
+            tasks_path: payload.tasks_path.clone(),
+            tasks: payload.tasks.clone(),
+        }),
+        StoredEvent::SkillActivated(payload) => Some(SessionUpdate::SkillActivated {
+            skill_name: payload.skill_name.clone(),
+            source: payload.source,
+            path: payload.path.clone(),
+        }),
+        StoredEvent::HookRan(payload) => Some(SessionUpdate::HookRan {
+            event: payload.event.clone(),
+            hook_id: payload.hook_id.clone(),
+            tool: payload.tool.clone(),
+            outcome: payload.outcome,
+            exit_code: payload.exit_code.map(SafeU64::saturating),
+            duration_ms: SafeU64::saturating(payload.duration_ms),
+            summary: payload.summary.clone(),
+        }),
+        StoredEvent::MemoryUpdated(payload) => Some(SessionUpdate::MemoryUpdated {
+            memory_id: payload.memory_id.clone(),
+            scope: payload.scope,
+            action: payload.action,
+            is_new: payload.is_new,
+            batch_id: payload.batch_id.clone(),
+        }),
+        StoredEvent::CheckpointCreated(payload) => Some(SessionUpdate::CheckpointCreated {
+            checkpoint_id: payload.checkpoint_id.clone(),
+            turn_id: payload.turn_id.clone(),
+            kind: payload.kind,
+            files_changed: SafeU64::saturating(payload.files_changed),
+        }),
+        StoredEvent::Rewound(payload) => Some(SessionUpdate::Rewound {
+            checkpoint_id: payload.checkpoint_id.clone(),
+            scope: payload.scope,
+            cutoff_seq: payload.cutoff_seq.map(SafeU64::saturating),
+            rescue_checkpoint_id: payload.rescue_checkpoint_id.clone(),
+        }),
         StoredEvent::Raw(raw) => record
             .event
             .payload()
@@ -2513,6 +3770,21 @@ pub(crate) async fn persist_compaction(
         tokens_before,
         tokens_after,
     })
+}
+
+fn token_state_for(items: &[(u64, Item)], compaction: Option<&CompactionRecord>) -> TokenState {
+    match compaction {
+        Some(compaction) => {
+            let mut state = TokenState::from_bytes(compaction.summary.len() as u64);
+            for (seq, item) in items {
+                if *seq > compaction.covers_until_seq && !matches!(item, Item::Compaction { .. }) {
+                    state.add_bytes(item.context_bytes());
+                }
+            }
+            state
+        }
+        None => TokenState::from_items(items),
+    }
 }
 
 fn context_bytes_for_compaction(
@@ -2735,5 +4007,389 @@ impl Session {
         };
         self.emit_update(event, update, Some(turn_id)).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sink::{MemorySink, MemoryWorkspaceSink};
+    use tempfile::TempDir;
+    use windagent_protocol::v3::{
+        CheckpointKind, HookOutcome, MemoryAction, MemoryScope, ModelId, PlanExecutePlace,
+        ProviderId, RewindScope, SkillSource, SpecTask, SpecTaskStatus,
+    };
+    use windagent_store::ProfileRoot;
+    use windagent_workspace::registry::WorkspaceRegistry;
+
+    fn test_workspace() -> (TempDir, Arc<Workspace>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(&repo).expect("repo dir");
+        let profile = ProfileRoot::new(dir.path().join("profile"));
+        let registry = WorkspaceRegistry::new(profile);
+        let workspace = registry.open(&repo).expect("open workspace");
+        (dir, workspace)
+    }
+
+    fn test_model() -> ModelRef {
+        ModelRef {
+            provider_id: ProviderId::from("mock"),
+            model_id: ModelId::from("mock-1"),
+        }
+    }
+
+    async fn create_test_session(
+        workspace: Arc<Workspace>,
+        log_path: PathBuf,
+        mode: Option<SessionMode>,
+    ) -> (Arc<Session>, Arc<MemorySink>) {
+        let sink = Arc::new(MemorySink::new());
+        let session = Session::create(SessionParams {
+            workspace,
+            model_ref: test_model(),
+            title: Some("test".to_string()),
+            kind: SessionKind::Main,
+            parent_session_id: None,
+            sink: sink.clone(),
+            workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+            log_path: Some(log_path),
+            log_dir: None,
+            record_workspace_id: None,
+            context_window: Some(128_000),
+            max_steps: None,
+            summary_model: None,
+            mode,
+        })
+        .await
+        .expect("create session");
+        (session, sink)
+    }
+
+    #[tokio::test]
+    async fn recording_rewind_cancels_and_clears_prepare_task() {
+        let (dir, workspace) = test_workspace();
+        let (session, _) =
+            create_test_session(workspace, dir.path().join("rewind.jsonl"), None).await;
+        let task = tokio::spawn(std::future::pending::<()>());
+        let abort = task.abort_handle();
+        *session.prepare_task.lock().expect("prepare task") = Some(task);
+
+        session
+            .record_rewound("cp-1", RewindScope::Conversation, Some(1), None)
+            .await
+            .expect("rewind");
+        assert!(session.prepare_task.lock().expect("prepare task").is_none());
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while !abort.is_finished() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("in-flight prepare must stop");
+    }
+
+    #[tokio::test]
+    async fn m3a_session_updates_round_trip_through_emit_persist_reload_and_snapshot() {
+        let (dir, workspace) = test_workspace();
+        let log_path = dir.path().join("m3a-updates.jsonl");
+        let (session, sink) = create_test_session(workspace.clone(), log_path.clone(), None).await;
+
+        let cases: Vec<(&str, SessionUpdate)> = vec![
+            (
+                "mode_changed",
+                SessionUpdate::ModeChanged {
+                    mode: SessionMode::Plan,
+                    previous_mode: SessionMode::Normal,
+                    source: ModeSource::User,
+                },
+            ),
+            (
+                "plan_proposed",
+                SessionUpdate::PlanProposed {
+                    plan_id: "plan-1".to_string(),
+                    path: ".windagent/plans/plan-1.md".to_string(),
+                    title: Some("Implement M3a".to_string()),
+                    text: "# Plan\n- step 1".to_string(),
+                },
+            ),
+            (
+                "plan_executed",
+                SessionUpdate::PlanExecuted {
+                    plan_id: "plan-1".to_string(),
+                    place: PlanExecutePlace::NewSession,
+                    target_session_id: SessionId::from("ses-target"),
+                },
+            ),
+            (
+                "spec_updated",
+                SessionUpdate::SpecUpdated {
+                    spec_id: "spec-1".to_string(),
+                    requirements_path: ".windagent/specs/spec-1/requirements.md".to_string(),
+                    design_path: ".windagent/specs/spec-1/design.md".to_string(),
+                    tasks_path: ".windagent/specs/spec-1/tasks.md".to_string(),
+                    tasks: vec![SpecTask {
+                        id: "T1".to_string(),
+                        title: "Add protocol types".to_string(),
+                        status: SpecTaskStatus::Done,
+                        blocked: false,
+                        depends_on: vec!["T0".to_string()],
+                        parent_id: Some("E1".to_string()),
+                    }],
+                },
+            ),
+            (
+                "skill_activated",
+                SessionUpdate::SkillActivated {
+                    skill_name: "rust-style".to_string(),
+                    source: SkillSource::WorkspaceAgents,
+                    path: ".agents/skills/rust-style/SKILL.md".to_string(),
+                },
+            ),
+            (
+                "hook_ran",
+                SessionUpdate::HookRan {
+                    event: "PreToolUse".to_string(),
+                    hook_id: "hook-abc".to_string(),
+                    tool: Some("edit_file".to_string()),
+                    outcome: HookOutcome::Blocked,
+                    exit_code: Some(SafeU64::saturating(2)),
+                    duration_ms: SafeU64::saturating(42),
+                    summary: Some("blocked by lint".to_string()),
+                },
+            ),
+            (
+                "memory_updated",
+                SessionUpdate::MemoryUpdated {
+                    memory_id: "mem-1".to_string(),
+                    scope: MemoryScope::Workspace,
+                    action: MemoryAction::Added,
+                    is_new: true,
+                    batch_id: Some("batch-1".to_string()),
+                },
+            ),
+            (
+                "checkpoint_created",
+                SessionUpdate::CheckpointCreated {
+                    checkpoint_id: "cp-1".to_string(),
+                    turn_id: TurnId::from("turn-1"),
+                    kind: CheckpointKind::TurnStart,
+                    files_changed: SafeU64::saturating(3),
+                },
+            ),
+            (
+                "rewound",
+                SessionUpdate::Rewound {
+                    checkpoint_id: "cp-1".to_string(),
+                    scope: RewindScope::Both,
+                    cutoff_seq: Some(SafeU64::saturating(7)),
+                    rescue_checkpoint_id: Some("cp-rescue".to_string()),
+                },
+            ),
+        ];
+
+        let mut emitted = Vec::with_capacity(cases.len());
+        for (expected_type, update) in &cases {
+            let seq = session
+                .emit_internal(update.clone(), None)
+                .await
+                .unwrap_or_else(|error| panic!("emit {expected_type}: {error}"));
+            emitted.push((*expected_type, seq, update.clone()));
+        }
+
+        let live = sink.updates();
+        assert_eq!(live.len(), emitted.len());
+        for (notification, (_, seq, expected_update)) in live.iter().zip(&emitted) {
+            assert_eq!(notification.seq.get(), *seq);
+            assert_eq!(&notification.update, expected_update);
+        }
+
+        session.flush().await.expect("flush");
+        session.close().await.expect("close");
+        drop(session);
+
+        // Persisted JSONL log has typed StoredEvents (never Raw) and
+        // `snapshot_update` reproduces each update verbatim.
+        let read = read_log(&log_path).expect("read persisted log");
+        assert!(read.warning.is_none(), "{:?}", read.warning);
+        for (expected_type, seq, expected_update) in &emitted {
+            let record = read
+                .events
+                .iter()
+                .find(|record| record.seq == *seq)
+                .unwrap_or_else(|| panic!("missing persisted record for {expected_type}"));
+            assert!(
+                !matches!(record.event, StoredEvent::Raw(_)),
+                "{expected_type} fell back to Raw: {:?}",
+                record.event
+            );
+            assert_eq!(record.event.type_name(), *expected_type);
+            assert_eq!(
+                snapshot_update(record).as_ref(),
+                Some(expected_update),
+                "snapshot_update mismatch for {expected_type}"
+            );
+        }
+
+        // Reloading through `Session::load` + `snapshot_page` replays every
+        // update with the same seq and payload.
+        let loaded = Session::load(SessionLoadParams {
+            log_path,
+            workspace,
+            sink: Arc::new(MemorySink::new()),
+            workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+        })
+        .await
+        .expect("reload session");
+        assert_eq!(loaded.mode().expect("mode"), SessionMode::Plan);
+
+        let page = loaded
+            .snapshot_page(Some(0), None, 100)
+            .expect("snapshot page");
+        assert_eq!(page.items.len(), emitted.len());
+        for (item, (expected_type, seq, expected_update)) in page.items.iter().zip(&emitted) {
+            assert_eq!(item.seq.get(), *seq, "seq mismatch for {expected_type}");
+            assert_eq!(
+                &item.update, expected_update,
+                "replayed update mismatch for {expected_type}"
+            );
+        }
+        loaded.close().await.expect("close loaded");
+    }
+
+    #[tokio::test]
+    async fn old_event_log_without_m3a_records_loads_and_replays_cleanly() {
+        let (dir, workspace) = test_workspace();
+        let log_path = dir.path().join("legacy-session.jsonl");
+        let ws_id = workspace.id().as_str();
+        let lines = format!(
+            concat!(
+                r#"{{"v":1,"seq":1,"session_id":"ses-legacy","ts":1700000000000,"type":"session_created","payload":{{"workspace_id":"{ws}","kind":"main","title":"Old session","model_ref":{{"provider_id":"mock","model_id":"mock-1"}}}}}}"#,
+                "\n",
+                r#"{{"v":1,"seq":2,"session_id":"ses-legacy","turn_id":"turn-1","ts":1700000000001,"type":"turn_started","payload":{{"turn_id":"turn-1","model_ref":{{"provider_id":"mock","model_id":"mock-1"}}}}}}"#,
+                "\n",
+                r#"{{"v":1,"seq":3,"session_id":"ses-legacy","turn_id":"turn-1","item_id":"item-1","ts":1700000000002,"type":"user_message","payload":{{"item_id":"item-1","text_preview":"xin chào"}}}}"#,
+                "\n",
+                r#"{{"v":1,"seq":4,"session_id":"ses-legacy","ts":1700000000003,"type":"todo_updated","payload":{{"items":[{{"text":"Bước 1","done":true}}]}}}}"#,
+                "\n",
+                r#"{{"v":1,"seq":5,"session_id":"ses-legacy","turn_id":"turn-1","ts":1700000000004,"type":"turn_completed","payload":{{"turn_id":"turn-1","state":"completed","stop_reason":"stop"}}}}"#,
+                "\n",
+                r#"{{"v":1,"type":"sync","session_id":"ses-legacy","count":5,"last_seq":5,"ts":1700000000005}}"#,
+                "\n"
+            ),
+            ws = ws_id,
+        );
+        std::fs::write(&log_path, lines).expect("write legacy log");
+
+        let loaded = Session::load(SessionLoadParams {
+            log_path,
+            workspace,
+            sink: Arc::new(MemorySink::new()),
+            workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+        })
+        .await
+        .expect("load legacy session");
+
+        assert_eq!(loaded.mode().expect("default mode"), SessionMode::Normal);
+        assert_eq!(loaded.title().expect("title"), "Old session");
+
+        let page = loaded.snapshot_page(Some(0), None, 100).expect("snapshot");
+        assert_eq!(page.items.len(), 4);
+        assert!(matches!(
+            page.items[0].update,
+            SessionUpdate::TurnStarted { .. }
+        ));
+        assert!(matches!(
+            page.items[1].update,
+            SessionUpdate::UserMessage { system: None, .. }
+        ));
+        assert!(matches!(
+            page.items[2].update,
+            SessionUpdate::TodoUpdated { .. }
+        ));
+        assert!(matches!(
+            page.items[3].update,
+            SessionUpdate::TurnCompleted {
+                state: TurnState::Completed,
+                ..
+            }
+        ));
+        loaded.close().await.expect("close legacy");
+    }
+
+    #[tokio::test]
+    async fn session_create_initial_mode_defaults_to_normal_and_persists_non_normal() {
+        let (dir, workspace) = test_workspace();
+
+        // Default (None) and explicit Normal start in Normal without emitting ModeChanged.
+        for (name, requested) in [
+            ("default", None),
+            ("explicit-normal", Some(SessionMode::Normal)),
+        ] {
+            let log_path = dir.path().join(format!("{name}.jsonl"));
+            let (session, sink) =
+                create_test_session(workspace.clone(), log_path.clone(), requested).await;
+            assert_eq!(session.mode().expect("mode"), SessionMode::Normal);
+            assert!(
+                sink.updates().is_empty(),
+                "{name} should not emit ModeChanged"
+            );
+            session.flush().await.expect("flush");
+            session.close().await.expect("close");
+
+            let loaded = Session::load(SessionLoadParams {
+                log_path,
+                workspace: workspace.clone(),
+                sink: Arc::new(MemorySink::new()),
+                workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+            })
+            .await
+            .expect("reload");
+            assert_eq!(loaded.mode().expect("loaded mode"), SessionMode::Normal);
+            assert!(
+                loaded
+                    .snapshot_page(Some(0), None, 50)
+                    .expect("snapshot")
+                    .items
+                    .is_empty()
+            );
+            loaded.close().await.expect("close");
+        }
+
+        // Plan and Spec emit ModeChanged and reload in the requested mode.
+        for (name, requested) in [("plan", SessionMode::Plan), ("spec", SessionMode::Spec)] {
+            let log_path = dir.path().join(format!("{name}.jsonl"));
+            let (session, sink) =
+                create_test_session(workspace.clone(), log_path.clone(), Some(requested)).await;
+            assert_eq!(session.mode().expect("mode"), requested);
+            let expected = SessionUpdate::ModeChanged {
+                mode: requested,
+                previous_mode: SessionMode::Normal,
+                source: ModeSource::User,
+            };
+            let updates = sink.updates();
+            assert_eq!(updates.len(), 1);
+            assert_eq!(updates[0].update, expected);
+
+            session.flush().await.expect("flush");
+            session.close().await.expect("close");
+
+            let loaded = Session::load(SessionLoadParams {
+                log_path,
+                workspace: workspace.clone(),
+                sink: Arc::new(MemorySink::new()),
+                workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+            })
+            .await
+            .expect("reload");
+            assert_eq!(loaded.mode().expect("loaded mode"), requested);
+            let items = loaded
+                .snapshot_page(Some(0), None, 50)
+                .expect("snapshot")
+                .items;
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].update, expected);
+            loaded.close().await.expect("close");
+        }
     }
 }

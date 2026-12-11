@@ -825,3 +825,64 @@ async fn browser_agent_end_to_end_flows_policy_takeover_and_screencast() {
     manager.shutdown().await;
     server.abort();
 }
+
+struct PrivateNavigationGuard;
+
+impl windagent_agent::BackgroundGuard for PrivateNavigationGuard {
+    fn on_decision<'a>(
+        &'a self,
+        _session: &'a windagent_agent::Session,
+        action: &'a windagent_policy::Action,
+        decision: &'a windagent_policy::Decision,
+        _args: &'a Value,
+        _tool: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, windagent_agent::BackgroundVerdict> {
+        use windagent_agent::BackgroundVerdict;
+        use windagent_policy::{Action, Decision};
+        Box::pin(async move {
+            if let (Action::BrowserOpen { url }, Decision::Allow) = (action, decision) {
+                return BackgroundVerdict::NeedsApproval(windagent_protocol::v3::PendingApproval {
+                    category: windagent_protocol::v3::PermissionCategory::PrivateNetwork,
+                    reason: "fixture guard stopped navigation".to_string(),
+                    details: url.clone(),
+                    action_key: "fixture-key".to_string(),
+                });
+            }
+            BackgroundVerdict::Allow
+        })
+    }
+}
+
+#[tokio::test]
+async fn browser_task_start_url_consults_background_guard_before_launch() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let temp_profile = tempdir().expect("temp profile");
+    let browser_path = temp_profile.path().join("edge-profile");
+    let manager = BrowserManager::new(LaunchOptions::headless(browser_path.clone()));
+    session.set_browser_manager(manager.clone());
+    session.set_browser_enabled(true).unwrap();
+    session.set_browser_decision_client(MockDecisionClient::new());
+    session.set_background_options(windagent_agent::BackgroundOptions {
+        guard: Arc::new(PrivateNavigationGuard),
+        step_limit: 2,
+        token_limit: 100_000,
+        usage: Arc::default(),
+    });
+
+    let (state, _) = run_browser_task_turn(
+        &session,
+        json!({
+            "goal": "fixture navigation",
+            "start_url": "http://127.0.0.1:9/"
+        }),
+    )
+    .await;
+    assert_eq!(state, TurnState::Cancelled);
+    assert_eq!(
+        session.take_background_pending().unwrap().action_key,
+        "fixture-key"
+    );
+    assert!(manager.launch_ms().await.is_none());
+    assert!(!browser_path.exists());
+}

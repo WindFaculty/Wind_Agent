@@ -148,6 +148,126 @@
   font-size: var(--font-13);
 }
 
+.manager-start {
+  height: 100vh;
+  min-height: 0;
+}
+
+.manager-start > .side-content {
+  flex: 0 1 28rem;
+  border-right: 1px solid var(--border);
+}
+
+.manager-start > .start-screen {
+  flex: 1;
+  min-width: 0;
+}
+
+.manager-start > .side-content > h2 {
+  padding: var(--space-2);
+}
+
+.manager-view {
+  padding: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.manager-view > section {
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.manager-view :is(h3, h4, p, dl, ul), .manager-editor p {
+  margin-block: var(--space-1);
+}
+
+.manager-summary, .manager-settings-limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.manager-summary dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.manager-list {
+  list-style: none;
+  padding: 0;
+}
+
+.manager-list > li {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.manager-row, .manager-field {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  text-align: start;
+}
+
+.manager-field :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.manager-actions, .manager-badges, .manager-badge, .manager-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.manager-badge {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.manager-details-text {
+  white-space: pre-wrap;
+}
+
+.manager-editor {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+
+.manager-editor fieldset {
+  min-width: 0;
+  margin: 0;
+}
+
+.manager-editor .session-radio-group {
+  flex-wrap: wrap;
+}
+
+.manager-dialog, .manager-wide-dialog {
+  overflow: auto;
+  max-height: 85vh;
+}
+
+.manager-wide-dialog {
+  width: min(90vw, 72rem);
+  max-width: 90vw;
+}
+
+.manager-wide-dialog .review-view, .manager-timeline {
+  height: 65vh;
+}
+
 .side-empty {
   padding: var(--space-3);
 }
@@ -332,6 +452,119 @@
   min-height: 0;
   overflow: auto;
   padding: var(--space-2);
+}
+
+.session-radio-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+}
+
+.session-radio-group:disabled {
+  opacity: 0.55;
+}
+
+.session-radio-group label {
+  position: relative;
+  cursor: pointer;
+}
+
+.session-radio-group input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.session-radio-group label > span {
+  display: block;
+  padding: 0.2rem 0.35rem;
+  border-radius: 0.25rem;
+}
+
+.session-radio-group input:checked + span {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+
+.session-radio-group input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.session-mode-lock {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 0.25rem;
+}
+
+.planning-panel,
+.planning-card,
+.planning-list {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.planning-card {
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.planning-card :is(h4, p),
+.planning-panel > p {
+  margin: 0;
+}
+
+.planning-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.planning-actions,
+.checkpoint-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.checkpoint-dialog {
+  width: min(34rem, 90vw);
+  max-height: 85vh;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.checkpoint-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+.checkpoint-dialog .planning-actions {
+  margin-top: var(--space-2);
+}
+
+.checkpoint-dialog button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.checkpoint-notice {
+  margin: var(--space-2);
+  color: var(--text-muted);
 }
 
 .info-section-title {

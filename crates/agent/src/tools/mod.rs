@@ -4,18 +4,25 @@
 //! Schema generated from a `deny_unknown_fields` params struct. Execution is
 //! async; policy is evaluated by the agent loop before a tool runs.
 
+pub mod activate_skill;
 pub mod browser;
 mod edit_tools;
 mod exec_tool;
 mod file_tools;
+mod lsp;
+mod lsp_diagnostics;
+mod memory;
 mod spawn_agent;
 mod todo;
 mod web_fetch;
 mod web_search;
+mod write_plan;
 
+pub use activate_skill::ActivateSkill;
 pub(crate) use spawn_agent::external_agent_name;
 pub use web_fetch::{HostResolver, WebFetch};
-pub use web_search::WebSearch;
+pub use web_search::{BrowserManagerSearchBackend, WebSearch};
+pub use write_plan::WritePlan;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -70,6 +77,9 @@ pub struct ToolOutcome {
     pub citations: Option<Vec<SearchCitation>>,
     /// Per-outcome inline byte cap override (defaults to `INLINE_TOOL_LIMIT`).
     pub inline_limit: Option<usize>,
+    /// Skip `<untrusted>` wrapping for host-owned confirmations such as
+    /// `write_plan` (DES-G5-014).
+    pub skip_untrusted: bool,
 }
 
 impl ToolOutcome {
@@ -84,6 +94,7 @@ impl ToolOutcome {
             untrusted_url: None,
             citations: None,
             inline_limit: None,
+            skip_untrusted: false,
         }
     }
 
@@ -98,6 +109,7 @@ impl ToolOutcome {
             untrusted_url: None,
             citations: None,
             inline_limit: None,
+            skip_untrusted: false,
         }
     }
 
@@ -112,6 +124,7 @@ impl ToolOutcome {
             untrusted_url: None,
             citations: None,
             inline_limit: None,
+            skip_untrusted: false,
         }
     }
 
@@ -142,6 +155,12 @@ impl ToolOutcome {
     #[must_use]
     pub fn with_inline_limit(mut self, limit: usize) -> Self {
         self.inline_limit = Some(limit);
+        self
+    }
+
+    #[must_use]
+    pub fn without_untrusted(mut self) -> Self {
+        self.skip_untrusted = true;
         self
     }
 }
@@ -230,17 +249,34 @@ pub trait Tool: Send + Sync {
     fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome>;
 }
 
+/// Environment variable that disables registering web and browser tools
+/// (`web_fetch`, `web_search`, `browser_*`, `browser_task`). Exists for
+/// offline benchmarks.
+pub const DISABLE_WEB_TOOLS_ENV: &str = "WINDAGENT_DISABLE_WEB_TOOLS";
+
 /// Name to implementation. F7 adds `web_fetch` and `spawn_agent` with
 /// [`ToolRegistry::register`]; the agent loop does not change.
 #[derive(Default, Clone)]
 pub struct ToolRegistry {
     tools: BTreeMap<String, Arc<dyn Tool>>,
+    /// Read once from [`DISABLE_WEB_TOOLS_ENV`] when built via
+    /// [`ToolRegistry::m1`] so offline benchmarks never expose web/browser tools.
+    web_tools_disabled: bool,
 }
 
 impl ToolRegistry {
+    /// Builds the M1/M2 tool registry.
+    ///
+    /// Reads [`DISABLE_WEB_TOOLS_ENV`] once when built: when set to any value
+    /// (for offline benchmarks), `web_fetch`, `web_search` and any later
+    /// [`Self::register_browser_tools`] calls are skipped.
     #[must_use]
     pub fn m1() -> Self {
-        let mut registry = Self::default();
+        let web_tools_disabled = std::env::var_os(DISABLE_WEB_TOOLS_ENV).is_some();
+        let mut registry = Self {
+            tools: BTreeMap::new(),
+            web_tools_disabled,
+        };
         registry.register(Arc::new(file_tools::ReadFile));
         registry.register(Arc::new(file_tools::ReadMany));
         registry.register(Arc::new(file_tools::ListDir));
@@ -250,11 +286,33 @@ impl ToolRegistry {
         registry.register(Arc::new(edit_tools::EditTool));
         registry.register(Arc::new(edit_tools::WriteFile));
         registry.register(Arc::new(exec_tool::RunCommand));
-        registry.register(Arc::new(web_fetch::WebFetch::new()));
-        registry.register(Arc::new(web_search::WebSearch::new()));
+        if !web_tools_disabled {
+            registry.register(Arc::new(web_fetch::WebFetch::new()));
+            registry.register(Arc::new(web_search::WebSearch::new()));
+        }
         registry.register(Arc::new(spawn_agent::SpawnAgent));
         registry.register(Arc::new(todo::TodoWrite));
+        registry.register_m3a_tools();
         registry
+    }
+
+    /// Central registration point for built-in M3a tools (TASK-G5-004).
+    ///
+    /// Later M3a phases add their static built-in tools here so parallel
+    /// branches do not collide elsewhere in `ToolRegistry`:
+    /// - F3 (plan/spec): `write_plan`
+    /// - F4 (skills): `activate_skill`
+    /// - F7 (memory): `memory`
+    /// - F8 (lsp): `lsp`, `lsp_rename`
+    ///
+    /// Dynamic MCP tools (`mcp__<server>__<tool>`, F5) register per-session
+    /// via [`Self::register`].
+    pub fn register_m3a_tools(&mut self) {
+        self.register(Arc::new(write_plan::WritePlan));
+        self.register(Arc::new(lsp::Lsp));
+        self.register(Arc::new(lsp::Rename));
+        self.register(Arc::new(activate_skill::ActivateSkill));
+        self.register(Arc::new(memory::MemoryTool));
     }
 
     /// Returns a copy without one tool (child sessions at the depth limit).
@@ -269,7 +327,12 @@ impl ToolRegistry {
         self.tools.insert(tool.manifest().name.clone(), tool);
     }
 
+    /// Registers browser control tools unless [`DISABLE_WEB_TOOLS_ENV`] was set
+    /// when this registry was built (for offline benchmarks).
     pub fn register_browser_tools(&mut self) {
+        if self.web_tools_disabled {
+            return;
+        }
         browser::register_all(self);
     }
 
@@ -278,6 +341,19 @@ impl ToolRegistry {
             self.tools.remove(name);
         }
         self.tools.remove(browser::BROWSER_TASK_TOOL_NAME);
+    }
+
+    /// Removes all dynamic `mcp__*` tools registered on this session.
+    pub fn unregister_mcp_tools(&mut self) {
+        self.tools.retain(|name, _| !name.starts_with("mcp__"));
+    }
+
+    /// Replaces the dynamic `mcp__*` tools registered on this session (DES-G5-107).
+    pub fn replace_mcp_tools(&mut self, tools: Vec<Arc<dyn Tool>>) {
+        self.unregister_mcp_tools();
+        for tool in tools {
+            self.register(tool);
+        }
     }
 
     #[must_use]
@@ -416,5 +492,90 @@ pub fn display_path(workspace: &Workspace, path: &str) -> String {
     match windagent_workspace::paths::resolve(workspace, path, None) {
         Ok(resolved) => resolved.display,
         Err(_) => path.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::sync::Mutex;
+
+    use super::{DISABLE_WEB_TOOLS_ENV, ToolRegistry, browser};
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    struct EnvGuard {
+        previous: Option<OsString>,
+    }
+
+    impl EnvGuard {
+        fn set(value: &str) -> Self {
+            let previous = std::env::var_os(DISABLE_WEB_TOOLS_ENV);
+            // Serialized by `ENV_LOCK` across all env-mutating tests in this module.
+            unsafe { std::env::set_var(DISABLE_WEB_TOOLS_ENV, value) };
+            Self { previous }
+        }
+
+        fn unset() -> Self {
+            let previous = std::env::var_os(DISABLE_WEB_TOOLS_ENV);
+            // Serialized by `ENV_LOCK` across all env-mutating tests in this module.
+            unsafe { std::env::remove_var(DISABLE_WEB_TOOLS_ENV) };
+            Self { previous }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match &self.previous {
+                Some(value) => unsafe { std::env::set_var(DISABLE_WEB_TOOLS_ENV, value) },
+                None => unsafe { std::env::remove_var(DISABLE_WEB_TOOLS_ENV) },
+            }
+        }
+    }
+
+    #[test]
+    fn disable_web_tools_env_omits_web_and_browser_tools() {
+        let _lock = ENV_LOCK.lock().expect("env lock");
+
+        {
+            let _unset = EnvGuard::unset();
+            let mut enabled = ToolRegistry::m1();
+            enabled.register_browser_tools();
+            assert!(enabled.get("web_fetch").is_some());
+            assert!(enabled.get("web_search").is_some());
+            for name in browser::BROWSER_TOOL_NAMES {
+                assert!(enabled.get(name).is_some(), "expected {name} when enabled");
+            }
+            assert!(enabled.get(browser::BROWSER_TASK_TOOL_NAME).is_some());
+        }
+
+        let mut disabled = {
+            let _set = EnvGuard::set("1");
+            ToolRegistry::m1()
+        };
+        // Env var was unset on drop, yet the already-built registry remembers it was disabled.
+        disabled.register_browser_tools();
+        assert!(disabled.get("read_file").is_some());
+        assert!(disabled.get("web_fetch").is_none());
+        assert!(disabled.get("web_search").is_none());
+        for name in browser::BROWSER_TOOL_NAMES {
+            assert!(
+                disabled.get(name).is_none(),
+                "unexpected {name} when disabled"
+            );
+        }
+        assert!(disabled.get(browser::BROWSER_TASK_TOOL_NAME).is_none());
+
+        // Setting to empty string still counts as set.
+        let _empty = EnvGuard::set("");
+        let mut disabled_empty = ToolRegistry::m1();
+        disabled_empty.register_browser_tools();
+        assert!(disabled_empty.get("web_fetch").is_none());
+        assert!(disabled_empty.get("web_search").is_none());
+        assert!(
+            disabled_empty
+                .get(browser::BROWSER_TASK_TOOL_NAME)
+                .is_none()
+        );
     }
 }

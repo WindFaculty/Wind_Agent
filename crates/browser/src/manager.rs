@@ -268,6 +268,13 @@ pub enum TabCommand {
 }
 
 #[derive(Debug, Clone)]
+pub struct BrowserSearchItem {
+    pub title: String,
+    pub url: String,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct TabSummary {
     pub index: usize,
     pub active: bool,
@@ -603,6 +610,16 @@ impl BrowserManager {
             let _ = tokio::time::timeout(Duration::from_secs(2), page.close()).await;
         }
         Ok(())
+    }
+
+    /// Removes the run owned by `session_id` and its session mapping so
+    /// `status` no longer lists it. Used only by the ephemeral browser
+    /// search backend after the run has been stopped.
+    pub async fn discard_session(&self, session_id: &SessionId) {
+        let mut state = self.state.lock().await;
+        if let Some(run_id) = state.session_runs.remove(session_id) {
+            state.runs.remove(&run_id);
+        }
     }
 
     /// Stops any active browser run owned by `session_id` (e.g. when a session closes).
@@ -1041,6 +1058,112 @@ impl BrowserManager {
             title: info.title,
             snapshot: snap,
         })
+    }
+
+    pub async fn extract_search_results(
+        self: &Arc<Self>,
+        session_id: &SessionId,
+        max_results: usize,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<BrowserSearchItem>, BrowserError> {
+        let (run, _, _) = self.ensure_browser_and_run(session_id).await?;
+        self.wait_if_paused(&run, cancel).await?;
+        let _op = run.op_lock.lock().await;
+        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+
+        let limit = max_results.clamp(1, 20);
+        let expr = format!(
+            r#"(() => {{
+  const limit = {limit};
+  const out = [];
+  const seen = new Set();
+  function clean(s) {{ return (s || "").replace(/\s+/g, " ").trim(); }}
+  function unwrapDdg(href) {{
+    try {{
+      const u = new URL(href, location.href);
+      if ((u.hostname === "duckduckgo.com" || u.hostname.endsWith(".duckduckgo.com")) && u.pathname.startsWith("/l/")) {{
+        const uddg = u.searchParams.get("uddg");
+        if (uddg) return uddg;
+      }}
+      return u.toString();
+    }} catch {{
+      return href;
+    }}
+  }}
+  function push(title, href, snippet) {{
+    if (out.length >= limit) return;
+    const url = unwrapDdg(href);
+    if (!url || !/^https?:\/\//i.test(url)) return;
+    const t = clean(title) || url;
+    if (seen.has(url)) return;
+    seen.add(url);
+    out.push({{ title: t, url, snippet: clean(snippet) }});
+  }}
+  for (const el of document.querySelectorAll(".result, .web-result, li.b_algo, div.g")) {{
+    const link = el.querySelector("a.result__a, h2 a, h3 a, a[href]");
+    if (!link) continue;
+    const href = link.getAttribute("href") || link.href || "";
+    const snEl = el.querySelector(".result__snippet, .b_caption p, .VwiC3b, p");
+    push(link.innerText || link.textContent || "", href, snEl ? (snEl.innerText || snEl.textContent || "") : "");
+  }}
+  if (out.length === 0) {{
+    for (const link of document.querySelectorAll("main a[href], article a[href], a[href]")) {{
+      const href = link.getAttribute("href") || link.href || "";
+      const text = clean(link.innerText || link.textContent || "");
+      if (text.length < 4) continue;
+      const parent = link.closest("li, article, section, div");
+      const snippet = parent ? clean(parent.innerText || parent.textContent || "").replace(text, "") : "";
+      push(text, href, snippet);
+    }}
+  }}
+  return out;
+}})()"#
+        );
+
+        let items = {
+            let tab_state = run.tabs.lock().await;
+            let active_idx = tab_state.active_tab;
+            let tab = tab_state
+                .tabs
+                .get(active_idx)
+                .ok_or_else(|| BrowserError::InvalidTab("Không có tab đang hoạt động.".into()))?;
+            let eval = run_with_timeout(
+                async {
+                    tab.page
+                        .evaluate_expression(expr)
+                        .await
+                        .map_err(|error| BrowserError::Cdp(format!("search extract: {error}")))
+                },
+                &combined_cancel,
+            )
+            .await?;
+            let raw = eval
+                .into_value::<serde_json::Value>()
+                .unwrap_or(serde_json::Value::Array(Vec::new()));
+            let mut items = Vec::new();
+            if let Some(arr) = raw.as_array() {
+                for entry in arr {
+                    let Some(url) = entry.get("url").and_then(serde_json::Value::as_str) else {
+                        continue;
+                    };
+                    let title = entry
+                        .get("title")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or(url);
+                    let snippet = entry
+                        .get("snippet")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("");
+                    items.push(BrowserSearchItem {
+                        title: title.to_string(),
+                        url: url.to_string(),
+                        snippet: snippet.to_string(),
+                    });
+                }
+            }
+            items
+        };
+        Ok(items)
     }
 
     pub async fn classify_ref(

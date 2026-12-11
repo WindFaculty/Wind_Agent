@@ -17,10 +17,12 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use windagent_protocol::v3::{
-    CallId, ChangeSetId, ChangeSource, ContentBlock, ContentRef, HunkId, ItemId, ModelId, ModelRef,
-    ModelTier, PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy,
-    Protocol, ProviderId, RequestId, RoutingCause, RoutingSource, SearchCitation, SessionId,
-    TodoItem, ToolCallId, ToolKind, ToolStatus, TurnId, TurnState, WorkspaceId,
+    CallId, ChangeSetId, ChangeSource, CheckpointKind, ContentBlock, ContentRef, HookOutcome,
+    HunkId, ItemId, MemoryAction, MemoryScope, ModeSource, ModelId, ModelRef, ModelTier,
+    PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy,
+    PlanExecutePlace, Protocol, ProviderId, RequestId, RewindScope, RoutingCause, RoutingSource,
+    SearchCitation, SessionId, SessionMode, SkillSource, SpecTask, TodoItem, ToolCallId, ToolKind,
+    ToolStatus, TurnId, TurnState, WorkspaceId,
 };
 
 use crate::{Result, StoreError};
@@ -138,6 +140,10 @@ pub struct UserMessage {
     /// Empty in logs written before F4b.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub content: Vec<ContentBlock>,
+    /// True for loop-generated system user-role messages (e.g. continue-nudges)
+    /// so replay and UI do not treat them as human-typed prompts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -273,6 +279,87 @@ pub struct BrowserStep {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModeChanged {
+    pub mode: SessionMode,
+    pub previous_mode: SessionMode,
+    pub source: ModeSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanProposed {
+    pub plan_id: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanExecuted {
+    pub plan_id: String,
+    pub place: PlanExecutePlace,
+    pub target_session_id: SessionId,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpecUpdated {
+    pub spec_id: String,
+    pub requirements_path: String,
+    pub design_path: String,
+    pub tasks_path: String,
+    pub tasks: Vec<SpecTask>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkillActivated {
+    pub skill_name: String,
+    pub source: SkillSource,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HookRan {
+    pub event: String,
+    pub hook_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    pub outcome: HookOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<u64>,
+    pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryUpdated {
+    pub memory_id: String,
+    pub scope: MemoryScope,
+    pub action: MemoryAction,
+    pub is_new: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CheckpointCreated {
+    pub checkpoint_id: String,
+    pub turn_id: TurnId,
+    pub kind: CheckpointKind,
+    pub files_changed: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Rewound {
+    pub checkpoint_id: String,
+    pub scope: RewindScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutoff_seq: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rescue_checkpoint_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChangeSetFileEntry {
     /// New path for a rename, otherwise the changed path.
     pub path: String,
@@ -372,6 +459,15 @@ pub enum StoredEvent {
     TodoUpdated(TodoUpdated),
     RoutingDecided(RoutingDecided),
     BrowserStep(BrowserStep),
+    ModeChanged(ModeChanged),
+    PlanProposed(PlanProposed),
+    PlanExecuted(PlanExecuted),
+    SpecUpdated(SpecUpdated),
+    SkillActivated(SkillActivated),
+    HookRan(HookRan),
+    MemoryUpdated(MemoryUpdated),
+    CheckpointCreated(CheckpointCreated),
+    Rewound(Rewound),
     Raw(RawEvent),
 }
 
@@ -401,6 +497,15 @@ impl StoredEvent {
             Self::TodoUpdated(_) => "todo_updated",
             Self::RoutingDecided(_) => "routing_decided",
             Self::BrowserStep(_) => "browser_step",
+            Self::ModeChanged(_) => "mode_changed",
+            Self::PlanProposed(_) => "plan_proposed",
+            Self::PlanExecuted(_) => "plan_executed",
+            Self::SpecUpdated(_) => "spec_updated",
+            Self::SkillActivated(_) => "skill_activated",
+            Self::HookRan(_) => "hook_ran",
+            Self::MemoryUpdated(_) => "memory_updated",
+            Self::CheckpointCreated(_) => "checkpoint_created",
+            Self::Rewound(_) => "rewound",
             Self::Raw(raw) => &raw.type_name,
         }
     }
@@ -456,6 +561,19 @@ impl StoredEvent {
                 parse_payload::<RoutingDecided>(&payload).map(Self::RoutingDecided)
             }
             "browser_step" => parse_payload::<BrowserStep>(&payload).map(Self::BrowserStep),
+            "mode_changed" => parse_payload::<ModeChanged>(&payload).map(Self::ModeChanged),
+            "plan_proposed" => parse_payload::<PlanProposed>(&payload).map(Self::PlanProposed),
+            "plan_executed" => parse_payload::<PlanExecuted>(&payload).map(Self::PlanExecuted),
+            "spec_updated" => parse_payload::<SpecUpdated>(&payload).map(Self::SpecUpdated),
+            "skill_activated" => {
+                parse_payload::<SkillActivated>(&payload).map(Self::SkillActivated)
+            }
+            "hook_ran" => parse_payload::<HookRan>(&payload).map(Self::HookRan),
+            "memory_updated" => parse_payload::<MemoryUpdated>(&payload).map(Self::MemoryUpdated),
+            "checkpoint_created" => {
+                parse_payload::<CheckpointCreated>(&payload).map(Self::CheckpointCreated)
+            }
+            "rewound" => parse_payload::<Rewound>(&payload).map(Self::Rewound),
             _ => None,
         };
         parsed.unwrap_or_else(|| {
@@ -491,6 +609,15 @@ impl StoredEvent {
             Self::TodoUpdated(payload) => serde_json::to_value(payload)?,
             Self::RoutingDecided(payload) => serde_json::to_value(payload)?,
             Self::BrowserStep(payload) => serde_json::to_value(payload)?,
+            Self::ModeChanged(payload) => serde_json::to_value(payload)?,
+            Self::PlanProposed(payload) => serde_json::to_value(payload)?,
+            Self::PlanExecuted(payload) => serde_json::to_value(payload)?,
+            Self::SpecUpdated(payload) => serde_json::to_value(payload)?,
+            Self::SkillActivated(payload) => serde_json::to_value(payload)?,
+            Self::HookRan(payload) => serde_json::to_value(payload)?,
+            Self::MemoryUpdated(payload) => serde_json::to_value(payload)?,
+            Self::CheckpointCreated(payload) => serde_json::to_value(payload)?,
+            Self::Rewound(payload) => serde_json::to_value(payload)?,
             Self::Raw(raw) => raw.payload.clone(),
         })
     }
@@ -503,6 +630,7 @@ impl StoredEvent {
             Self::ChangeSetRecorded(payload) => payload.turn_id.as_ref(),
             Self::ModelCallFinished(payload) => Some(&payload.turn_id),
             Self::RoutingDecided(payload) => Some(&payload.turn_id),
+            Self::CheckpointCreated(payload) => Some(&payload.turn_id),
             _ => None,
         }
     }

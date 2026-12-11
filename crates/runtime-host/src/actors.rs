@@ -19,8 +19,9 @@ use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
 use windagent_agent::{NoopWorkspaceSink, Session, SessionLoadParams, SessionParams, UpdateSink};
 use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, ErrorCode, SessionId, SessionUpdate, SessionUpdateNotification,
-    StorageMode, TurnId, WorkspaceId, WorkspaceUpdate, WorkspaceUpdateNotification,
+    ChangeSetId, ChangeSource, ErrorCode, SessionId, SessionMode, SessionUpdate,
+    SessionUpdateNotification, StorageMode, TurnId, WorkspaceId, WorkspaceUpdate,
+    WorkspaceUpdateNotification,
 };
 use windagent_store::{
     ProfileRoot, ensure_workspace_gitignore,
@@ -49,7 +50,9 @@ pub struct WorkspaceActor {
     storage_mode: RwLock<StorageMode>,
     seq: AtomicU64,
     send_order: tokio::sync::Mutex<()>,
-    active_turns: Mutex<Vec<TurnId>>,
+    active_turns: Mutex<Vec<(TurnId, tokio::sync::OwnedRwLockReadGuard<()>)>>,
+    /// Shared by interactive turns, background execution, and rollback.
+    pub(crate) execution_lock: Arc<tokio::sync::RwLock<()>>,
     forwarder: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -68,7 +71,7 @@ impl WorkspaceActor {
             );
         }
         // Recovery of this workspace's journals before serving any request.
-        if let Err(error) = windagent_workspace::recover_workspace(&workspace).await {
+        if let Err(error) = windagent_workspace::recover_workspace_journals(&workspace).await {
             state.log.log(
                 "workspace_recovery_failed",
                 serde_json::json!({ "error": error.to_string() }),
@@ -85,12 +88,35 @@ impl WorkspaceActor {
                 restore_changesets(&state, &workspace).await;
             });
         }
-        if let Err(error) = workspace.start_watcher() {
-            state.log.log(
-                "workspace_watcher_failed",
-                serde_json::json!({ "error": error.to_string() }),
-            );
-        }
+        let watcher_workspace = Arc::clone(&workspace);
+        let watcher_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            let ws_for_block = Arc::clone(&watcher_workspace);
+            let res = tokio::task::spawn_blocking(move || ws_for_block.start_watcher()).await;
+            match res {
+                Ok(Err(error)) => {
+                    watcher_state.log.log(
+                        "workspace_watcher_failed",
+                        serde_json::json!({ "error": error.to_string() }),
+                    );
+                }
+                Err(error) => {
+                    watcher_state.log.log(
+                        "workspace_watcher_failed",
+                        serde_json::json!({ "error": error.to_string() }),
+                    );
+                }
+                Ok(Ok(())) => {
+                    // Only the host shutdown stops a just-started watcher here:
+                    // the actor is inserted into `HostState.workspaces` after
+                    // `open` returns, so that map cannot detect a close yet
+                    // (the registry close path stops the watcher itself).
+                    if watcher_state.shutdown.is_cancelled() {
+                        watcher_workspace.stop_watcher();
+                    }
+                }
+            }
+        });
         let actor = Arc::new(Self {
             state,
             workspace,
@@ -98,6 +124,7 @@ impl WorkspaceActor {
             seq: AtomicU64::new(0),
             send_order: tokio::sync::Mutex::new(()),
             active_turns: Mutex::new(Vec::new()),
+            execution_lock: Arc::new(tokio::sync::RwLock::new(())),
             forwarder: Mutex::new(None),
         });
         actor.start_forwarder();
@@ -153,15 +180,16 @@ impl WorkspaceActor {
     /// Marks a turn as running in this workspace. The edit lock is reported as
     /// held while any turn runs (DES-G3-032, API-G3-003).
     pub async fn begin_turn(&self, turn_id: &TurnId) {
+        let execution = Arc::clone(&self.execution_lock).read_owned().await;
         let first = {
             let Ok(mut active) = self.active_turns.lock() else {
                 return;
             };
-            if active.iter().any(|existing| existing == turn_id) {
+            if active.iter().any(|(existing, _)| existing == turn_id) {
                 return;
             }
             let first = active.is_empty();
-            active.push(turn_id.clone());
+            active.push((turn_id.clone(), execution));
             first
         };
         if first {
@@ -178,7 +206,7 @@ impl WorkspaceActor {
             let Ok(mut active) = self.active_turns.lock() else {
                 return;
             };
-            active.retain(|existing| existing != turn_id);
+            active.retain(|(existing, _)| existing != turn_id);
             active.is_empty()
         };
         if empty {
@@ -195,7 +223,7 @@ impl WorkspaceActor {
         self.active_turns
             .lock()
             .ok()
-            .and_then(|active| active.first().cloned())
+            .and_then(|active| active.first().map(|(turn, _)| turn.clone()))
     }
 
     fn start_forwarder(self: &Arc<Self>) {
@@ -341,6 +369,7 @@ impl SessionActor {
         workspace: Arc<WorkspaceActor>,
         model_ref: windagent_protocol::v3::ModelRef,
         title: Option<String>,
+        mode: Option<SessionMode>,
     ) -> Result<Arc<Self>, ErrorCode> {
         let log_dir = workspace.session_log_dir()?;
         Self::create_in(
@@ -352,6 +381,7 @@ impl SessionActor {
             None,
             log_dir,
             None,
+            mode,
         )
         .await
     }
@@ -376,6 +406,34 @@ impl SessionActor {
             Some(parent_session_id),
             log_dir,
             record_workspace_id,
+            None,
+        )
+        .await
+    }
+
+    /// Creates a background-run session directly on an execution workspace
+    /// (a run worktree) while recording it under the main workspace, so the
+    /// log stays loadable after the worktree is removed (DES-G5-306).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_background(
+        state: Arc<HostState>,
+        workspace: Arc<Workspace>,
+        model_ref: windagent_protocol::v3::ModelRef,
+        title: Option<String>,
+        mode: Option<SessionMode>,
+        log_dir: Option<PathBuf>,
+        record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+    ) -> Result<Arc<Self>, ErrorCode> {
+        Self::create_in(
+            state,
+            workspace,
+            model_ref,
+            title,
+            SessionKind::Main,
+            None,
+            log_dir,
+            record_workspace_id,
+            mode,
         )
         .await
     }
@@ -390,6 +448,7 @@ impl SessionActor {
         parent_session_id: Option<SessionId>,
         log_dir: Option<PathBuf>,
         record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+        mode: Option<SessionMode>,
     ) -> Result<Arc<Self>, ErrorCode> {
         let settings = state.settings_snapshot();
         let sink = Arc::new(HostUpdateSink {
@@ -409,6 +468,7 @@ impl SessionActor {
             context_window: Some(context_window_of(&state, &model_ref)),
             max_steps: Some(settings.max_steps.get() as usize),
             summary_model: settings.summary_model.clone(),
+            mode,
         })
         .await
         .map_err(|error| error.code())?;
@@ -420,19 +480,53 @@ impl SessionActor {
         session.set_command_timeout_s(settings.command_timeout_s.get());
         session.set_credentials(Arc::clone(&state.credentials));
         session.set_web_search_settings(settings.web_search.clone());
+        session.set_skills_settings(settings.skills.clone());
         session.set_gateway(Arc::clone(&state.gateway));
         session.set_browser_settings(settings.browser.clone());
         session.set_browser_manager(Arc::clone(&state.browser));
+        session.set_browser_search(Arc::clone(&state.browser_search));
+        session.set_lsp_service(state.lsp.clone());
         let browser_enabled = settings
             .browser
             .as_ref()
             .map(|browser| browser.enabled)
             .unwrap_or(true);
         let _ = session.set_browser_enabled(browser_enabled);
+        let memory_enabled = settings
+            .memory
+            .as_ref()
+            .map(|memory| memory.enabled)
+            .unwrap_or(true);
+        session.set_memory_enabled(memory_enabled);
         let service = crate::subagents::HostSubagents::new(&state);
         session
             .set_subagent_service(service)
             .map_err(|error| error.code())?;
+        if state
+            .skills
+            .check_workspace_changed(workspace.id(), workspace.display_root())
+            && let Some(notifier) = state.notifier()
+        {
+            notifier
+                .notify_skills_changed(windagent_protocol::v3::SkillsChangedNotification {
+                    workspace_id: workspace.id().clone(),
+                })
+                .await;
+        }
+        let hook_runner = Arc::new(crate::hooks::HostHookRunner::new(
+            Arc::clone(&state),
+            workspace.id().clone(),
+            workspace.display_root().to_path_buf(),
+            &session,
+        ));
+        session.set_tool_hook_runner(hook_runner);
+        state.mcp.wire_session(&session).await;
+        if kind == SessionKind::Main {
+            session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
+                state: Arc::downgrade(&state),
+                workspace: Arc::clone(&workspace),
+            }));
+        }
         let actor = Arc::new(Self {
             state,
             session,
@@ -477,18 +571,52 @@ impl SessionActor {
         session.set_max_steps(settings.max_steps.get() as usize);
         session.set_credentials(Arc::clone(&state.credentials));
         session.set_web_search_settings(settings.web_search.clone());
+        session.set_skills_settings(settings.skills.clone());
         session.set_gateway(Arc::clone(&state.gateway));
         session.set_browser_settings(settings.browser.clone());
         session.set_browser_manager(Arc::clone(&state.browser));
+        session.set_browser_search(Arc::clone(&state.browser_search));
+        session.set_lsp_service(state.lsp.clone());
         let browser_enabled = settings
             .browser
             .as_ref()
             .map(|browser| browser.enabled)
             .unwrap_or(true);
         let _ = session.set_browser_enabled(browser_enabled);
+        let memory_enabled = settings
+            .memory
+            .as_ref()
+            .map(|memory| memory.enabled)
+            .unwrap_or(true);
+        session.set_memory_enabled(memory_enabled);
         let service = crate::subagents::HostSubagents::new(&state);
         let _ = session.set_subagent_service(service);
+        let hook_runner = Arc::new(crate::hooks::HostHookRunner::new(
+            Arc::clone(&state),
+            workspace.workspace.id().clone(),
+            workspace.workspace.display_root().to_path_buf(),
+            &session,
+        ));
+        session.set_tool_hook_runner(hook_runner);
         let _ = session.restore_reviews();
+        if state
+            .skills
+            .check_workspace_changed(workspace.workspace.id(), workspace.workspace.display_root())
+            && let Some(notifier) = state.notifier()
+        {
+            notifier
+                .notify_skills_changed(windagent_protocol::v3::SkillsChangedNotification {
+                    workspace_id: workspace.workspace.id().clone(),
+                })
+                .await;
+        }
+        state.mcp.wire_session(&session).await;
+        if session.kind().is_ok_and(|kind| kind == SessionKind::Main) {
+            session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
+                state: Arc::downgrade(&state),
+                workspace: Arc::clone(&workspace.workspace),
+            }));
+        }
         let actor = Arc::new(Self {
             state,
             session,
@@ -603,10 +731,27 @@ impl SessionActor {
     }
 
     pub async fn close(&self) {
+        self.close_session(true).await;
+    }
+
+    pub(crate) async fn close_aborted(&self) {
+        self.close_session(false).await;
+    }
+
+    async fn close_session(&self, run_end_hook: bool) {
+        self.state
+            .memory_extractor
+            .cancel_pending(self.session.id());
         self.stop_indexer();
+        if run_end_hook {
+            self.session.fire_session_end_hook().await;
+        }
         self.state.browser.stop_session(self.session.id()).await;
+        self.state
+            .supervisor
+            .stop_session(self.session.id().as_str());
         let _ = self.session.flush().await;
-        let _ = self.session.close().await;
+        let _ = self.session.close_without_hook().await;
     }
 
     pub fn remember_prompt(&self, client_request_id: &str, turn_id: &TurnId) {

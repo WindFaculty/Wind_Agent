@@ -1,5 +1,31 @@
 {
   "$defs": {
+    "AcpActivity": {
+      "additionalProperties": false,
+      "description": "Live ACP session projection for the manager (DES-G5-312); derived only,\nnever the source of truth (the session timeline is).",
+      "properties": {
+        "current_tool": {
+          "type": "string"
+        },
+        "diff_by_path": {
+          "items": {
+            "$ref": "#/$defs/AcpDiffEntry"
+          },
+          "type": "array"
+        },
+        "phase": {
+          "$ref": "#/$defs/ActivityPhase"
+        },
+        "usage": {
+          "$ref": "#/$defs/TokenUsage"
+        }
+      },
+      "required": [
+        "phase",
+        "diff_by_path"
+      ],
+      "type": "object"
+    },
     "AcpAgentConfig": {
       "additionalProperties": false,
       "properties": {
@@ -12,8 +38,32 @@
         "command": {
           "type": "string"
         },
+        "declaration_pin": {
+          "$ref": "#/$defs/AcpDeclarationPin"
+        },
+        "env": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AcpEnvVar"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "Stable registry/preset/user id; absent in pre-M3b configs.",
+          "type": "string"
+        },
+        "install_method": {
+          "$ref": "#/$defs/AcpInstallMethod"
+        },
         "name": {
           "type": "string"
+        },
+        "resolved_command": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/AcpAgentSource",
+          "default": "user"
         }
       },
       "required": [
@@ -22,6 +72,224 @@
         "args"
       ],
       "type": "object"
+    },
+    "AcpAgentInfo": {
+      "additionalProperties": false,
+      "description": "Merged preset/registry/user ACP agent view (DES-G5-315); `probed` is\nderived from the durable probe key, never from `resolved_command`.",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "probed": {
+          "type": "boolean"
+        },
+        "resolved_command": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/AcpAgentSource"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "source",
+        "command",
+        "enabled",
+        "probed"
+      ],
+      "type": "object"
+    },
+    "AcpAgentSource": {
+      "enum": [
+        "preset",
+        "registry",
+        "user"
+      ],
+      "type": "string"
+    },
+    "AcpAgentsListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AcpAgentsListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/AcpAgentInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "agents"
+      ],
+      "type": "object"
+    },
+    "AcpAgentsProbeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id"
+      ],
+      "type": "object"
+    },
+    "AcpAgentsProbeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "error": {
+          "type": "string"
+        },
+        "protocol_version": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "reachable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agent_id",
+        "reachable",
+        "capabilities"
+      ],
+      "type": "object"
+    },
+    "AcpDeclarationPin": {
+      "additionalProperties": false,
+      "description": "Integrity pin recorded when the user declares delegation to an agent\n(DES-G5-310, SEC-G5-106).",
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "package_version": {
+          "type": "string"
+        },
+        "resolved_command": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "resolved_command",
+        "args",
+        "hash"
+      ],
+      "type": "object"
+    },
+    "AcpDiffEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "added_lines": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "path": {
+          "type": "string"
+        },
+        "removed_lines": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "path",
+        "added_lines",
+        "removed_lines"
+      ],
+      "type": "object"
+    },
+    "AcpEnvVar": {
+      "additionalProperties": false,
+      "description": "One explicit environment entry for an ACP agent (DES-G5-310).\nExactly one of `value` (plain) or `credential` (Credential Manager\nreference, for secret-shaped names per SEC-G5-106) is set; plain secret\nvalues are rejected by settings validation in the owning phase.",
+      "properties": {
+        "credential": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "AcpInstallMethod": {
+      "enum": [
+        "binary",
+        "npx",
+        "uvx"
+      ],
+      "type": "string"
+    },
+    "AcpRegistryParams": {
+      "additionalProperties": false,
+      "properties": {
+        "force_refresh": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "AcpRegistryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/RegistryAgent"
+          },
+          "type": "array"
+        },
+        "fetched_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "stale": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agents",
+        "stale"
+      ],
+      "type": "object"
+    },
+    "ActivityPhase": {
+      "enum": [
+        "thinking",
+        "tool",
+        "blocked",
+        "done"
+      ],
+      "type": "string"
     },
     "AgentInfo": {
       "additionalProperties": false,
@@ -56,6 +324,134 @@
       },
       "type": "array"
     },
+    "ApprovalEntry": {
+      "additionalProperties": false,
+      "description": "One background-approval inbox entry (DES-G5-314): a projection of a run\nrow in `needs_approval`, never an interactive-session approval.",
+      "properties": {
+        "action_key": {
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/PermissionCategory"
+        },
+        "details": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "since_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "run_id",
+        "category",
+        "reason",
+        "details",
+        "action_key",
+        "since_at_ms"
+      ],
+      "type": "object"
+    },
+    "ApprovalsChangedNotification": {
+      "additionalProperties": false,
+      "description": "Host-to-UI notification: the background approval inbox size changed\n(DES-G5-314). Refresh via `approvals/list`.",
+      "properties": {
+        "pending_count": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "pending_count"
+      ],
+      "type": "object"
+    },
+    "ApprovalsDecideParams": {
+      "additionalProperties": false,
+      "properties": {
+        "action_key": {
+          "type": "string"
+        },
+        "decision": {
+          "$ref": "#/$defs/RunApprovalDecision"
+        },
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "action_key",
+        "decision"
+      ],
+      "type": "object"
+    },
+    "ApprovalsDecideResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "run_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ApprovalsListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ApprovalsListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "approvals": {
+          "items": {
+            "$ref": "#/$defs/ApprovalEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "approvals"
+      ],
+      "type": "object"
+    },
+    "ApprovedHook": {
+      "additionalProperties": false,
+      "properties": {
+        "hash": {
+          "type": "string"
+        },
+        "hook_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "hook_id",
+        "hash"
+      ],
+      "type": "object"
+    },
     "AuthKind": {
       "oneOf": [
         {
@@ -89,6 +485,56 @@
         "deadline_ms",
         "tiers"
       ],
+      "type": "object"
+    },
+    "BackgroundSetEnabledParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "BackgroundSetEnabledResult": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "BackgroundSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "max_parallel_runs": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 6
+        },
+        "per_run_max_tokens": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 2000000
+        },
+        "per_run_max_turns": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 60
+        },
+        "per_run_timeout_secs": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 1800
+        }
+      },
       "type": "object"
     },
     "BlobEncoding": {
@@ -336,11 +782,20 @@
       "type": "string"
     },
     "BudgetScope": {
-      "enum": [
-        "total",
-        "provider"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "total",
+            "provider"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "background",
+          "description": "Only calls carrying the background call-context tag count (DES-G5-309).",
+          "type": "string"
+        }
+      ]
     },
     "BudgetState": {
       "enum": [
@@ -704,6 +1159,213 @@
       ],
       "type": "object"
     },
+    "CheckpointDiffFile": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "path": {
+          "type": "string"
+        },
+        "removed": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "status": {
+          "$ref": "#/$defs/CheckpointFileStatus"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "added",
+        "removed"
+      ],
+      "type": "object"
+    },
+    "CheckpointDiffParams": {
+      "additionalProperties": false,
+      "properties": {
+        "against": {
+          "description": "Another `checkpoint_id` or `\"working_tree\"`.",
+          "type": "string"
+        },
+        "checkpoint_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "checkpoint_id"
+      ],
+      "type": "object"
+    },
+    "CheckpointDiffResult": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/CheckpointDiffFile"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "files"
+      ],
+      "type": "object"
+    },
+    "CheckpointFileStatus": {
+      "enum": [
+        "added",
+        "modified",
+        "deleted"
+      ],
+      "type": "string"
+    },
+    "CheckpointKind": {
+      "enum": [
+        "turn_start",
+        "turn_end",
+        "rescue"
+      ],
+      "type": "string"
+    },
+    "CheckpointListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "CheckpointListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoints": {
+          "items": {
+            "$ref": "#/$defs/CheckpointSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "checkpoints"
+      ],
+      "type": "object"
+    },
+    "CheckpointRestoreParams": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint_id": {
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "scope": {
+          "$ref": "#/$defs/RewindScope"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "checkpoint_id",
+        "scope"
+      ],
+      "type": "object"
+    },
+    "CheckpointRestoreResult": {
+      "additionalProperties": false,
+      "properties": {
+        "cutoff_seq": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "rescue_checkpoint_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "rescue_checkpoint_id"
+      ],
+      "type": "object"
+    },
+    "CheckpointSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "keep_rescues": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 20
+        },
+        "keep_turns": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 50
+        },
+        "max_untracked_bytes": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 2097152
+        }
+      },
+      "type": "object"
+    },
+    "CheckpointSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint_id": {
+          "type": "string"
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "files_changed": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "ignored_skipped": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "kind": {
+          "$ref": "#/$defs/CheckpointKind"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "checkpoint_id",
+        "session_id",
+        "turn_id",
+        "kind",
+        "created_ms",
+        "files_changed",
+        "ignored_skipped"
+      ],
+      "type": "object"
+    },
     "ClientInfo": {
       "additionalProperties": false,
       "properties": {
@@ -719,6 +1381,106 @@
         "version"
       ],
       "type": "object"
+    },
+    "ClientMethod": {
+      "description": "Every method the UI may call on a protocol v3 host.",
+      "enum": [
+        "initialize",
+        "shutdown",
+        "health",
+        "host/status",
+        "workspace/open",
+        "workspace/close",
+        "workspace/list",
+        "workspace/set_storage",
+        "workspace/revoke_write",
+        "workspace/grant_write",
+        "fs/tree",
+        "fs/read",
+        "fs/write",
+        "fs/search",
+        "session/new",
+        "session/list",
+        "session/load",
+        "session/prompt",
+        "session/cancel",
+        "session/set_model",
+        "session/resume",
+        "session/compact",
+        "session/delete",
+        "session/rename",
+        "session/set_mode",
+        "plan/execute",
+        "spec/get",
+        "spec/update_task",
+        "permission/respond",
+        "changeset/list",
+        "changeset/get",
+        "changeset/review",
+        "models/list",
+        "models/refresh",
+        "providers/list",
+        "providers/upsert",
+        "providers/remove",
+        "providers/test",
+        "ollama/status",
+        "ollama/pull",
+        "budgets/status",
+        "browser/status",
+        "browser/open_profile",
+        "browser/takeover",
+        "browser/resume",
+        "browser/stop",
+        "credentials/prompt",
+        "credentials/delete",
+        "credentials/status",
+        "usage/summary",
+        "settings/get",
+        "settings/update",
+        "agents/list",
+        "blob/read",
+        "skills/list",
+        "skills/install",
+        "skills/confirm_install",
+        "skills/upsert",
+        "skills/remove",
+        "skills/set_enabled",
+        "mcp/list",
+        "mcp/upsert",
+        "mcp/remove",
+        "mcp/import",
+        "mcp/login",
+        "mcp/logout",
+        "mcp/restart",
+        "hooks/list",
+        "hooks/approve",
+        "hooks/set_enabled",
+        "memory/list",
+        "memory/update",
+        "memory/delete",
+        "memory/undo",
+        "checkpoint/list",
+        "checkpoint/diff",
+        "checkpoint/restore",
+        "lsp/install",
+        "schedule/list",
+        "schedule/upsert",
+        "schedule/remove",
+        "schedule/run_now",
+        "schedule/pause",
+        "run/list",
+        "run/get",
+        "run/cancel",
+        "run/retry",
+        "approvals/list",
+        "approvals/decide",
+        "background/set_enabled",
+        "manager/summary",
+        "acp/registry",
+        "acp/agents/list",
+        "acp/agents/probe"
+      ],
+      "type": "string"
     },
     "ContentBlock": {
       "oneOf": [
@@ -1148,6 +1910,161 @@
             "code"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "hash_mismatch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "download_failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "dependency_unmet",
+              "type": "string"
+            },
+            "task_ids": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "code",
+            "task_ids"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "plan_not_executable",
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/$defs/PlanNotExecutableReason"
+            }
+          },
+          "required": [
+            "code",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "skill_exists",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "hook_changed",
+              "type": "string"
+            },
+            "current_hash": {
+              "type": "string"
+            },
+            "hook_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "hook_id",
+            "current_hash"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "run_state_conflict",
+              "type": "string"
+            },
+            "run_id": {
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/RunState"
+            }
+          },
+          "required": [
+            "code",
+            "run_id",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "agent_id": {
+              "type": "string"
+            },
+            "code": {
+              "const": "acp_not_probed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "agent_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "agent_id": {
+              "type": "string"
+            },
+            "code": {
+              "const": "registry_unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -1441,6 +2358,278 @@
       ],
       "type": "string"
     },
+    "HookDecl": {
+      "additionalProperties": false,
+      "description": "Profile hook declaration stored in `HostSettings.hooks.profile_hooks`.",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "commandWindows": {
+          "type": "string"
+        },
+        "event": {
+          "type": "string"
+        },
+        "matcher": {
+          "type": "string"
+        },
+        "on_failure": {
+          "$ref": "#/$defs/HookOnFailure"
+        },
+        "timeout_secs": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "type": {
+          "$ref": "#/$defs/HookKind"
+        }
+      },
+      "required": [
+        "event",
+        "type",
+        "command"
+      ],
+      "type": "object"
+    },
+    "HookKind": {
+      "enum": [
+        "command"
+      ],
+      "type": "string"
+    },
+    "HookOnFailure": {
+      "enum": [
+        "ignore",
+        "block"
+      ],
+      "type": "string"
+    },
+    "HookOutcome": {
+      "enum": [
+        "ran",
+        "blocked",
+        "error",
+        "timeout",
+        "skipped_unapproved"
+      ],
+      "type": "string"
+    },
+    "HookScriptContent": {
+      "additionalProperties": false,
+      "description": "One in-workspace script file referenced by a hook command, included in\n`hooks/list` so the approval dialog can display full script contents\n(SEC-G5-003, DES-G5-010, UI-G5-006).",
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "content"
+      ],
+      "type": "object"
+    },
+    "HookSource": {
+      "enum": [
+        "workspace",
+        "profile"
+      ],
+      "type": "string"
+    },
+    "HookView": {
+      "additionalProperties": false,
+      "properties": {
+        "approved": {
+          "type": "boolean"
+        },
+        "approved_hash": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "event": {
+          "type": "string"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "hook_id": {
+          "type": "string"
+        },
+        "matcher": {
+          "type": "string"
+        },
+        "on_failure_block": {
+          "type": "boolean"
+        },
+        "scripts": {
+          "items": {
+            "$ref": "#/$defs/HookScriptContent"
+          },
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/HookSource"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "hook_id",
+        "event",
+        "command",
+        "source",
+        "approved",
+        "hash",
+        "enabled",
+        "on_failure_block"
+      ],
+      "type": "object"
+    },
+    "HooksApproveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "approved_hash": {
+          "type": "string"
+        },
+        "hook_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "hook_id",
+        "approved_hash"
+      ],
+      "type": "object"
+    },
+    "HooksApproveResult": {
+      "additionalProperties": false,
+      "properties": {
+        "hash": {
+          "type": "string"
+        },
+        "hook_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "hook_id",
+        "hash"
+      ],
+      "type": "object"
+    },
+    "HooksListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "HooksListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "hooks": {
+          "items": {
+            "$ref": "#/$defs/HookView"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "hooks"
+      ],
+      "type": "object"
+    },
+    "HooksSetEnabledParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "hook_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "hook_id",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "HooksSetEnabledResult": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "hook_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "hook_id",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "HooksSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "approved": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ApprovedHook"
+          },
+          "type": "array"
+        },
+        "disabled": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "profile_hooks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/HookDecl"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "HostInfo": {
       "additionalProperties": false,
       "properties": {
@@ -1469,6 +2658,9 @@
         "auto_model": {
           "$ref": "#/$defs/AutoModelSettings"
         },
+        "background": {
+          "$ref": "#/$defs/BackgroundSettings"
+        },
         "browser": {
           "$ref": "#/$defs/BrowserSettings"
         },
@@ -1479,6 +2671,9 @@
             "$ref": "#/$defs/Budget"
           },
           "type": "array"
+        },
+        "checkpoints": {
+          "$ref": "#/$defs/CheckpointSettings"
         },
         "command_timeout_s": {
           "$ref": "#/$defs/SafeU64"
@@ -1492,8 +2687,23 @@
           },
           "type": "array"
         },
+        "hooks": {
+          "$ref": "#/$defs/HooksSettings"
+        },
+        "lsp": {
+          "$ref": "#/$defs/LspSettings"
+        },
         "max_steps": {
           "$ref": "#/$defs/SafeU64"
+        },
+        "mcp_servers": {
+          "items": {
+            "$ref": "#/$defs/McpServerConfig"
+          },
+          "type": "array"
+        },
+        "memory": {
+          "$ref": "#/$defs/MemorySettings"
         },
         "routing": {
           "$ref": "#/$defs/RoutingSettings"
@@ -1501,8 +2711,14 @@
         "sandbox": {
           "$ref": "#/$defs/SandboxSettings"
         },
+        "skills": {
+          "$ref": "#/$defs/SkillsSettings"
+        },
         "summary_model": {
           "$ref": "#/$defs/ModelRef"
+        },
+        "tray": {
+          "$ref": "#/$defs/TraySettings"
         },
         "ui_layout": {
           "description": "Persisted Monaco layout; the host caps it at 64 KiB.",
@@ -1822,6 +3038,884 @@
       ],
       "type": "object"
     },
+    "LspArtifact": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "LspArtifactKind": {
+      "enum": [
+        "npm_tarball",
+        "zip"
+      ],
+      "type": "string"
+    },
+    "LspCatalogArtifact": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/LspArtifactKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "url",
+        "sha256",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "LspCatalogEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "artifacts": {
+          "items": {
+            "$ref": "#/$defs/LspCatalogArtifact"
+          },
+          "type": "array"
+        },
+        "language": {
+          "$ref": "#/$defs/LspLanguage"
+        },
+        "requires_node": {
+          "type": "boolean"
+        },
+        "server_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "language",
+        "server_id",
+        "artifacts",
+        "requires_node"
+      ],
+      "type": "object"
+    },
+    "LspInstallParams": {
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "$ref": "#/$defs/LspLanguage"
+        }
+      },
+      "required": [
+        "language"
+      ],
+      "type": "object"
+    },
+    "LspInstallResult": {
+      "additionalProperties": false,
+      "properties": {
+        "artifacts": {
+          "items": {
+            "$ref": "#/$defs/LspArtifact"
+          },
+          "type": "array"
+        },
+        "downloaded": {
+          "type": "boolean"
+        },
+        "language": {
+          "$ref": "#/$defs/LspLanguage"
+        },
+        "path": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "language",
+        "path",
+        "version",
+        "downloaded",
+        "artifacts"
+      ],
+      "type": "object"
+    },
+    "LspInstalledEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "artifacts": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LspArtifact"
+          },
+          "type": "array"
+        },
+        "language": {
+          "$ref": "#/$defs/LspLanguage"
+        },
+        "path": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "language",
+        "path",
+        "version"
+      ],
+      "type": "object"
+    },
+    "LspLanguage": {
+      "enum": [
+        "rust",
+        "typescript",
+        "python"
+      ],
+      "type": "string"
+    },
+    "LspServerState": {
+      "enum": [
+        "stopped",
+        "starting",
+        "ready",
+        "failed",
+        "missing"
+      ],
+      "type": "string"
+    },
+    "LspSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "attach_diagnostics": {
+          "default": true,
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "idle_stop_s": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 300
+        },
+        "installed": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LspInstalledEntry"
+          },
+          "type": "array"
+        },
+        "max_servers": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 2
+        }
+      },
+      "type": "object"
+    },
+    "LspStatusNotification": {
+      "additionalProperties": false,
+      "description": "Host-to-UI notification emitted when a language server changes state.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "language": {
+          "$ref": "#/$defs/LspLanguage"
+        },
+        "server_path": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/LspServerState"
+        },
+        "version": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "language",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ManagerSummaryParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "ManagerSummaryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "background_budget": {
+          "$ref": "#/$defs/BudgetStatus"
+        },
+        "counts_by_state": {
+          "additionalProperties": false,
+          "properties": {
+            "cancelled": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "done": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "failed": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "interrupted": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "needs_approval": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "queued": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "running": {
+              "$ref": "#/$defs/SafeU64"
+            }
+          },
+          "type": "object"
+        },
+        "next_due_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "counts_by_state"
+      ],
+      "type": "object"
+    },
+    "McpImportParams": {
+      "additionalProperties": false,
+      "properties": {
+        "config_json": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "config_json"
+      ],
+      "type": "object"
+    },
+    "McpImportResult": {
+      "additionalProperties": false,
+      "properties": {
+        "server_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "server_ids"
+      ],
+      "type": "object"
+    },
+    "McpListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "McpListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "servers": {
+          "items": {
+            "$ref": "#/$defs/McpServerView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "servers"
+      ],
+      "type": "object"
+    },
+    "McpLoginParams": {
+      "additionalProperties": false,
+      "properties": {
+        "server_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_id"
+      ],
+      "type": "object"
+    },
+    "McpLoginResult": {
+      "additionalProperties": false,
+      "properties": {
+        "started": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "started"
+      ],
+      "type": "object"
+    },
+    "McpLogoutParams": {
+      "additionalProperties": false,
+      "properties": {
+        "server_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_id"
+      ],
+      "type": "object"
+    },
+    "McpLogoutResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "McpRemoveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "server_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_id"
+      ],
+      "type": "object"
+    },
+    "McpRemoveResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "McpRestartParams": {
+      "additionalProperties": false,
+      "properties": {
+        "server_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_id"
+      ],
+      "type": "object"
+    },
+    "McpRestartResult": {
+      "additionalProperties": false,
+      "properties": {
+        "server_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/McpServerState"
+        }
+      },
+      "required": [
+        "server_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "McpServerConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "timeouts": {
+          "$ref": "#/$defs/McpTimeouts"
+        },
+        "transport": {
+          "$ref": "#/$defs/McpTransport"
+        }
+      },
+      "required": [
+        "id",
+        "transport",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "McpServerState": {
+      "enum": [
+        "stopped",
+        "starting",
+        "ready",
+        "failed",
+        "needs_auth",
+        "disabled"
+      ],
+      "type": "string"
+    },
+    "McpServerView": {
+      "additionalProperties": false,
+      "properties": {
+        "ask_tools": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "protocol_version": {
+          "type": "string"
+        },
+        "read_only_tools": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/McpServerState"
+        },
+        "timeouts": {
+          "$ref": "#/$defs/McpTimeouts"
+        },
+        "tool_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transport": {
+          "$ref": "#/$defs/McpTransport"
+        }
+      },
+      "required": [
+        "id",
+        "transport",
+        "enabled",
+        "state",
+        "tool_count",
+        "read_only_tools",
+        "ask_tools"
+      ],
+      "type": "object"
+    },
+    "McpStatusNotification": {
+      "additionalProperties": false,
+      "description": "Host-to-UI notification emitted when an MCP server changes state.",
+      "properties": {
+        "ask_tools": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error": {
+          "type": "string"
+        },
+        "protocol_version": {
+          "type": "string"
+        },
+        "read_only_tools": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "server_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/McpServerState"
+        },
+        "tool_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "server_id",
+        "state",
+        "read_only_tools",
+        "ask_tools"
+      ],
+      "type": "object"
+    },
+    "McpTimeouts": {
+      "additionalProperties": false,
+      "properties": {
+        "catalog_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "start_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "tool_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "type": "object"
+    },
+    "McpTransport": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "args": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "command": {
+              "type": "string"
+            },
+            "env": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/McpVarRef"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "stdio",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "command"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "headers": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/McpVarRef"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "http",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "McpUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "secrets": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "server": {
+          "$ref": "#/$defs/McpServerConfig"
+        }
+      },
+      "required": [
+        "server"
+      ],
+      "type": "object"
+    },
+    "McpUpsertResult": {
+      "additionalProperties": false,
+      "properties": {
+        "server_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_id"
+      ],
+      "type": "object"
+    },
+    "McpVarRef": {
+      "additionalProperties": false,
+      "description": "Reference to a secret stored in Credential Manager; never holds raw secrets.",
+      "properties": {
+        "credential": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "credential"
+      ],
+      "type": "object"
+    },
+    "MemoryAction": {
+      "enum": [
+        "added",
+        "updated",
+        "deleted",
+        "merged",
+        "undone"
+      ],
+      "type": "string"
+    },
+    "MemoryDeleteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "memory_id": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope",
+        "memory_id"
+      ],
+      "type": "object"
+    },
+    "MemoryDeleteResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "MemoryEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "is_new": {
+          "type": "boolean"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "source": {
+          "$ref": "#/$defs/MemorySource"
+        },
+        "text": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "id",
+        "scope",
+        "text",
+        "source",
+        "is_new",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "MemoryListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "mark_seen": {
+          "type": "boolean"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "MemoryListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/MemoryEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "type": "object"
+    },
+    "MemoryScope": {
+      "enum": [
+        "user",
+        "workspace"
+      ],
+      "type": "string"
+    },
+    "MemorySettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "fallback_model": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "idle_after_s": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 60
+        },
+        "model": {
+          "$ref": "#/$defs/ModelRef"
+        }
+      },
+      "type": "object"
+    },
+    "MemorySource": {
+      "enum": [
+        "tool",
+        "extraction",
+        "user"
+      ],
+      "type": "string"
+    },
+    "MemoryUndoParams": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope",
+        "batch_id"
+      ],
+      "type": "object"
+    },
+    "MemoryUndoResult": {
+      "additionalProperties": false,
+      "properties": {
+        "conflicts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "undone": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "undone",
+        "conflicts"
+      ],
+      "type": "object"
+    },
+    "MemoryUpdateParams": {
+      "additionalProperties": false,
+      "properties": {
+        "memory_id": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "text": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope",
+        "text"
+      ],
+      "type": "object"
+    },
+    "MemoryUpdateResult": {
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/MemoryEntry"
+        }
+      },
+      "required": [
+        "entry"
+      ],
+      "type": "object"
+    },
+    "MergeState": {
+      "enum": [
+        "none",
+        "pending_review",
+        "merged",
+        "conflict",
+        "cleaned"
+      ],
+      "type": "string"
+    },
+    "ModeSource": {
+      "enum": [
+        "user",
+        "approve",
+        "execute"
+      ],
+      "type": "string"
+    },
     "ModelCatalogEntry": {
       "additionalProperties": false,
       "properties": {
@@ -2077,6 +4171,31 @@
       ],
       "type": "object"
     },
+    "PendingApproval": {
+      "additionalProperties": false,
+      "description": "Action a background run stopped on, awaiting a human (DES-G5-303/314).\n`action_key` is the hash of category + normalised details; no approval\ntoken ever travels on the wire for background approvals.",
+      "properties": {
+        "action_key": {
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/PermissionCategory"
+        },
+        "details": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "reason",
+        "details",
+        "action_key"
+      ],
+      "type": "object"
+    },
     "PermissionCategory": {
       "enum": [
         "delete",
@@ -2121,6 +4240,10 @@
         "decision": {
           "$ref": "#/$defs/PermissionDecision"
         },
+        "remember": {
+          "description": "SEC-G5-004: with `allow_once`, remember the approval for an MCP tool\ncall as `(server, tool, schema_hash)`. Ignored for every other ask.",
+          "type": "boolean"
+        },
         "request_id": {
           "type": "string"
         }
@@ -2135,6 +4258,87 @@
     "PermissionRespondResult": {
       "additionalProperties": false,
       "type": "object"
+    },
+    "PlanExecuteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "place": {
+          "$ref": "#/$defs/PlanExecutePlace"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/PlanTarget"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "target",
+        "place"
+      ],
+      "type": "object"
+    },
+    "PlanExecutePlace": {
+      "enum": [
+        "here",
+        "new_session"
+      ],
+      "type": "string"
+    },
+    "PlanExecuteResult": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/SessionMode"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "turn_id",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "PlanNotExecutableReason": {
+      "enum": [
+        "not_found",
+        "already_executed",
+        "superseded"
+      ],
+      "type": "string"
+    },
+    "PlanTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/PlanTargetKind"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ],
+      "type": "object"
+    },
+    "PlanTargetKind": {
+      "enum": [
+        "plan",
+        "spec"
+      ],
+      "type": "string"
     },
     "Profile": {
       "enum": [
@@ -2309,6 +4513,41 @@
       ],
       "type": "object"
     },
+    "RegistryAgent": {
+      "additionalProperties": false,
+      "description": "One ACP Registry catalogue entry (DES-G5-315): declares an install\nmethod and parameters only; it never carries an executable shell string.",
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "install_method": {
+          "$ref": "#/$defs/AcpInstallMethod"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "install_method",
+        "command",
+        "args"
+      ],
+      "type": "object"
+    },
     "ReviewAction": {
       "enum": [
         "keep",
@@ -2356,6 +4595,14 @@
         "reverted",
         "partial",
         "conflict"
+      ],
+      "type": "string"
+    },
+    "RewindScope": {
+      "enum": [
+        "files",
+        "conversation",
+        "both"
       ],
       "type": "string"
     },
@@ -2421,6 +4668,358 @@
       ],
       "type": "object"
     },
+    "RunApprovalDecision": {
+      "description": "`approvals/decide` decision (DES-G5-314): one-shot, never persistent.",
+      "enum": [
+        "allow",
+        "deny"
+      ],
+      "type": "string"
+    },
+    "RunCancelParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "RunCancelResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "run_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "RunDetail": {
+      "additionalProperties": false,
+      "description": "Full run row plus the config snapshot taken at materialize time and the\nderived fields the manager detail view needs (DES-G5-303/313). Internal\nclaim/lease columns are deliberately not on the wire.",
+      "properties": {
+        "activity": {
+          "$ref": "#/$defs/AcpActivity"
+        },
+        "attempt": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "catch_up": {
+          "type": "boolean"
+        },
+        "changeset_id": {
+          "type": "string"
+        },
+        "checkpoint_id": {
+          "type": "string"
+        },
+        "delegate_agents": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "due_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "error": {
+          "type": "string"
+        },
+        "finished_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "isolation": {
+          "$ref": "#/$defs/RunIsolation"
+        },
+        "leftover_worktrees": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WorktreeRegistryEntry"
+          },
+          "type": "array"
+        },
+        "mcp_servers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "merge_state": {
+          "$ref": "#/$defs/MergeState"
+        },
+        "mode": {
+          "$ref": "#/$defs/SessionMode"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "pending_approval": {
+          "$ref": "#/$defs/PendingApproval"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "spent_usd": {
+          "description": "Decimal string, USD.",
+          "type": "string"
+        },
+        "started_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "stop_reason": {
+          "type": "string"
+        },
+        "summary_item_id": {
+          "type": "string"
+        },
+        "tokens_used": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "turns_used": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "workspace_id": {
+          "type": "string"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "schedule_id",
+        "workspace_id",
+        "state",
+        "due_at_ms",
+        "catch_up",
+        "attempt",
+        "turns_used",
+        "tokens_used",
+        "spent_usd",
+        "merge_state",
+        "prompt",
+        "mode",
+        "isolation"
+      ],
+      "type": "object"
+    },
+    "RunGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "RunGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/RunDetail"
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "type": "object"
+    },
+    "RunIsolation": {
+      "enum": [
+        "shared",
+        "worktree"
+      ],
+      "type": "string"
+    },
+    "RunListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RunListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/RunSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "runs"
+      ],
+      "type": "object"
+    },
+    "RunRetryParams": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "RunRetryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "run_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "RunState": {
+      "enum": [
+        "queued",
+        "running",
+        "needs_approval",
+        "done",
+        "failed",
+        "cancelled",
+        "interrupted"
+      ],
+      "type": "string"
+    },
+    "RunSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "catch_up": {
+          "type": "boolean"
+        },
+        "due_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "error": {
+          "type": "string"
+        },
+        "finished_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "merge_state": {
+          "$ref": "#/$defs/MergeState"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "spent_usd": {
+          "description": "Decimal string, USD.",
+          "type": "string"
+        },
+        "started_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "stop_reason": {
+          "type": "string"
+        },
+        "tokens_used": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "turns_used": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "schedule_id",
+        "workspace_id",
+        "state",
+        "due_at_ms",
+        "catch_up",
+        "attempt",
+        "turns_used",
+        "tokens_used",
+        "spent_usd",
+        "merge_state"
+      ],
+      "type": "object"
+    },
+    "RunsChangedNotification": {
+      "additionalProperties": false,
+      "description": "Host-to-UI notification: a run changed state (DES-G5-314).\nRefresh via `run/list`, `run/get` or `manager/summary`.",
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "run_id",
+        "schedule_id",
+        "state"
+      ],
+      "type": "object"
+    },
     "SafeU64": {
       "maximum": 9007199254740991,
       "minimum": 0,
@@ -2442,6 +5041,312 @@
       },
       "required": [
         "mode"
+      ],
+      "type": "object"
+    },
+    "Schedule": {
+      "additionalProperties": false,
+      "description": "One schedule row (DES-G5-302). Used for both `schedule/upsert` input\n(absent `id` creates) and list/upsert results; host-derived counters and\ntimestamps default so a composer payload may omit them, and `warnings`\nis computed server-side from the prompt (SEC-G5-109).",
+      "properties": {
+        "created_at_ms": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0
+        },
+        "delegate_agents": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "isolation": {
+          "$ref": "#/$defs/RunIsolation",
+          "default": "worktree"
+        },
+        "last_outcome": {
+          "$ref": "#/$defs/RunState"
+        },
+        "last_run_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "mcp_servers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/SessionMode",
+          "default": "normal"
+        },
+        "model_ref": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "name": {
+          "type": "string"
+        },
+        "next_run_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "per_run_max_tokens": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "per_run_max_turns": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "per_run_timeout_secs": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "run_count": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0
+        },
+        "skipped_count": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0
+        },
+        "trigger": {
+          "$ref": "#/$defs/ScheduleTrigger"
+        },
+        "updated_at_ms": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "enabled",
+        "paused",
+        "trigger",
+        "workspace_id",
+        "prompt"
+      ],
+      "type": "object"
+    },
+    "ScheduleListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ScheduleListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "schedules": {
+          "items": {
+            "$ref": "#/$defs/Schedule"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "schedules"
+      ],
+      "type": "object"
+    },
+    "SchedulePauseParams": {
+      "additionalProperties": false,
+      "properties": {
+        "paused": {
+          "type": "boolean"
+        },
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id",
+        "paused"
+      ],
+      "type": "object"
+    },
+    "SchedulePauseResult": {
+      "additionalProperties": false,
+      "properties": {
+        "paused": {
+          "type": "boolean"
+        },
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id",
+        "paused"
+      ],
+      "type": "object"
+    },
+    "ScheduleRemoveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id"
+      ],
+      "type": "object"
+    },
+    "ScheduleRemoveResult": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id"
+      ],
+      "type": "object"
+    },
+    "ScheduleRunNowParams": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id"
+      ],
+      "type": "object"
+    },
+    "ScheduleRunNowResult": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "run_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ScheduleTrigger": {
+      "description": "Schedule trigger (DES-G5-302): `at` once, `every` interval or 5-field cron.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at_ms": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "type": {
+              "const": "at",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "at_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "every_seconds": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "type": {
+              "const": "every",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "every_seconds"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "expr": {
+              "type": "string"
+            },
+            "timezone": {
+              "type": "string"
+            },
+            "type": {
+              "const": "cron",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "expr"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ScheduleUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule": {
+          "$ref": "#/$defs/Schedule"
+        }
+      },
+      "required": [
+        "schedule"
+      ],
+      "type": "object"
+    },
+    "ScheduleUpsertResult": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule": {
+          "$ref": "#/$defs/Schedule"
+        }
+      },
+      "required": [
+        "schedule"
+      ],
+      "type": "object"
+    },
+    "SchedulesChangedNotification": {
+      "additionalProperties": false,
+      "description": "Host-to-UI notification: a schedule was created/edited/removed/paused\nor its next due time changed (DES-G5-314). Refresh via `schedule/list`.",
+      "properties": {
+        "schedule_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_id"
       ],
       "type": "object"
     },
@@ -2630,9 +5535,20 @@
       ],
       "type": "object"
     },
+    "SessionMode": {
+      "enum": [
+        "normal",
+        "plan",
+        "spec"
+      ],
+      "type": "string"
+    },
     "SessionNewParams": {
       "additionalProperties": false,
       "properties": {
+        "mode": {
+          "$ref": "#/$defs/SessionMode"
+        },
         "model_ref": {
           "$ref": "#/$defs/ModelRef"
         },
@@ -2747,6 +5663,34 @@
       ],
       "type": "object"
     },
+    "SessionSetModeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/SessionMode"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "SessionSetModeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/SessionMode"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
     "SessionSetModelParams": {
       "additionalProperties": false,
       "properties": {
@@ -2830,6 +5774,9 @@
             },
             "item_id": {
               "type": "string"
+            },
+            "system": {
+              "type": "boolean"
             },
             "type": {
               "const": "user_message",
@@ -3392,6 +6339,271 @@
             "stop_reason"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/SessionMode"
+            },
+            "previous_mode": {
+              "$ref": "#/$defs/SessionMode"
+            },
+            "source": {
+              "$ref": "#/$defs/ModeSource"
+            },
+            "type": {
+              "const": "mode_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "mode",
+            "previous_mode",
+            "source"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "plan_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "plan_proposed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "plan_id",
+            "path",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "place": {
+              "$ref": "#/$defs/PlanExecutePlace"
+            },
+            "plan_id": {
+              "type": "string"
+            },
+            "target_session_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "plan_executed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "plan_id",
+            "place",
+            "target_session_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "design_path": {
+              "type": "string"
+            },
+            "requirements_path": {
+              "type": "string"
+            },
+            "spec_id": {
+              "type": "string"
+            },
+            "tasks": {
+              "items": {
+                "$ref": "#/$defs/SpecTask"
+              },
+              "type": "array"
+            },
+            "tasks_path": {
+              "type": "string"
+            },
+            "type": {
+              "const": "spec_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "spec_id",
+            "requirements_path",
+            "design_path",
+            "tasks_path",
+            "tasks"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "skill_name": {
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/SkillSource"
+            },
+            "type": {
+              "const": "skill_activated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "skill_name",
+            "source",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "duration_ms": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "event": {
+              "type": "string"
+            },
+            "exit_code": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "hook_id": {
+              "type": "string"
+            },
+            "outcome": {
+              "$ref": "#/$defs/HookOutcome"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "tool": {
+              "type": "string"
+            },
+            "type": {
+              "const": "hook_ran",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "event",
+            "hook_id",
+            "outcome",
+            "duration_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/MemoryAction"
+            },
+            "batch_id": {
+              "type": "string"
+            },
+            "is_new": {
+              "type": "boolean"
+            },
+            "memory_id": {
+              "type": "string"
+            },
+            "scope": {
+              "$ref": "#/$defs/MemoryScope"
+            },
+            "type": {
+              "const": "memory_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "memory_id",
+            "scope",
+            "action",
+            "is_new"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "checkpoint_id": {
+              "type": "string"
+            },
+            "files_changed": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "kind": {
+              "$ref": "#/$defs/CheckpointKind"
+            },
+            "turn_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "checkpoint_created",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "checkpoint_id",
+            "turn_id",
+            "kind",
+            "files_changed"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "checkpoint_id": {
+              "type": "string"
+            },
+            "cutoff_seq": {
+              "$ref": "#/$defs/SafeU64"
+            },
+            "rescue_checkpoint_id": {
+              "type": "string"
+            },
+            "scope": {
+              "$ref": "#/$defs/RewindScope"
+            },
+            "type": {
+              "const": "rewound",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "checkpoint_id",
+            "scope"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -3461,6 +6673,421 @@
     },
     "ShutdownResult": {
       "additionalProperties": false,
+      "type": "object"
+    },
+    "SkillInstallPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "existing": {
+          "type": "boolean"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/SkillPreviewFile"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "staging_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "staging_id",
+        "name",
+        "description",
+        "existing",
+        "files"
+      ],
+      "type": "object"
+    },
+    "SkillPreviewFile": {
+      "additionalProperties": false,
+      "properties": {
+        "binary": {
+          "type": "boolean"
+        },
+        "content": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "script": {
+          "type": "boolean"
+        },
+        "size": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "path",
+        "size",
+        "binary",
+        "script"
+      ],
+      "type": "object"
+    },
+    "SkillSource": {
+      "enum": [
+        "workspace_agents",
+        "workspace_claude",
+        "profile"
+      ],
+      "type": "string"
+    },
+    "SkillStateEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SkillSource"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "SkillSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "shadowed": {
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/SkillSource"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "source",
+        "path",
+        "enabled",
+        "shadowed"
+      ],
+      "type": "object"
+    },
+    "SkillsChangedNotification": {
+      "additionalProperties": false,
+      "description": "Host-to-UI notification emitted when the skill store changes.",
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "SkillsConfirmInstallParams": {
+      "additionalProperties": false,
+      "properties": {
+        "replace": {
+          "type": "boolean"
+        },
+        "staging_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "staging_id",
+        "replace"
+      ],
+      "type": "object"
+    },
+    "SkillsConfirmInstallResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "SkillsInstallParams": {
+      "additionalProperties": false,
+      "properties": {
+        "source_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_url"
+      ],
+      "type": "object"
+    },
+    "SkillsListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "SkillsListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "skills": {
+          "items": {
+            "$ref": "#/$defs/SkillSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "skills"
+      ],
+      "type": "object"
+    },
+    "SkillsRemoveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "SkillsRemoveResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "SkillsSetEnabledParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SkillSource"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "SkillsSetEnabledResult": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "SkillsSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "states": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SkillStateEntry"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "SkillsUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "body"
+      ],
+      "type": "object"
+    },
+    "SkillsUpsertResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "SpecGetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "spec_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "spec_id"
+      ],
+      "type": "object"
+    },
+    "SpecGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "design_path": {
+          "type": "string"
+        },
+        "requirements_path": {
+          "type": "string"
+        },
+        "spec_id": {
+          "type": "string"
+        },
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/SpecTask"
+          },
+          "type": "array"
+        },
+        "tasks_path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec_id",
+        "requirements_path",
+        "design_path",
+        "tasks_path",
+        "tasks"
+      ],
+      "type": "object"
+    },
+    "SpecTask": {
+      "additionalProperties": false,
+      "properties": {
+        "blocked": {
+          "type": "boolean"
+        },
+        "depends_on": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "parent_id": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/SpecTaskStatus"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status",
+        "blocked",
+        "depends_on"
+      ],
+      "type": "object"
+    },
+    "SpecTaskStatus": {
+      "enum": [
+        "pending",
+        "running",
+        "done",
+        "failed",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "SpecUpdateTaskParams": {
+      "additionalProperties": false,
+      "properties": {
+        "spec_id": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/SpecTaskStatus"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "spec_id",
+        "task_id",
+        "status"
+      ],
+      "type": "object"
+    },
+    "SpecUpdateTaskResult": {
+      "additionalProperties": false,
+      "properties": {
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/SpecTask"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tasks"
+      ],
       "type": "object"
     },
     "StorageMode": {
@@ -3533,6 +7160,32 @@
         "cancelled"
       ],
       "type": "string"
+    },
+    "TraySettings": {
+      "additionalProperties": false,
+      "properties": {
+        "autostart": {
+          "default": false,
+          "type": "boolean"
+        },
+        "close_to_tray": {
+          "default": true,
+          "type": "boolean"
+        },
+        "notify_done": {
+          "default": true,
+          "type": "boolean"
+        },
+        "notify_failed": {
+          "default": true,
+          "type": "boolean"
+        },
+        "notify_needs_approval": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
     },
     "TreeEntryKind": {
       "enum": [
@@ -3690,6 +7343,22 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "WorkspaceGrantWriteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "WorkspaceGrantWriteResult": {
+      "additionalProperties": false,
+      "type": "object"
+    },
     "WorkspaceListParams": {
       "additionalProperties": false,
       "type": "object"
@@ -3745,6 +7414,34 @@
       ],
       "type": "object"
     },
+    "WorkspaceRevokeWriteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "WorkspaceRevokeWriteResult": {
+      "additionalProperties": false,
+      "properties": {
+        "active_runs": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "active_runs"
+      ],
+      "type": "object"
+    },
     "WorkspaceSetStorageParams": {
       "additionalProperties": false,
       "properties": {
@@ -3782,6 +7479,10 @@
         },
         "workspace_id": {
           "type": "string"
+        },
+        "write_grant": {
+          "$ref": "#/$defs/WriteGrant",
+          "default": "not_applicable"
         }
       },
       "required": [
@@ -3897,6 +7598,65 @@
         "update"
       ],
       "type": "object"
+    },
+    "WorktreeRegistryEntry": {
+      "additionalProperties": false,
+      "description": "One durable worktree-registry row (DES-G5-307).",
+      "properties": {
+        "base_head_sha": {
+          "type": "string"
+        },
+        "changeset_id": {
+          "type": "string"
+        },
+        "created_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "finished_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "path": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/WorktreeState"
+        },
+        "workspace_id": {
+          "type": "string"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree_id",
+        "path",
+        "base_head_sha",
+        "state",
+        "created_at_ms"
+      ],
+      "type": "object"
+    },
+    "WorktreeState": {
+      "enum": [
+        "creating",
+        "ready",
+        "merging",
+        "discarded",
+        "leftover"
+      ],
+      "type": "string"
+    },
+    "WriteGrant": {
+      "enum": [
+        "granted",
+        "revoked",
+        "not_applicable"
+      ],
+      "type": "string"
     }
   },
   "$id": "https://windagent.invalid/protocol.v3.schema.json",

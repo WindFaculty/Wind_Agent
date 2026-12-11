@@ -1,0 +1,11 @@
+{
+  "session_id": "ses-demo-0001",
+  "seq": 23,
+  "update": {
+    "type": "plan_proposed",
+    "plan_id": "01J00000000000000000000001",
+    "path": ".windagent/plans/01J00000000000000000000001.md",
+    "title": "Kế hoạch M3a",
+    "text": "# Kế hoạch\n1. Thêm giao thức v3."
+  }
+}

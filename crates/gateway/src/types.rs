@@ -27,6 +27,10 @@ pub struct ModelRequest {
     pub reasoning_effort: Option<ReasoningEffort>,
     /// Provider stop sequences, in client order.
     pub stop: Vec<String>,
+    /// Call-context tag set by the host for background-run sessions
+    /// (DES-G5-309): `Background`-scope budgets only charge tagged calls,
+    /// while `Total` budgets charge every call.
+    pub background: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

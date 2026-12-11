@@ -1130,8 +1130,11 @@ impl Inner {
         // A paid request that would exceed a budget is downgraded before any
         // paid call is reserved.
         let first = if !requested.free
-            && self.budget_exceeded(&requested.reference.provider_id, requested_estimate)
-        {
+            && self.budget_exceeded(
+                &requested.reference.provider_id,
+                requested_estimate,
+                req.background,
+            ) {
             match self.downgrade_candidate(req, &requested) {
                 Some(candidate) => candidate,
                 None => {
@@ -1181,7 +1184,7 @@ impl Inner {
             *protocol = Some(candidate.resolved.provider.protocol);
 
             let probe = matches!(permit, Permit::Probe);
-            let reservation = self.reserve(candidate, input_tokens, max_output);
+            let reservation = self.reserve(candidate, input_tokens, max_output, req.background);
             let outcome = self.attempts(candidate, req, context, probe).await;
             if outcome.is_ok() {
                 let actual = if context.usage.seen {
@@ -1513,20 +1516,25 @@ impl Inner {
             let estimate = candidate
                 .price
                 .map_or(0, |price| price.estimate_micros(input_tokens, max_output));
-            if self.budget_exceeded(&reference.provider_id, estimate) {
+            if self.budget_exceeded(&reference.provider_id, estimate, req.background) {
                 return None;
             }
         }
         Some(candidate)
     }
 
-    fn budget_exceeded(&self, provider_id: &ProviderId, extra_micros: u64) -> bool {
+    fn budget_exceeded(
+        &self,
+        provider_id: &ProviderId,
+        extra_micros: u64,
+        background: bool,
+    ) -> bool {
         let budgets = self
             .budgets
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for budget in budgets.iter() {
-            if !budget_applies(budget, provider_id) {
+            if !budget_applies(budget, provider_id, background) {
                 continue;
             }
             let Some(limit) = parse_usd_micros(&budget.limit_usd) else {
@@ -1540,7 +1548,13 @@ impl Inner {
         false
     }
 
-    fn reserve(&self, candidate: &Candidate, input_tokens: u64, max_output: u64) -> Reservation {
+    fn reserve(
+        &self,
+        candidate: &Candidate,
+        input_tokens: u64,
+        max_output: u64,
+        background: bool,
+    ) -> Reservation {
         let mut reservation = Reservation::default();
         if candidate.free {
             return reservation;
@@ -1554,7 +1568,7 @@ impl Inner {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for budget in budgets.iter() {
-            if !budget_applies(budget, &candidate.reference.provider_id) {
+            if !budget_applies(budget, &candidate.reference.provider_id, background) {
                 continue;
             }
             let key = period_key(budget.period);
@@ -1742,7 +1756,9 @@ impl Inner {
             let estimate = candidate.price.map_or(0, |price| {
                 price.estimate_micros(estimated_tokens, DEFAULT_MAX_OUTPUT_TOKENS)
             });
-            if self.budget_exceeded(&reference.provider_id, estimate) {
+            // Auto resolution has no call context; Background budgets are
+            // enforced on the tagged call itself, not while picking a model.
+            if self.budget_exceeded(&reference.provider_id, estimate, false) {
                 return None;
             }
         }
@@ -2352,6 +2368,7 @@ mod tests {
             temperature: None,
             reasoning_effort: None,
             stop: Vec::new(),
+            background: false,
         };
         assert_eq!(estimate_input_tokens(&request), 10);
     }

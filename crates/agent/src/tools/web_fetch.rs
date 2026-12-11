@@ -86,6 +86,9 @@ impl WebFetch {
     }
 
     fn resolve(&self, url: &str) -> Result<Vec<IpAddr>, String> {
+        if let Some(host) = denied_host(url) {
+            return Err(format!("Máy chủ {host} bị chặn bởi {DENY_HOSTS_ENV}."));
+        }
         if let Some(addresses) = self
             .resolved
             .lock()
@@ -373,6 +376,24 @@ struct ParsedUrl {
     host: String,
     port: u16,
     path: String,
+}
+
+/// Comma-separated host suffixes the fetch tool refuses (for audited benchmark runs, where the
+/// upstream fix must stay unreachable). Unset means no restriction.
+pub const DENY_HOSTS_ENV: &str = "WINDAGENT_WEB_DENY_HOSTS";
+
+fn denied_host(url: &str) -> Option<String> {
+    host_in_list(&std::env::var(DENY_HOSTS_ENV).ok()?, url)
+}
+
+fn host_in_list(list: &str, url: &str) -> Option<String> {
+    let host = parse_url(url).ok()?.host.to_ascii_lowercase();
+    let host = host.trim_end_matches('.');
+    list.split(',')
+        .map(|entry| entry.trim().to_ascii_lowercase())
+        .filter(|entry| !entry.is_empty())
+        .any(|entry| host == entry || host.ends_with(&format!(".{entry}")))
+        .then(|| host.to_string())
 }
 
 fn parse_url(input: &str) -> Result<ParsedUrl, String> {
@@ -684,6 +705,15 @@ mod tests {
         assert!(text.contains("hai & ba"), "{text}");
         assert!(!text.contains("alert"), "{text}");
         assert!(!text.contains("color:red"), "{text}");
+    }
+
+    #[test]
+    fn deny_list_matches_host_and_subdomains_only() {
+        let list = "github.com, gitlab.com";
+        assert!(super::host_in_list(list, "https://github.com/a/b").is_some());
+        assert!(super::host_in_list(list, "https://raw.GitHub.com./x").is_some());
+        assert!(super::host_in_list(list, "https://notgithub.com/x").is_none());
+        assert!(super::host_in_list("", "https://github.com/x").is_none());
     }
 
     #[test]

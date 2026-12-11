@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-ADR-052">
+  <meta name="winddoc:type" content="adr">
+  <meta name="winddoc:status" content="in-review">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>ADR-G5-005 · Plan mode và spec đầy đủ · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">Quyết định kiến trúc</a></li>
+        <li aria-current="page">G5-005 · Plan mode và spec</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="index.html">Sổ ADR</a></li>
+        <li><a href="ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="ADR-G5-005-plan-mode-specs.html" aria-current="page">G5-005 · Plan mode và spec</a></li>
+        <li><a href="ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-ADR-052" data-type="document" data-status="in-review">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G5 Architecture Decision Record</p>
+          <h1>ADR-G5-005 · Plan mode và spec đầy đủ</h1>
+          <p class="lede">Plan mode là chế độ phiên do Rust thực thi theo allow-list: chặn mọi tool trừ tool đọc và tool ghi plan, trả plan thành item riêng ở tab Plan để duyệt hoặc sửa rồi chọn thực thi tại đây hay ở phiên mới; việc lớn dùng spec đầy đủ gồm <code>requirements.md</code>, <code>design.md</code>, <code>tasks.md</code> và bảng task có trạng thái, phụ thuộc.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-ADR-052</code></dd></div>
+            <div><dt>Loại</dt><dd>adr</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="ADR-G5-005" data-type="adr" data-status="in-review">
+            <h2>Trạng thái và định danh quyết định</h2>
+            <dl class="metadata">
+              <div><dt>Decision ID</dt><dd><code>ADR-G5-005</code> (Document <code>DOC-ADR-052</code>)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">Chờ duyệt văn bản</span> · hướng quyết định theo câu trả lời của chủ dự án ngày 08/12/2026, nghiên cứu và PoC G5</dd></div>
+              <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-EXEC-001</code> · <code>MOD-TOOL-001</code> · <code>MOD-PROTO-001</code> · <code>MOD-SHELL-001</code></dd></div>
+            </dl>
+
+            <h3 id="context">Bối cảnh</h3>
+            <p>WindAgent chưa có trạng thái plan mode. Giao diện đã dành sẵn tab <code>plan</code> trong pane thông tin nhưng panel đó hiện chỉ hiển thị danh sách todo từ tool <code>todo_write</code>. Policy hiện tại của Rust chỉ có danh sách cấm trong <code>Rules</code>, chưa có danh sách cho phép theo chế độ, nên riêng việc chặn ghi bằng cấu hình hiện có là không đủ.</p>
+            <p>Chủ dự án chọn cả hai mức trong cùng một cơ chế chỉ đọc (Q-M3-08): plan nhẹ chỉ đọc làm mặc định, và spec đầy đủ gồm requirements → design → tasks cho việc lớn. Cả hai mức này nằm trong nhóm chất lượng được ưu tiên vì mục tiêu số một là agent code tốt hơn (Q-M3-04).</p>
+            <p>Nghiên cứu R3 cho thấy phổ cách làm rất lệch: gemini-cli thực thi chỉ đọc bằng policy với mặc định chặn mọi thứ rồi mở có chọn lọc cho tool đọc và ghi tệp <code>.md</code> vào thư mục plan; Codex chủ yếu cấm bằng prompt trong khi lệnh shell vẫn chịu sandbox thường; cline dùng preset tool chỉ đọc cộng bộ chặn lệnh shell theo danh sách đen và tự nhận là bỏ qua được; opencode chặn sửa tệp bằng quyền nhưng không hạn chế shell. Không repo nào có sẵn luồng requirements → design → tasks đầy đủ; gần nhất là <code>/deep-planning</code> của cline và task tracker dạng JSON có phụ thuộc của gemini-cli. Codex trả plan trong thẻ <code>&lt;proposed_plan&gt;</code>, phân tích thành item <code>Plan</code> riêng, rồi cho hai lựa chọn thực thi tại chỗ hoặc xóa ngữ cảnh thực thi ở luồng mới.</p>
+            <p>Trong WindAgent, <code>execute_one</code> trong vòng lặp agent là điểm chặn duy nhất trước tool và cũng là nơi nền chung ADR-G5-001 đặt cổng chế độ phía Rust. Lọc registry bằng <code>ToolRegistry::without</code> hay prompt đều không chặn được tool MCP, tool skill hay sub-agent tự gọi thêm; chỉ cổng trong Rust mới bao phủ chúng.</p>
+
+            <h3 id="assumptions">Giả định</h3>
+            <ul>
+              <li>Chế độ là thuộc tính của phiên, mang qua tham số tạo phiên, tham số lượt, hay một RPC đổi chế độ mới là lựa chọn do thiết kế G5 quyết định; chuyển chế độ nằm ngoài lượt đang chạy.</li>
+              <li>Danh sách cụ thể các tool đọc được phép trong plan mode — gồm tool dựa trên <code>ToolKind::Read</code> sẵn có hay các ngoại lệ như lệnh shell chỉ đọc, tool MCP chỉ đọc, <code>todo_write</code> — do thiết kế G5 liệt kê tường minh; trang này chỉ chốt nguyên tắc allow-list.</li>
+              <li>Nơi lưu tệp plan và spec — tệp workspace qua ChangeSet hay trạng thái ứng dụng trong <code>.windagent</code> — chưa được chốt trong nguồn; thiết kế G5 quyết định kèm quy tắc đường dẫn.</li>
+            </ul>
+
+            <h3 id="alternatives">Phương án đã cân nhắc</h3>
+            <div class="table-frame" role="region" tabindex="0" aria-labelledby="adrg5-5-alt">
+              <table>
+                <caption id="adrg5-5-alt">So sánh cách thực thi plan mode</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Phương án</th>
+                    <th scope="col">Nội dung</th>
+                    <th scope="col">Đánh giá</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">A · Chế độ phiên do Rust thực thi theo allow-list (chọn)</th>
+                    <td>Cổng trong vòng lặp chặn mọi tool trừ tool đọc và tool ghi plan; plan trả về dạng item riêng ở tab Plan; spec đầy đủ gồm ba tệp và bảng task có trạng thái, phụ thuộc.</td>
+                    <td>Bao phủ cả shell, MCP, skill và sub-agent vì chặn ngay trước khi chạy tool. Đổi lại phải mở rộng policy hoặc cổng chế độ và thêm item plan vào protocol.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">B · Cấm ghi bằng prompt như Codex</th>
+                    <td>Chỉ dặn model không sửa tệp bằng chữ trong prompt của chế độ plan.</td>
+                    <td>R3 ghi nhận cách này không có cổng ở tầng mã theo chế độ; lệnh shell ghi vẫn đi theo sandbox thường nên “chỉ đọc” chỉ là lời dặn, không phải bảo đảm.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">C · Danh sách đen lệnh shell như cline</th>
+                    <td>Giữ tool shell và chặn các lệnh sửa tệp nằm trong danh sách đen.</td>
+                    <td>Danh sách đen bỏ qua được bằng lệnh như <code>python -c</code> ghi tệp; chính tài liệu nguồn cũng thừa nhận giới hạn này. Không bao phủ đường ghi qua tool sửa tệp và MCP.</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">D · Chỉ ẩn tool trên giao diện</th>
+                    <td>Chế độ plan chỉ lọc registry hiển thị cho model.</td>
+                    <td>Tool đăng ký động lúc chạy như MCP hay sub-agent vẫn lọt qua; vòng lặp không còn là điểm kiểm soát duy nhất.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3 id="decision">Quyết định</h3>
+            <ol>
+              <li><strong>Plan mode là chế độ phiên do Rust thực thi.</strong> Vòng lặp agent đánh giá chế độ trước khi chạy mỗi tool tại điểm chặn <code>execute_one</code>, trước cả đánh giá quyền thường: quyền “cho phép” của policy không mở được tool nằm ngoài allow-list của plan mode. Đây là cổng chế độ thuộc nền chung ADR-G5-001.</li>
+              <li><strong>Allow-list mặc định chặn hết.</strong> Trong plan mode, mọi tool bị chặn trừ hai nhóm: tool đọc và tool ghi plan. Tool shell bị chặn theo mặc định, kể cả lệnh tự khai là chỉ đọc; ngoại lệ nào cho tool shell chỉ đọc, MCP chỉ đọc hay <code>todo_write</code> phải được thiết kế G5 liệt kê tường minh, không suy ra từ nhãn do model tự khai.</li>
+              <li><strong>Plan nhẹ là mức mặc định của plan mode.</strong> Khi vào plan mode, model làm việc trong prompt plan và trả bản plan cuối trong thẻ <code>&lt;proposed_plan&gt;</code>; vòng lặp phân tích thẻ này thành một item plan riêng và giao diện hiện nó ở tab Plan thay cho danh sách todo đơn thuần hiện nay.</li>
+              <li><strong>Duyệt rồi mới thực thi, hai lựa chọn.</strong> Người dùng duyệt hoặc sửa plan trước khi thực thi. Sau khi duyệt, người dùng chọn “thực thi tại đây” trong cùng phiên, hoặc “thực thi ở phiên mới” với ngữ cảnh sạch và bản plan đã duyệt được mang sang. Chế độ chỉ được nới sau khi duyệt xong.</li>
+              <li><strong>Spec đầy đủ cho việc lớn.</strong> Với việc lớn, spec gồm đúng ba tệp <code>requirements.md</code>, <code>design.md</code> và <code>tasks.md</code>, kèm một bảng task có trạng thái và quan hệ phụ thuộc để tiếp tục công việc theo từng task khi quay lại phiên. Mô hình task theo mẫu tracker đã khảo sát gồm định danh, trạng thái, phụ thuộc và quan hệ cha/con; nơi lưu hai thành phần này do thiết kế G5 quyết định.</li>
+              <li><strong>Tool ghi plan chỉ ghi trong gốc cho phép.</strong> Tool ghi plan chỉ được viết tệp plan và spec dưới thư mục gốc do cấu hình chỉ định, sau khi chuẩn hóa đường dẫn thực, giải quyết liên kết tượng trưng và junction, rồi so khớp không phân biệt hoa thường như khuyến nghị cho Windows. Đường dẫn ngoài gốc cho phép bị chặn; thư mục cấu hình được không bao giờ thành quyền ghi tùy ý.</li>
+            </ol>
+
+            <h3 id="consequences">Hệ quả</h3>
+            <ul>
+              <li>Protocol thêm cách mang chế độ của phiên và item plan riêng; mọi điểm chạm schema và kiểu sinh ra phải đi cùng như các thay đổi enum hiện có.</li>
+              <li><code>Rules</code> của policy hiện chỉ có danh sách cấm, nên cổng chế độ trong vòng lặp hoặc rules mới là phần việc bắt buộc, không thay bằng cấu hình thuần được.</li>
+              <li>Tab Plan trong giao diện chuyển từ chỉ hiện todo sang hiện plan đã duyệt, ba tệp spec và bảng task; composer phải có chỗ chuyển chế độ.</li>
+            </ul>
+
+            <h3 id="affected-ids">ID bị ảnh hưởng</h3>
+            <ul>
+              <li><a data-ref="MOD-EXEC-001" data-relation="references" href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001 · Goal &amp; Agent Execution Runtime</a> · <a data-ref="MOD-TOOL-001" data-relation="references" href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001 · Tools, Policy, Sandbox &amp; Integrations</a> · <a data-ref="MOD-PROTO-001" data-relation="references" href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001 · Protocol &amp; Versioned Contracts</a> · <a data-ref="MOD-SHELL-001" data-relation="references" href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001 · Desktop Shell &amp; Rust Bridge</a></li>
+              <li><a data-ref="ADR-G3-002" data-relation="references" href="ADR-G3-002-session-turn-item.html#ADR-G3-002">ADR-G3-002 · Session, Turn, Item</a> · <a data-ref="ADR-G3-005" data-relation="references" href="ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động</a></li>
+              <li>Phụ thuộc: <a data-ref="ADR-G5-001" data-relation="references" href="ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001 · Nền tiến trình Host và cổng chế độ phía Rust</a></li>
+            </ul>
+
+            <h3 id="revisit-rollback">Điều kiện xem xét lại &amp; rollback</h3>
+            <p>Xem xét lại nếu allow-list mặc định chặn luôn các tool đọc hợp lệ khiến plan mode không dùng được trong thực tế; khi đó thiết kế G5 liệt kê thêm ngoại lệ cụ thể và ghi lại vào ADR này thay vì nới ngầm. Phát hiện bất kỳ đường ghi nào lọt qua cổng chế độ là điều kiện xem xét khẩn. Rollback là bỏ chế độ plan khỏi phiên; các phiên thường không đổi hành vi.</p>
+
+            <h3 id="evidence">Bằng chứng &amp; nghiên cứu</h3>
+            <ul>
+              <li><a data-ref="RSR-G5-003" data-relation="justified-by" href="../G5/oss-research.html#RSR-G5-003">RSR-G5-003 · Plan mode và memory</a> · <a data-ref="RSR-G5-006" data-relation="justified-by" href="../G5/oss-research.html#RSR-G5-006">RSR-G5-006 · Bản đồ tích hợp vào WindAgent</a></li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="ADR-G5-004-hooks.html"><span>← Trước</span>G5-004 · Hooks</a>
+          <a class="next" href="ADR-G5-006-memory.html"><span>Tiếp →</span>G5-006 · Memory</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-ADR-052</code> · rev 1 · Nguồn: <code>docs/adr/ADR-G5-005-plan-mode-specs.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#ADR-G5-005">Trạng thái và định danh quyết định</a>
+          <ul>
+            <li><a href="#context">Bối cảnh</a></li>
+            <li><a href="#assumptions">Giả định</a></li>
+            <li><a href="#alternatives">Phương án đã cân nhắc</a></li>
+            <li><a href="#decision">Quyết định</a></li>
+            <li><a href="#consequences">Hệ quả</a></li>
+            <li><a href="#affected-ids">ID bị ảnh hưởng</a></li>
+            <li><a href="#revisit-rollback">Điều kiện xem xét lại &amp; rollback</a></li>
+            <li><a href="#evidence">Bằng chứng &amp; nghiên cứu</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

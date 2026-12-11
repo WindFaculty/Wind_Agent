@@ -23,8 +23,11 @@ use windagent_protocol::{
     JSON_RPC, Profile,
     v3::{
         BROWSER_UPDATE, BrowserUpdate, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HOST_UPDATE, HostUpdate,
-        HostUpdateNotification, IMPLICIT_CAPABILITY, RpcError, SESSION_UPDATE, SafeU64,
-        SessionUpdateNotification, WORKSPACE_UPDATE, WorkspaceUpdateNotification, write_frame,
+        HostUpdateNotification, IMPLICIT_CAPABILITY, LSP_STATUS, LspStatusNotification, MCP_STATUS,
+        McpStatusNotification, RUNS_CHANGED, RpcError, RunsChangedNotification, SCHEDULES_CHANGED,
+        SESSION_UPDATE, SKILLS_CHANGED, SafeU64, SchedulesChangedNotification,
+        SessionUpdateNotification, SkillsChangedNotification, WORKSPACE_UPDATE,
+        WorkspaceUpdateNotification, write_frame,
     },
 };
 
@@ -166,6 +169,38 @@ impl Notifier {
 
     pub async fn notify_browser(&self, update: BrowserUpdate) {
         self.send(BROWSER_UPDATE, update).await;
+    }
+
+    #[allow(dead_code)] // consumed by later M3a phases.
+    pub async fn notify_mcp_status(&self, status: McpStatusNotification) {
+        self.send(MCP_STATUS, status).await;
+    }
+
+    pub async fn notify_lsp_status(&self, status: LspStatusNotification) {
+        self.send(LSP_STATUS, status).await;
+    }
+
+    #[allow(dead_code)] // consumed by later M3a phases.
+    pub async fn notify_skills_changed(&self, changed: SkillsChangedNotification) {
+        self.send(SKILLS_CHANGED, changed).await;
+    }
+
+    pub async fn notify_schedules_changed(&self, changed: SchedulesChangedNotification) {
+        self.send(SCHEDULES_CHANGED, changed).await;
+    }
+
+    pub async fn notify_runs_changed(&self, changed: RunsChangedNotification) {
+        self.send(RUNS_CHANGED, changed).await;
+    }
+
+    pub async fn notify_approvals_changed(&self, pending_count: u64) {
+        self.send(
+            windagent_protocol::v3::APPROVALS_CHANGED,
+            windagent_protocol::v3::ApprovalsChangedNotification {
+                pending_count: SafeU64::saturating(pending_count),
+            },
+        )
+        .await;
     }
 
     async fn send<T: Serialize>(&self, method: &str, params: T) {
@@ -331,11 +366,15 @@ impl HostContext {
     }
 
     pub(crate) async fn send_error(&self, id: u64, code: ErrorCode) {
-        let code_name = code.as_str();
+        self.send_rpc_error(id, RpcError::from_code(code)).await;
+    }
+
+    pub(crate) async fn send_rpc_error(&self, id: u64, error: RpcError) {
+        let code_name = error.data.as_str();
         let response = json!({
             "jsonrpc": JSON_RPC,
             "id": id,
-            "error": RpcError::from_code(code),
+            "error": error,
         });
         match serde_json::to_vec(&response) {
             Ok(bytes) => {

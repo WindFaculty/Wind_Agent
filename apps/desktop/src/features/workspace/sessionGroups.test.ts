@@ -5,6 +5,7 @@ import {
   excerpt,
   groupSessions,
   relativeTime,
+  sessionsLoadingLabel,
   sessionStatus,
   sessionTitle,
 } from "./sessionGroups";
@@ -109,4 +110,17 @@ test("relative time formats recent values and falls back to a date", () => {
   expect(relativeTime(now - 5 * 60_000, now)).toBe("5 phút trước");
   expect(relativeTime(now - 3 * 60 * 60_000, now)).toBe("3 giờ trước");
   expect(relativeTime(now - 20 * 24 * 60 * 60_000, now)).toMatch(/\d/);
+});
+
+test("sessionsLoadingLabel reuses host index progress while index is rebuilding", () => {
+  expect(sessionsLoadingLabel({ state: "rebuilding", progress: 0 }, true, false)).toBe(
+    "Đang dựng chỉ mục phiên (0%)…",
+  );
+  expect(sessionsLoadingLabel({ state: "running", progress: 42 }, false, false)).toBe(
+    "Đang dựng chỉ mục phiên (42%)…",
+  );
+  expect(sessionsLoadingLabel({ state: "ready", progress: 100 }, true, false)).toBe(
+    "Đang tải danh sách phiên…",
+  );
+  expect(sessionsLoadingLabel({ state: "ready", progress: 100 }, false, false)).toBeNull();
 });

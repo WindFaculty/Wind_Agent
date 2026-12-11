@@ -170,6 +170,7 @@ pub fn decode_request(
             .and_then(Value::as_str)
             .and_then(reasoning_effort),
         stop: stop_sequences(value.get("stop")),
+        background: false,
     };
     Ok(DecodedRequest {
         request,

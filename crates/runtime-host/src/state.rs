@@ -46,7 +46,10 @@ use windagent_workspace::{Workspace, WorkspaceRegistry, changeset::cleanup_termi
 
 use crate::{
     actors::{SessionActor, WorkspaceActor},
+    hooks::HookApprovalStore,
     memory::HostPaths,
+    memory_service::MemoryExtractor,
+    supervisor::ProcessSupervisor,
 };
 
 /// Period before terminal journals are deleted (F2 note: 7 days).
@@ -363,9 +366,23 @@ pub struct HostState {
     pub settings_lock: tokio::sync::Mutex<()>,
     /// Serialises worktree merges across sub-agent children.
     pub subagent_lock: tokio::sync::Mutex<()>,
+    /// Serializes attempt finalization with manager rollback and cancellation.
+    pub(crate) run_mutation_lock: tokio::sync::Mutex<()>,
     pub index: Arc<IndexHandle>,
     pub log: Arc<HostLog>,
     pub browser: Arc<windagent_browser::BrowserManager>,
+    pub browser_search: Arc<dyn windagent_gateway::search::BrowserSearchBackend>,
+    pub(crate) lsp: Arc<crate::lsp::LspManager>,
+    pub skills: Arc<crate::skills::SkillManager>,
+    pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
+    pub scheduler: Arc<crate::scheduler::Scheduler>,
+    pub background_executor: Arc<crate::scheduler::executor::BackgroundExecutor>,
+    pub supervisor: Arc<ProcessSupervisor>,
+    pub hook_approvals: Arc<HookApprovalStore>,
+    pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,
+    pub mcp: Arc<crate::mcp::McpManager>,
+    pub acp: Arc<crate::acp::AcpService>,
+    pub memory_extractor: Arc<MemoryExtractor>,
     pub shutdown: CancellationToken,
     notifier: RwLock<Option<crate::rpc::Notifier>>,
     journals_ready: tokio::sync::watch::Sender<bool>,
@@ -473,12 +490,17 @@ impl HostState {
             gateway.track_decision_model(&driver.model);
         }
         let gateway = Arc::new(gateway);
-        let search_config = SearchClientConfig::default().with_gemini_state_path(
-            profile_root
-                .root()
-                .join("usage")
-                .join("gemini_search_quota.json"),
+        let browser_search: Arc<dyn windagent_gateway::search::BrowserSearchBackend> = Arc::new(
+            windagent_agent::tools::BrowserManagerSearchBackend::new(Arc::clone(&browser)),
         );
+        let search_config = SearchClientConfig::default()
+            .with_gemini_state_path(
+                profile_root
+                    .root()
+                    .join("usage")
+                    .join("gemini_search_quota.json"),
+            )
+            .with_browser(Arc::clone(&browser_search));
         let search_client = Arc::new(SearchClient::with_config(
             Arc::clone(&credentials),
             search_config,
@@ -488,7 +510,74 @@ impl HostState {
             search_client,
             settings.web_search.clone(),
         ));
+        let mut skill_manager = crate::skills::SkillManager::new(profile_root.clone());
+        #[cfg(debug_assertions)]
+        {
+            if std::env::var("WINDAGENT_TEST_ALLOW_FILE_SKILL_URL")
+                .map(|value| value == "1")
+                .unwrap_or(false)
+            {
+                skill_manager = skill_manager.with_allow_file_urls(true);
+            }
+            if let Ok(raw_ms) = std::env::var("WINDAGENT_TEST_SKILL_STAGING_TTL_MS")
+                && let Ok(ms) = raw_ms.trim().parse::<u64>()
+            {
+                skill_manager = skill_manager.with_staging_ttl(Duration::from_millis(ms));
+            }
+        }
+        let skills = Arc::new(skill_manager);
+        let mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore> =
+            if test_credentials.is_some() {
+                Arc::new(crate::mcp::credentials::MemoryMcpCredentialStore::new())
+            } else {
+                Arc::new(crate::mcp::credentials::PlatformMcpCredentialStore)
+            };
+        let supervisor = Arc::new(
+            ProcessSupervisor::with_audit(Arc::clone(&audit)).with_credential_resolver(Arc::new(
+                crate::mcp::credentials::SupervisorCredentialAdapter::new(Arc::clone(
+                    &mcp_credentials,
+                )),
+            )),
+        );
+        let mcp_approvals = Arc::new(crate::mcp::approvals::McpApprovalStore::open(
+            &profile_root.config_dir(),
+        ));
+        let mcp = crate::mcp::McpManager::new(
+            paths.profile,
+            Arc::clone(&supervisor),
+            Arc::clone(&mcp_credentials),
+            mcp_approvals,
+            Some(Arc::clone(&audit)),
+            settings.mcp_servers.clone().unwrap_or_default(),
+        );
+        let hook_approvals = Arc::new(HookApprovalStore::open(profile_root.hook_approvals_path()));
+        let registry = Arc::new(WorkspaceRegistry::with_audit(
+            profile_root.clone(),
+            Arc::clone(&audit),
+        ));
+        let (lsp_tx, mut lsp_rx) = mpsc::unbounded_channel();
+        let lsp = crate::lsp::LspManager::new(
+            Arc::clone(&supervisor),
+            Arc::clone(&registry),
+            Arc::clone(&audit),
+            settings.lsp.clone().unwrap_or_default(),
+            lsp_tx,
+        );
         let usage_calls = Arc::new(Mutex::new(HashMap::new()));
+        let host_log = Arc::new(HostLog::new(profile_root.logs_dir()));
+        let shutdown = CancellationToken::new();
+        let checkpoints = Arc::new(crate::checkpoints::CheckpointManager::new(
+            profile_root.clone(),
+            Arc::clone(&audit),
+            Arc::clone(&host_log),
+            shutdown.clone(),
+        ));
+        let scheduler = crate::scheduler::Scheduler::open(
+            &profile_root.schedules_path(),
+            Arc::new(crate::scheduler::SystemClock::new()),
+        )
+        .map_err(|error| io::Error::other(error.to_string()))?;
+        let background_executor = Arc::new(crate::scheduler::executor::BackgroundExecutor::new());
         let state = Arc::new(Self {
             profile: paths.profile,
             paths,
@@ -499,20 +588,30 @@ impl HostState {
             loopback,
             credentials,
             test_credentials,
-            registry: Arc::new(WorkspaceRegistry::with_audit(
-                profile_root.clone(),
-                Arc::clone(&audit),
-            )),
+            registry,
             registry_records: RwLock::new(records),
             workspaces: RwLock::new(HashMap::new()),
             sessions: RwLock::new(HashMap::new()),
             settings: RwLock::new(settings),
             settings_lock: tokio::sync::Mutex::new(()),
             subagent_lock: tokio::sync::Mutex::new(()),
+            run_mutation_lock: tokio::sync::Mutex::new(()),
             index: Arc::new(IndexHandle::default()),
-            log: Arc::new(HostLog::new(profile_root.logs_dir())),
+            log: host_log,
             browser,
-            shutdown: CancellationToken::new(),
+            browser_search,
+            lsp,
+            skills,
+            checkpoints,
+            scheduler: Arc::clone(&scheduler),
+            background_executor: Arc::clone(&background_executor),
+            supervisor,
+            hook_approvals,
+            mcp_credentials,
+            mcp,
+            acp: Arc::new(crate::acp::AcpService::new(profile_root.clone())),
+            memory_extractor: Arc::new(MemoryExtractor::new()),
+            shutdown,
             notifier: RwLock::new(None),
             journals_ready: tokio::sync::watch::channel(false).0,
             recovery: RwLock::new(RecoveryView::default()),
@@ -520,6 +619,16 @@ impl HostState {
             usage_calls: Arc::clone(&usage_calls),
         });
         state.open_index_if_ready();
+        // Wire the real background executor (H2) and reconcile worktrees
+        // left by a previous host against the registry (DES-G5-307).
+        background_executor.attach(&state);
+        scheduler.set_executor(Some(
+            Arc::clone(&background_executor) as Arc<dyn crate::scheduler::RunExecutor>
+        ));
+        let reconcile_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            crate::scheduler::executor::reconcile_worktrees(&reconcile_state).await;
+        });
         let routing_state = Arc::clone(&state);
         let routing_calls = Arc::clone(&usage_calls);
         tokio::spawn(async move {
@@ -567,6 +676,71 @@ impl HostState {
                 }
             }
         });
+        let lsp_state = Arc::downgrade(&state);
+        tokio::spawn(async move {
+            while let Some(update) = lsp_rx.recv().await {
+                let Some(state) = lsp_state.upgrade() else {
+                    break;
+                };
+                if let Some(notifier) = state.notifier() {
+                    notifier.notify_lsp_status(update).await;
+                }
+            }
+        });
+        let mcp_state = Arc::clone(&state);
+        let mut mcp_rx = state.mcp.subscribe_status();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    () = mcp_state.shutdown.cancelled() => break,
+                    status = mcp_rx.recv() => match status {
+                        Ok(status) => {
+                            if let Some(notifier) = mcp_state.notifier() {
+                                notifier.notify_mcp_status(status).await;
+                            }
+                            mcp_state.refresh_sessions_mcp().await;
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    }
+                }
+            }
+        });
+        // Background scheduler tick (DES-G5-305): re-read due rows at
+        // least every 30 s (15 s here, first pass immediately) so wall
+        // clock jumps are picked up on the next pass. No executor is
+        // wired yet (phase H2), so ticks materialize durably queued runs.
+        let tick_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(15));
+            loop {
+                tokio::select! {
+                    () = tick_state.shutdown.cancelled() => break,
+                    _ = interval.tick() => {
+                        let settings = tick_state.settings_snapshot();
+                        let background = settings
+                            .background
+                            .clone()
+                            .unwrap_or_default();
+                        let busy = |workspace_id: &WorkspaceId| {
+                            tick_state
+                                .workspace(workspace_id)
+                                .is_some_and(|actor| actor.busy_turn().is_some())
+                        };
+                        if let Err(error) = tick_state.scheduler.tick(
+                            background.enabled,
+                            background.max_parallel_runs.get(),
+                            &busy,
+                        ) {
+                            tick_state.log.log(
+                                "scheduler_tick_failed",
+                                json!({ "error": error.to_string() }),
+                            );
+                        }
+                    }
+                }
+            }
+        });
         state.log.log(
             "host_started",
             json!({ "profile": format!("{:?}", state.profile) }),
@@ -575,6 +749,11 @@ impl HostState {
     }
 
     fn open_index_if_ready(&self) {
+        #[cfg(debug_assertions)]
+        if test_index_delay_ms().is_some() {
+            self.index.set_state("rebuilding", 0);
+            return;
+        }
         let index_path = self.profile_root.index_path();
         let needs = needs_rebuild(&index_path).unwrap_or(true);
         if needs {
@@ -598,9 +777,35 @@ impl HostState {
     }
 
     pub fn attach_notifier(&self, notifier: crate::rpc::Notifier) {
+        self.scheduler.attach_notifier(notifier.clone());
         if let Ok(mut slot) = self.notifier.write() {
             *slot = Some(notifier);
         }
+    }
+
+    /// Runs one scheduler tick promptly (materialize + claim) outside the
+    /// 15 s loop, e.g. after `schedule/run_now` or an approvals decision.
+    pub fn drive_scheduler_tick(self: &Arc<Self>) {
+        let tick_state = Arc::clone(self);
+        tokio::spawn(async move {
+            let settings = tick_state.settings_snapshot();
+            let background = settings.background.clone().unwrap_or_default();
+            let busy = |workspace_id: &WorkspaceId| {
+                tick_state
+                    .workspace(workspace_id)
+                    .is_some_and(|actor| actor.busy_turn().is_some())
+            };
+            if let Err(error) = tick_state.scheduler.tick(
+                background.enabled,
+                background.max_parallel_runs.get(),
+                &busy,
+            ) {
+                tick_state.log.log(
+                    "scheduler_tick_failed",
+                    json!({ "error": error.to_string() }),
+                );
+            }
+        });
     }
 
     pub fn settings_snapshot(&self) -> HostSettings {
@@ -650,6 +855,18 @@ impl HostState {
     pub fn unregister_session(&self, id: &SessionId) {
         if let Ok(mut sessions) = self.sessions.write() {
             sessions.remove(id);
+        }
+    }
+
+    /// Refreshes registered MCP tools and policy rules on every loaded session.
+    pub async fn refresh_sessions_mcp(&self) {
+        let sessions: Vec<Arc<SessionActor>> = self
+            .sessions
+            .read()
+            .map(|sessions| sessions.values().cloned().collect())
+            .unwrap_or_default();
+        for actor in sessions {
+            self.mcp.refresh_session(&actor.session).await;
         }
     }
 
@@ -851,6 +1068,16 @@ impl HostState {
         self.journals_ready.send_replace(true);
 
         // (b) index check and background rebuild.
+        #[cfg(debug_assertions)]
+        if let Some(delay_ms) = test_index_delay_ms() {
+            self.index.set_state("rebuilding", 0);
+            self.notify_host_update(windagent_protocol::v3::HostUpdate::IndexRebuild {
+                state: "running".to_string(),
+                progress: SafeU64::new(0),
+            })
+            .await;
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        }
         let index_path = self.profile_root.index_path();
         let needs = needs_rebuild(&index_path).unwrap_or(true);
         let log_dirs = self.log_dirs();
@@ -1033,11 +1260,25 @@ impl HostState {
         // DES-G3-002: turns get up to ~1.8 s to stop (killing child process
         // trees included) so they finish as interrupted; the rest of the 2 s
         // budget flushes logs. The bridge waits 3 s before killing the host.
-        let _ = tokio::time::timeout(
-            Duration::from_millis(1800),
-            futures_util::future::join_all(cancels),
-        )
-        .await;
+        // SessionEnd hooks run concurrently with the turn-cancellation wait
+        // (DES-G5-109) so both timeouts fit inside the 2 s budget and the
+        // log/audit flushes below still run.
+        let session_ends: Vec<_> = sessions
+            .iter()
+            .map(|session| session.session.fire_session_end_hook())
+            .collect();
+        let (turns, hooks) = tokio::join!(
+            tokio::time::timeout(
+                Duration::from_millis(1800),
+                futures_util::future::join_all(cancels),
+            ),
+            tokio::time::timeout(
+                Duration::from_millis(1200),
+                futures_util::future::join_all(session_ends),
+            ),
+        );
+        let _ = turns;
+        let _ = hooks;
         let mut flushes = Vec::new();
         for session in &sessions {
             // Project whatever the turn wrote before the log writer closes.
@@ -1050,6 +1291,11 @@ impl HostState {
         )
         .await;
         let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;
+        self.lsp.shutdown().await;
+        let _ = tokio::time::timeout(Duration::from_millis(500), self.mcp.shutdown()).await;
+        let _ =
+            tokio::time::timeout(Duration::from_millis(500), self.checkpoints.shutdown_all()).await;
+        self.supervisor.shutdown();
         let _ = tokio::time::timeout(Duration::from_millis(200), self.audit.flush()).await;
         if let Some(access) = self.index.try_access().await {
             let _ = access.writer.flush();
@@ -1064,6 +1310,14 @@ pub fn test_credentials_enabled() -> bool {
         && std::env::var("WINDAGENT_TEST_CREDENTIALS")
             .map(|value| value == "memory")
             .unwrap_or(false)
+}
+
+#[cfg(debug_assertions)]
+fn test_index_delay_ms() -> Option<u64> {
+    std::env::var("WINDAGENT_TEST_INDEX_DELAY_MS")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
 }
 
 pub fn default_settings() -> HostSettings {
@@ -1082,6 +1336,14 @@ pub fn default_settings() -> HostSettings {
         browser: None,
         sandbox: None,
         ui_layout: None,
+        skills: None,
+        mcp_servers: None,
+        hooks: None,
+        memory: None,
+        lsp: None,
+        checkpoints: None,
+        background: None,
+        tray: None,
     }
 }
 
@@ -1128,12 +1390,49 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
         }
     }
     let mut names = HashSet::new();
+    let mut ids = HashSet::new();
     for agent in &settings.acp_agents {
         if agent.name.trim().is_empty() || agent.command.trim().is_empty() {
             return Err("ACP agent cần name và command".to_string());
         }
         if !names.insert(agent.name.trim()) {
             return Err(format!("ACP agent trùng tên: {}", agent.name));
+        }
+        if let Some(id) = agent.id.as_deref().map(str::trim) {
+            if id.is_empty() {
+                return Err("ACP agent id không được rỗng".to_string());
+            }
+            if !ids.insert(id) {
+                return Err(format!("ACP agent trùng id: {id}"));
+            }
+        }
+        for var in &agent.env {
+            if var.name.trim().is_empty() {
+                return Err(format!("ACP agent '{}' có biến env rỗng", agent.name));
+            }
+            // SEC-G5-106: exactly one of plain value / credential reference;
+            // secret-shaped names may only use the credential form.
+            match (&var.value, &var.credential) {
+                (Some(_), None) => {
+                    if windagent_agent::exec::is_scrubbed_variable(std::ffi::OsStr::new(
+                        var.name.trim(),
+                    )) {
+                        return Err(format!(
+                            "ACP agent '{}' biến env '{}' có tên dạng bí mật: chỉ được dùng credential",
+                            agent.name, var.name
+                        ));
+                    }
+                }
+                (None, Some(target)) => {
+                    crate::mcp::naming::validate_credential_target(target)?;
+                }
+                _ => {
+                    return Err(format!(
+                        "ACP agent '{}' biến env '{}' cần đúng một giá trị value hoặc credential",
+                        agent.name, var.name
+                    ));
+                }
+            }
         }
     }
     if settings
@@ -1165,6 +1464,58 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
         && !(1..=20).contains(&web_search.max_results.get())
     {
         return Err("web_search.max_results phải từ 1 đến 20".to_string());
+    }
+    if let Some(mcp_servers) = &settings.mcp_servers {
+        let mut ids = HashSet::new();
+        for server in mcp_servers {
+            let valid_id = crate::mcp::naming::validate_server_id(&server.id)?;
+            if !ids.insert(valid_id) {
+                return Err(format!("MCP server trùng id: {}", server.id));
+            }
+            match &server.transport {
+                windagent_protocol::v3::McpTransport::Stdio { command, env, .. } => {
+                    if command.trim().is_empty() {
+                        return Err(format!("MCP server '{}' thiếu command", server.id));
+                    }
+                    for var in env {
+                        if var.name.trim().is_empty() {
+                            return Err(format!("MCP server '{}' có biến env rỗng", server.id));
+                        }
+                        crate::mcp::naming::validate_credential_target(&var.credential)?;
+                    }
+                }
+                windagent_protocol::v3::McpTransport::Http { url, headers } => {
+                    crate::mcp::net::validate_mcp_url_syntax(url)?;
+                    for header in headers {
+                        if header.name.trim().is_empty() {
+                            return Err(format!("MCP server '{}' có tên header rỗng", server.id));
+                        }
+                        crate::mcp::naming::validate_credential_target(&header.credential)?;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(memory) = &settings.memory
+        && memory.idle_after_s.get() > 86_400
+    {
+        return Err("memory.idle_after_s phải từ 0 đến 86400".to_string());
+    }
+    if let Some(background) = &settings.background {
+        // DES-G5-316: the parallel cap is 1..=6 and every per-run ceiling
+        // must be positive.
+        if !(1..=6).contains(&background.max_parallel_runs.get()) {
+            return Err("background.max_parallel_runs phải từ 1 đến 6".to_string());
+        }
+        if background.per_run_max_turns.get() == 0 {
+            return Err("background.per_run_max_turns phải dương".to_string());
+        }
+        if background.per_run_max_tokens.get() == 0 {
+            return Err("background.per_run_max_tokens phải dương".to_string());
+        }
+        if background.per_run_timeout_secs.get() == 0 {
+            return Err("background.per_run_timeout_secs phải dương".to_string());
+        }
     }
     Ok(())
 }
@@ -1341,6 +1692,54 @@ mod tests {
             .as_mut()
             .expect("web_search")
             .max_results = SafeU64::new(8);
+        assert!(validate_settings(&settings).is_ok());
+    }
+
+    #[test]
+    fn settings_validation_covers_the_m3b_background_fields() {
+        use windagent_protocol::v3::{BackgroundSettings, TraySettings};
+
+        let mut settings = default_settings();
+        // Absent sections mean the DES-G5-316 defaults and are valid.
+        assert!(settings.background.is_none());
+        assert!(settings.tray.is_none());
+        settings.background = Some(BackgroundSettings::default());
+        settings.tray = Some(TraySettings::default());
+        assert!(validate_settings(&settings).is_ok());
+
+        let set_background = |settings: &mut HostSettings, f: &dyn Fn(&mut BackgroundSettings)| {
+            f(settings.background.as_mut().expect("background"));
+        };
+        set_background(&mut settings, &|bg| {
+            bg.max_parallel_runs = SafeU64::new(0);
+        });
+        assert!(validate_settings(&settings).is_err());
+        set_background(&mut settings, &|bg| {
+            bg.max_parallel_runs = SafeU64::new(7);
+        });
+        assert!(validate_settings(&settings).is_err());
+        set_background(&mut settings, &|bg| {
+            bg.max_parallel_runs = SafeU64::new(6);
+        });
+        assert!(validate_settings(&settings).is_ok());
+
+        set_background(&mut settings, &|bg| {
+            bg.per_run_max_turns = SafeU64::new(0);
+        });
+        assert!(validate_settings(&settings).is_err());
+        set_background(&mut settings, &|bg| {
+            bg.per_run_max_turns = SafeU64::new(60);
+            bg.per_run_max_tokens = SafeU64::new(0);
+        });
+        assert!(validate_settings(&settings).is_err());
+        set_background(&mut settings, &|bg| {
+            bg.per_run_max_tokens = SafeU64::new(2_000_000);
+            bg.per_run_timeout_secs = SafeU64::new(0);
+        });
+        assert!(validate_settings(&settings).is_err());
+        set_background(&mut settings, &|bg| {
+            bg.per_run_timeout_secs = SafeU64::new(1800);
+        });
         assert!(validate_settings(&settings).is_ok());
     }
 }

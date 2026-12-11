@@ -27,6 +27,15 @@ use crate::turn::TurnOutcome;
 const MAX_PARALLEL_READS: usize = 4;
 const INLINE_TOOL_LIMIT: usize = 16 * 1024;
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_CONSECUTIVE_EMPTY_NUDGES: usize = 3;
+const CONTINUE_NUDGE_TEXT: &str = "Your last reply was empty or cut off. Continue the task: call a tool or give your final answer.";
+
+/// Marker in the turn error when a background run's per-run turn cap stops
+/// the loop (DES-G5-309); the host executor maps it to the run stop reason.
+pub const BACKGROUND_TURN_CAP_MARKER: &str = "per-run turn cap exceeded";
+/// Marker in the turn error when a background run's per-run token cap stops
+/// the loop (DES-G5-309).
+pub const BACKGROUND_TOKEN_CAP_MARKER: &str = "per-run token cap exceeded";
 
 /// Report persisted as `model_call_finished`.
 #[derive(Debug, Clone)]
@@ -41,9 +50,11 @@ pub struct ModelCallReport {
 
 enum LoopEnd {
     Completed,
+    HookStopped,
     Cancelled,
     Failed(String),
     BudgetExhausted(String),
+    EmptyResponseLimit(String),
 }
 
 enum ModelFailure {
@@ -69,7 +80,9 @@ struct AssembledCall {
 }
 
 struct StreamEnd {
-    tool_calls: Vec<PersistedToolCall>,
+    tool_calls: Vec<(PersistedToolCall, Option<String>)>,
+    text_empty: bool,
+    truncated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +94,7 @@ enum ToolBatchEnd {
 struct CallRuntime {
     call: PersistedToolCall,
     tool: Option<Arc<dyn crate::tools::Tool>>,
-    args: Value,
+    args: Result<Value, String>,
 }
 
 struct ToolRunResult {
@@ -135,12 +148,25 @@ impl Session {
                 self.finish_turn(turn_id, TurnState::Completed, "end_turn", None)
                     .await
             }
+            DriveWait::Done(Ok(LoopEnd::HookStopped)) => {
+                self.finish_turn(turn_id, TurnState::Completed, "hook_stop", None)
+                    .await
+            }
             DriveWait::Done(Ok(LoopEnd::Cancelled)) => self.close_cancelled(turn_id).await,
             DriveWait::Done(Ok(LoopEnd::BudgetExhausted(message))) => {
                 self.finish_turn(
                     turn_id,
                     TurnState::Failed,
                     "budget_exhausted",
+                    Some(message),
+                )
+                .await
+            }
+            DriveWait::Done(Ok(LoopEnd::EmptyResponseLimit(message))) => {
+                self.finish_turn(
+                    turn_id,
+                    TurnState::Failed,
+                    "empty_response_limit",
                     Some(message),
                 )
                 .await
@@ -157,7 +183,10 @@ impl Session {
         }
     }
 
-    async fn close_cancelled(&self, turn_id: &TurnId) -> Result<TurnOutcome, SessionError> {
+    async fn close_cancelled(
+        self: &Arc<Self>,
+        turn_id: &TurnId,
+    ) -> Result<TurnOutcome, SessionError> {
         self.acknowledge_cancel(turn_id).await?;
         let finish = if self.is_shutting_down() {
             self.finish_turn(turn_id, TurnState::Interrupted, "shutdown", None)
@@ -188,11 +217,76 @@ impl Session {
         G: ModelGateway + Send + Sync + 'static,
     {
         let mut step = 1usize;
+        let mut empty_or_truncated_streak = 0usize;
         let mut pinned_model: Option<windagent_protocol::v3::ModelRef> = None;
         let mut pinned_protocol: Option<windagent_protocol::v3::Protocol> = None;
+        self.reset_turn_plan(turn_id);
+        let _ = self.refresh_skills();
+        self.clear_hook_stop(turn_id);
+
+        // DES-G5-109 / DES-G5-110: `UserPromptSubmit` runs once per prompted
+        // turn before the first model call and may block, inject context, or
+        // stop the turn.
+        if let Some(prompt_text) = turn_user_prompt(&self.items()?, turn_id) {
+            let hook_runner = self.tool_hook_runner();
+            let prompt_outcome = hook_runner
+                .on_user_prompt_submit(
+                    crate::hooks::UserPromptHookInput {
+                        session_id: self.id(),
+                        turn_id,
+                        prompt: &prompt_text,
+                    },
+                    cancel,
+                )
+                .await;
+            if cancel.is_cancelled() {
+                return Ok(LoopEnd::Cancelled);
+            }
+            if let Some(reason) = prompt_outcome.blocked {
+                self.complete_item(Item::Error {
+                    item_id: new_item_id(),
+                    turn_id: turn_id.clone(),
+                    message: reason.clone(),
+                })
+                .await?;
+                return Ok(LoopEnd::Failed(reason));
+            }
+            if let Some(ctx) = prompt_outcome.additional_context
+                && !ctx.trim().is_empty()
+            {
+                self.record_hook_context(turn_id, ctx).await?;
+            }
+            if let Some(stop_reason) = prompt_outcome.stop_reason {
+                if !stop_reason.trim().is_empty() {
+                    self.record_hook_context(turn_id, stop_reason).await?;
+                }
+                return Ok(LoopEnd::HookStopped);
+            }
+        }
         loop {
             if cancel.is_cancelled() {
                 return Ok(LoopEnd::Cancelled);
+            }
+            // Background per-run caps (DES-G5-309) fire before the generic
+            // step limit so the executor sees the cap marker.
+            if let Some(options) = self.background_options() {
+                if options
+                    .usage
+                    .calls
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                    >= options.step_limit as u64
+                {
+                    return Ok(LoopEnd::Failed(format!(
+                        "{BACKGROUND_TURN_CAP_MARKER} ({})",
+                        options.step_limit
+                    )));
+                }
+                if options.token_limit > 0 && self.total_tokens_used() > options.token_limit {
+                    return Ok(LoopEnd::Failed(format!(
+                        "{BACKGROUND_TOKEN_CAP_MARKER} ({})",
+                        options.token_limit
+                    )));
+                }
             }
             if step > self.max_steps() {
                 return Ok(LoopEnd::Failed(format!(
@@ -223,7 +317,18 @@ impl Session {
             };
             let compaction = self.compaction()?;
             let items = self.items()?;
-            let system = context::build_system(self.workspace(), compaction.as_ref(), "");
+            let memory_segment = if self.memory_enabled() {
+                crate::memory::build_prompt_memory_segment(self.workspace())
+            } else {
+                None
+            };
+            let skills_catalog = self.skills_catalog()?.text;
+            let extra = context::build_system_extra(&context::SystemExtraSegments {
+                memory: memory_segment.as_deref(), // F7 plugs persistent memory summary here.
+                skills_catalog: skills_catalog.as_deref(),
+                mode_instructions: crate::prompt::mode_instructions(self.mode()?),
+            });
+            let system = context::build_system(self.workspace(), compaction.as_ref(), &extra);
             let messages = context::build_messages(self.workspace(), &items, compaction.as_ref());
             let tools = self.tool_specs()?;
 
@@ -294,7 +399,24 @@ impl Session {
                 temperature: None,
                 reasoning_effort: None,
                 stop: Vec::new(),
+                background: self.is_background(),
             };
+            if let Some(options) = self.background_options()
+                && options
+                    .usage
+                    .calls
+                    .fetch_update(
+                        std::sync::atomic::Ordering::SeqCst,
+                        std::sync::atomic::Ordering::SeqCst,
+                        |used| (used < options.step_limit as u64).then(|| used + 1),
+                    )
+                    .is_err()
+            {
+                return Ok(LoopEnd::Failed(format!(
+                    "{BACKGROUND_TURN_CAP_MARKER} ({})",
+                    options.step_limit
+                )));
+            }
             let stream = self
                 .stream_model_call(
                     gateway.as_ref(),
@@ -311,24 +433,53 @@ impl Session {
                 Err(ModelFailure::BudgetExhausted(message)) => {
                     return Ok(LoopEnd::BudgetExhausted(message));
                 }
-                Ok(StreamModelOutcome {
-                    end: StreamEnd { tool_calls },
-                    model: actual,
-                }) => {
+                Ok(StreamModelOutcome { end, model: actual }) => {
                     if actual != model {
                         pinned_model = Some(actual);
                     }
                     if cancel.is_cancelled() {
                         return Ok(LoopEnd::Cancelled);
                     }
-                    if tool_calls.is_empty() {
-                        return Ok(LoopEnd::Completed);
+                    if let Some(options) = self.background_options()
+                        && self.total_tokens_used() > options.token_limit
+                    {
+                        return Ok(LoopEnd::Failed(format!(
+                            "{BACKGROUND_TOKEN_CAP_MARKER} ({})",
+                            options.token_limit
+                        )));
                     }
+                    if end.tool_calls.is_empty() {
+                        if !end.text_empty && !end.truncated {
+                            if let Some(plan) = self.take_turn_plan(turn_id) {
+                                self.record_plan_proposed(plan, Some(turn_id)).await?;
+                            }
+                            return Ok(LoopEnd::Completed);
+                        }
+                        empty_or_truncated_streak += 1;
+                        if empty_or_truncated_streak > MAX_CONSECUTIVE_EMPTY_NUDGES {
+                            return Ok(LoopEnd::EmptyResponseLimit(
+                                "Model vẫn trả lời rỗng hoặc bị cắt sau 3 lần nhắc tiếp."
+                                    .to_string(),
+                            ));
+                        }
+                        self.persist_continue_nudge(turn_id, CONTINUE_NUDGE_TEXT.to_string())
+                            .await?;
+                        step += 1;
+                        continue;
+                    }
+                    empty_or_truncated_streak = 0;
                     match self
-                        .execute_tool_calls(turn_id, &tool_calls, cancel)
+                        .execute_tool_calls(turn_id, &end.tool_calls, cancel)
                         .await?
                     {
-                        ToolBatchEnd::Continue => {}
+                        ToolBatchEnd::Continue => {
+                            if let Some(stop_reason) = self.take_hook_stop(turn_id) {
+                                if !stop_reason.trim().is_empty() {
+                                    self.record_hook_context(turn_id, stop_reason).await?;
+                                }
+                                return Ok(LoopEnd::HookStopped);
+                            }
+                        }
                         ToolBatchEnd::Cancelled => return Ok(LoopEnd::Cancelled),
                     }
                 }
@@ -361,6 +512,12 @@ impl Session {
         let mut calls: BTreeMap<u32, AssembledCall> = BTreeMap::new();
         let mut usage: Option<Usage> = None;
         let mut stop_reason = "stop".to_string();
+        let mut truncated = false;
+        // DES-G5-202: the <proposed_plan> tag is a plan-mode fallback only, used when
+        // write_plan was not called in this turn.
+        let allow_plan_tag_fallback = self.mode()? == windagent_protocol::v3::SessionMode::Plan
+            && !self.turn_write_plan_called(turn_id);
+        let mut tag_filter = allow_plan_tag_fallback.then(PlanTagFilter::new);
         let mut stream = pin!(gateway.stream(request, cancel.child_token()));
         loop {
             tokio::select! {
@@ -405,14 +562,20 @@ impl Session {
                         }
                         ModelEvent::TextDelta(delta) => {
                             text.push_str(&delta);
-                            self.emit_internal(
-                                SessionUpdate::AgentMessageChunk {
-                                    item_id: assistant_item_id.clone(),
-                                    text: delta,
-                                },
-                                Some(turn_id),
-                            )
-                            .await?;
+                            let visible = match tag_filter.as_mut() {
+                                Some(filter) => filter.push(&delta),
+                                None => delta,
+                            };
+                            if !visible.is_empty() {
+                                self.emit_internal(
+                                    SessionUpdate::AgentMessageChunk {
+                                        item_id: assistant_item_id.clone(),
+                                        text: visible,
+                                    },
+                                    Some(turn_id),
+                                )
+                                .await?;
+                            }
                         }
                         ModelEvent::ReasoningDelta { text: delta, signature: sig } => {
                             reasoning.push_str(&delta);
@@ -456,6 +619,7 @@ impl Session {
                             current.merge(&seen);
                         }
                         ModelEvent::Finish { reason } => {
+                            truncated = reason == FinishReason::Length;
                             stop_reason = finish_reason(reason).to_string();
                         }
                     },
@@ -499,37 +663,98 @@ impl Session {
             }
         }
 
-        let persisted: Vec<PersistedToolCall> = calls
+        let tool_calls: Vec<_> = calls
             .into_values()
             .filter(|call| !call.name.is_empty())
-            .map(|call| PersistedToolCall {
-                tool_call_id: windagent_protocol::v3::ToolCallId::from(if call.id.is_empty() {
-                    format!("call-{}", call.index)
-                } else {
-                    call.id
-                }),
-                tool: call.name,
-                arguments: if call.arguments.trim().is_empty() {
+            .map(|call| {
+                let raw_args = if call.arguments.trim().is_empty() {
                     "{}".to_string()
                 } else {
                     call.arguments
-                },
+                };
+                let (arguments, raw_memory_args) = if call.name == "memory" {
+                    (
+                        windagent_protocol::redaction::redact_secrets(&raw_args).0,
+                        Some(raw_args),
+                    )
+                } else {
+                    (raw_args, None)
+                };
+                let persisted = PersistedToolCall {
+                    tool_call_id: windagent_protocol::v3::ToolCallId::from(if call.id.is_empty() {
+                        format!("call-{}", call.index)
+                    } else {
+                        call.id
+                    }),
+                    tool: call.name,
+                    arguments,
+                };
+                (persisted, raw_memory_args)
             })
             .collect();
 
-        if let Some(usage) = usage {
-            self.observe_usage(usage.input)?;
+        let raw_text_empty = text.trim().is_empty();
+        let fallback_plan = if allow_plan_tag_fallback
+            && tool_calls.is_empty()
+            && !truncated
+            && !cancel.is_cancelled()
+        {
+            crate::plan::extract_proposed_plan_tag(&text)
+        } else {
+            None
+        };
+        let mut displayed_text = text.clone();
+        let mut accepted_tag = false;
+        if let Some((stripped, plan_body)) = fallback_plan
+            && let Ok(written) = crate::plan::write_plan_file(self.workspace(), None, &plan_body)
+        {
+            self.record_turn_plan(
+                turn_id,
+                crate::plan::ProposedPlanRecord {
+                    plan_id: written.plan_id,
+                    path: written.path,
+                    title: written.title,
+                    text: written.text,
+                },
+            );
+            displayed_text = stripped;
+            accepted_tag = true;
         }
-        if !text.is_empty() || !reasoning.is_empty() || !persisted.is_empty() {
+        if let Some(filter) = tag_filter {
+            let tail = filter.finish(accepted_tag);
+            if !tail.is_empty() {
+                self.emit_internal(
+                    SessionUpdate::AgentMessageChunk {
+                        item_id: assistant_item_id.clone(),
+                        text: tail,
+                    },
+                    Some(turn_id),
+                )
+                .await?;
+            }
+        }
+
+        if let Some(seen) = usage {
+            self.observe_usage(seen.input)?;
+        }
+        let (usage_input, usage_output) = usage
+            .map(|seen| (seen.input, seen.output))
+            .unwrap_or((0, 0));
+        self.record_model_usage(usage_input, usage_output);
+        if !displayed_text.is_empty()
+            || !reasoning.is_empty()
+            || !tool_calls.is_empty()
+            || accepted_tag
+        {
             self.complete_item(Item::AssistantMessage {
                 item_id: assistant_item_id,
                 turn_id: turn_id.clone(),
-                text: text.clone(),
+                text: displayed_text,
                 reasoning: (!reasoning.is_empty()).then(|| ReasoningData {
                     text: reasoning.clone(),
                     signature,
                 }),
-                tool_calls: persisted.clone(),
+                tool_calls: tool_calls.iter().map(|(call, _)| call.clone()).collect(),
             })
             .await?;
         }
@@ -549,7 +774,9 @@ impl Session {
             .await?;
         Ok(Ok(StreamModelOutcome {
             end: StreamEnd {
-                tool_calls: persisted,
+                tool_calls,
+                text_empty: raw_text_empty && !accepted_tag,
+                truncated,
             },
             model: effective_model,
         }))
@@ -558,19 +785,25 @@ impl Session {
     async fn execute_tool_calls(
         self: &Arc<Self>,
         turn_id: &TurnId,
-        calls: &[PersistedToolCall],
+        calls: &[(PersistedToolCall, Option<String>)],
         cancel: &CancellationToken,
     ) -> Result<ToolBatchEnd, SessionError> {
         let mut runtimes = Vec::with_capacity(calls.len());
-        for call in calls {
+        for (call, raw_memory_args) in calls {
             let tool = self.tool(&call.tool)?;
-            let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
-            let title = tool_title(&call.tool, &args);
+            let args = parse_tool_arguments(&call.arguments);
+            let title = match &args {
+                Ok(value) => tool_title(&call.tool, value),
+                Err(_) => call.tool.clone(),
+            };
             let kind = tool
                 .as_ref()
                 .map(|tool| tool.manifest().kind)
                 .unwrap_or(ToolKind::Other);
-            let args_preview = preview_json(&args);
+            let args_preview = match &args {
+                Ok(value) => preview_json(value),
+                Err(_) => String::new(),
+            };
             self.emit_internal(
                 SessionUpdate::ToolCall {
                     item_id: new_item_id(),
@@ -586,7 +819,9 @@ impl Session {
             runtimes.push(CallRuntime {
                 call: call.clone(),
                 tool,
-                args,
+                args: raw_memory_args
+                    .as_deref()
+                    .map_or(args, parse_tool_arguments),
             });
         }
 
@@ -599,6 +834,15 @@ impl Session {
             });
 
         for chunk in reads.chunks(MAX_PARALLEL_READS) {
+            if cancel.is_cancelled() {
+                return Ok(ToolBatchEnd::Cancelled);
+            }
+            // Peek (take + restore; the post-batch check in drive_turn
+            // consumes the flag) so a hook-stopped turn starts no new group.
+            if let Some(reason) = self.take_hook_stop(turn_id) {
+                self.request_hook_stop(turn_id, reason);
+                return Ok(ToolBatchEnd::Continue);
+            }
             let futures = chunk
                 .iter()
                 .map(|runtime| self.execute_one(turn_id, runtime, cancel));
@@ -614,6 +858,16 @@ impl Session {
         }
         let mut index = 0usize;
         while index < others.len() {
+            if cancel.is_cancelled() {
+                return Ok(ToolBatchEnd::Cancelled);
+            }
+            // Peek (take + restore; the post-batch check in drive_turn
+            // consumes the flag) so a hook-stopped turn runs no remaining
+            // call of this batch, sequential or parallel group alike.
+            if let Some(reason) = self.take_hook_stop(turn_id) {
+                self.request_hook_stop(turn_id, reason);
+                return Ok(ToolBatchEnd::Continue);
+            }
             // Up to three consecutive `spawn_agent` calls of one step run in
             // parallel (DES-G3-033); every other non-read tool stays
             // sequential in model order.
@@ -673,18 +927,24 @@ impl Session {
         runtime: &CallRuntime,
         cancel: &CancellationToken,
     ) -> Result<ToolRunResult, SessionError> {
+        let args = match &runtime.args {
+            Ok(args) => args,
+            Err(parse_error) => {
+                return Ok(tool_result(
+                    runtime,
+                    ToolOutcome::error(format!(
+                        "Invalid JSON arguments for tool {}: {parse_error}. Re-issue the call with a valid JSON object.",
+                        runtime.call.tool
+                    )),
+                ));
+            }
+        };
         let Some(tool) = runtime.tool.clone() else {
             return Ok(tool_result(
                 runtime,
                 ToolOutcome::error(format!("Công cụ không tồn tại: {}", runtime.call.tool)),
             ));
         };
-        if runtime.args.is_null() {
-            return Ok(tool_result(
-                runtime,
-                ToolOutcome::error("Tham số công cụ không phải JSON hợp lệ.".to_string()),
-            ));
-        }
         let base_ctx = ToolContext {
             session: Arc::clone(self),
             workspace: Arc::clone(self.workspace()),
@@ -695,7 +955,7 @@ impl Session {
             secret_approved: false,
             network_approved: false,
         };
-        let actions = match tool.actions(&runtime.args, &base_ctx) {
+        let actions = match tool.actions(args, &base_ctx) {
             Ok(actions) => actions,
             Err(error) => {
                 return Ok(tool_result(
@@ -704,13 +964,80 @@ impl Session {
                 ));
             }
         };
+        // Mode gate (DES-G5-102, DES-G5-201): runs after argument parsing and
+        // tool.actions(), before hooks and policy evaluation.
+        let session_mode = self.mode()?;
+        if let Err(reason) = crate::mode_gate::mode_gate_check(
+            session_mode,
+            &runtime.call.tool,
+            tool.manifest().kind,
+            args,
+            &actions,
+            self.workspace().root(),
+        ) {
+            release_spawn_claim(self, &runtime.call.tool, args);
+            return Ok(tool_result(runtime, ToolOutcome::error(reason)));
+        }
+        let configured_hook = self.configured_tool_hook_runner();
+        // A configured hook can write even when the tool itself is read-only.
+        if configured_hook.is_some() {
+            self.ensure_turn_start_checkpoint(turn_id).await;
+            if cancel.is_cancelled() {
+                release_spawn_claim(self, &runtime.call.tool, args);
+                return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+            }
+        }
+        // Before-tool hook call site (TASK-G5-004, DES-G5-110): placed after
+        // the mode gate and before policy evaluation (no-op until F6).
+        let waited_for_hook = configured_hook.is_some();
+        let hook_runner = configured_hook.unwrap_or_else(|| self.tool_hook_runner());
+        if let crate::hooks::BeforeToolDecision::Block { reason } = hook_runner
+            .before_tool(
+                crate::hooks::BeforeToolHookInput {
+                    session_id: self.id(),
+                    turn_id,
+                    tool_call_id: &runtime.call.tool_call_id,
+                    tool_name: &runtime.call.tool,
+                    tool_kind: tool.manifest().kind,
+                    args,
+                },
+                cancel,
+            )
+            .await
+        {
+            release_spawn_claim(self, &runtime.call.tool, args);
+            return Ok(tool_result(runtime, ToolOutcome::error(reason)));
+        }
         let rules = self.rules()?;
         let mut asks: Vec<Ask> = Vec::new();
         for action in &actions {
             match evaluate(action, &rules) {
-                Decision::Allow => {}
+                Decision::Allow => {
+                    // Background guard may downgrade an Allow the policy
+                    // grants interactively (private browser targets,
+                    // MCP servers outside the schedule allow-list, external
+                    // agents outside `delegate_agents`) to needs_approval.
+                    if let Some(guard) = self.background_guard() {
+                        match guard
+                            .on_decision(self, action, &Decision::Allow, args, &runtime.call.tool)
+                            .await
+                        {
+                            crate::permission::BackgroundVerdict::Allow
+                            | crate::permission::BackgroundVerdict::AutoAllow => {}
+                            crate::permission::BackgroundVerdict::Deny(reason) => {
+                                release_spawn_claim(self, &runtime.call.tool, args);
+                                return Ok(tool_result(runtime, ToolOutcome::error(reason)));
+                            }
+                            crate::permission::BackgroundVerdict::NeedsApproval(pending) => {
+                                self.record_background_pending(pending);
+                                release_spawn_claim(self, &runtime.call.tool, args);
+                                return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+                            }
+                        }
+                    }
+                }
                 Decision::Deny { reason } => {
-                    release_spawn_claim(self, &runtime.call.tool, &runtime.args);
+                    release_spawn_claim(self, &runtime.call.tool, args);
                     return Ok(tool_result(
                         runtime,
                         ToolOutcome::error(format!("Bị chặn bởi chính sách: {reason}")),
@@ -724,7 +1051,8 @@ impl Session {
                     category,
                     reason,
                     details,
-                    outside: outside_target(action, &runtime.args, self.workspace()),
+                    outside: outside_target(action, args, self.workspace()),
+                    action: action.clone(),
                 }),
             }
         }
@@ -738,6 +1066,7 @@ impl Session {
                 reason: "Thao tác cần bạn xác nhận.".to_string(),
                 details: Vec::new(),
                 outside: None,
+                action: windagent_policy::Action::Other,
             });
             let mut paths: Vec<String> = Vec::new();
             for ask in &asks {
@@ -747,81 +1076,144 @@ impl Session {
                     }
                 }
             }
-            let request_id = new_request_id();
-            let hash = action_hash(&runtime.call.tool, &runtime.args);
-            let pending = self.permissions().request(
-                request_id.clone(),
-                self.id(),
-                turn_id,
-                &runtime.call.tool_call_id,
-                &hash,
-            );
-            let Ok(pending) = pending else {
-                return Ok(tool_result(
-                    runtime,
-                    ToolOutcome::error("Không tạo được token duyệt.".to_string()),
-                ));
-            };
-            let command = runtime
-                .args
-                .get("command")
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            self.emit_permission_requested(
-                &request_id,
-                &runtime.call.tool_call_id,
-                chosen.category,
-                chosen.reason.clone(),
-                paths,
-                command,
-                pending.token.clone(),
-                turn_id,
-            )
-            .await?;
-            let outcome = self.permissions().wait(&request_id, cancel).await;
-            match outcome {
-                crate::permission::WaitOutcome::Allow => {
-                    self.emit_permission_resolved(
-                        &request_id,
-                        PermissionDecision::AllowOnce,
-                        PermissionResolvedBy::User,
-                        turn_id,
-                    )
-                    .await?;
-                    secret_approved = chosen.category == PermissionCategory::SecretFile;
-                    outside_approved = chosen.outside.clone();
-                    network_approved = chosen.category == PermissionCategory::PrivateNetwork;
+            // Background sessions never mint broker tokens: the host guard
+            // auto-allows the DES-G5-308 table groups (audited host-side)
+            // or stops the attempt at needs_approval.
+            let mut background_handled = false;
+            if let Some(guard) = self.background_guard() {
+                for ask in &asks {
+                    let ask_decision = Decision::Ask {
+                        category: ask.category,
+                        reason: ask.reason.clone(),
+                        details: ask.details.clone(),
+                    };
+                    match guard
+                        .on_decision(self, &ask.action, &ask_decision, args, &runtime.call.tool)
+                        .await
+                    {
+                        crate::permission::BackgroundVerdict::Allow
+                        | crate::permission::BackgroundVerdict::AutoAllow => {}
+                        crate::permission::BackgroundVerdict::Deny(reason) => {
+                            release_spawn_claim(self, &runtime.call.tool, args);
+                            return Ok(tool_result(runtime, ToolOutcome::error(reason)));
+                        }
+                        crate::permission::BackgroundVerdict::NeedsApproval(pending) => {
+                            self.record_background_pending(pending);
+                            release_spawn_claim(self, &runtime.call.tool, args);
+                            return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+                        }
+                    }
                 }
-                crate::permission::WaitOutcome::Deny => {
-                    self.emit_permission_resolved(
-                        &request_id,
-                        PermissionDecision::Deny,
-                        PermissionResolvedBy::User,
-                        turn_id,
-                    )
-                    .await?;
-                    release_spawn_claim(self, &runtime.call.tool, &runtime.args);
+                secret_approved = asks
+                    .iter()
+                    .any(|ask| ask.category == PermissionCategory::SecretFile);
+                outside_approved = asks.iter().find_map(|ask| ask.outside.clone());
+                network_approved = asks
+                    .iter()
+                    .any(|ask| ask.category == PermissionCategory::PrivateNetwork);
+                background_handled = true;
+            }
+            if !background_handled {
+                let request_id = new_request_id();
+                let hash = action_hash(&runtime.call.tool, args);
+                let pending = self.permissions().request(
+                    request_id.clone(),
+                    self.id(),
+                    turn_id,
+                    &runtime.call.tool_call_id,
+                    &hash,
+                );
+                let Ok(pending) = pending else {
                     return Ok(tool_result(
                         runtime,
-                        ToolOutcome::error("Người dùng từ chối".to_string()),
+                        ToolOutcome::error("Không tạo được token duyệt.".to_string()),
                     ));
-                }
-                crate::permission::WaitOutcome::Cancelled => {
-                    self.emit_permission_resolved(
-                        &request_id,
-                        PermissionDecision::Deny,
-                        PermissionResolvedBy::Cancel,
-                        turn_id,
-                    )
-                    .await?;
-                    release_spawn_claim(self, &runtime.call.tool, &runtime.args);
-                    return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+                };
+                let command = args
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                self.emit_permission_requested(
+                    &request_id,
+                    &runtime.call.tool_call_id,
+                    chosen.category,
+                    chosen.reason.clone(),
+                    paths,
+                    command,
+                    pending.token.clone(),
+                    turn_id,
+                )
+                .await?;
+                let outcome = self.permissions().wait(&request_id, cancel).await;
+                match outcome {
+                    crate::permission::WaitOutcome::Allow => {
+                        self.emit_permission_resolved(
+                            &request_id,
+                            PermissionDecision::AllowOnce,
+                            PermissionResolvedBy::User,
+                            turn_id,
+                        )
+                        .await?;
+                        // SEC-G5-004: "remember" applies only to MCP tool calls.
+                        if self.permissions().take_remember(&request_id) {
+                            for action in &actions {
+                                if let windagent_policy::Action::ExternalToolCall {
+                                    server,
+                                    tool,
+                                    schema_hash,
+                                    ..
+                                } = action
+                                {
+                                    self.remember_mcp_approval(windagent_policy::McpApprovalKey {
+                                        server: server.clone(),
+                                        tool: tool.clone(),
+                                        schema_hash: schema_hash.clone(),
+                                    })?;
+                                }
+                            }
+                        }
+                        secret_approved = chosen.category == PermissionCategory::SecretFile;
+                        outside_approved = chosen.outside.clone();
+                        network_approved = chosen.category == PermissionCategory::PrivateNetwork;
+                    }
+                    crate::permission::WaitOutcome::Deny => {
+                        self.emit_permission_resolved(
+                            &request_id,
+                            PermissionDecision::Deny,
+                            PermissionResolvedBy::User,
+                            turn_id,
+                        )
+                        .await?;
+                        release_spawn_claim(self, &runtime.call.tool, args);
+                        return Ok(tool_result(
+                            runtime,
+                            ToolOutcome::error("Người dùng từ chối".to_string()),
+                        ));
+                    }
+                    crate::permission::WaitOutcome::Cancelled => {
+                        self.emit_permission_resolved(
+                            &request_id,
+                            PermissionDecision::Deny,
+                            PermissionResolvedBy::Cancel,
+                            turn_id,
+                        )
+                        .await?;
+                        release_spawn_claim(self, &runtime.call.tool, args);
+                        return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+                    }
                 }
             }
         }
         // GAP-12/16: re-check cancel right before executing.
         if cancel.is_cancelled() {
             return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+        }
+        if !waited_for_hook && !matches!(tool.manifest().kind, ToolKind::Read | ToolKind::Search) {
+            self.ensure_turn_start_checkpoint(turn_id).await;
+            if cancel.is_cancelled() {
+                release_spawn_claim(self, &runtime.call.tool, args);
+                return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+            }
         }
         let ctx = ToolContext {
             session: Arc::clone(self),
@@ -833,9 +1225,34 @@ impl Session {
             secret_approved,
             network_approved,
         };
-        let mut outcome = tool.execute(&ctx, runtime.args.clone()).await;
+        let mut outcome = tool.execute(&ctx, args.clone()).await;
         if cancel.is_cancelled() {
             outcome = ToolOutcome::cancelled();
+        } else {
+            // After-tool hook call site (TASK-G5-004, DES-G5-110): runs after
+            // tool execution and before recording the tool result (no-op until F6).
+            let effect = hook_runner
+                .after_tool(
+                    crate::hooks::AfterToolHookInput {
+                        session_id: self.id(),
+                        turn_id,
+                        tool_call_id: &runtime.call.tool_call_id,
+                        tool_name: &runtime.call.tool,
+                        tool_kind: tool.manifest().kind,
+                        args,
+                        outcome: &outcome,
+                    },
+                    cancel,
+                )
+                .await;
+            if let Some(extra_context) = effect.additional_context
+                && !extra_context.trim().is_empty()
+            {
+                if !outcome.text.is_empty() {
+                    outcome.text.push_str("\n\n");
+                }
+                outcome.text.push_str(extra_context.trim());
+            }
         }
         Ok(tool_result(runtime, outcome))
     }
@@ -846,13 +1263,20 @@ impl Session {
         result: &ToolRunResult,
     ) -> Result<(), SessionError> {
         let path = path_attribute(&result.call.arguments);
-        let wrapped = wrap_untrusted(
-            &result.tool_name,
-            path.as_deref(),
-            &result.outcome.text,
-            result.outcome.untrusted_source.as_deref(),
-            result.outcome.untrusted_url.as_deref(),
-        );
+        let mut wrapped = if result.outcome.skip_untrusted {
+            result.outcome.text.clone()
+        } else {
+            wrap_untrusted(
+                &result.tool_name,
+                path.as_deref(),
+                &result.outcome.text,
+                result.outcome.untrusted_source.as_deref(),
+                result.outcome.untrusted_url.as_deref(),
+            )
+        };
+        if result.tool_name == "memory" {
+            wrapped = windagent_protocol::redaction::redact_secrets(&wrapped).0;
+        }
         let inline_limit = result.outcome.inline_limit.unwrap_or(INLINE_TOOL_LIMIT);
         let (inline, content_ref) = fit_inline(
             self,
@@ -897,6 +1321,7 @@ struct Ask {
     reason: String,
     details: Vec<String>,
     outside: Option<String>,
+    action: windagent_policy::Action,
 }
 
 fn tool_result(runtime: &CallRuntime, outcome: ToolOutcome) -> ToolRunResult {
@@ -955,6 +1380,28 @@ fn outside_target(
     }
 }
 
+fn parse_tool_arguments(raw: &str) -> Result<Value, String> {
+    match serde_json::from_str::<Value>(raw) {
+        Ok(value) if value.is_object() => Ok(value),
+        Ok(other) => Err(format!(
+            "expected a JSON object, got {}",
+            json_kind_name(&other)
+        )),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn json_kind_name(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
 fn finish_reason(reason: FinishReason) -> &'static str {
     match reason {
         FinishReason::Stop => "stop",
@@ -968,6 +1415,11 @@ fn finish_reason(reason: FinishReason) -> &'static str {
 fn tool_title(name: &str, args: &Value) -> String {
     if let Some(path) = args.get("path").and_then(Value::as_str) {
         return format!("{name}: {path}");
+    }
+    if name == "activate_skill"
+        && let Some(skill) = args.get("name").and_then(Value::as_str)
+    {
+        return format!("{name}: {}", truncate_chars(skill, 80));
     }
     if let Some(command) = args.get("command").and_then(Value::as_str) {
         return format!("{name}: {}", truncate_chars(command, 80));
@@ -1083,12 +1535,38 @@ where
     Ok(text)
 }
 
+fn turn_user_prompt(items: &[(u64, Item)], turn_id: &TurnId) -> Option<String> {
+    items.iter().rev().find_map(|(_, item)| match item {
+        Item::UserMessage {
+            turn_id: item_turn_id,
+            content,
+            system: false,
+            ..
+        } if item_turn_id == turn_id => {
+            let text = content
+                .iter()
+                .filter_map(|block| match block {
+                    windagent_protocol::v3::ContentBlock::Text { text } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            Some(text)
+        }
+        _ => None,
+    })
+}
+
 fn latest_user_prompt(items: &[(u64, Item)]) -> String {
     items
         .iter()
         .rev()
         .find_map(|(_, item)| match item {
-            Item::UserMessage { content, .. } => {
+            Item::UserMessage {
+                content,
+                system: false,
+                ..
+            } => {
                 let text = content
                     .iter()
                     .filter_map(|block| match block {
@@ -1114,16 +1592,19 @@ fn build_auto_context_summary(
     {
         summary.push_str(compaction.summary.trim());
     }
-    let last_user_seq = items
-        .iter()
-        .rev()
-        .find_map(|(seq, item)| matches!(item, Item::UserMessage { .. }).then_some(*seq));
+    let last_user_seq = items.iter().rev().find_map(|(seq, item)| {
+        matches!(item, Item::UserMessage { system: false, .. }).then_some(*seq)
+    });
     for (seq, item) in items {
         if Some(*seq) == last_user_seq {
             continue;
         }
         let line = match item {
-            Item::UserMessage { content, .. } => {
+            Item::UserMessage {
+                content,
+                system: false,
+                ..
+            } => {
                 let text = content
                     .iter()
                     .filter_map(|block| match block {
@@ -1151,4 +1632,97 @@ fn build_auto_context_summary(
         .chars()
         .take(windagent_gateway::auto::MAX_CONTEXT_SUMMARY_CHARS)
         .collect()
+}
+
+const PROPOSED_PLAN_OPEN: &str = "<proposed_plan>";
+const PROPOSED_PLAN_CLOSE: &str = "</proposed_plan>";
+
+/// Streams assistant text chunks while buffering the first balanced
+/// `<proposed_plan>…</proposed_plan>` block so accepted fallback plans are
+/// stripped from visible chunks and unclosed tags are flushed verbatim.
+enum PlanTagFilter {
+    Searching { pending: String },
+    InsideTag { captured: String },
+    Done { captured_raw: String },
+}
+
+impl PlanTagFilter {
+    fn new() -> Self {
+        Self::Searching {
+            pending: String::new(),
+        }
+    }
+
+    fn push(&mut self, delta: &str) -> String {
+        match self {
+            Self::Searching { pending } => {
+                pending.push_str(delta);
+                if let Some(open_idx) = pending.find(PROPOSED_PLAN_OPEN) {
+                    let mut emit = pending[..open_idx].to_string();
+                    let captured = pending[open_idx..].to_string();
+                    if let Some(close_rel) =
+                        captured[PROPOSED_PLAN_OPEN.len()..].find(PROPOSED_PLAN_CLOSE)
+                    {
+                        let close_end =
+                            PROPOSED_PLAN_OPEN.len() + close_rel + PROPOSED_PLAN_CLOSE.len();
+                        let raw_block = captured[..close_end].to_string();
+                        emit.push_str(&captured[close_end..]);
+                        *self = Self::Done {
+                            captured_raw: raw_block,
+                        };
+                    } else {
+                        *self = Self::InsideTag { captured };
+                    }
+                    return emit;
+                }
+                let keep = partial_open_suffix_len(pending);
+                let emit_end = pending.len() - keep;
+                let emit = pending[..emit_end].to_string();
+                pending.drain(..emit_end);
+                emit
+            }
+            Self::InsideTag { captured } => {
+                captured.push_str(delta);
+                if let Some(close_rel) =
+                    captured[PROPOSED_PLAN_OPEN.len()..].find(PROPOSED_PLAN_CLOSE)
+                {
+                    let close_end =
+                        PROPOSED_PLAN_OPEN.len() + close_rel + PROPOSED_PLAN_CLOSE.len();
+                    let raw_block = captured[..close_end].to_string();
+                    let after = captured[close_end..].to_string();
+                    *self = Self::Done {
+                        captured_raw: raw_block,
+                    };
+                    return after;
+                }
+                String::new()
+            }
+            Self::Done { .. } => delta.to_string(),
+        }
+    }
+
+    fn finish(self, accepted_tag: bool) -> String {
+        match self {
+            Self::Searching { pending } => pending,
+            Self::InsideTag { captured } => captured,
+            Self::Done { captured_raw } => {
+                if accepted_tag {
+                    String::new()
+                } else {
+                    captured_raw
+                }
+            }
+        }
+    }
+}
+
+fn partial_open_suffix_len(text: &str) -> usize {
+    let max_check = text.len().min(PROPOSED_PLAN_OPEN.len().saturating_sub(1));
+    for len in (1..=max_check).rev() {
+        let start = text.len() - len;
+        if text.is_char_boundary(start) && PROPOSED_PLAN_OPEN.starts_with(&text[start..]) {
+            return len;
+        }
+    }
+    0
 }

@@ -15,9 +15,11 @@ import type { PermissionCategory, PermissionDecision } from "../../generated/pro
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
 import type { PermissionRequested } from "../../state/sessionStore";
+import { activateOnEnter } from "../planning/RadioGroup";
 import {
   answerPermission,
   browserAskDetails,
+  canRememberPermission,
   permissionErrorKind,
   type PermissionErrorKind,
 } from "./permissionActions";
@@ -40,14 +42,16 @@ const CATEGORY_ICONS: Record<PermissionCategory, typeof Trash2> = {
 export function PermissionCard({ request }: { request: PermissionRequested }) {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [remember, setRemember] = useState(false);
   const [error, setError] = useState<PermissionErrorKind | null>(null);
+  const allowRemember = canRememberPermission(request);
 
   async function answer(decision: PermissionDecision) {
     if (busy || sent) return;
     setBusy(true);
     setError(null);
     try {
-      await answerPermission(activeHost(), request, decision);
+      await answerPermission(activeHost(), request, decision, decision === "allow_once" && remember);
       setSent(true);
     } catch (caught) {
       setError(permissionErrorKind(caught));
@@ -121,6 +125,19 @@ export function PermissionCard({ request }: { request: PermissionRequested }) {
             ))}
           </ul>
         </div>
+      ) : null}
+      {allowRemember ? (
+        <label className="permission-remember">
+          <input
+            type="checkbox"
+            data-testid="permission-remember"
+            checked={remember}
+            disabled={busy || sent}
+            onChange={(event) => setRemember(event.currentTarget.checked)}
+            onKeyDown={activateOnEnter}
+          />
+          <span>{vi.permissions.rememberMcp}</span>
+        </label>
       ) : null}
       {errorText ? <p className="error-text">{errorText}</p> : null}
       {sent ? <p className="muted">{vi.permissions.waiting}</p> : null}

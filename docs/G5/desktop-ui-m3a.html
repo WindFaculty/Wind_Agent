@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G5-008">
+  <meta name="winddoc:type" content="design">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="architecture">
+  <meta name="winddoc:revision" content="1">
+  <title>Giao diện desktop M3a · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G5 · Kiến trúc M3</a></li>
+        <li aria-current="page">Giao diện desktop M3a</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="desktop-ui-m3a.html" aria-current="page">Giao diện desktop M3a</a></li>
+        <li><a href="baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G5-008" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">WindAgent · G5 · Thiết kế M3a</p>
+          <h1>Giao diện desktop M3a</h1>
+          <p class="lede">Đặc tả giao diện desktop thêm cho M3a trên khung M2: chuyển chế độ, tab Plan và bảng spec, màn hình Skills/MCP/Hooks, xem memory, dòng thời gian checkpoint, trạng thái MCP/LSP, quyền ghi của workspace (thu hồi và cấp lại) và mở workspace không chờ chỉ mục.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G5-008</code></dd></div>
+            <div><dt>Loại</dt><dd>design</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>architecture</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <section id="vi-tri">
+            <h2>Vị trí trong thiết kế M3a</h2>
+            <p>Trang đặc tả phần giao diện desktop thêm cho M3a trên khung M2 đã có (activity bar, side view, nhóm trung tâm, info pane năm tab, thanh trạng thái): bộ chuyển chế độ và tab Plan, bảng spec, ba màn hình cấu hình Skills/MCP/Hooks trong Cài đặt, xem và quản lý memory, dòng thời gian checkpoint, trạng thái LSP/MCP trên thanh trạng thái, ô thu hồi quyền ghi và cách mở workspace không chờ chỉ mục. Giao diện giữ tiếng Việt qua <code>src/i18n/vi.ts</code>; mọi chuỗi mới thêm khóa tiếng Việt, không thêm tiếng Anh hiển thị. Hình dạng dây nằm ở <a href="protocol-v3-m3a.html">trang giao thức M3a</a>; trang này chỉ nói người dùng thấy và bấm gì.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-ui-m3a">
+              <table>
+                <caption id="caption-ui-m3a">Mười hai thực thể giao diện M3a</caption>
+                <thead><tr><th scope="col">Thực thể</th><th scope="col">Trạng thái</th><th scope="col">Nội dung</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><a href="#UI-G5-001">UI-G5-001 · Bộ chuyển chế độ ở composer</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Phân đoạn Thường/Plan/Spec cạnh ô chọn model; khóa khi đang chạy lượt</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-002">UI-G5-002 · Tab Plan và thực thi plan</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Toàn văn plan, mở trong editor để sửa, nút thực thi tại đây/phiên mới</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-003">UI-G5-003 · Bảng spec và task</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Ba tệp spec mở trong editor, bảng task kèm trạng thái và nút thực thi</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-004">UI-G5-004 · Màn hình Skills</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Ba nguồn, bật/tắt, cảnh báo bị che, cài hai pha với xem trước, tạo/sửa skill authored</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-005">UI-G5-005 · Màn hình MCP</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Thẻ server theo transport, trạng thái và số tool chỉ-đọc/phải hỏi, đăng nhập, nhập cấu hình</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-006">UI-G5-006 · Màn hình Hooks</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Hook theo sự kiện, dấu chưa duyệt và lệch hash, hộp duyệt kèm script được tham chiếu</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-007">UI-G5-007 · Xem memory</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Hai phạm vi, dấu Mới, bằng chứng, sửa/xóa, hoàn tác mẻ trích xuất</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-008">UI-G5-008 · Dòng thời gian checkpoint</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Mốc theo lượt, diff theo mốc cơ sở mặc định, hộp khôi phục kèm chọn tệp và cảnh báo</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-009">UI-G5-009 · Trạng thái MCP và LSP</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Đoạn trạng thái trên thanh trạng thái, hộp hỏi cài language server</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-010">UI-G5-010 · Quyền ghi workspace</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Trạng thái theo workspace trong Cài đặt, thu hồi và cấp lại quyền, hộp xác nhận nêu tiến trình đang chạy</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-011">UI-G5-011 · Mở workspace và cảnh báo agent ngoài</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Màn hình hiện trước, danh sách phiên điền sau; cảnh báo khác màu với lỗi</td></tr>
+                  <tr><th scope="row"><a href="#UI-G5-012">UI-G5-012 · Truy cập và ghi chú triển khai</a></th><td><span class="chip" data-state="draft">Draft</span></td><td>Radio group cho chế độ, focus cho hộp thoại, khóa i18n mới</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="che-do-plan">
+            <h2>Chế độ, plan và spec</h2>
+
+            <section id="UI-G5-001" data-type="ui" data-status="draft">
+              <h3>UI-G5-001 · Bộ chuyển chế độ ở composer</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> cho người dùng chọn chế độ của phiên ngay tại nơi gửi prompt, thấy chế độ hiện tại kể cả khi mở lại phiên cũ.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Một cụm ba lựa chọn dạng phân đoạn đặt cạnh ô chọn model của composer: <strong>Thường</strong>, <strong>Plan</strong>, <strong>Spec</strong>. Chế độ hiện tại lấy từ trạng thái phiên (sự kiện <code>ModeChanged</code> gần nhất); phiên chỉ đọc thì cụm mờ kèm chú thích.</li>
+                    <li>Chọn <strong>Plan</strong>/<strong>Spec</strong> gọi <code>session/set_mode</code>; khi đang có lượt chạy, cụm bị khóa và tiêu đề chuột giải thích “Đang chạy lượt — đổi chế độ sau khi lượt dừng”. Lỗi <code>workspace_busy</code> hiện thành dòng lỗi nhỏ dưới composer như các lỗi gửi hiện có.</li>
+                    <li>Ở <code>plan</code>/<code>spec</code>, placeholder của ô nhập đổi thành lời nhắc lập plan ở chế độ chỉ đọc, kèm biểu tượng khóa nhỏ ở đầu cụm — chữ kèm icon, không chỉ dựa vào màu.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-005" data-relation="references" href="../adr/ADR-G5-005-plan-mode-specs.html#ADR-G5-005">ADR-G5-005 · Plan mode và spec đầy đủ</a> ·
+                  <a data-ref="REQ-M3A-006" data-relation="references" href="index.html#REQ-M3A-006">REQ-M3A-006 · Plan mode</a> ·
+                  <a data-ref="DES-G5-006" data-relation="references" href="protocol-v3-m3a.html#DES-G5-006">DES-G5-006 · session/set_mode và plan/execute</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-002" data-type="ui" data-status="draft">
+              <h3>UI-G5-002 · Tab Plan và thực thi plan</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> hiện plan đã đề xuất để duyệt/sửa và thực thi bằng hai lựa chọn của ADR-G5-005; thay cho tab Plan hiện chỉ hiện danh sách todo (<code>PlanPanel</code> trong <code>InfoPane.tsx</code>).</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Khi phiên có <code>PlanProposed</code> gần nhất chưa thực thi, tab Plan hiện toàn văn plan dạng Markdown đọc được, tiêu đề plan, đường dẫn tệp và hai nút <strong>Thực thi tại đây</strong>, <strong>Thực thi ở phiên mới</strong>; kèm nút <strong>Mở trong editor</strong> để sửa trước khi duyệt. Chưa có plan thì tab vẫn hiện todo như hiện nay ở nửa dưới, với dòng hướng dẫn ngắn vào chế độ Plan.</li>
+                    <li>Bấm thực thi gọi <code>plan/execute</code> với <code>place</code> tương ứng. Chỉ với <code>place: "here"</code> cụm chế độ của phiên gốc mới chuyển về Thường; với <code>place: "new_session"</code> phiên gốc vẫn ở Plan và giao diện không đặt lại chỉ báo chế độ của phiên gốc. Tab Plan đánh dấu plan đã thực thi theo <code>PlanExecuted</code> trong log của phiên gốc (đọc lại được, không cho thực thi lần hai — nút mờ kèm chú thích).</li>
+                    <li>Plan đang chờ duyệt hiện badge số trên tab Plan của info pane.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-005" data-relation="references" href="../adr/ADR-G5-005-plan-mode-specs.html#ADR-G5-005">ADR-G5-005 · Plan mode và spec đầy đủ</a> ·
+                  <a data-ref="REQ-M3A-006" data-relation="references" href="index.html#REQ-M3A-006">REQ-M3A-006 · Plan mode</a> ·
+                  <a data-ref="DES-G5-202" data-relation="references" href="agent-quality-m3a.html#DES-G5-202">DES-G5-202 · Plan nhẹ và duyệt plan</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-003" data-type="ui" data-status="draft">
+              <h3>UI-G5-003 · Bảng spec và task</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> cho việc lớn thấy ba tệp spec và tiến độ từng task, làm tiếp được khi quay lại phiên.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Trong tab Plan, phía trên todo: tên spec và ba liên kết <code>requirements.md</code>, <code>design.md</code>, <code>tasks.md</code> mở trong editor. Dưới là bảng task: cột trạng thái (chip chữ: Chưa làm / Đang làm / Xong / Lỗi / Bị chặn), tiêu đề, phụ thuộc hiển thị dạng tên task, việc bị chặn bởi phụ thuộc chưa xong.</li>
+                    <li>Mỗi dòng task có nút <strong>Thực thi task này</strong> (gọi <code>plan/execute</code> với <code>target.kind: spec</code> và <code>task_id</code>) và menu trạng thái để người dùng tự đổi qua <code>spec/update_task</code>; đổi sang <code>done</code> khi phụ thuộc chưa xong bị từ chối với lý do hiện ngay tại dòng.</li>
+                    <li>Dữ liệu từ <code>spec/get</code> lúc mở và cập nhật theo từng <code>SpecUpdated</code>; không có spec thì khối này không hiện.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-005" data-relation="references" href="../adr/ADR-G5-005-plan-mode-specs.html#ADR-G5-005">ADR-G5-005 · Plan mode và spec đầy đủ</a> ·
+                  <a data-ref="REQ-M3A-007" data-relation="references" href="index.html#REQ-M3A-007">REQ-M3A-007 · Spec mode</a> ·
+                  <a data-ref="DES-G5-203" data-relation="references" href="agent-quality-m3a.html#DES-G5-203">DES-G5-203 · Spec đầy đủ và bảng task</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="mo-rong">
+            <h2>Skills, MCP và Hooks trong Cài đặt</h2>
+            <p>Ba màn hình dưới đây là các mục mới trong tab Cài đặt hiện có (<code>SettingsView.tsx</code>), mở thành tab ở nhóm trung tâm như các mục sẵn có để hội thoại không rời cây DOM. Không mục nào trong ba mục này nằm ở side view.</p>
+
+            <section id="UI-G5-004" data-type="ui" data-status="draft">
+              <h3>UI-G5-004 · Màn hình Skills</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> xem cả ba nguồn skill của workspace hiện tại, bật/tắt khi chưa tin, cài skill từ Git/URL theo hai pha xem-trước-rồi-xác-nhận, và tạo/sửa skill do người dùng viết trong kho riêng.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Danh sách gồm tên, mô tả rút gọn, nhãn nguồn (<strong>Workspace (.agents)</strong>, <strong>Workspace (.claude)</strong>, <strong>Kho riêng</strong>) và công tắc bật/tắt gọi <code>skills/set_enabled</code>. Mục bị nguồn thắng che hiện nhãn “Đang bị che bởi &lt;nguồn thắng&gt;” kèm công tắc mờ.</li>
+                    <li>Mục <strong>Cài từ Git/URL</strong>: ô nhập địa chỉ, nút xem trước gọi <code>skills/install</code> (<code>source_url</code>). Hộp xem trước hiện tên, mô tả và từng tệp (<code>SkillPreviewFile</code>: đường dẫn, kích thước, cờ nhị phân/script, nội dung text đầy đủ tới 256 KiB): phải thấy thân <code>SKILL.md</code> và toàn văn mọi script thì nút <strong>Xác nhận cài đặt</strong> mới hoạt động. Skill đã có (<code>existing: true</code>) thì hộp có ô chọn thay thế; xác nhận gọi <code>skills/confirm_install {staging_id, replace}</code> để chép vào <code>installed/</code> và bật — <code>existing</code> với <code>replace: false</code> hiện lỗi <code>skill_exists</code>. Đóng hộp xem trước không gọi RPC nào; staging hết hạn sau 30 phút hoặc khi host khởi động lại. Trước xác nhận, skill chưa chép vào kho và chưa nằm trong catalog cho model.</li>
+                    <li>Kho riêng có thêm nút tạo/sửa dạng biểu mẫu nhỏ (tên, mô tả, thân) gọi <code>skills/upsert {name, description, body}</code> để ghi <code>&lt;profile&gt;/skills/authored/&lt;name&gt;/SKILL.md</code>; nút <strong>Gỡ</strong> chỉ hiện trên mục kho riêng (cài từ Git và authored) và gọi <code>skills/remove</code> sau hộp xác nhận nêu rõ thư mục bị xóa. Danh sách tự tải lại khi nhận <code>skills/changed</code>.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-002" data-relation="references" href="../adr/ADR-G5-002-agent-skills.html#ADR-G5-002">ADR-G5-002 · Skills theo đặc tả agentskills</a> ·
+                  <a data-ref="REQ-M3A-003" data-relation="references" href="index.html#REQ-M3A-003">REQ-M3A-003 · Agent Skills</a> ·
+                  <a data-ref="DES-G5-008" data-relation="references" href="protocol-v3-m3a.html#DES-G5-008">DES-G5-008 · Nhóm RPC skills</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-005" data-type="ui" data-status="draft">
+              <h3>UI-G5-005 · Màn hình MCP</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> thêm, sửa, tắt từng server MCP và thấy trạng thái thật; đăng nhập các server cần xác thực.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Mỗi server là một thẻ gồm tên, nhãn transport (<strong>Lệnh cục bộ</strong> cho stdio, <strong>HTTP từ xa</strong>), chip trạng thái kèm chữ (Sẵn sàng / Đang khởi động / Cần đăng nhập / Lỗi kèm lý do rút gọn / Đã tắt) lấy từ <code>mcp/list</code> và cập nhật theo <code>mcp/status</code>, số tool đã nạp, số tool chỉ-đọc (<code>read_only_tools</code>) và số tool phải hỏi (<code>ask_tools</code>) từ lần nạp catalog gần nhất, và thế hệ giao thức nếu có.</li>
+                    <li>Biểu mẫu thêm/sửa gồm tên, loại transport, lệnh/tham số hoặc URL, các cặp khóa-bí mật dạng ô mật khẩu (gửi một lần qua <code>secrets</code> của <code>mcp/upsert</code>, không hiện lại giá trị đã lưu), công tắc bật/tắt. Nút trên thẻ: <strong>Đăng nhập</strong>/<strong>Đăng xuất</strong> (chỉ hiện khi server cần/không cần nữa), <strong>Khởi động lại</strong>, <strong>Xóa</strong> kèm hộp xác nhận.</li>
+                    <li>Mục <strong>Nhập từ cấu hình</strong>: ô dán JSON kiểu <code>mcpServers</code> gọi <code>mcp/import</code> (không kèm tham số bật/tắt); server nhập vào luôn ở trạng thái Đã tắt và chỉ bật được từng server qua biểu mẫu <code>mcp/upsert</code> với <code>enabled: true</code>. Kết quả liệt kê server đã nhập; giá trị bí mật trong JSON được chuyển vào kho credential tại host và không hiển thị lại.</li>
+                    <li>Chú thích cố định dưới danh sách: tool chỉ-đọc tự chạy, còn lại sẽ hỏi trước — con số trên từng thẻ là <code>read_only_tools</code>/<code>ask_tools</code> từ lần nạp catalog gần nhất, trong đó tool chỉ tính là chỉ-đọc khi annotation <code>readOnlyHint: true</code>.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-003" data-relation="references" href="../adr/ADR-G5-003-mcp-client.html#ADR-G5-003">ADR-G5-003 · Client MCP hai thế hệ bằng rmcp</a> ·
+                  <a data-ref="REQ-M3A-004" data-relation="references" href="index.html#REQ-M3A-004">REQ-M3A-004 · MCP client</a> ·
+                  <a data-ref="DES-G5-009" data-relation="references" href="protocol-v3-m3a.html#DES-G5-009">DES-G5-009 · Nhóm RPC MCP</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-006" data-type="ui" data-status="draft">
+              <h3>UI-G5-006 · Màn hình Hooks</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> thấy mọi hook sẽ chạy theo sự kiện nào, hook nào của workspace chưa được duyệt hoặc đã đổi nội dung, và duyệt trước khi cho chạy.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Danh sách nhóm theo tên sự kiện (<code>PreToolUse</code>, <code>PostToolUse</code>, <code>UserPromptSubmit</code>, <code>SessionStart</code>, <code>Stop</code>…), mỗi dòng gồm matcher, lệnh rút gọn, nhãn nguồn (Workspace/Kho riêng), chip trạng thái duyệt (Đã duyệt / Chưa duyệt / Đã đổi nội dung) và công tắc bật/tắt từng hook qua <code>hooks/set_enabled</code>. Không có công tắc bật/tắt cho cả một nguồn.</li>
+                    <li>Hook workspace chưa duyệt hoặc lệch hash hiện nút <strong>Xem để duyệt</strong> mở hộp thoại nêu toàn bộ khai báo (sự kiện, matcher, lệnh đầy đủ trên Windows hiện dùng), toàn văn từng tệp script trong workspace mà lệnh tham chiếu (token phân giải tới tệp thường dưới gốc workspace, ví dụ <code>pwsh -File scripts/check.ps1</code>, <code>python tools/x.py</code>, <code>node a.js</code>, <code>bash a.sh</code>, <code>./x.cmd</code>), approval hash hiện tại và — khi đã từng duyệt — hash đã duyệt để đối chiếu điều gì đổi. Token trông như đường dẫn script nhưng không phân giải được hoặc trỏ ra ngoài workspace thì hộp thoại cảnh báo phần mã đó không được bao phủ bởi duyệt này. Nút <strong>Duyệt và cho chạy</strong> gọi <code>hooks/approve {workspace_id, hook_id, approved_hash}</code>; host tính lại hash, lệch thì trả <code>hook_changed {hook_id, current_hash}</code> và hộp thoại hiện <code>current_hash</code> mới. Khai báo hoặc tệp script được tham chiếu đổi thì hook về Đã đổi nội dung và không chạy tới khi duyệt lại. Hộp thoại ghi rõ hook chạy mã tùy ý trong Job và kết quả của hook không nới quyền.</li>
+                    <li>Hook của kho riêng sửa trong biểu mẫu (sự kiện, matcher, lệnh, <code>commandWindows</code>, <code>timeout_secs</code>, <code>on_failure</code>) lưu qua <code>settings/update</code> trên <code>hooks.profile_hooks</code> và không qua hộp duyệt hash.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-004" data-relation="references" href="../adr/ADR-G5-004-hooks.html#ADR-G5-004">ADR-G5-004 · Hooks tương thích Claude Code</a> ·
+                  <a data-ref="REQ-M3A-005" data-relation="references" href="index.html#REQ-M3A-005">REQ-M3A-005 · Hooks</a> ·
+                  <a data-ref="DES-G5-010" data-relation="references" href="protocol-v3-m3a.html#DES-G5-010">DES-G5-010 · Nhóm RPC hooks</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="memory-checkpoint-lsp">
+            <h2>Memory, checkpoint và trạng thái LSP</h2>
+
+            <section id="UI-G5-007" data-type="ui" data-status="draft">
+              <h3>UI-G5-007 · Xem memory</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> người dùng thấy từng mục agent sẽ nhớ, phân biệt mục mới do trích xuất nền, và sửa/xóa/hoàn tác được trước khi nó ảnh hưởng phiên sau.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Hai tab phạm vi <strong>Workspace này</strong> và <strong>Của tôi (mọi workspace)</strong>, tải bằng <code>memory/list</code> với <code>mark_seen: true</code> khi mở. Mỗi mục là một thẻ gồm nội dung, nhãn nguồn (Do tôi ghi / Trích xuất tự động / Tôi tự viết tay), nhãn <strong>Mới</strong> khi <code>is_new</code>, và dòng bằng chứng mở rộng được (“Lời bạn đã nói: …” khi có).</li>
+                    <li>Thao tác trên thẻ: <strong>Sửa</strong> (ô văn bản tại chỗ, lưu qua <code>memory/update</code>), <strong>Xóa</strong> (hộp xác nhận ngắn, qua <code>memory/delete</code>), và biểu mẫu thêm mục mới ở đầu danh sách (qua <code>memory/update</code> không kèm <code>memory_id</code>, host tạo mục mới với nguồn <code>user</code>).</li>
+                    <li>Trên đầu danh sách, nếu mẻ trích xuất gần nhất chưa hoàn tác, hiện một dòng tóm tắt kèm nút <strong>Hoàn tác mẻ này</strong> gọi <code>memory/undo</code>; kết quả xung đột liệt kê từng mục không hoàn tác được kèm lý do. Cập nhật trực tiếp theo <code>MemoryUpdated</code> khi đang mở.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-006" data-relation="references" href="../adr/ADR-G5-006-memory.html#ADR-G5-006">ADR-G5-006 · Memory bền</a> ·
+                  <a data-ref="REQ-M3A-008" data-relation="references" href="index.html#REQ-M3A-008">REQ-M3A-008 · Memory</a> ·
+                  <a data-ref="DES-G5-205" data-relation="references" href="agent-quality-m3a.html#DES-G5-205">DES-G5-205 · Tool memory và trích xuất nền hai pha</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-008" data-type="ui" data-status="draft">
+              <h3>UI-G5-008 · Dòng thời gian checkpoint</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> thấy các mốc khôi phục của workspace theo lượt, xem trước sẽ đổi tệp nào và khôi phục có cảnh báo đủ trước khi bấm.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Tab thứ sáu <strong>Checkpoint</strong> trong info pane (cạnh năm tab hiện có), liệt kê mốc của phiên đang mở theo thứ tự thời gian từ <code>checkpoint/list</code>: nhãn mốc (Đầu lượt / Cuối lượt / Snapshot cứu hộ), tiêu đề lượt, thời điểm, số tệp đổi. Mốc cập nhật trực tiếp theo <code>CheckpointCreated</code>.</li>
+                    <li>Mỗi mốc mở rộng được thành danh sách tệp từ <code>checkpoint/diff {workspace_id, checkpoint_id, against?}</code> (thêm/sửa/xóa, số dòng thêm bớt khi có), nhãn mốc cơ sở mặc định theo loại mốc: mốc cuối lượt so với mốc đầu lượt cặp của nó, mốc đầu lượt và mốc cứu hộ so với working tree. Mỗi tệp có ô chọn; nút <strong>Khôi phục…</strong> mở hộp thoại khôi phục: lựa chọn phạm vi dạng radio (Chỉ tệp / Chỉ hội thoại / Cả hai, “Chỉ tệp” chọn sẵn), danh sách tệp sẽ bị ghi đè hoặc xóa khi chọn một phần, dòng cảnh báo số tệp bị bỏ qua do nằm trong <code>.gitignore</code>/vượt ngưỡng và tác dụng ngoài workspace không hoàn tác được, cùng ghi chú snapshot cứu hộ được chụp trước và cách quay lui. Ô chọn tệp chỉ gửi khi phạm vi là Chỉ tệp. Nút xác nhận gọi <code>checkpoint/restore {workspace_id, checkpoint_id, scope, session_id?, files?}</code> với <code>files</code> là các đường dẫn tương đối đã chọn.</li>
+                    <li>Sau khôi phục thành công, hội thoại hiện thông báo ngắn kèm mốc cứu hộ; việc tua hội thoại hiện thành sự kiện đã ghi trong lịch sử phiên như các mục khác, không xóa các lượt cũ khỏi hiển thị.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-008" data-relation="references" href="../adr/ADR-G5-008-checkpoint-rewind.html#ADR-G5-008">ADR-G5-008 · Checkpoint và tua lại</a> ·
+                  <a data-ref="REQ-M3A-010" data-relation="references" href="index.html#REQ-M3A-010">REQ-M3A-010 · Checkpoint và tua lại</a> ·
+                  <a data-ref="DES-G5-211" data-relation="references" href="agent-quality-m3a.html#DES-G5-211">DES-G5-211 · Khôi phục và tua hội thoại</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-009" data-type="ui" data-status="draft">
+              <h3>UI-G5-009 · Trạng thái MCP và LSP</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> ngoài màn hình Cài đặt, người dùng luôn thấy MCP/LSP có đang sẵn sàng trên thanh trạng thái và được hỏi đúng lúc thiếu server.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Thanh trạng thái thêm tối đa hai đoạn chữ kèm chấm trạng thái: <strong>MCP: n sẵn sàng</strong> (hoặc “1 lỗi”, “Cần đăng nhập”) và <strong>LSP TS sẵn sàng</strong> theo ngôn ngữ đang dùng gần nhất. Bấm vào đoạn mở đúng mục Cài đặt tương ứng. Đoạn biến mất khi không có server nào được cấu hình/đang dùng, để thanh không ồn khi chưa bật tính năng.</li>
+                    <li>Khi tool <code>lsp</code> hoặc gắn chẩn đoán báo thiếu server, giao diện hiện hộp hỏi một lần cho mỗi ngôn ngữ mỗi workspace: nêu ngôn ngữ, đường dẫn sẽ tải vào profile và phiên bản ghim, hai nút <strong>Tải và cài</strong> (gọi <code>lsp/install</code>) và <strong>Để sau</strong>; trong lúc tải, đoạn LSP hiện “Đang cài…” theo <code>lsp/status</code>, lỗi tải hiện nguyên nhân ngắn và nút thử lại.</li>
+                    <li>Chẩn đoán gắn vào kết quả sửa hiện nguyên văn trong luồng hội thoại như phần đầu ra của tool; trang này không thêm dấu đỏ trong editor vì không có RPC chẩn đoán cho editor trong M3a.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-007" data-relation="references" href="../adr/ADR-G5-007-lsp.html#ADR-G5-007">ADR-G5-007 · LSP cho agent</a> ·
+                  <a data-ref="REQ-M3A-009" data-relation="references" href="index.html#REQ-M3A-009">REQ-M3A-009 · LSP</a> ·
+                  <a data-ref="REQ-M3A-004" data-relation="references" href="index.html#REQ-M3A-004">REQ-M3A-004 · MCP client</a> ·
+                  <a data-ref="NFR-M3A-003" data-relation="references" href="index.html#NFR-M3A-003">NFR-M3A-003 · Chẩn đoán LSP trong 5 giây</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+          <section id="quyen-va-mo">
+            <h2>Quyền ghi và mở workspace</h2>
+
+            <section id="UI-G5-010" data-type="ui" data-status="draft">
+              <h3>UI-G5-010 · Quyền ghi workspace</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> cho người dùng thấy trạng thái quyền ghi của từng workspace và thu hồi hoặc cấp lại quyền ghi bền của sandbox đối với workspace đó, cạnh mục lưu trữ theo workspace hiện có trong Cài đặt (mẫu <code>SettingsView.tsx</code>).</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Một khối “Quyền ghi của sandbox” trong Cài đặt theo workspace: dòng trạng thái hiện tại lấy từ <code>write_grant</code> của <code>WorkspaceSummary</code> (<code>granted</code>: Đang có quyền ghi bền; <code>revoked</code>: Đã thu hồi; <code>not_applicable</code>: Không áp dụng khi sandbox không ở chế độ restricted). Nút <strong>Thu hồi quyền ghi</strong> chỉ hiện khi đang <code>granted</code>, nút <strong>Cấp lại quyền ghi</strong> chỉ hiện khi đang <code>revoked</code>; ở <code>not_applicable</code> không hiện nút nào. Bấm thu hồi mở hộp xác nhận nêu rõ: áp dụng cho lệnh chạy mới, lệnh đang chạy giữ quyền tới khi kết thúc.</li>
+                    <li>Xác nhận thu hồi gọi <code>workspace/revoke_write</code>; kết quả <code>active_runs</code> lớn hơn 0 hiện dòng “Còn n lệnh đang chạy sẽ giữ quyền tới khi kết thúc”. Trạng thái sau thu hồi hiện ngay và tồn tại qua lần mở lại nhờ cấu hình sandbox đã có. Bấm cấp lại (sau hộp xác nhận ngắn) gọi <code>workspace/grant_write {workspace_id}</code> để xóa marker đã thu hồi và áp lại ACE; trạng thái chuyển về <code>granted</code>.</li>
+                    <li>Đóng workspace không tự thu hồi và không hỏi thêm (quyết định thiết kế G5 ở <a href="protocol-v3-m3a.html#DES-G5-013">DES-G5-013</a>).</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-009" data-relation="references" href="../adr/ADR-G5-009-m2-leftovers.html#ADR-G5-009">ADR-G5-009 · Vết còn lại của M2</a> ·
+                  <a data-ref="REQ-M3A-011" data-relation="references" href="index.html#REQ-M3A-011">REQ-M3A-011 · Vết còn lại của M2</a> ·
+                  <a data-ref="DES-G5-013" data-relation="references" href="protocol-v3-m3a.html#DES-G5-013">DES-G5-013 · lsp/install và workspace/revoke_write, workspace/grant_write</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-011" data-type="ui" data-status="draft">
+              <h3>UI-G5-011 · Mở workspace và cảnh báo agent ngoài</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> mở workspace không phải chờ dựng chỉ mục xong mới thấy màn hình, và phân biệt cảnh báo của Codex với lỗi thật trong hội thoại.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Mở workspace hiện khung chính ngay; danh sách phiên hiện trạng thái đang tải kèm tiến trình dựng chỉ mục sẵn có (cùng nguồn <code>RecoveryProgress</code>/<code>IndexRebuild</code> mà host đã phát) thay cho màn hình chờ toàn trang. Danh sách phiên điền vào khi sẵn sàng mà không làm mất vị trí cuộn của các vùng khác.</li>
+                    <li>Thông báo cảnh báo từ agent ngoài hiện thành một dòng riêng tiền tố “Cảnh báo:” với biểu tượng tam giác, tách khỏi dòng lỗi tiền tố “[lỗi]” hiện nay; bấm vào dòng cảnh báo mở rộng xem toàn văn khi dài.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G5-009" data-relation="references" href="../adr/ADR-G5-009-m2-leftovers.html#ADR-G5-009">ADR-G5-009 · Vết còn lại của M2</a> ·
+                  <a data-ref="REQ-M3A-011" data-relation="references" href="index.html#REQ-M3A-011">REQ-M3A-011 · Vết còn lại của M2</a> ·
+                  <a data-ref="DES-G5-213" data-relation="references" href="agent-quality-m3a.html#DES-G5-213">DES-G5-213 · Bốn vết còn lại của M2 phía mã</a>.
+                </li>
+              </ul>
+            </section>
+
+            <section id="UI-G5-012" data-type="ui" data-status="draft">
+              <h3>UI-G5-012 · Truy cập và ghi chú triển khai</h3>
+              <ul>
+                <li><strong>Mục đích:</strong> các bề mặt mới dùng được bằng bàn phím và không truyền nghĩa bằng màu đơn thuần; ghi các điểm chạm mã hiện có.</li>
+                <li><strong>Thành phần:</strong>
+                  <ul>
+                    <li>Cụm chế độ (UI-G5-001) và lựa chọn phạm vi khôi phục (UI-G5-008) là radio group điều hướng bằng phím mũi tên; mọi hộp thoại mới (duyệt hook, khôi phục, thu hồi quyền, hỏi cài LSP) dồn focus vào nút chính khi mở và trả focus về nút đã mở khi đóng, đóng bằng <code>Escape</code>.</li>
+                    <li>Mọi trạng thái (chưa duyệt, mới, sẵn sàng, lỗi) đều có chữ kèm icon/chấm, không khác nhau chỉ bởi màu. Công tắc bật/tắt là checkbox thật có nhãn đọc được bởi trình đọc màn hình.</li>
+                    <li>Điểm chạm mã: <code>apps/desktop/src/app/InfoPane.tsx</code> (tab Plan và tab Checkpoint mới trong <code>InfoTab</code> của <code>uiStore.ts</code>), <code>apps/desktop/src/features/chat/Composer.tsx</code>, <code>apps/desktop/src/features/settings/SettingsView.tsx</code>, <code>apps/desktop/src/features/workspace/StatusBar.tsx</code>, <code>apps/desktop/src/i18n/vi.ts</code> cho mọi khóa chữ mới, <code>apps/desktop/src/state/sessionStore.ts</code> cho <code>PlanProposed</code>/<code>SpecUpdated</code>/<code>CheckpointCreated</code>/<code>MemoryUpdated</code> và <code>apps/desktop/src/state/hostStore.ts</code> cho <code>mcp/status</code>, <code>lsp/status</code>, <code>skills/changed</code>.</li>
+                  </ul>
+                </li>
+                <li><strong>Quan hệ:</strong>
+                  <a data-ref="ADR-G4-007" data-relation="references" href="../adr/ADR-G4-007-desktop-shell-m2.html#ADR-G4-007">ADR-G4-007 · Bố cục và hệ thiết kế giao diện M2</a> ·
+                  <a data-ref="REQ-M3A-001" data-relation="references" href="index.html#REQ-M3A-001">REQ-M3A-001 · Trình quản lý tiến trình do Host sở hữu</a>.
+                </li>
+              </ul>
+            </section>
+          </section>
+
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="security-m3a.html"><span>← Trước</span>Bảo mật M3a</a>
+          <a class="next" href="baseline-swebench.html"><span>Tiếp →</span>Baseline benchmark giữ năng lực</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G5-008</code> · rev 1 · Nguồn: <code>docs/G5/desktop-ui-m3a.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#vi-tri">Vị trí trong thiết kế M3a</a></li>
+        <li><a href="#che-do-plan">Chế độ, plan và spec</a>
+          <ul>
+            <li><a href="#UI-G5-001">UI-G5-001 · Bộ chuyển chế độ ở composer</a></li>
+            <li><a href="#UI-G5-002">UI-G5-002 · Tab Plan và thực thi plan</a></li>
+            <li><a href="#UI-G5-003">UI-G5-003 · Bảng spec và task</a></li>
+          </ul>
+        </li>
+        <li><a href="#mo-rong">Skills, MCP và Hooks trong Cài đặt</a>
+          <ul>
+            <li><a href="#UI-G5-004">UI-G5-004 · Màn hình Skills</a></li>
+            <li><a href="#UI-G5-005">UI-G5-005 · Màn hình MCP</a></li>
+            <li><a href="#UI-G5-006">UI-G5-006 · Màn hình Hooks</a></li>
+          </ul>
+        </li>
+        <li><a href="#memory-checkpoint-lsp">Memory, checkpoint và trạng thái LSP</a>
+          <ul>
+            <li><a href="#UI-G5-007">UI-G5-007 · Xem memory</a></li>
+            <li><a href="#UI-G5-008">UI-G5-008 · Dòng thời gian checkpoint</a></li>
+            <li><a href="#UI-G5-009">UI-G5-009 · Trạng thái MCP và LSP</a></li>
+          </ul>
+        </li>
+        <li><a href="#quyen-va-mo">Quyền ghi và mở workspace</a>
+          <ul>
+            <li><a href="#UI-G5-010">UI-G5-010 · Quyền ghi workspace</a></li>
+            <li><a href="#UI-G5-011">UI-G5-011 · Mở workspace và cảnh báo agent ngoài</a></li>
+            <li><a href="#UI-G5-012">UI-G5-012 · Truy cập và ghi chú triển khai</a></li>
+          </ul>
+        </li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>

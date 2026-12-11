@@ -73,6 +73,43 @@ async fn start_test_site() -> (String, tokio::task::JoinHandle<()>) {
             }),
         )
         .route(
+            "/search-results",
+            get(|| async {
+                Html(
+                    r#"<!doctype html>
+<html>
+<head><title>Search Results</title></head>
+<body>
+  <div class="result">
+    <a class="result__a" href="https://example.org/alpha">Alpha Title</a>
+    <a class="result__snippet" href="https://example.org/alpha">Alpha snippet text.</a>
+  </div>
+  <div class="result">
+    <a class="result__a" href="https://example.org/beta">Beta Title</a>
+    <a class="result__snippet" href="https://example.org/beta">Beta snippet text.</a>
+  </div>
+  <div class="result">
+    <a class="result__a" href="https://example.org/gamma">Gamma Title</a>
+    <a class="result__snippet" href="https://example.org/gamma">Gamma snippet text.</a>
+  </div>
+</body>
+</html>"#,
+                )
+            }),
+        )
+        .route(
+            "/search-empty",
+            get(|| async {
+                Html(
+                    r#"<!doctype html>
+<html>
+<head><title>No Results</title></head>
+<body><p>Nothing matched this query.</p></body>
+</html>"#,
+                )
+            }),
+        )
+        .route(
             "/result",
             get(|| async {
                 Html(
@@ -366,6 +403,95 @@ async fn headless_edge_lifecycle_snapshot_actions_stale_ref_settle_job_and_busy_
     assert_eq!(reuse_res.title, "Local Site Home");
 
     reuse_manager.shutdown().await;
+    manager.shutdown().await;
+    server.abort();
+}
+
+#[tokio::test]
+async fn headless_edge_extract_search_results_clamps_empty_page_and_discards_run() {
+    if find_edge().is_none() {
+        eprintln!("SKIPPED: Microsoft Edge (msedge.exe) is not installed on this host.");
+        return;
+    }
+
+    let (base_url, server) = start_test_site().await;
+    let temp = tempdir().expect("tempdir");
+    let profile_dir = temp.path().join("edge-profile");
+    let cancel = CancellationToken::new();
+    let session_id = SessionId::from("search-int-1");
+
+    let manager = BrowserManager::new(LaunchOptions::headless(profile_dir));
+
+    // Real extraction against DDG-style result markup from the local test site.
+    manager
+        .open_url(&session_id, &format!("{base_url}/search-results"), &cancel)
+        .await
+        .expect("open search results page");
+    let items = manager
+        .extract_search_results(&session_id, 20, &cancel)
+        .await
+        .expect("extract search results");
+    assert_eq!(items.len(), 3, "items: {items:?}");
+    assert_eq!(items[0].title, "Alpha Title");
+    assert_eq!(items[0].url, "https://example.org/alpha");
+    assert_eq!(items[0].snippet, "Alpha snippet text.");
+    assert_eq!(items[1].title, "Beta Title");
+    assert_eq!(items[1].url, "https://example.org/beta");
+    assert_eq!(items[1].snippet, "Beta snippet text.");
+    assert_eq!(items[2].title, "Gamma Title");
+    assert_eq!(items[2].url, "https://example.org/gamma");
+    assert_eq!(items[2].snippet, "Gamma snippet text.");
+
+    // max_results clamp: below the page count, above it, and zero (clamped to 1).
+    let two = manager
+        .extract_search_results(&session_id, 2, &cancel)
+        .await
+        .expect("extract clamped to 2");
+    assert_eq!(two.len(), 2);
+    assert_eq!(two[1].title, "Beta Title");
+    let many = manager
+        .extract_search_results(&session_id, 100, &cancel)
+        .await
+        .expect("extract clamped to page count");
+    assert_eq!(many.len(), 3);
+    let one = manager
+        .extract_search_results(&session_id, 0, &cancel)
+        .await
+        .expect("extract clamped to 1");
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].title, "Alpha Title");
+
+    // Empty page: no result markup extracts to an empty list.
+    manager
+        .open_url(&session_id, &format!("{base_url}/search-empty"), &cancel)
+        .await
+        .expect("open empty page");
+    let none = manager
+        .extract_search_results(&session_id, 20, &cancel)
+        .await
+        .expect("extract from empty page");
+    assert!(none.is_empty(), "items: {none:?}");
+
+    // Ephemeral-run cleanup (defect 4): after stop + discard the synthetic
+    // session's run is gone from status.
+    assert!(
+        manager
+            .status()
+            .await
+            .runs
+            .iter()
+            .any(|run| run.session_id == session_id),
+        "run must be listed before discard"
+    );
+    manager.stop_session(&session_id).await;
+    manager.discard_session(&session_id).await;
+    let status = manager.status().await;
+    assert!(
+        !status.runs.iter().any(|run| run.session_id == session_id),
+        "discarded run must not appear in status: {:?}",
+        status.runs
+    );
+
     manager.shutdown().await;
     server.abort();
 }

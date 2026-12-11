@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use futures_util::future::BoxFuture;
 use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -132,6 +133,42 @@ pub struct GeminiSearchQuotaState {
     pub exhausted: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserSearchError {
+    pub cancelled: bool,
+    pub message: String,
+}
+
+impl BrowserSearchError {
+    #[must_use]
+    pub fn failed(message: impl Into<String>) -> Self {
+        Self {
+            cancelled: false,
+            message: message.into(),
+        }
+    }
+
+    #[must_use]
+    pub fn cancelled() -> Self {
+        Self {
+            cancelled: true,
+            message: "Đã hủy.".to_string(),
+        }
+    }
+}
+
+/// Capability trait injected by the host/browser layer so `gateway` can execute
+/// `SearchBackend::Browser` without depending on the `browser` crate
+/// (DES-G5-213, ADR-G5-009).
+pub trait BrowserSearchBackend: Send + Sync {
+    fn search<'a>(
+        &'a self,
+        request: &'a SearchRequest,
+        max_results: usize,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<Vec<SearchEntry>, BrowserSearchError>>;
+}
+
 #[derive(Clone)]
 pub struct SearchClientConfig {
     pub gemini_base_url: String,
@@ -141,6 +178,7 @@ pub struct SearchClientConfig {
     pub gemini_state_path: Option<PathBuf>,
     pub today: TodayFn,
     pub now_secs: NowSecsFn,
+    pub browser: Option<Arc<dyn BrowserSearchBackend>>,
 }
 
 impl Default for SearchClientConfig {
@@ -153,6 +191,7 @@ impl Default for SearchClientConfig {
             gemini_state_path: None,
             today: Arc::new(local_today),
             now_secs: Arc::new(current_unix_secs),
+            browser: None,
         }
     }
 }
@@ -198,6 +237,12 @@ impl SearchClientConfig {
         self.now_secs = now_secs;
         self
     }
+
+    #[must_use]
+    pub fn with_browser(mut self, browser: Arc<dyn BrowserSearchBackend>) -> Self {
+        self.browser = Some(browser);
+        self
+    }
 }
 
 pub struct SearchClient {
@@ -238,7 +283,7 @@ impl SearchClient {
         backends.iter().any(|backend| match backend {
             SearchBackend::GeminiGrounding => self.credentials.exists(&ProviderId::from("gemini")),
             SearchBackend::Exa => self.credentials.exists(&ProviderId::from("exa")),
-            SearchBackend::Browser => false,
+            SearchBackend::Browser => self.config.browser.is_some(),
         })
     }
 
@@ -295,14 +340,43 @@ impl SearchClient {
             }
             match backend {
                 SearchBackend::Browser => {
-                    #[cfg(debug_assertions)]
-                    eprintln!(
-                        "windagent-gateway: web_search backend 'browser' is not implemented yet (F7); skipping"
-                    );
-                    attempts.push(BackendAttempt {
-                        backend,
-                        reason: "chưa được hỗ trợ (chờ F7)".to_string(),
-                    });
+                    let Some(browser) = &self.config.browser else {
+                        #[cfg(debug_assertions)]
+                        eprintln!(
+                            "windagent-gateway: web_search backend 'browser' has no injected capability; skipping"
+                        );
+                        attempts.push(BackendAttempt {
+                            backend,
+                            reason: "chưa có năng lực trình duyệt".to_string(),
+                        });
+                        continue;
+                    };
+                    let browser_request = SearchRequest {
+                        query: safe_query.clone(),
+                        max_results: Some(max_results),
+                        recency_days: request.recency_days,
+                        include_domains: include_domains.clone(),
+                        exclude_domains: exclude_domains.clone(),
+                    };
+                    match browser.search(&browser_request, max_results, cancel).await {
+                        Ok(entries) => {
+                            return Ok(finalize_results(
+                                backend,
+                                None,
+                                entries,
+                                max_results,
+                                &include_domains,
+                                &exclude_domains,
+                            ));
+                        }
+                        Err(err) if err.cancelled => return Err(SearchError::Cancelled),
+                        Err(err) => {
+                            attempts.push(BackendAttempt {
+                                backend,
+                                reason: err.message,
+                            });
+                        }
+                    }
                 }
                 SearchBackend::GeminiGrounding => {
                     match self
@@ -946,6 +1020,10 @@ pub fn finalize_results(
     let mut deduped: Vec<SearchEntry> = Vec::new();
     let mut seen: HashMap<String, usize> = HashMap::new();
     for mut entry in entries {
+        entry.title = collapse_ws(&entry.title);
+        if entry.title.is_empty() {
+            entry.title = entry.url.trim().to_string();
+        }
         entry.snippet = truncate_utf8(&collapse_ws(&entry.snippet), MAX_SNIPPET_BYTES);
         let normalised = normalise_url(&entry.url);
         if !domain_allowed(&normalised, &include, &exclude) {
@@ -1844,5 +1922,94 @@ mod tests {
         assert!(output.text.contains("Fast Exa"));
         gemini_server.abort();
         exa_server.abort();
+    }
+
+    struct FakeBrowserBackend {
+        result: Result<Vec<SearchEntry>, BrowserSearchError>,
+        calls: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl BrowserSearchBackend for FakeBrowserBackend {
+        fn search<'a>(
+            &'a self,
+            request: &'a SearchRequest,
+            _max_results: usize,
+            _cancel: &'a CancellationToken,
+        ) -> BoxFuture<'a, Result<Vec<SearchEntry>, BrowserSearchError>> {
+            Box::pin(async move {
+                self.calls.lock().unwrap().push(request.query.clone());
+                self.result.clone()
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn injected_browser_backend_runs_when_enabled_and_normalises_results() {
+        let creds = Arc::new(MemoryCredentials::new());
+        let without_browser = SearchClient::new(Arc::clone(&creds) as Arc<dyn CredentialSource>);
+        let browser_only_settings = WebSearchSettings {
+            backends: vec![SearchBackend::Browser],
+            max_results: SafeU64::new(8),
+        };
+        assert!(!without_browser.has_configured_backend(Some(&browser_only_settings)));
+
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let fake = Arc::new(FakeBrowserBackend {
+            calls: Arc::clone(&calls),
+            result: Ok(vec![
+                SearchEntry {
+                    title: "Rust   Book".to_string(),
+                    url: "https://DOC.RUST-LANG.ORG/book/?utm_source=ddg#ch1".to_string(),
+                    date: None,
+                    snippet: "  Learn   Rust  ".to_string(),
+                    backend: SearchBackend::Browser,
+                },
+                SearchEntry {
+                    title: "Dup".to_string(),
+                    url: "https://doc.rust-lang.org/book/#ch2".to_string(),
+                    date: None,
+                    snippet: "duplicate".to_string(),
+                    backend: SearchBackend::Browser,
+                },
+            ]),
+        });
+        let client =
+            SearchClient::with_config(creds, SearchClientConfig::default().with_browser(fake));
+
+        // ADR-G4-004 order unchanged: default backends [GeminiGrounding, Exa] do
+        // not enable Browser automatically.
+        assert!(!client.has_configured_backend(None));
+        assert!(client.has_configured_backend(Some(&browser_only_settings)));
+
+        let output = client
+            .search(
+                &SearchRequest {
+                    query: "rust book".to_string(),
+                    max_results: None,
+                    recency_days: None,
+                    include_domains: Vec::new(),
+                    exclude_domains: Vec::new(),
+                },
+                Some(&browser_only_settings),
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("browser search succeeds");
+
+        assert_eq!(calls.lock().unwrap().as_slice(), &["rust book"]);
+        assert_eq!(output.backend, SearchBackend::Browser);
+        assert!(output.text.starts_with(UNTRUSTED_HEADER), "{}", output.text);
+        assert!(
+            output
+                .text
+                .contains("[1] Rust Book — https://doc.rust-lang.org/book/"),
+            "{}",
+            output.text
+        );
+        assert!(!output.text.contains("Dup"), "{}", output.text);
+        assert_eq!(output.citations.len(), 1);
+        assert_eq!(output.citations[0].backend, SearchBackend::Browser);
+        assert_eq!(output.citations[0].url, "https://doc.rust-lang.org/book/");
     }
 }

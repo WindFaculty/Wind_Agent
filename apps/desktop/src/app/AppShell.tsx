@@ -23,7 +23,7 @@ import { SideView } from "./SideView";
 import { shortcutAction } from "./shortcuts";
 import { closeCentreTab, restoreWorkspaceTabs } from "./tabsActions";
 
-const SIDE_VIEWS: ActivityView[] = ["explorer", "sessions", "review", "browser"];
+const SIDE_VIEWS: ActivityView[] = ["explorer", "sessions", "review", "browser", "manager"];
 
 function saveLayout(json: string): void {
   let host: ReturnType<typeof activeHost>;
@@ -33,18 +33,7 @@ function saveLayout(json: string): void {
     // Host is not ready yet; the next layout change retries.
     return;
   }
-  // settings/update replaces every field, so merge the layout into the host's
-  // current settings: a cached copy would revert changes saved elsewhere since
-  // startup (for example another panel's save still in flight).
-  void (async () => {
-    try {
-      await useSettingsStore.getState().load(host, true);
-    } catch {
-      // Keep the cached copy; load() records the error itself.
-    }
-    const settings = useSettingsStore.getState().settings;
-    await useSettingsStore.getState().save(host, { ...settings, ui_layout: json });
-  })();
+  void useSettingsStore.getState().updateFresh(host, (settings) => ({ ...settings, ui_layout: json })).catch(() => {});
 }
 
 export function AppShell() {
@@ -81,12 +70,17 @@ export function AppShell() {
 
   useEffect(() => {
     if (!settingsLoaded || useUiStore.getState().hydrated) return;
-    useUiStore.getState().hydrate(useSettingsStore.getState().settings.ui_layout);
+    const ui = useUiStore.getState();
+    ui.hydrate(useSettingsStore.getState().settings.ui_layout);
+    if (ui.activity === "manager" && ui.sideVisible) ui.showActivity("manager");
   }, [settingsLoaded]);
 
   useEffect(() => {
     if (!workspaceId || !hydrated) return;
-    useUiStore.getState().switchWorkspace(workspaceId);
+    const ui = useUiStore.getState();
+    const managerWithoutWorkspace = !ui.activeWorkspaceId && ui.activity === "manager" && ui.sideVisible;
+    ui.switchWorkspace(workspaceId);
+    if (managerWithoutWorkspace) ui.showActivity("manager");
   }, [workspaceId, hydrated]);
 
   useEffect(() => {

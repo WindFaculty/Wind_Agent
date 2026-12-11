@@ -136,11 +136,11 @@ export function AutoModelPanel() {
     }
     setError(null);
     try {
-      await save(activeHost(), {
-        ...settings,
+      await save(activeHost(), (current) => ({
+        ...current,
         auto_model: serializeAutoModel(form),
-        routing: serializeRouting(form, settings.routing),
-      });
+        routing: serializeRouting(form, current.routing),
+      }));
       if (useSettingsStore.getState().error === undefined) {
         setSaved(true);
       } else {

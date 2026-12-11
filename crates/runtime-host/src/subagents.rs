@@ -91,7 +91,7 @@ impl HostSubagents {
 
         // Worktree isolation: the child gets a temporary workspace.
         let mut worktree = if request.isolation == Isolation::Worktree {
-            Some(create_worktree(&state, &base_workspace, &request.task).await?)
+            Some(create_worktree(&state, &base_workspace, &request.task, &request.cancel).await?)
         } else {
             None
         };
@@ -129,6 +129,9 @@ impl HostSubagents {
                 return Err(error.as_str().to_string());
             }
         };
+        if let Some(options) = parent.background_options() {
+            actor.session.set_background_options(options);
+        }
         state.register_session(Arc::clone(&actor));
         let mut registry = parent
             .tool_registry()
@@ -171,6 +174,11 @@ impl HostSubagents {
                 .await
             }
         };
+        let pending = actor.session.take_background_pending();
+        let approval_stop = pending.is_some();
+        if let Some(pending) = pending {
+            parent.record_background_pending(pending);
+        }
         let (mut text, mut status, cancelled) = match &outcome {
             Ok(result) => (
                 result.final_text.clone(),
@@ -196,15 +204,20 @@ impl HostSubagents {
 
         // Worktree merge runs even when the child failed but left changes.
         if let Some(worktree) = worktree.take() {
-            let merge = merge_worktree(
-                &state,
-                &base_workspace,
-                &worktree,
-                &actor,
-                &request,
-                &parent_turn,
-            )
-            .await;
+            let merge =
+                if approval_stop || (parent.is_background() && request.cancel.is_cancelled()) {
+                    Ok(String::new())
+                } else {
+                    merge_worktree(
+                        &state,
+                        &base_workspace,
+                        &worktree,
+                        &actor,
+                        &request,
+                        &parent_turn,
+                    )
+                    .await
+                };
             cleanup_worktree(&state, &worktree).await;
             match merge {
                 Ok(report) => {
@@ -219,8 +232,16 @@ impl HostSubagents {
                 }
             }
         }
+        if parent.is_background() {
+            if cancelled || approval_stop || request.cancel.is_cancelled() {
+                actor.close_aborted().await;
+            } else {
+                actor.close().await;
+            }
+            state.unregister_session(&child_id);
+        }
         let untrusted_source = untrusted_source(&request.target);
-        if cancelled {
+        if cancelled || approval_stop {
             return Ok(SpawnOutcome {
                 text,
                 is_error: false,
@@ -257,29 +278,22 @@ impl HostSubagents {
             .await
             .map_err(|error| error.to_string())?;
         actor.index_now().await;
-        let session = Arc::clone(&actor.session);
-        let gateway = Arc::clone(&state.gateway);
-        let actor_for_task = Arc::clone(actor);
-        let run_turn = turn.clone();
-        let mut task = tokio::spawn(async move {
-            let outcome = session.run_turn(&run_turn, gateway).await;
-            let _ = session.flush().await;
-            actor_for_task.index_now().await;
-            outcome
-        });
-        let result = tokio::select! {
-            result = &mut task => result,
-            () = request.cancel.cancelled() => {
-                let _ = actor.session.cancel(Some(&turn)).await;
-                match tokio::time::timeout(Duration::from_secs(5), &mut task).await {
-                    Ok(result) => result,
-                    Err(_) => return Ok(ChildResult::cancelled()),
+        let outcome: TurnOutcome = {
+            let drive = actor.session.run_turn(&turn, Arc::clone(&state.gateway));
+            tokio::pin!(drive);
+            tokio::select! {
+                result = &mut drive => result.map_err(|error| error.to_string())?,
+                () = request.cancel.cancelled() => {
+                    let _ = actor.session.cancel(Some(&turn)).await;
+                    if tokio::time::timeout(Duration::from_secs(5), drive).await.is_err() {
+                        state.supervisor.stop_session(actor.session.id().as_str());
+                    }
+                    return Ok(ChildResult::cancelled());
                 }
             }
         };
-        let outcome: TurnOutcome = result
-            .map_err(|error| format!("task agent con lỗi: {error}"))?
-            .map_err(|error| error.to_string())?;
+        let _ = actor.session.flush().await;
+        actor.index_now().await;
         let (status, cancelled) = match outcome.state {
             TurnState::Completed => ("completed", false),
             TurnState::Cancelled | TurnState::CancelRequested | TurnState::CancelAcknowledged => {
@@ -389,6 +403,16 @@ impl HostSubagents {
             session: Arc::clone(&actor.session),
             turn_id: turn.clone(),
             workspace: Arc::clone(workspace),
+            acp_options: windagent_agent::external::AcpRunOptions {
+                model: match &acp {
+                    Some(_) => request
+                        .model_ref
+                        .as_ref()
+                        .map(|reference| reference.model_id.as_str().to_string()),
+                    None => None,
+                },
+                background: None,
+            },
             acp,
             loopback: loopback_config,
         };
@@ -732,15 +756,17 @@ fn audit_external(
 // Worktrees
 // ---------------------------------------------------------------------------
 
-struct Worktree {
-    path: PathBuf,
-    workspace: Arc<Workspace>,
-    workspace_id: WorkspaceId,
+pub(crate) struct Worktree {
+    pub(crate) path: PathBuf,
+    pub(crate) workspace: Arc<Workspace>,
+    pub(crate) workspace_id: WorkspaceId,
     /// Clean HEAD state captured right after `git worktree add`.
-    before: Snapshot,
+    pub(crate) before: Snapshot,
+    /// HEAD commit the worktree was created from.
+    pub(crate) base_head_sha: String,
 }
 
-async fn run_git(
+pub(crate) async fn run_git(
     root: &Path,
     args: &[&str],
     cancel: CancellationToken,
@@ -761,6 +787,7 @@ async fn create_worktree(
     state: &Arc<HostState>,
     base: &Arc<Workspace>,
     task: &str,
+    cancel: &CancellationToken,
 ) -> Result<Worktree, String> {
     let root = base.display_root().to_path_buf();
     let in_repo = run_git(
@@ -781,10 +808,35 @@ async fn create_worktree(
                 .to_string(),
         );
     }
-    let id = uuid::Uuid::new_v4().to_string();
+    let _ = task;
+    create_worktree_from_head(state, base, &uuid::Uuid::new_v4().to_string(), cancel).await
+}
+
+/// Creates a detached worktree from HEAD under `<profile>/worktrees/<id>`
+/// without requiring a clean tree (background runs, DES-G5-307): uncommitted
+/// user changes stay unseen by the run. The caller owns the registry row
+/// lifecycle around this helper.
+pub(crate) async fn create_worktree_from_head(
+    state: &Arc<HostState>,
+    base: &Arc<Workspace>,
+    worktree_id: &str,
+    cancel: &CancellationToken,
+) -> Result<Worktree, String> {
+    let root = base.display_root().to_path_buf();
+    let in_repo = run_git(
+        &root,
+        &["rev-parse", "--is-inside-work-tree"],
+        cancel.child_token(),
+    )
+    .await?;
+    if !matches!(in_repo.status, RunStatus::Exited { code: 0 }) {
+        return Err(
+            "Workspace không phải git repository; isolation=\"worktree\" cần git.".to_string(),
+        );
+    }
     let parent = state.profile_root.root().join("worktrees");
     std::fs::create_dir_all(&parent).map_err(|error| error.to_string())?;
-    let path = parent.join(&id);
+    let path = parent.join(worktree_id);
     let added = run_git(
         &root,
         &[
@@ -794,7 +846,7 @@ async fn create_worktree(
             "HEAD",
             "--detach",
         ],
-        CancellationToken::new(),
+        cancel.child_token(),
     )
     .await?;
     if !matches!(added.status, RunStatus::Exited { code: 0 }) {
@@ -808,7 +860,8 @@ async fn create_worktree(
         .registry
         .open(&path)
         .map_err(|error| error.to_string())?;
-    let _ = task;
+    let head = run_git(&path, &["rev-parse", "HEAD"], cancel.child_token()).await?;
+    let base_head_sha = head.head.trim().to_string();
     let before = {
         let workspace = Arc::clone(&workspace);
         tokio::task::spawn_blocking(move || snapshot(&workspace))
@@ -821,39 +874,67 @@ async fn create_worktree(
         workspace_id: workspace.id().clone(),
         workspace,
         before,
+        base_head_sha,
     })
 }
 
 async fn cleanup_worktree(state: &Arc<HostState>, worktree: &Worktree) {
-    // `git worktree remove --force` from the main repository; the temp
-    // workspace root is the worktree itself, so run git with `-C <main>`.
-    let _ = run_git(
-        worktree.workspace.display_root(),
-        &[
-            "worktree",
-            "remove",
-            "--force",
-            worktree.path.to_string_lossy().as_ref(),
-        ],
-        CancellationToken::new(),
-    )
-    .await;
-    if worktree.path.exists() {
-        let _ = std::fs::remove_dir_all(&worktree.path);
-    }
-    let _ = state.registry.close(&worktree.workspace_id);
+    let _ = remove_worktree(state, &worktree.path, &worktree.workspace_id).await;
+}
+
+/// Removes one worktree directory: stops its servers/processes, unregisters
+/// it with git (`worktree remove --force` from inside the worktree, which
+/// git resolves to the main repository) and deletes any leftovers.
+pub(crate) async fn remove_worktree(
+    state: &Arc<HostState>,
+    path: &Path,
+    workspace_id: &WorkspaceId,
+) -> Result<(), String> {
+    state.lsp.close_workspace(workspace_id).await;
+    state.supervisor.stop_workspace(workspace_id.as_str());
+    let result = if !matches!(path.try_exists(), Ok(false)) {
+        let _ = run_git(
+            path,
+            &[
+                "worktree",
+                "remove",
+                "--force",
+                path.to_string_lossy().as_ref(),
+            ],
+            CancellationToken::new(),
+        )
+        .await;
+        match std::fs::remove_dir_all(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.to_string()),
+        }
+    } else {
+        Ok(())
+    };
+    let _ = state.registry.close(workspace_id);
+    result
+}
+
+/// Outcome of [`merge_worktree_changes`]: the committed ChangeSet (when the
+/// diff was non-empty), its paths, and the check-command suffix lines.
+pub(crate) struct MergedWorktree {
+    pub(crate) changeset: Option<windagent_workspace::ChangeSet>,
+    pub(crate) paths: Vec<String>,
+    pub(crate) report_suffix: String,
+    pub(crate) reverted: bool,
 }
 
 /// Merges the worktree diff into the main workspace as one ChangeSet, runs the
 /// configured check command and rolls the ChangeSet back when it fails.
-async fn merge_worktree(
+/// Shared by sub-agent worktrees and background runs (DES-G5-307); conflict
+/// detection against the main workspace lives here unchanged.
+pub(crate) async fn merge_worktree_changes(
     state: &Arc<HostState>,
     main: &Arc<Workspace>,
     worktree: &Worktree,
-    child: &Arc<SessionActor>,
-    request: &SpawnRequest,
-    parent_turn: &TurnId,
-) -> Result<String, String> {
+    meta: windagent_workspace::ChangeSetMeta,
+) -> Result<MergedWorktree, String> {
     let work_workspace = Arc::clone(&worktree.workspace);
     let _merge_guard = state.subagent_lock.lock().await;
     let after = {
@@ -866,15 +947,14 @@ async fn merge_worktree(
     };
     let changes = diff(&worktree.before, &after);
     if changes.is_empty() {
-        return Ok(String::new());
-    }
-    let mut draft =
-        ChangeSetDraft::new(Arc::clone(main)).meta(windagent_workspace::ChangeSetMeta {
-            source: ChangeSource::Subagent,
-            session_id: Some(child.session.id().clone()),
-            turn_id: Some(parent_turn.clone()),
-            tool_call_id: Some(request.tool_call_id.clone()),
+        return Ok(MergedWorktree {
+            changeset: None,
+            paths: Vec::new(),
+            report_suffix: String::new(),
+            reverted: false,
         });
+    }
+    let mut draft = ChangeSetDraft::new(Arc::clone(main)).meta(meta);
     let mut paths = Vec::new();
     for change in changes {
         let relative = change.path.replace('/', std::path::MAIN_SEPARATOR_STR);
@@ -946,20 +1026,12 @@ async fn merge_worktree(
     }
     let changeset = draft.build().map_err(|error| error.to_string())?;
     let changeset_id = changeset.id.clone();
-    let committed = main
+    let _committed = main
         .commit(changeset.clone())
         .await
         .map_err(|error| format!("xung đột khi gộp: {error}"))?;
-    // The merge is a parent-level action, so its `changeset_applied` event is
-    // on the parent turn; the ChangeSet still carries the child session id.
-    let _ = request.parent.record_changeset(&changeset).await;
     let settings = state.settings_snapshot();
-    let mut report = format!(
-        "Đã gộp worktree thành ChangeSet {} ({} tệp): {}",
-        committed.id,
-        paths.len(),
-        paths.join(", ")
-    );
+    let mut report = String::new();
     if let Some(command) = settings
         .worktree_check_command
         .as_deref()
@@ -977,7 +1049,12 @@ async fn merge_worktree(
         if !matches!(check.status, RunStatus::Exited { .. }) {
             report.push_str("\nLệnh kiểm tra bị hủy hoặc quá thời gian; đã hoàn tác ChangeSet.");
             revert_changeset(state, main, &changeset_id).await?;
-            return Ok(report);
+            return Ok(MergedWorktree {
+                changeset: Some(changeset.clone()),
+                paths,
+                report_suffix: report,
+                reverted: true,
+            });
         }
         if check.exit_code != Some(0) {
             let tail = check.tail.trim();
@@ -986,11 +1063,58 @@ async fn merge_worktree(
                 check.exit_code, tail
             ));
             revert_changeset(state, main, &changeset_id).await?;
-            return Ok(report);
+            return Ok(MergedWorktree {
+                changeset: Some(changeset.clone()),
+                paths,
+                report_suffix: report,
+                reverted: true,
+            });
         }
         report.push_str("\nLệnh kiểm tra đạt.");
     }
-    Ok(report)
+    Ok(MergedWorktree {
+        changeset: Some(changeset.clone()),
+        paths,
+        report_suffix: report,
+        reverted: false,
+    })
+}
+
+/// Sub-agent wrapper: merges, records the ChangeSet on the parent session
+/// (parent-level `changeset_applied`), and formats the legacy report text.
+async fn merge_worktree(
+    state: &Arc<HostState>,
+    main: &Arc<Workspace>,
+    worktree: &Worktree,
+    child: &Arc<SessionActor>,
+    request: &SpawnRequest,
+    parent_turn: &TurnId,
+) -> Result<String, String> {
+    let merged = merge_worktree_changes(
+        state,
+        main,
+        worktree,
+        windagent_workspace::ChangeSetMeta {
+            source: ChangeSource::Subagent,
+            session_id: Some(child.session.id().clone()),
+            turn_id: Some(parent_turn.clone()),
+            tool_call_id: Some(request.tool_call_id.clone()),
+        },
+    )
+    .await?;
+    let Some(changeset) = merged.changeset else {
+        return Ok(String::new());
+    };
+    // The merge is a parent-level action, so its `changeset_applied` event is
+    // on the parent turn; the ChangeSet still carries the child session id.
+    let _ = request.parent.record_changeset(&changeset).await;
+    Ok(format!(
+        "Đã gộp worktree thành ChangeSet {} ({} tệp): {}{}",
+        changeset.id,
+        merged.paths.len(),
+        merged.paths.join(", "),
+        merged.report_suffix
+    ))
 }
 
 async fn revert_changeset(

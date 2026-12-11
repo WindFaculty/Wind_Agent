@@ -61,6 +61,7 @@ export const useReviewStore = create<ReviewStoreState>()((set, get) => ({
   async get(host, changesetId) {
     set((state) => ({
       loadingDetails: { ...state.loadingDetails, [changesetId]: true },
+      error: { ...state.error, [changesetId]: undefined },
     }));
     try {
       const result = await host.call("changeset/get", { changeset_id: changesetId });
@@ -100,3 +101,9 @@ export const useReviewStore = create<ReviewStoreState>()((set, get) => ({
     return result;
   },
 }));
+
+export function reviewChangeSet(host: HostClient, workspaceId: string, changesetId: string, action: "keep" | "revert") {
+  return useReviewStore.getState().review(host, workspaceId, {
+    changeset_id: changesetId, scope: "all", targets: [], action,
+  });
+}

@@ -7,41 +7,56 @@
 pub mod browser;
 pub mod budgets;
 pub mod changeset;
+pub mod checkpoint;
 pub mod codec;
 pub mod common;
 pub mod credentials;
 pub mod error;
 pub mod fs;
+pub mod hooks;
 pub mod host;
+pub mod lsp;
+pub mod manager;
+pub mod mcp;
+pub mod memory;
 pub mod models;
 pub mod notification;
 pub mod permission;
 pub mod session;
 pub mod settings;
+pub mod skills;
 pub mod usage;
 pub mod workspace;
 
 pub use browser::*;
 pub use budgets::*;
 pub use changeset::*;
+pub use checkpoint::*;
 pub use codec::{read_frame, write_frame};
 pub use common::*;
 pub use credentials::*;
 pub use error::*;
 pub use fs::*;
+pub use hooks::*;
 pub use host::*;
+pub use lsp::*;
+pub use manager::*;
+pub use mcp::*;
+pub use memory::*;
 pub use models::*;
 pub use notification::*;
 pub use permission::*;
 pub use session::*;
 pub use settings::*;
+pub use skills::*;
 pub use usage::*;
 pub use workspace::*;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Every method the UI may call on a protocol v3 host.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub enum ClientMethod {
     #[serde(rename = "initialize")]
     Initialize,
@@ -59,6 +74,10 @@ pub enum ClientMethod {
     WorkspaceList,
     #[serde(rename = "workspace/set_storage")]
     WorkspaceSetStorage,
+    #[serde(rename = "workspace/revoke_write")]
+    WorkspaceRevokeWrite,
+    #[serde(rename = "workspace/grant_write")]
+    WorkspaceGrantWrite,
     #[serde(rename = "fs/tree")]
     FsTree,
     #[serde(rename = "fs/read")]
@@ -87,6 +106,14 @@ pub enum ClientMethod {
     SessionDelete,
     #[serde(rename = "session/rename")]
     SessionRename,
+    #[serde(rename = "session/set_mode")]
+    SessionSetMode,
+    #[serde(rename = "plan/execute")]
+    PlanExecute,
+    #[serde(rename = "spec/get")]
+    SpecGet,
+    #[serde(rename = "spec/update_task")]
+    SpecUpdateTask,
     #[serde(rename = "permission/respond")]
     PermissionRespond,
     #[serde(rename = "changeset/list")]
@@ -139,6 +166,86 @@ pub enum ClientMethod {
     AgentsList,
     #[serde(rename = "blob/read")]
     BlobRead,
+    #[serde(rename = "skills/list")]
+    SkillsList,
+    #[serde(rename = "skills/install")]
+    SkillsInstall,
+    #[serde(rename = "skills/confirm_install")]
+    SkillsConfirmInstall,
+    #[serde(rename = "skills/upsert")]
+    SkillsUpsert,
+    #[serde(rename = "skills/remove")]
+    SkillsRemove,
+    #[serde(rename = "skills/set_enabled")]
+    SkillsSetEnabled,
+    #[serde(rename = "mcp/list")]
+    McpList,
+    #[serde(rename = "mcp/upsert")]
+    McpUpsert,
+    #[serde(rename = "mcp/remove")]
+    McpRemove,
+    #[serde(rename = "mcp/import")]
+    McpImport,
+    #[serde(rename = "mcp/login")]
+    McpLogin,
+    #[serde(rename = "mcp/logout")]
+    McpLogout,
+    #[serde(rename = "mcp/restart")]
+    McpRestart,
+    #[serde(rename = "hooks/list")]
+    HooksList,
+    #[serde(rename = "hooks/approve")]
+    HooksApprove,
+    #[serde(rename = "hooks/set_enabled")]
+    HooksSetEnabled,
+    #[serde(rename = "memory/list")]
+    MemoryList,
+    #[serde(rename = "memory/update")]
+    MemoryUpdate,
+    #[serde(rename = "memory/delete")]
+    MemoryDelete,
+    #[serde(rename = "memory/undo")]
+    MemoryUndo,
+    #[serde(rename = "checkpoint/list")]
+    CheckpointList,
+    #[serde(rename = "checkpoint/diff")]
+    CheckpointDiff,
+    #[serde(rename = "checkpoint/restore")]
+    CheckpointRestore,
+    #[serde(rename = "lsp/install")]
+    LspInstall,
+    #[serde(rename = "schedule/list")]
+    ScheduleList,
+    #[serde(rename = "schedule/upsert")]
+    ScheduleUpsert,
+    #[serde(rename = "schedule/remove")]
+    ScheduleRemove,
+    #[serde(rename = "schedule/run_now")]
+    ScheduleRunNow,
+    #[serde(rename = "schedule/pause")]
+    SchedulePause,
+    #[serde(rename = "run/list")]
+    RunList,
+    #[serde(rename = "run/get")]
+    RunGet,
+    #[serde(rename = "run/cancel")]
+    RunCancel,
+    #[serde(rename = "run/retry")]
+    RunRetry,
+    #[serde(rename = "approvals/list")]
+    ApprovalsList,
+    #[serde(rename = "approvals/decide")]
+    ApprovalsDecide,
+    #[serde(rename = "background/set_enabled")]
+    BackgroundSetEnabled,
+    #[serde(rename = "manager/summary")]
+    ManagerSummary,
+    #[serde(rename = "acp/registry")]
+    AcpRegistry,
+    #[serde(rename = "acp/agents/list")]
+    AcpAgentsList,
+    #[serde(rename = "acp/agents/probe")]
+    AcpAgentsProbe,
 }
 
 impl ClientMethod {
@@ -153,6 +260,8 @@ impl ClientMethod {
             Self::WorkspaceClose => WORKSPACE_CLOSE,
             Self::WorkspaceList => WORKSPACE_LIST,
             Self::WorkspaceSetStorage => WORKSPACE_SET_STORAGE,
+            Self::WorkspaceRevokeWrite => WORKSPACE_REVOKE_WRITE,
+            Self::WorkspaceGrantWrite => WORKSPACE_GRANT_WRITE,
             Self::FsTree => FS_TREE,
             Self::FsRead => FS_READ,
             Self::FsWrite => FS_WRITE,
@@ -167,6 +276,10 @@ impl ClientMethod {
             Self::SessionCompact => SESSION_COMPACT,
             Self::SessionDelete => SESSION_DELETE,
             Self::SessionRename => SESSION_RENAME,
+            Self::SessionSetMode => SESSION_SET_MODE,
+            Self::PlanExecute => PLAN_EXECUTE,
+            Self::SpecGet => SPEC_GET,
+            Self::SpecUpdateTask => SPEC_UPDATE_TASK,
             Self::PermissionRespond => PERMISSION_RESPOND,
             Self::ChangesetList => CHANGESET_LIST,
             Self::ChangesetGet => CHANGESET_GET,
@@ -193,6 +306,46 @@ impl ClientMethod {
             Self::SettingsUpdate => SETTINGS_UPDATE,
             Self::AgentsList => AGENTS_LIST,
             Self::BlobRead => BLOB_READ,
+            Self::SkillsList => SKILLS_LIST,
+            Self::SkillsInstall => SKILLS_INSTALL,
+            Self::SkillsConfirmInstall => SKILLS_CONFIRM_INSTALL,
+            Self::SkillsUpsert => SKILLS_UPSERT,
+            Self::SkillsRemove => SKILLS_REMOVE,
+            Self::SkillsSetEnabled => SKILLS_SET_ENABLED,
+            Self::McpList => MCP_LIST,
+            Self::McpUpsert => MCP_UPSERT,
+            Self::McpRemove => MCP_REMOVE,
+            Self::McpImport => MCP_IMPORT,
+            Self::McpLogin => MCP_LOGIN,
+            Self::McpLogout => MCP_LOGOUT,
+            Self::McpRestart => MCP_RESTART,
+            Self::HooksList => HOOKS_LIST,
+            Self::HooksApprove => HOOKS_APPROVE,
+            Self::HooksSetEnabled => HOOKS_SET_ENABLED,
+            Self::MemoryList => MEMORY_LIST,
+            Self::MemoryUpdate => MEMORY_UPDATE,
+            Self::MemoryDelete => MEMORY_DELETE,
+            Self::MemoryUndo => MEMORY_UNDO,
+            Self::CheckpointList => CHECKPOINT_LIST,
+            Self::CheckpointDiff => CHECKPOINT_DIFF,
+            Self::CheckpointRestore => CHECKPOINT_RESTORE,
+            Self::LspInstall => LSP_INSTALL,
+            Self::ScheduleList => SCHEDULE_LIST,
+            Self::ScheduleUpsert => SCHEDULE_UPSERT,
+            Self::ScheduleRemove => SCHEDULE_REMOVE,
+            Self::ScheduleRunNow => SCHEDULE_RUN_NOW,
+            Self::SchedulePause => SCHEDULE_PAUSE,
+            Self::RunList => RUN_LIST,
+            Self::RunGet => RUN_GET,
+            Self::RunCancel => RUN_CANCEL,
+            Self::RunRetry => RUN_RETRY,
+            Self::ApprovalsList => APPROVALS_LIST,
+            Self::ApprovalsDecide => APPROVALS_DECIDE,
+            Self::BackgroundSetEnabled => BACKGROUND_SET_ENABLED,
+            Self::ManagerSummary => MANAGER_SUMMARY,
+            Self::AcpRegistry => ACP_REGISTRY,
+            Self::AcpAgentsList => ACP_AGENTS_LIST,
+            Self::AcpAgentsProbe => ACP_AGENTS_PROBE,
         }
     }
 
@@ -214,7 +367,9 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         ClientMethod::WorkspaceOpen
         | ClientMethod::WorkspaceClose
         | ClientMethod::WorkspaceList
-        | ClientMethod::WorkspaceSetStorage => "workspace",
+        | ClientMethod::WorkspaceSetStorage
+        | ClientMethod::WorkspaceRevokeWrite
+        | ClientMethod::WorkspaceGrantWrite => "workspace",
         ClientMethod::FsTree
         | ClientMethod::FsRead
         | ClientMethod::FsWrite
@@ -228,7 +383,11 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::SessionResume
         | ClientMethod::SessionCompact
         | ClientMethod::SessionDelete
-        | ClientMethod::SessionRename => "session",
+        | ClientMethod::SessionRename
+        | ClientMethod::SessionSetMode
+        | ClientMethod::PlanExecute
+        | ClientMethod::SpecGet
+        | ClientMethod::SpecUpdateTask => "session",
         ClientMethod::PermissionRespond => "permission",
         ClientMethod::ChangesetList
         | ClientMethod::ChangesetGet
@@ -254,6 +413,46 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         ClientMethod::SettingsGet | ClientMethod::SettingsUpdate => "settings",
         ClientMethod::AgentsList => "agents",
         ClientMethod::BlobRead => "blob",
+        ClientMethod::SkillsList
+        | ClientMethod::SkillsInstall
+        | ClientMethod::SkillsConfirmInstall
+        | ClientMethod::SkillsUpsert
+        | ClientMethod::SkillsRemove
+        | ClientMethod::SkillsSetEnabled => "skills",
+        ClientMethod::McpList
+        | ClientMethod::McpUpsert
+        | ClientMethod::McpRemove
+        | ClientMethod::McpImport
+        | ClientMethod::McpLogin
+        | ClientMethod::McpLogout
+        | ClientMethod::McpRestart => "mcp",
+        ClientMethod::HooksList | ClientMethod::HooksApprove | ClientMethod::HooksSetEnabled => {
+            "hooks"
+        }
+        ClientMethod::MemoryList
+        | ClientMethod::MemoryUpdate
+        | ClientMethod::MemoryDelete
+        | ClientMethod::MemoryUndo => "memory",
+        ClientMethod::CheckpointList
+        | ClientMethod::CheckpointDiff
+        | ClientMethod::CheckpointRestore => "checkpoint",
+        ClientMethod::LspInstall => "lsp",
+        ClientMethod::ScheduleList
+        | ClientMethod::ScheduleUpsert
+        | ClientMethod::ScheduleRemove
+        | ClientMethod::ScheduleRunNow
+        | ClientMethod::SchedulePause => "schedules",
+        ClientMethod::RunList
+        | ClientMethod::RunGet
+        | ClientMethod::RunCancel
+        | ClientMethod::RunRetry
+        | ClientMethod::ApprovalsList
+        | ClientMethod::ApprovalsDecide
+        | ClientMethod::BackgroundSetEnabled
+        | ClientMethod::ManagerSummary => "runs",
+        ClientMethod::AcpRegistry | ClientMethod::AcpAgentsList | ClientMethod::AcpAgentsProbe => {
+            "acp"
+        }
     }
 }
 
@@ -272,6 +471,8 @@ mod tests {
             ClientMethod::WorkspaceClose,
             ClientMethod::WorkspaceList,
             ClientMethod::WorkspaceSetStorage,
+            ClientMethod::WorkspaceRevokeWrite,
+            ClientMethod::WorkspaceGrantWrite,
             ClientMethod::FsTree,
             ClientMethod::FsRead,
             ClientMethod::FsWrite,
@@ -286,6 +487,10 @@ mod tests {
             ClientMethod::SessionCompact,
             ClientMethod::SessionDelete,
             ClientMethod::SessionRename,
+            ClientMethod::SessionSetMode,
+            ClientMethod::PlanExecute,
+            ClientMethod::SpecGet,
+            ClientMethod::SpecUpdateTask,
             ClientMethod::PermissionRespond,
             ClientMethod::ChangesetList,
             ClientMethod::ChangesetGet,
@@ -312,6 +517,46 @@ mod tests {
             ClientMethod::SettingsUpdate,
             ClientMethod::AgentsList,
             ClientMethod::BlobRead,
+            ClientMethod::SkillsList,
+            ClientMethod::SkillsInstall,
+            ClientMethod::SkillsConfirmInstall,
+            ClientMethod::SkillsUpsert,
+            ClientMethod::SkillsRemove,
+            ClientMethod::SkillsSetEnabled,
+            ClientMethod::McpList,
+            ClientMethod::McpUpsert,
+            ClientMethod::McpRemove,
+            ClientMethod::McpImport,
+            ClientMethod::McpLogin,
+            ClientMethod::McpLogout,
+            ClientMethod::McpRestart,
+            ClientMethod::HooksList,
+            ClientMethod::HooksApprove,
+            ClientMethod::HooksSetEnabled,
+            ClientMethod::MemoryList,
+            ClientMethod::MemoryUpdate,
+            ClientMethod::MemoryDelete,
+            ClientMethod::MemoryUndo,
+            ClientMethod::CheckpointList,
+            ClientMethod::CheckpointDiff,
+            ClientMethod::CheckpointRestore,
+            ClientMethod::LspInstall,
+            ClientMethod::ScheduleList,
+            ClientMethod::ScheduleUpsert,
+            ClientMethod::ScheduleRemove,
+            ClientMethod::ScheduleRunNow,
+            ClientMethod::SchedulePause,
+            ClientMethod::RunList,
+            ClientMethod::RunGet,
+            ClientMethod::RunCancel,
+            ClientMethod::RunRetry,
+            ClientMethod::ApprovalsList,
+            ClientMethod::ApprovalsDecide,
+            ClientMethod::BackgroundSetEnabled,
+            ClientMethod::ManagerSummary,
+            ClientMethod::AcpRegistry,
+            ClientMethod::AcpAgentsList,
+            ClientMethod::AcpAgentsProbe,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -328,6 +573,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 48);
+        assert_eq!(names.len(), 94);
     }
 }

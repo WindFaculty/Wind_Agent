@@ -250,3 +250,164 @@ async fn schannel_credential_error_returns_the_network_hint() {
         "{result}"
     );
 }
+
+#[tokio::test]
+async fn revoked_workspace_blocks_write_fails_closed_and_grant_restores() {
+    let fixture = fixture(&[("README.md", "demo\n")]);
+    let profile = fixture.workspace.profile().root().to_path_buf();
+    let ws_root = fixture.workspace.display_root().to_path_buf();
+    let run_spec = |cmd_line: &str| {
+        let mut s = RunSpec::new(cmd_line, Shell::Cmd, fixture.workspace.display_root());
+        s.sandbox = Some(SandboxSpec {
+            profile_root: profile.clone(),
+            workspace_root: ws_root.clone(),
+            mode: SandboxMode::Restricted,
+            network: false,
+            fail_restricted_for_test: false,
+        });
+        s
+    };
+
+    // First grant works as baseline.
+    let initial = run_command(
+        run_spec("echo before > before.txt"),
+        None,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .expect("initial run");
+    assert_eq!(
+        initial.status,
+        RunStatus::Exited { code: 0 },
+        "head={} tail={}",
+        initial.head,
+        initial.tail
+    );
+    assert!(fixture.workspace.root().join("before.txt").exists());
+
+    // Revoke workspace write -> run_command uses prepare_read_only and fails to write.
+    windagent_platform::sandbox::revoke_workspace_write(&profile, &ws_root)
+        .expect("revoke_workspace_write");
+    assert!(
+        windagent_platform::sandbox::is_workspace_write_revoked(&profile, &ws_root)
+            .expect("revoked check")
+    );
+
+    let blocked = run_command(
+        run_spec("echo blocked > blocked.txt"),
+        None,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .expect("revoked command runs read-only and returns failure exit code");
+    assert_eq!(blocked.backend, SandboxBackend::Restricted);
+    assert_ne!(blocked.status, RunStatus::Exited { code: 0 });
+    assert!(!fixture.workspace.root().join("blocked.txt").exists());
+
+    // If preparation fails while revoked, run_command MUST refuse (fail closed)
+    // and NEVER fall back to job_only with the full user token.
+    let mut broken = run_spec("echo should-never-run > leaked.txt");
+    broken
+        .sandbox
+        .as_mut()
+        .expect("sandbox")
+        .fail_restricted_for_test = true;
+    let err = run_command(broken, None, CancellationToken::new(), |_| {})
+        .await
+        .expect_err("revoked + prepare failure must refuse, never job_only");
+    assert!(
+        err.to_string().contains("thu hồi"),
+        "unexpected error: {err}"
+    );
+    assert!(!fixture.workspace.root().join("leaked.txt").exists());
+
+    // Grant restores writing.
+    windagent_platform::sandbox::grant_workspace_write(&profile, &ws_root)
+        .expect("grant_workspace_write");
+    assert!(
+        !windagent_platform::sandbox::is_workspace_write_revoked(&profile, &ws_root)
+            .expect("revoked check")
+    );
+
+    let restored = run_command(
+        run_spec("echo restored > restored.txt"),
+        None,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .expect("restored run");
+    assert_eq!(
+        restored.status,
+        RunStatus::Exited { code: 0 },
+        "head={} tail={}",
+        restored.head,
+        restored.tail
+    );
+    assert_eq!(restored.backend, SandboxBackend::Restricted);
+    assert!(fixture.workspace.root().join("restored.txt").exists());
+}
+
+#[tokio::test]
+async fn corrupt_workspaces_journal_refuses_restricted_command_without_spawning() {
+    let fixture = fixture(&[("README.md", "demo\n")]);
+    let profile = fixture.workspace.profile().root().to_path_buf();
+    let ws_root = fixture.workspace.display_root().to_path_buf();
+    let journal = profile.join("sandbox").join("workspaces.json");
+    assert!(!journal.exists(), "fresh fixture must have no journal yet");
+    let run_spec = |cmd_line: &str| {
+        let mut s = RunSpec::new(cmd_line, Shell::Cmd, fixture.workspace.display_root());
+        s.sandbox = Some(SandboxSpec {
+            profile_root: profile.clone(),
+            workspace_root: ws_root.clone(),
+            mode: SandboxMode::Restricted,
+            network: false,
+            fail_restricted_for_test: false,
+        });
+        s
+    };
+
+    // Missing journal: restricted command still runs as before.
+    let ok = run_command(
+        run_spec("echo ok > ok.txt"),
+        None,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .expect("missing journal must not block the command");
+    assert_eq!(
+        ok.status,
+        RunStatus::Exited { code: 0 },
+        "head={} tail={}",
+        ok.head,
+        ok.tail
+    );
+    assert!(fixture.workspace.root().join("ok.txt").exists());
+
+    // Corrupt journal: revocation cannot be verified, so restricted mode
+    // refuses fail-closed and never spawns the process (no job_only fallback).
+    std::fs::write(&journal, "{ not json").expect("corrupt journal");
+    let err = run_command(
+        run_spec("echo nope > leaked.txt"),
+        None,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .expect_err("corrupt journal must refuse in restricted mode");
+    assert!(
+        matches!(err, windagent_agent::exec::ExecError::Platform(_)),
+        "unexpected error: {err}"
+    );
+    assert!(
+        err.to_string().contains("không thể xác minh"),
+        "unexpected error: {err}"
+    );
+    assert!(
+        !fixture.workspace.root().join("leaked.txt").exists(),
+        "no process may be spawned when revocation cannot be verified"
+    );
+}

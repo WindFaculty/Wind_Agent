@@ -285,3 +285,163 @@ async fn appending_after_a_torn_tail_keeps_every_later_batch_readable() {
     let again = repair_tail(&path).unwrap();
     assert_eq!(again.events.len(), 9);
 }
+
+#[test]
+fn old_event_log_and_m3a_stored_events_round_trip() {
+    use windagent_protocol::v3::{
+        CheckpointKind, HookOutcome, MemoryAction, MemoryScope, ModeSource, PlanExecutePlace,
+        RewindScope, SessionMode, SkillSource, SpecTask, SpecTaskStatus, TurnId,
+    };
+    use windagent_store::eventlog::{
+        CheckpointCreated, HookRan, MemoryUpdated, ModeChanged, PlanExecuted, PlanProposed,
+        Rewound, SkillActivated, SpecUpdated,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Pre-M3a event log lines deserialize cleanly without any M3a fields/events.
+    let legacy_path = dir.path().join("legacy.jsonl");
+    let legacy_lines = concat!(
+        r#"{"v":1,"seq":1,"session_id":"ses-old","ts":1700000000000,"type":"session_created","payload":{"workspace_id":"ws-1","kind":"main","title":"Old session","model_ref":{"provider_id":"openai","model_id":"gpt-5.2"}}}"#,
+        "\n",
+        r#"{"v":1,"seq":2,"session_id":"ses-old","item_id":"item-1","ts":1700000000001,"type":"user_message","payload":{"item_id":"item-1","text_preview":"hello"}}"#,
+        "\n",
+        r#"{"v":1,"seq":3,"session_id":"ses-old","ts":1700000000002,"type":"todo_updated","payload":{"items":[{"text":"Đọc mã","done":true}]}}"#,
+        "\n",
+        r#"{"v":1,"type":"sync","session_id":"ses-old","count":3,"last_seq":3,"ts":1700000000003}"#,
+        "\n",
+    );
+    std::fs::write(&legacy_path, legacy_lines).unwrap();
+    let legacy = read_log(&legacy_path).unwrap();
+    assert!(legacy.warning.is_none(), "{:?}", legacy.warning);
+    assert_eq!(legacy.events.len(), 3);
+    assert!(
+        legacy
+            .events
+            .iter()
+            .all(|record| !matches!(record.event, StoredEvent::Raw(_)))
+    );
+
+    // 2. All 9 new M3a StoredEvent variants survive append_batch + read_log.
+    let session = SessionId::from("ses-m3a");
+    let m3a_events = vec![
+        EventRecord::at(
+            session.clone(),
+            1,
+            StoredEvent::ModeChanged(ModeChanged {
+                mode: SessionMode::Plan,
+                previous_mode: SessionMode::Normal,
+                source: ModeSource::User,
+            }),
+            1_700_000_000_001,
+        ),
+        EventRecord::at(
+            session.clone(),
+            2,
+            StoredEvent::PlanProposed(PlanProposed {
+                plan_id: "plan-1".to_string(),
+                path: ".windagent/plans/plan-1.md".to_string(),
+                title: Some("Plan".to_string()),
+                text: "# Steps".to_string(),
+            }),
+            1_700_000_000_002,
+        ),
+        EventRecord::at(
+            session.clone(),
+            3,
+            StoredEvent::PlanExecuted(PlanExecuted {
+                plan_id: "plan-1".to_string(),
+                place: PlanExecutePlace::Here,
+                target_session_id: session.clone(),
+            }),
+            1_700_000_000_003,
+        ),
+        EventRecord::at(
+            session.clone(),
+            4,
+            StoredEvent::SpecUpdated(SpecUpdated {
+                spec_id: "spec-1".to_string(),
+                requirements_path: ".windagent/specs/spec-1/requirements.md".to_string(),
+                design_path: ".windagent/specs/spec-1/design.md".to_string(),
+                tasks_path: ".windagent/specs/spec-1/tasks.md".to_string(),
+                tasks: vec![SpecTask {
+                    id: "T1".to_string(),
+                    title: "Task 1".to_string(),
+                    status: SpecTaskStatus::Done,
+                    blocked: false,
+                    depends_on: Vec::new(),
+                    parent_id: None,
+                }],
+            }),
+            1_700_000_000_004,
+        ),
+        EventRecord::at(
+            session.clone(),
+            5,
+            StoredEvent::SkillActivated(SkillActivated {
+                skill_name: "rust".to_string(),
+                source: SkillSource::WorkspaceAgents,
+                path: ".agents/skills/rust/SKILL.md".to_string(),
+            }),
+            1_700_000_000_005,
+        ),
+        EventRecord::at(
+            session.clone(),
+            6,
+            StoredEvent::HookRan(HookRan {
+                event: "PreToolUse".to_string(),
+                hook_id: "hook-1".to_string(),
+                tool: Some("edit_file".to_string()),
+                outcome: HookOutcome::Ran,
+                exit_code: Some(0),
+                duration_ms: 15,
+                summary: Some("ok".to_string()),
+            }),
+            1_700_000_000_006,
+        ),
+        EventRecord::at(
+            session.clone(),
+            7,
+            StoredEvent::MemoryUpdated(MemoryUpdated {
+                memory_id: "mem-1".to_string(),
+                scope: MemoryScope::Workspace,
+                action: MemoryAction::Added,
+                is_new: true,
+                batch_id: Some("batch-1".to_string()),
+            }),
+            1_700_000_000_007,
+        ),
+        EventRecord::at(
+            session.clone(),
+            8,
+            StoredEvent::CheckpointCreated(CheckpointCreated {
+                checkpoint_id: "cp-1".to_string(),
+                turn_id: TurnId::from("turn-1"),
+                kind: CheckpointKind::TurnStart,
+                files_changed: 3,
+            }),
+            1_700_000_000_008,
+        ),
+        EventRecord::at(
+            session.clone(),
+            9,
+            StoredEvent::Rewound(Rewound {
+                checkpoint_id: "cp-1".to_string(),
+                scope: RewindScope::Both,
+                cutoff_seq: Some(5),
+                rescue_checkpoint_id: Some("cp-rescue".to_string()),
+            }),
+            1_700_000_000_009,
+        ),
+    ];
+
+    let m3a_path = dir.path().join("m3a.jsonl");
+    append_batch(&m3a_path, &m3a_events).unwrap();
+    let read = read_log(&m3a_path).unwrap();
+    assert_eq!(read.events, m3a_events);
+    assert!(
+        read.events
+            .iter()
+            .all(|record| !matches!(record.event, StoredEvent::Raw(_)))
+    );
+}

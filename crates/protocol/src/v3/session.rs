@@ -16,6 +16,74 @@ pub const SESSION_RESUME: &str = "session/resume";
 pub const SESSION_COMPACT: &str = "session/compact";
 pub const SESSION_DELETE: &str = "session/delete";
 pub const SESSION_RENAME: &str = "session/rename";
+pub const SESSION_SET_MODE: &str = "session/set_mode";
+pub const PLAN_EXECUTE: &str = "plan/execute";
+pub const SPEC_GET: &str = "spec/get";
+pub const SPEC_UPDATE_TASK: &str = "spec/update_task";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionMode {
+    #[default]
+    Normal,
+    Plan,
+    Spec,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ModeSource {
+    User,
+    Approve,
+    Execute,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanExecutePlace {
+    Here,
+    NewSession,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanTargetKind {
+    Plan,
+    Spec,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanTarget {
+    pub kind: PlanTargetKind,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SpecTaskStatus {
+    Pending,
+    Running,
+    Done,
+    Failed,
+    Blocked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpecTask {
+    pub id: String,
+    pub title: String,
+    pub status: SpecTaskStatus,
+    pub blocked: bool,
+    pub depends_on: Vec<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub parent_id: Option<String>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -52,6 +120,12 @@ pub struct SessionNewParams {
         deserialize_with = "optional::deserialize"
     )]
     pub title: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub mode: Option<SessionMode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -245,3 +319,70 @@ pub struct SessionRenameParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SessionRenameResult {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionSetModeParams {
+    pub session_id: SessionId,
+    pub mode: SessionMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionSetModeResult {
+    pub mode: SessionMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanExecuteParams {
+    pub session_id: SessionId,
+    pub target: PlanTarget,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub task_id: Option<String>,
+    pub place: PlanExecutePlace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanExecuteResult {
+    pub session_id: SessionId,
+    pub turn_id: TurnId,
+    pub mode: SessionMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpecGetParams {
+    pub workspace_id: WorkspaceId,
+    pub spec_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpecGetResult {
+    pub spec_id: String,
+    pub requirements_path: String,
+    pub design_path: String,
+    pub tasks_path: String,
+    pub tasks: Vec<SpecTask>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpecUpdateTaskParams {
+    pub workspace_id: WorkspaceId,
+    pub spec_id: String,
+    pub task_id: String,
+    pub status: SpecTaskStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpecUpdateTaskResult {
+    pub tasks: Vec<SpecTask>,
+}

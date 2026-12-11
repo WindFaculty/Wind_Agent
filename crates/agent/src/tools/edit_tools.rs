@@ -77,24 +77,17 @@ impl Tool for ApplyPatch {
                 Err(error) => return ToolOutcome::error(error.to_string()),
             };
             let summary = changeset_summary(&changeset);
-            let for_record = changeset.clone();
-            match ctx.workspace.commit(changeset).await {
-                Ok(_) => {
-                    ctx.session
-                        .forget_versions(summary.paths.iter().map(String::as_str));
-                    ctx.record_changeset(&for_record).await;
-                    refresh_versions(ctx, &summary.paths);
-                    let mut text = format!(
-                        "Đã áp dụng thay đổi ({} tệp):\n{}",
-                        summary.paths.len(),
-                        summary.text
-                    );
-                    if let Some(notice) = summary.notice {
-                        text.push('\n');
-                        text.push_str(&notice);
-                    }
-                    ToolOutcome::ok(text)
-                }
+            let mut text = format!(
+                "Đã áp dụng thay đổi ({} tệp):\n{}",
+                summary.paths.len(),
+                summary.text
+            );
+            if let Some(notice) = summary.notice {
+                text.push('\n');
+                text.push_str(&notice);
+            }
+            match commit_edit(ctx, changeset, &summary.paths, &mut text).await {
+                Ok(()) => ToolOutcome::ok(text),
                 Err(error) => ToolOutcome::error(commit_error(error)),
             }
         })
@@ -173,15 +166,9 @@ impl Tool for EditTool {
                 Err(error) => return ToolOutcome::error(commit_error(error)),
             };
             let summary = changeset_summary(&changeset);
-            let for_record = changeset.clone();
-            match ctx.workspace.commit(changeset).await {
-                Ok(_) => {
-                    ctx.session
-                        .forget_versions(summary.paths.iter().map(String::as_str));
-                    ctx.record_changeset(&for_record).await;
-                    refresh_versions(ctx, &summary.paths);
-                    ToolOutcome::ok(format!("Đã sửa tệp:\n{}", summary.text))
-                }
+            let mut text = format!("Đã sửa tệp:\n{}", summary.text);
+            match commit_edit(ctx, changeset, &summary.paths, &mut text).await {
+                Ok(()) => ToolOutcome::ok(text),
                 Err(error) => ToolOutcome::error(commit_error(error)),
             }
         })
@@ -255,15 +242,9 @@ impl Tool for WriteFile {
                 Err(error) => return ToolOutcome::error(commit_error(error)),
             };
             let summary = changeset_summary(&changeset);
-            let for_record = changeset.clone();
-            match ctx.workspace.commit(changeset).await {
-                Ok(_) => {
-                    ctx.session
-                        .forget_versions(summary.paths.iter().map(String::as_str));
-                    ctx.record_changeset(&for_record).await;
-                    refresh_versions(ctx, &summary.paths);
-                    ToolOutcome::ok(format!("Đã ghi tệp:\n{}", summary.text))
-                }
+            let mut text = format!("Đã ghi tệp:\n{}", summary.text);
+            match commit_edit(ctx, changeset, &summary.paths, &mut text).await {
+                Ok(()) => ToolOutcome::ok(text),
                 Err(error) => ToolOutcome::error(commit_error(error)),
             }
         })
@@ -274,6 +255,32 @@ struct Summary {
     paths: Vec<String>,
     text: String,
     notice: Option<String>,
+}
+
+pub(super) async fn commit_edit(
+    ctx: &ToolContext,
+    changeset: ChangeSet,
+    paths: &[String],
+    text: &mut String,
+) -> Result<(), WorkspaceError> {
+    let diagnostics = super::lsp_diagnostics::prepare(ctx, &changeset).await;
+    if ctx.cancel.is_cancelled() {
+        return Err(WorkspaceError::InvalidParams("Edit cancelled".into()));
+    }
+    let for_record = changeset.clone();
+    ctx.workspace.commit(changeset).await?;
+    ctx.session
+        .forget_versions(paths.iter().map(String::as_str));
+    let (new_errors, ()) = tokio::join!(
+        super::lsp_diagnostics::after_commit(ctx, diagnostics),
+        ctx.record_changeset(&for_record),
+    );
+    refresh_versions(ctx, paths);
+    if !new_errors.is_empty() {
+        text.push_str("\n\nNew LSP errors:\n");
+        text.push_str(&new_errors.join("\n"));
+    }
+    Ok(())
 }
 
 fn changeset_summary(changeset: &ChangeSet) -> Summary {

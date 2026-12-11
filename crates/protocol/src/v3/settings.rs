@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::v3::budgets::{BudgetPeriod, BudgetScope};
 use crate::v3::common::*;
+use crate::v3::hooks::HookDecl;
+use crate::v3::lsp::{LspArtifact, LspLanguage};
+use crate::v3::mcp::McpServerConfig;
+use crate::v3::skills::SkillSource;
 
 pub const SETTINGS_GET: &str = "settings/get";
 pub const SETTINGS_UPDATE: &str = "settings/update";
@@ -22,12 +26,96 @@ pub struct ExternalAgentSetting {
     pub model: Option<ModelRef>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AcpInstallMethod {
+    Binary,
+    Npx,
+    Uvx,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AcpAgentSource {
+    Preset,
+    Registry,
+    #[default]
+    User,
+}
+
+/// One explicit environment entry for an ACP agent (DES-G5-310).
+/// Exactly one of `value` (plain) or `credential` (Credential Manager
+/// reference, for secret-shaped names per SEC-G5-106) is set; plain secret
+/// values are rejected by settings validation in the owning phase.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AcpEnvVar {
+    pub name: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub value: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub credential: Option<String>,
+}
+
+/// Integrity pin recorded when the user declares delegation to an agent
+/// (DES-G5-310, SEC-G5-106).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AcpDeclarationPin {
+    pub resolved_command: String,
+    pub args: Vec<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub package_version: Option<String>,
+    pub hash: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AcpAgentConfig {
     pub name: String,
     pub command: String,
     pub args: Vec<String>,
+    /// Stable registry/preset/user id; absent in pre-M3b configs.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub env: Vec<AcpEnvVar>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub install_method: Option<AcpInstallMethod>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub resolved_command: Option<String>,
+    #[serde(default)]
+    pub source: AcpAgentSource,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub declaration_pin: Option<AcpDeclarationPin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -139,6 +227,242 @@ pub struct SandboxSettings {
     pub mode: SandboxMode,
 }
 
+const fn default_true() -> bool {
+    true
+}
+
+const fn default_memory_idle_after_s() -> SafeU64 {
+    SafeU64::new(60)
+}
+
+const fn default_lsp_idle_stop_s() -> SafeU64 {
+    SafeU64::new(300)
+}
+
+const fn default_lsp_max_servers() -> SafeU64 {
+    SafeU64::new(2)
+}
+
+const fn default_checkpoint_keep_turns() -> SafeU64 {
+    SafeU64::new(50)
+}
+
+const fn default_checkpoint_keep_rescues() -> SafeU64 {
+    SafeU64::new(20)
+}
+
+const fn default_checkpoint_max_untracked_bytes() -> SafeU64 {
+    SafeU64::new(2 * 1024 * 1024)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillStateEntry {
+    pub name: String,
+    pub source: SkillSource,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub workspace_id: Option<WorkspaceId>,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillsSettings {
+    #[serde(default)]
+    pub states: Vec<SkillStateEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovedHook {
+    pub hook_id: String,
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HooksSettings {
+    #[serde(default)]
+    pub profile_hooks: Vec<HookDecl>,
+    #[serde(default)]
+    pub approved: Vec<ApprovedHook>,
+    #[serde(default)]
+    pub disabled: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MemorySettings {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub model: Option<ModelRef>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub fallback_model: Option<ModelRef>,
+    #[serde(default = "default_memory_idle_after_s")]
+    pub idle_after_s: SafeU64,
+}
+
+impl Default for MemorySettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            model: None,
+            fallback_model: None,
+            idle_after_s: default_memory_idle_after_s(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LspInstalledEntry {
+    pub language: LspLanguage,
+    pub path: String,
+    pub version: String,
+    #[serde(default)]
+    pub artifacts: Vec<LspArtifact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LspSettings {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub attach_diagnostics: bool,
+    #[serde(default = "default_lsp_idle_stop_s")]
+    pub idle_stop_s: SafeU64,
+    #[serde(default = "default_lsp_max_servers")]
+    pub max_servers: SafeU64,
+    #[serde(default)]
+    pub installed: Vec<LspInstalledEntry>,
+}
+
+impl Default for LspSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            attach_diagnostics: true,
+            idle_stop_s: default_lsp_idle_stop_s(),
+            max_servers: default_lsp_max_servers(),
+            installed: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CheckpointSettings {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_checkpoint_keep_turns")]
+    pub keep_turns: SafeU64,
+    #[serde(default = "default_checkpoint_keep_rescues")]
+    pub keep_rescues: SafeU64,
+    #[serde(default = "default_checkpoint_max_untracked_bytes")]
+    pub max_untracked_bytes: SafeU64,
+}
+
+impl Default for CheckpointSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            keep_turns: default_checkpoint_keep_turns(),
+            keep_rescues: default_checkpoint_keep_rescues(),
+            max_untracked_bytes: default_checkpoint_max_untracked_bytes(),
+        }
+    }
+}
+
+/// Monotonic claim lease for a background run attempt (DES-G5-304/316).
+/// A code constant, not a setting: H1 reads it from here.
+pub const BACKGROUND_LEASE_SECONDS: SafeU64 = SafeU64::new(90);
+/// Lease heartbeat period; must stay below [`BACKGROUND_LEASE_SECONDS`].
+pub const BACKGROUND_HEARTBEAT_SECONDS: SafeU64 = SafeU64::new(30);
+
+const fn default_background_max_parallel_runs() -> SafeU64 {
+    SafeU64::new(6)
+}
+
+const fn default_per_run_max_turns() -> SafeU64 {
+    SafeU64::new(60)
+}
+
+const fn default_per_run_max_tokens() -> SafeU64 {
+    SafeU64::new(2_000_000)
+}
+
+const fn default_per_run_timeout_secs() -> SafeU64 {
+    SafeU64::new(1800)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BackgroundSettings {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_background_max_parallel_runs")]
+    pub max_parallel_runs: SafeU64,
+    #[serde(default = "default_per_run_max_turns")]
+    pub per_run_max_turns: SafeU64,
+    #[serde(default = "default_per_run_max_tokens")]
+    pub per_run_max_tokens: SafeU64,
+    #[serde(default = "default_per_run_timeout_secs")]
+    pub per_run_timeout_secs: SafeU64,
+}
+
+impl Default for BackgroundSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_parallel_runs: default_background_max_parallel_runs(),
+            per_run_max_turns: default_per_run_max_turns(),
+            per_run_max_tokens: default_per_run_max_tokens(),
+            per_run_timeout_secs: default_per_run_timeout_secs(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TraySettings {
+    #[serde(default = "default_true")]
+    pub close_to_tray: bool,
+    #[serde(default)]
+    pub autostart: bool,
+    #[serde(default = "default_true")]
+    pub notify_needs_approval: bool,
+    #[serde(default = "default_true")]
+    pub notify_failed: bool,
+    #[serde(default = "default_true")]
+    pub notify_done: bool,
+}
+
+impl Default for TraySettings {
+    fn default() -> Self {
+        Self {
+            close_to_tray: true,
+            autostart: false,
+            notify_needs_approval: true,
+            notify_failed: true,
+            notify_done: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HostSettings {
@@ -204,6 +528,54 @@ pub struct HostSettings {
         deserialize_with = "optional::deserialize"
     )]
     pub ui_layout: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub skills: Option<SkillsSettings>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub mcp_servers: Option<Vec<McpServerConfig>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub hooks: Option<HooksSettings>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub memory: Option<MemorySettings>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub lsp: Option<LspSettings>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub checkpoints: Option<CheckpointSettings>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub background: Option<BackgroundSettings>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub tray: Option<TraySettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

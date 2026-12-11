@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G5-002">
+  <meta name="winddoc:type" content="research">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Nghiên cứu thị trường, OSS và câu hỏi M3 · WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="index.html">G5 · Kiến trúc M3</a></li>
+        <li aria-current="page">Nghiên cứu thị trường, OSS và câu hỏi M3</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="oss-research.html" aria-current="page">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G5-002" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">G5 · Kiến trúc M3</p>
+          <h1>Nghiên cứu thị trường, mã nguồn mở và câu hỏi M3</h1>
+          <p class="lede">Trang tổng hợp khảo sát thị trường agent lập trình tháng 12/2026, câu trả lời sáu vòng của chủ dự án, kết quả đọc chín dự án mã nguồn mở cùng bản đồ tích hợp vào mã WindAgent, phát hiện theo tám mục M3a, chín quyết định đề xuất DM3a-01..09 và kế hoạch PoC P1–P4. Trạng thái: draft — mọi quyết định còn là đề xuất, chờ chốt bằng ADR-G5 và PoC.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G5-002</code></dd></div>
+            <div><dt>Loại</dt><dd>research</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Nghiên cứu hoàn tất ngày 09/12/2026 trên nền M1 và M2 đã merge vào <code>main</code> (xem <a data-ref="DOC-G4-010" data-relation="references" href="../G4/implementation-report.html#DOC-G4-010">DOC-G4-010 · Báo cáo triển khai M2</a>). M3 chia hai nửa theo Q-M3-15: M3a (agent code tốt hơn và mở rộng được) làm trước trên nhánh <code>feat/m3a</code>; M3b (agent manager, tác vụ theo lịch, agent ngoài qua ACP) làm sau. Trang này phục vụ M3a; phần M3b chỉ ghi câu trả lời.</p>
+
+          <section id="cach-lam">
+            <h2>Phạm vi và cách nghiên cứu</h2>
+            <dl class="kv">
+              <dt>Ngày</dt><dd>08–09/12/2026</dd>
+              <dt>Mốc mã</dt><dd><code>main</code> @ <code>1cc00e48</code> (M1 và M2 đã merge)</dd>
+              <dt>Phạm vi</dt><dd>Khảo sát thị trường; bảy tính năng M3a và bốn vết còn lại của M2</dd>
+              <dt>Nguồn ngoài</dt><dd>Tra cứu web ngày 08/12/2026; chín repo mã nguồn mở clone nông cùng ngày, HEAD ghi trong <a href="#du-an">bảng dự án</a></dd>
+              <dt>Phương pháp</dt><dd>Sáu worker opencode chỉ đọc theo sáu hướng R1–R6, tối đa hai worker cùng lúc, chạy model miễn phí (Q-M3-21): <code>opencode/subq-savant-1.4-free</code> sau khi <code>deepseek-v4.1-flash-free</code> hết hạn mức</dd>
+            </dl>
+            <ul>
+              <li>R1 · Skills và hooks (agentskills, codex, opencode, gemini-cli, goose, cline).</li>
+              <li>R2 · Client MCP bằng Rust (rmcp, spec MCP, codex, goose, gemini-cli, opencode).</li>
+              <li>R3 · Plan mode, spec và memory (codex, opencode, gemini-cli, cline, goose).</li>
+              <li>R4 · LSP cho agent (opencode, serena và bốn dự án còn lại).</li>
+              <li>R5 · Checkpoint và tua lại (codex, cline, gemini-cli, opencode, goose).</li>
+              <li>R6 · Bản đồ tích hợp vào mã WindAgent cho bảy tính năng và bốn vết M2.</li>
+            </ul>
+            <div class="callout">
+              <strong>Mức xác minh</strong>
+              <p>Báo cáo worker là đọc tĩnh: không chạy mã, không đo thời gian. Claude đối chiếu với mã thật các khẳng định dùng cho quyết định: engine <code>ClaudeHooksEngine</code> và 14 sự kiện hook của Codex, ngân sách catalog skill 2 %/10 000 token, đặc tả frontmatter SKILL.md, phiên bản và hằng số giao thức của rmcp 3.12.1, kho credential mặc định trong bộ nhớ của rmcp, quy tắc chặn mặc định trong plan mode của gemini-cli, giới hạn 2 500 token của memory Codex, ghi chú OpenCode V2 bỏ LSP, giấy phép và cờ tắt chẩn đoán của Serena, việc Codex bỏ ghost snapshot, cấu hình kho snapshot của opencode, và bốn điểm chạm trong mã WindAgent (tham số <code>extra</code> rỗng, enum <code>Mapped</code>, <code>IndexHandle::access()</code>, <code>Rules</code>).</p>
+            </div>
+          </section>
+
+          <section id="thi-truong">
+            <h2>Khảo sát thị trường (12/2026)</h2>
+            <p>Claude tra cứu web ngày 08/12/2026 về các agent lập trình đang phổ biến. Nguồn gồm trang chính thức, changelog và bài báo công nghệ; một số chi tiết chỉ có ở blog bên thứ ba và được ghi rõ là chưa kiểm chứng.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-thi-truong">
+              <table>
+                <caption id="caption-thi-truong">Xu hướng và sản phẩm tiêu biểu</caption>
+                <thead><tr><th scope="col">Xu hướng</th><th scope="col">Sản phẩm tiêu biểu</th><th scope="col">WindAgent hiện tại</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Skills (SKILL.md) thành chuẩn chung</th><td>Anthropic chuyển chuẩn Agent Skills cho Agentic AI Foundation (Linux Foundation); hơn 70 nền tảng đã tích hợp, gồm Codex, Cursor, OpenCode, Copilot, VS Code. Antigravity 2.0 định nghĩa agent bằng AGENTS.md và SKILL.md.</td><td>Chưa có; chỉ nạp AGENTS.md/CLAUDE.md (<code>crates/agent/src/prompt/mod.rs:13</code>).</td></tr>
+                  <tr><th scope="row">MCP 2026-07-28</th><td>Lõi stateless (mỗi request mang phiên bản và capability trong <code>_meta</code>), <code>server/discover</code>, Tasks cho tool chạy lâu, framework extension; Roots/Sampling/Logging bị deprecate; DCR nhường chỗ cho Client ID Metadata Documents. SDK Rust hỗ trợ ở mức beta.</td><td>Không có client MCP (M2 dời sang M3).</td></tr>
+                  <tr><th scope="row">Quản lý nhiều agent song song</th><td>Cursor 3 Agents Window (local, worktree, cloud, SSH; 3.1 thêm bố cục lưới); Antigravity 2.0 Manager với subagent động; Codex app (worktree cho mỗi tác vụ, hàng chờ duyệt); GitHub Copilot Desktop; Claude Code desktop thiết kế lại cho agent song song.</td><td>Có subagent trên worktree và agent ngoài, chưa có màn hình quản lý chung.</td></tr>
+                  <tr><th scope="row">Tác vụ nền theo lịch</th><td>Codex Automations (lịch, worktree nền, kết quả vào hàng chờ duyệt); Antigravity 2.0 chạy nền theo lịch kiểu cron.</td><td>Chưa có.</td></tr>
+                  <tr><th scope="row">Hooks và plugin</th><td>Claude Code: hook chạy script, HTTP, tool MCP, prompt hoặc subagent theo sự kiện vòng đời; plugin gói skills, hooks, subagent, MCP. Kiro: hook theo sự kiện IDE (lưu tệp, xong task). OpenCode 2 làm lại plugin, hỗ trợ hot reload.</td><td>Chưa có.</td></tr>
+                  <tr><th scope="row">Plan mode và spec-driven</th><td>Kiro sinh requirements, design, tasks trước khi code; Claude Code, Codex, agy có chế độ plan (<code>agy --mode plan</code>).</td><td>Chưa có.</td></tr>
+                  <tr><th scope="row">Memory bền</th><td>Claude Code: CLAUDE.md cộng auto memory; Copilot và Windsurf ghi memory tự động (nguồn thứ cấp); AGENTS.md do AAIF quản lý.</td><td>Chưa có.</td></tr>
+                  <tr><th scope="row">Checkpoint và tua lại</th><td>Claude Code checkpoint (Esc hai lần để tua); OpenCode snapshot/revert.</td><td>Có revert theo ChangeSet cho tệp sửa bằng tool, không bắt thay đổi do lệnh shell.</td></tr>
+                  <tr><th scope="row">Tìm mã: grep, LSP, semantic</th><td>Grep vẫn là nền; A/B test do Cursor tự công bố cho thấy semantic search chỉ cải thiện nhỏ (+0,3 % code retention). LSP bổ sung tra cứu định nghĩa và tham chiếu chính xác; OpenCode có diagnostics kéo từ LSP.</td><td>Có grep/đọc tệp; không có LSP.</td></tr>
+                  <tr><th scope="row">ACP Registry</th><td>JetBrains và Zed mở ACP Registry ngày 28/01/2026; Cursor gia nhập 03/2026. <code>opencode acp</code> và <code>agy acp</code> đều có ACP stdio server (Claude kiểm tra <code>--help</code> trên máy chủ dự án).</td><td>Protocol v3 dựa trên ACP (ADR-G3-001); agent ngoài mới có Claude Code và Codex, nối qua cổng loopback.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Nguồn chính:</p>
+            <ul>
+              <li><a href="https://www.anthropic.com/news/donating-agent-skills-to-the-agentic-ai-foundation">Anthropic · Donating Agent Skills to the Agentic AI Foundation</a></li>
+              <li><a href="https://blog.modelcontextprotocol.io/posts/2026-07-28/">MCP blog · spec 2026-07-28</a> và <a href="https://modelcontextprotocol.io/specification/latest/changelog">changelog</a></li>
+              <li><a href="https://cursor.com/changelog/3-0">Cursor 3.0 changelog</a>, <a href="https://cursor.com/changelog/3-1">3.1</a></li>
+              <li><a href="https://techcrunch.com/2026/05/19/google-launches-antigravity-2-0-with-an-updated-desktop-app-and-cli-tool/">TechCrunch · Antigravity 2.0</a>, <a href="https://blog.google/innovation-and-ai/technology/developers-tools/google-io-2026-developer-highlights/">Google I/O 2026 developer highlights</a></li>
+              <li><a href="https://developers.openai.com/codex/app/features">Codex app features</a>, <a href="https://openai.com/index/introducing-the-codex-app/">Introducing the Codex app</a></li>
+              <li><a href="https://code.claude.com/docs/en/features-overview">Claude Code features overview</a></li>
+              <li><a href="https://opencode.ai/changelog">OpenCode changelog</a>, <a href="https://thenewstack.io/opencode-2-shared-service/">The New Stack · OpenCode 2</a></li>
+              <li><a href="https://kiro.dev/blog/introducing-kiro/">Introducing Kiro</a></li>
+              <li><a href="https://cursor.com/blog/semsearch">Cursor · semantic search</a></li>
+              <li><a href="https://zed.dev/blog/acp-registry">Zed · The ACP Registry is Live</a>, <a href="https://blog.jetbrains.com/ai/2026/01/acp-agent-registry/">JetBrains · ACP Agent Registry</a></li>
+            </ul>
+          </section>
+
+          <section id="tra-loi">
+            <h2>Câu trả lời của chủ dự án (sáu vòng)</h2>
+            <p>Chủ dự án trả lời ngày 08/12/2026 qua năm vòng hỏi đáp sau khi xem tóm tắt khảo sát thị trường, cộng vòng 6 ngày 09/12/2026 sau nghiên cứu OSS. Mã Q-M3 là nhãn của dòng trong bảng, không phải entity. Yêu cầu ban đầu của chủ dự án: “opencode thì dùng model free còn Antigravity để code” (Q-M3-21).</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-tra-loi">
+              <table>
+                <caption id="caption-tra-loi">Câu trả lời sáu vòng và hệ quả</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">Vòng</th><th scope="col">Câu trả lời</th><th scope="col">Hệ quả</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Q-M3-01 · Nhóm mở rộng</th><td>1</td><td>Skills (SKILL.md), client MCP, hooks. Không chọn plugin đóng gói.</td><td>Ba mục vào M3a.</td></tr>
+                  <tr><th scope="row">Q-M3-02 · Nhóm chất lượng</th><td>1</td><td>Plan mode/spec, memory bền, LSP. Không chọn semantic index.</td><td>Ba mục vào M3a; tìm mã vẫn dựa trên grep cộng LSP.</td></tr>
+                  <tr><th scope="row">Q-M3-03 · Nhóm tự động/song song</th><td>1</td><td>Agent manager, tác vụ theo lịch, client ACP Registry, checkpoint và tua lại.</td><td>Rewind vào M3a; ba mục còn lại thành M3b (Q-M3-15).</td></tr>
+                  <tr><th scope="row">Q-M3-04 · Mục tiêu số một</th><td>1</td><td>Agent code tốt hơn.</td><td>Tiêu chí cắt phạm vi: ưu tiên plan, memory, LSP.</td></tr>
+                  <tr><th scope="row">Q-M3-05 · Nguồn skill</th><td>2</td><td>Workspace (<code>.agents/skills</code>, <code>.claude/skills</code>); kho riêng trong profile WindAgent có UI tạo/sửa/bật/tắt; cài từ Git/URL có xem trước. Không đọc thư mục skill global của Claude Code/Codex.</td><td>Ba nguồn skill; tách biệt khỏi cấu hình của công cụ khác.</td></tr>
+                  <tr><th scope="row">Q-M3-06 · MCP server sẽ dùng</th><td>2</td><td>GitHub (HTTP từ xa, cần xác thực); thiết kế (Stitch/Figma); tra cứu tài liệu; server cục bộ stdio (DB, tự viết).</td><td>Cần cả stdio và streamable HTTP kèm OAuth/token; server nghiệm thu chọn từ bốn nhóm này.</td></tr>
+                  <tr><th scope="row">Q-M3-07 · Memory</th><td>2</td><td>Agent tự ghi (sự kiện, sở thích, phản hồi) cộng UI xem/sửa/xóa; phạm vi workspace và global.</td><td>Cần cơ chế ghi tự động, lọc bí mật và màn hình quản lý.</td></tr>
+                  <tr><th scope="row">Q-M3-08 · Plan mode</th><td>2</td><td>Cả hai mức: plan nhẹ chỉ đọc làm mặc định; spec đầy đủ requirements → design → tasks cho việc lớn.</td><td>Hai chế độ trên cùng một cơ chế chỉ đọc.</td></tr>
+                  <tr><th scope="row">Q-M3-09 · Ngôn ngữ LSP</th><td>3</td><td>Rust, TypeScript/JS, Python. Không chọn C#.</td><td>Ba language server: rust-analyzer, server TypeScript, server Python.</td></tr>
+                  <tr><th scope="row">Q-M3-10 · Lịch chạy</th><td>3</td><td>Chạy khi thu xuống khay hệ thống; thoát hẳn thì dừng.</td><td>M3b cần chế độ tray.</td></tr>
+                  <tr><th scope="row">Q-M3-11 · Agent ngoài qua ACP</th><td>3</td><td>OpenCode và Antigravity (agy), ngoài Claude Code và Codex đã có.</td><td>M3b nối <code>opencode acp</code> và <code>agy acp</code>.</td></tr>
+                  <tr><th scope="row">Q-M3-12 · Tua lại</th><td>3</td><td>Khôi phục tệp workspace agent đã sửa và cắt hội thoại; cảnh báo tác dụng phụ của lệnh không hoàn tác được.</td><td>Mở rộng ChangeSet hiện có thay vì snapshot toàn bộ working tree.</td></tr>
+                  <tr><th scope="row">Q-M3-13 · Loại hook</th><td>4</td><td>Lệnh trước/sau tool (có thể chặn); sự kiện phiên/lượt; tương thích cấu hình hook của Claude Code. Không chọn trigger theo tệp.</td><td>Hợp đồng JSON stdin/stdout theo Claude Code.</td></tr>
+                  <tr><th scope="row">Q-M3-14 · Vết còn lại của M2</th><td>4</td><td>Cả bốn: backend trình duyệt cho <code>web_search</code>; UI thu hồi quyền ghi workspace; cảnh báo Codex không hiện thành lỗi; đưa “workspace sẵn sàng” về ≤ 3,5 s.</td><td>Vào M3a.</td></tr>
+                  <tr><th scope="row">Q-M3-15 · Chia M3</th><td>4</td><td>M3a + M3b.</td><td>M3a: plan, memory, LSP, skills, MCP, hooks, rewind, vết M2. M3b: agent manager, lịch, ACP. Mỗi nửa nghiệm thu riêng.</td></tr>
+                  <tr><th scope="row">Q-M3-16 · Model cho agent chạy nền</th><td>4</td><td>Chọn theo tác vụ; mặc định miễn phí/cục bộ; ngân sách riêng cho chạy nền.</td><td>Áp dụng ở M3b.</td></tr>
+                  <tr><th scope="row">Q-M3-17 · Quy trình</th><td>5</td><td>Chạy thẳng như M2.</td><td>Nghiên cứu → ADR/PoC → thiết kế G5 → kế hoạch → reviewer → triển khai, commit và push mỗi phase trên <code>feat/m3a</code>.</td></tr>
+                  <tr><th scope="row">Q-M3-18 · Mức tin cậy</th><td>5</td><td>Tool MCP theo annotation: <code>readOnlyHint</code> tự chạy, tool ghi/destructive hỏi và nhớ theo server/tool; skill từ Git phải xem nội dung và script trước khi bật; script trong skill chạy trong sandbox.</td><td>Mở rộng policy hiện có (ADR-G3-005).</td></tr>
+                  <tr><th scope="row">Q-M3-19 · Cài language server</th><td>5</td><td>Dùng bản trên PATH trước; thiếu thì hỏi rồi tải bản ghim phiên bản vào profile WindAgent.</td><td>Cần danh mục server kèm nguồn tải và phiên bản ghim.</td></tr>
+                  <tr><th scope="row">Q-M3-20 · Giao diện agent manager</th><td>5</td><td>View trong cửa sổ chính, mở từ activity bar.</td><td>Áp dụng ở M3b, theo khung giao diện M2 (ADR-G4-007).</td></tr>
+                  <tr><th scope="row">Q-M3-21 · Worker</th><td>0</td><td>Worker opencode chỉ dùng model miễn phí; viết mã dùng Antigravity (<code>agy</code>).</td><td>Nghiên cứu, review, tài liệu: opencode free; triển khai: agy.</td></tr>
+                  <tr><th scope="row">Q-M3-22 · LSP sau nghiên cứu</th><td>6</td><td>LSP đầy đủ: tool <code>lsp</code> và tự gắn lỗi (chỉ error, tối đa 3 mỗi tệp) vào kết quả mỗi lần sửa — dù OpenCode V2 đã bỏ LSP và Serena tắt chẩn đoán sau mỗi lần sửa.</td><td>DM3a-07; PoC P3 đo độ nhiễu.</td></tr>
+                  <tr><th scope="row">Q-M3-23 · Cách ghi memory</th><td>6</td><td>Tool memory trong phiên cộng trích xuất nền sau phiên bằng model miễn phí/cục bộ; áp dụng ngay, UI đánh dấu mới và cho hoàn tác.</td><td>DM3a-06; PoC P4.</td></tr>
+                  <tr><th scope="row">Q-M3-24 · Nơi lưu memory workspace</th><td>6</td><td>Thư mục <code>.windagent/</code> trong repo, mặc định gitignore.</td><td>DM3a-06; memory global trong profile.</td></tr>
+                  <tr><th scope="row">Q-M3-25 · Cách tua lại sau nghiên cứu</th><td>6</td><td>Kho git riêng mỗi lượt (thay cho Q-M3-12): chụp working tree đầu/cuối lượt vào kho trong profile, bắt cả thay đổi do lệnh shell, khôi phục tệp/hội thoại/cả hai, có snapshot cứu hộ.</td><td>DM3a-08; PoC P2.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="du-an">
+            <h2>Các dự án đã khảo sát</h2>
+            <p>Chín repo clone nông ngày 08/12/2026; HEAD và giấy phép đọc trực tiếp từ bản sao. Repo WindAgent (<code>main</code> @ <code>1cc00e48</code>) được đọc riêng ở hướng R6.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-du-an">
+              <table>
+                <caption id="caption-du-an">Dự án, HEAD, giấy phép và điều đáng học</caption>
+                <thead><tr><th scope="col">Dự án</th><th scope="col">HEAD</th><th scope="col">Giấy phép</th><th scope="col">Học gì</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">openai/codex</th><td><code>4d0841f</code> · 08/12</td><td>Apache-2.0</td><td>Skills có ngân sách token, hook tương thích Claude Code, client MCP trên rmcp, plan mode, memory hai pha (R1/R2/R3/R5)</td></tr>
+                  <tr><th scope="row">sst/opencode</th><td><code>0b5f9c8b</code> · 08/12</td><td>MIT</td><td>Skill tool, MCP dual-era, plan agent, kho snapshot git riêng; V2 đã bỏ LSP (R1–R5)</td></tr>
+                  <tr><th scope="row">modelcontextprotocol/rust-sdk (rmcp)</th><td><code>e569cfb</code> · 08/12</td><td>Apache-2.0</td><td>SDK Rust chính thức, 3.12.1, spec 2026-07-28 ổn định (R2)</td></tr>
+                  <tr><th scope="row">modelcontextprotocol/modelcontextprotocol</th><td><code>8ac6f19</code> · 08/12</td><td>Apache-2.0 (tài liệu CC-BY-4.0)</td><td>Changelog và schema 2026-07-28, quy tắc tương thích hai thế hệ (R2)</td></tr>
+                  <tr><th scope="row">google-gemini/gemini-cli</th><td><code>47337ee</code> · 08/12</td><td>Apache-2.0</td><td>Plan mode bằng policy, auto memory qua hộp duyệt, hook, checkpoint shadow git (R1/R3/R5)</td></tr>
+                  <tr><th scope="row">block/goose</th><td><code>f49f860</code> · 08/12</td><td>Apache-2.0</td><td>Client MCP Rust, memory extension, recipe (R1/R2/R3)</td></tr>
+                  <tr><th scope="row">cline/cline</th><td><code>9155ccd</code> · 08/12</td><td>Apache-2.0</td><td>Plan/Act, deep planning, checkpoint, hook theo tệp (R1/R3/R5)</td></tr>
+                  <tr><th scope="row">oraios/serena</th><td><code>ea2578f</code> · 04/12</td><td>SolidLSP MIT; ứng dụng GPL-3.0-or-later (chỉ tham khảo)</td><td>Client LSP cho agent, tool theo symbol, quản lý language server (R4)</td></tr>
+                  <tr><th scope="row">agentskills/agentskills</th><td><code>83021e2</code> · 04/11</td><td>Apache-2.0</td><td>Đặc tả SKILL.md và validator tham chiếu (R1)</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="phat-hien">
+            <h2>Phát hiện theo mục M3a</h2>
+            <p>Mỗi mục gom phát hiện chính kèm trích dẫn <code>tệp:dòng</code> trong repo nguồn như báo cáo worker ghi. Báo cáo đầy đủ nằm trong <a href="#ho-so">hồ sơ nghiên cứu</a>.</p>
+
+            <h3 id="muc-1">1 · Skills (R1)</h3>
+            <ul>
+              <li>Đặc tả: thư mục có <code>SKILL.md</code>; frontmatter bắt buộc <code>name</code> (≤ 64 ký tự, chữ thường, số, gạch nối, trùng tên thư mục) và <code>description</code> (≤ 1024 ký tự); tùy chọn <code>license</code>, <code>compatibility</code>, <code>metadata</code>, <code>allowed-tools</code> (thử nghiệm) (<code>agentskills/docs/specification.mdx:25-32</code>). Tiết lộ dần ba tầng: ~100 token metadata, thân &lt; 5000 token khi kích hoạt, tài nguyên khi cần (<code>:216-224</code>). Đặc tả để trust và sandbox cho client.</li>
+              <li>Mọi công cụ hội tụ về mẫu “catalog trong prompt, thân sau một tool”: <code>skills.read</code> (codex), <code>skill</code> (opencode), <code>activate_skill</code> (gemini-cli), <code>load_skill</code> (goose). Chỉ Codex giới hạn catalog bằng ngân sách token: mặc định 2 % context, tối đa 10 000 token (<code>codex/codex-rs/config/src/skills_config.rs:45-52</code>).</li>
+              <li>Thứ tự ưu tiên không thống nhất: gemini-cli để workspace thắng user và cảnh báo khi trùng tên (<code>gemini-cli/packages/core/src/skills/skillManager.ts:124-147</code>); cline để global thắng project, ngược với hướng dẫn của đặc tả.</li>
+              <li>Cài từ Git: <code>gemini skills install</code> clone vào thư mục tạm, chặn path traversal, kiểm tra hợp lệ, hiển thị tóm tắt xin đồng ý rồi mới chép (<code>gemini-cli/packages/cli/src/utils/skillUtils.ts:93-172</code>). Không công cụ nào cho xem toàn bộ nội dung trước khi bật như chủ dự án yêu cầu (Q-M3-05).</li>
+              <li>Ràng buộc WindAgent: profile là đường dẫn bị policy chặn với tool (<code>crates/policy/src/action.rs:161-181</code>), nên kho skill riêng và cài từ Git phải do Host xử lý, không qua tool của agent (R6).</li>
+            </ul>
+
+            <h3 id="muc-2">2 · Client MCP (R2)</h3>
+            <ul>
+              <li>Spec 2026-07-28 bỏ handshake <code>initialize</code> và phiên HTTP; mỗi request mang phiên bản và capability trong <code>_meta</code>; thêm <code>server/discover</code>, <code>subscriptions/listen</code>, MRTR thay request do server khởi tạo; Tasks thành extension (<code>modelcontextprotocol/docs/specification/2026-07-28/changelog.mdx:12-28</code>). Client hai thế hệ phải dò thế hệ (stdio dò <code>server/discover</code>, HTTP đọc thân lỗi 400) và nhớ kết quả theo server.</li>
+              <li><code>rmcp</code> 3.12.1 (Apache-2.0, ngày 02/12/2026) triển khai ổn định 2026-07-28 và tương thích 2025-11-25 trở về trước (<code>rust-sdk/Cargo.toml:8-16</code>, <code>rust-sdk/README.md:16-22</code>); có child-process stdio, streamable HTTP client, OAuth (CIMD rồi DCR), <code>which_command</code> cho shim <code>.cmd</code>. Phải dùng <code>ClientLifecycleMode::Auto</code> mới có hành vi mới; kho credential mặc định chỉ ở bộ nhớ (<code>rust-sdk/crates/rmcp/src/transport/auth.rs:387</code>).</li>
+              <li>Codex chứa server MCP trong Job Object (<code>KILL_ON_JOB_CLOSE</code>), dùng named pipe cho stdio, lọc biến môi trường theo danh sách trắng, đặt tên tool <code>mcp__server__tool</code> có hash khi quá dài, timeout khởi động 30 s và gọi tool 300 s (<code>codex/codex-rs/rmcp-client/src/rmcp_client.rs:127-128</code>). rmcp tự nó không giết cây tiến trình trên Windows.</li>
+              <li>Annotation: chỉ gemini-cli dùng <code>readOnlyHint</code> làm đầu vào policy (<code>gemini-cli/packages/core/src/policy/policy-engine.ts:233-238</code>), gần nhất với Q-M3-18; Codex coi thiếu <code>destructiveHint</code> là nguy hiểm và bỏ <code>readOnlyHint</code> khi catalog lấy từ cache.</li>
+              <li>Định dạng nhập chung trên thực tế: đối tượng <code>mcpServers</code> kiểu Claude (<code>.mcp.json</code>).</li>
+              <li>Trong WindAgent: client ACP (<code>crates/agent/src/external/acp.rs:21-119</code>) và cách chạy agent ngoài trong Job (<code>crates/agent/src/external/mod.rs:985-1039</code>) là mẫu sẵn; <code>BrowserManager</code> là mẫu tiến trình sống lâu do Host sở hữu.</li>
+            </ul>
+
+            <h3 id="muc-3">3 · Hooks (R1)</h3>
+            <ul>
+              <li>Codex cố ý theo hợp đồng Claude Code: engine tên <code>ClaudeHooksEngine</code> (<code>codex/codex-rs/hooks/src/registry.rs:1</code>), 14 sự kiện gồm <code>PreToolUse</code>, <code>PostToolUse</code>, <code>UserPromptSubmit</code>, <code>SessionStart</code>, <code>Stop</code> (<code>codex/codex-rs/protocol/src/hooks.rs:8-38</code>), JSON qua stdin/stdout, exit 2 = chặn với stderr làm lý do, timeout mặc định 600 s.</li>
+              <li>Trên Windows Codex chạy hook qua <code>COMSPEC /C</code> với quote riêng, có trường <code>commandWindows</code>, xử lý <code>$LASTEXITCODE</code> của PowerShell, <code>CREATE_NO_WINDOW</code> và Job Object. goose luôn gọi <code>sh -c</code> nên hỏng trên Windows không có Git Bash.</li>
+              <li>Tin cậy: Codex và gemini-cli ghi hash của từng hook đã duyệt trong cấu hình user, không bao giờ đọc trạng thái tin cậy từ cấu hình project; cline chạy hook của workspace không hỏi.</li>
+              <li>Trong WindAgent: <code>execute_one</code> là điểm chặn duy nhất trước tool (<code>crates/agent/src/loop_.rs:670-841</code>), <code>append_tool_result</code> sau tool; <code>start_turn</code>/<code>finish_turn</code> cho sự kiện lượt.</li>
+            </ul>
+
+            <h3 id="muc-4">4 · Plan mode và spec (R3)</h3>
+            <ul>
+              <li>gemini-cli chặn mọi tool bằng policy trong plan mode rồi mở có chọn lọc (chỉ đọc, ghi <code>.md</code> vào thư mục plan) (<code>gemini-cli/packages/core/src/policy/policies/plan.toml:74-110</code>); Codex chỉ cấm bằng prompt (<code>codex/codex-rs/collaboration-mode-templates/templates/plan.md:19</code>); cline thêm bộ chặn lệnh shell theo danh sách đen và tự nhận là bỏ qua được.</li>
+              <li>Codex trả plan trong thẻ <code>&lt;proposed_plan&gt;</code>, parse thành item <code>Plan</code> riêng và cho hai lựa chọn: thực thi trong cùng hội thoại hoặc xóa context rồi thực thi ở luồng mới.</li>
+              <li>Không repo nào có sẵn luồng requirements → design → tasks đầy đủ; gần nhất là <code>/deep-planning</code> của cline và task tracker JSON có phụ thuộc của gemini-cli (<code>gemini-cli/packages/core/src/services/trackerService.ts:19-64</code>).</li>
+              <li>Trong WindAgent: tab <code>plan</code> đã có trong pane thông tin nhưng chỉ hiện todo; <code>Rules</code> của policy chỉ có danh sách cấm (<code>crates/policy/src/decision.rs:15-22</code>), nên cần một cổng chế độ phía Rust trong loop.</li>
+            </ul>
+
+            <h3 id="muc-5">5 · Memory (R3)</h3>
+            <ul>
+              <li>Codex: pha 1 tóm tắt từng phiên nhàn rỗi bằng model, pha 2 hợp nhất bằng subagent không mạng (<code>codex/codex-rs/memories/README.md:31-120</code>); luôn chèn bản tóm tắt ≤ 2 500 token, chi tiết đọc qua tool (<code>codex/codex-rs/ext/memories/src/lib.rs:15-16</code>); lọc bí mật trước khi ghi; có màn quản lý.</li>
+              <li>gemini-cli: auto memory tắt mặc định, đưa bản vá vào hộp duyệt; goose: tool <code>remember_memory</code> ghi văn bản thuần, không lọc bí mật.</li>
+              <li>Trong WindAgent: chỉ mục SQLite là bản chiếu dựng lại được từ log, nên memory không được nằm riêng trong đó (<code>crates/store/src/index.rs:1261-1270</code>); <code>.windagent</code> là thư mục trạng thái của workspace và bị loại khỏi walker (<code>crates/store/src/paths.rs:26-29</code>, <code>crates/workspace/src/search.rs:196-198</code>); điểm chèn rẻ nhất là tham số <code>extra</code> của <code>build_system</code>, hiện truyền chuỗi rỗng (<code>crates/agent/src/loop_.rs:226</code>).</li>
+            </ul>
+
+            <h3 id="muc-6">6 · LSP (R4)</h3>
+            <ul>
+              <li>OpenCode V2 bỏ hẳn phần chạy LSP: “V2 accepts and preserves <code>lsp</code> configuration, but it does not run language servers, expose LSP tools, or produce LSP diagnostics” (<code>opencode/services/site/src/docs/content/migrate-v1.mdx:455</code>). V1 từng có tool <code>lsp</code> chín thao tác và hiển thị tối đa 3 lỗi mỗi tệp sau khi sửa.</li>
+              <li>Serena là tham chiếu đầy đủ nhất: tool theo symbol (<code>find_symbol</code>, <code>find_referencing_symbols</code>, <code>replace_symbol_body</code>, <code>rename_symbol</code>…), pull diagnostics trước rồi chờ publish với bộ đếm thế hệ, chờ 2,5 s (Rust ≥ 8 s). Chẩn đoán sau mỗi lần sửa bị tắt mặc định vì gây nhiễu (<code>serena/src/serena/lsp/lsp_diagnostics.py:210-217</code>).</li>
+              <li>Cài đặt: rust-analyzer qua rustup hoặc PATH; TypeScript ghim <code>typescript@5.9.3</code> + <code>typescript-language-server@5.1.3</code> qua npm; Pyright ghim <code>1.1.403</code> qua uvx. Trên máy chủ dự án hiện có <code>rust-analyzer</code> và node/npx, chưa có server TypeScript, Python và <code>uv</code>.</li>
+              <li>Rủi ro Windows: chuẩn hóa URI ổ đĩa (<code>file:///c%3A/</code> và <code>file:///C:/</code>), shim <code>.cmd</code>, giết cây tiến trình (rust-analyzer gọi cargo), bộ nhớ của mỗi server.</li>
+            </ul>
+
+            <h3 id="muc-7">7 · Checkpoint và tua lại (R5)</h3>
+            <ul>
+              <li>Codex đã bỏ ghost snapshot: cấu hình <code>ghost_snapshot</code> chỉ còn để tương thích (<code>codex/codex-rs/core/src/config/mod.rs:262-269</code>); tua lại chỉ cắt hội thoại.</li>
+              <li>opencode dùng kho git riêng theo worktree trong thư mục dữ liệu (<code>opencode/packages/core/src/snapshot.ts:107-114</code>), <code>--git-dir</code>/<code>--work-tree</code> tường minh, alternates trỏ vào object của repo nguồn, index tạm đổi tên nguyên tử, cấu hình an toàn cho Windows: <code>longpaths</code>, <code>autocrlf=false</code>, <code>splitIndex=false</code> (<code>opencode/packages/core/src/git.ts:28-40</code>). Chụp đầu và cuối mỗi bước nên bắt được cả thay đổi do lệnh shell.</li>
+              <li>gemini-cli chạy <code>git clean -fd</code> khi khôi phục và xóa tệp người dùng tạo sau checkpoint; cline thao tác trực tiếp trên repo của người dùng (<code>reset --hard</code>). Cả hai là mẫu cần tránh.</li>
+              <li>Trong WindAgent: ChangeSet có pre-image CAS và revert có phát hiện xung đột (<code>crates/workspace/src/review.rs:415-462</code>); log sự kiện append-only nên tua hội thoại phải là một sự kiện mới được <code>build_messages</code> tôn trọng, không xóa log.</li>
+            </ul>
+
+            <h3 id="muc-8">8 · Vết còn lại của M2 (R6)</h3>
+            <ul>
+              <li>Backend trình duyệt cho <code>web_search</code>: enum <code>SearchBackend::Browser</code> đã có nhưng <code>has_configured_backend</code> trả <code>false</code> (<code>crates/gateway/src/search.rs:233-243</code>); <code>gateway</code> không phụ thuộc <code>browser</code>, nên tiêm năng lực tìm qua trình duyệt vào <code>SearchClient</code> bằng trait.</li>
+              <li>Thu hồi quyền: <code>revoke_workspace_grant</code> chỉ được test gọi (<code>crates/platform/src/sandbox.rs:631-664</code>); thêm RPC cạnh <code>workspace/close</code> và một ô trong Settings.</li>
+              <li>Cảnh báo Codex: <code>Mapped</code> không có biến thể cảnh báo, mọi thông báo đi qua <code>Mapped::Error</code> với tiền tố <code>[lỗi]</code> (<code>crates/agent/src/external/mod.rs:933-978</code>).</li>
+              <li>Workspace sẵn sàng: <code>IndexHandle::access()</code> chờ dựng lại chỉ mục (<code>crates/runtime-host/src/state.rs:260-276</code>) và <code>openWorkspace</code> chờ <code>session/list</code>; cho màn hình hiện trước rồi điền danh sách phiên sau.</li>
+            </ul>
+          </section>
+
+          <section id="quyet-dinh">
+            <h2>Quyết định đề xuất (DM3a-01..09)</h2>
+            <p>Chín quyết định rút từ nghiên cứu và câu trả lời của chủ dự án. Mọi dòng đang ở mức đề xuất, chốt bằng ADR-G5 sau PoC liên quan.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-dm3">
+              <table>
+                <caption id="caption-dm3">Chín quyết định đề xuất cho M3a</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">Quyết định</th><th scope="col">Nội dung đề xuất</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">DM3a-01</th><td>Nền chung</td><td>Ba nền làm trước: trình quản lý tiến trình sống lâu do Host sở hữu (Job Object, môi trường lọc theo danh sách trắng, <code>CREATE_NO_WINDOW</code>, giết cây tiến trình) cho MCP, LSP và hook; cổng chế độ phía Rust trong vòng lặp agent; sự kiện log mới cho plan, rewind và memory.</td></tr>
+                  <tr><th scope="row">DM3a-02</th><td>Skills</td><td>Theo đúng đặc tả agentskills khi parse, khoan dung khi nạp; ba nguồn (Q-M3-05) với workspace thắng kho riêng và cảnh báo trùng tên; catalog name + description trong prompt có ngân sách token; tool <code>activate_skill</code> trả thân, thư mục gốc và danh sách tệp có giới hạn; cài từ Git do Host làm, hiện toàn bộ nội dung và script trước khi bật; <code>allowed-tools</code> chỉ tham khảo, không nới policy.</td></tr>
+                  <tr><th scope="row">DM3a-03</th><td>Client MCP</td><td><code>rmcp</code> 3.12.x với <code>ClientLifecycleMode::Auto</code> (2026-07-28, lùi về 2025-11-25), nhớ thế hệ theo server; tiến trình stdio do WindAgent sinh và chứa trong Job; streamable HTTP với OAuth (CIMD rồi DCR), token trong Credential Manager; tên tool <code>mcp__server__tool</code>; nhập cấu hình <code>mcpServers</code>; duyệt theo annotation (Q-M3-18) với khóa ghi nhớ gồm server, tool và hash schema; kết quả bọc nhãn không tin cậy.</td></tr>
+                  <tr><th scope="row">DM3a-04</th><td>Hooks</td><td>Hợp đồng Claude Code: tên sự kiện, matcher, JSON stdin/stdout, exit 2 = chặn, <code>additionalContext</code>, <code>continue</code>/<code>stopReason</code>; đọc khối <code>hooks</code> từ <code>.claude/settings.json</code> của workspace và cấu hình riêng của WindAgent; chạy bằng <code>cmd</code> hoặc PowerShell trong Job; hook của workspace cần duyệt kèm hash lưu trong profile; hook không được vượt policy.</td></tr>
+                  <tr><th scope="row">DM3a-05</th><td>Plan mode</td><td>Chế độ phiên do Rust thực thi: chặn mọi tool trừ tool đọc và tool ghi plan; prompt plan với thẻ <code>&lt;proposed_plan&gt;</code> parse thành item riêng hiện ở tab Plan; duyệt hoặc sửa rồi chọn “thực thi tại đây” hoặc “thực thi ở phiên mới”. Spec đầy đủ: <code>requirements.md</code>, <code>design.md</code>, <code>tasks.md</code> cộng bảng task có trạng thái và phụ thuộc, tiếp tục theo task.</td></tr>
+                  <tr><th scope="row">DM3a-06</th><td>Memory</td><td>Tool memory trong phiên cộng trích xuất và hợp nhất nền sau phiên bằng model miễn phí/cục bộ (Q-M3-23); áp dụng ngay, UI đánh dấu mới và cho hoàn tác; workspace ở <code>.windagent/memory</code> (gitignore), global trong profile (Q-M3-24); luôn chèn bản tóm tắt có giới hạn, chi tiết đọc qua tool; lọc bí mật trước mọi lần ghi; nội dung từ tool và web không được tự thành memory mà không qua trích xuất.</td></tr>
+                  <tr><th scope="row">DM3a-07</th><td>LSP</td><td>Đầy đủ theo Q-M3-22: một server mỗi ngôn ngữ mỗi workspace, khởi động lười, tắt khi nhàn rỗi; tool <code>lsp</code> (definition, references, hover, symbols, implementation, rename, diagnostics); tự gắn lỗi (chỉ error, tối đa 3 mỗi tệp) vào kết quả sửa tệp, chỉ lỗi mới so với trước khi sửa; tìm server trên PATH, thiếu thì hỏi rồi tải bản ghim có SHA-256 vào profile.</td></tr>
+                  <tr><th scope="row">DM3a-08</th><td>Checkpoint và tua lại</td><td>Kho git riêng mỗi workspace trong profile (Q-M3-25), chụp đầu và cuối lượt, cấu hình an toàn cho Windows; không bao giờ chạy <code>reset</code>/<code>clean</code> trên repo người dùng; khôi phục tệp, hội thoại hoặc cả hai, có snapshot cứu hộ; tua hội thoại bằng sự kiện log mới; cảnh báo tệp bị gitignore và tác dụng ngoài workspace không hoàn tác được; chính sách giữ snapshot.</td></tr>
+                  <tr><th scope="row">DM3a-09</th><td>Vết còn lại của M2</td><td>Backend trình duyệt cho <code>web_search</code> qua trait tiêm vào <code>SearchClient</code>; RPC và UI thu hồi quyền ghi; biến thể cảnh báo cho agent ngoài; mở workspace không chờ chỉ mục.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="ke-hoach-poc">
+            <h2>Kế hoạch PoC (P1–P4)</h2>
+            <p>Bốn PoC kiểm chứng các chỗ rủi ro nhất trước khi viết ADR-G5. Kết quả chi tiết ở <a data-ref="DOC-G5-003" data-relation="references" href="poc-results.html#DOC-G5-003">DOC-G5-003 · Kết quả PoC M3a</a>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="caption-poc">
+              <table>
+                <caption id="caption-poc">Bốn PoC trước khi viết ADR-G5</caption>
+                <thead><tr><th scope="col">Mã</th><th scope="col">PoC</th><th scope="col">Quyết định phục vụ</th><th scope="col">Trạng thái</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">P1</th><td>rmcp trên Windows: client <code>Auto</code> nối một server stdio cục bộ (tự viết, và một server npm qua <code>npx</code>) trong Job Object, đo thời gian khởi động, gọi tool, giết cây tiến trình; nối một server HTTP từ xa ở cả hai thế hệ.</td><td>DM3a-03</td><td><span class="chip" data-state="pass">P1a đạt</span> · P1b chờ · <a href="poc-results.html#POC-G5-001">POC-G5-001</a></td></tr>
+                  <tr><th scope="row">P2</th><td>Kho snapshot git riêng trên repo WindAgent (738 tệp theo dõi): thời gian chụp đầu/cuối lượt, thay đổi do lệnh shell, khôi phục từng tệp và toàn bộ, tệp bị khóa, đường dẫn dài.</td><td>DM3a-08</td><td><span class="chip" data-state="pass">Đạt</span> · <a href="poc-results.html#POC-G5-002">POC-G5-002</a></td></tr>
+                  <tr><th scope="row">P3</th><td>LSP: rust-analyzer, typescript-language-server và pyright trên repo WindAgent; thời gian sẵn sàng, độ trễ definition/references, độ trễ và độ nhiễu của diagnostics sau khi sửa, bộ nhớ. Cần tải server TypeScript và Python — hỏi chủ dự án trước.</td><td>DM3a-07</td><td><span class="chip" data-state="pass">Đạt</span> (TS, Python) · <a href="poc-results.html#POC-G5-003">POC-G5-003</a></td></tr>
+                  <tr><th scope="row">P4</th><td>Trích xuất memory bằng model miễn phí/cục bộ trên năm phiên thật: chất lượng, tỷ lệ trùng, lọc bí mật, thời gian chạy.</td><td>DM3a-06</td><td><span class="chip" data-state="pass">Đạt</span> · <a href="poc-results.html#POC-G5-004">POC-G5-004</a></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="rui-ro">
+            <h2>Rủi ro còn mở</h2>
+            <ul>
+              <li>LSP đầy đủ đi ngược xu hướng: OpenCode V2 đã bỏ LSP và Serena tắt chẩn đoán sau mỗi lần sửa vì nhiễu. Chủ dự án vẫn chọn đầy đủ (Q-M3-22); PoC P3 đo độ nhiễu và chi phí, và thiết kế phải cho phép tắt phần tự gắn lỗi.</li>
+              <li>Phạm vi M3a lớn: bảy tính năng và bốn vết M2 đều chạm protocol, lưu trữ, quyền và UI cùng lúc (R6). Mục tiêu “agent code tốt hơn” (Q-M3-04) là tiêu chí cắt nếu cần.</li>
+              <li>MCP server, hook, language server và skill script đều là mã chạy tùy ý: mỗi loại cần Job, môi trường lọc, đồng ý rõ ràng và nhật ký kiểm toán.</li>
+              <li>Hạn mức worker: model miễn phí của OpenCode giới hạn theo từng model (deepseek và mimo hết hạn mức ngày 08/12); agy có hạn mức theo tài khoản.</li>
+              <li>Báo cáo worker là đọc tĩnh; Claude đã đối chiếu các khẳng định dùng cho quyết định (trích dẫn trong trang này) nhưng chưa chạy mã của dự án nào.</li>
+              <li>DM3a-01..09 chưa được duyệt; mọi quyết định chờ ADR-G5 sau PoC liên quan.</li>
+            </ul>
+          </section>
+
+          <section id="ho-so">
+            <h2>Hồ sơ nghiên cứu</h2>
+            <p>Sáu entity nghiên cứu tóm tắt phát hiện; báo cáo đầy đủ của worker lưu trong <code>docs/G5/evidence/research/</code>.</p>
+            <section id="RSR-G5-001" data-type="research" data-status="draft">
+              <h3>RSR-G5-001 · Skills và hooks</h3>
+              <p>Đặc tả agentskills, cách năm công cụ tìm và nạp skill, hợp đồng hook tương thích Claude Code của Codex và cách chạy hook trên Windows. Kết luận ở <a href="#muc-1">mục 1</a> và <a href="#muc-3">mục 3</a>; báo cáo <code>evidence/research/R1-skills-hooks.md</code>.</p>
+            </section>
+            <section id="RSR-G5-002" data-type="research" data-status="draft">
+              <h3>RSR-G5-002 · Client MCP bằng Rust</h3>
+              <p>Spec 2026-07-28, rmcp 3.12.1, cách Codex và goose quản lý server, annotation, định dạng cấu hình, OAuth và các vấn đề Windows. Kết luận ở <a href="#muc-2">mục 2</a>; báo cáo <code>evidence/research/R2-mcp-client.md</code>.</p>
+            </section>
+            <section id="RSR-G5-003" data-type="research" data-status="draft">
+              <h3>RSR-G5-003 · Plan mode và memory</h3>
+              <p>Cách chặn ghi trong plan mode, biểu diễn và duyệt plan, luồng spec, lưu trữ, ghi, đọc và hợp nhất memory. Kết luận ở <a href="#muc-4">mục 4</a> và <a href="#muc-5">mục 5</a>; báo cáo <code>evidence/research/R3-plan-memory.md</code>.</p>
+            </section>
+            <section id="RSR-G5-004" data-type="research" data-status="draft">
+              <h3>RSR-G5-004 · LSP cho agent</h3>
+              <p>OpenCode V2 bỏ LSP, tool theo symbol và cách quản lý language server của Serena, cài đặt và vòng đời server. Kết luận ở <a href="#muc-6">mục 6</a>; báo cáo <code>evidence/research/R4-lsp.md</code>.</p>
+            </section>
+            <section id="RSR-G5-005" data-type="research" data-status="draft">
+              <h3>RSR-G5-005 · Checkpoint và tua lại</h3>
+              <p>Kho snapshot git riêng của opencode, shadow repo của gemini-cli, cách cline dùng repo người dùng và việc Codex bỏ snapshot. Kết luận ở <a href="#muc-7">mục 7</a>; báo cáo <code>evidence/research/R5-checkpoint-rewind.md</code>.</p>
+            </section>
+            <section id="RSR-G5-006" data-type="research" data-status="draft">
+              <h3>RSR-G5-006 · Bản đồ tích hợp vào WindAgent</h3>
+              <p>Điểm chạm trong mã WindAgent cho bảy tính năng M3a và bốn vết M2, các ràng buộc (log append-only, profile bị chặn với tool, enum protocol dùng chung). Kết luận ở <a href="#muc-8">mục 8</a> và rải trong các mục trên; báo cáo <code>evidence/research/R6-integration-map.md</code>.</p>
+            </section>
+          </section>
+
+          <section id="buoc-tiep">
+            <h2>Bước tiếp theo</h2>
+            <ol class="steps">
+              <li><strong>Chạy PoC P1–P4.</strong> Hỏi chủ dự án trước khi tải language server cho P3.</li>
+              <li><strong>Chốt quyết định.</strong> Ghi ADR-G5 cho DM3a-01..09; mỗi ADR nối justified-by về RSR-G5-001..006.</li>
+              <li><strong>Thiết kế kiến trúc M3a.</strong> Định nghĩa REQ-M3a/NFR-M3a và thiết kế từng module.</li>
+              <li><strong>Kế hoạch và triển khai.</strong> Viết kế hoạch rồi triển khai trên nhánh <code>feat/m3a</code>, chạy thẳng như M2 (Q-M3-17); worker viết mã dùng agy (Q-M3-21).</li>
+            </ol>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="index.html"><span>← Trước</span>Tổng quan kiến trúc M3a</a>
+          <a class="next" href="poc-results.html"><span>Tiếp →</span>Kết quả PoC M3a</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G5-002</code> · rev 1 · Nguồn: <code>docs/G5/oss-research.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#cach-lam">Phạm vi và cách nghiên cứu</a></li>
+        <li><a href="#thi-truong">Khảo sát thị trường (12/2026)</a></li>
+        <li><a href="#tra-loi">Câu trả lời của chủ dự án (sáu vòng)</a></li>
+        <li><a href="#du-an">Các dự án đã khảo sát</a></li>
+        <li><a href="#phat-hien">Phát hiện theo mục M3a</a>
+          <ul>
+            <li><a href="#muc-1">1 · Skills (R1)</a></li>
+            <li><a href="#muc-2">2 · Client MCP (R2)</a></li>
+            <li><a href="#muc-3">3 · Hooks (R1)</a></li>
+            <li><a href="#muc-4">4 · Plan mode và spec (R3)</a></li>
+            <li><a href="#muc-5">5 · Memory (R3)</a></li>
+            <li><a href="#muc-6">6 · LSP (R4)</a></li>
+            <li><a href="#muc-7">7 · Checkpoint và tua lại (R5)</a></li>
+            <li><a href="#muc-8">8 · Vết còn lại của M2 (R6)</a></li>
+          </ul>
+        </li>
+        <li><a href="#quyet-dinh">Quyết định đề xuất (DM3a-01..09)</a></li>
+        <li><a href="#ke-hoach-poc">Kế hoạch PoC (P1–P4)</a></li>
+        <li><a href="#rui-ro">Rủi ro còn mở</a></li>
+        <li><a href="#ho-so">Hồ sơ nghiên cứu</a>
+          <ul>
+            <li><a href="#RSR-G5-001">RSR-G5-001 · Skills và hooks</a></li>
+            <li><a href="#RSR-G5-002">RSR-G5-002 · Client MCP bằng Rust</a></li>
+            <li><a href="#RSR-G5-003">RSR-G5-003 · Plan mode và memory</a></li>
+            <li><a href="#RSR-G5-004">RSR-G5-004 · LSP cho agent</a></li>
+            <li><a href="#RSR-G5-005">RSR-G5-005 · Checkpoint và tua lại</a></li>
+            <li><a href="#RSR-G5-006">RSR-G5-006 · Bản đồ tích hợp vào WindAgent</a></li>
+          </ul>
+        </li>
+        <li><a href="#buoc-tiep">Bước tiếp theo</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
