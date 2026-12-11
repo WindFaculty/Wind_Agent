@@ -38,14 +38,13 @@ export function LspSettingsPanel({ workspaceId }: { workspaceId?: string }) {
     if (savingSettings) return;
     setSavingSettings(true);
     try {
-      const current = useSettingsStore.getState().settings;
-      await saveSettings(activeHost(), {
+      await saveSettings(activeHost(), (current) => ({
         ...current,
         lsp: {
           ...current.lsp,
           ...patch,
         },
-      });
+      }));
     } finally {
       setSavingSettings(false);
     }

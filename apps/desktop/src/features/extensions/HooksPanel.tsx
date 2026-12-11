@@ -260,7 +260,7 @@ export function HooksPanel({ workspaceId }: { workspaceId?: string }) {
   const [reviewing, setReviewing] = useState<HookView | null>(null);
 
   const [newHook, setNewHook] = useState<HookDecl>(blankProfileHook);
-  const [editingProfileIndex, setEditingProfileIndex] = useState<number | null>(null);
+  const [editingProfileHook, setEditingProfileHook] = useState<HookDecl | null>(null);
   const [profileBusy, setProfileBusy] = useState(false);
 
   const reload = useCallback(async (): Promise<HookView[]> => {
@@ -302,25 +302,26 @@ export function HooksPanel({ workspaceId }: { workspaceId?: string }) {
     }
   }
 
-  async function saveProfileHooks(nextHooks: HookDecl[]) {
+  async function saveProfileHooks(update: (hooks: HookDecl[]) => HookDecl[]) {
     setProfileBusy(true);
     setError(null);
     try {
-      const current = useSettingsStore.getState().settings;
-      await saveSettings(activeHost(), {
+      await saveSettings(activeHost(), (current) => ({
         ...current,
         hooks: {
           ...current.hooks,
-          profile_hooks: nextHooks,
+          profile_hooks: update(current.hooks?.profile_hooks ?? []),
         },
-      });
+      }));
       if (useSettingsStore.getState().error) {
         setError(vi.hooks.profileSaveFailed);
-      } else {
-        await reload();
+        return false;
       }
+      await reload();
+      return true;
     } catch {
       setError(vi.hooks.profileSaveFailed);
+      return false;
     } finally {
       setProfileBusy(false);
     }
@@ -330,20 +331,23 @@ export function HooksPanel({ workspaceId }: { workspaceId?: string }) {
     event.preventDefault();
     if (profileBusy || newHook.command.trim().length === 0) return;
     const decl = buildProfileHookDecl(newHook);
-    const existing = settings.hooks?.profile_hooks ?? [];
-    await saveProfileHooks(applyProfileHookEdit(existing, editingProfileIndex, decl));
-    setNewHook(blankProfileHook());
-    setEditingProfileIndex(null);
+    const original = editingProfileHook && JSON.stringify(editingProfileHook);
+    const saved = await saveProfileHooks((hooks) => {
+      const index = original === null ? null : hooks.findIndex((hook) => JSON.stringify(hook) === original);
+      if (index === -1) throw new Error(vi.hooks.profileSaveFailed);
+      return applyProfileHookEdit(hooks, index, decl);
+    });
+    if (saved) cancelEditProfileHook();
   }
 
-  function startEditProfileHook(decl: HookDecl, index: number) {
+  function startEditProfileHook(decl: HookDecl) {
     setNewHook({ ...decl });
-    setEditingProfileIndex(index);
+    setEditingProfileHook(decl);
   }
 
   function cancelEditProfileHook() {
     setNewHook(blankProfileHook());
-    setEditingProfileIndex(null);
+    setEditingProfileHook(null);
   }
 
   if (!workspaceId) {
@@ -411,7 +415,7 @@ export function HooksPanel({ workspaceId }: { workspaceId?: string }) {
                     className="ghost small"
                     aria-label={`${vi.hooks.profileEdit} ${decl.event}`}
                     disabled={profileBusy}
-                    onClick={() => startEditProfileHook(decl, index)}
+                    onClick={() => startEditProfileHook(decl)}
                   >
                     <span>{vi.hooks.profileEdit}</span>
                   </button>
@@ -421,10 +425,11 @@ export function HooksPanel({ workspaceId }: { workspaceId?: string }) {
                     aria-label={`${vi.hooks.profileRemove} ${decl.event}`}
                     disabled={profileBusy}
                     onClick={() => {
-                      if (editingProfileIndex === index) cancelEditProfileHook();
-                      void saveProfileHooks(
-                        profileHooks.filter((_, itemIndex) => itemIndex !== index),
-                      );
+                      if (JSON.stringify(editingProfileHook) === JSON.stringify(decl)) cancelEditProfileHook();
+                      void saveProfileHooks((hooks) => {
+                        const target = hooks.findIndex((hook) => JSON.stringify(hook) === JSON.stringify(decl));
+                        return hooks.filter((_, itemIndex) => itemIndex !== target);
+                      });
                     }}
                   >
                     <Trash2 size={12} aria-hidden="true" />
@@ -499,7 +504,7 @@ export function HooksPanel({ workspaceId }: { workspaceId?: string }) {
             </select>
           </label>
           <div className="ext-dialog-actions ext-full-span">
-            {editingProfileIndex !== null ? (
+            {editingProfileHook !== null ? (
               <button
                 type="button"
                 className="ghost small"
@@ -516,7 +521,7 @@ export function HooksPanel({ workspaceId }: { workspaceId?: string }) {
             >
               <Plus size={14} aria-hidden="true" />
               <span>
-                {editingProfileIndex !== null ? vi.hooks.profileSaveEdit : vi.hooks.profileAdd}
+                {editingProfileHook !== null ? vi.hooks.profileSaveEdit : vi.hooks.profileAdd}
               </span>
             </button>
           </div>

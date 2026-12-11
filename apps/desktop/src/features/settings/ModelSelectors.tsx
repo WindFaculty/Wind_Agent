@@ -28,7 +28,7 @@ export function ModelSelectors() {
 
   function update(patch: { default_model?: ModelRef; summary_model?: ModelRef | undefined }) {
     try {
-      void save(activeHost(), { ...settings, ...patch });
+      void save(activeHost(), (current) => ({ ...current, ...patch }));
     } catch {
       // Runtime host is not ready; the next settings screen mount reloads.
     }

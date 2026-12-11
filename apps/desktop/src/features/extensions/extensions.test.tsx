@@ -897,8 +897,8 @@ test("general settings save preserves fields owned by other panels", () => {
     },
   };
   // Stale draft from before those panels saved: none of their fields present.
-  const draft = { ...DEFAULT_HOST_SETTINGS, max_steps: 42, command_timeout_s: 90 };
-  const next = buildGeneralSettingsUpdate(current, draft, [], "layout-json");
+  const draft = { max_steps: 42, command_timeout_s: 90 };
+  const next = buildGeneralSettingsUpdate(current, draft, "layout-json");
   expect(next.max_steps).toBe(42);
   expect(next.command_timeout_s).toBe(90);
   expect(next.ui_layout).toBe("layout-json");
@@ -909,6 +909,39 @@ test("general settings save preserves fields owned by other panels", () => {
   expect(next.lsp).toEqual(current.lsp);
   expect(next.auto_model).toEqual(current.auto_model);
   expect(next.routing).toEqual(current.routing);
+});
+
+test("general settings preserve ACP fields and overlay only edited values on the latest entries", () => {
+  const original = {
+    id: "registry-one", source: "registry" as const, install_method: "npx" as const,
+    name: "Agent", command: "pkg@1.0.0", args: [" arg with spaces "], resolved_command: "tools/npx.cmd",
+    env: [{ name: "EXAMPLE_TOKEN", credential: "test-ref" }],
+    declaration_pin: { hash: "old-hash", resolved_command: "tools/npx.cmd", args: [], package_version: "1.0.0" },
+    future_field: { values: [1, 2] },
+  };
+  const removed = { name: "Removed", command: "old-tool", args: [] };
+  const addedByHost = { name: "Host-added", command: "other-tool", args: [" keep "] };
+  const latest = {
+    ...original, command: "pkg@2.0.0", env: [{ name: "EXAMPLE_TOKEN", credential: "latest-ref" }],
+    declaration_pin: { ...original.declaration_pin, hash: "new-hash", package_version: "2.0.0" },
+    future_field: { values: [3] },
+  };
+  const current = { ...DEFAULT_HOST_SETTINGS, acp_agents: [latest, removed, addedByHost] };
+  expect(buildGeneralSettingsUpdate(current, { max_steps: 42 }, "").acp_agents).toEqual(current.acp_agents);
+  const next = buildGeneralSettingsUpdate(current, {
+    acp_agents: {
+      original: [original, removed],
+      rows: [
+        { original, entry: { ...original, name: " Edited " } },
+        { entry: { name: " Added ", command: " new-tool ", args: [" arg ", " "] } },
+      ],
+    },
+  }, "");
+  expect(next.acp_agents).toEqual([
+    { ...latest, name: "Edited" },
+    addedByHost,
+    { name: "Added", command: "new-tool", args: ["arg"] },
+  ]);
 });
 
 test("every new control has Vietnamese aria labels and keyboard activation", () => {

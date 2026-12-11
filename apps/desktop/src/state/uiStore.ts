@@ -7,6 +7,7 @@ export type ActivityView =
   | "sessions"
   | "review"
   | "browser"
+  | "manager"
   | "models"
   | "settings";
 
@@ -20,7 +21,7 @@ export type CentreTabKind =
   | "models"
   | "settings";
 
-export type SettingsSection = "general" | "skills" | "mcp" | "hooks" | "memory" | "lsp";
+export type SettingsSection = "general" | "skills" | "mcp" | "hooks" | "memory" | "lsp" | "background";
 
 export type ThemeSetting = "system" | "dark" | "light";
 export type DensitySetting = "compact" | "comfortable";
@@ -126,6 +127,7 @@ function nextOutputId(): string {
 }
 
 const ACTIVITIES: ActivityView[] = [
+  "manager",
   "explorer",
   "sessions",
   "review",

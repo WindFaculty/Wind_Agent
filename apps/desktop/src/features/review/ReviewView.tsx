@@ -2,8 +2,9 @@ import { Columns2, GitPullRequest, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ChangeSetSummary, Hunk, ReviewConflict } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
+import type { HostClient } from "../../ipc/host";
 import { activeHost } from "../../state/runtime";
-import { useReviewStore } from "../../state/reviewStore";
+import { reviewChangeSet, useReviewStore } from "../../state/reviewStore";
 import { useSessionStore } from "../../state/sessionStore";
 import { useUiStore } from "../../state/uiStore";
 import { relativeTime } from "../workspace/sessionGroups";
@@ -17,12 +18,14 @@ function formatTime(ms: number): string {
   return new Date(Number(ms)).toLocaleString("vi-VN");
 }
 
-export function ReviewView({ workspaceId }: { workspaceId: string }) {
+export function ReviewView({ workspaceId, changesetId, host }: {
+  workspaceId: string; changesetId?: string; host?: HostClient;
+}) {
   const summaries = useReviewStore((state) => state.summaries[workspaceId] ?? EMPTY_SUMMARIES);
   const loading = useReviewStore((state) => state.loading[workspaceId] ?? false);
-  const error = useReviewStore((state) => state.error[workspaceId]);
+  const error = useReviewStore((state) => state.error[changesetId ?? workspaceId]);
   const target = useUiStore((state) => state.reviewTarget);
-  const [selected, setSelected] = useState<string | null>(target?.changesetId ?? null);
+  const [selected, setSelected] = useState<string | null>(changesetId ?? target?.changesetId ?? null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [sideBySide, setSideBySide] = useState(true);
   const [conflicts, setConflicts] = useState<ReviewConflict[]>([]);
@@ -39,36 +42,37 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
   );
 
   useEffect(() => {
+    if (changesetId) return;
     try {
       void useReviewStore.getState().refresh(activeHost(), workspaceId).catch(() => {});
     } catch {
       // Runtime host is not ready yet.
     }
-  }, [workspaceId]);
+  }, [workspaceId, changesetId]);
 
   useEffect(() => {
-    if (target?.changesetId) setSelected(target.changesetId);
-  }, [target?.changesetId]);
+    if (!changesetId && target?.changesetId) setSelected(target.changesetId);
+  }, [target?.changesetId, changesetId]);
 
   useEffect(() => {
-    if (summaries.length === 0) return;
+    if (changesetId || summaries.length === 0) return;
     if (selected && summaries.some((entry) => entry.changeset_id === selected)) return;
     const preferred =
       (target?.turnId
         ? summaries.find((entry) => entry.turn_id === target.turnId)
         : undefined) ?? summaries[0];
     if (preferred) setSelected(preferred.changeset_id);
-  }, [summaries, selected, target?.turnId]);
+  }, [summaries, selected, target?.turnId, changesetId]);
 
   useEffect(() => {
     if (!selected) return;
-    if (useReviewStore.getState().details[selected]) return;
+    if (!changesetId && useReviewStore.getState().details[selected]) return;
     try {
-      void useReviewStore.getState().get(activeHost(), selected).catch(() => {});
+      void useReviewStore.getState().get(host ?? activeHost(), selected).catch(() => {});
     } catch {
       // Ignored until the host is ready.
     }
-  }, [selected]);
+  }, [selected, changesetId, host]);
 
   useEffect(() => {
     setConflicts([]);
@@ -85,6 +89,7 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
   }, [files, selectedPath]);
 
   const file = files.find((candidate) => candidate.path === selectedPath) ?? files[0];
+  const reviewWorkspace = detail?.workspace_id ?? workspaceId;
   const turnId = detail?.turn_id ?? summary?.turn_id;
   const sessionId = detail?.session_id ?? summary?.session_id;
   const title = selected ? reviewTurnTitle(record, turnId) : vi.review.title;
@@ -96,11 +101,13 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
     : "";
 
   async function reviewTurn(action: "keep" | "revert") {
-    if (!turnId) return;
+    if (!changesetId && !turnId) return;
     setBusy(true);
     setMessage(null);
     try {
-      const result = await useReviewStore.getState().review(activeHost(), workspaceId, {
+      const result = changesetId
+        ? await reviewChangeSet(host ?? activeHost(), reviewWorkspace, changesetId, action)
+        : await useReviewStore.getState().review(activeHost(), workspaceId, {
         turn_id: turnId,
         scope: "all",
         targets: [],
@@ -120,7 +127,7 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
     setBusy(true);
     setMessage(null);
     try {
-      const result = await useReviewStore.getState().review(activeHost(), workspaceId, {
+      const result = await useReviewStore.getState().review(host ?? activeHost(), reviewWorkspace, {
         changeset_id: selected,
         scope: "file",
         targets: [file.path],
@@ -140,7 +147,7 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
     setBusy(true);
     setMessage(null);
     try {
-      const result = await useReviewStore.getState().review(activeHost(), workspaceId, {
+      const result = await useReviewStore.getState().review(host ?? activeHost(), reviewWorkspace, {
         changeset_id: selected,
         scope: "hunk",
         targets: [hunk.hunk_id],
@@ -173,7 +180,8 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
             title={vi.review.refresh}
             onClick={() => {
               try {
-                void useReviewStore.getState().refresh(activeHost(), workspaceId);
+                if (changesetId) void useReviewStore.getState().get(host ?? activeHost(), changesetId);
+                else void useReviewStore.getState().refresh(activeHost(), workspaceId);
               } catch {
                 // Host not ready.
               }
@@ -195,18 +203,18 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
             className="small"
             data-testid="review-keep"
             onClick={() => void reviewTurn("keep")}
-            disabled={busy || !turnId}
+            disabled={busy || (changesetId ? !detail : !turnId)}
           >
-            {vi.review.keepTurn}
+            {changesetId ? vi.manager.keepChangeSet : vi.review.keepTurn}
           </button>
           <button
             type="button"
             className="ghost small danger"
             data-testid="review-revert"
             onClick={() => void reviewTurn("revert")}
-            disabled={busy || !turnId}
+            disabled={busy || (changesetId ? !detail : !turnId)}
           >
-            {vi.review.revertTurn}
+            {changesetId ? vi.manager.revertChangeSet : vi.review.revertTurn}
           </button>
         </div>
       </header>
@@ -287,7 +295,7 @@ export function ReviewView({ workspaceId }: { workspaceId: string }) {
             </div>
           ) : file ? (
             <FileDiff
-              workspaceId={workspaceId}
+              workspaceId={reviewWorkspace}
               file={file}
               sideBySide={sideBySide}
               conflicts={conflicts}

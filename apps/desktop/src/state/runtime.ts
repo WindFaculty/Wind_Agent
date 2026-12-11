@@ -11,6 +11,7 @@ import { vi } from "../i18n/vi";
 import { useBrowserStore } from "./browserStore";
 import { useCatalogStore } from "./catalogStore";
 import { useHostStore } from "./hostStore";
+import { useManagerStore } from "./managerStore";
 import { useReviewStore } from "./reviewStore";
 import { lastUserContent, useSessionStore } from "./sessionStore";
 import { useSettingsStore } from "./settingsStore";
@@ -128,7 +129,7 @@ function handleEnvelope(host: HostClient, envelope: Parameters<Parameters<HostCl
     envelope.method === "runs/changed" ||
     envelope.method === "approvals/changed"
   ) {
-    // The manager view (M3b H5) consumes these; H0 only defines the wire.
+    useManagerStore.getState().handleEvent(host, envelope);
     return;
   }
   if (envelope.method === "workspace/update") {
@@ -160,6 +161,7 @@ export async function startRuntime(): Promise<void> {
     host.subscribe((envelope) => handleEnvelope(host, envelope));
     const status = await host.call("host/status", {});
     hostStore.applyStatus(status);
+    void useManagerStore.getState().refreshSummary(host);
     await useSettingsStore.getState().load(host);
     const [workspaces, models] = await Promise.all([
       host.call("workspace/list", {}),

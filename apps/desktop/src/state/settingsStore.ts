@@ -26,6 +26,21 @@ export const DEFAULT_HOST_SETTINGS: HostSettings = {
 };
 
 const MAX_COMMAND_TIMEOUT_SECONDS = 1800;
+let settingsWrites: Promise<unknown> = Promise.resolve();
+let loadRevision = 0;
+
+function queueSettingsWrite<T>(write: () => Promise<T>): Promise<T> {
+  const result = settingsWrites.then(async () => {
+    ++loadRevision;
+    try {
+      return await write();
+    } finally {
+      ++loadRevision;
+    }
+  });
+  settingsWrites = result.catch(() => {});
+  return result;
+}
 
 export function clampCommandTimeout(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_HOST_SETTINGS.command_timeout_s;
@@ -43,7 +58,9 @@ export interface SettingsStoreState {
   saving: boolean;
   error?: string;
   load(host: HostClient, force?: boolean): Promise<void>;
-  save(host: HostClient, settings: HostSettings): Promise<void>;
+  save(host: HostClient, update: (settings: HostSettings) => HostSettings): Promise<void>;
+  updateFresh(host: HostClient, update: (settings: HostSettings) => HostSettings): Promise<HostSettings>;
+  setBackgroundEnabled(host: HostClient, enabled: boolean): Promise<boolean>;
 }
 
 export const useSettingsStore = create<SettingsStoreState>()((set, get) => ({
@@ -53,10 +70,14 @@ export const useSettingsStore = create<SettingsStoreState>()((set, get) => ({
 
   async load(host, force = false) {
     if (get().loaded && !force) return;
+    const revision = ++loadRevision;
     try {
       const result = await host.call("settings/get", {});
-      set({ settings: result.settings, loaded: true, error: undefined });
+      if (revision === loadRevision && !get().saving) {
+        set({ settings: result.settings, loaded: true, error: undefined });
+      }
     } catch (error) {
+      if (revision !== loadRevision || get().saving) return;
       set({
         loaded: true,
         error: error instanceof Error ? error.message : String(error),
@@ -64,18 +85,44 @@ export const useSettingsStore = create<SettingsStoreState>()((set, get) => ({
     }
   },
 
-  async save(host, settings) {
-    const previous = get().settings;
-    set({ settings, saving: true, error: undefined });
+  async save(host, update) {
     try {
-      const result = await host.call("settings/update", { settings });
-      set({ settings: result.settings, saving: false, loaded: true });
-    } catch (error) {
-      set({
-        settings: previous,
-        saving: false,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      await get().updateFresh(host, update);
+    } catch {
+      // updateFresh records the failure for callers that read store.error.
     }
+  },
+
+  updateFresh(host, update) {
+    return queueSettingsWrite(async () => {
+      set({ saving: true, error: undefined });
+      try {
+        const { settings: current } = await host.call("settings/get", {});
+        const { settings } = await host.call("settings/update", { settings: update(current) });
+        set({ settings, loaded: true });
+        return settings;
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) });
+        throw error;
+      } finally {
+        set({ saving: false });
+      }
+    });
+  },
+
+  setBackgroundEnabled(host, enabled) {
+    return queueSettingsWrite(async () => {
+      set({ saving: true, error: undefined });
+      try {
+        const result = await host.call("background/set_enabled", { enabled });
+        set((state) => ({ settings: {
+          ...state.settings,
+          background: { ...state.settings.background, enabled: result.enabled },
+        } }));
+        return result.enabled;
+      } finally {
+        set({ saving: false });
+      }
+    });
   },
 }));

@@ -15,13 +15,14 @@ export function arrowTabIndex(key: string, index: number, count: number): number
 }
 
 export function RadioGroup<T extends string>({
-  label, options, value, onChange, disabled, title, prefix,
+  label, options, value, onChange, disabled, disabledOptions, title, prefix,
 }: {
   label: string;
   options: Record<T, string>;
   value?: T;
   onChange: (value: T) => void;
   disabled?: boolean;
+  disabledOptions?: readonly T[];
   title?: string;
   prefix?: ReactNode;
 }) {
@@ -36,6 +37,7 @@ export function RadioGroup<T extends string>({
             name={name}
             value={option}
             checked={value === option}
+            disabled={disabledOptions?.includes(option)}
             onChange={() => onChange(option)}
             onKeyDown={activateOnEnter}
           />

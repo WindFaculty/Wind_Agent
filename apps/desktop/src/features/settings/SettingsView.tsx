@@ -25,9 +25,11 @@ import { SkillsPanel } from "../extensions/SkillsPanel";
 import { WorkspaceWritePanel } from "../extensions/WorkspaceWritePanel";
 import { arrowTabIndex } from "../planning/RadioGroup";
 import { ModelSelectors } from "./ModelSelectors";
+import { BackgroundSettingsPanel } from "../manager/BackgroundSettingsPanel";
 
 const SETTINGS_SECTIONS: SettingsSection[] = [
   "general",
+  "background",
   "skills",
   "mcp",
   "hooks",
@@ -39,43 +41,68 @@ function blankAgent(): AcpAgentConfig {
   return { name: "", command: "", args: [] };
 }
 
-function mergeAgentSettings(
-  current: ExternalAgentSetting[],
-  agents: AgentInfo[],
-): ExternalAgentSetting[] {
-  return agents.map((agent) => {
-    const existing = current.find((entry) => entry.agent === agent.name);
-    return { agent: agent.name, enabled: existing?.enabled ?? agent.enabled };
-  });
+interface AcpDraftRow {
+  original?: AcpAgentConfig;
+  entry: AcpAgentConfig;
 }
 
-/**
- * Builds the settings/update payload for the General section.
- * settings/update replaces every field, so start from the host's current
- * settings and overlay only the fields this section owns; everything other
- * panels own (mcp_servers, skills, hooks, lsp, auto_model, routing, …) is
- * preserved even when `draft` predates their saves.
- */
+interface AcpDraft {
+  original: AcpAgentConfig[];
+  rows: AcpDraftRow[];
+}
+
+type GeneralDraft = Partial<Pick<HostSettings, "max_steps" | "command_timeout_s" | "worktree_check_command">> & {
+  external_agents?: ExternalAgentSetting[];
+  acp_agents?: AcpDraft;
+};
+
+function mergeAcpDraft(current: AcpAgentConfig[], draft: AcpDraft): AcpAgentConfig[] {
+  const editsByOriginal = new Map(draft.rows.map(({ original, entry }) => [original, entry]));
+  const existing = current.flatMap((loaded) => {
+    const original = (loaded.id ? draft.original.find((entry) => entry.id === loaded.id) : undefined)
+      ?? draft.original.find((entry) => !entry.id && entry.name === loaded.name);
+    if (!original) return [loaded];
+    const entry = editsByOriginal.get(original);
+    if (!entry) return [];
+    if (entry === original) return [loaded];
+    const next = {
+      ...loaded,
+      name: entry.name === original.name ? loaded.name : entry.name.trim(),
+      command: entry.command === original.command ? loaded.command : entry.command.trim(),
+      args: entry.args === original.args ? loaded.args : entry.args.map((arg) => arg.trim()).filter(Boolean),
+    };
+    return next.name && next.command ? [next] : [];
+  });
+  const added = draft.rows.filter((row) => !row.original).map(({ entry }) => ({
+    ...entry,
+    name: entry.name.trim(),
+    command: entry.command.trim(),
+    args: entry.args.map((arg) => arg.trim()).filter(Boolean),
+  })).filter((entry) => entry.name && entry.command);
+  return [...existing, ...added];
+}
+
 export function buildGeneralSettingsUpdate(
   current: HostSettings,
-  draft: HostSettings,
-  agents: AgentInfo[],
+  draft: GeneralDraft,
   uiLayout: string,
 ): HostSettings {
+  const { external_agents, acp_agents, ...fields } = draft;
+  const external = external_agents ? [
+    ...current.external_agents.map((entry) => ({
+      ...entry, ...external_agents.find((update) => update.agent === entry.agent),
+    })),
+    ...external_agents.filter((update) => !current.external_agents.some((entry) => entry.agent === update.agent)),
+  ] : current.external_agents;
   return {
     ...current,
-    max_steps: clampMaxSteps(draft.max_steps),
-    command_timeout_s: clampCommandTimeout(draft.command_timeout_s),
-    worktree_check_command: draft.worktree_check_command,
+    ...fields,
+    max_steps: draft.max_steps === undefined ? current.max_steps : clampMaxSteps(draft.max_steps),
+    command_timeout_s: draft.command_timeout_s === undefined
+      ? current.command_timeout_s : clampCommandTimeout(draft.command_timeout_s),
     ui_layout: uiLayout,
-    external_agents: mergeAgentSettings(draft.external_agents, agents),
-    acp_agents: draft.acp_agents
-      .map((entry) => ({
-        name: entry.name.trim(),
-        command: entry.command.trim(),
-        args: entry.args.map((arg) => arg.trim()).filter((arg) => arg.length > 0),
-      }))
-      .filter((entry) => entry.name.length > 0 && entry.command.length > 0),
+    external_agents: external,
+    acp_agents: acp_agents ? mergeAcpDraft(current.acp_agents, acp_agents) : current.acp_agents,
   };
 }
 
@@ -87,7 +114,6 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
   const saving = useSettingsStore((state) => state.saving);
   const error = useSettingsStore((state) => state.error);
   const load = useSettingsStore((state) => state.load);
-  const save = useSettingsStore((state) => state.save);
   const theme = useUiStore((state) => state.theme);
   const density = useUiStore((state) => state.density);
   const section = useUiStore((state) => state.settingsSection);
@@ -98,7 +124,14 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [agentsLoading, setAgentsLoading] = useState(true);
   const [agentsError, setAgentsError] = useState<string | null>(null);
-  const [draft, setDraft] = useState<HostSettings>(settings);
+  const [draft, setDraft] = useState<GeneralDraft>({});
+  const maxSteps = draft.max_steps ?? settings.max_steps;
+  const commandTimeout = draft.command_timeout_s ?? settings.command_timeout_s;
+  const worktreeCommand = "worktree_check_command" in draft ? draft.worktree_check_command : settings.worktree_check_command;
+  const acp = draft.acp_agents ?? {
+    original: settings.acp_agents,
+    rows: settings.acp_agents.map((entry) => ({ original: entry, entry })),
+  };
   const [saved, setSaved] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [storageBusy, setStorageBusy] = useState(false);
@@ -139,15 +172,7 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
     };
   }, []);
 
-  useEffect(() => {
-    if (agents.length === 0) return;
-    setDraft((current) => ({
-      ...current,
-      external_agents: mergeAgentSettings(current.external_agents, agents),
-    }));
-  }, [agents]);
-
-  function patch(next: Partial<HostSettings>) {
+  function patch(next: GeneralDraft) {
     setDraft((current) => ({ ...current, ...next }));
     setSaved(false);
     setFieldError(null);
@@ -155,31 +180,25 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
 
   function setAgentEnabled(agent: AgentInfo, enabled: boolean) {
     setDraft((current) => {
-      const entries = mergeAgentSettings(current.external_agents, agents);
-      const updated = entries.some((entry) => entry.agent === agent.name)
-        ? entries.map((entry) => (entry.agent === agent.name ? { ...entry, enabled } : entry))
-        : [...entries, { agent: agent.name, enabled }];
-      return { ...current, external_agents: updated };
+      const entries = current.external_agents ?? [];
+      return {
+        ...current,
+        external_agents: [...entries.filter((entry) => entry.agent !== agent.name), { agent: agent.name, enabled }],
+      };
     });
     setSaved(false);
   }
 
   function setAcpAgent(index: number, next: Partial<AcpAgentConfig>) {
-    setDraft((current) => ({
-      ...current,
-      acp_agents: current.acp_agents.map((entry, entryIndex) =>
-        entryIndex === index ? { ...entry, ...next } : entry,
-      ),
-    }));
-    setSaved(false);
+    patch({ acp_agents: {
+      ...acp,
+      rows: acp.rows.map((row, entryIndex) => entryIndex === index
+        ? { ...row, entry: { ...row.entry, ...next } } : row),
+    } });
   }
 
   function removeAcpAgent(index: number) {
-    setDraft((current) => ({
-      ...current,
-      acp_agents: current.acp_agents.filter((_, entryIndex) => entryIndex !== index),
-    }));
-    setSaved(false);
+    patch({ acp_agents: { ...acp, rows: acp.rows.filter((_, entryIndex) => entryIndex !== index) } });
   }
 
   async function changeStorage(mode: StorageMode) {
@@ -197,36 +216,20 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
   }
 
   async function submit() {
-    if (draft.max_steps <= 0) {
+    if (maxSteps <= 0) {
       setFieldError(vi.settings.invalidMaxSteps);
       return;
     }
-    if (draft.command_timeout_s < 1 || draft.command_timeout_s > 1800) {
+    if (commandTimeout < 1 || commandTimeout > 1800) {
       setFieldError(vi.settings.invalidTimeout);
       return;
     }
-    // settings/update replaces every field: reload the host's current
-    // settings first (as AppShell.saveLayout does) and overlay only the
-    // fields this section owns, so panels that saved through their own RPCs
-    // (skills, MCP, hooks, LSP, auto-model…) are not reverted by `draft`.
     try {
-      await load(activeHost(), true);
-    } catch {
-      // Keep the cached copy; load() records the error itself.
-    }
-    const current = useSettingsStore.getState().settings;
-    const next = buildGeneralSettingsUpdate(
-      current,
-      draft,
-      agents,
-      useUiStore.getState().serialize(),
-    );
-    try {
-      await save(activeHost(), next);
-      if (useSettingsStore.getState().error === undefined) {
-        setDraft(useSettingsStore.getState().settings);
-        setSaved(true);
-      }
+      await useSettingsStore.getState().updateFresh(activeHost(), (current) =>
+        buildGeneralSettingsUpdate(current, draft, useUiStore.getState().serialize()),
+      );
+      setDraft({});
+      setSaved(true);
     } catch {
       setFieldError(vi.settings.saveFailed);
     }
@@ -275,7 +278,13 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
             type="button"
             className="ghost small"
             onClick={() => {
-              setDraft({ ...DEFAULT_HOST_SETTINGS });
+              setDraft({
+                max_steps: DEFAULT_HOST_SETTINGS.max_steps,
+                command_timeout_s: DEFAULT_HOST_SETTINGS.command_timeout_s,
+                worktree_check_command: undefined,
+                external_agents: agents.map((agent) => ({ agent: agent.name, enabled: agent.enabled })),
+                acp_agents: { ...acp, rows: [] },
+              });
               setSaved(false);
             }}
           >
@@ -288,6 +297,8 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
 
       {section === "skills" ? (
         <SkillsPanel workspaceId={workspaceId} />
+      ) : section === "background" ? (
+        <BackgroundSettingsPanel host={activeHost()} />
       ) : section === "mcp" ? (
         <McpPanel />
       ) : section === "hooks" ? (
@@ -381,7 +392,7 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
             <input
               type="number"
               min={1}
-              value={draft.max_steps}
+              value={maxSteps}
               onChange={(event) => patch({ max_steps: Number(event.target.value) })}
             />
           </label>
@@ -391,14 +402,14 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
               type="number"
               min={1}
               max={1800}
-              value={draft.command_timeout_s}
+              value={commandTimeout}
               onChange={(event) => patch({ command_timeout_s: Number(event.target.value) })}
             />
           </label>
           <label>
             <span>{vi.settings.worktreeCheck}</span>
             <input
-              value={draft.worktree_check_command ?? ""}
+              value={worktreeCommand ?? ""}
               placeholder={vi.settings.worktreeCheckPlaceholder}
               onChange={(event) =>
                 patch({
@@ -434,7 +445,8 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
         ) : (
           <ul className="agent-list">
             {agents.map((agent) => {
-              const entry = draft.external_agents.find((setting) => setting.agent === agent.name);
+              const entry = draft.external_agents?.find((setting) => setting.agent === agent.name)
+                ?? settings.external_agents.find((setting) => setting.agent === agent.name);
               const enabled = entry?.enabled ?? agent.enabled;
               return (
                 <li key={`${agent.name}-${agent.command}`}>
@@ -464,11 +476,11 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
 
       <section className="panel">
         <h2>{vi.settings.acpAgents}</h2>
-        {draft.acp_agents.length === 0 ? (
+        {acp.rows.length === 0 ? (
           <p className="muted">{vi.settings.acpAgentsEmpty}</p>
         ) : (
           <ul className="acp-list">
-            {draft.acp_agents.map((agent, index) => (
+            {acp.rows.map(({ entry: agent }, index) => (
               <li key={index} className="acp-row">
                 <input
                   value={agent.name}
@@ -507,7 +519,7 @@ export function SettingsView({ workspaceId }: { workspaceId?: string }) {
           type="button"
           className="ghost small"
           onClick={() =>
-            setDraft((current) => ({ ...current, acp_agents: [...current.acp_agents, blankAgent()] }))
+            patch({ acp_agents: { ...acp, rows: [...acp.rows, { entry: blankAgent() }] } })
           }
         >
           {vi.settings.addAcpAgent}

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { CheckpointDiffFile, CheckpointSummary, RewindScope } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
+import type { HostClient } from "../../ipc/host";
 import { activeHost } from "../../state/runtime";
 import { useSessionStore } from "../../state/sessionStore";
 import { reviewTurnTitle } from "../review/reviewGroups";
@@ -10,7 +11,7 @@ import { planningError } from "./planningActions";
 
 const strings = vi.checkpoints;
 
-function useCheckpointDiff(workspaceId: string, checkpointId: string, revision: number, against?: string) {
+function useCheckpointDiff(workspaceId: string, checkpointId: string, revision: number, against?: string, host?: HostClient) {
   const [files, setFiles] = useState<CheckpointDiffFile[]>();
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -19,7 +20,7 @@ function useCheckpointDiff(workspaceId: string, checkpointId: string, revision: 
     setError(false);
     async function load() {
       try {
-        const result = await activeHost().call("checkpoint/diff", {
+        const result = await (host ?? activeHost()).call("checkpoint/diff", {
           workspace_id: workspaceId, checkpoint_id: checkpointId, ...(against ? { against } : {}),
         });
         if (active) setFiles(result.files);
@@ -29,16 +30,17 @@ function useCheckpointDiff(workspaceId: string, checkpointId: string, revision: 
     }
     void load();
     return () => { active = false; };
-  }, [workspaceId, checkpointId, revision, against]);
+  }, [workspaceId, checkpointId, revision, against, host]);
   return { files, error };
 }
 
-function CheckpointDiff({ workspaceId, checkpoint, revision }: {
+function CheckpointDiff({ workspaceId, checkpoint, revision, host }: {
   workspaceId: string;
   checkpoint: CheckpointSummary;
   revision: number;
+  host?: HostClient;
 }) {
-  const { files, error } = useCheckpointDiff(workspaceId, checkpoint.checkpoint_id, revision);
+  const { files, error } = useCheckpointDiff(workspaceId, checkpoint.checkpoint_id, revision, undefined, host);
   return (
     <div>
       <p className="muted">{checkpoint.kind === "turn_end" ? strings.againstStart : strings.againstWorktree}</p>
@@ -81,7 +83,7 @@ export function RestoreFileChoices({ files, excluded, onToggle }: {
 }
 
 export function RestoreDialog({
-  workspaceId, sessionId, checkpoint, close, onRestored, running, revision,
+  workspaceId, sessionId, checkpoint, close, onRestored, running, revision, host,
 }: {
   workspaceId: string;
   sessionId: string;
@@ -90,6 +92,7 @@ export function RestoreDialog({
   onRestored: () => void;
   running: boolean;
   revision: number;
+  host?: HostClient;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
@@ -99,7 +102,7 @@ export function RestoreDialog({
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const { files, error: diffError } = useCheckpointDiff(workspaceId, checkpoint.checkpoint_id, revision, "working_tree");
+  const { files, error: diffError } = useCheckpointDiff(workspaceId, checkpoint.checkpoint_id, revision, "working_tree", host);
   const selected = files?.filter((file) => !excluded.has(file.path)).map((file) => file.path) ?? [];
   const disabled = busy || running || (scope !== "conversation" && (
     !files || (scope === "files" && files.length > 0 && selected.length === 0)
@@ -133,7 +136,7 @@ export function RestoreDialog({
     setError(undefined);
     try {
       const result = await confirmCheckpointRestore(
-        activeHost(), pending, workspaceId, sessionId, checkpoint.checkpoint_id, scope, selected,
+        host ?? activeHost(), pending, workspaceId, sessionId, checkpoint.checkpoint_id, scope, selected,
       );
       if (!result) return;
       if (scope === "files") {
@@ -190,7 +193,7 @@ export function RestoreDialog({
 }
 
 export function CheckpointEntry({
-  checkpoint, workspaceId, revision, turnTitle, running, onRestore,
+  checkpoint, workspaceId, revision, turnTitle, running, onRestore, host,
 }: {
   checkpoint: CheckpointSummary;
   workspaceId: string;
@@ -198,6 +201,7 @@ export function CheckpointEntry({
   turnTitle: string;
   running: boolean;
   onRestore: () => void;
+  host?: HostClient;
 }) {
   const [open, setOpen] = useState(false);
   const diffId = useId();
@@ -221,16 +225,18 @@ export function CheckpointEntry({
         </button>
       </div>
       <div id={diffId} hidden={!open}>
-        {open ? <CheckpointDiff workspaceId={workspaceId} checkpoint={checkpoint} revision={revision} /> : null}
+        {open ? <CheckpointDiff workspaceId={workspaceId} checkpoint={checkpoint} revision={revision} host={host} /> : null}
       </div>
     </li>
   );
 }
 
-export function CheckpointPanel({ workspaceId, sessionId }: { workspaceId: string; sessionId: string }) {
+export function CheckpointPanel({ workspaceId, sessionId, checkpointId, runActive, host }: {
+  workspaceId: string; sessionId: string; checkpointId?: string; runActive?: boolean; host?: HostClient;
+}) {
   const session = useSessionStore((state) => state.sessions[sessionId]);
   const revision = session?.checkpointSeq ?? 0;
-  const running = session?.currentTurnId !== undefined;
+  const running = runActive || session?.currentTurnId !== undefined;
   const [checkpoints, setCheckpoints] = useState<CheckpointSummary[]>();
   const [error, setError] = useState(false);
   const [target, setTarget] = useState<CheckpointSummary>();
@@ -240,9 +246,10 @@ export function CheckpointPanel({ workspaceId, sessionId }: { workspaceId: strin
     let current = true;
     async function load() {
       try {
-        const result = await activeHost().call("checkpoint/list", { workspace_id: workspaceId });
+        const result = await (host ?? activeHost()).call("checkpoint/list", { workspace_id: workspaceId });
         if (current) {
-          setCheckpoints(result.checkpoints.filter((checkpoint) => checkpoint.session_id === sessionId));
+          setCheckpoints(result.checkpoints.filter((checkpoint) => checkpoint.session_id === sessionId &&
+            (!checkpointId || checkpoint.checkpoint_id === checkpointId)));
           setError(false);
         }
       } catch {
@@ -251,13 +258,13 @@ export function CheckpointPanel({ workspaceId, sessionId }: { workspaceId: strin
     }
     void load();
     return () => { current = false; };
-  }, [workspaceId, sessionId, revision, refresh]);
+  }, [workspaceId, sessionId, revision, refresh, checkpointId, host]);
 
   return (
     <section aria-label={strings.timeline} className="planning-panel">
       {!checkpoints && !error ? <p role="status">{strings.loading}</p> : null}
       {error ? <p className="error-text" role="alert">{strings.listFailed}</p> : null}
-      {checkpoints?.length === 0 ? <p className="muted">{strings.empty}</p> : null}
+      {checkpoints?.length === 0 ? <p className="muted">{checkpointId ? vi.manager.checkpointMissing : strings.empty}</p> : null}
       <ol className="planning-list">
         {checkpoints?.map((checkpoint) => (
           <CheckpointEntry
@@ -268,6 +275,7 @@ export function CheckpointPanel({ workspaceId, sessionId }: { workspaceId: strin
             turnTitle={reviewTurnTitle(session, checkpoint.turn_id)}
             running={running}
             onRestore={() => setTarget(checkpoint)}
+            host={host}
           />
         ))}
       </ol>
@@ -280,6 +288,7 @@ export function CheckpointPanel({ workspaceId, sessionId }: { workspaceId: strin
           onRestored={() => setRefresh((value) => value + 1)}
           running={running}
           revision={revision}
+          host={host}
         />
       ) : null}
     </section>
