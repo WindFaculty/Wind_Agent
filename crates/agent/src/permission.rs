@@ -11,10 +11,59 @@ use std::sync::Mutex;
 
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
-use windagent_policy::ApprovalTokens;
+use windagent_policy::{Action, ApprovalTokens, Decision};
 use windagent_protocol::v3::{
-    ErrorCode, PermissionDecision, RequestId, SessionId, ToolCallId, TurnId,
+    ErrorCode, PendingApproval, PermissionDecision, RequestId, SessionId, ToolCallId, TurnId,
 };
+
+/// Verdict of the host's background permission evaluator for one action
+/// (DES-G5-308). Interactive sessions never install a guard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackgroundVerdict {
+    /// Proceed without a question (policy `Allow`, or an `Ask` the
+    /// background table waives, e.g. a declared external-agent target).
+    Allow,
+    /// Proceed under the background table's two auto-allow groups (or a
+    /// pre-approved `action_key`); the host already wrote its audit entry.
+    AutoAllow,
+    /// Preserve a hard policy denial.
+    Deny(String),
+    /// Stop the attempt: the loop records this pending approval and ends
+    /// the turn without executing the tool.
+    NeedsApproval(PendingApproval),
+}
+
+/// Host-implemented background evaluator consulted by the loop for every
+/// policy decision of a background-run session. The interactive
+/// [`PermissionBroker`] is untouched.
+pub trait BackgroundGuard: Send + Sync {
+    fn on_decision<'a>(
+        &'a self,
+        session: &'a crate::Session,
+        action: &'a Action,
+        decision: &'a Decision,
+        args: &'a serde_json::Value,
+        tool: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, BackgroundVerdict>;
+}
+
+/// Narrow per-session background options installed by the host session
+/// factory (no RPC surface): the guard plus the per-run step/token caps the
+/// loop enforces with marker messages the executor maps to stop reasons.
+#[derive(Clone)]
+pub struct BackgroundOptions {
+    pub guard: std::sync::Arc<dyn BackgroundGuard>,
+    pub step_limit: usize,
+    pub token_limit: u64,
+    pub usage: std::sync::Arc<BackgroundUsage>,
+}
+
+/// Model usage shared by all sessions in one background attempt.
+#[derive(Default)]
+pub struct BackgroundUsage {
+    pub(crate) calls: std::sync::atomic::AtomicU64,
+    pub(crate) tokens: std::sync::atomic::AtomicU64,
+}
 
 /// Outcome of waiting for one permission question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

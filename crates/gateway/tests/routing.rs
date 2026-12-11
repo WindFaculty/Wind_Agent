@@ -43,6 +43,7 @@ fn request(model: ModelRef, tools: bool) -> ModelRequest {
         temperature: None,
         reasoning_effort: None,
         stop: Vec::new(),
+        background: false,
     }
 }
 
@@ -356,6 +357,35 @@ async fn budget_reserves_and_settles_actual_usage() {
         (13, 0),
         "settled at actual usage"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn gateway_charges_background_budget_only_for_tagged_calls() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let f = start_mock().await;
+    let mut catalog = catalog(&a.base_url, &b.base_url, &f.base_url);
+    catalog["providers"][0]["base_url"] = json!(format!("{}/chat/text", a.base_url));
+    let mut background = budget("background", "1");
+    background.scope = BudgetScope::Background;
+    let fixture = build(
+        catalog,
+        None,
+        vec![background, budget("total", "1")],
+        Duration::from_secs(5),
+    );
+    let period = windagent_gateway::budget::period_key(BudgetPeriod::Day);
+    for (tag, expected_background, expected_total) in [(false, 0, 13), (true, 13, 26)] {
+        let mut call = request(model_ref("paid", "paid-model"), false);
+        call.background = tag;
+        let (_, error) = collect(fixture.gateway.stream(call, CancellationToken::new())).await;
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(
+            fixture.ledger.totals("background", &period),
+            (expected_background, 0)
+        );
+        assert_eq!(fixture.ledger.totals("total", &period), (expected_total, 0));
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -43,6 +43,8 @@ pub enum AuditKind {
     Process,
     Hook,
     Memory,
+    /// One background-run auto-allow from the DES-G5-308 table (SEC-G5-103).
+    BackgroundAutoAllow,
 }
 
 /// One audit line. `data` is schema-free so callers can attach the fields

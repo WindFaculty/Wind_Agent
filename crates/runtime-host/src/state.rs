@@ -366,6 +366,8 @@ pub struct HostState {
     pub settings_lock: tokio::sync::Mutex<()>,
     /// Serialises worktree merges across sub-agent children.
     pub subagent_lock: tokio::sync::Mutex<()>,
+    /// Serializes attempt finalization with manager rollback and cancellation.
+    pub(crate) run_mutation_lock: tokio::sync::Mutex<()>,
     pub index: Arc<IndexHandle>,
     pub log: Arc<HostLog>,
     pub browser: Arc<windagent_browser::BrowserManager>,
@@ -374,6 +376,7 @@ pub struct HostState {
     pub skills: Arc<crate::skills::SkillManager>,
     pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
     pub scheduler: Arc<crate::scheduler::Scheduler>,
+    pub background_executor: Arc<crate::scheduler::executor::BackgroundExecutor>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub hook_approvals: Arc<HookApprovalStore>,
     pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,
@@ -574,6 +577,7 @@ impl HostState {
             Arc::new(crate::scheduler::SystemClock::new()),
         )
         .map_err(|error| io::Error::other(error.to_string()))?;
+        let background_executor = Arc::new(crate::scheduler::executor::BackgroundExecutor::new());
         let state = Arc::new(Self {
             profile: paths.profile,
             paths,
@@ -591,6 +595,7 @@ impl HostState {
             settings: RwLock::new(settings),
             settings_lock: tokio::sync::Mutex::new(()),
             subagent_lock: tokio::sync::Mutex::new(()),
+            run_mutation_lock: tokio::sync::Mutex::new(()),
             index: Arc::new(IndexHandle::default()),
             log: host_log,
             browser,
@@ -598,7 +603,8 @@ impl HostState {
             lsp,
             skills,
             checkpoints,
-            scheduler,
+            scheduler: Arc::clone(&scheduler),
+            background_executor: Arc::clone(&background_executor),
             supervisor,
             hook_approvals,
             mcp_credentials,
@@ -613,6 +619,16 @@ impl HostState {
             usage_calls: Arc::clone(&usage_calls),
         });
         state.open_index_if_ready();
+        // Wire the real background executor (H2) and reconcile worktrees
+        // left by a previous host against the registry (DES-G5-307).
+        background_executor.attach(&state);
+        scheduler.set_executor(Some(
+            Arc::clone(&background_executor) as Arc<dyn crate::scheduler::RunExecutor>
+        ));
+        let reconcile_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            crate::scheduler::executor::reconcile_worktrees(&reconcile_state).await;
+        });
         let routing_state = Arc::clone(&state);
         let routing_calls = Arc::clone(&usage_calls);
         tokio::spawn(async move {
@@ -765,6 +781,31 @@ impl HostState {
         if let Ok(mut slot) = self.notifier.write() {
             *slot = Some(notifier);
         }
+    }
+
+    /// Runs one scheduler tick promptly (materialize + claim) outside the
+    /// 15 s loop, e.g. after `schedule/run_now` or an approvals decision.
+    pub fn drive_scheduler_tick(self: &Arc<Self>) {
+        let tick_state = Arc::clone(self);
+        tokio::spawn(async move {
+            let settings = tick_state.settings_snapshot();
+            let background = settings.background.clone().unwrap_or_default();
+            let busy = |workspace_id: &WorkspaceId| {
+                tick_state
+                    .workspace(workspace_id)
+                    .is_some_and(|actor| actor.busy_turn().is_some())
+            };
+            if let Err(error) = tick_state.scheduler.tick(
+                background.enabled,
+                background.max_parallel_runs.get(),
+                &busy,
+            ) {
+                tick_state.log.log(
+                    "scheduler_tick_failed",
+                    json!({ "error": error.to_string() }),
+                );
+            }
+        });
     }
 
     pub fn settings_snapshot(&self) -> HostSettings {

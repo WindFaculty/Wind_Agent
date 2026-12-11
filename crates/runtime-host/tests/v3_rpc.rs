@@ -1565,9 +1565,11 @@ fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
 }
 
 /// Finding 8: drive the real H1 schedule/run handlers over the wire
-/// against a known workspace (no executor is wired yet, so runs stay
-/// queued until cancelled; retry-success is covered at scheduler level
-/// by `retry_failed_run_resets_attempt_and_conflicts_on_queued`).
+/// against a known workspace. H2 wired the executor, so background is
+/// switched off here to keep deterministic store-level semantics (runs
+/// stay queued until cancelled); retry-success is covered at scheduler
+/// level by `retry_failed_run_resets_attempt_and_conflicts_on_queued`,
+/// and real execution by the background_runs tests.
 #[test]
 fn m3b_schedule_rpc_round_trip_with_known_workspace() {
     let temp = TempDirGuard::new("windagent-v3-m3b-schedule");
@@ -1580,6 +1582,13 @@ fn m3b_schedule_rpc_round_trip_with_known_workspace() {
         id += 1;
         host.request(current, method, params)
     };
+
+    let disabled = call(
+        &mut host,
+        "background/set_enabled",
+        json!({ "enabled": false }),
+    );
+    assert!(disabled.get("error").is_none(), "{disabled}");
 
     let ws_dir = temp.path().join("sched-ws");
     fs::create_dir_all(&ws_dir).expect("create workspace dir");

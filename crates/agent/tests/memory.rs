@@ -128,6 +128,7 @@ async fn extraction_preserves_concurrent_delete_and_update() {
             &model,
             None,
             &locks,
+            true,
             &cancel,
         ),
         async {
@@ -149,6 +150,9 @@ async fn extraction_preserves_concurrent_delete_and_update() {
             md
         }
     );
+    let requests = gateway.gateway.requests();
+    assert_eq!(requests.len(), 2, "extraction and consolidation calls");
+    assert!(requests.iter().all(|request| request.background));
     let ExtractionOutcome::Applied(report) = outcome.expect("extract") else {
         panic!("expected applied batch");
     };
@@ -299,6 +303,7 @@ async fn cancelling_phase_two_keeps_both_scopes_and_cursor_unchanged() {
             &model,
             None,
             &locks,
+            false,
             &cancel,
         ),
         async {
@@ -361,6 +366,7 @@ async fn phase_two_redacts_previous_markdown_and_entry_text() {
         &model_ref("mem"),
         None,
         &ScopeExtractionLocks::new(),
+        false,
         &CancellationToken::new(),
     )
     .await
@@ -849,6 +855,7 @@ async fn secret_filter_blocks_leaks_across_all_three_paths_and_undo_restores_sta
         &model_ref("primary-mem"),
         Some(&model_ref("fallback-mem")),
         &locks,
+        false,
         &cancel,
     )
     .await

@@ -327,13 +327,16 @@ async fn check_browser_policy(
     action: &Action,
 ) -> PolicyCheck {
     let decision = evaluate(action, &Rules::default());
+    let waiting = matches!(decision, Decision::Ask { .. }) && !ctx.session.is_background();
     match decision {
-        Decision::Allow => PolicyCheck::Proceed,
+        Decision::Allow if !ctx.session.is_background() => PolicyCheck::Proceed,
         Decision::Deny { reason } => {
             PolicyCheck::Denied(format!("Bị chặn bởi chính sách: {reason}"))
         }
-        Decision::Ask { .. } => {
-            manager.set_waiting_owner(ctx.session.id(), true).await;
+        Decision::Allow | Decision::Ask { .. } => {
+            if waiting {
+                manager.set_waiting_owner(ctx.session.id(), true).await;
+            }
             let outcome = ctx
                 .session
                 .approve_action(
@@ -345,7 +348,9 @@ async fn check_browser_policy(
                     &ctx.cancel,
                 )
                 .await;
-            manager.set_waiting_owner(ctx.session.id(), false).await;
+            if waiting {
+                manager.set_waiting_owner(ctx.session.id(), false).await;
+            }
             match outcome {
                 Ok(ApproveOutcome::Allow) => PolicyCheck::Proceed,
                 Ok(ApproveOutcome::Deny(reason)) => {

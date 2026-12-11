@@ -450,6 +450,7 @@ pub fn summary_request(
     model: ModelRef,
     previous_summary: Option<&str>,
     source_items: &[(u64, Item)],
+    background: bool,
 ) -> ModelRequest {
     let mut transcript = String::new();
     if let Some(previous) = previous_summary {
@@ -478,6 +479,7 @@ pub fn summary_request(
         temperature: None,
         reasoning_effort: None,
         stop: Vec::new(),
+        background,
     }
 }
 

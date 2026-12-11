@@ -43,6 +43,7 @@ pub use hooks::{
     HookLifecycleOutcome, InterruptHookInput, NoopToolHookRunner, SessionEndHookInput,
     SessionStartHookInput, StopHookInput, ToolHookRunner, UserPromptHookInput,
 };
+pub use loop_::{BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER};
 pub use memory::{
     ExtractionOutcome, ExtractionRunReport, MAX_INJECTED_MEMORY_TOKENS, MAX_MEMORY_FILE_TOKENS,
     ScopeExtractionLocks, USER_INJECT_BASE_TOKENS, WORKSPACE_INJECT_BASE_TOKENS, add_entry,
@@ -53,7 +54,9 @@ pub use memory::{
     update_entry,
 };
 pub use mode_gate::{mode_gate_allows, mode_gate_check};
-pub use permission::{PermissionBroker, WaitOutcome};
+pub use permission::{
+    BackgroundGuard, BackgroundOptions, BackgroundVerdict, PermissionBroker, WaitOutcome,
+};
 pub use plan::ProposedPlanRecord;
 pub use session::{
     DEFAULT_MAX_STEPS, Item, PreparedSummary, RESUME_NOTE, ReviewEvent, SNAPSHOT_PAGE_LIMIT,

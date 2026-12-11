@@ -10,6 +10,7 @@
 //! behind [`RunExecutor`]; the real executor lands in phase H2.
 
 pub mod cron;
+pub mod executor;
 pub mod store;
 
 use std::{
@@ -27,7 +28,8 @@ use windagent_protocol::v3::{
 };
 
 pub use store::{
-    InsertRunOutcome, MaterializeOutcome, RunRow, ScheduleRow, SchedulerStore, SettleFields,
+    DecideOutcome, InsertRunOutcome, MaterializeOutcome, RunRow, ScheduleRow, SchedulerStore,
+    SettleFields, WorktreeRow,
 };
 
 /// Injectable clock: wall time decides due rows, monotonic time decides
@@ -77,10 +79,12 @@ pub struct ClaimedRun {
 /// attempt outcome; the scheduler settle-guards it by claim token, so a
 /// late result from a superseded attempt is discarded as `claim_lost`.
 pub trait RunExecutor: Send + Sync + 'static {
+    /// Returns fields for scheduler settlement, or None if the attempt was
+    /// already settled by the executor or its claim was revoked.
     fn execute(
         &self,
         claimed: ClaimedRun,
-    ) -> Pin<Box<dyn Future<Output = SettleFields> + Send + 'static>>;
+    ) -> Pin<Box<dyn Future<Output = Option<SettleFields>> + Send + 'static>>;
 
     /// Cancels the previous attempt's session and removes its worktree
     /// before a replacement attempt starts (reclaim path, DES-G5-304).
@@ -691,9 +695,13 @@ impl Scheduler {
         run_id: &RunId,
         claim_token: &str,
         pending: &PendingApproval,
+        fields: &SettleFields,
     ) -> Result<RunRow, SchedulerError> {
         let existing = self.run_row(run_id)?;
-        if !self.store.request_approval(run_id, claim_token, pending)? {
+        if !self
+            .store
+            .request_approval(run_id, claim_token, pending, fields)?
+        {
             eprintln!(
                 "windagent-runtime-host: claim_lost run={} attempt={}",
                 run_id, existing.attempt
@@ -738,6 +746,87 @@ impl Scheduler {
         self.store
             .record_attempt_session(run_id, claim_token, session_id, worktree_id)
             .unwrap_or(false)
+    }
+
+    /// Records session/worktree/checkpoint for an attempt (phase H2), so a
+    /// `needs_approval` row carries its rollback checkpoint until decide.
+    pub fn record_attempt_details(
+        &self,
+        run_id: &RunId,
+        claim_token: &str,
+        session_id: Option<&SessionId>,
+        worktree_id: Option<&str>,
+        checkpoint_id: Option<&str>,
+    ) -> bool {
+        self.store
+            .record_attempt_details(run_id, claim_token, session_id, worktree_id, checkpoint_id)
+            .unwrap_or(false)
+    }
+
+    /// Approvals/decide allow: validates `action_key`, appends it to the
+    /// run's pre-approved keys, and requeues as a fresh attempt (phase H2).
+    pub fn decide_approval(
+        &self,
+        run_id: &RunId,
+        action_key: &str,
+    ) -> Result<DecideOutcome, SchedulerError> {
+        let run = self.run_row(run_id)?;
+        let wall = self.clock.wall_ms();
+        let outcome = self
+            .store
+            .decide_pending(run_id, action_key, run.attempt + 1, wall)?;
+        if outcome == DecideOutcome::Approved {
+            self.emit_run_changed(run_id, &run.schedule_id, RunState::Queued);
+        }
+        Ok(outcome)
+    }
+
+    pub fn count_runs_by_state(
+        &self,
+    ) -> Result<std::collections::BTreeMap<RunState, u64>, SchedulerError> {
+        Ok(self.store.count_runs_by_state()?)
+    }
+
+    pub fn next_due_at_ms(&self) -> Result<Option<i64>, SchedulerError> {
+        Ok(self.store.next_due_any()?)
+    }
+
+    // -- background worktree registry (phase H2, DES-G5-307) ---------------
+
+    pub fn insert_worktree(&self, row: &WorktreeRow) -> Result<(), SchedulerError> {
+        Ok(self.store.insert_worktree(row)?)
+    }
+
+    pub fn update_worktree_state(
+        &self,
+        worktree_id: &str,
+        state: windagent_protocol::v3::WorktreeState,
+        changeset_id: Option<&windagent_protocol::v3::ChangeSetId>,
+        finished_at_ms: Option<i64>,
+    ) -> Result<bool, SchedulerError> {
+        Ok(self
+            .store
+            .update_worktree_state(worktree_id, state, changeset_id, finished_at_ms)?)
+    }
+
+    pub fn set_worktree_base_sha(
+        &self,
+        worktree_id: &str,
+        sha: &str,
+    ) -> Result<bool, SchedulerError> {
+        Ok(self.store.set_worktree_base_sha(worktree_id, sha)?)
+    }
+
+    pub fn get_worktree(&self, worktree_id: &str) -> Result<Option<WorktreeRow>, SchedulerError> {
+        Ok(self.store.get_worktree(worktree_id)?)
+    }
+
+    pub fn list_worktrees(&self) -> Result<Vec<WorktreeRow>, SchedulerError> {
+        Ok(self.store.list_worktrees()?)
+    }
+
+    pub fn delete_worktree(&self, worktree_id: &str) -> Result<bool, SchedulerError> {
+        Ok(self.store.delete_worktree(worktree_id)?)
     }
 
     // -- tick ------------------------------------------------------------
@@ -957,12 +1046,15 @@ impl Scheduler {
             heartbeat.abort();
             // A panicking execute() (creation or body) settles the
             // attempt as failed, guarded by the claim token.
-            let fields = outcome.unwrap_or(SettleFields {
-                state: RunState::Failed,
-                error: Some("executor panicked".to_string()),
-                ..Default::default()
-            });
-            let _ = scheduler.settle(&run_id, &token, fields);
+            if let Some(fields) = outcome.unwrap_or_else(|| {
+                Some(SettleFields {
+                    state: RunState::Failed,
+                    error: Some("executor panicked".to_string()),
+                    ..Default::default()
+                })
+            }) {
+                let _ = scheduler.settle(&run_id, &token, fields);
+            }
         });
     }
 }
@@ -1046,7 +1138,7 @@ mod tests {
         fn execute(
             &self,
             claimed: ClaimedRun,
-        ) -> Pin<Box<dyn Future<Output = SettleFields> + Send + 'static>> {
+        ) -> Pin<Box<dyn Future<Output = Option<SettleFields>> + Send + 'static>> {
             self.starts.lock().unwrap().push(claimed.run.id.clone());
             self.events
                 .lock()
@@ -1434,6 +1526,7 @@ mod tests {
                     details: "src/lib.rs".to_string(),
                     action_key: "key-1".to_string(),
                 },
+                &SettleFields::default(),
             )
             .unwrap();
         clock.advance_wall(60_000);
@@ -1667,6 +1760,9 @@ mod tests {
                     turns_used: Some(3),
                     tokens_used: Some(400),
                     error: Some("boom".to_string()),
+                    changeset_id: Some(windagent_protocol::v3::ChangeSetId::new("old-change")),
+                    merge_state: Some(windagent_protocol::v3::MergeState::Conflict),
+                    worktree_id: Some("old-worktree".to_string()),
                     ..Default::default()
                 },
             )
@@ -1678,6 +1774,12 @@ mod tests {
         assert_eq!(retried.turns_used, 0);
         assert_eq!(retried.tokens_used, 0);
         assert_eq!(retried.error, None);
+        assert_eq!(retried.changeset_id, None);
+        assert_eq!(
+            retried.merge_state,
+            windagent_protocol::v3::MergeState::None
+        );
+        assert_eq!(retried.worktree_id, None);
     }
 
     #[test]
@@ -1935,6 +2037,7 @@ mod tests {
                     details: "src/lib.rs".to_string(),
                     action_key: "key-1".to_string(),
                 },
+                &SettleFields::default(),
             )
             .unwrap();
         assert!(
@@ -1959,7 +2062,7 @@ mod tests {
         fn execute(
             &self,
             _claimed: ClaimedRun,
-        ) -> Pin<Box<dyn Future<Output = SettleFields> + Send + 'static>> {
+        ) -> Pin<Box<dyn Future<Output = Option<SettleFields>> + Send + 'static>> {
             panic!("executor boom");
         }
     }

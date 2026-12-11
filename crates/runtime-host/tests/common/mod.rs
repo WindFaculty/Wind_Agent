@@ -131,9 +131,12 @@ pub struct ToolCallSpec {
 #[derive(Debug, Clone)]
 pub enum MockStep {
     ToolCalls(Vec<ToolCallSpec>),
+    ToolCallsWithUsage(Vec<ToolCallSpec>),
     Text(String),
     /// Sends one text delta and then never finishes the stream.
     Stall,
+    /// Wait for a test to release the mock reply.
+    WaitFor(Arc<AtomicBool>, String),
     /// Returns HTTP 500 with an error body.
     Error(String),
 }
@@ -278,7 +281,21 @@ async fn chat_handler(State(state): State<MockState>, headers: HeaderMap, body: 
     match step {
         MockStep::Text(text) => sse_response(text_events(&text)),
         MockStep::ToolCalls(calls) => sse_response(tool_events(&calls)),
+        MockStep::ToolCallsWithUsage(calls) => {
+            let mut events = tool_events(&calls);
+            events.push(json!({
+                "id": "mock-tools", "choices": [],
+                "usage": { "prompt_tokens": 3, "completion_tokens": 5, "total_tokens": 8 },
+            }));
+            sse_response(events)
+        }
         MockStep::Error(message) => (StatusCode::INTERNAL_SERVER_ERROR, message).into_response(),
+        MockStep::WaitFor(released, text) => {
+            while !released.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            sse_response(text_events(&text))
+        }
         MockStep::Stall => {
             let body = format!(
                 "data: {}\n\n",
@@ -408,6 +425,8 @@ impl HostProcess {
         extra: &[(&str, String)],
     ) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_windagent-runtime-host"));
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
         command
             .args([
                 "--profile",
@@ -543,7 +562,8 @@ impl HostProcess {
                 "client_info": { "name": "e2e", "version": "0.1.0" },
                 "requested_capabilities": [
                     "workspace", "fs", "session", "permission", "changeset",
-                    "models", "credentials", "usage", "settings", "agents", "blob", "hooks"
+                    "models", "credentials", "usage", "settings", "agents", "blob", "hooks",
+                    "schedules", "runs"
                 ],
             }),
         );

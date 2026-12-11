@@ -181,6 +181,7 @@ impl MemoryExtractor {
             &primary_model,
             fallback_model.as_ref(),
             &self.scope_locks,
+            actor.session.is_background(),
             timer_token,
         )
         .await

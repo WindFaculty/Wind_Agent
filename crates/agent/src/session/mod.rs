@@ -308,6 +308,14 @@ pub struct Session {
     max_steps: AtomicUsize,
     command_timeout_s: AtomicU64,
     memory_enabled: AtomicBool,
+    /// Background-run options (DES-G5-306); `None` for interactive sessions.
+    background: Mutex<Option<crate::permission::BackgroundOptions>>,
+    /// First background `NeedsApproval` verdict of the current turn.
+    background_pending: Mutex<Option<windagent_protocol::v3::PendingApproval>>,
+    /// Cumulative model usage of this session (input/output tokens, calls).
+    usage_input_total: AtomicU64,
+    usage_output_total: AtomicU64,
+    model_call_count: AtomicU64,
 }
 
 impl Session {
@@ -378,6 +386,11 @@ impl Session {
             max_steps: AtomicUsize::new(params.max_steps.unwrap_or(DEFAULT_MAX_STEPS)),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
             memory_enabled: AtomicBool::new(true),
+            background: Mutex::new(None),
+            background_pending: Mutex::new(None),
+            usage_input_total: AtomicU64::new(0),
+            usage_output_total: AtomicU64::new(0),
+            model_call_count: AtomicU64::new(0),
         });
         session
             .emit_only(
@@ -607,6 +620,11 @@ impl Session {
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
             memory_enabled: AtomicBool::new(true),
+            background: Mutex::new(None),
+            background_pending: Mutex::new(None),
+            usage_input_total: AtomicU64::new(0),
+            usage_output_total: AtomicU64::new(0),
+            model_call_count: AtomicU64::new(0),
         });
         let interrupted: Vec<TurnId> = session
             .inner()?
@@ -793,6 +811,102 @@ impl Session {
     #[must_use]
     pub fn memory_enabled(&self) -> bool {
         self.memory_enabled.load(Ordering::SeqCst)
+    }
+
+    /// Installs the host's background-run options (DES-G5-306): permission
+    /// guard plus per-run step/token caps. Never set for interactive sessions.
+    pub fn set_background_options(&self, options: crate::permission::BackgroundOptions) {
+        if let Ok(mut slot) = self.background.lock() {
+            *slot = Some(options);
+        }
+        if let Ok(mut pending) = self.background_pending.lock() {
+            *pending = None;
+        }
+    }
+
+    #[must_use]
+    pub fn background_options(&self) -> Option<crate::permission::BackgroundOptions> {
+        self.background.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    #[must_use]
+    pub fn background_guard(
+        &self,
+    ) -> Option<std::sync::Arc<dyn crate::permission::BackgroundGuard>> {
+        self.background_options().map(|options| options.guard)
+    }
+
+    #[must_use]
+    pub fn is_background(&self) -> bool {
+        self.background.lock().is_ok_and(|slot| slot.is_some())
+    }
+
+    /// Records the first background approval verdict of a turn.
+    pub fn record_background_pending(&self, pending: windagent_protocol::v3::PendingApproval) {
+        if let Ok(mut slot) = self.background_pending.lock()
+            && slot.is_none()
+        {
+            *slot = Some(pending);
+        }
+    }
+
+    /// Takes the pending background approval recorded during the turn, if any.
+    pub fn take_background_pending(&self) -> Option<windagent_protocol::v3::PendingApproval> {
+        self.background_pending
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+    }
+
+    /// Cumulative input+output tokens across this session's model calls.
+    #[must_use]
+    pub fn total_tokens_used(&self) -> u64 {
+        if let Some(options) = self.background_options() {
+            return options.usage.tokens.load(Ordering::SeqCst);
+        }
+        self.usage_input_total
+            .load(Ordering::SeqCst)
+            .saturating_add(self.usage_output_total.load(Ordering::SeqCst))
+    }
+
+    /// Number of model calls (loop steps) this session has made.
+    #[must_use]
+    pub fn model_call_count(&self) -> u64 {
+        if let Some(options) = self.background_options() {
+            return options.usage.calls.load(Ordering::SeqCst);
+        }
+        self.model_call_count.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn record_model_usage(&self, input: u64, output: u64) {
+        self.usage_input_total.fetch_add(input, Ordering::SeqCst);
+        self.usage_output_total.fetch_add(output, Ordering::SeqCst);
+        self.model_call_count.fetch_add(1, Ordering::SeqCst);
+        if let Some(options) = self.background_options() {
+            options
+                .usage
+                .tokens
+                .fetch_add(input.saturating_add(output), Ordering::SeqCst);
+        }
+    }
+
+    /// Appends the run's closing summary item to the timeline (DES-G5-306)
+    /// and returns its id for the run row.
+    pub async fn record_run_summary(
+        &self,
+        text: String,
+        turn_id: &TurnId,
+    ) -> Result<ItemId, SessionError> {
+        let item_id = new_item_id();
+        self.complete_item(Item::AssistantMessage {
+            item_id: item_id.clone(),
+            turn_id: turn_id.clone(),
+            text,
+            reasoning: None,
+            tool_calls: Vec::new(),
+        })
+        .await?;
+        Ok(item_id)
     }
 
     /// Tracks the spec task currently being executed by `turn_id` so turn
@@ -1707,6 +1821,40 @@ impl Session {
         details: Vec<String>,
         cancel: &CancellationToken,
     ) -> Result<crate::permission::WaitOutcome, SessionError> {
+        // Background runs never wait on the interactive broker: the host
+        // guard decides, and a refusal records the run's pending approval
+        // instead of minting a token (DES-G5-308).
+        if let Some(guard) = self.background_guard() {
+            let decision = Decision::Ask {
+                category,
+                reason: reason.to_string(),
+                details: details.clone(),
+            };
+            return Ok(
+                match guard
+                    .on_decision(
+                        self,
+                        &windagent_policy::Action::Other,
+                        &decision,
+                        args,
+                        tool,
+                    )
+                    .await
+                {
+                    crate::permission::BackgroundVerdict::Allow
+                    | crate::permission::BackgroundVerdict::AutoAllow => {
+                        crate::permission::WaitOutcome::Allow
+                    }
+                    crate::permission::BackgroundVerdict::Deny(_) => {
+                        crate::permission::WaitOutcome::Deny
+                    }
+                    crate::permission::BackgroundVerdict::NeedsApproval(pending) => {
+                        self.record_background_pending(pending);
+                        crate::permission::WaitOutcome::Cancelled
+                    }
+                },
+            );
+        }
         let request_id = new_request_id();
         let hash = action_hash(tool, args);
         let pending = self
@@ -1752,7 +1900,26 @@ impl Session {
         action: &windagent_policy::Action,
         cancel: &CancellationToken,
     ) -> Result<ApproveOutcome, SessionError> {
-        match evaluate(action, &self.rules()?) {
+        let decision = evaluate(action, &self.rules()?);
+        // Background sessions consult the host guard for Allow and Ask
+        // alike (browser-private and MCP-allow-list downgrades live there);
+        // hard Deny is never relaxed.
+        if let Some(guard) = self.background_guard() {
+            return Ok(
+                match guard.on_decision(self, action, &decision, args, tool).await {
+                    crate::permission::BackgroundVerdict::Allow
+                    | crate::permission::BackgroundVerdict::AutoAllow => ApproveOutcome::Allow,
+                    crate::permission::BackgroundVerdict::Deny(reason) => {
+                        ApproveOutcome::Deny(reason)
+                    }
+                    crate::permission::BackgroundVerdict::NeedsApproval(pending) => {
+                        self.record_background_pending(pending);
+                        ApproveOutcome::Cancelled
+                    }
+                },
+            );
+        }
+        match decision {
             Decision::Allow => Ok(ApproveOutcome::Allow),
             Decision::Deny { reason } => Ok(ApproveOutcome::Deny(reason)),
             Decision::Ask {
@@ -2607,6 +2774,7 @@ impl Session {
             self.summary_model()?,
             previous.as_deref(),
             &plan.source_items,
+            self.is_background(),
         );
         let summary = match crate::loop_::collect_summary(gateway.as_ref(), request, &cancel).await
         {
@@ -2666,6 +2834,7 @@ impl Session {
                     self.summary_model()?,
                     previous.as_deref(),
                     &plan.source_items,
+                    self.is_background(),
                 );
                 let summary = crate::loop_::collect_summary(gateway.as_ref(), request, &cancel)
                     .await
@@ -2803,6 +2972,11 @@ impl Session {
 
     pub async fn close(&self) -> Result<(), SessionError> {
         self.fire_session_end_hook().await;
+        self.close_without_hook().await
+    }
+
+    /// Closes session storage without starting a new hook after revocation.
+    pub async fn close_without_hook(&self) -> Result<(), SessionError> {
         self.checkpoint_shutdown.cancel();
         let writer = self.writer.lock().await.take();
         if let Some(writer) = writer {

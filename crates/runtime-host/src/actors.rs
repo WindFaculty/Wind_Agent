@@ -50,7 +50,9 @@ pub struct WorkspaceActor {
     storage_mode: RwLock<StorageMode>,
     seq: AtomicU64,
     send_order: tokio::sync::Mutex<()>,
-    active_turns: Mutex<Vec<TurnId>>,
+    active_turns: Mutex<Vec<(TurnId, tokio::sync::OwnedRwLockReadGuard<()>)>>,
+    /// Shared by interactive turns, background execution, and rollback.
+    pub(crate) execution_lock: Arc<tokio::sync::RwLock<()>>,
     forwarder: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -122,6 +124,7 @@ impl WorkspaceActor {
             seq: AtomicU64::new(0),
             send_order: tokio::sync::Mutex::new(()),
             active_turns: Mutex::new(Vec::new()),
+            execution_lock: Arc::new(tokio::sync::RwLock::new(())),
             forwarder: Mutex::new(None),
         });
         actor.start_forwarder();
@@ -177,15 +180,16 @@ impl WorkspaceActor {
     /// Marks a turn as running in this workspace. The edit lock is reported as
     /// held while any turn runs (DES-G3-032, API-G3-003).
     pub async fn begin_turn(&self, turn_id: &TurnId) {
+        let execution = Arc::clone(&self.execution_lock).read_owned().await;
         let first = {
             let Ok(mut active) = self.active_turns.lock() else {
                 return;
             };
-            if active.iter().any(|existing| existing == turn_id) {
+            if active.iter().any(|(existing, _)| existing == turn_id) {
                 return;
             }
             let first = active.is_empty();
-            active.push(turn_id.clone());
+            active.push((turn_id.clone(), execution));
             first
         };
         if first {
@@ -202,7 +206,7 @@ impl WorkspaceActor {
             let Ok(mut active) = self.active_turns.lock() else {
                 return;
             };
-            active.retain(|existing| existing != turn_id);
+            active.retain(|(existing, _)| existing != turn_id);
             active.is_empty()
         };
         if empty {
@@ -219,7 +223,7 @@ impl WorkspaceActor {
         self.active_turns
             .lock()
             .ok()
-            .and_then(|active| active.first().cloned())
+            .and_then(|active| active.first().map(|(turn, _)| turn.clone()))
     }
 
     fn start_forwarder(self: &Arc<Self>) {
@@ -403,6 +407,33 @@ impl SessionActor {
             log_dir,
             record_workspace_id,
             None,
+        )
+        .await
+    }
+
+    /// Creates a background-run session directly on an execution workspace
+    /// (a run worktree) while recording it under the main workspace, so the
+    /// log stays loadable after the worktree is removed (DES-G5-306).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_background(
+        state: Arc<HostState>,
+        workspace: Arc<Workspace>,
+        model_ref: windagent_protocol::v3::ModelRef,
+        title: Option<String>,
+        mode: Option<SessionMode>,
+        log_dir: Option<PathBuf>,
+        record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+    ) -> Result<Arc<Self>, ErrorCode> {
+        Self::create_in(
+            state,
+            workspace,
+            model_ref,
+            title,
+            SessionKind::Main,
+            None,
+            log_dir,
+            record_workspace_id,
+            mode,
         )
         .await
     }
@@ -700,17 +731,27 @@ impl SessionActor {
     }
 
     pub async fn close(&self) {
+        self.close_session(true).await;
+    }
+
+    pub(crate) async fn close_aborted(&self) {
+        self.close_session(false).await;
+    }
+
+    async fn close_session(&self, run_end_hook: bool) {
         self.state
             .memory_extractor
             .cancel_pending(self.session.id());
         self.stop_indexer();
-        self.session.fire_session_end_hook().await;
+        if run_end_hook {
+            self.session.fire_session_end_hook().await;
+        }
         self.state.browser.stop_session(self.session.id()).await;
         self.state
             .supervisor
             .stop_session(self.session.id().as_str());
         let _ = self.session.flush().await;
-        let _ = self.session.close().await;
+        let _ = self.session.close_without_hook().await;
     }
 
     pub fn remember_prompt(&self, client_request_id: &str, turn_id: &TurnId) {

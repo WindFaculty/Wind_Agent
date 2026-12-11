@@ -5972,6 +5972,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "url",
  "uuid",
  "windagent-agent",
  "windagent-browser",

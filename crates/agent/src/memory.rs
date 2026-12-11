@@ -822,6 +822,7 @@ pub async fn extract_session_memories<G>(
     primary_model: &ModelRef,
     fallback_model: Option<&ModelRef>,
     extraction_locks: &ScopeExtractionLocks,
+    background: bool,
     cancel: &CancellationToken,
 ) -> Result<ExtractionOutcome, String>
 where
@@ -868,7 +869,7 @@ where
     // Phase 1: per-session extraction (retrying once with fallback_model on failure/rate limit).
     let phase1 = call_model_with_fallback(
         gateway,
-        phase1_request(primary_model.clone(), &redacted_transcript),
+        phase1_request(primary_model.clone(), &redacted_transcript, background),
         fallback_model,
         cancel,
     )
@@ -1008,6 +1009,7 @@ where
                 scope,
                 prev_md.as_deref(),
                 &simulated_entries,
+                background,
             ),
             fallback_model,
             cancel,
@@ -1255,7 +1257,7 @@ fn build_condensed_transcript(items: &[&(u64, Item)]) -> String {
     out
 }
 
-fn phase1_request(model: ModelRef, redacted_transcript: &str) -> ModelRequest {
+fn phase1_request(model: ModelRef, redacted_transcript: &str, background: bool) -> ModelRequest {
     ModelRequest {
         call_id: new_call_id(),
         model,
@@ -1277,6 +1279,7 @@ fn phase1_request(model: ModelRef, redacted_transcript: &str) -> ModelRequest {
         temperature: Some(0.0),
         reasoning_effort: None,
         stop: Vec::new(),
+        background,
     }
 }
 
@@ -1285,6 +1288,7 @@ fn phase2_request(
     scope: MemoryScope,
     previous_md: Option<&str>,
     entries: &[MemoryEntry],
+    background: bool,
 ) -> ModelRequest {
     let mut ordered = entries.to_vec();
     ordered.sort_by_key(|b| std::cmp::Reverse(b.updated_ms.get()));
@@ -1324,6 +1328,7 @@ fn phase2_request(
         temperature: Some(0.0),
         reasoning_effort: None,
         stop: Vec::new(),
+        background,
     }
 }
 

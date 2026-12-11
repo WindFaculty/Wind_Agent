@@ -193,6 +193,16 @@ impl Notifier {
         self.send(RUNS_CHANGED, changed).await;
     }
 
+    pub async fn notify_approvals_changed(&self, pending_count: u64) {
+        self.send(
+            windagent_protocol::v3::APPROVALS_CHANGED,
+            windagent_protocol::v3::ApprovalsChangedNotification {
+                pending_count: SafeU64::saturating(pending_count),
+            },
+        )
+        .await;
+    }
+
     async fn send<T: Serialize>(&self, method: &str, params: T) {
         let notification = json!({
             "jsonrpc": JSON_RPC,

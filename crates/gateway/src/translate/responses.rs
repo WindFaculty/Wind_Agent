@@ -125,6 +125,7 @@ pub fn decode_request(
             .filter_map(Value::as_str)
             .map(str::to_string)
             .collect(),
+        background: false,
     };
     Ok(DecodedRequest {
         request,

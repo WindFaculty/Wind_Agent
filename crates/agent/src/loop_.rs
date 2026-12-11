@@ -30,6 +30,13 @@ const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CONSECUTIVE_EMPTY_NUDGES: usize = 3;
 const CONTINUE_NUDGE_TEXT: &str = "Your last reply was empty or cut off. Continue the task: call a tool or give your final answer.";
 
+/// Marker in the turn error when a background run's per-run turn cap stops
+/// the loop (DES-G5-309); the host executor maps it to the run stop reason.
+pub const BACKGROUND_TURN_CAP_MARKER: &str = "per-run turn cap exceeded";
+/// Marker in the turn error when a background run's per-run token cap stops
+/// the loop (DES-G5-309).
+pub const BACKGROUND_TOKEN_CAP_MARKER: &str = "per-run token cap exceeded";
+
 /// Report persisted as `model_call_finished`.
 #[derive(Debug, Clone)]
 pub struct ModelCallReport {
@@ -260,6 +267,27 @@ impl Session {
             if cancel.is_cancelled() {
                 return Ok(LoopEnd::Cancelled);
             }
+            // Background per-run caps (DES-G5-309) fire before the generic
+            // step limit so the executor sees the cap marker.
+            if let Some(options) = self.background_options() {
+                if options
+                    .usage
+                    .calls
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                    >= options.step_limit as u64
+                {
+                    return Ok(LoopEnd::Failed(format!(
+                        "{BACKGROUND_TURN_CAP_MARKER} ({})",
+                        options.step_limit
+                    )));
+                }
+                if options.token_limit > 0 && self.total_tokens_used() > options.token_limit {
+                    return Ok(LoopEnd::Failed(format!(
+                        "{BACKGROUND_TOKEN_CAP_MARKER} ({})",
+                        options.token_limit
+                    )));
+                }
+            }
             if step > self.max_steps() {
                 return Ok(LoopEnd::Failed(format!(
                     "Đã vượt quá số bước tối đa ({}).",
@@ -371,7 +399,24 @@ impl Session {
                 temperature: None,
                 reasoning_effort: None,
                 stop: Vec::new(),
+                background: self.is_background(),
             };
+            if let Some(options) = self.background_options()
+                && options
+                    .usage
+                    .calls
+                    .fetch_update(
+                        std::sync::atomic::Ordering::SeqCst,
+                        std::sync::atomic::Ordering::SeqCst,
+                        |used| (used < options.step_limit as u64).then(|| used + 1),
+                    )
+                    .is_err()
+            {
+                return Ok(LoopEnd::Failed(format!(
+                    "{BACKGROUND_TURN_CAP_MARKER} ({})",
+                    options.step_limit
+                )));
+            }
             let stream = self
                 .stream_model_call(
                     gateway.as_ref(),
@@ -394,6 +439,14 @@ impl Session {
                     }
                     if cancel.is_cancelled() {
                         return Ok(LoopEnd::Cancelled);
+                    }
+                    if let Some(options) = self.background_options()
+                        && self.total_tokens_used() > options.token_limit
+                    {
+                        return Ok(LoopEnd::Failed(format!(
+                            "{BACKGROUND_TOKEN_CAP_MARKER} ({})",
+                            options.token_limit
+                        )));
                     }
                     if end.tool_calls.is_empty() {
                         if !end.text_empty && !end.truncated {
@@ -681,9 +734,13 @@ impl Session {
             }
         }
 
-        if let Some(usage) = usage {
-            self.observe_usage(usage.input)?;
+        if let Some(seen) = usage {
+            self.observe_usage(seen.input)?;
         }
+        let (usage_input, usage_output) = usage
+            .map(|seen| (seen.input, seen.output))
+            .unwrap_or((0, 0));
+        self.record_model_usage(usage_input, usage_output);
         if !displayed_text.is_empty()
             || !reasoning.is_empty()
             || !tool_calls.is_empty()
@@ -955,7 +1012,30 @@ impl Session {
         let mut asks: Vec<Ask> = Vec::new();
         for action in &actions {
             match evaluate(action, &rules) {
-                Decision::Allow => {}
+                Decision::Allow => {
+                    // Background guard may downgrade an Allow the policy
+                    // grants interactively (private browser targets,
+                    // MCP servers outside the schedule allow-list, external
+                    // agents outside `delegate_agents`) to needs_approval.
+                    if let Some(guard) = self.background_guard() {
+                        match guard
+                            .on_decision(self, action, &Decision::Allow, args, &runtime.call.tool)
+                            .await
+                        {
+                            crate::permission::BackgroundVerdict::Allow
+                            | crate::permission::BackgroundVerdict::AutoAllow => {}
+                            crate::permission::BackgroundVerdict::Deny(reason) => {
+                                release_spawn_claim(self, &runtime.call.tool, args);
+                                return Ok(tool_result(runtime, ToolOutcome::error(reason)));
+                            }
+                            crate::permission::BackgroundVerdict::NeedsApproval(pending) => {
+                                self.record_background_pending(pending);
+                                release_spawn_claim(self, &runtime.call.tool, args);
+                                return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+                            }
+                        }
+                    }
+                }
                 Decision::Deny { reason } => {
                     release_spawn_claim(self, &runtime.call.tool, args);
                     return Ok(tool_result(
@@ -972,6 +1052,7 @@ impl Session {
                     reason,
                     details,
                     outside: outside_target(action, args, self.workspace()),
+                    action: action.clone(),
                 }),
             }
         }
@@ -985,6 +1066,7 @@ impl Session {
                 reason: "Thao tác cần bạn xác nhận.".to_string(),
                 details: Vec::new(),
                 outside: None,
+                action: windagent_policy::Action::Other,
             });
             let mut paths: Vec<String> = Vec::new();
             for ask in &asks {
@@ -994,92 +1076,131 @@ impl Session {
                     }
                 }
             }
-            let request_id = new_request_id();
-            let hash = action_hash(&runtime.call.tool, args);
-            let pending = self.permissions().request(
-                request_id.clone(),
-                self.id(),
-                turn_id,
-                &runtime.call.tool_call_id,
-                &hash,
-            );
-            let Ok(pending) = pending else {
-                return Ok(tool_result(
-                    runtime,
-                    ToolOutcome::error("Không tạo được token duyệt.".to_string()),
-                ));
-            };
-            let command = args
-                .get("command")
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            self.emit_permission_requested(
-                &request_id,
-                &runtime.call.tool_call_id,
-                chosen.category,
-                chosen.reason.clone(),
-                paths,
-                command,
-                pending.token.clone(),
-                turn_id,
-            )
-            .await?;
-            let outcome = self.permissions().wait(&request_id, cancel).await;
-            match outcome {
-                crate::permission::WaitOutcome::Allow => {
-                    self.emit_permission_resolved(
-                        &request_id,
-                        PermissionDecision::AllowOnce,
-                        PermissionResolvedBy::User,
-                        turn_id,
-                    )
-                    .await?;
-                    // SEC-G5-004: "remember" applies only to MCP tool calls.
-                    if self.permissions().take_remember(&request_id) {
-                        for action in &actions {
-                            if let windagent_policy::Action::ExternalToolCall {
-                                server,
-                                tool,
-                                schema_hash,
-                                ..
-                            } = action
-                            {
-                                self.remember_mcp_approval(windagent_policy::McpApprovalKey {
-                                    server: server.clone(),
-                                    tool: tool.clone(),
-                                    schema_hash: schema_hash.clone(),
-                                })?;
-                            }
+            // Background sessions never mint broker tokens: the host guard
+            // auto-allows the DES-G5-308 table groups (audited host-side)
+            // or stops the attempt at needs_approval.
+            let mut background_handled = false;
+            if let Some(guard) = self.background_guard() {
+                for ask in &asks {
+                    let ask_decision = Decision::Ask {
+                        category: ask.category,
+                        reason: ask.reason.clone(),
+                        details: ask.details.clone(),
+                    };
+                    match guard
+                        .on_decision(self, &ask.action, &ask_decision, args, &runtime.call.tool)
+                        .await
+                    {
+                        crate::permission::BackgroundVerdict::Allow
+                        | crate::permission::BackgroundVerdict::AutoAllow => {}
+                        crate::permission::BackgroundVerdict::Deny(reason) => {
+                            release_spawn_claim(self, &runtime.call.tool, args);
+                            return Ok(tool_result(runtime, ToolOutcome::error(reason)));
+                        }
+                        crate::permission::BackgroundVerdict::NeedsApproval(pending) => {
+                            self.record_background_pending(pending);
+                            release_spawn_claim(self, &runtime.call.tool, args);
+                            return Ok(tool_result(runtime, ToolOutcome::cancelled()));
                         }
                     }
-                    secret_approved = chosen.category == PermissionCategory::SecretFile;
-                    outside_approved = chosen.outside.clone();
-                    network_approved = chosen.category == PermissionCategory::PrivateNetwork;
                 }
-                crate::permission::WaitOutcome::Deny => {
-                    self.emit_permission_resolved(
-                        &request_id,
-                        PermissionDecision::Deny,
-                        PermissionResolvedBy::User,
-                        turn_id,
-                    )
-                    .await?;
-                    release_spawn_claim(self, &runtime.call.tool, args);
+                secret_approved = asks
+                    .iter()
+                    .any(|ask| ask.category == PermissionCategory::SecretFile);
+                outside_approved = asks.iter().find_map(|ask| ask.outside.clone());
+                network_approved = asks
+                    .iter()
+                    .any(|ask| ask.category == PermissionCategory::PrivateNetwork);
+                background_handled = true;
+            }
+            if !background_handled {
+                let request_id = new_request_id();
+                let hash = action_hash(&runtime.call.tool, args);
+                let pending = self.permissions().request(
+                    request_id.clone(),
+                    self.id(),
+                    turn_id,
+                    &runtime.call.tool_call_id,
+                    &hash,
+                );
+                let Ok(pending) = pending else {
                     return Ok(tool_result(
                         runtime,
-                        ToolOutcome::error("Người dùng từ chối".to_string()),
+                        ToolOutcome::error("Không tạo được token duyệt.".to_string()),
                     ));
-                }
-                crate::permission::WaitOutcome::Cancelled => {
-                    self.emit_permission_resolved(
-                        &request_id,
-                        PermissionDecision::Deny,
-                        PermissionResolvedBy::Cancel,
-                        turn_id,
-                    )
-                    .await?;
-                    release_spawn_claim(self, &runtime.call.tool, args);
-                    return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+                };
+                let command = args
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                self.emit_permission_requested(
+                    &request_id,
+                    &runtime.call.tool_call_id,
+                    chosen.category,
+                    chosen.reason.clone(),
+                    paths,
+                    command,
+                    pending.token.clone(),
+                    turn_id,
+                )
+                .await?;
+                let outcome = self.permissions().wait(&request_id, cancel).await;
+                match outcome {
+                    crate::permission::WaitOutcome::Allow => {
+                        self.emit_permission_resolved(
+                            &request_id,
+                            PermissionDecision::AllowOnce,
+                            PermissionResolvedBy::User,
+                            turn_id,
+                        )
+                        .await?;
+                        // SEC-G5-004: "remember" applies only to MCP tool calls.
+                        if self.permissions().take_remember(&request_id) {
+                            for action in &actions {
+                                if let windagent_policy::Action::ExternalToolCall {
+                                    server,
+                                    tool,
+                                    schema_hash,
+                                    ..
+                                } = action
+                                {
+                                    self.remember_mcp_approval(windagent_policy::McpApprovalKey {
+                                        server: server.clone(),
+                                        tool: tool.clone(),
+                                        schema_hash: schema_hash.clone(),
+                                    })?;
+                                }
+                            }
+                        }
+                        secret_approved = chosen.category == PermissionCategory::SecretFile;
+                        outside_approved = chosen.outside.clone();
+                        network_approved = chosen.category == PermissionCategory::PrivateNetwork;
+                    }
+                    crate::permission::WaitOutcome::Deny => {
+                        self.emit_permission_resolved(
+                            &request_id,
+                            PermissionDecision::Deny,
+                            PermissionResolvedBy::User,
+                            turn_id,
+                        )
+                        .await?;
+                        release_spawn_claim(self, &runtime.call.tool, args);
+                        return Ok(tool_result(
+                            runtime,
+                            ToolOutcome::error("Người dùng từ chối".to_string()),
+                        ));
+                    }
+                    crate::permission::WaitOutcome::Cancelled => {
+                        self.emit_permission_resolved(
+                            &request_id,
+                            PermissionDecision::Deny,
+                            PermissionResolvedBy::Cancel,
+                            turn_id,
+                        )
+                        .await?;
+                        release_spawn_claim(self, &runtime.call.tool, args);
+                        return Ok(tool_result(runtime, ToolOutcome::cancelled()));
+                    }
                 }
             }
         }
@@ -1200,6 +1321,7 @@ struct Ask {
     reason: String,
     details: Vec<String>,
     outside: Option<String>,
+    action: windagent_policy::Action,
 }
 
 fn tool_result(runtime: &CallRuntime, outcome: ToolOutcome) -> ToolRunResult {
