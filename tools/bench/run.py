@@ -80,12 +80,19 @@ def run_one(harness: str, model: str, iid: str, timeout: int, label: str | None 
                               capture_output=True, text=True, encoding="utf-8", errors="replace")
         meta_file = out / "direct.json"
     else:
-        env = {**os.environ, "WINDAGENT_DISABLE_WEB_TOOLS": "1",
-               # Host reaches the model API; agent commands inherit a dead proxy for everything else.
-               "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",
-               "ALL_PROXY": "http://127.0.0.1:9",
-               "NO_PROXY": "openrouter.ai,integrate.api.nvidia.com,api.meta.ai,127.0.0.1",
-               "PIP_NO_INDEX": "1", "SWE_WS": str(ws),
+        # SWE_ONLINE=1: the network stays open (post-M3 run; netcheck.py audits it afterwards).
+        # Online mode keeps the web tools but hides the upstream fixes (host-side deny list).
+        offline = {"WINDAGENT_WEB_DENY_HOSTS": os.environ.get(
+            "SWE_DENY_HOSTS", "github.com,githubusercontent.com,gitlab.com,bitbucket.org,"
+            "sourcegraph.com,huggingface.co,swe-bench.github.io")} if os.environ.get(
+            "SWE_ONLINE") == "1" else {
+            "WINDAGENT_DISABLE_WEB_TOOLS": "1",
+            # Host reaches the model API; agent commands inherit a dead proxy for everything else.
+            "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",
+            "ALL_PROXY": "http://127.0.0.1:9",
+            "NO_PROXY": "openrouter.ai,integrate.api.nvidia.com,api.meta.ai,127.0.0.1",
+            "PIP_NO_INDEX": "1"}
+        env = {**os.environ, **offline, "SWE_WS": str(ws),
                **({"SWE_REGISTER_MODEL": "1"}
                   if model.split("/", 1)[0] in ("openrouter", *CUSTOM_PROVIDERS) else {}),
                **CUSTOM_PROVIDERS.get(model.split("/", 1)[0], {}), "SWE_PROMPT_FILE": str(prompt_file), "SWE_MODEL": model,
