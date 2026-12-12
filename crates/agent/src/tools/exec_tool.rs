@@ -21,6 +21,7 @@ use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CommandShell {
+    Bash,
     Pwsh,
     Cmd,
 }
@@ -28,6 +29,7 @@ pub enum CommandShell {
 impl From<CommandShell> for Shell {
     fn from(value: CommandShell) -> Self {
         match value {
+            CommandShell::Bash => Self::Bash,
             CommandShell::Pwsh => Self::Pwsh,
             CommandShell::Cmd => Self::Cmd,
         }
@@ -45,7 +47,7 @@ pub struct RunCommandParams {
     /// Timeout in seconds (1 to 1800); defaults to 120.
     #[serde(default)]
     pub timeout_s: Option<u64>,
-    /// `pwsh` (default) or `cmd`.
+    /// bash (Git for Windows), pwsh or cmd. Omit to use the host default.
     #[serde(default)]
     pub shell: Option<CommandShell>,
     /// Run with the job_only backend after a one-time install/download
@@ -57,12 +59,22 @@ pub struct RunCommandParams {
 
 pub struct RunCommand;
 
+impl RunCommandParams {
+    fn effective_shell(&self) -> Shell {
+        self.shell.map_or_else(exec::default_shell, Shell::from)
+    }
+}
+
 impl Tool for RunCommand {
     fn manifest(&self) -> &ToolManifest {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "run_command".to_string(),
-            description: "Run a shell command inside the workspace in a Job Object, by default under a restricted token. Use it for builds, tests and programs, not for file search. HTTPS through Schannel is blocked by the restricted token; re-run the same command with network: true (one-time install/download approval) to use the job_only backend. Output is capped and the whole process tree is killed on timeout or cancel.".to_string(),
+            description: if exec::default_shell() == Shell::Bash {
+                "Primary tool in Normal mode for workspace exploration, search, reading, Git, builds and tests. Defaults to Git Bash. Pass a direct command, e.g. rg -n TODO src | head -50. Each call starts fresh. Bash requires one-time approval to run outside restricted (job_only). Use read_file before editing and dedicated tools for edits. Output is capped.".to_string()
+            } else {
+                "Run a workspace command, build or test in Normal mode. Defaults to PowerShell. Git Bash is unavailable. Output is capped. Restricted by default. network: true requires approval.".to_string()
+            },
             parameters: params_schema::<RunCommandParams>(),
             kind: ToolKind::Exec,
             default_policy: DefaultPolicy::Auto,
@@ -72,7 +84,20 @@ impl Tool for RunCommand {
     fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
         let params: RunCommandParams =
             serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
-        let shell = params.shell.unwrap_or(CommandShell::Pwsh).into();
+        let shell = params.effective_shell();
+        if shell == Shell::Bash {
+            if exec::default_shell() != Shell::Bash {
+                return Err("Không tìm thấy Git Bash. Hãy chọn shell pwsh hoặc cmd.".to_string());
+            }
+            if windagent_platform::sandbox::is_workspace_write_revoked(
+                ctx.workspace.profile().root(),
+                ctx.workspace.display_root(),
+            )
+            .unwrap_or(true)
+            {
+                return Err("Quyền ghi workspace đã bị thu hồi hoặc không xác minh được. Dùng tool đọc hoặc shell pwsh trong restricted.".to_string());
+            }
+        }
         let (cwd, cwd_inside) = cwd_facts(ctx, params.cwd.as_deref())?;
         let profile = ctx
             .workspace
@@ -102,7 +127,7 @@ impl Tool for RunCommand {
                 Ok(params) => params,
                 Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
             };
-            let shell = params.shell.unwrap_or(CommandShell::Pwsh).into();
+            let shell = params.effective_shell();
             let cwd = match resolve_cwd(ctx, params.cwd.as_deref()) {
                 Ok(cwd) => cwd,
                 Err(error) => return ToolOutcome::error(error.to_string()),
@@ -110,40 +135,20 @@ impl Tool for RunCommand {
             let cwd_display = cwd.to_string_lossy().into_owned();
             let command_line = params.command.clone();
             let mut spec = RunSpec::new(params.command, shell, cwd);
-            let mode = sandbox_mode(ctx);
-            let root = ctx.workspace.display_root().to_string_lossy().into_owned();
-            let secret_dirs = ctx.secret_dirs();
-            let root_canonical = CanonicalPath::new(&root);
-            let classification = windagent_policy::classify(
-                &command_line,
-                shell,
-                &CommandContext {
-                    workspace_root: &root_canonical,
-                    secret_dirs: &secret_dirs,
-                },
-            );
-            let policy_backend =
-                windagent_policy::sandbox_backend(mode, &classification, params.network);
-            // Unknown revocation state forces the restricted path, where
-            // `run_command` refuses the command fail-closed.
-            let revoked = mode == SandboxMode::Restricted
-                && windagent_platform::sandbox::is_workspace_write_revoked(
-                    ctx.workspace.profile().root(),
-                    ctx.workspace.display_root(),
-                )
-                .unwrap_or(true);
-            let sandbox_mode = if revoked {
-                SandboxMode::Restricted
-            } else {
-                match policy_backend {
-                    PolicySandboxBackend::Restricted => SandboxMode::Restricted,
-                    PolicySandboxBackend::JobOnly => SandboxMode::JobOnly,
+            let mode = if shell == Shell::Bash {
+                if !ctx.bash_job_only_approved {
+                    return ToolOutcome::error(
+                        "Chưa duyệt chạy Git Bash ngoài sandbox restricted.",
+                    );
                 }
+                SandboxMode::JobOnly
+            } else {
+                windows_shell_mode(ctx, &command_line, shell, params.network)
             };
             spec.sandbox = Some(SandboxSpec {
                 profile_root: ctx.workspace.profile().root().to_path_buf(),
                 workspace_root: ctx.workspace.display_root().to_path_buf(),
-                mode: sandbox_mode,
+                mode,
                 network: params.network,
                 fail_restricted_for_test: false,
             });
@@ -214,6 +219,7 @@ impl Tool for RunCommand {
                     windagent_store::AuditKind::Command,
                     serde_json::json!({
                         "command": command_line,
+                        "shell": result.as_ref().ok().map(|r| r.shell.as_str()),
                         "cwd": cwd_display,
                         "exit_code": exit_code,
                         "duration_ms": duration_ms,
@@ -240,13 +246,7 @@ impl Tool for RunCommand {
                         result.duration.as_secs_f64(),
                         result.total_bytes
                     ));
-                    match result.shell {
-                        exec::ShellFlavor::Pwsh => output.push_str("shell: pwsh\n"),
-                        exec::ShellFlavor::WindowsPowershell => {
-                            output.push_str("shell: powershell\n")
-                        }
-                        exec::ShellFlavor::Cmd => output.push_str("shell: cmd\n"),
-                    }
+                    output.push_str(&format!("shell: {}\n", result.shell.as_str()));
                     output.push_str(&format!("sandbox: {}\n", result.backend.as_str()));
                     if let Some(note) = &result.sandbox_note {
                         output.push_str(&format!("sandbox note: {note}\n"));
@@ -335,6 +335,38 @@ fn display_path(path: &std::path::Path) -> std::path::PathBuf {
 
 fn exec_error(error: ExecError) -> String {
     error.to_string()
+}
+
+fn windows_shell_mode(
+    ctx: &ToolContext,
+    command: &str,
+    shell: Shell,
+    network: bool,
+) -> SandboxMode {
+    let mode = sandbox_mode(ctx);
+    // Unknown revocation state forces the restricted path, where the runner
+    // refuses the command if it cannot verify the journal.
+    if mode == SandboxMode::Restricted
+        && windagent_platform::sandbox::is_workspace_write_revoked(
+            ctx.workspace.profile().root(),
+            ctx.workspace.display_root(),
+        )
+        .unwrap_or(true)
+    {
+        return SandboxMode::Restricted;
+    }
+    let classification = windagent_policy::classify(
+        command,
+        shell,
+        &CommandContext {
+            workspace_root: &CanonicalPath::new(&ctx.workspace.display_root().to_string_lossy()),
+            secret_dirs: &ctx.secret_dirs(),
+        },
+    );
+    match windagent_policy::sandbox_backend(mode, &classification, network) {
+        PolicySandboxBackend::Restricted => SandboxMode::Restricted,
+        PolicySandboxBackend::JobOnly => SandboxMode::JobOnly,
+    }
 }
 
 /// `settings.sandbox.mode`; the host persists it atomically at

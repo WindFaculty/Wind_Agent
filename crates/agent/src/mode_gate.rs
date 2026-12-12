@@ -32,14 +32,39 @@ pub fn mode_gate_check(
     actions: &[Action],
     workspace_root: &Path,
 ) -> Result<(), String> {
-    if session_mode == SessionMode::Normal {
+    let Some(mode_label) = mode_label(session_mode) else {
         return Ok(());
-    }
+    };
+    mode_gate_hard_block(session_mode, tool_name, tool_kind)?;
+    mode_gate_allow_list(
+        mode_label,
+        tool_name,
+        tool_kind,
+        parsed_args,
+        actions,
+        workspace_root,
+    )
+}
 
-    let mode_label = match session_mode {
-        SessionMode::Normal => return Ok(()),
-        SessionMode::Plan => "plan",
-        SessionMode::Spec => "spec",
+fn mode_label(session_mode: SessionMode) -> Option<&'static str> {
+    match session_mode {
+        SessionMode::Normal => None,
+        SessionMode::Plan => Some("plan"),
+        SessionMode::Spec => Some("spec"),
+    }
+}
+
+/// The part of the mode gate that depends only on the tool name and kind.
+/// `execute_one` also consults it when `tool.actions()` rejects the
+/// arguments, so a tool the mode blocks is refused with the mode reason and
+/// not with an argument error (DES-G5-102).
+pub fn mode_gate_hard_block(
+    session_mode: SessionMode,
+    tool_name: &str,
+    tool_kind: ToolKind,
+) -> Result<(), String> {
+    let Some(mode_label) = mode_label(session_mode) else {
+        return Ok(());
     };
 
     // 1. Hard blocks by name/prefix (covers future M3a tools registered later).
@@ -71,7 +96,17 @@ pub fn mode_gate_check(
             "Chế độ {mode_label} không cho phép điều khiển trình duyệt ({tool_name}). Hãy dùng web_search hoặc web_fetch nếu cần tra cứu."
         ));
     }
+    Ok(())
+}
 
+fn mode_gate_allow_list(
+    mode_label: &str,
+    tool_name: &str,
+    tool_kind: ToolKind,
+    parsed_args: &Value,
+    actions: &[Action],
+    workspace_root: &Path,
+) -> Result<(), String> {
     // 2. Explicit allow-list shared by `plan` and `spec` modes (DES-G5-201).
     match tool_name {
         "write_plan" => {

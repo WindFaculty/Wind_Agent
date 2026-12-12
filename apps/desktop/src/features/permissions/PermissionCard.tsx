@@ -8,6 +8,7 @@ import {
   Network,
   PackagePlus,
   Send,
+  Terminal,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
@@ -27,6 +28,7 @@ import {
 const CATEGORY_LABELS: Record<PermissionCategory, string> = vi.permissions.categories;
 
 const CATEGORY_ICONS: Record<PermissionCategory, typeof Trash2> = {
+  bash_job_only: Terminal,
   delete: Trash2,
   install_or_download: PackagePlus,
   outside_workspace: FolderInput,

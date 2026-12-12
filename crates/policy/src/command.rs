@@ -1,8 +1,11 @@
-//! Best-effort PowerShell / cmd command classifier for SEC-G3-002.
+//! Best-effort Bash / PowerShell / cmd command classifier for SEC-G3-002.
 //!
 //! The classifier splits a command line into statements at `;`, `&&`, `||`,
 //! `|`, newlines and the `&` call operator, descends into `{ … }`, `$( … )` and
 //! `( … )` bodies, removes quoting/escapes and resolves common aliases.
+//! For Bash it also follows comments only at a word start, ANSI-C `$'…'`
+//! quotes, keywords and transparent wrappers (`env`, `timeout`, `sudo`, …),
+//! nested `bash -c` bodies, and treats an expanded command name as dynamic.
 //! It then matches the ask-list groups: delete, install/download, absolute
 //! paths outside the workspace, `git push`/`git reset`, and secret files.
 //!
@@ -93,9 +96,122 @@ pub fn classify(command_line: &str, shell: Shell, context: &CommandContext<'_>) 
 #[must_use]
 pub fn expand_statements(command_line: &str, shell: Shell) -> Vec<String> {
     let mut statements = Vec::new();
-    let mut too_deep = false;
-    expand(command_line, shell, 0, &mut statements, &mut too_deep);
+    expand_for_deny(command_line, shell, 0, &mut statements);
     statements
+}
+
+fn expand_for_deny(input: &str, shell: Shell, depth: usize, out: &mut Vec<String>) {
+    if depth > MAX_NESTING_DEPTH {
+        return;
+    }
+    let mut statements = Vec::new();
+    let mut too_deep = false;
+    expand(input, shell, depth, &mut statements, &mut too_deep);
+    for statement in statements {
+        let words = split_words(&statement, shell);
+        let command = if shell == Shell::Bash {
+            bash_command(&words).command
+        } else {
+            words
+        };
+        // Preserve literal deny rules as well as matching the effective
+        // command after quote removal, assignments and transparent wrappers.
+        let normalized = command.join(" ");
+        let nested = nested_shell_command(&command, shell);
+        out.push(statement.clone());
+        if shell == Shell::Bash && !normalized.is_empty() && normalized != statement {
+            out.push(normalized);
+        }
+        if let Some((inner_shell, inner)) = nested {
+            expand_for_deny(&inner, inner_shell, depth + 1, out);
+        }
+        if shell == Shell::Bash {
+            for inner in find_exec_commands(&command) {
+                expand_for_deny(&inner, shell, depth + 1, out);
+            }
+        }
+    }
+}
+
+/// The commands `find -exec/-execdir/-ok/-okdir ... ;|+` runs.
+fn find_exec_commands(words: &[String]) -> Vec<String> {
+    let Some(first) = words.first() else {
+        return Vec::new();
+    };
+    if canonical_command_name(first, Shell::Bash) != "find" {
+        return Vec::new();
+    }
+    let mut commands = Vec::new();
+    let mut index = 0usize;
+    while index < words.len() {
+        if matches!(
+            words[index].as_str(),
+            "-exec" | "-execdir" | "-ok" | "-okdir"
+        ) {
+            let rest = &words[index + 1..];
+            let end = rest
+                .iter()
+                .position(|word| matches!(word.as_str(), ";" | "\\;" | "+"))
+                .unwrap_or(rest.len());
+            commands.push(rest[..end].join(" "));
+            index += end + 1;
+        }
+        index += 1;
+    }
+    commands
+}
+
+/// The command string a nested interpreter runs, for `bash -c`, `cmd /c` and
+/// `pwsh -Command`.
+fn nested_shell_command(words: &[String], shell: Shell) -> Option<(Shell, String)> {
+    let (first, rest) = words.split_first()?;
+    match canonical_command_name(first, shell).as_str() {
+        "bash" | "sh" => bash_c_command(rest).map(|inner| (Shell::Bash, inner)),
+        // `eval` re-parses its arguments as a command line.
+        "eval" if shell == Shell::Bash && !rest.is_empty() => Some((Shell::Bash, rest.join(" "))),
+        "cmd" => nested_command(rest, CMD_COMMAND_FLAGS).map(|inner| (Shell::Cmd, inner)),
+        "powershell" | "pwsh" => {
+            nested_command(rest, &["-command", "-c"]).map(|inner| (Shell::Pwsh, inner))
+        }
+        _ => None,
+    }
+}
+
+/// `/c` and `/k`, plus the `//c` form Git Bash needs to stop MSYS path
+/// conversion.
+const CMD_COMMAND_FLAGS: &[&str] = &["/c", "/k", "//c", "//k"];
+
+/// The command string of `bash [options] -c STRING`: Bash options may be
+/// clustered (`-ec`, `-lc`), and `-o`/`-O`/`--rcfile` take a value.
+fn bash_c_command(args: &[String]) -> Option<String> {
+    let mut has_c = false;
+    let mut index = 0usize;
+    while let Some(arg) = args.get(index) {
+        if arg == "--" || arg == "-" {
+            index += 1;
+            break;
+        }
+        if let Some(long) = arg.strip_prefix("--") {
+            index += if matches!(long, "rcfile" | "init-file") {
+                2
+            } else {
+                1
+            };
+            continue;
+        }
+        if arg.len() > 1 && (arg.starts_with('-') || arg.starts_with('+')) {
+            let flags = &arg[1..];
+            has_c |= arg.starts_with('-') && flags.contains('c');
+            index += if flags.contains(['o', 'O']) { 2 } else { 1 };
+            continue;
+        }
+        break;
+    }
+    if has_c {
+        args.get(index).cloned()
+    } else {
+        None
+    }
 }
 
 fn add(classification: &mut Classification, category: PermissionCategory, segment: &str) {
@@ -137,6 +253,14 @@ fn push_statement(statement: &mut String, statements: &mut Vec<String>) {
     statement.clear();
 }
 
+fn escape(shell: Shell) -> char {
+    match shell {
+        Shell::Bash => '\\',
+        Shell::Pwsh => '`',
+        Shell::Cmd => '^',
+    }
+}
+
 fn expand(
     input: &str,
     shell: Shell,
@@ -151,20 +275,81 @@ fn expand(
     let chars: Vec<char> = input.chars().collect();
     let mut current = String::new();
     let mut index = 0usize;
+    let mut bash_double_quote = false;
+    // Bash starts a comment only at the start of a word: after unquoted
+    // blanks or an operator, never inside a word such as `$(true)#` or `a\ #`.
+    let mut word_start = true;
+    // Here-documents announced on the current line; their bodies follow it.
+    let mut pending: Vec<Heredoc> = Vec::new();
+    // A command substitution stays part of its word. Bash keeps a marker the
+    // later checks read as "value unknown at analysis time".
+    let substitution = if shell == Shell::Bash {
+        BASH_SUBSTITUTION
+    } else {
+        " "
+    };
     while index < chars.len() {
         let character = chars[index];
+        let mut next_word_start = false;
         match character {
+            // Bash still evaluates command substitutions inside double quotes.
+            '"' if shell == Shell::Bash => {
+                bash_double_quote = !bash_double_quote;
+                current.push(character);
+                index += 1;
+            }
+            '`' if shell == Shell::Bash => {
+                let start = index + 1;
+                let end = skip_quoted(&chars, index, shell);
+                let inner = chars[start..end.saturating_sub(1).max(start)]
+                    .iter()
+                    .collect::<String>();
+                expand(&inner, shell, depth + 1, statements, too_deep);
+                current.push_str(substitution);
+                index = end;
+            }
+            '$' if shell != Shell::Cmd && chars.get(index + 1) == Some(&'(') => {
+                let (inner, next) = take_group(&chars, index + 1, shell);
+                expand(&inner, shell, depth + 1, statements, too_deep);
+                current.push_str(substitution);
+                index = next;
+            }
+            '$' if shell == Shell::Bash
+                && !bash_double_quote
+                && chars.get(index + 1) == Some(&'\'') =>
+            {
+                let start = index;
+                index = skip_ansi_c_quoted(&chars, index + 1);
+                current.extend(&chars[start..index]);
+            }
+            _ if bash_double_quote && character != '\\' => {
+                current.push(character);
+                index += 1;
+            }
             '"' => {
                 let start = index;
                 index = skip_quoted(&chars, index, shell);
                 current.extend(&chars[start..index]);
             }
-            '\'' if shell == Shell::Pwsh => {
+            '\'' if shell != Shell::Cmd => {
                 let start = index;
                 index = skip_quoted(&chars, index, shell);
                 current.extend(&chars[start..index]);
             }
-            '`' if shell == Shell::Pwsh => {
+            '<' if heredoc_start(&chars, index, shell).is_some() => {
+                if let Some((heredoc, next)) = heredoc_start(&chars, index, shell) {
+                    current.extend(&chars[index..next]);
+                    pending.push(heredoc);
+                    index = next;
+                }
+            }
+            '#' if shell == Shell::Bash && word_start => {
+                while index < chars.len() && chars[index] != '\n' {
+                    index += 1;
+                }
+                next_word_start = true;
+            }
+            ch if ch == escape(shell) => {
                 current.push(character);
                 if index + 1 < chars.len() {
                     current.push(chars[index + 1]);
@@ -173,30 +358,42 @@ fn expand(
                     index += 1;
                 }
             }
-            '^' if shell == Shell::Cmd => {
+            // In Bash `{` opens a group only as its own word; `{a,b}` and
+            // `${x}` are expansions inside a word.
+            '{' if shell == Shell::Bash
+                && !(word_start
+                    && chars.get(index + 1).is_none_or(|next| next.is_whitespace())) =>
+            {
                 current.push(character);
-                if index + 1 < chars.len() {
-                    current.push(chars[index + 1]);
-                    index += 2;
-                } else {
-                    index += 1;
-                }
-            }
-            '$' if shell == Shell::Pwsh && index + 1 < chars.len() && chars[index + 1] == '(' => {
-                let (inner, next) = take_group(&chars, index + 1, shell);
-                expand(&inner, shell, depth + 1, statements, too_deep);
-                current.push(' ');
-                index = next;
+                index += 1;
             }
             '{' | '(' => {
                 let (inner, next) = take_group(&chars, index, shell);
                 expand(&inner, shell, depth + 1, statements, too_deep);
                 current.push(' ');
                 index = next;
+                // `)` is a Bash operator; `}` must be followed by a blank.
+                next_word_start = character == '(';
             }
             ';' | '\n' | '\r' => {
                 push_statement(&mut current, statements);
                 index += 1;
+                if character == '\n' {
+                    for heredoc in pending.drain(..) {
+                        let (end, next) = heredoc_body(&chars, index, &heredoc);
+                        if !heredoc.quoted {
+                            expand_heredoc_substitutions(
+                                &chars[index..end],
+                                shell,
+                                depth,
+                                statements,
+                                too_deep,
+                            );
+                        }
+                        index = next;
+                    }
+                }
+                next_word_start = true;
             }
             '|' => {
                 push_statement(&mut current, statements);
@@ -205,6 +402,7 @@ fn expand(
                 } else {
                     1
                 };
+                next_word_start = true;
             }
             '&' => {
                 push_statement(&mut current, statements);
@@ -213,14 +411,34 @@ fn expand(
                 } else {
                     1
                 };
+                next_word_start = true;
             }
             _ => {
                 current.push(character);
                 index += 1;
+                next_word_start = matches!(character, ' ' | '\t' | '<' | '>');
             }
         }
+        word_start = next_word_start;
     }
     push_statement(&mut current, statements);
+}
+
+/// Placeholder for a Bash command substitution in an expanded statement.
+const BASH_SUBSTITUTION: &str = "$()";
+
+/// End of a Bash ANSI-C string; `start` is the opening quote after `$`.
+/// Unlike `'…'`, backslash escapes apply, so `$'a\''` is one string.
+fn skip_ansi_c_quoted(chars: &[char], start: usize) -> usize {
+    let mut index = start + 1;
+    while index < chars.len() {
+        match chars[index] {
+            '\\' => index += 2,
+            '\'' => return index + 1,
+            _ => index += 1,
+        }
+    }
+    chars.len()
 }
 
 fn skip_quoted(chars: &[char], start: usize, shell: Shell) -> usize {
@@ -228,7 +446,9 @@ fn skip_quoted(chars: &[char], start: usize, shell: Shell) -> usize {
     let mut index = start + 1;
     while index < chars.len() {
         let character = chars[index];
-        if shell == Shell::Pwsh && character == '`' {
+        if (shell == Shell::Pwsh || (shell == Shell::Bash && quote != '\''))
+            && character == escape(shell)
+        {
             index += 2;
             continue;
         }
@@ -244,16 +464,156 @@ fn skip_quoted(chars: &[char], start: usize, shell: Shell) -> usize {
     chars.len()
 }
 
+/// A Bash here-document announced by `<<[-]WORD`; its body starts on the next
+/// line and runs to a line equal to `WORD`.
+struct Heredoc {
+    delimiter: String,
+    strip_tabs: bool,
+    /// A quoted or escaped delimiter keeps the body literal; otherwise Bash
+    /// still runs `$(...)` and backticks inside it.
+    quoted: bool,
+}
+
+/// The here-document operator at `index`, and the index after its delimiter
+/// word. `<<<` (here-string) is not one.
+fn heredoc_start(chars: &[char], index: usize, shell: Shell) -> Option<(Heredoc, usize)> {
+    if shell != Shell::Bash
+        || chars.get(index) != Some(&'<')
+        || chars.get(index + 1) != Some(&'<')
+        || chars.get(index + 2) == Some(&'<')
+        || (index > 0 && chars[index - 1] == '<')
+    {
+        return None;
+    }
+    let mut cursor = index + 2;
+    let strip_tabs = chars.get(cursor) == Some(&'-');
+    if strip_tabs {
+        cursor += 1;
+    }
+    while matches!(chars.get(cursor), Some(' ' | '\t')) {
+        cursor += 1;
+    }
+    let mut delimiter = String::new();
+    let mut quoted = false;
+    while let Some(&character) = chars.get(cursor) {
+        match character {
+            '\'' | '"' => {
+                quoted = true;
+                let end = skip_quoted(chars, cursor, shell);
+                let stop = end.saturating_sub(1).max(cursor + 1);
+                delimiter.extend(&chars[cursor + 1..stop]);
+                cursor = end;
+            }
+            '\\' => {
+                quoted = true;
+                if let Some(&next) = chars.get(cursor + 1) {
+                    delimiter.push(next);
+                }
+                cursor += 2;
+            }
+            c if c.is_whitespace() || matches!(c, ';' | '|' | '&' | '<' | '>' | '(' | ')') => {
+                break;
+            }
+            c => {
+                delimiter.push(c);
+                cursor += 1;
+            }
+        }
+    }
+    if delimiter.is_empty() {
+        return None;
+    }
+    Some((
+        Heredoc {
+            delimiter,
+            strip_tabs,
+            quoted,
+        },
+        cursor.min(chars.len()),
+    ))
+}
+
+/// Where the body that starts at `start` (just after a newline) ends, and the
+/// index after its terminator line. An unterminated body runs to the end.
+fn heredoc_body(chars: &[char], start: usize, heredoc: &Heredoc) -> (usize, usize) {
+    let mut line_start = start;
+    while line_start < chars.len() {
+        let line_end = chars[line_start..]
+            .iter()
+            .position(|&c| c == '\n')
+            .map_or(chars.len(), |offset| line_start + offset);
+        let mut line: &[char] = &chars[line_start..line_end];
+        if line.last() == Some(&'\r') {
+            line = &line[..line.len() - 1];
+        }
+        if heredoc.strip_tabs {
+            while line.first() == Some(&'\t') {
+                line = &line[1..];
+            }
+        }
+        if line.iter().copied().eq(heredoc.delimiter.chars()) {
+            return (line_start, (line_end + 1).min(chars.len()));
+        }
+        line_start = line_end + 1;
+    }
+    (chars.len(), chars.len())
+}
+
+/// Runs the substitutions an unquoted here-document body still performs.
+fn expand_heredoc_substitutions(
+    body: &[char],
+    shell: Shell,
+    depth: usize,
+    statements: &mut Vec<String>,
+    too_deep: &mut bool,
+) {
+    let mut index = 0usize;
+    while index < body.len() {
+        match body[index] {
+            '\\' => index += 2,
+            '$' if body.get(index + 1) == Some(&'(') => {
+                let (inner, next) = take_group(body, index + 1, shell);
+                expand(&inner, shell, depth + 1, statements, too_deep);
+                index = next;
+            }
+            '`' => {
+                let end = skip_quoted(body, index, shell);
+                let inner: String = body[index + 1..end.saturating_sub(1).max(index + 1)]
+                    .iter()
+                    .collect();
+                expand(&inner, shell, depth + 1, statements, too_deep);
+                index = end;
+            }
+            _ => index += 1,
+        }
+    }
+}
+
 fn take_group(chars: &[char], start: usize, shell: Shell) -> (String, usize) {
     let mut depth = 1usize;
     let mut index = start + 1;
     let inner_start = index;
+    let mut pending: Vec<Heredoc> = Vec::new();
     while index < chars.len() {
+        if let Some((heredoc, next)) = heredoc_start(chars, index, shell) {
+            pending.push(heredoc);
+            index = next;
+            continue;
+        }
+        if chars[index] == '\n' && !pending.is_empty() {
+            index += 1;
+            for heredoc in pending.drain(..) {
+                index = heredoc_body(chars, index, &heredoc).1;
+            }
+            continue;
+        }
         match chars[index] {
             '"' => index = skip_quoted(chars, index, shell),
-            '\'' if shell == Shell::Pwsh => index = skip_quoted(chars, index, shell),
-            '`' if shell == Shell::Pwsh => index += 2,
-            '^' if shell == Shell::Cmd => index += 2,
+            '$' if shell == Shell::Bash && chars.get(index + 1) == Some(&'\'') => {
+                index = skip_ansi_c_quoted(chars, index + 1);
+            }
+            '\'' if shell != Shell::Cmd => index = skip_quoted(chars, index, shell),
+            ch if ch == escape(shell) => index += 2,
             '{' | '(' => {
                 depth += 1;
                 index += 1;
@@ -280,12 +640,27 @@ fn split_words(statement: &str, shell: Shell) -> Vec<String> {
     while index < chars.len() {
         let character = chars[index];
         match character {
-            ' ' | '\t' | '\r' | '\n' => {
+            ch if matches!(ch, ' ' | '\t' | '\r' | '\n')
+                || (shell == Shell::Bash && matches!(ch, '<' | '>')) =>
+            {
                 if has_word {
                     words.push(std::mem::take(&mut current));
                     has_word = false;
                 }
                 index += 1;
+            }
+            '$' if shell == Shell::Bash && chars.get(index + 1) == Some(&'\'') => {
+                let (value, next) = read_ansi_c_quoted(&chars, index + 1);
+                current.push_str(&value);
+                has_word = true;
+                index = next;
+            }
+            // `$"…"` is a translated double-quoted string.
+            '$' if shell == Shell::Bash && chars.get(index + 1) == Some(&'"') => {
+                let (value, next) = read_double_quoted(&chars, index + 1, shell);
+                current.push_str(&value);
+                has_word = true;
+                index = next;
             }
             '"' => {
                 let (value, next) = read_double_quoted(&chars, index, shell);
@@ -293,26 +668,13 @@ fn split_words(statement: &str, shell: Shell) -> Vec<String> {
                 has_word = true;
                 index = next;
             }
-            '\'' if shell == Shell::Pwsh => {
-                let (value, next) = read_single_quoted(&chars, index);
+            '\'' if shell != Shell::Cmd => {
+                let (value, next) = read_single_quoted(&chars, index, shell);
                 current.push_str(&value);
                 has_word = true;
                 index = next;
             }
-            '`' if shell == Shell::Pwsh => {
-                if index + 1 < chars.len() {
-                    if chars[index + 1] == '\n' {
-                        index += 2;
-                    } else {
-                        current.push(chars[index + 1]);
-                        has_word = true;
-                        index += 2;
-                    }
-                } else {
-                    index += 1;
-                }
-            }
-            '^' if shell == Shell::Cmd => {
+            ch if ch == escape(shell) => {
                 if index + 1 < chars.len() {
                     if chars[index + 1] == '\n' {
                         index += 2;
@@ -338,12 +700,12 @@ fn split_words(statement: &str, shell: Shell) -> Vec<String> {
     words
 }
 
-fn read_single_quoted(chars: &[char], start: usize) -> (String, usize) {
+fn read_single_quoted(chars: &[char], start: usize, shell: Shell) -> (String, usize) {
     let mut value = String::new();
     let mut index = start + 1;
     while index < chars.len() {
         if chars[index] == '\'' {
-            if chars.get(index + 1) == Some(&'\'') {
+            if shell == Shell::Pwsh && chars.get(index + 1) == Some(&'\'') {
                 value.push('\'');
                 index += 2;
                 continue;
@@ -356,11 +718,95 @@ fn read_single_quoted(chars: &[char], start: usize) -> (String, usize) {
     (value, chars.len())
 }
 
+/// Decode a Bash `$'…'` string; `start` is the opening quote after `$`.
+fn read_ansi_c_quoted(chars: &[char], start: usize) -> (String, usize) {
+    let mut value = String::new();
+    let mut index = start + 1;
+    while index < chars.len() {
+        let character = chars[index];
+        if character == '\'' {
+            return (value, index + 1);
+        }
+        if character != '\\' || index + 1 >= chars.len() {
+            value.push(character);
+            index += 1;
+            continue;
+        }
+        let escaped = chars[index + 1];
+        index += 2;
+        let simple = match escaped {
+            'a' => Some('\u{7}'),
+            'b' => Some('\u{8}'),
+            'e' | 'E' => Some('\u{1b}'),
+            'f' => Some('\u{c}'),
+            'n' => Some('\n'),
+            'r' => Some('\r'),
+            't' => Some('\t'),
+            'v' => Some('\u{b}'),
+            '\\' | '\'' | '"' | '?' => Some(escaped),
+            _ => None,
+        };
+        if let Some(simple) = simple {
+            value.push(simple);
+            continue;
+        }
+        let (radix, max_digits, first) = match escaped {
+            '0'..='7' => (8, 3, index - 1),
+            'x' => (16, 2, index),
+            'u' => (16, 4, index),
+            'U' => (16, 8, index),
+            'c' if index < chars.len() => {
+                let control = chars[index];
+                value.push(if control.is_ascii() {
+                    char::from(control as u8 & 0x1f)
+                } else {
+                    control
+                });
+                index += 1;
+                continue;
+            }
+            _ => {
+                value.push('\\');
+                value.push(escaped);
+                continue;
+            }
+        };
+        let digits: String = chars[first..]
+            .iter()
+            .take(max_digits)
+            .take_while(|digit| digit.is_digit(radix))
+            .collect();
+        if digits.is_empty() {
+            value.push('\\');
+            value.push(escaped);
+            continue;
+        }
+        index = first + digits.chars().count();
+        if let Some(decoded) = u32::from_str_radix(&digits, radix)
+            .ok()
+            .and_then(char::from_u32)
+        {
+            value.push(decoded);
+        }
+    }
+    (value, chars.len())
+}
+
 fn read_double_quoted(chars: &[char], start: usize, shell: Shell) -> (String, usize) {
     let mut value = String::new();
     let mut index = start + 1;
     while index < chars.len() {
         let character = chars[index];
+        if shell == Shell::Bash
+            && character == '\\'
+            && let Some(next @ ('"' | '\\' | '$' | '`' | '\n')) = chars.get(index + 1)
+        {
+            if *next != '\n' {
+                value.push(*next);
+            }
+            index += 2;
+            continue;
+        }
         if shell == Shell::Pwsh && character == '`' {
             if index + 1 < chars.len() {
                 value.push(chars[index + 1]);
@@ -379,6 +825,184 @@ fn read_double_quoted(chars: &[char], start: usize, shell: Shell) -> (String, us
     (value, chars.len())
 }
 
+/// A Bash statement split into the words that only set up the command
+/// (keywords, assignments, transparent wrappers and their options) and the
+/// command that actually runs.
+struct BashCommand {
+    prefix: Vec<String>,
+    command: Vec<String>,
+}
+
+/// Options that take a value, per wrapper: short option letters and long
+/// option names (without `--`).
+struct WrapperOptions {
+    short: &'static str,
+    long: &'static [&'static str],
+}
+
+fn wrapper_options(name: &str) -> Option<WrapperOptions> {
+    let (short, long): (&'static str, &'static [&'static str]) = match name {
+        "command" | "time" | "nohup" | "builtin" | "winpty" => ("", &[]),
+        "exec" => ("a", &[]),
+        "env" => ("uCS", &["unset", "chdir", "split-string"]),
+        "nice" => ("n", &["adjustment"]),
+        "timeout" => ("ks", &["kill-after", "signal"]),
+        "stdbuf" => ("ioe", &["input", "output", "error"]),
+        "setsid" => ("", &["fork", "wait", "ctty"]),
+        "watch" => ("n", &["interval"]),
+        "xargs" => (
+            "adEILnPs",
+            &[
+                "arg-file",
+                "delimiter",
+                "eof",
+                "max-lines",
+                "max-args",
+                "max-procs",
+                "max-chars",
+            ],
+        ),
+        // Windows 11 sudo and the common Unix sudo options.
+        "sudo" => (
+            "ughprtCDUTR",
+            &[
+                "user",
+                "group",
+                "host",
+                "prompt",
+                "role",
+                "type",
+                "close-from",
+                "other-user",
+                "command-timeout",
+                "chdir",
+            ],
+        ),
+        _ => return None,
+    };
+    Some(WrapperOptions { short, long })
+}
+
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(key, _)| {
+        let key = key.strip_suffix('+').unwrap_or(key);
+        let name = key.split_once('[').map_or(key, |(name, _)| name);
+        !name.is_empty()
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    })
+}
+
+fn bash_command(words: &[String]) -> BashCommand {
+    let mut queue: std::collections::VecDeque<String> = words.iter().cloned().collect();
+    let mut prefix = Vec::new();
+    let mut take = |queue: &mut std::collections::VecDeque<String>| {
+        if let Some(word) = queue.pop_front() {
+            prefix.push(word);
+        }
+    };
+    while let Some(first) = queue.front().cloned() {
+        match first.as_str() {
+            "!" | "then" | "do" | "if" | "elif" | "else" | "while" | "until" | "coproc" => {
+                take(&mut queue);
+            }
+            "rtk" => {
+                take(&mut queue);
+                if queue.front().is_some_and(|word| word == "proxy") {
+                    take(&mut queue);
+                }
+            }
+            // `case WORD in PATTERN) command`; later items start with `PATTERN)`.
+            "case" => {
+                take(&mut queue);
+                take(&mut queue);
+                if queue.front().is_some_and(|word| word == "in") {
+                    take(&mut queue);
+                }
+            }
+            _ if first.ends_with(')') && !first.contains(['=', '$', '`']) => take(&mut queue),
+            _ if is_assignment(&first) => take(&mut queue),
+            name => {
+                let Some(options) = wrapper_options(name) else {
+                    break;
+                };
+                take(&mut queue);
+                let mut split = None;
+                while let Some(word) = queue.front().cloned() {
+                    if word == "--" {
+                        take(&mut queue);
+                        break;
+                    }
+                    if word == "-" && name == "env" {
+                        take(&mut queue);
+                        continue;
+                    }
+                    if !word.starts_with('-') || word.len() < 2 {
+                        break;
+                    }
+                    take(&mut queue);
+                    if let Some(long) = word.strip_prefix("--") {
+                        let (long, attached) = match long.split_once('=') {
+                            Some((long, value)) => (long, Some(value.to_string())),
+                            None => (long, None),
+                        };
+                        if options.long.contains(&long) {
+                            let value = attached.or_else(|| queue.front().cloned());
+                            if long == "split-string" {
+                                split = value.clone();
+                            }
+                            if !word.contains('=') {
+                                take(&mut queue);
+                            }
+                        }
+                        continue;
+                    }
+                    for (position, letter) in word.char_indices().skip(1) {
+                        if !options.short.contains(letter) {
+                            continue;
+                        }
+                        let attached = &word[position + letter.len_utf8()..];
+                        let value = if attached.is_empty() {
+                            let value = queue.front().cloned();
+                            take(&mut queue);
+                            value
+                        } else {
+                            Some(attached.to_string())
+                        };
+                        if name == "env" && letter == 'S' {
+                            split = value;
+                        }
+                        break;
+                    }
+                }
+                // `timeout [options] DURATION command`
+                if name == "timeout" {
+                    take(&mut queue);
+                }
+                // `env -S 'cmd args'` splits its value into the command line.
+                if let Some(split) = split {
+                    for word in split_words(&split, Shell::Bash).into_iter().rev() {
+                        queue.push_front(word);
+                    }
+                }
+            }
+        }
+    }
+    BashCommand {
+        prefix,
+        command: queue.into_iter().collect(),
+    }
+}
+
+/// A Bash word whose value is only known when Bash expands it: parameter
+/// expansion, command substitution, brace expansion or a glob.
+fn is_dynamic_bash_word(word: &str) -> bool {
+    word.contains(['$', '`'])
+        || (word.contains('{') && word.contains('}') && (word.contains(',') || word.contains("..")))
+        || word.contains(['*', '?'])
+        || (word.contains('[') && word != "[" && word != "[[")
+}
+
 fn classify_statement(
     statement: &str,
     shell: Shell,
@@ -387,14 +1011,51 @@ fn classify_statement(
     classification: &mut Classification,
 ) {
     let words = split_words(statement, shell);
+    let bash;
+    let words: &[String] = if shell == Shell::Bash {
+        bash = bash_command(&words);
+        scan_paths(&bash.prefix, shell, context, classification, &[]);
+        let patterns = pattern_arguments(&bash.command);
+        scan_paths(&bash.command, shell, context, classification, &patterns);
+        &bash.command
+    } else {
+        scan_paths(&words, shell, context, classification, &[]);
+        &words
+    };
     if words.is_empty() {
         return;
     }
+    // Bash runs whatever `$x`, `$(…)`, `{a,b}` or a glob expands to.
+    if shell == Shell::Bash && is_dynamic_bash_word(&words[0]) {
+        classification.dynamic = true;
+        return;
+    }
     let segment = words.join(" ");
-    scan_paths(&words, context, classification);
-
     let name = canonical_command_name(&words[0], shell);
     match name.as_str() {
+        "bash" | "sh" => {
+            if let Some(inner) = bash_c_command(&words[1..]) {
+                classify_inner(&inner, Shell::Bash, context, depth + 1, classification);
+            } else {
+                classification.dynamic = true;
+            }
+            return;
+        }
+        "eval" | "source" | "." | "xargs" if shell == Shell::Bash => {
+            classification.dynamic = true;
+            return;
+        }
+        "find" if shell == Shell::Bash => {
+            if words.iter().any(|arg| arg == "-delete") {
+                add(classification, PermissionCategory::Delete, &segment);
+            }
+            if words
+                .iter()
+                .any(|arg| arg.starts_with("-exec") || arg.starts_with("-ok"))
+            {
+                classification.dynamic = true;
+            }
+        }
         "invoke-expression" => {
             classification.dynamic = true;
             add(
@@ -415,7 +1076,7 @@ fn classify_statement(
             return;
         }
         "cmd" => {
-            if let Some(inner) = nested_command(&words[1..], &["/c", "/k"]) {
+            if let Some(inner) = nested_command(&words[1..], CMD_COMMAND_FLAGS) {
                 if inner.trim().is_empty() {
                     classification.dynamic = true;
                     add(
@@ -458,6 +1119,10 @@ fn classify_statement(
 
     if name == "git" {
         if let Some(subcommand) = first_positional(&words[1..]) {
+            if shell == Shell::Bash && is_dynamic_bash_word(&subcommand) {
+                classification.dynamic = true;
+                return;
+            }
             match subcommand.as_str() {
                 "clean" | "rm" => add(classification, PermissionCategory::Delete, &segment),
                 "push" | "reset" => {
@@ -480,10 +1145,10 @@ fn classify_statement(
         return;
     }
 
-    if is_delete_command(&name) {
+    if is_delete_command(&name) || (shell == Shell::Bash && name == "unlink") {
         add(classification, PermissionCategory::Delete, &segment);
     }
-    if is_install_command(&name, &words) {
+    if is_install_command(&name, words) {
         add(
             classification,
             PermissionCategory::InstallOrDownload,
@@ -492,8 +1157,200 @@ fn classify_statement(
     }
 }
 
-fn scan_paths(words: &[String], context: &CommandContext<'_>, classification: &mut Classification) {
-    for word in words {
+/// Options of a tool that takes a pattern or script as its first positional
+/// argument (DES-G3-032 path scan).
+struct PatternTool {
+    /// Short option letters that take a value.
+    value_short: &'static str,
+    /// Long options (without `--`) that take a value.
+    value_long: &'static [&'static str],
+    /// Options whose value is itself a pattern or script.
+    pattern_short: &'static str,
+    pattern_long: &'static [&'static str],
+    /// Options that supply the pattern or script, so the first positional
+    /// argument is already a file.
+    source_short: &'static str,
+    source_long: &'static [&'static str],
+}
+
+fn pattern_tool(name: &str) -> Option<PatternTool> {
+    const GREP_LONG: &[&str] = &[
+        "regexp",
+        "file",
+        "max-count",
+        "after-context",
+        "before-context",
+        "context",
+        "label",
+        "include",
+        "exclude",
+        "exclude-dir",
+        "exclude-from",
+        "binary-files",
+        "directories",
+        "devices",
+        "group-separator",
+    ];
+    const RG_LONG: &[&str] = &[
+        "regexp",
+        "file",
+        "max-count",
+        "after-context",
+        "before-context",
+        "context",
+        "glob",
+        "iglob",
+        "type",
+        "type-not",
+        "type-add",
+        "type-clear",
+        "replace",
+        "threads",
+        "max-columns",
+        "max-depth",
+        "max-filesize",
+        "encoding",
+        "ignore-file",
+        "pre",
+        "pre-glob",
+        "sort",
+        "sortr",
+        "colors",
+        "context-separator",
+        "path-separator",
+        "engine",
+    ];
+    let tool = match name {
+        "grep" | "egrep" | "fgrep" => PatternTool {
+            value_short: "efmABCdD",
+            value_long: GREP_LONG,
+            pattern_short: "e",
+            pattern_long: &["regexp"],
+            source_short: "ef",
+            source_long: &["regexp", "file"],
+        },
+        "rg" => PatternTool {
+            value_short: "efmABCgtTrjMEd",
+            value_long: RG_LONG,
+            pattern_short: "e",
+            pattern_long: &["regexp"],
+            source_short: "ef",
+            source_long: &["regexp", "file"],
+        },
+        "sed" => PatternTool {
+            value_short: "efl",
+            value_long: &["expression", "file", "line-length"],
+            pattern_short: "e",
+            pattern_long: &["expression"],
+            source_short: "ef",
+            source_long: &["expression", "file"],
+        },
+        "awk" | "gawk" | "mawk" => PatternTool {
+            value_short: "fvFEil",
+            value_long: &[
+                "file",
+                "assign",
+                "field-separator",
+                "exec",
+                "include",
+                "load",
+            ],
+            pattern_short: "",
+            pattern_long: &[],
+            source_short: "fE",
+            source_long: &["file", "exec"],
+        },
+        _ => return None,
+    };
+    Some(tool)
+}
+
+/// Indices of the pattern or script arguments of grep, rg, sed and awk: text
+/// the tool matches against, never a file it opens.
+fn pattern_arguments(command: &[String]) -> Vec<usize> {
+    let Some(tool) = command
+        .first()
+        .and_then(|first| pattern_tool(&canonical_command_name(first, Shell::Bash)))
+    else {
+        return Vec::new();
+    };
+    let mut patterns = Vec::new();
+    let mut explicit = false;
+    let mut first_positional = None;
+    let mut options_done = false;
+    let mut index = 1usize;
+    while let Some(word) = command.get(index) {
+        if options_done || !word.starts_with('-') || word.len() < 2 {
+            first_positional.get_or_insert(index);
+            index += 1;
+            continue;
+        }
+        if word == "--" {
+            options_done = true;
+            index += 1;
+            continue;
+        }
+        if let Some(long) = word.strip_prefix("--") {
+            let (long, attached) = long
+                .split_once('=')
+                .map_or((long, false), |(long, _)| (long, true));
+            explicit |= tool.source_long.contains(&long);
+            if !tool.value_long.contains(&long) {
+                index += 1;
+                continue;
+            }
+            if tool.pattern_long.contains(&long) {
+                patterns.push(if attached { index } else { index + 1 });
+            }
+            index += if attached { 1 } else { 2 };
+            continue;
+        }
+        let mut takes_next = false;
+        for (position, letter) in word.char_indices().skip(1) {
+            explicit |= tool.source_short.contains(letter);
+            if !tool.value_short.contains(letter) {
+                continue;
+            }
+            let attached = position + letter.len_utf8() < word.len();
+            if tool.pattern_short.contains(letter) {
+                patterns.push(if attached { index } else { index + 1 });
+            }
+            takes_next = !attached;
+            break;
+        }
+        index += if takes_next { 2 } else { 1 };
+    }
+    if !explicit && let Some(first_positional) = first_positional {
+        patterns.push(first_positional);
+    }
+    patterns
+}
+
+/// Git Bash device paths that are not files on disk.
+fn is_bash_device(path: &str) -> bool {
+    matches!(
+        path,
+        "/dev/null"
+            | "/dev/stdin"
+            | "/dev/stdout"
+            | "/dev/stderr"
+            | "/dev/tty"
+            | "/dev/zero"
+            | "/dev/random"
+            | "/dev/urandom"
+    ) || path
+        .strip_prefix("/dev/fd/")
+        .is_some_and(|fd| !fd.is_empty() && fd.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn scan_paths(
+    words: &[String],
+    shell: Shell,
+    context: &CommandContext<'_>,
+    classification: &mut Classification,
+    patterns: &[usize],
+) {
+    for (index, word) in words.iter().enumerate() {
         let mut candidates = vec![word.as_str()];
         if let Some((_, value)) = word.split_once('=')
             && !value.is_empty()
@@ -501,11 +1358,40 @@ fn scan_paths(words: &[String], context: &CommandContext<'_>, classification: &m
             candidates.push(value);
         }
         for candidate in candidates {
-            if is_absolute_path(candidate)
-                && !CanonicalPath::new(candidate).is_within(context.workspace_root)
+            if patterns.contains(&index) {
+                // A pattern such as `/api/` or `s/../x/` is not a path; a
+                // native absolute path or a secret file name still counts.
+                if is_absolute_path(candidate)
+                    && !CanonicalPath::new(candidate).is_within(context.workspace_root)
+                {
+                    add(classification, PermissionCategory::OutsideWorkspace, word);
+                }
+                if is_secret_path(candidate, context.secret_dirs) {
+                    add(classification, PermissionCategory::SecretFile, word);
+                }
+                continue;
+            }
+            // Git Bash accepts /c/foo as C:/foo. Other rooted POSIX paths
+            // refer to the MSYS installation, not the workspace.
+            let drive_path;
+            let candidate = if shell == Shell::Bash
+                && matches!(
+                    candidate.as_bytes(),
+                    [b'/', b'a'..=b'z' | b'A'..=b'Z', b'/', ..]
+                ) {
+                drive_path = format!("{}:{}", &candidate[1..2], &candidate[2..]);
+                &drive_path
+            } else {
+                candidate
+            };
+            let outside_bash = shell == Shell::Bash
+                && ((candidate.starts_with('/') && !is_bash_device(candidate))
+                    || candidate.split(['/', '\\']).any(|part| part == ".."));
+            if outside_bash
+                || (is_absolute_path(candidate)
+                    && !CanonicalPath::new(candidate).is_within(context.workspace_root))
             {
                 add(classification, PermissionCategory::OutsideWorkspace, word);
-                break;
             }
             if is_secret_path(candidate, context.secret_dirs) {
                 add(classification, PermissionCategory::SecretFile, word);
@@ -655,6 +1541,208 @@ mod tests {
 
     fn assert_dynamic(line: &str, shell: Shell) {
         assert!(run(line, shell, &[]).dynamic, "command line: {line}");
+    }
+
+    #[test]
+    fn bash_handles_quotes_escapes_wrappers_and_pipelines() {
+        use PermissionCategory::{
+            Delete, GitRemoteOrReset, InstallOrDownload, OutsideWorkspace, SecretFile,
+        };
+        for (line, expected) in [
+            (
+                r#"rg 'git push; rm x' src | head -50 && git status"#,
+                &[][..],
+            ),
+            (r#"echo a\; rm x # git push"#, &[]),
+            (r#"echo "a\"; rm x" && git diff"#, &[]),
+            ("cat /c/workspace/src/main.rs 2>/dev/null", &[]),
+            ("git diff && rtk proxy git push", &[GitRemoteOrReset]),
+            ("env CI=1 npm ci | cat", &[InstallOrDownload]),
+            ("bash -lc 'git reset --hard'", &[GitRemoteOrReset]),
+            ("echo $(rm file)", &[Delete]),
+            (r#"echo "$(git push)""#, &[GitRemoteOrReset]),
+            ("echo `git push`", &[GitRemoteOrReset]),
+            ("echo '`git push` $(rm file)'", &[]),
+            ("find src -name '*.tmp' -delete", &[Delete]),
+            ("cat<.env", &[SecretFile]),
+            ("cat '/d/other/file with spaces'", &[OutsideWorkspace]),
+            ("cat /c/workspace/../other", &[OutsideWorkspace]),
+            ("cat ../other", &[OutsideWorkspace]),
+            (
+                "rm file; git push; curl https://example.com",
+                &[Delete, GitRemoteOrReset, InstallOrDownload],
+            ),
+        ] {
+            assert_set(line, Shell::Bash, expected);
+        }
+        assert_dynamic("eval 'do_work'", Shell::Bash);
+    }
+
+    #[test]
+    fn bash_comment_starts_only_at_the_start_of_a_word() {
+        use PermissionCategory::{Delete, GitRemoteOrReset};
+        for (line, expected) in [
+            ("echo $(true)#; git push", &[GitRemoteOrReset][..]),
+            ("echo `true`#; rm x", &[Delete]),
+            (r"echo a\ #; rm x", &[Delete]),
+            ("echo ${#x}; rm x", &[Delete]),
+            ("echo $#; rm x", &[Delete]),
+            ("echo hi # ; rm x", &[]),
+            ("echo hi;# rm x", &[]),
+            ("echo hi >#x; rm x", &[]),
+            ("echo hi\n# rm x\ngit push", &[GitRemoteOrReset]),
+        ] {
+            assert_set(line, Shell::Bash, expected);
+        }
+        let statements = expand_statements("echo $(true)#; npm publish", Shell::Bash);
+        assert!(
+            statements.iter().any(|item| item == "npm publish"),
+            "{statements:?}"
+        );
+    }
+
+    #[test]
+    fn bash_ansi_c_quotes_honour_backslash_escapes() {
+        use PermissionCategory::{Delete, GitRemoteOrReset};
+        for (line, expected) in [
+            (r"echo $'a\''; git push", &[GitRemoteOrReset][..]),
+            (r"echo $'a\'; git push'", &[]),
+            (r"echo $( echo $'\')' ); rm x", &[Delete]),
+            (r"$'\x72m' file", &[Delete]),
+            (r"$'\162m' file", &[Delete]),
+            (r"$'\u0072m' file", &[Delete]),
+            (r#"$"rm" file"#, &[Delete]),
+            (r"git $'\x70ush'", &[GitRemoteOrReset]),
+        ] {
+            assert_set(line, Shell::Bash, expected);
+        }
+    }
+
+    #[test]
+    fn bash_keywords_and_wrappers_reach_the_real_command() {
+        use PermissionCategory::{Delete, GitRemoteOrReset};
+        for line in [
+            "timeout 5 git push",
+            "timeout -s KILL -k 2 5s git push",
+            "timeout --kill-after=2 5 git push",
+            "nohup git push",
+            "nice git push",
+            "nice -n 5 git push",
+            "nice -10 git push",
+            "sudo git push",
+            "sudo -u admin -E git push",
+            "sudo --chdir /c/workspace git push",
+            "env -i git push",
+            "env -u HOME -C src FOO=1 git push",
+            "env -S 'git push'",
+            "env --split-string='git push'",
+            "exec -a name git push",
+            "exec -cl git push",
+            "command -p git push",
+            "builtin command git push",
+            "time -p git push",
+            "stdbuf -oL git push",
+            "winpty git push",
+            "while git push; do break; done",
+            "until git push; do break; done",
+            "if true; then :; elif git push; then :; fi",
+            "case x in a) git push;; esac",
+            "case x in (a) git push;; esac",
+            "case x in a) :;; *) git push;; esac",
+            "bash -c 'git push'",
+            "bash -ec 'git push'",
+            "bash --norc -o pipefail -c 'git push'",
+            "sh -c -- 'git push'",
+            "bash -c 'timeout 5 bash -c \"git push\"'",
+        ] {
+            assert_set(line, Shell::Bash, &[GitRemoteOrReset]);
+        }
+        assert_set("nohup rm -rf x", Shell::Bash, &[Delete]);
+        assert_set("bash -c 'echo hi' 'rm -rf x'", Shell::Bash, &[]);
+        assert_dynamic("bash script.sh", Shell::Bash);
+        for (line, expected) in [
+            ("bash -c 'git reset --hard'", "git reset --hard"),
+            ("sh -lc \"npm publish --tag x\"", "npm publish --tag x"),
+            ("while git reset --hard; do break; done", "git reset --hard"),
+            ("env -i git reset --hard", "git reset --hard"),
+            ("cmd //c \"npm publish\"", "npm publish"),
+            ("bash -c 'bash -c \"npm publish\"'", "npm publish"),
+        ] {
+            let statements = expand_statements(line, Shell::Bash);
+            assert!(
+                statements.iter().any(|item| item == expected),
+                "{line}: {statements:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn bash_expansions_in_command_position_are_dynamic() {
+        for line in [
+            "x=npm; $x publish",
+            "${x} publish",
+            r#""$1" publish"#,
+            "$(echo npm) publish",
+            "`echo npm` publish",
+            "{git,push}",
+            "x=push; git $x",
+            "g?t push",
+            "env $tool publish",
+        ] {
+            assert_dynamic(line, Shell::Bash);
+        }
+        for line in [
+            "echo $HOME",
+            "cargo test $ARGS",
+            "[ -f x ] && echo y",
+            "echo {a,b}",
+            "{ echo a; echo b; }",
+        ] {
+            assert!(!run(line, Shell::Bash, &[]).dynamic, "{line}");
+        }
+        assert_set(
+            "{ echo a; rm x; }",
+            Shell::Bash,
+            &[PermissionCategory::Delete],
+        );
+    }
+
+    #[test]
+    fn bash_pattern_arguments_are_not_paths() {
+        use PermissionCategory::OutsideWorkspace;
+        for line in [
+            "sed -n '/foo/p' f",
+            "sed 's/../x/' f",
+            "sed -e '/a/d' -e '/b/d' f",
+            r#"rg -n "/v1/" src | head"#,
+            "rg -n -g '*.rs' /api/ src",
+            "rg --regexp=/api/ src",
+            r#"grep -rn "/api/users" src"#,
+            "grep -A 3 /x/ src",
+            "grep -e /x/ -e /y/ src",
+            "awk '/x/{print}' f",
+            "awk -F: '/x/ {print $1}' f",
+            "timeout 5 rg /api/ src",
+            "cat f 2>/dev/stderr",
+        ] {
+            assert_set(line, Shell::Bash, &[]);
+        }
+        // Files after the pattern and pattern or script files stay paths.
+        for line in [
+            "grep foo /etc/passwd",
+            "grep -e foo /etc/passwd",
+            "grep -f /etc/patterns src",
+            "rg /api/ /etc",
+            "rg -n x /c/Windows/x",
+            "rg --ignore-file /tmp/ignore x src",
+            "sed -f /tmp/script f",
+            "sed -n p /etc/hosts",
+            "awk -f /tmp/prog f",
+            r"rg x 'C:\Windows'",
+            r"rg 'C:\Windows' src",
+        ] {
+            assert_set(line, Shell::Bash, &[OutsideWorkspace]);
+        }
     }
 
     #[test]

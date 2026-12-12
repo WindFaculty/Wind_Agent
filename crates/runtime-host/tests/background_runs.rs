@@ -225,7 +225,7 @@ fn auto_allow_delete_inside_workspace_audits() {
     let mock = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(
             "run_command",
-            json!({ "command": "Remove-Item -LiteralPath old.txt" }),
+            json!({ "command": "Remove-Item -LiteralPath old.txt", "shell": "pwsh" }),
         )]),
         MockStep::Text("đã xoá".to_string()),
     ]);
@@ -307,10 +307,18 @@ fn non_auto_allowed_classes_stop_at_needs_approval() {
         (
             tool(
                 "run_command",
-                json!({ "command": "iex (Get-Content .\\x.ps1)" }),
+                json!({ "command": "iex (Get-Content .\\x.ps1)", "shell": "pwsh" }),
             ),
             "dynamic",
             "outside_workspace",
+        ),
+        (
+            tool(
+                "run_command",
+                json!({ "command": "cat README.md", "shell": "bash" }),
+            ),
+            "bash job_only",
+            "bash_job_only",
         ),
         (
             tool("web_fetch", json!({ "url": "http://127.0.0.1:9/x" })),
@@ -332,6 +340,14 @@ fn non_auto_allowed_classes_stop_at_needs_approval() {
         let run = wait_run_state(&mut host, &run_id, &["needs_approval"]);
         let pending = &run["pending_approval"];
         assert_eq!(pending["category"], category, "{label}: {run}");
+        if category == "bash_job_only" {
+            assert!(
+                pending["details"]
+                    .as_str()
+                    .unwrap()
+                    .contains("cat README.md")
+            );
+        }
         let action_key = pending["action_key"].as_str().expect("action key");
         assert!(!action_key.is_empty(), "{label}: empty action key");
         let approvals = host.request("approvals/list", json!({}));
@@ -979,7 +995,7 @@ fn broken_audit_log_blocks_automatic_command_approval() {
     let mock = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(
             "run_command",
-            json!({"command": "Remove-Item -LiteralPath old.txt"}),
+            json!({"command": "Remove-Item -LiteralPath old.txt", "shell": "pwsh"}),
         )]),
         MockStep::Text("done".to_string()),
     ]);

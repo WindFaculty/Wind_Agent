@@ -123,6 +123,7 @@ async fn tool(session: &Arc<Session>, name: &str, args: Value) -> ToolOutcome {
         outside_approved: None,
         secret_approved: false,
         network_approved: false,
+        bash_job_only_approved: false,
     };
     session
         .tool(name)

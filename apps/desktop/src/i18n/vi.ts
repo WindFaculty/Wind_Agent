@@ -550,6 +550,7 @@ export const vi = {
     lead: "Các ChangeSet do agent ghi, nhóm theo lượt.",
     empty: "Không có ChangeSet nào đang chờ duyệt.",
     loading: "Đang tải ChangeSet…",
+      bash_job_only: "Git Bash ngoài sandbox restricted",
     loadFailed: "Không tải được ChangeSet.",
     badge: (count: number) => `${count}`,
     badgeLabel: (count: number) => `${count} ChangeSet chưa duyệt`,

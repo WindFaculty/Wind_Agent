@@ -177,6 +177,8 @@ pub struct ToolContext {
     pub secret_approved: bool,
     /// The user approved a private/loopback address for this exact fetch.
     pub network_approved: bool,
+    /// A one-time policy decision for this Bash command, never a session grant.
+    pub bash_job_only_approved: bool,
 }
 
 impl ToolContext {

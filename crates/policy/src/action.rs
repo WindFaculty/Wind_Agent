@@ -46,6 +46,7 @@ pub struct PathFacts {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Shell {
+    Bash,
     Pwsh,
     Cmd,
 }

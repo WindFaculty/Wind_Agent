@@ -275,7 +275,7 @@ impl Tool for GlobTool {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "glob".to_string(),
-            description: "Find workspace files by glob pattern. Prefer this over run_command for file discovery.".to_string(),
+            description: "Find workspace files by glob pattern when shell commands are unavailable or a structured result is needed.".to_string(),
             parameters: params_schema::<GlobParams>(),
             kind: ToolKind::Read,
             default_policy: DefaultPolicy::Auto,
@@ -354,7 +354,7 @@ impl Tool for GrepTool {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "grep".to_string(),
-            description: "Search file contents with a regular expression. Prefer this over run_command for searching.".to_string(),
+            description: "Search file contents by regex with structured line context, including in read-only modes.".to_string(),
             parameters: params_schema::<GrepParams>(),
             kind: ToolKind::Read,
             default_policy: DefaultPolicy::Auto,

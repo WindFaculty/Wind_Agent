@@ -954,14 +954,22 @@ impl Session {
             outside_approved: None,
             secret_approved: false,
             network_approved: false,
+            bash_job_only_approved: false,
         };
         let actions = match tool.actions(args, &base_ctx) {
             Ok(actions) => actions,
             Err(error) => {
-                return Ok(tool_result(
-                    runtime,
-                    ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
-                ));
+                // A tool the session mode blocks by name gets the mode reason,
+                // not an argument error such as a Bash precondition (DES-G5-102).
+                let reason = match crate::mode_gate::mode_gate_hard_block(
+                    self.mode()?,
+                    &runtime.call.tool,
+                    tool.manifest().kind,
+                ) {
+                    Err(reason) => reason,
+                    Ok(()) => format!("Tham số không hợp lệ: {error}"),
+                };
+                return Ok(tool_result(runtime, ToolOutcome::error(reason)));
             }
         };
         // Mode gate (DES-G5-102, DES-G5-201): runs after argument parsing and
@@ -1059,6 +1067,15 @@ impl Session {
         let mut outside_approved = None;
         let mut secret_approved = false;
         let mut network_approved = false;
+        let asks_for_bash = asks.iter().any(|ask| {
+            matches!(
+                ask.action,
+                windagent_policy::Action::RunCommand {
+                    shell: windagent_policy::Shell::Bash,
+                    ..
+                }
+            )
+        });
         if !asks.is_empty() {
             asks.sort_by_key(|ask| category_rank(ask.category));
             let chosen = asks.first().cloned().unwrap_or(Ask {
@@ -1069,6 +1086,13 @@ impl Session {
                 action: windagent_policy::Action::Other,
             });
             let mut paths: Vec<String> = Vec::new();
+            if asks_for_bash
+                && let Some(cwd) = args.get("cwd").and_then(Value::as_str)
+                && !cwd.is_empty()
+                && cwd != "."
+            {
+                paths.push(format!("cwd = {cwd}"));
+            }
             for ask in &asks {
                 for detail in &ask.details {
                     if !paths.contains(detail) {
@@ -1224,6 +1248,8 @@ impl Session {
             outside_approved,
             secret_approved,
             network_approved,
+            // Deny, cancel and pending background prompts all returned above.
+            bash_job_only_approved: asks_for_bash,
         };
         let mut outcome = tool.execute(&ctx, args.clone()).await;
         if cancel.is_cancelled() {
@@ -1356,6 +1382,7 @@ fn category_rank(category: PermissionCategory) -> u8 {
         PermissionCategory::BrowserSubmit => 7,
         PermissionCategory::BrowserDownload => 8,
         PermissionCategory::BrowserCredential => 9,
+        PermissionCategory::BashJobOnly => 10,
     }
 }
 

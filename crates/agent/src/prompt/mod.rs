@@ -8,6 +8,20 @@ use windagent_workspace::registry::Workspace;
 /// Vietnamese system prompt, loaded at compile time.
 pub const SYSTEM_PROMPT: &str = include_str!("system_vi.md");
 
+const BASH_INSTRUCTIONS: &str = "\
+## Chế độ Normal · Git Bash
+
+- Ưu tiên `run_command` cho hầu hết công việc trong workspace. Shell mặc định là Git Bash. Viết lệnh trực tiếp, bỏ qua tham số `shell`, không bọc thêm `bash -c`.
+- Dùng `rg --files`, `rg -n` (hoặc `git grep`, `grep`), `ls`, `sed -n '1,80p' file`, `git status`, `git diff`, lệnh build và test. Gộp các bước đọc liên quan bằng pipeline hoặc `&&`, giới hạn đầu ra và kiểm tra exit code.
+- Mỗi lần gọi bắt đầu lại ở gốc workspace trừ khi đặt `cwd`. Dùng đường dẫn tương đối với dấu / và đặt tên có khoảng trắng trong dấu nháy.
+- Mỗi lệnh Git Bash cần duyệt một lần để chạy ngoài restricted (job_only). Không cần đặt `network: true` để dùng Bash. Khi người dùng từ chối, không thử lại thao tác đó qua tool khác.
+- Khi thiếu tiện ích, dùng tool đọc/tìm phù hợp. Chỉ chọn `shell: \"pwsh\"` hoặc `shell: \"cmd\"` cho lệnh cần cú pháp Windows. Vẫn dùng tool chỉnh sửa để lưu thay đổi mã nguồn.";
+
+const WINDOWS_INSTRUCTIONS: &str = "\
+## Chế độ Normal · PowerShell
+
+Máy này thiếu Git Bash. `run_command` mặc định dùng PowerShell. Dùng cú pháp PowerShell cho lệnh, build và test. Có thể dùng `grep`, `glob`, `list_dir` và `read_file` để khảo sát.";
+
 const PLAN_MODE_INSTRUCTIONS: &str = "\
 ## Chế độ hiện tại: Plan mode (chỉ đọc)
 
@@ -31,7 +45,13 @@ Phiên đang ở **Spec mode**. Mọi công cụ sửa tệp mã nguồn, chạy
 #[must_use]
 pub fn mode_instructions(mode: SessionMode) -> Option<&'static str> {
     match mode {
-        SessionMode::Normal => None,
+        SessionMode::Normal => Some(
+            if crate::exec::default_shell() == crate::exec::Shell::Bash {
+                BASH_INSTRUCTIONS
+            } else {
+                WINDOWS_INSTRUCTIONS
+            },
+        ),
         SessionMode::Plan => Some(PLAN_MODE_INSTRUCTIONS),
         SessionMode::Spec => Some(SPEC_MODE_INSTRUCTIONS),
     }

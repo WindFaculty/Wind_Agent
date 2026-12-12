@@ -25,6 +25,48 @@ fn spec(command: &str, shell: Shell, workspace: &Workspace, mode: SandboxMode) -
 }
 
 #[tokio::test]
+async fn git_bash_job_only_runs_a_pipeline_with_spaces_and_utf8() {
+    let fixture = fixture(&[("two words.txt", "one\nhai tiếng\n")]);
+    let run = spec(
+        r#"grep 'hai' "two words.txt" | sed 's/hai/ba/' && git --version"#,
+        Shell::Bash,
+        &fixture.workspace,
+        SandboxMode::JobOnly,
+    );
+    let result = run_command(run, None, CancellationToken::new(), |_| {})
+        .await
+        .expect("Git for Windows");
+    assert_eq!(result.backend, SandboxBackend::JobOnly, "{result:?}");
+    assert_eq!(result.shell, windagent_agent::ShellFlavor::Bash);
+    assert_eq!(result.exit_code, Some(0), "{result:?}");
+    assert!(result.head.contains("ba tiếng"), "{result:?}");
+    assert!(result.head.contains("git version"), "{result:?}");
+}
+
+#[tokio::test]
+async fn bash_does_not_downgrade_restricted_or_ignore_revocation() {
+    let fixture = fixture(&[("README.md", "demo\n")]);
+    let workspace = &fixture.workspace;
+    let command = "echo blocked > leaked.txt";
+    for mode in [SandboxMode::Restricted, SandboxMode::JobOnly] {
+        if mode == SandboxMode::JobOnly {
+            windagent_platform::sandbox::revoke_workspace_write(
+                workspace.profile().root(),
+                workspace.display_root(),
+            )
+            .expect("revoke");
+        }
+        let mut run = spec(command, Shell::Bash, workspace, mode);
+        run.sandbox.as_mut().unwrap().network = true;
+        let err = run_command(run, None, CancellationToken::new(), |_| {})
+            .await
+            .expect_err("Bash must refuse");
+        assert!(err.to_string().contains("thu hồi"), "{err}");
+        assert!(!workspace.root().join("leaked.txt").exists());
+    }
+}
+
+#[tokio::test]
 async fn restricted_backend_runs_cmd_echo_and_git_version() {
     let fixture = fixture(&[("README.md", "demo\n")]);
     let echo = run_command(

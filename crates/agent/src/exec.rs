@@ -1,13 +1,12 @@
 //! Command execution inside a Job Object (DES-G3-032, SEC-G3-006), with the
 //! restricted-token sandbox of DES-G4-070 and its persistent ACL grant.
 //!
-//! `pwsh -NoProfile -NonInteractive -Command <cmd>` (or `powershell.exe` when
-//! `pwsh` is not installed) and `cmd /d /s /c "<cmd>"` run with a scrubbed
+//! Git Bash, PowerShell (pwsh or Windows PowerShell) and cmd run with a scrubbed
 //! environment. stdout and stderr are read incrementally into a combined head
 //! (32 KiB) + tail (32 KiB) ring buffer and, up to 50 MiB, into the optional
 //! [`OutputSink`]. Timeout or cancellation terminates the whole job.
 //!
-//! Decoding is UTF-8 lossy for both shells; an OEM code page fallback for cmd
+//! Decoding is UTF-8 lossy for all shells; an OEM code page fallback for cmd
 //! is not implemented in M1 (output from modern tools is expected to be UTF-8).
 
 use std::collections::VecDeque;
@@ -15,7 +14,7 @@ use std::ffi::OsStr;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
@@ -39,9 +38,22 @@ const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellFlavor {
+    Bash,
     Pwsh,
     WindowsPowershell,
     Cmd,
+}
+
+impl ShellFlavor {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Bash => "bash",
+            Self::Pwsh => "pwsh",
+            Self::WindowsPowershell => "powershell",
+            Self::Cmd => "cmd",
+        }
+    }
 }
 
 /// Which sandbox backend actually ran the command (DES-G4-070/073).
@@ -233,8 +245,53 @@ fn pump(mut stream: std::fs::File, capture: Arc<Mutex<Capture>>, done: Arc<Atomi
     done.fetch_add(1, Ordering::SeqCst);
 }
 
+/// Use Git for Windows' launcher, which puts its own Unix tools on PATH.
+/// A bare bash.exe on Windows can be a WSL launcher outside the job boundary.
+fn git_bash() -> Option<&'static PathBuf> {
+    // Keep the prompt, policy check and execution on the same interpreter,
+    // even if a tool installs Git during this host's lifetime.
+    static BASH: OnceLock<Option<PathBuf>> = OnceLock::new();
+    BASH.get_or_init(|| {
+        let installed = ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .map(|dir| PathBuf::from(dir).join("Git"))
+            .chain(
+                std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("Programs/Git")),
+            );
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let portable = std::env::split_paths(&path)
+            .filter(|dir| dir.is_absolute() && dir.join("git.exe").is_file())
+            .filter_map(|dir| dir.parent().map(PathBuf::from));
+        find_git_bash(installed.chain(portable))
+    })
+    .as_ref()
+}
+
+fn find_git_bash(roots: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    roots
+        .into_iter()
+        .filter(|root| root.is_absolute() && root.join("usr/bin/bash.exe").is_file())
+        .map(|root| root.join("bin/bash.exe"))
+        .find(|launcher| launcher.is_file())
+}
+
+#[must_use]
+pub fn default_shell() -> Shell {
+    if git_bash().is_some() {
+        Shell::Bash
+    } else {
+        Shell::Pwsh
+    }
+}
+
 fn resolve_shell(shell: Shell) -> Result<(PathBuf, ShellFlavor), ExecError> {
     match shell {
+        Shell::Bash => git_bash()
+            .map(|path| (path.clone(), ShellFlavor::Bash))
+            .ok_or_else(|| ExecError::Spawn(
+                "Không tìm thấy Git Bash. Chọn shell pwsh hoặc cmd, hoặc cài Git for Windows rồi khởi động lại WindAgent.".to_string(),
+            )),
         Shell::Pwsh => {
             if let Some(path) = find_on_path("pwsh.exe") {
                 return Ok((path, ShellFlavor::Pwsh));
@@ -279,6 +336,7 @@ fn system_directory() -> Option<PathBuf> {
 fn command_spec(spec: &RunSpec, program: PathBuf) -> CommandSpec {
     let command = CommandSpec::new(program).current_dir(&spec.cwd);
     match spec.shell {
+        Shell::Bash => command.args(["--noprofile", "--norc", "-c", "--", spec.command.as_str()]),
         Shell::Pwsh => command.args([
             "-NoProfile",
             "-NonInteractive",
@@ -311,6 +369,18 @@ pub fn is_scrubbed_variable(name: &OsStr) -> bool {
         || name == "NPM_TOKEN"
 }
 
+/// Variables non-interactive Bash reads before running the command: `BASH_ENV`
+/// is sourced and `BASH_FUNC_*` imports functions. Only `run_command` removes
+/// them; MCP, LSP and external agents keep them, and `ENV=production` stays a
+/// legal plain-value setting there.
+fn is_bash_startup_variable(name: &OsStr) -> bool {
+    let name = name.to_string_lossy().to_ascii_uppercase();
+    matches!(
+        name.as_str(),
+        "BASH_ENV" | "ENV" | "BASHOPTS" | "SHELLOPTS" | "CDPATH"
+    ) || name.starts_with("BASH_FUNC_")
+}
+
 fn scrubbed_environment_from<I>(variables: I) -> Vec<(std::ffi::OsString, std::ffi::OsString)>
 where
     I: IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
@@ -321,15 +391,19 @@ where
         .collect()
 }
 
-fn scrubbed_environment() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
-    scrubbed_environment_from(std::env::vars_os())
-}
-
 /// Environment for any child process: WindAgent and provider-key variables are
 /// removed (SEC-G3-006, SEC-G3-008).
 #[must_use]
 pub fn scrubbed_environment_vars() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
-    scrubbed_environment()
+    scrubbed_environment_from(std::env::vars_os())
+}
+
+/// Environment for `run_command`: the shared scrub plus Bash startup variables.
+fn scrubbed_environment() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    scrubbed_environment_from(std::env::vars_os())
+        .into_iter()
+        .filter(|(name, _)| !is_bash_startup_variable(name))
+        .collect()
 }
 
 /// Run one command. `sink` receives the complete output (up to 50 MiB) once the
@@ -360,7 +434,7 @@ pub async fn run_command(
     let mut sandbox_run = None;
     let mut is_revoked = false;
     if let Some(config) = &spec.sandbox {
-        is_revoked = if config.mode == SandboxMode::Restricted {
+        is_revoked = if config.mode == SandboxMode::Restricted || spec.shell == Shell::Bash {
             match sandbox::is_workspace_write_revoked(&config.profile_root, &config.workspace_root)
             {
                 Ok(revoked) => revoked,
@@ -373,6 +447,13 @@ pub async fn run_command(
         } else {
             false
         };
+        // Git Bash's MSYS runtime cannot create its signal pipe with a
+        // write-restricted token. Never retry a user command less restricted.
+        if spec.shell == Shell::Bash && (is_revoked || config.mode != SandboxMode::JobOnly) {
+            return Err(ExecError::Unsupported(
+                "Git Bash cần quyền job_only và workspace chưa bị thu hồi quyền ghi. Dùng tool đọc hoặc chọn shell pwsh trong restricted.".to_string()
+            ));
+        }
         let env = environment.get_or_insert_with(|| std::env::vars_os().collect());
         match decide_sandbox_execution(
             config.mode,
@@ -660,6 +741,19 @@ mod tests {
     use std::ffi::OsString;
 
     #[test]
+    fn bash_discovery_requires_a_git_install_and_ignores_a_lone_launcher() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::create_dir(root.join("bin")).unwrap();
+        let launcher = root.join("bin/bash.exe");
+        std::fs::write(&launcher, []).unwrap();
+        assert!(find_git_bash([root.to_owned()]).is_none());
+        std::fs::create_dir_all(root.join("usr/bin")).unwrap();
+        std::fs::write(root.join("usr/bin/bash.exe"), []).unwrap();
+        assert_eq!(find_git_bash([root.to_owned()]), Some(launcher));
+    }
+
+    #[test]
     fn environment_filter_removes_windagent_and_provider_keys() {
         let variables = vec![
             (OsString::from("PATH"), OsString::from(r"C:\Windows")),
@@ -701,6 +795,43 @@ mod tests {
         assert!(!is_scrubbed_variable(OsStr::new("PATH")));
         assert!(is_scrubbed_variable(OsStr::new("openai_api_key")));
         assert!(is_scrubbed_variable(OsStr::new("windagent_test_secret")));
+    }
+
+    #[test]
+    fn bash_startup_variables_are_removed_only_for_run_command() {
+        for name in [
+            "BASH_ENV",
+            "bash_func_git%%",
+            "SHELLOPTS",
+            "BASHOPTS",
+            "ENV",
+            "CDPATH",
+        ] {
+            assert!(is_bash_startup_variable(OsStr::new(name)), "{name}");
+            assert!(
+                !is_scrubbed_variable(OsStr::new(name)),
+                "{name} must stay shared-legal"
+            );
+        }
+        assert!(!is_bash_startup_variable(OsStr::new("PATH")));
+        let vars = [
+            ("ENV", "production"),
+            ("BASH_ENV", "/tmp/x"),
+            ("PATH", "/bin"),
+            ("OPENAI_API_KEY", "k"),
+        ]
+        .map(|(a, b)| (std::ffi::OsString::from(a), std::ffi::OsString::from(b)));
+        let shared: Vec<_> = scrubbed_environment_from(vars.clone())
+            .into_iter()
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(shared, ["ENV", "BASH_ENV", "PATH"]);
+        let for_bash: Vec<_> = scrubbed_environment_from(vars)
+            .into_iter()
+            .filter(|(name, _)| !is_bash_startup_variable(name))
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(for_bash, ["PATH"]);
     }
 
     #[test]
@@ -747,7 +878,11 @@ mod tests {
             ("GITHUB_TOKEN", true),
             ("github_actions", true),
             ("GITHUB_PAT", true),
-            // Must NOT be scrubbed
+            // Must NOT be scrubbed (Bash startup variables are only removed for
+            // run_command, so ENV=production stays valid for MCP and ACP agents)
+            ("ENV", false),
+            ("CDPATH", false),
+            ("BASH_ENV", false),
             ("PATH", false),
             ("PATHEXT", false),
             ("HOMEPATH", false),

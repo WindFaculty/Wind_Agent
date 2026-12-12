@@ -308,6 +308,98 @@ fn session_list_search_uses_item_previews() {
 }
 
 #[test]
+fn git_bash_default_asks_before_each_command_and_deny_blocks_execution() {
+    let command = r#"grep 'hai' "two words.txt" | sed 's/hai/ba/' > result.txt && cat result.txt"#;
+    let denied = "echo blocked > denied.txt";
+    let mock = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "run_command",
+            json!({"command": command, "cwd": "src"}),
+        )]),
+        MockStep::ToolCalls(vec![tool(
+            "run_command",
+            json!({"command": denied, "shell": "bash"}),
+        )]),
+        MockStep::Text("Xong.".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("src/two words.txt", "hai tiếng\n")]);
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    host.request(
+        "debug/set_test_credential",
+        json!({
+            "provider_id": "mock", "value": "wa-test-key-123456"
+        }),
+    );
+    host.prompt(&session_id, "Đọc nội dung bằng Bash.");
+    let result = workspace.path().join("src/result.txt");
+    for (line, decision) in [(command, "allow_once"), (denied, "deny")] {
+        let request = host
+            .wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
+                update["type"] == "permission_requested" && update["command"] == line
+            })
+            .expect("Bash requires approval for this command");
+        let update = &request["params"]["update"];
+        assert_eq!(update["category"], "bash_job_only", "{update}");
+        assert!(update["summary"].as_str().unwrap().contains("job_only"));
+        if line == command {
+            assert_eq!(update["paths"][0], "cwd = src");
+            assert!(!result.exists());
+        }
+        let response = host.request(
+            "permission/respond",
+            json!({
+                "request_id": update["request_id"],
+                "approval_token": update["approval_token"],
+                "decision": decision,
+            }),
+        );
+        assert!(response.get("error").is_none(), "{response}");
+    }
+    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
+    assert_eq!(completed["params"]["update"]["state"], "completed");
+    assert_eq!(std::fs::read_to_string(result).unwrap().trim(), "ba tiếng");
+    assert!(!workspace.path().join("denied.txt").exists());
+    let requests = mock.requests();
+    assert!(
+        requests[0]["messages"]
+            .to_string()
+            .contains("Shell mặc định là Git Bash")
+    );
+    let manifest = requests[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["function"]["name"] == "run_command")
+        .unwrap();
+    assert!(
+        manifest["function"]["parameters"]
+            .to_string()
+            .contains("bash")
+    );
+    assert!(
+        manifest["function"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("Git Bash")
+    );
+    let output = requests[1]["messages"].to_string();
+    for expected in [
+        "shell: bash",
+        "sandbox: job_only",
+        "ba tiếng",
+        "exit code: 0",
+    ] {
+        assert!(output.contains(expected), "missing {expected}");
+    }
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
 fn tc_m1_005_permission_is_single_use() {
     let mock = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(
@@ -364,6 +456,7 @@ fn tc_m1_006_cancel_stream_and_command_tree() {
         "run_command",
         json!({
             "command": "$PID | Set-Content pid.txt; Start-Sleep -Seconds 30",
+            "shell": "pwsh",
             "timeout_s": 120
         }),
     )])]);

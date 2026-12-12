@@ -78,6 +78,13 @@ async fn plan_and_spec_modes_block_mutating_tools_without_permission_prompt_and_
                 "run_command",
                 json!({"command": "Remove-Item README.md", "shell": "pwsh"}),
             ),
+            ("run_command", json!({"command": "cat README.md"})),
+            // Arguments tool.actions() rejects (unknown shell) still get the
+            // plan/spec reason, not an argument or Git Bash error.
+            (
+                "run_command",
+                json!({"command": "cat README.md", "shell": "zsh"}),
+            ),
             (
                 "spawn_agent",
                 json!({"agent": "codex", "task": "edit files", "isolation": "shared"}),
@@ -121,6 +128,7 @@ async fn plan_and_spec_modes_block_mutating_tools_without_permission_prompt_and_
         // Mode prompt instructions were sent to the model on step 1.
         let requests = gateway.requests();
         assert_eq!(requests.len(), 2);
+        assert!(!requests[0].system.contains("Shell mặc định là Git Bash"));
         assert!(
             requests[0].system.contains("write_plan"),
             "mode {mode:?} system prompt must instruct write_plan: {}",
@@ -141,7 +149,18 @@ async fn plan_and_spec_modes_block_mutating_tools_without_permission_prompt_and_
                 _ => None,
             })
             .collect();
-        assert_eq!(step2_results.len(), 8);
+        assert_eq!(step2_results.len(), 10);
+        let run_command_results: Vec<_> = step2_results
+            .iter()
+            .filter(|(id, _, _)| id.contains("run_command"))
+            .collect();
+        assert_eq!(run_command_results.len(), 3);
+        for (_, is_err, body) in run_command_results {
+            assert!(
+                *is_err && body.contains("không cho phép chạy lệnh shell"),
+                "run_command must be refused with the mode reason in {mode:?}: {body}"
+            );
+        }
         assert!(
             step2_results
                 .iter()

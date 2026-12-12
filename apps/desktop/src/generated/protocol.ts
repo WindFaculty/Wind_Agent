@@ -30,6 +30,7 @@ export type AgentsListResult = AgentInfo[];
  * via the `definition` "PermissionCategory".
  */
 export type PermissionCategory =
+  | "bash_job_only"
   | "delete"
   | "install_or_download"
   | "outside_workspace"

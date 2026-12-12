@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 use windagent_protocol::v3::{MemoryScope, PermissionCategory};
 
-use crate::action::{Action, BrowserActionKind, BrowserTargetFacts, CanonicalPath};
+use crate::action::{Action, BrowserActionKind, BrowserTargetFacts, CanonicalPath, Shell};
 use crate::command::{
     CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, classify, expand_statements,
 };
@@ -49,6 +49,7 @@ pub enum Decision {
 }
 
 const REASON_DELETE: &str = "Thao tác xoá cần bạn xác nhận.";
+const REASON_BASH: &str = "Cho phép lệnh Git Bash này chạy một lần ngoài sandbox restricted (job_only)? Lệnh có thể ghi ngoài workspace với quyền của bạn.";
 const REASON_INSTALL: &str = "Lệnh cài đặt hoặc tải xuống cần bạn xác nhận.";
 const REASON_NETWORK: &str =
     "Chạy lệnh với mạng (network: true) bỏ sandbox restricted nên cần bạn xác nhận.";
@@ -190,14 +191,6 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
                     segment: "<cwd>".to_string(),
                 });
             }
-            let details: Vec<String> = matches.iter().map(|item| item.segment.clone()).collect();
-            if classification.dynamic {
-                return Decision::Ask {
-                    category: PermissionCategory::OutsideWorkspace,
-                    reason: DYNAMIC_COMMAND_REASON.to_string(),
-                    details,
-                };
-            }
             if *network {
                 matches.push(CommandMatch {
                     category: PermissionCategory::InstallOrDownload,
@@ -205,18 +198,30 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
                 });
             }
             let details: Vec<String> = matches.iter().map(|item| item.segment.clone()).collect();
-            let Some(chosen) = matches
+            let chosen = matches
                 .iter()
-                .min_by_key(|item| category_rank(item.category))
-            else {
+                .min_by_key(|item| category_rank(item.category));
+            let (category, reason) = if classification.dynamic {
+                (PermissionCategory::OutsideWorkspace, DYNAMIC_COMMAND_REASON)
+            } else if let Some(chosen) = chosen {
+                let reason = if *network && chosen.category == PermissionCategory::InstallOrDownload
+                {
+                    REASON_NETWORK
+                } else {
+                    reason_for(chosen.category)
+                };
+                (chosen.category, reason)
+            } else if *shell == Shell::Bash {
+                (PermissionCategory::BashJobOnly, REASON_BASH)
+            } else {
                 return Decision::Allow;
             };
-            let reason = if *network && chosen.category == PermissionCategory::InstallOrDownload {
-                REASON_NETWORK
-            } else {
-                reason_for(chosen.category)
-            };
-            ask(chosen.category, reason, details)
+            // One card for the exact command. Keep any sensitive category and
+            // make the change of sandbox explicit even for ordinary reads.
+            if *shell == Shell::Bash && category != PermissionCategory::BashJobOnly {
+                return ask(category, &format!("{reason} {REASON_BASH}"), details);
+            }
+            ask(category, reason, details)
         }
         Action::WebFetch {
             url,
@@ -409,6 +414,7 @@ fn category_rank(category: PermissionCategory) -> u8 {
         PermissionCategory::BrowserSubmit => 7,
         PermissionCategory::BrowserDownload => 8,
         PermissionCategory::BrowserCredential => 9,
+        PermissionCategory::BashJobOnly => 10,
     }
 }
 
@@ -424,6 +430,7 @@ fn reason_for(category: PermissionCategory) -> &'static str {
         PermissionCategory::BrowserSubmit => REASON_BROWSER_SUBMIT,
         PermissionCategory::BrowserDownload => REASON_BROWSER_DOWNLOAD,
         PermissionCategory::BrowserCredential => REASON_BROWSER_CREDENTIAL,
+        PermissionCategory::BashJobOnly => REASON_BASH,
     }
 }
 
@@ -484,7 +491,7 @@ fn glob_matches(pattern: &str, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::{AgentKind, PathFacts, Shell};
+    use crate::action::{AgentKind, PathFacts};
     use std::net::Ipv4Addr;
 
     fn facts(inside_workspace: bool, is_secret: bool, is_protected: bool) -> PathFacts {
@@ -718,6 +725,133 @@ mod tests {
             ),
             Decision::Allow
         );
+    }
+
+    #[test]
+    fn bash_always_requires_approval_and_respects_deny_and_risk_categories() {
+        let decision = |line: &str| {
+            evaluate(
+                &Action::RunCommand {
+                    command_line: line.to_string(),
+                    shell: Shell::Bash,
+                    cwd: facts(true, false, false),
+                    workspace_root: CanonicalPath::new(r"C:\workspace"),
+                    secret_dirs: Vec::new(),
+                    network: false,
+                },
+                &Rules {
+                    deny_command_prefixes: vec!["npm publish".to_string()],
+                    ..Default::default()
+                },
+            )
+        };
+        for (line, expected) in [
+            ("git status", PermissionCategory::BashJobOnly),
+            ("rm demo.txt", PermissionCategory::Delete),
+            ("cat .env", PermissionCategory::SecretFile),
+            ("git push", PermissionCategory::GitRemoteOrReset),
+            ("npm ci", PermissionCategory::InstallOrDownload),
+            ("cat /d/outside", PermissionCategory::OutsideWorkspace),
+            ("eval dynamic", PermissionCategory::OutsideWorkspace),
+            ("x=npm; $x publish", PermissionCategory::OutsideWorkspace),
+            ("timeout 5 git push", PermissionCategory::GitRemoteOrReset),
+            ("nohup rm -rf x", PermissionCategory::Delete),
+            (
+                r#"rg -n "/v1/" src | head"#,
+                PermissionCategory::BashJobOnly,
+            ),
+            ("sed -n '/foo/p' f", PermissionCategory::BashJobOnly),
+        ] {
+            let Decision::Ask {
+                category, reason, ..
+            } = decision(line)
+            else {
+                panic!("{line} must ask")
+            };
+            assert_eq!(category, expected, "{line}");
+            assert!(reason.contains("Git Bash") && reason.contains("job_only"));
+        }
+        assert!(matches!(
+            decision("git status && CI=1 rtk proxy npm 'publish'"),
+            Decision::Deny { .. }
+        ));
+        // Statements Bash runs must reach the deny check (code review
+        // findings 1-3): comment detection, ANSI-C quotes, wrappers, nesting.
+        for line in [
+            "echo $(true)#; npm publish",
+            "echo `true`#; npm publish",
+            r"echo a\ #; npm publish",
+            r"echo $'a\''; npm publish",
+            "bash -c 'npm publish'",
+            "bash -ec 'npm publish'",
+            "sh -c \"bash -c 'npm publish'\"",
+            "while npm publish; do break; done",
+            "until npm publish; do break; done",
+            "if false; then :; elif npm publish; then :; fi",
+            "case x in x) npm publish;; esac",
+            "env -i npm publish",
+            "env -S 'npm publish'",
+            "exec -a x npm publish",
+            "time -p npm publish",
+            "timeout --signal=KILL 5 npm publish",
+            "nice -n 5 npm publish",
+            "sudo --preserve-env npm publish",
+            "cmd //c \"npm publish\"",
+            "eval 'npm publish'",
+            "eval npm publish",
+            "echo x | xargs npm publish",
+            "echo x | xargs -n 1 npm publish",
+            "setsid npm publish",
+            "watch -n 5 npm publish",
+            "find . -name package.json -exec npm publish {} \\;",
+            "find . -execdir npm publish ';'",
+            // Heredocs: an apostrophe in the body is text, not a quote that
+            // swallows the statements after it (code review finding 2).
+            "cat <<EOF\nit's\nEOF\nnpm publish",
+            "cat <<'EOF'\ndon't\nEOF\nnpm publish",
+            "cat <<-EOF\n\tdon't\n\tEOF\nnpm publish",
+            "echo \"$(cat <<'EOF'\ndon't ) stop\nEOF\n)\" && npm publish",
+            // An unquoted heredoc body still runs command substitutions.
+            "cat <<EOF\n$(npm publish)\nEOF",
+            "cat <<EOF\n`npm publish`\nEOF",
+        ] {
+            assert!(
+                matches!(decision(line), Decision::Deny { .. }),
+                "{line} must be denied"
+            );
+        }
+    }
+
+    #[test]
+    fn heredoc_bodies_are_text_not_statements() {
+        let rules = Rules {
+            deny_command_prefixes: vec!["npm publish".to_string()],
+            ..Rules::default()
+        };
+        let evaluate_line = |line: &str| {
+            evaluate(
+                &Action::RunCommand {
+                    command_line: line.to_string(),
+                    shell: Shell::Bash,
+                    cwd: facts(true, false, false),
+                    workspace_root: CanonicalPath::new(r"C:\workspace"),
+                    secret_dirs: Vec::new(),
+                    network: false,
+                },
+                &rules,
+            )
+        };
+        // Words in a quoted body, or after a here-string, are not commands.
+        for line in [
+            "cat <<'EOF'\nnpm publish\nEOF",
+            "cat <<<'npm publish'",
+            "cat <<EOF\nnpm publish is documented here\nEOF",
+        ] {
+            assert!(
+                !matches!(evaluate_line(line), Decision::Deny { .. }),
+                "{line} must not be denied"
+            );
+        }
     }
 
     #[test]

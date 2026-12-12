@@ -347,10 +347,24 @@ pub(crate) fn evaluate_background(
         || ctx.workspace_root.clone(),
         |session| CanonicalPath::new(&session.workspace().display_root().to_string_lossy()),
     );
-    let normalized: Vec<String> = details
+    let mut normalized: Vec<String> = details
         .iter()
         .map(|detail| normalize_detail(detail, &root))
         .collect();
+    // A background review has no separate command field. Show the complete
+    // Bash invocation and bind it to this interpreter, even for implicit shell.
+    if let Action::RunCommand {
+        shell: Shell::Bash,
+        command_line,
+        ..
+    } = action
+    {
+        let cwd = args
+            .get("cwd")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(".");
+        normalized.push(format!("Git Bash (job_only) · cwd = {cwd}\n{command_line}"));
+    }
     let mut identity = normalized.clone();
     identity.push(tool.to_string());
     // Some policy details contain only the command segment or target ID.
