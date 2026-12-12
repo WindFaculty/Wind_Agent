@@ -7,7 +7,7 @@
   <meta name="winddoc:type" content="design">
   <meta name="winddoc:status" content="draft">
   <meta name="winddoc:owner" content="architecture">
-  <meta name="winddoc:revision" content="1">
+  <meta name="winddoc:revision" content="2">
   <title>Agent manager, lịch chạy và ACP (M3b) · Tài liệu WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -117,6 +117,10 @@
         <li><a href="implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
         <li><a href="implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
       </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="../adr/index.html">Sổ ADR</a></li>
@@ -204,7 +208,7 @@
             <div><dt>Loại</dt><dd>design</dd></div>
             <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
             <div><dt>Owner</dt><dd>architecture</dd></div>
-            <div><dt>Revision</dt><dd>1</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
@@ -683,7 +687,8 @@
                   <tr><th scope="row">Đọc/ghi tệp bí mật (<code>SecretFile</code>)</th><td><code>needs_approval</code> — kể cả khi tệp nằm trong workspace</td></tr>
                   <tr><th scope="row">Đọc/ghi ngoài workspace, gồm <code>MemoryWrite</code> phạm vi user (<code>OutsideWorkspace</code>)</th><td><code>needs_approval</code></td></tr>
                   <tr><th scope="row">Xóa tệp (<code>Delete</code> từ <code>DeleteFile</code>)</th><td>Tự duyệt + kiểm toán khi đường đã chuẩn hóa nằm trong workspace thực thi và không thuộc đường bí mật; ngoài workspace hoặc bí mật thì <code>needs_approval</code></td></tr>
-                  <tr><th scope="row">Lệnh nhạy cảm (<code>Delete</code>/<code>InstallOrDownload</code>/<code>GitRemoteOrReset</code>/<code>OutsideWorkspace</code>/<code>SecretFile</code> từ phân loại lệnh, gồm lệnh động và <code>network: true</code>)</th><td>Chỉ tự duyệt + kiểm toán khi toàn bộ khớp phân loại là <code>Delete</code>, thư mục làm việc và mọi đường trong lệnh đều trong workspace, không mạng: <code>InstallOrDownload</code>, <code>GitRemoteOrReset</code>, mạng riêng, đường bí mật và lệnh động đều <code>needs_approval</code></td></tr>
+                  <tr><th scope="row">Git Bash (<code>BashJobOnly</code> hoặc nhóm nhạy cảm tương ứng)</th><td><code>needs_approval</code> cho đến khi duyệt đúng hành động trong run này, kể cả lệnh đọc.</td></tr>
+                  <tr><th scope="row">Lệnh PowerShell hoặc cmd nhạy cảm (<code>Delete</code>/<code>InstallOrDownload</code>/<code>GitRemoteOrReset</code>/<code>OutsideWorkspace</code>/<code>SecretFile</code> từ phân loại lệnh, gồm lệnh động và <code>network: true</code>)</th><td>Chỉ tự duyệt + kiểm toán khi toàn bộ khớp phân loại là <code>Delete</code>, thư mục làm việc và mọi đường trong lệnh đều trong workspace, không mạng: <code>InstallOrDownload</code>, <code>GitRemoteOrReset</code>, mạng riêng, đường bí mật và lệnh động đều <code>needs_approval</code></td></tr>
                   <tr><th scope="row">Truy xuất mạng riêng qua fetch (<code>PrivateNetwork</code>)</th><td><code>needs_approval</code></td></tr>
                   <tr><th scope="row">Điều hướng trình duyệt tới loopback/link-local/private</th><td><code>needs_approval</code> — kiểm tra mới của bộ đánh giá nền ở H2 (SEC-G5-101), policy tương tác hiện cho <code>Allow</code></td></tr>
                   <tr><th scope="row">Trình duyệt: gửi biểu mẫu (<code>BrowserSubmit</code>), nhập credential (<code>BrowserCredential</code>), tải tệp (<code>BrowserDownload</code>)</th><td><code>needs_approval</code> cả ba</td></tr>
@@ -950,7 +955,7 @@ acp/agents/probe  params: { agent_id }
           <a class="prev" href="implementation-report.html"><span>← Trước</span>Báo cáo triển khai M3a</a>
           <a class="next" href="security-ui-m3b.html"><span>Tiếp →</span>Bảo mật và giao diện M3b</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-G5-012</code> · rev 1 · Nguồn: <code>docs/G5/manager-m3b.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-G5-012</code> · rev 2 · Nguồn: <code>docs/G5/manager-m3b.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>

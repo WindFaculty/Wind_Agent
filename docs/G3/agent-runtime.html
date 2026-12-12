@@ -7,7 +7,7 @@
   <meta name="winddoc:type" content="architecture">
   <meta name="winddoc:status" content="in-review">
   <meta name="winddoc:owner" content="architecture">
-  <meta name="winddoc:revision" content="1">
+  <meta name="winddoc:revision" content="2">
   <title>Agent runtime · WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -117,6 +117,10 @@
         <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
         <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
       </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="../adr/index.html">Sổ ADR</a></li>
@@ -204,7 +208,7 @@
             <div><dt>Loại</dt><dd>architecture</dd></div>
             <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
             <div><dt>Owner</dt><dd>architecture</dd></div>
-            <div><dt>Revision</dt><dd>1</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
@@ -290,7 +294,7 @@ prepare = min(400K, compact - 50K)</code></pre>
                   <tr><th scope="row"><code>apply_patch</code></th><td><code>patch</code> (ngữ pháp Codex <code>*** Begin Patch</code>: Add/Update/Delete File, Move to)</td><td><code>edit</code></td><td><code>auto</code>; <code>Delete File</code> → hỏi (nhóm xóa)</td></tr>
                   <tr><th scope="row"><code>edit</code></th><td><code>path</code>, <code>old_string</code>, <code>new_string</code>, <code>replace_all?</code></td><td><code>edit</code></td><td><code>auto</code></td></tr>
                   <tr><th scope="row"><code>write_file</code></th><td><code>path</code>, <code>content</code></td><td><code>edit</code></td><td><code>auto</code> khi tạo tệp; ghi đè yêu cầu tệp đã được đọc trong phiên này (version token)</td></tr>
-                  <tr><th scope="row"><code>run_command</code></th><td><code>command</code>, <code>cwd?</code>, <code>timeout_s?</code> (mặc định 120, tối đa 1800), <code>shell?</code> (pwsh mặc định, cmd)</td><td><code>exec</code></td><td><code>auto</code> trừ khi bộ phân loại rơi vào ask-list (<a data-ref="SEC-G3-002" data-relation="references" href="security.html#SEC-G3-002">SEC-G3-002 · Danh sách phải hỏi và bộ phân loại lệnh</a>)</td></tr>
+                  <tr><th scope="row"><code>run_command</code></th><td><code>command</code>, <code>cwd?</code>, <code>timeout_s?</code> (mặc định 120, tối đa 1800), <code>shell?</code> (<code>bash</code> mặc định khi có Git Bash, <code>pwsh</code>, <code>cmd</code>), <code>network?</code></td><td><code>exec</code></td><td>Git Bash cần duyệt từng lần gọi. PowerShell và cmd theo danh sách phải hỏi (<a data-ref="SEC-G3-002" data-relation="references" href="security.html#SEC-G3-002">SEC-G3-002 · Danh sách phải hỏi và bộ phân loại lệnh</a>)</td></tr>
                   <tr><th scope="row"><code>web_fetch</code></th><td><code>url</code>, <code>max_bytes?</code> (≤2 MiB)</td><td><code>net</code></td><td><code>auto</code> cho http(s) công khai; DNS được giải trước khi policy quyết định và kết nối ghim vào IP đã kiểm, chuyển hướng tối đa 5 lần được kiểm lại từng chặng; địa chỉ private/loopback/link-local → hỏi với nhóm <code>private_network</code>; nội dung đánh dấu là không tin cậy</td></tr>
                   <tr><th scope="row"><code>todo_write</code></th><td><code>items[{text, status}]</code></td><td><code>other</code></td><td><code>auto</code></td></tr>
                   <tr><th scope="row"><code>spawn_agent</code></th><td><code>agent</code>: <code>internal|codex|claude_code|acp:&lt;name&gt;</code>, <code>task</code>, <code>model_ref?</code>, <code>isolation</code>: <code>shared|worktree</code></td><td><code>agent</code></td><td><code>internal</code>: <code>auto</code>; agent ngoài: hỏi ở lần dùng đầu tiên của mỗi phiên (<a href="index.html#diem-da-chot">điểm đã chốt 1</a>)</td></tr>
@@ -309,7 +313,10 @@ prepare = min(400K, compact - 50K)</code></pre>
               <h2>DES-G3-032 · Thực thi lệnh</h2>
               <span class="chip" data-state="in-review">In review</span>
             </div>
-            <p><code>run_command</code> chạy <code>pwsh -NoProfile -NonInteractive -Command &lt;cmd&gt;</code> (hoặc <code>cmd /d /s /c</code>) với cwd nằm trong workspace, môi trường không chứa bí mật của WindAgent, trong một Job Object cho mỗi lần gọi (<a data-ref="SEC-G3-006" data-relation="references" href="security.html#SEC-G3-006">SEC-G3-006 · Sandbox tiến trình</a>). stdout/stderr được đọc tăng dần vào ring buffer: 32 KiB đầu + 32 KiB cuối hiển thị inline, toàn bộ đầu ra ghi vào CAS tới tối đa 50 MiB; xem trước phát stream qua <code>tool_call_update</code> mỗi 250 ms (không dùng <code>read_to_end</code>, sửa <a href="oss-research.html#khoang-trong">GAP-07</a>). Kết quả trả về gồm exit code, thời lượng và cờ truncated.</p>
+            <p>Ở chế độ Normal, agent nội bộ ưu tiên <code>run_command</code> để khảo sát, tìm kiếm, xem nội dung, thao tác Git, build và test. Ví dụ <code>{"command":"git status --short &amp;&amp; git diff --stat"}</code> gộp hai bước đọc vào một lần duyệt. Mỗi lệnh bắt đầu từ gốc workspace hoặc <code>cwd</code> đã chọn. Để sửa mã, agent vẫn đọc phiên bản bằng <code>read_file</code> rồi dùng <code>apply_patch</code> hoặc <code>edit</code>. Plan và Spec vẫn chặn mọi lệnh shell theo <a href="../G5/agent-quality-m3a.html#DES-G5-201">DES-G5-201</a>.</p>
+            <p>Host tìm bộ Git for Windows trong Program Files, thư mục Programs của người dùng và các bản cài có <code>git.exe</code> trên PATH. Host dùng <code>bin/bash.exe --noprofile --norc -c --</code>, kiểm tra có <code>usr/bin/bash.exe</code> cùng bộ cài và giữ nguyên lựa chọn trong suốt tiến trình. Không lấy <code>bash.exe</code> của WSL. Khi thiếu Git Bash, mặc định là PowerShell. Yêu cầu tường minh <code>shell: "bash"</code> sẽ trả lỗi nếu thiếu Bash. Sau khi cài Git, khởi động lại host.</p>
+            <p>Git Bash chỉ chạy sau khi duyệt <code>job_only</code>. Thẻ duyệt hiển thị đầy đủ lệnh, giữ nguyên xuống dòng và cho biết <code>cwd</code> nếu đã chọn thư mục con. Xem <a href="security.html#SEC-G3-002">SEC-G3-002</a> và <a href="../G4/sandbox-m2.html#DES-G4-073">DES-G4-073</a>. Có thể chọn <code>shell: "pwsh"</code> cho PowerShell hoặc <code>shell: "cmd"</code> cho cmd.</p>
+            <p>Mỗi lần gọi có môi trường được lọc và Job Object riêng (<a data-ref="SEC-G3-006" data-relation="references" href="security.html#SEC-G3-006">SEC-G3-006 · Sandbox tiến trình</a>). Host giữ 32 KiB đầu và 32 KiB cuối của stdout/stderr, gửi tối đa 16 KiB văn bản cho model và lưu tối đa 50 MiB trong CAS. Kết quả có mã thoát, thời lượng, shell và backend thực tế. Bản xem trước được phát qua <code>tool_call_update</code> tối đa một lần mỗi 250 ms.</p>
             <p>Timeout hoặc hủy → chấm dứt Job Object, kéo theo cả cây tiến trình.</p>
             <ul class="relations">
               <li><strong>Quan hệ</strong></li>
@@ -378,7 +385,7 @@ prepare = min(400K, compact - 50K)</code></pre>
           <a class="prev" href="protocol-v3.html"><span>← Trước</span>Protocol v3</a>
           <a class="next" href="workspace-and-storage.html"><span>Tiếp →</span>Workspace Engine và lưu trữ</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-G3-007</code> · rev 1 · Nguồn: <code>docs/G3/agent-runtime.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-G3-007</code> · rev 2 · Nguồn: <code>docs/G3/agent-runtime.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>

@@ -7,7 +7,7 @@
   <meta name="winddoc:type" content="guide">
   <meta name="winddoc:status" content="approved">
   <meta name="winddoc:owner" content="project-owner">
-  <meta name="winddoc:revision" content="1">
+  <meta name="winddoc:revision" content="2">
   <title>Cài đặt và chạy Dev · Tài liệu WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -117,6 +117,10 @@
         <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
         <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
       </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="../adr/index.html">Sổ ADR</a></li>
@@ -204,7 +208,7 @@
             <div><dt>Loại</dt><dd>guide</dd></div>
             <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
             <div><dt>Owner</dt><dd>project-owner</dd></div>
-            <div><dt>Revision</dt><dd>1</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
@@ -215,13 +219,27 @@
               <li>Windows 11 x64, Git, Rustup với Rust MSVC 1.97.1.</li>
               <li>Visual Studio C++ x64 và Windows SDK.</li>
               <li>WebView2 Evergreen Runtime.</li>
-              <li>Bun 1.4.5 trên PATH của shell.</li>
+              <li>Bun 1.4.5 trong <code>.tools</code> hoặc trên <code>PATH</code>.</li>
             </ul>
             <p>Các bản đã xác minh ở <a href="../G0/environment.html">hồ sơ môi trường G0</a>. Lệnh chạy bằng PowerShell từ thư mục gốc repo.</p>
           </section>
 
+          <section id="run-ps1">
+            <h2>Chạy nhanh bằng PowerShell</h2>
+            <figure class="code">
+              <figcaption>PowerShell · thư mục gốc repo</figcaption>
+              <pre><code>.\run.ps1</code></pre>
+            </figure>
+            <p>Script ưu tiên Bun trong <code>.tools</code>, tự chạy <code>bun run bootstrap</code> nếu thiếu Vite rồi mở Desktop bằng <code>bun run dev</code>. Để đồng bộ lại dependency trước khi chạy, dùng <code>.\run.ps1 -Bootstrap</code>.</p>
+            <p>Nếu Windows PowerShell chặn script với chính sách <code>Restricted</code>, có thể dùng lệnh sau cho riêng lần chạy này.</p>
+            <figure class="code">
+              <figcaption>Windows PowerShell · chỉ áp dụng cho tiến trình mới</figcaption>
+              <pre><code>powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\run.ps1</code></pre>
+            </figure>
+          </section>
+
           <section id="bootstrap">
-            <h2>Chuẩn bị dependency</h2>
+            <h2>Chuẩn bị dependency thủ công</h2>
             <figure class="code">
               <figcaption>PowerShell</figcaption>
               <pre><code>bun run bootstrap</code></pre>
@@ -229,7 +247,7 @@
             <p><code>bootstrap</code> kiểm prerequisite và đồng bộ dependency từ <code>bun.lock</code> và <code>Cargo.lock</code>.</p>
             <div class="callout">
               <strong>Bun cục bộ</strong>
-              <p>Nếu máy có Node/npm nhưng chưa có Bun, cài Bun vào <code>.tools/</code> (Git bỏ qua) rồi thêm PATH cho phiên hiện tại:</p>
+              <p>Nếu máy có Node/npm nhưng chưa có Bun, cài Bun vào <code>.tools/</code> (Git bỏ qua). Chỉ cần thêm đường dẫn vào <code>PATH</code> khi gọi Bun trực tiếp.</p>
             </div>
             <figure class="code">
               <figcaption>PowerShell · Bun và pnpm cục bộ</figcaption>
@@ -246,9 +264,9 @@
             </figure>
             <ol class="steps">
               <li><strong>Vite lắng nghe tại <code>127.0.0.1:1420</code>.</strong> Cargo build Desktop và runtime probe.</li>
-              <li><strong>Cửa sổ mở với profile Dev.</strong> UI hiển thị phiên bản, trạng thái Rust bridge và kết quả handshake với probe.</li>
-              <li><strong>Sửa React/CSS áp dụng qua HMR.</strong> Sửa nguồn hoặc manifest Rust thì công cụ build lại và mở lại cửa sổ.</li>
-              <li><strong>Dừng</strong> bằng cách đóng cửa sổ hoặc nhấn <kbd>Ctrl</kbd>+<kbd>C</kbd>. Nếu build Rust lỗi, sửa rồi lưu để thử lại.</li>
+              <li><strong>Cửa sổ WindAgent mở với profile Dev.</strong> Giữ PowerShell mở trong khi làm việc.</li>
+              <li><strong>Sửa React/CSS áp dụng qua HMR.</strong> Sửa nguồn hoặc manifest Rust thì công cụ build lại và mở lại cửa sổ. Nếu build Rust lỗi, sửa rồi lưu để thử lại.</li>
+              <li><strong>Dừng</strong> bằng cách chọn <strong>Thoát hẳn</strong> ở khay hệ thống hoặc nhấn <kbd>Ctrl</kbd>+<kbd>C</kbd> trong PowerShell. Theo mặc định, nút đóng cửa sổ chỉ ẩn ứng dụng xuống khay.</li>
             </ol>
           </section>
 
@@ -274,7 +292,7 @@
           <a class="prev" href="../../README.html"><span>← Trước</span>Giới thiệu dự án</a>
           <a class="next" href="build-and-release.html"><span>Tiếp →</span>Kiểm tra, build và cài đặt</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-GUIDE-001</code> · rev 1 · Nguồn: <code>docs/guides/getting-started.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-GUIDE-001</code> · rev 2 · Nguồn: <code>docs/guides/getting-started.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>
@@ -283,7 +301,8 @@
       <h2 id="toc-title">Trên trang này</h2>
       <ul>
         <li><a href="#yeu-cau">Yêu cầu máy</a></li>
-        <li><a href="#bootstrap">Chuẩn bị dependency</a></li>
+        <li><a href="#run-ps1">Chạy nhanh bằng PowerShell</a></li>
+        <li><a href="#bootstrap">Chuẩn bị dependency thủ công</a></li>
         <li><a href="#dev">Chạy Dev</a></li>
         <li><a href="#profile">Đường dẫn profile</a></li>
       </ul>

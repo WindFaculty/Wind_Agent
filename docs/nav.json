@@ -110,6 +110,12 @@
       ]
     },
     {
+      "title": "G6 · Máy ảo agent",
+      "pages": [
+        { "path": "docs/G6/vm-poc-plan.html", "title": "Kế hoạch PoC máy ảo agent (NVX)" }
+      ]
+    },
+    {
       "title": "Quyết định kiến trúc",
       "pages": [
         { "path": "docs/adr/index.html", "title": "Sổ ADR" },

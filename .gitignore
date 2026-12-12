@@ -11,6 +11,7 @@
 /dist/documentation/
 /.winddoc/
 /tools/winddoc/packages/*/dist/
+/tools/winddoc/packages/*/tsconfig.tsbuildinfo
 
 # Playwright MCP artifacts
 .playwright-mcp/

@@ -7,7 +7,7 @@
   <meta name="winddoc:type" content="design">
   <meta name="winddoc:status" content="draft">
   <meta name="winddoc:owner" content="architecture">
-  <meta name="winddoc:revision" content="1">
+  <meta name="winddoc:revision" content="2">
   <title>Bảo mật và giao diện M3b · Tài liệu WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -117,6 +117,10 @@
         <li><a href="implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
         <li><a href="implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
       </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+      </ul>
       <h2>Quyết định kiến trúc</h2>
       <ul>
         <li><a href="../adr/index.html">Sổ ADR</a></li>
@@ -204,7 +208,7 @@
             <div><dt>Loại</dt><dd>design</dd></div>
             <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
             <div><dt>Owner</dt><dd>architecture</dd></div>
-            <div><dt>Revision</dt><dd>1</dd></div>
+            <div><dt>Revision</dt><dd>2</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
@@ -218,7 +222,7 @@
             <section id="SEC-G5-101" data-type="security" data-status="draft">
               <h3>SEC-G5-101 · Chế độ quyền nền và giới hạn của nó</h3>
               <p><strong>Mục tiêu:</strong> run không người trực không bao giờ có nhiều quyền hơn phiên tương tác, và lựa chọn “tự duyệt trong workspace” của chủ dự án chỉ nới đúng hai nhóm đã liệt kê tường minh dưới đây — không thành đường vòng qua policy. Bảng này là nguồn chuẩn; <a href="manager-m3b.html#DES-G5-308">DES-G5-308</a> phản chiếu nó.</p>
-              <p><strong>Cơ chế:</strong> <code>evaluate()</code> trong <code>crates/policy/src/decision.rs</code> chỉ sinh <code>Ask</code> cho các nhóm sau — đọc/ghi và lệnh cục bộ lành tính trong workspace là <code>Allow</code> ngay từ policy, không phải <code>Ask</code> chờ tự duyệt. Chế độ nền ánh xạ từng nhóm:</p>
+              <p>Chế độ nền áp dụng các quyết định của <code>evaluate()</code> trong <code>crates/policy/src/decision.rs</code> theo bảng sau.</p>
               <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-quyen-nen">
                 <table>
                   <caption id="bang-quyen-nen">Các nhóm sinh Ask trong decision.rs và quyết định của từng nhóm trong run nền</caption>
@@ -230,7 +234,8 @@
                     <tr><th scope="row"><code>Ask</code> · Đọc/ghi ngoài workspace; <code>MemoryWrite</code> phạm vi user (<code>OutsideWorkspace</code>)</th><td>—</td><td><code>needs_approval</code></td></tr>
                     <tr><th scope="row"><code>Ask</code> · Xóa tệp (<code>Delete</code>)</th><td>đường chuẩn hóa trong workspace thực thi, không thuộc đường bí mật</td><td>Tự duyệt một lần + ghi kiểm toán (SEC-G5-103) — nhóm tự duyệt 1 trong 2</td></tr>
                     <tr><th scope="row"><code>Ask</code> · Xóa tệp (<code>Delete</code>)</th><td>ngoài workspace hoặc đường bí mật</td><td><code>needs_approval</code></td></tr>
-                    <tr><th scope="row"><code>Ask</code> · Lệnh nhạy cảm từ phân loại lệnh (<code>Delete</code> / <code>InstallOrDownload</code> / <code>GitRemoteOrReset</code> / <code>OutsideWorkspace</code> / <code>SecretFile</code>), gồm lệnh động (<code>IEX</code>, <code>Start-Process</code>, pwsh mã hóa) và <code>network: true</code></th><td>toàn bộ khớp phân loại chỉ có <code>Delete</code>; cwd và mọi đường tuyệt đối trong lệnh đều trong workspace; không <code>network</code>; không mạng/cài đặt/git từ xa/lịch sử/hệ thống</td><td>Tự duyệt + ghi kiểm toán — nhóm tự duyệt 2 trong 2. Thiếu bất kỳ điều kiện nào (kể cả chỉ một khớp <code>InstallOrDownload</code>/<code>GitRemoteOrReset</code>/ngoài workspace/bí mật) thì <code>needs_approval</code></td></tr>
+                    <tr><th scope="row"><code>Ask</code> · Git Bash</th><td>Mọi lệnh Git Bash kể cả lệnh đọc và xóa trong workspace</td><td><code>needs_approval</code> nếu chưa duyệt đúng lệnh cho run này. Khóa duyệt gắn với Git Bash, toàn bộ lệnh và tham số.</td></tr>
+                    <tr><th scope="row"><code>Ask</code> · Lệnh PowerShell hoặc cmd nhạy cảm (<code>Delete</code> / <code>InstallOrDownload</code> / <code>GitRemoteOrReset</code> / <code>OutsideWorkspace</code> / <code>SecretFile</code>), gồm lệnh động (<code>IEX</code>, <code>Start-Process</code>, pwsh mã hóa) và <code>network: true</code></th><td>toàn bộ khớp phân loại chỉ có <code>Delete</code>; cwd và mọi đường tuyệt đối trong lệnh đều trong workspace; không <code>network</code>; không mạng/cài đặt/git từ xa/lịch sử/hệ thống</td><td>Tự duyệt + ghi kiểm toán — nhóm tự duyệt 2 trong 2. Thiếu bất kỳ điều kiện nào (kể cả chỉ một khớp <code>InstallOrDownload</code>/<code>GitRemoteOrReset</code>/ngoài workspace/bí mật) thì <code>needs_approval</code></td></tr>
                     <tr><th scope="row"><code>Ask</code> · Fetch mạng riêng (<code>PrivateNetwork</code>)</th><td>địa chỉ đã phân giải không công khai</td><td><code>needs_approval</code></td></tr>
                     <tr><th scope="row"><code>Allow</code> · Điều hướng trình duyệt (<code>BrowserOpen</code>) tới loopback/link-local/private</th><td>URL/host đích rơi vào các dải không công khai nêu trên</td><td><code>needs_approval</code> — đây là <strong>kiểm tra mới trong bộ đánh giá nền ở H2</strong>: <code>evaluate()</code> tương tác chỉ chặn scheme cho <code>BrowserOpen</code> và cho <code>Allow</code> cả localhost, nên bộ đánh giá nền phân giải/phân loại IP đích của điều hướng trình duyệt trước khi cho chạy</td></tr>
                     <tr><th scope="row"><code>Ask</code> · Trình duyệt gửi biểu mẫu / credential / tải tệp (<code>BrowserSubmit</code> / <code>BrowserCredential</code> / <code>BrowserDownload</code>)</th><td>—</td><td><code>needs_approval</code> cả ba</td></tr>
@@ -644,7 +649,7 @@
           <a class="prev" href="manager-m3b.html"><span>← Trước</span>Agent manager, lịch chạy và ACP (M3b)</a>
           <a class="next" href="implementation-plan-m3b.html"><span>Tiếp →</span>Kế hoạch triển khai M3b</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-G5-013</code> · rev 1 · Nguồn: <code>docs/G5/security-ui-m3b.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-G5-013</code> · rev 2 · Nguồn: <code>docs/G5/security-ui-m3b.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>
