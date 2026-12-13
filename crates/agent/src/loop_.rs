@@ -825,15 +825,13 @@ impl Session {
             });
         }
 
-        let (reads, others): (Vec<CallRuntime>, Vec<CallRuntime>) =
-            runtimes.into_iter().partition(|runtime| {
-                runtime
-                    .tool
-                    .as_ref()
-                    .is_some_and(|tool| tool.manifest().kind == ToolKind::Read)
-            });
-
-        for chunk in reads.chunks(MAX_PARALLEL_READS) {
+        // Single pass in model order: a maximal run of consecutive reads
+        // runs in parallel (chunked), up to three consecutive spawn_agent
+        // calls run in parallel, and every other call runs alone. A
+        // non-read call ends the current read group, so a read after an
+        // edit in the same step sees the edited content.
+        let mut index = 0usize;
+        while index < runtimes.len() {
             if cancel.is_cancelled() {
                 return Ok(ToolBatchEnd::Cancelled);
             }
@@ -843,10 +841,15 @@ impl Session {
                 self.request_hook_stop(turn_id, reason);
                 return Ok(ToolBatchEnd::Continue);
             }
-            let futures = chunk
-                .iter()
-                .map(|runtime| self.execute_one(turn_id, runtime, cancel));
-            let results = futures_util::future::join_all(futures).await;
+            let (end, parallel) = tool_group_end(&runtimes, index);
+            let results = if parallel {
+                let futures = runtimes[index..end]
+                    .iter()
+                    .map(|runtime| self.execute_one(turn_id, runtime, cancel));
+                futures_util::future::join_all(futures).await
+            } else {
+                vec![self.execute_one(turn_id, &runtimes[index], cancel).await]
+            };
             for result in results {
                 let result = result?;
                 if result.outcome.cancelled {
@@ -855,49 +858,7 @@ impl Session {
                 }
                 self.append_tool_result(turn_id, &result).await?;
             }
-        }
-        let mut index = 0usize;
-        while index < others.len() {
-            if cancel.is_cancelled() {
-                return Ok(ToolBatchEnd::Cancelled);
-            }
-            // Peek (take + restore; the post-batch check in drive_turn
-            // consumes the flag) so a hook-stopped turn runs no remaining
-            // call of this batch, sequential or parallel group alike.
-            if let Some(reason) = self.take_hook_stop(turn_id) {
-                self.request_hook_stop(turn_id, reason);
-                return Ok(ToolBatchEnd::Continue);
-            }
-            // Up to three consecutive `spawn_agent` calls of one step run in
-            // parallel (DES-G3-033); every other non-read tool stays
-            // sequential in model order.
-            if is_spawn_agent(&others[index]) {
-                let mut end = index + 1;
-                while end < others.len() && end - index < 3 && is_spawn_agent(&others[end]) {
-                    end += 1;
-                }
-                let futures = others[index..end]
-                    .iter()
-                    .map(|runtime| self.execute_one(turn_id, runtime, cancel));
-                let results = futures_util::future::join_all(futures).await;
-                for result in results {
-                    let result = result?;
-                    if result.outcome.cancelled {
-                        self.emit_tool_cancelled(turn_id, &result.call).await?;
-                        return Ok(ToolBatchEnd::Cancelled);
-                    }
-                    self.append_tool_result(turn_id, &result).await?;
-                }
-                index = end;
-                continue;
-            }
-            let result = self.execute_one(turn_id, &others[index], cancel).await?;
-            if result.outcome.cancelled {
-                self.emit_tool_cancelled(turn_id, &result.call).await?;
-                return Ok(ToolBatchEnd::Cancelled);
-            }
-            self.append_tool_result(turn_id, &result).await?;
-            index += 1;
+            index = end;
         }
         Ok(ToolBatchEnd::Continue)
     }
@@ -1358,8 +1319,35 @@ fn tool_result(runtime: &CallRuntime, outcome: ToolOutcome) -> ToolRunResult {
     }
 }
 
+fn is_read(runtime: &CallRuntime) -> bool {
+    runtime
+        .tool
+        .as_ref()
+        .is_some_and(|tool| tool.manifest().kind == ToolKind::Read)
+}
+
 fn is_spawn_agent(runtime: &CallRuntime) -> bool {
     runtime.call.tool == "spawn_agent"
+}
+
+/// End (exclusive) of the group starting at `start`, and whether it runs in
+/// parallel: consecutive reads in chunks of `MAX_PARALLEL_READS`, up to
+/// three consecutive `spawn_agent` calls (DES-G3-033), otherwise one call.
+fn tool_group_end(runtimes: &[CallRuntime], start: usize) -> (usize, bool) {
+    let mut end = start + 1;
+    if is_read(&runtimes[start]) {
+        while end < runtimes.len() && end - start < MAX_PARALLEL_READS && is_read(&runtimes[end]) {
+            end += 1;
+        }
+        (end, true)
+    } else if is_spawn_agent(&runtimes[start]) {
+        while end < runtimes.len() && end - start < 3 && is_spawn_agent(&runtimes[end]) {
+            end += 1;
+        }
+        (end, true)
+    } else {
+        (end, false)
+    }
 }
 
 fn release_spawn_claim(session: &Session, tool: &str, args: &Value) {

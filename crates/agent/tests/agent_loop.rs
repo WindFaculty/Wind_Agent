@@ -119,6 +119,66 @@ async fn one_turn_reads_searches_patches_runs_commands_and_updates_todos() {
 }
 
 #[tokio::test]
+async fn edit_then_read_in_one_step_reads_the_new_content() {
+    let fixture = fixture(&[("a.txt", "OLD_MARKER\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    gateway.push(tool_calls(&[
+        ("read_file", json!({"path": "a.txt"})),
+        (
+            "apply_patch",
+            json!({"patch": "*** Begin Patch\n*** Update File: a.txt\n@@\n-OLD_MARKER\n+NEW_MARKER\n*** End Patch\n"}),
+        ),
+        ("read_file", json!({"path": "a.txt"})),
+    ]));
+    gateway.push(text_reply("xong"));
+
+    let turn = session
+        .prompt(prompt_text(&session), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+
+    let on_disk =
+        std::fs::read_to_string(fixture.workspace.root().join("a.txt")).expect("read a.txt");
+    assert!(on_disk.contains("NEW_MARKER"), "{on_disk}");
+
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 2);
+    let results: Vec<&String> = requests[1]
+        .messages
+        .iter()
+        .flat_map(|message| message.parts.iter())
+        .filter_map(|part| match part {
+            Part::ToolResult { content, .. } => Some(content),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert!(
+        results[0].contains("<untrusted source=\"tool:read_file\"")
+            && results[0].contains("OLD_MARKER"),
+        "first result must be the pre-edit read: {}",
+        results[0]
+    );
+    assert!(
+        results[1].contains("<untrusted source=\"tool:apply_patch\""),
+        "second result must be apply_patch: {}",
+        results[1]
+    );
+    assert!(
+        results[2].contains("<untrusted source=\"tool:read_file\"")
+            && results[2].contains("NEW_MARKER"),
+        "last result must be the post-edit read: {}",
+        results[2]
+    );
+}
+
+#[tokio::test]
 async fn rerouted_is_persisted_and_pins_the_new_model_for_the_turn() {
     let fixture = fixture(&[("a.txt", "a\n")]);
     let (session, sink) = new_session(&fixture, "mock-1").await;
