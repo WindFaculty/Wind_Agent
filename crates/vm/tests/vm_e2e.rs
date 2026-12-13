@@ -1,8 +1,11 @@
 //! E2E smoke thật trên WHP cho đợt V5 — đánh dấu `#[ignore]` vì cần
 //! Hypervisor Platform + gói nvx đã ghim trên máy thật. Chạy bằng:
 //! `cargo test -p windagent-vm --test vm_e2e -- --ignored --nocapture`
-//! Gốc dữ liệu mặc định `D:\code_ca_nhan\Root_Agent`, ghi đè bằng biến môi
-//! trường `WINDAGENT_VM_SMOKE_ROOT`.
+//! Gốc dữ liệu (nơi tạo `sessions/`) luôn là thư mục tạm mới trong
+//! `std::env::temp_dir()` — tuyệt đối không ghi vào dữ liệu thật của chủ máy.
+//! Gói runtime nvx vẫn lấy từ bản cài đặt thật: mặc định
+//! `D:\code_ca_nhan\Root_Agent`, ghi đè bằng biến môi trường
+//! `WINDAGENT_VM_SMOKE_ROOT` (chứa `runtime\<gói đã ghim>`).
 //!
 //! Kịch bản (mục 5 kế hoạch hoàn thiện G6):
 //! 1. Boot VM, exec `echo hi && uname -a` trong guest.
@@ -10,7 +13,7 @@
 //! 3. Guest tạo tệp mới → đồng bộ về `work\` → `import_plan` thấy tệp đó.
 //! 4. Dừng êm + xóa dữ liệu phiên smoke.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use windagent_vm::manifest::file_sig;
@@ -36,13 +39,88 @@ fn copy_tree(src: &Path, dst: &Path) {
     }
 }
 
+/// RAII dọn dẹp smoke: kể cả khi test panic giữa chừng (boot/exec lỗi), tiến
+/// trình OpenVMM bị kill, thư mục phiên bị xóa và gốc dữ liệu tạm bị gỡ —
+/// không bao giờ rò rỉ VM hay thư mục sót trên máy chủ thật.
+struct SmokeGuard {
+    root: VmRoot,
+    sid: String,
+}
+
+impl Drop for SmokeGuard {
+    fn drop(&mut self) {
+        let manager = VmManager::new(self.root.clone());
+        let _ = manager.kill(&self.sid);
+        let _ = manager.delete(&self.sid, true);
+        let _ = std::fs::remove_dir_all(&self.root.data_root);
+    }
+}
+
+/// Kiểm tra (best-effort trên Windows) không còn `openvmm.exe` nào có dòng
+/// lệnh chứa thư mục phiên đã xóa; hỏi lại vài lần vì tiến trình có thể
+/// cần một thoáng để thoát hẳn sau khi dừng.
+fn assert_no_openvmm_for_dir(dir: &Path) {
+    #[cfg(not(windows))]
+    {
+        let _ = dir;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let needle = dir.display().to_string().replace('/', "\\").to_lowercase();
+        for _ in 0..20 {
+            let mut cmd = std::process::Command::new("powershell");
+            cmd.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Get-CimInstance Win32_Process -Filter \"Name = 'openvmm.exe'\" | ForEach-Object { $_.CommandLine }",
+            ]);
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: không mở cửa sổ.
+            let output = match cmd.output() {
+                Ok(output) => output,
+                Err(e) => {
+                    eprintln!("bỏ qua kiểm tra openvmm.exe (không chạy được powershell): {e}");
+                    return;
+                }
+            };
+            let text = String::from_utf8_lossy(&output.stdout)
+                .replace('/', "\\")
+                .to_lowercase();
+            if !text.contains(&needle) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        panic!(
+            "vẫn còn openvmm.exe trỏ tới thư mục phiên đã xóa: {}",
+            dir.display()
+        );
+    }
+}
+
 #[test]
 #[ignore = "smoke WHP thật: cần Hypervisor Platform + gói nvx — chạy với --ignored"]
 fn smoke_whep_boot_exec_merge_import() {
-    let data_root = std::env::var("WINDAGENT_VM_SMOKE_ROOT")
+    // Runtime từ bản cài đặt thật; dữ liệu phiên vào thư mục tạm mới.
+    let smoke_root = std::env::var("WINDAGENT_VM_SMOKE_ROOT")
         .unwrap_or_else(|_| r"D:\code_ca_nhan\Root_Agent".to_string());
-    let root = VmRoot::new(PathBuf::from(data_root));
-    let manager = VmManager::new(root);
+    let runtime_root = VmRoot::resolve_package_root(Path::new(&smoke_root));
+    let data_root = std::env::temp_dir().join(format!(
+        "windagent-vm-smoke-data-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let root = VmRoot::with_runtime_root(data_root, runtime_root);
+    eprintln!(
+        "smoke: data_root tạm = {}, runtime_root = {}",
+        root.data_root.display(),
+        root.runtime_root.display()
+    );
+    let manager = VmManager::new(root.clone());
     match manager.probe() {
         windagent_vm::runtime::ProbeResult::Available => {}
         windagent_vm::runtime::ProbeResult::Unavailable(reason) => {
@@ -51,6 +129,11 @@ fn smoke_whep_boot_exec_merge_import() {
         }
     }
     let sid = "g6smoke";
+    // Guard tạo ngay khi phiên (sắp) tồn tại, trước mọi thao tác có thể panic.
+    let _guard = SmokeGuard {
+        root: root.clone(),
+        sid: sid.to_string(),
+    };
     let tmp = std::env::temp_dir().join(format!("windagent-vm-smoke-ws-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     let ws = tmp.join("ws");
@@ -59,7 +142,6 @@ fn smoke_whep_boot_exec_merge_import() {
     std::fs::write(ws.join("b.txt"), "b-v1\n").expect("write b");
 
     let paths = manager.paths(sid).expect("paths");
-    let _ = manager.delete(sid, true); // dọn phiên smoke cũ nếu còn
     paths.create_dirs().expect("session dirs");
     copy_tree(&ws, &paths.work_dir());
     manager.stage_manifest(sid, &ws).expect("stage manifest");
@@ -175,6 +257,7 @@ fn smoke_whep_boot_exec_merge_import() {
     eprintln!("sau stop: state={}", stopped.state.as_str());
     manager.delete(sid, true).expect("delete smoke session");
     assert!(!paths.dir().exists(), "thư mục phiên smoke phải bị xóa");
+    assert_no_openvmm_for_dir(&paths.dir());
     let _ = std::fs::remove_dir_all(&tmp);
     eprintln!("SMOKE_WHP_OK");
 }

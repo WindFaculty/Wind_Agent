@@ -307,6 +307,37 @@ impl VmService {
         }
     }
 
+    /// Xóa máy ảo của một phiên bị xóa hẳn: thu hồi tài nguyên theo phiên
+    /// (`cleanup_session`: quota watcher, lease gateway, notices và khóa
+    /// exec), rồi — khi còn bản ghi máy ảo — kill tiến trình OpenVMM và gỡ
+    /// toàn bộ thư mục máy ảo của phiên qua `VmManager::delete(.., true)`.
+    /// Lỗi chỉ ghi log để xóa phiên không thất bại vì dọn VM.
+    pub async fn delete_session_vm(&self, session_id: &str) {
+        self.cleanup_session(session_id).await;
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let result = tokio::task::spawn_blocking(move || -> Result<bool, windagent_vm::VmError> {
+            if manager.record(&sid)?.is_some() {
+                manager.delete(&sid, true)?;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        })
+        .await;
+        match result {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => {
+                eprintln!("windagent-runtime-host: xóa máy ảo của phiên {session_id} lỗi: {e}");
+            }
+            Err(e) => {
+                eprintln!(
+                    "windagent-runtime-host: tác vụ xóa máy ảo của phiên {session_id} bị hủy: {e}"
+                );
+            }
+        }
+    }
+
     /// Dọn tài nguyên theo phiên khi xóa phiên/VM: hủy quota watcher, thu
     /// hồi token gateway.
     pub async fn cleanup_session(&self, session_id: &str) {
@@ -1194,6 +1225,63 @@ mod tests {
         );
         service.cleanup_session("s1").await;
         assert_eq!(loopback.active_runs(), 0);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn delete_session_vm_xoa_thu_muc_vm_khi_phien_bi_xoa() {
+        // G6 rò rỉ VM: xóa phiên phải kill + gỡ thư mục máy ảo (gồm scratch)
+        // và dọn map theo phiên. Không cần WHP: bản ghi vm.json giả, không có
+        // saved-vm.json thì `kill` trong `delete` lỗi và bị bỏ qua, thư mục
+        // vẫn bị gỡ.
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-vm-session-delete-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = VmRoot::new(tmp.join("data"));
+        let service = VmService::new(root.clone());
+        let sid = "g6del1";
+        let paths = root.session_paths(sid).expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let record = windagent_vm::VmSessionRecord {
+            session_id: sid.to_string(),
+            spec: VmSpec::default(),
+            network_desc: String::new(),
+            shares: Vec::new(),
+            share_specs: Vec::new(),
+            scratch_resized: false,
+        };
+        std::fs::write(
+            paths.vm_json(),
+            serde_json::to_vec_pretty(&record).expect("serialize record"),
+        )
+        .expect("write vm.json");
+        std::fs::write(paths.scratch_img(), b"fake-scratch").expect("write scratch");
+        std::fs::write(paths.work_dir().join("a.txt"), b"x").expect("write work");
+        assert!(
+            service.manager().record(sid).expect("record").is_some(),
+            "bản ghi giả phải được nhận diện trước khi xóa"
+        );
+        service
+            .notices
+            .lock()
+            .await
+            .insert(sid.to_string(), "notice".to_string());
+        let _lock = service.vm_lock(sid).await;
+        assert!(service.exec_locks.lock().await.contains_key(sid));
+
+        service.delete_session_vm(sid).await;
+
+        assert!(!paths.dir().exists(), "thư mục VM của phiên phải bị xóa");
+        assert!(!service.notices.lock().await.contains_key(sid));
+        assert!(!service.exec_locks.lock().await.contains_key(sid));
+        // Không còn bản ghi: gọi lại là no-op, không lỗi.
+        service.delete_session_vm(sid).await;
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

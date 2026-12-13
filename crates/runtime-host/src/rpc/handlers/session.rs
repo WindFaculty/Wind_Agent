@@ -340,9 +340,11 @@ async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     actor.cancel_running().await;
     let session_id = actor.session.id().clone();
     state.unregister_session(&session_id);
-    // G6: thu hồi token gateway + dừng quota watcher của phiên (dữ liệu VM
-    // giữ nguyên trong Root_Agent để rollback/xem lại nếu cần).
-    state.vm.cleanup_session(session_id.as_str()).await;
+    // G6: thu hồi token gateway + dừng quota watcher, đồng thời xóa hẳn máy
+    // ảo của phiên (kill tiến trình OpenVMM + gỡ thư mục phiên gồm scratch)
+    // — trước đây chỉ dọn tài nguyên trên host nên VM rò rỉ chạy mãi và thư
+    // mục VM nằm lại trên đĩa. Lỗi dọn VM chỉ ghi log, không làm hỏng xóa phiên.
+    state.vm.delete_session_vm(session_id.as_str()).await;
     actor.close().await;
     let access = state.index.access().await?;
     windagent_store::retention::delete_session(&access.writer, &session_id)
