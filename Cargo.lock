@@ -2782,6 +2782,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
+name = "nix"
+version = "0.31.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+ "memoffset",
+]
+
+[[package]]
 name = "notify"
 version = "8.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2899,6 +2912,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "nvx"
+version = "0.2.0-alpha.1"
+source = "git+https://github.com/microsoft/nvx?rev=e4854584a9a4#e4854584a9a4cedf2b86f969d36baabfae4fc0d9"
+dependencies = [
+ "getrandom 0.4.3",
+ "nix",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5982,6 +6008,7 @@ dependencies = [
  "windagent-protocol",
  "windagent-runtime-host",
  "windagent-store",
+ "windagent-vm",
  "windagent-workspace",
  "zeroize",
 ]
@@ -5997,6 +6024,17 @@ dependencies = [
  "tempfile",
  "tokio",
  "windagent-protocol",
+]
+
+[[package]]
+name = "windagent-vm"
+version = "0.1.0"
+dependencies = [
+ "nvx",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

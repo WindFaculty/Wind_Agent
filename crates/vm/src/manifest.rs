@@ -1,0 +1,700 @@
+//! Manifest phía host + hợp nhất ba chiều workspace ↔ `work\` ↔ guest
+//! (sửa CRITICAL/HIGH vòng review G6 đợt V1):
+//!
+//! - **Không bao giờ chạy git trên `work\`** — thư mục đó do guest kiểm soát
+//!   (kể cả `.git/config` với `core.fsmonitor`), chạy git ở host là đường
+//!   thoát VM. Thay vào đó host tính thay đổi bằng cách băm cây thư mục và
+//!   so với manifest lưu **ngoài** thư mục chia sẻ (`host-manifest.json` trong
+//!   thư mục phiên phía host).
+//! - **Hợp nhất ba chiều** cho đồng bộ đầu lượt: cơ sở là manifest của lần
+//!   đồng bộ trước; tệp host đổi/guest không đổi → chép vào; guest đổi/host
+//!   không đổi → giữ nguyên phía guest; cả hai cùng đổi khác nhau → xung đột
+//!   (không đè, ghi vào manifest để UI/báo cáo hiển thị).
+
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::error::{VmError, VmResult};
+use crate::export::lexical_abs;
+use crate::manager::VmManager;
+use crate::paths::SessionPaths;
+use crate::saved::write_atomic;
+
+/// Thư mục bỏ qua khi băm cây (khớp mirror/import phía host).
+pub const MANIFEST_SKIP_DIRS: &[&str] = &[".git", "target", "node_modules", ".windagent"];
+
+/// Chữ ký một tệp: kích thước + mtime + sha256 (mtime/size khớp cache thì khỏi đọc lại).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileSig {
+    pub size: u64,
+    pub mtime_ms: i64,
+    pub sha256: String,
+}
+
+/// Ảnh chụp cơ sở lần đồng bộ gần nhất (phía host sở hữu).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HostManifest {
+    pub version: u32,
+    #[serde(default)]
+    pub base: BTreeMap<String, FileSig>,
+    /// Tệp xung đột ba chiều chưa giải quyết (guest thắng tạm thời trong work\).
+    #[serde(default)]
+    pub conflicts: Vec<String>,
+}
+
+impl HostManifest {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            version: 1,
+            base: BTreeMap::new(),
+            conflicts: Vec::new(),
+        }
+    }
+}
+
+/// Loại thay đổi của một đường dẫn khi so work\ với cơ sở.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkChangeKind {
+    Added,
+    Modified,
+    Deleted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkChange {
+    /// Đường dẫn tương đối dùng `/` làm phân cách.
+    pub path: String,
+    pub kind: WorkChangeKind,
+}
+
+/// Báo cáo một lần hợp nhất host → work.
+#[derive(Debug, Clone, Default)]
+pub struct MergeReport {
+    pub copied_to_work: Vec<String>,
+    pub deleted_from_work: Vec<String>,
+    pub conflicts: Vec<String>,
+}
+
+fn is_reparse(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map(|d| (d.as_millis()) as i64)
+        .unwrap_or(0)
+}
+
+/// Băm một tệp (đọc theo khối, không nạp toàn bộ vào RAM).
+fn hash_file(path: &Path) -> VmResult<String> {
+    let mut fh = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = fh.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+/// Chữ ký của toàn cây: chỉ tệp thường, bỏ symlink/reparse và thư mục bỏ qua.
+/// `cache` (manifest trước) được tái sử dụng khi size+mtime không đổi.
+#[must_use]
+pub fn tree_sig(
+    root: &Path,
+    cache: Option<&BTreeMap<String, FileSig>>,
+) -> BTreeMap<String, FileSig> {
+    let mut out: BTreeMap<String, FileSig> = BTreeMap::new();
+    if !root.is_dir() {
+        return out;
+    }
+    let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let read = match std::fs::read_dir(&dir) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+        for entry in read.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || is_reparse(&meta) {
+                continue;
+            }
+            if meta.is_dir() {
+                if !MANIFEST_SKIP_DIRS.contains(&name.as_str()) {
+                    stack.push(path);
+                }
+                continue;
+            }
+            if !meta.is_file() || name == ".windagent-synced" {
+                continue;
+            }
+            let rel = match path.strip_prefix(root) {
+                Ok(r) => r
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().replace('\\', "/"))
+                    .collect::<Vec<_>>()
+                    .join("/"),
+                Err(_) => continue,
+            };
+            let sig = match cache.and_then(|c| c.get(&rel)) {
+                Some(cached) if cached.size == meta.len() && cached.mtime_ms == mtime_ms(&meta) => {
+                    cached.clone()
+                }
+                _ => match hash_file(&path) {
+                    Ok(sha256) => FileSig {
+                        size: meta.len(),
+                        mtime_ms: mtime_ms(&meta),
+                        sha256,
+                    },
+                    Err(_) => continue,
+                },
+            };
+            out.insert(rel, sig);
+        }
+    }
+    out
+}
+
+/// Nội dung bằng nhau khi size + sha256 khớp (mtime chỉ dùng cho cache,
+/// không định nghĩa "thay đổi" — hai bản sao cùng nội dung ở hai phía
+/// đồng bộ có mtime khác nhau là bình thường).
+fn sig_eq(a: &FileSig, b: &FileSig) -> bool {
+    a.size == b.size && a.sha256 == b.sha256
+}
+
+fn sig_eq_option(a: Option<&FileSig>, b: Option<&FileSig>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => sig_eq(x, y),
+        _ => false,
+    }
+}
+
+/// Chữ ký một tệp đơn lẻ (None nếu không phải tệp thường/không đọc được).
+#[must_use]
+pub fn file_sig(path: &Path) -> Option<FileSig> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() || is_reparse(&meta) || !meta.is_file() {
+        return None;
+    }
+    Some(FileSig {
+        size: meta.len(),
+        mtime_ms: mtime_ms(&meta),
+        sha256: hash_file(path).ok()?,
+    })
+}
+
+/// Kế hoạch nhập `work\` về workspace theo ba chiều (R2-1 vòng review 2).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportPlan {
+    pub to_copy: Vec<String>,
+    pub to_delete: Vec<String>,
+    pub conflicts: Vec<String>,
+}
+
+/// Khác biệt giữa hai ảnh chụp cây, theo thứ tự đường dẫn.
+#[must_use]
+pub fn diff_trees(
+    base: &BTreeMap<String, FileSig>,
+    current: &BTreeMap<String, FileSig>,
+) -> Vec<WorkChange> {
+    let mut out = Vec::new();
+    for (path, sig) in current {
+        match base.get(path) {
+            None => out.push(WorkChange {
+                path: path.clone(),
+                kind: WorkChangeKind::Added,
+            }),
+            Some(b) if !sig_eq(b, sig) => out.push(WorkChange {
+                path: path.clone(),
+                kind: WorkChangeKind::Modified,
+            }),
+            _ => {}
+        }
+    }
+    for path in base.keys() {
+        if !current.contains_key(path) {
+            out.push(WorkChange {
+                path: path.clone(),
+                kind: WorkChangeKind::Deleted,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    out
+}
+
+fn safe_rel_path(path: &str) -> bool {
+    !path.is_empty()
+        && !Path::new(path).is_absolute()
+        && path
+            .split('/')
+            .all(|p| !p.is_empty() && p != ".." && p != ".")
+}
+
+/// Sao một tệp thường (đã kiểm tra không symlink ở nguồn) sang đích trong gốc cho trước.
+fn copy_regular(src: &Path, dst_root: &Path, rel: &str) -> VmResult<()> {
+    if !safe_rel_path(rel) {
+        return Err(VmError::invalid(format!(
+            "đường dẫn tương đối không an toàn: {rel}"
+        )));
+    }
+    let meta = std::fs::symlink_metadata(src)?;
+    if meta.file_type().is_symlink() || is_reparse(&meta) || !meta.is_file() {
+        return Ok(()); // bỏ qua âm thầm: guest không tạo được symlink trên host
+    }
+    let dest = dst_root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if !lexical_abs(&dest).starts_with(lexical_abs(dst_root)) {
+        return Err(VmError::invalid(format!("đích nằm ngoài gốc đích: {rel}")));
+    }
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::copy(src, &dest)?;
+    Ok(())
+}
+
+fn remove_regular(root: &Path, rel: &str) -> VmResult<()> {
+    if !safe_rel_path(rel) {
+        return Ok(());
+    }
+    let dest = root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if !lexical_abs(&dest).starts_with(lexical_abs(root)) {
+        return Ok(());
+    }
+    match std::fs::symlink_metadata(&dest) {
+        Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() && !is_reparse(&meta) => {
+            std::fs::remove_file(&dest)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+impl VmManager {
+    fn load_manifest(&self, paths: &SessionPaths) -> HostManifest {
+        let path = paths.host_manifest_json();
+        match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+                eprintln!("[windagent-vm] host-manifest.json hỏng ({e}); dùng manifest trống");
+                HostManifest::new()
+            }),
+            Err(_) => HostManifest::new(),
+        }
+    }
+
+    fn save_manifest(&self, paths: &SessionPaths, manifest: &HostManifest) -> VmResult<()> {
+        let bytes = serde_json::to_vec_pretty(manifest)
+            .map_err(|e| VmError::invalid(format!("không tuần tự hóa manifest được: {e}")))?;
+        write_atomic(&paths.host_manifest_json(), &bytes)
+    }
+
+    /// Ghi cơ sở từ workspace thật (gọi ngay sau lần staged đầu tiên).
+    pub fn stage_manifest(&self, session_id: &str, workspace_root: &Path) -> VmResult<()> {
+        let paths = self.paths(session_id)?;
+        let mut manifest = HostManifest::new();
+        manifest.base = tree_sig(workspace_root, None);
+        self.save_manifest(&paths, &manifest)
+    }
+
+    /// Xung đột đồng bộ hiện tại (để vm/status hiển thị).
+    pub fn manifest_conflicts(&self, session_id: &str) -> Vec<String> {
+        let Ok(paths) = self.paths(session_id) else {
+            return Vec::new();
+        };
+        self.load_manifest(&paths).conflicts
+    }
+
+    /// Thay đổi của `work\` so với cơ sở host — KHÔNG chạy git trên thư mục
+    /// guest kiểm soát (C1). Chỉ băm cây phía host.
+    pub fn work_changes(&self, session_id: &str) -> VmResult<Vec<WorkChange>> {
+        let paths = self.paths(session_id)?;
+        let manifest = self.load_manifest(&paths);
+        let work_now = tree_sig(&paths.work_dir(), Some(&manifest.base));
+        Ok(diff_trees(&manifest.base, &work_now))
+    }
+
+    /// Kế hoạch nhập ba chiều (R2-1): chỉ chép/xóa các đường dẫn guest đổi
+    /// mà host không đổi so với cơ sở; cả hai cùng đổi khác nhau (kể cả một
+    /// phía xóa khi phía kia sửa) → xung đột, không ghi.
+    pub fn import_plan(&self, session_id: &str, workspace_root: &Path) -> VmResult<ImportPlan> {
+        let paths = self.paths(session_id)?;
+        let manifest = self.load_manifest(&paths);
+        let base = &manifest.base;
+        let work_now = tree_sig(&paths.work_dir(), Some(base));
+        let host_now = tree_sig(workspace_root, Some(base));
+        let mut plan = ImportPlan::default();
+        let mut keys: std::collections::BTreeSet<&String> = base.keys().collect();
+        keys.extend(work_now.keys());
+        for path in keys {
+            let b = base.get(path);
+            let w = work_now.get(path);
+            let h = host_now.get(path);
+            let work_changed = !sig_eq_option(b, w);
+            if !work_changed {
+                continue;
+            }
+            let host_changed = !sig_eq_option(b, h);
+            if host_changed && !sig_eq_option(h, w) {
+                plan.conflicts.push(path.clone());
+            } else if w.is_none() {
+                plan.to_delete.push(path.clone());
+            } else {
+                plan.to_copy.push(path.clone());
+            }
+        }
+        Ok(plan)
+    }
+
+    /// Ghi thêm các xung đột phát hiện lúc nhập vào manifest (hợp nhất với cũ).
+    pub fn record_conflicts(&self, session_id: &str, conflicts: &[String]) -> VmResult<()> {
+        if conflicts.is_empty() {
+            return Ok(());
+        }
+        let paths = self.paths(session_id)?;
+        let mut manifest = self.load_manifest(&paths);
+        for c in conflicts {
+            if !manifest.conflicts.contains(c) {
+                manifest.conflicts.push(c.clone());
+            }
+        }
+        manifest.conflicts.sort();
+        self.save_manifest(&paths, &manifest)
+    }
+
+    /// Đánh dấu các đường dẫn đã nhập về workspace: cơ sở tiến theo nội dung
+    /// hiện tại của `work\` cho các đường dẫn đó.
+    pub fn mark_imported(
+        &self,
+        session_id: &str,
+        imported: &[String],
+        deleted: &[String],
+    ) -> VmResult<()> {
+        let paths = self.paths(session_id)?;
+        let mut manifest = self.load_manifest(&paths);
+        let work_now = tree_sig(&paths.work_dir(), Some(&manifest.base));
+        for path in imported {
+            match work_now.get(path) {
+                Some(sig) => {
+                    manifest.base.insert(path.clone(), sig.clone());
+                }
+                None => {
+                    manifest.base.remove(path);
+                }
+            }
+        }
+        for path in deleted {
+            manifest.base.remove(path);
+        }
+        manifest
+            .conflicts
+            .retain(|c| !imported.contains(c) && !deleted.contains(c));
+        self.save_manifest(&paths, &manifest)
+    }
+
+    /// Hợp nhất ba chiều host → `work\` (H1). Sau lần hợp nhất, `/tmp/work`
+    /// trong guest được đồng bộ từ `work\` bởi tầng trên.
+    pub fn merge_host_into_work(
+        &self,
+        session_id: &str,
+        workspace_root: &Path,
+    ) -> VmResult<MergeReport> {
+        let paths = self.paths(session_id)?;
+        let work_dir = paths.work_dir();
+        std::fs::create_dir_all(&work_dir)?;
+        let mut manifest = self.load_manifest(&paths);
+        let host_now = tree_sig(workspace_root, Some(&manifest.base));
+        let work_now = tree_sig(&work_dir, Some(&manifest.base));
+        let base = manifest.base.clone();
+        let mut new_base = base.clone();
+        let mut report = MergeReport::default();
+
+        // Đường dẫn đã có trong cơ sở: xử lý theo (host, work) vs base.
+        for (path, base_sig) in &base {
+            let host_sig = host_now.get(path);
+            let work_sig = work_now.get(path);
+            match (host_sig, work_sig) {
+                (None, None) => {
+                    new_base.remove(path);
+                }
+                (None, Some(w)) if sig_eq(w, base_sig) => {
+                    // Host xóa, guest không đổi → xóa khỏi work.
+                    remove_regular(&work_dir, path)?;
+                    new_base.remove(path);
+                    report.deleted_from_work.push(path.clone());
+                }
+                (None, Some(_)) => report.conflicts.push(path.clone()),
+                (Some(h), None) if sig_eq(h, base_sig) => {
+                    // Guest xóa, host không đổi → chấp nhận xóa.
+                    new_base.remove(path);
+                }
+                (Some(_), None) => report.conflicts.push(path.clone()),
+                (Some(h), Some(w)) if sig_eq(h, base_sig) => {
+                    // Host không đổi → giữ bản guest (đã sửa hay không).
+                    let _ = w;
+                }
+                (Some(h), Some(w)) if sig_eq(w, base_sig) => {
+                    copy_regular(
+                        &workspace_root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR)),
+                        &work_dir,
+                        path,
+                    )?;
+                    new_base.insert(path.clone(), h.clone());
+                    report.copied_to_work.push(path.clone());
+                }
+                (Some(h), Some(w)) if sig_eq(h, w) => {
+                    new_base.insert(path.clone(), h.clone());
+                }
+                (Some(_), Some(_)) => report.conflicts.push(path.clone()),
+            }
+        }
+        // Đường dẫn mới phía host (chưa có trong cơ sở).
+        for (path, host_sig) in &host_now {
+            if base.contains_key(path) {
+                continue;
+            }
+            match work_now.get(path) {
+                None => {
+                    copy_regular(
+                        &workspace_root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR)),
+                        &work_dir,
+                        path,
+                    )?;
+                    new_base.insert(path.clone(), host_sig.clone());
+                    report.copied_to_work.push(path.clone());
+                }
+                Some(w) if sig_eq(w, host_sig) => {
+                    new_base.insert(path.clone(), host_sig.clone());
+                }
+                Some(_) => report.conflicts.push(path.clone()),
+            }
+        }
+        // Guest thêm mới (chỉ có trong work): giữ nguyên, KHÔNG đưa vào cơ sở
+        // cho tới khi nhập về workspace (mark_imported).
+        manifest.base = new_base;
+        manifest.conflicts = report.conflicts.clone();
+        self.save_manifest(&paths, &manifest)?;
+        if !report.conflicts.is_empty() {
+            eprintln!(
+                "[windagent-vm] hợp nhất lượt cho {session_id} có {} xung đột (giữ bản guest trong work): {:?}",
+                report.conflicts.len(),
+                report.conflicts
+            );
+        }
+        Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paths::VmRoot;
+
+    fn setup() -> (VmManager, SessionPaths, PathBuf) {
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-vm-manifest-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = VmRoot::new(tmp.clone());
+        let manager = VmManager::new(root);
+        let paths = manager.paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        (manager, paths, tmp)
+    }
+
+    fn write(path: &Path, text: &str) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("mkdir");
+        }
+        std::fs::write(path, text).expect("write");
+        // Chạm mtime để cache size+mtime không dùng nhầm chữ ký cũ.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    #[test]
+    fn hop_nhat_giu_thay_doi_guest_qua_luot_ke_hien() {
+        // Kịch bản H1: lượt 1 guest sửa a.rs; lượt 2 host không đổi a.rs
+        // nhưng đổi b.rs → a.rs phía guest phải còn, b.rs phải được chép vào.
+        let (manager, paths, tmp) = setup();
+        let ws = tmp.join("ws");
+        write(&ws.join("a.rs"), "a-v1");
+        write(&ws.join("b.rs"), "b-v1");
+        write(&paths.work_dir().join("a.rs"), "a-v1");
+        write(&paths.work_dir().join("b.rs"), "b-v1");
+        manager.stage_manifest("s1", &ws).expect("stage");
+
+        // Lượt 1: guest sửa a.rs trong work (mô phỏng sync từ guest).
+        write(&paths.work_dir().join("a.rs"), "a-guest");
+        // Lượt 2: host chỉ đổi b.rs.
+        write(&ws.join("b.rs"), "b-v2");
+        let report = manager.merge_host_into_work("s1", &ws).expect("merge");
+
+        assert!(report.conflicts.is_empty(), "{report:?}");
+        assert_eq!(
+            std::fs::read_to_string(paths.work_dir().join("a.rs")).expect("read"),
+            "a-guest",
+            "thay đổi của guest bị mất khi hợp nhất lượt 2"
+        );
+        assert_eq!(
+            std::fs::read_to_string(paths.work_dir().join("b.rs")).expect("read"),
+            "b-v2"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn xung_dot_khi_ca_hai_cung_doi() {
+        let (manager, paths, tmp) = setup();
+        let ws = tmp.join("ws");
+        write(&ws.join("a.rs"), "a-v1");
+        write(&paths.work_dir().join("a.rs"), "a-v1");
+        manager.stage_manifest("s1", &ws).expect("stage");
+        write(&ws.join("a.rs"), "a-host");
+        write(&paths.work_dir().join("a.rs"), "a-guest");
+        let report = manager.merge_host_into_work("s1", &ws).expect("merge");
+        assert_eq!(report.conflicts, vec!["a.rs".to_string()]);
+        assert_eq!(
+            std::fs::read_to_string(paths.work_dir().join("a.rs")).expect("read"),
+            "a-guest",
+            "khi xung đột phải giữ bản guest, không đè"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn work_changes_khong_chay_git_tren_config_doc_hai() {
+        // C1: .git/config độc hại trong work\ không bao giờ được thực thi —
+        // host chỉ băm cây. Kiểm chứng: marker không xuất hiện và .git bị bỏ qua.
+        let (manager, paths, tmp) = setup();
+        let ws = tmp.join("ws");
+        write(&ws.join("a.rs"), "a-v1");
+        write(&paths.work_dir().join("a.rs"), "a-v1");
+        manager.stage_manifest("s1", &ws).expect("stage");
+        let marker = tmp.join("pwned");
+        let evil = format!("touch {}", marker.display().to_string().replace('\\', "/"));
+        write(
+            &paths.work_dir().join(".git/config"),
+            &format!("[core]\n\tfsmonitor = {evil}\n"),
+        );
+        write(&paths.work_dir().join("a.rs"), "a-guest");
+        let changes = manager.work_changes("s1").expect("changes");
+        assert!(
+            !marker.exists(),
+            "host đã thực thi lệnh từ .git/config của guest"
+        );
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].path, "a.rs");
+        assert_eq!(changes[0].kind, WorkChangeKind::Modified);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn import_plan_ba_chieu_chan_de_len() {
+        // R2-1(a): cả host và guest cùng sửa khác nhau → xung đột, không chép.
+        // R2-1(b): guest xóa, host đã sửa → xung đột, không xóa bản host.
+        let (manager, paths, tmp) = setup();
+        let ws = tmp.join("ws");
+        write(&ws.join("both.rs"), "v1");
+        write(&ws.join("gone.rs"), "v1");
+        write(&ws.join("guest.rs"), "v1");
+        write(&paths.work_dir().join("both.rs"), "v1");
+        write(&paths.work_dir().join("gone.rs"), "v1");
+        write(&paths.work_dir().join("guest.rs"), "v1");
+        manager.stage_manifest("s1", &ws).expect("stage");
+
+        write(&ws.join("both.rs"), "host");
+        write(&paths.work_dir().join("both.rs"), "guest");
+        std::fs::remove_file(paths.work_dir().join("gone.rs")).expect("guest xóa");
+        write(&ws.join("gone.rs"), "host-edited");
+        write(&paths.work_dir().join("guest.rs"), "guest-edited");
+
+        let plan = manager.import_plan("s1", &ws).expect("plan");
+        assert_eq!(plan.to_copy, vec!["guest.rs".to_string()]);
+        assert!(plan.to_delete.is_empty(), "{plan:?}");
+        assert_eq!(
+            plan.conflicts,
+            vec!["both.rs".to_string(), "gone.rs".to_string()]
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn doi_mtime_khong_tao_thay_doi_gia() {
+        // M2 vòng review: chép bằng std::fs::copy đổi mtime nhưng nội dung
+        // không đổi → không có thay đổi giả (so sánh theo nội dung).
+        let (manager, paths, tmp) = setup();
+        let ws = tmp.join("ws");
+        write(&ws.join("a.rs"), "same-content");
+        manager.stage_manifest("s1", &ws).expect("stage");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::fs::copy(ws.join("a.rs"), paths.work_dir().join("a.rs")).expect("copy");
+        let changes = manager.work_changes("s1").expect("changes");
+        assert!(
+            changes.is_empty(),
+            "mtime đổi sau copy không được thành thay đổi: {changes:?}"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn diff_them_xoa_sua() {
+        let mut base = BTreeMap::new();
+        let sig = |s: &str| FileSig {
+            size: s.len() as u64,
+            mtime_ms: 1,
+            sha256: s.to_string(),
+        };
+        base.insert("keep".to_string(), sig("k"));
+        base.insert("gone".to_string(), sig("g"));
+        let mut now = BTreeMap::new();
+        now.insert("keep".to_string(), sig("k2"));
+        now.insert("new".to_string(), sig("n"));
+        let diff = diff_trees(&base, &now);
+        assert_eq!(diff.len(), 3);
+        assert!(
+            diff.iter()
+                .any(|c| c.path == "gone" && c.kind == WorkChangeKind::Deleted)
+        );
+        assert!(
+            diff.iter()
+                .any(|c| c.path == "new" && c.kind == WorkChangeKind::Added)
+        );
+        assert!(
+            diff.iter()
+                .any(|c| c.path == "keep" && c.kind == WorkChangeKind::Modified)
+        );
+    }
+}
