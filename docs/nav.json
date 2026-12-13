@@ -112,7 +112,10 @@
     {
       "title": "G6 · Máy ảo agent",
       "pages": [
-        { "path": "docs/G6/vm-poc-plan.html", "title": "Kế hoạch PoC máy ảo agent (NVX)" }
+        { "path": "docs/G6/vm-poc-plan.html", "title": "Kế hoạch PoC máy ảo agent (NVX)" },
+        { "path": "docs/G6/poc-results.html", "title": "Kết quả PoC máy ảo agent" },
+        { "path": "docs/G6/agent-in-vm-plan.html", "title": "Kế hoạch áp dụng agent trong máy ảo" },
+        { "path": "docs/G6/implementation-report.html", "title": "Báo cáo triển khai máy ảo agent (V1–V5)" }
       ]
     },
     {
@@ -163,7 +166,8 @@
         { "path": "docs/adr/ADR-G5-009-m2-leftovers.html", "title": "G5-009 · Vết còn lại của M2" },
         { "path": "docs/adr/ADR-G5-010-background-runs-scheduler.html", "title": "G5-010 · Lần chạy nền và lịch" },
         { "path": "docs/adr/ADR-G5-011-acp-client-registry.html", "title": "G5-011 · Client ACP và registry" },
-        { "path": "docs/adr/ADR-G5-012-background-permissions-tray-shell.html", "title": "G5-012 · Quyền chạy nền, khay hệ thống" }
+        { "path": "docs/adr/ADR-G5-012-background-permissions-tray-shell.html", "title": "G5-012 · Quyền chạy nền, khay hệ thống" },
+        { "path": "docs/adr/ADR-G6-001-agent-in-microvm.html", "title": "G6-001 · Agent chạy trong microVM NVX" }
       ]
     },
     {
