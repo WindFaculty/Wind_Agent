@@ -488,6 +488,7 @@ fn m2_host_settings_round_trip_all_new_fields() {
         sandbox: Some(SandboxSettings {
             mode: SandboxMode::JobOnly,
         }),
+        vm: Some(windagent_protocol::v3::VmSettings::default()),
         ui_layout: Some("{\"panels\":[1,2]}".to_string()),
         skills: None,
         mcp_servers: None,
@@ -560,6 +561,8 @@ fn m3a_protocol_types_round_trip_and_reject_unknown_fields() {
         model_ref: model("openrouter", "flint"),
         title: Some("Plan".to_string()),
         mode: Some(SessionMode::Plan),
+        execution: Some(windagent_protocol::v3::SessionExecution::Vm),
+        vm: None,
     });
     round_trip_strict(&SessionSetModeParams {
         session_id: SessionId::from("ses-1"),
@@ -1047,6 +1050,7 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
         sandbox: Some(SandboxSettings {
             mode: SandboxMode::Restricted,
         }),
+        vm: None,
         ui_layout: None,
         skills: Some(SkillsSettings {
             states: vec![SkillStateEntry {

@@ -254,6 +254,20 @@ pub fn prepare_params(
         ClientMethod::AcpRegistry => typed_params::<AcpRegistryParams>(params),
         ClientMethod::AcpAgentsList => typed_params::<AcpAgentsListParams>(params),
         ClientMethod::AcpAgentsProbe => typed_params::<AcpAgentsProbeParams>(params),
+        ClientMethod::VmStatus => typed_params::<windagent_protocol::v3::VmStatusParams>(params),
+        ClientMethod::VmStop => typed_params::<windagent_protocol::v3::VmStopParams>(params),
+        ClientMethod::VmKill => typed_params::<windagent_protocol::v3::VmKillParams>(params),
+        ClientMethod::VmResize => typed_params::<windagent_protocol::v3::VmResizeParams>(params),
+        ClientMethod::VmSetNetwork => {
+            typed_params::<windagent_protocol::v3::VmSetNetworkParams>(params)
+        }
+        ClientMethod::VmImport => typed_params::<windagent_protocol::v3::VmImportParams>(params),
+        ClientMethod::VmExport => typed_params::<windagent_protocol::v3::VmExportParams>(params),
+        ClientMethod::VmDelete => typed_params::<windagent_protocol::v3::VmDeleteParams>(params),
+        ClientMethod::VmLog => typed_params::<windagent_protocol::v3::VmLogParams>(params),
+        ClientMethod::VmResolveConflict => {
+            typed_params::<windagent_protocol::v3::VmResolveConflictParams>(params)
+        }
     }
 }
 

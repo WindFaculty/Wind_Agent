@@ -85,8 +85,12 @@ fn spawn_turn(
     let session = Arc::clone(&actor.session);
     let workspace = state.workspace(&actor.workspace_id);
     tokio::spawn(async move {
+        // G6: đồng bộ workspace → VM đầu lượt (chỉ khi phiên có máy ảo).
+        state.vm.sync_turn_start(&state, &actor).await;
         let _ = session.run_turn(&turn_id, Arc::clone(&state.gateway)).await;
         let _ = session.flush().await;
+        // G6: đồng bộ ngược guest → work\ cuối lượt để có diff mới nhất.
+        state.vm.sync_turn_end(&state, &actor).await;
         actor.index_now().await;
         if let Some(workspace) = workspace {
             workspace.end_turn(&turn_id).await;
@@ -102,6 +106,7 @@ async fn new_session(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let workspace = require_workspace(state, &params.workspace_id).await?;
     validate_model(state, &params.model_ref).await?;
+    let model_ref = params.model_ref.clone();
     let actor = SessionActor::create(
         Arc::clone(state),
         workspace,
@@ -112,6 +117,17 @@ async fn new_session(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     .await?;
     let session_id = actor.session.id().clone();
     state.register_session(Arc::clone(&actor));
+    // G6: phiên chạy trong máy ảo — gắn backend, cấp cổng gateway (V4).
+    // Máy ảo boot lười ở lần exec đầu; lỗi WHP/gói làm `session/new` lỗi rõ ràng.
+    if params.execution == Some(windagent_protocol::v3::SessionExecution::Vm)
+        && let Err(code) = state
+            .vm
+            .attach_session(state, &actor, params.vm.as_ref(), &model_ref)
+            .await
+    {
+        state.unregister_session(&session_id);
+        return Err(code);
+    }
     to_value(SessionNewResult { session_id })
 }
 
@@ -324,6 +340,9 @@ async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     actor.cancel_running().await;
     let session_id = actor.session.id().clone();
     state.unregister_session(&session_id);
+    // G6: thu hồi token gateway + dừng quota watcher của phiên (dữ liệu VM
+    // giữ nguyên trong Root_Agent để rollback/xem lại nếu cần).
+    state.vm.cleanup_session(session_id.as_str()).await;
     actor.close().await;
     let access = state.index.access().await?;
     windagent_store::retention::delete_session(&access.writer, &session_id)

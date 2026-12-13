@@ -229,7 +229,17 @@ export type ClientMethod =
   | "manager/summary"
   | "acp/registry"
   | "acp/agents/list"
-  | "acp/agents/probe";
+  | "acp/agents/probe"
+  | "vm/status"
+  | "vm/stop"
+  | "vm/kill"
+  | "vm/resize"
+  | "vm/set_network"
+  | "vm/import"
+  | "vm/export"
+  | "vm/delete"
+  | "vm/log"
+  | "vm/resolve_conflict";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ContentBlock".
@@ -595,6 +605,13 @@ export type ScheduleTrigger =
       type: "cron";
     };
 /**
+ * Nơi một phiên thực thi công cụ chạy lệnh của agent.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SessionExecution".
+ */
+export type SessionExecution = "host" | "vm";
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SessionUpdate".
  */
@@ -849,6 +866,27 @@ export type StorageMode = "app_data" | "workspace";
  * via the `definition` "UsageGroupBy".
  */
 export type UsageGroupBy = "day" | "provider" | "model";
+/**
+ * Lựa chọn giữ bản nào khi một đường dẫn xung đột đồng bộ ba chiều.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmConflictChoice".
+ */
+export type VmConflictChoice = "host" | "guest";
+/**
+ * Trạng thái máy ảo của một phiên.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmState".
+ */
+export type VmState = "creating" | "running" | "stopped" | "attaching" | "error" | "not_created";
+/**
+ * Preset mạng của máy ảo (khớp preset trong `windagent-vm`).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmNetworkPreset".
+ */
+export type VmNetworkPreset = "default" | "proxy_only" | "offline";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "WorkspaceUpdate".
@@ -1878,6 +1916,7 @@ export interface HostSettings {
    * Persisted Monaco layout; the host caps it at 64 KiB.
    */
   ui_layout?: string;
+  vm?: VmSettings;
   web_search?: WebSearchSettings;
   worktree_check_command?: string;
 }
@@ -1993,6 +2032,48 @@ export interface TraySettings {
   notify_done?: boolean;
   notify_failed?: boolean;
   notify_needs_approval?: boolean;
+}
+/**
+ * Cấu hình máy ảo mặc định của host / ghi đè theo phiên.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmSettings".
+ */
+export interface VmSettings {
+  /**
+   * Gốc dữ liệu máy ảo (chứa `sessions/` và `runtime/`). Vắng =
+   * `WINDAGENT_VM_DATA_ROOT` hoặc mặc định trong profile của host.
+   */
+  data_root?: string;
+  /**
+   * Preset mạng của máy ảo (khớp preset trong `windagent-vm`).
+   */
+  network?: "default" | "proxy_only" | "offline";
+  /**
+   * Số vCPU (mặc định 2).
+   */
+  processors: number;
+  /**
+   * RAM guest tính bằng MiB (mặc định 4096).
+   */
+  ram_mib: number;
+  /**
+   * Bật root trong guest bằng bản vá nvx (mặc định tắt).
+   */
+  root_workload?: boolean;
+  /**
+   * Thư mục gói nvx đã ghim. Vắng = `<data_root>/runtime/nvx-v0.1.0-dev.e4854584a9a4`.
+   */
+  runtime_root?: string;
+  /**
+   * Kích thước scratch khi tạo mới, GiB (mặc định 8, tệp thưa).
+   */
+  scratch_gib: number;
+  /**
+   * Ảnh scratch mẫu đã bake toolchain (tùy chọn).
+   */
+  scratch_template?: string;
+  work_quota_mib?: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -2983,9 +3064,11 @@ export interface SessionLoadResult {
  * via the `definition` "SessionNewParams".
  */
 export interface SessionNewParams {
+  execution?: SessionExecution;
   mode?: SessionMode;
   model_ref: ModelRef;
   title?: string;
+  vm?: VmSettings;
   workspace_id: string;
 }
 /**
@@ -3301,6 +3384,202 @@ export interface UsageSummaryParams {
  */
 export interface UsageSummaryResult {
   groups: UsageGroup[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDeleteParams".
+ */
+export interface VmDeleteParams {
+  /**
+   * true = xóa cả thư mục dữ liệu của phiên trong `sessions/`.
+   */
+  delete_data?: boolean;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDeleteResult".
+ */
+export interface VmDeleteResult {
+  ok: boolean;
+  state: VmState;
+}
+/**
+ * Đưa thay đổi từ guest về thư mục chia sẻ `work\` của host (chưa áp vào
+ * workspace thật — dùng `vm/import` cho bước đó).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExportParams".
+ */
+export interface VmExportParams {
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExportResult".
+ */
+export interface VmExportResult {
+  /**
+   * Số mục thay đổi trong `work\` so với bản clone ban đầu (git status).
+   */
+  files_changed: number;
+  session_id: string;
+}
+/**
+ * Xuất về `work\` rồi nhập vào workspace thật (đây là ranh giới duyệt của
+ * người dùng; host đọc/kopi kiểu không-theo-symlink).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmImportParams".
+ */
+export interface VmImportParams {
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmImportResult".
+ */
+export interface VmImportResult {
+  /**
+   * Đường dẫn xung đột ba chiều (host và guest cùng đổi khác nhau) —
+   * các tệp này KHÔNG bị ghi đè; người dùng giải quyết rồi nhập lại (R2-1).
+   */
+  conflicts?: string[];
+  files_changed: SafeU64;
+  files_deleted: SafeU64;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmKillParams".
+ */
+export interface VmKillParams {
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmKillResult".
+ */
+export interface VmKillResult {
+  session_id: string;
+  state: VmState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmLogParams".
+ */
+export interface VmLogParams {
+  session_id: string;
+  tail_lines?: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmLogResult".
+ */
+export interface VmLogResult {
+  lines: string[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmResizeParams".
+ */
+export interface VmResizeParams {
+  ram_mib: SafeU64;
+  session_id: string;
+  vcpu: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmResizeResult".
+ */
+export interface VmResizeResult {
+  session_id: string;
+  state: VmState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmResolveConflictParams".
+ */
+export interface VmResolveConflictParams {
+  keep: VmConflictChoice;
+  /**
+   * Đường dẫn tương đối (dùng `/`) đang xung đột.
+   */
+  path: string;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmResolveConflictResult".
+ */
+export interface VmResolveConflictResult {
+  path: string;
+  resolved: boolean;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmSetNetworkParams".
+ */
+export interface VmSetNetworkParams {
+  preset: VmNetworkPreset;
+  proxy_port?: SafeU64;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmSetNetworkResult".
+ */
+export interface VmSetNetworkResult {
+  session_id: string;
+  state: VmState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmStatusParams".
+ */
+export interface VmStatusParams {
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmStatusResult".
+ */
+export interface VmStatusResult {
+  /**
+   * Đường dẫn đang xung đột đồng bộ ba chiều (để UI hiện lựa chọn
+   * giữ bản host/bản guest). Rỗng khi không có xung đột.
+   */
+  conflicts?: string[];
+  cpu_percent_x100?: SafeU64;
+  message?: string;
+  pid?: SafeU64;
+  preset: VmNetworkPreset;
+  ram_bytes?: SafeU64;
+  root: boolean;
+  scratch_used_bytes?: SafeU64;
+  session_id: string;
+  state: VmState;
+  work_used_bytes?: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmStopParams".
+ */
+export interface VmStopParams {
+  /**
+   * true = kill cứng thay vì dừng êm qua agent.
+   */
+  force?: boolean;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmStopResult".
+ */
+export interface VmStopResult {
+  session_id: string;
+  state: VmState;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

@@ -124,6 +124,7 @@ async fn tool(session: &Arc<Session>, name: &str, args: Value) -> ToolOutcome {
         secret_approved: false,
         network_approved: false,
         bash_job_only_approved: false,
+        vm: None,
     };
     session
         .tool(name)

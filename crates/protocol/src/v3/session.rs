@@ -126,6 +126,20 @@ pub struct SessionNewParams {
         deserialize_with = "optional::deserialize"
     )]
     pub mode: Option<SessionMode>,
+    /// Nơi thực thi lệnh của phiên: host (mặc định) hoặc máy ảo (G6).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub execution: Option<super::vm::SessionExecution>,
+    /// Ghi đè cấu hình máy ảo cho phiên này (chỉ ý nghĩa khi `execution=vm`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub vm: Option<super::vm::VmSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

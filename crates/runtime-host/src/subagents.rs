@@ -133,6 +133,12 @@ impl HostSubagents {
             actor.session.set_background_options(options);
         }
         state.register_session(Arc::clone(&actor));
+        // G6: sub-agent chạy trong cùng máy ảo với phiên cha (ADR-G6-001).
+        // Lưu ý đợt V2: isolation Worktree chưa có bản guest riêng — con vẫn
+        // dùng chung /tmp/work của cha (guest_cwd rơi về mặc định).
+        if let Some(vm_exec) = parent.vm_exec() {
+            actor.session.set_vm_exec(vm_exec);
+        }
         let mut registry = parent
             .tool_registry()
             .unwrap_or_else(|_| ToolRegistry::m1());

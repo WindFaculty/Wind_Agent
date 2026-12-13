@@ -1478,7 +1478,17 @@
         "manager/summary",
         "acp/registry",
         "acp/agents/list",
-        "acp/agents/probe"
+        "acp/agents/probe",
+        "vm/status",
+        "vm/stop",
+        "vm/kill",
+        "vm/resize",
+        "vm/set_network",
+        "vm/import",
+        "vm/export",
+        "vm/delete",
+        "vm/log",
+        "vm/resolve_conflict"
       ],
       "type": "string"
     },
@@ -2723,6 +2733,9 @@
         "ui_layout": {
           "description": "Persisted Monaco layout; the host caps it at 64 KiB.",
           "type": "string"
+        },
+        "vm": {
+          "$ref": "#/$defs/VmSettings"
         },
         "web_search": {
           "$ref": "#/$defs/WebSearchSettings"
@@ -5438,6 +5451,21 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "SessionExecution": {
+      "description": "Nơi một phiên thực thi công cụ chạy lệnh của agent.",
+      "oneOf": [
+        {
+          "const": "host",
+          "description": "Chạy trên host với sandbox hiện tại (ADR-G4-006). Mặc định.",
+          "type": "string"
+        },
+        {
+          "const": "vm",
+          "description": "Chạy trong microVM NVX của phiên với toàn quyền trong guest (ADR-G6-001).",
+          "type": "string"
+        }
+      ]
+    },
     "SessionItem": {
       "additionalProperties": false,
       "properties": {
@@ -5547,6 +5575,9 @@
     "SessionNewParams": {
       "additionalProperties": false,
       "properties": {
+        "execution": {
+          "$ref": "#/$defs/SessionExecution"
+        },
         "mode": {
           "$ref": "#/$defs/SessionMode"
         },
@@ -5555,6 +5586,9 @@
         },
         "title": {
           "type": "string"
+        },
+        "vm": {
+          "$ref": "#/$defs/VmSettings"
         },
         "workspace_id": {
           "type": "string"
@@ -7306,6 +7340,470 @@
         "sha256",
         "size",
         "mtime_ms"
+      ],
+      "type": "object"
+    },
+    "VmConflictChoice": {
+      "description": "Lựa chọn giữ bản nào khi một đường dẫn xung đột đồng bộ ba chiều.",
+      "oneOf": [
+        {
+          "const": "host",
+          "description": "Giữ bản workspace (host), bỏ bản guest trong `work\\`.",
+          "type": "string"
+        },
+        {
+          "const": "guest",
+          "description": "Nhập bản guest vào workspace (qua ChangeSet như import thường).",
+          "type": "string"
+        }
+      ]
+    },
+    "VmDeleteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "delete_data": {
+          "default": false,
+          "description": "true = xóa cả thư mục dữ liệu của phiên trong `sessions/`.",
+          "type": "boolean"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmDeleteResult": {
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/VmState"
+        }
+      },
+      "required": [
+        "ok",
+        "state"
+      ],
+      "type": "object"
+    },
+    "VmExportParams": {
+      "additionalProperties": false,
+      "description": "Đưa thay đổi từ guest về thư mục chia sẻ `work\\` của host (chưa áp vào\nworkspace thật — dùng `vm/import` cho bước đó).",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmExportResult": {
+      "additionalProperties": false,
+      "properties": {
+        "files_changed": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Số mục thay đổi trong `work\\` so với bản clone ban đầu (git status)."
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "files_changed"
+      ],
+      "type": "object"
+    },
+    "VmImportParams": {
+      "additionalProperties": false,
+      "description": "Xuất về `work\\` rồi nhập vào workspace thật (đây là ranh giới duyệt của\nngười dùng; host đọc/kopi kiểu không-theo-symlink).",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmImportResult": {
+      "additionalProperties": false,
+      "properties": {
+        "conflicts": {
+          "default": [],
+          "description": "Đường dẫn xung đột ba chiều (host và guest cùng đổi khác nhau) —\ncác tệp này KHÔNG bị ghi đè; người dùng giải quyết rồi nhập lại (R2-1).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "files_changed": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "files_deleted": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "files_changed",
+        "files_deleted"
+      ],
+      "type": "object"
+    },
+    "VmKillParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmKillResult": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/VmState"
+        }
+      },
+      "required": [
+        "session_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "VmLogParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "tail_lines": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmLogResult": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "lines"
+      ],
+      "type": "object"
+    },
+    "VmNetworkPreset": {
+      "description": "Preset mạng của máy ảo (khớp preset trong `windagent-vm`).",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "Internet mở, LAN/metadata bị chặn, host-loopback chỉ mở cổng gateway.",
+          "type": "string"
+        },
+        {
+          "const": "proxy_only",
+          "description": "Chỉ ra ngoài qua proxy của host (đổi preset cần boot lại VM).",
+          "type": "string"
+        },
+        {
+          "const": "offline",
+          "description": "Không có đường mạng ra ngoài.",
+          "type": "string"
+        }
+      ]
+    },
+    "VmResizeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "ram_mib": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "vcpu": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "session_id",
+        "vcpu",
+        "ram_mib"
+      ],
+      "type": "object"
+    },
+    "VmResizeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/VmState"
+        }
+      },
+      "required": [
+        "session_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "VmResolveConflictParams": {
+      "additionalProperties": false,
+      "properties": {
+        "keep": {
+          "$ref": "#/$defs/VmConflictChoice"
+        },
+        "path": {
+          "description": "Đường dẫn tương đối (dùng `/`) đang xung đột.",
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "path",
+        "keep"
+      ],
+      "type": "object"
+    },
+    "VmResolveConflictResult": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "path",
+        "resolved"
+      ],
+      "type": "object"
+    },
+    "VmSetNetworkParams": {
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "$ref": "#/$defs/VmNetworkPreset"
+        },
+        "proxy_port": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "preset"
+      ],
+      "type": "object"
+    },
+    "VmSetNetworkResult": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/VmState"
+        }
+      },
+      "required": [
+        "session_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "VmSettings": {
+      "additionalProperties": false,
+      "description": "Cấu hình máy ảo mặc định của host / ghi đè theo phiên.",
+      "properties": {
+        "data_root": {
+          "description": "Gốc dữ liệu máy ảo (chứa `sessions/` và `runtime/`). Vắng =\n`WINDAGENT_VM_DATA_ROOT` hoặc mặc định trong profile của host.",
+          "type": "string"
+        },
+        "network": {
+          "$ref": "#/$defs/VmNetworkPreset",
+          "default": "default"
+        },
+        "processors": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Số vCPU (mặc định 2)."
+        },
+        "ram_mib": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "RAM guest tính bằng MiB (mặc định 4096)."
+        },
+        "root_workload": {
+          "default": false,
+          "description": "Bật root trong guest bằng bản vá nvx (mặc định tắt).",
+          "type": "boolean"
+        },
+        "runtime_root": {
+          "description": "Thư mục gói nvx đã ghim. Vắng = `<data_root>/runtime/nvx-v0.1.0-dev.e4854584a9a4`.",
+          "type": "string"
+        },
+        "scratch_gib": {
+          "$ref": "#/$defs/SafeU64",
+          "description": "Kích thước scratch khi tạo mới, GiB (mặc định 8, tệp thưa)."
+        },
+        "scratch_template": {
+          "description": "Ảnh scratch mẫu đã bake toolchain (tùy chọn).",
+          "type": "string"
+        },
+        "work_quota_mib": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "processors",
+        "ram_mib",
+        "scratch_gib"
+      ],
+      "type": "object"
+    },
+    "VmState": {
+      "description": "Trạng thái máy ảo của một phiên.",
+      "enum": [
+        "creating",
+        "running",
+        "stopped",
+        "attaching",
+        "error",
+        "not_created"
+      ],
+      "type": "string"
+    },
+    "VmStatusParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmStatusResult": {
+      "additionalProperties": false,
+      "properties": {
+        "conflicts": {
+          "default": [],
+          "description": "Đường dẫn đang xung đột đồng bộ ba chiều (để UI hiện lựa chọn\ngiữ bản host/bản guest). Rỗng khi không có xung đột.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cpu_percent_x100": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "message": {
+          "type": "string"
+        },
+        "pid": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "preset": {
+          "$ref": "#/$defs/VmNetworkPreset"
+        },
+        "ram_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "root": {
+          "type": "boolean"
+        },
+        "scratch_used_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/VmState"
+        },
+        "work_used_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "session_id",
+        "state",
+        "preset",
+        "root"
+      ],
+      "type": "object"
+    },
+    "VmStopParams": {
+      "additionalProperties": false,
+      "properties": {
+        "force": {
+          "default": false,
+          "description": "true = kill cứng thay vì dừng êm qua agent.",
+          "type": "boolean"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmStopResult": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/VmState"
+        }
+      },
+      "required": [
+        "session_id",
+        "state"
       ],
       "type": "object"
     },

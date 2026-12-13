@@ -1523,6 +1523,60 @@ async fn loopback_calls_charge_budgets_and_record_external_agent_source() {
     lease.release().await;
 }
 
+#[tokio::test]
+async fn loopback_guest_lease_over_budget_never_charges_paid_model() {
+    // G6 T3: lease kiểu guest VM (token loopback gắn session thật) không
+    // bypass ngân sách. Với hạn tổng bằng 0, cuộc gọi tới model paid không
+    // được phát sinh chi phí: hoặc bị chặn 402, hoặc hạ xuống model free —
+    // và mọi usage record đều gắn đúng session của lease.
+    let budgets = vec![Budget {
+        id: "total-zero".to_string(),
+        scope: BudgetScope::Total,
+        provider_id: None,
+        period: BudgetPeriod::Day,
+        limit_usd: "0".to_string(),
+    }];
+    let harness = build_harness(false, budgets).await;
+    let lease = harness
+        .loopback
+        .acquire(run_for(
+            "s-vm-guest",
+            "vm-gateway-s-vm-guest",
+            model_ref("up-chat", "chat-model"),
+        ))
+        .await
+        .expect("lease");
+    let http = reqwest::Client::new();
+    let resp = http
+        .post(format!("{}/v1/chat/completions", lease.base_url()))
+        .bearer_auth(lease.token())
+        .json(&json!({
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .expect("over-budget call");
+    let statuses = harness.gateway.budget_status();
+    assert_eq!(statuses.len(), 1);
+    assert_eq!(
+        statuses[0].spent_usd,
+        "0",
+        "guest không được phát sinh chi phí paid khi vượt ngân sách (HTTP {})",
+        resp.status()
+    );
+    let records = harness.usage.records();
+    assert!(
+        records.iter().all(|r| r
+            .session_id
+            .as_ref()
+            .is_some_and(|s| s.as_str() == "s-vm-guest")),
+        "mọi usage record phải gắn với session của lease: {records:?}"
+    );
+    lease.release().await;
+}
+
 // ---------------------------------------------------------------------------
 // Overhead measurement excluding upstream (NFR-M2-001)
 // ---------------------------------------------------------------------------

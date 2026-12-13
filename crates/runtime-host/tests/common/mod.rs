@@ -563,7 +563,7 @@ impl HostProcess {
                 "requested_capabilities": [
                     "workspace", "fs", "session", "permission", "changeset",
                     "models", "credentials", "usage", "settings", "agents", "blob", "hooks",
-                    "schedules", "runs"
+                    "schedules", "runs", "vm"
                 ],
             }),
         );

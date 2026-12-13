@@ -302,6 +302,8 @@ pub struct Session {
     browser_search: Mutex<Option<Arc<dyn windagent_gateway::search::BrowserSearchBackend>>>,
     lsp_service: Mutex<Option<Arc<dyn crate::lsp::LspService>>>,
     checkpoint_service: Mutex<Option<Arc<dyn CheckpointService>>>,
+    /// Backend máy ảo của phiên (G6); `None` = chạy trên host như cũ.
+    vm_exec: Mutex<Option<Arc<dyn crate::vm_exec::VmExec>>>,
     turn_checkpoint: Mutex<TurnCheckpointState>,
     checkpoint_shutdown: CancellationToken,
     context_window: AtomicU64,
@@ -376,6 +378,7 @@ impl Session {
             browser_search: Mutex::new(None),
             lsp_service: Mutex::new(None),
             checkpoint_service: Mutex::new(None),
+            vm_exec: Mutex::new(None),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(
@@ -614,6 +617,7 @@ impl Session {
             browser_search: Mutex::new(None),
             lsp_service: Mutex::new(None),
             checkpoint_service: Mutex::new(None),
+            vm_exec: Mutex::new(None),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
@@ -1117,6 +1121,30 @@ impl Session {
     pub fn set_protocol(&self, protocol: Protocol) -> Result<(), SessionError> {
         *self.lock(&self.protocol)? = protocol;
         Ok(())
+    }
+
+    /// Gắn backend máy ảo cho phiên này (G6). Từ đây `run_command` chạy
+    /// trong microVM của phiên thay vì trên host.
+    pub fn set_vm_exec(&self, vm_exec: Arc<dyn crate::vm_exec::VmExec>) {
+        *self
+            .vm_exec
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(vm_exec);
+    }
+
+    pub fn vm_exec(&self) -> Option<Arc<dyn crate::vm_exec::VmExec>> {
+        self.vm_exec
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Gỡ backend máy ảo (phiên quay về chế độ host).
+    pub fn clear_vm_exec(&self) {
+        *self
+            .vm_exec
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     pub fn title(&self) -> Result<String, SessionError> {

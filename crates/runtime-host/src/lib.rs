@@ -17,4 +17,5 @@ pub mod state;
 pub mod subagents;
 pub mod supervisor;
 pub mod tool;
+pub mod vm;
 pub mod win32;

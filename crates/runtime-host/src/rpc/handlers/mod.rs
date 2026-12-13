@@ -10,6 +10,7 @@ mod m3b;
 mod misc;
 mod session;
 pub(crate) mod skills;
+mod vm;
 mod workspace;
 
 use std::sync::Arc;
@@ -65,6 +66,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, m3b::register_schedules);
     register_group(&mut router, m3b::register_runs);
     register_group(&mut router, m3b::register_acp);
+    register_group(&mut router, vm::register);
 
     #[cfg(feature = "g2-test-directives")]
     router.register(

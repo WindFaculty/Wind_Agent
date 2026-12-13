@@ -26,6 +26,7 @@ pub mod session;
 pub mod settings;
 pub mod skills;
 pub mod usage;
+pub mod vm;
 pub mod workspace;
 
 pub use browser::*;
@@ -50,6 +51,7 @@ pub use session::*;
 pub use settings::*;
 pub use skills::*;
 pub use usage::*;
+pub use vm::*;
 pub use workspace::*;
 
 use schemars::JsonSchema;
@@ -246,6 +248,26 @@ pub enum ClientMethod {
     AcpAgentsList,
     #[serde(rename = "acp/agents/probe")]
     AcpAgentsProbe,
+    #[serde(rename = "vm/status")]
+    VmStatus,
+    #[serde(rename = "vm/stop")]
+    VmStop,
+    #[serde(rename = "vm/kill")]
+    VmKill,
+    #[serde(rename = "vm/resize")]
+    VmResize,
+    #[serde(rename = "vm/set_network")]
+    VmSetNetwork,
+    #[serde(rename = "vm/import")]
+    VmImport,
+    #[serde(rename = "vm/export")]
+    VmExport,
+    #[serde(rename = "vm/delete")]
+    VmDelete,
+    #[serde(rename = "vm/log")]
+    VmLog,
+    #[serde(rename = "vm/resolve_conflict")]
+    VmResolveConflict,
 }
 
 impl ClientMethod {
@@ -346,6 +368,16 @@ impl ClientMethod {
             Self::AcpRegistry => ACP_REGISTRY,
             Self::AcpAgentsList => ACP_AGENTS_LIST,
             Self::AcpAgentsProbe => ACP_AGENTS_PROBE,
+            Self::VmStatus => VM_STATUS,
+            Self::VmStop => VM_STOP,
+            Self::VmKill => VM_KILL,
+            Self::VmResize => VM_RESIZE,
+            Self::VmSetNetwork => VM_SET_NETWORK,
+            Self::VmImport => VM_IMPORT,
+            Self::VmExport => VM_EXPORT,
+            Self::VmDelete => VM_DELETE,
+            Self::VmLog => VM_LOG,
+            Self::VmResolveConflict => VM_RESOLVE_CONFLICT,
         }
     }
 
@@ -453,6 +485,16 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         ClientMethod::AcpRegistry | ClientMethod::AcpAgentsList | ClientMethod::AcpAgentsProbe => {
             "acp"
         }
+        ClientMethod::VmStatus
+        | ClientMethod::VmStop
+        | ClientMethod::VmKill
+        | ClientMethod::VmResize
+        | ClientMethod::VmSetNetwork
+        | ClientMethod::VmImport
+        | ClientMethod::VmExport
+        | ClientMethod::VmDelete
+        | ClientMethod::VmLog
+        | ClientMethod::VmResolveConflict => "vm",
     }
 }
 
@@ -557,6 +599,16 @@ mod tests {
             ClientMethod::AcpRegistry,
             ClientMethod::AcpAgentsList,
             ClientMethod::AcpAgentsProbe,
+            ClientMethod::VmStatus,
+            ClientMethod::VmStop,
+            ClientMethod::VmKill,
+            ClientMethod::VmResize,
+            ClientMethod::VmSetNetwork,
+            ClientMethod::VmImport,
+            ClientMethod::VmExport,
+            ClientMethod::VmDelete,
+            ClientMethod::VmLog,
+            ClientMethod::VmResolveConflict,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -573,6 +625,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 94);
+        assert_eq!(names.len(), 104);
     }
 }

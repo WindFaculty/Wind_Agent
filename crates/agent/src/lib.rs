@@ -26,6 +26,7 @@ pub mod skills;
 pub mod subagent;
 pub mod tools;
 pub mod turn;
+pub mod vm_exec;
 
 pub use checkpoint::{CapturedCheckpoint, CheckpointService};
 pub use context::{

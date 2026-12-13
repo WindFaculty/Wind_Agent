@@ -33,6 +33,7 @@ windagent-platform.workspace = true
 windagent-policy.workspace = true
 windagent-protocol.workspace = true
 windagent-store.workspace = true
+windagent-vm.workspace = true
 windagent-workspace.workspace = true
 zeroize.workspace = true
 

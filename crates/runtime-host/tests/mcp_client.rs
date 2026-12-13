@@ -1031,6 +1031,7 @@ async fn policy_auto_ask_remember_schema_change_and_plan_mode_gate() {
         secret_approved: false,
         network_approved: false,
         bash_job_only_approved: false,
+        vm: None,
     };
     let actions = write_tool
         .actions(&json!({"text": "hi"}), &dummy_ctx)
@@ -1854,6 +1855,7 @@ async fn nfr_m3a_006_echo_call_overhead_under_5ms() {
         secret_approved: false,
         network_approved: false,
         bash_job_only_approved: false,
+        vm: None,
     };
 
     // Warmup 5 calls.

@@ -916,6 +916,7 @@ impl Session {
             secret_approved: false,
             network_approved: false,
             bash_job_only_approved: false,
+            vm: self.vm_exec(),
         };
         let actions = match tool.actions(args, &base_ctx) {
             Ok(actions) => actions,
@@ -1211,6 +1212,7 @@ impl Session {
             network_approved,
             // Deny, cancel and pending background prompts all returned above.
             bash_job_only_approved: asks_for_bash,
+            vm: self.vm_exec(),
         };
         let mut outcome = tool.execute(&ctx, args.clone()).await;
         if cancel.is_cancelled() {

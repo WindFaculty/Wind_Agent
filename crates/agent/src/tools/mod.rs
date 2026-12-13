@@ -179,6 +179,9 @@ pub struct ToolContext {
     pub network_approved: bool,
     /// A one-time policy decision for this Bash command, never a session grant.
     pub bash_job_only_approved: bool,
+    /// Backend máy ảo của phiên (G6); `Some` thì `run_command` chạy trong
+    /// microVM với toàn quyền trong guest, bỏ qua phân loại lệnh phía host.
+    pub vm: Option<std::sync::Arc<dyn crate::vm_exec::VmExec>>,
 }
 
 impl ToolContext {

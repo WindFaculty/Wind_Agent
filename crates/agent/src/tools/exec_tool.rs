@@ -17,6 +17,7 @@ use crate::exec::{
     self, ExecError, OutputPreview, OutputSink, RunSpec, RunStatus, SandboxBackend, SandboxSpec,
 };
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::vm_exec::{VmExec, VmExecRequest};
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -71,9 +72,9 @@ impl Tool for RunCommand {
         MANIFEST.get_or_init(|| ToolManifest {
             name: "run_command".to_string(),
             description: if exec::default_shell() == Shell::Bash {
-                "Primary tool in Normal mode for workspace exploration, search, reading, Git, builds and tests. Defaults to Git Bash. Pass a direct command, e.g. rg -n TODO src | head -50. Each call starts fresh. Bash requires one-time approval to run outside restricted (job_only). Use read_file before editing and dedicated tools for edits. Output is capped.".to_string()
+                "Primary tool in Normal mode for workspace exploration, search, reading, Git, builds and tests. Defaults to Git Bash. Pass a direct command, e.g. rg -n TODO src | head -50. Each call starts fresh. Bash requires one-time approval to run outside restricted (job_only). Use read_file before editing and dedicated tools for edits. Output is capped. In a VM session this runs inside the session microVM with full guest access (bash only; pwsh/cmd are rejected) and needs no per-command approval.".to_string()
             } else {
-                "Run a workspace command, build or test in Normal mode. Defaults to PowerShell. Git Bash is unavailable. Output is capped. Restricted by default. network: true requires approval.".to_string()
+                "Run a workspace command, build or test in Normal mode. Defaults to PowerShell. Git Bash is unavailable. Output is capped. Restricted by default. network: true requires approval. In a VM session this runs inside the session microVM with full guest access (bash only; pwsh/cmd are rejected) and needs no per-command approval.".to_string()
             },
             parameters: params_schema::<RunCommandParams>(),
             kind: ToolKind::Exec,
@@ -85,6 +86,25 @@ impl Tool for RunCommand {
         let params: RunCommandParams =
             serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
         let shell = params.effective_shell();
+        if ctx.vm.is_some() {
+            // M5 (review G6): guest chỉ có bash — shell pwsh/cmd tường minh
+            // phải lỗi rõ ràng thay vì bị âm thầm đổi thành bash. Bỏ trống
+            // shell thì mặc định bash trong guest kể cả khi host không có Git Bash.
+            match params.shell {
+                Some(CommandShell::Pwsh) | Some(CommandShell::Cmd) => {
+                    return Err(
+                        "Máy ảo của phiên chỉ hỗ trợ shell bash. Hãy chạy lại không truyền shell (hoặc shell: bash)."
+                            .to_string(),
+                    );
+                }
+                _ => {}
+            }
+            // Máy ảo là ranh giới cô lập (ADR-G6-001): không phân loại lệnh
+            // bằng văn bản và không thẻ duyệt từng lệnh. Mode gate
+            // Plan/Spec vẫn chạy sau actions() như cũ; các ranh giới duyệt
+            // còn lại (nhập ChangeSet, git push, tạo/xóa VM) nằm ở host.
+            return Ok(vec![Action::Other]);
+        }
         if shell == Shell::Bash {
             if exec::default_shell() != Shell::Bash {
                 return Err("Không tìm thấy Git Bash. Hãy chọn shell pwsh hoặc cmd.".to_string());
@@ -128,6 +148,9 @@ impl Tool for RunCommand {
                 Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
             };
             let shell = params.effective_shell();
+            if let Some(vm) = ctx.vm.clone() {
+                return execute_in_vm(ctx, vm, params).await;
+            }
             let cwd = match resolve_cwd(ctx, params.cwd.as_deref()) {
                 Ok(cwd) => cwd,
                 Err(error) => return ToolOutcome::error(error.to_string()),
@@ -291,6 +314,109 @@ impl Tool for RunCommand {
 
 struct CasSink {
     objects: ObjectStore,
+}
+
+/// Chạy lệnh trong máy ảo của phiên (G6 đợt V2). Định dạng output và ghi
+/// audit bám theo đường host; stdout/stderr của guest được nối tiếp nhau
+/// (stdout trước) rồi cắt head/tail như Capture phía host.
+async fn execute_in_vm(
+    ctx: &ToolContext,
+    vm: std::sync::Arc<dyn VmExec>,
+    params: RunCommandParams,
+) -> ToolOutcome {
+    let cwd = match resolve_cwd(ctx, params.cwd.as_deref()) {
+        Ok(cwd) => cwd,
+        Err(error) => return ToolOutcome::error(error.to_string()),
+    };
+    let cwd_display = cwd.to_string_lossy().into_owned();
+    let command_line = params.command.clone();
+    let timeout = std::time::Duration::from_secs(match params.timeout_s {
+        Some(seconds) => seconds.clamp(1, 1800),
+        None => ctx.session.command_timeout_s().clamp(1, 1800),
+    });
+    let request = VmExecRequest {
+        command: params.command,
+        cwd_host: cwd,
+        timeout,
+    };
+    let _run_guard = ctx.workspace.enter_command_run();
+    let result = vm.exec(request, ctx.cancel.clone()).await;
+    drop(_run_guard);
+    let (outcome, error_text) = match result {
+        Ok(outcome) => (Some(outcome), None),
+        Err(message) => (None, Some(message)),
+    };
+    if let Some(audit) = ctx.workspace.audit() {
+        let (exit_code, status) = match &outcome {
+            Some(o) if o.timed_out => (o.exit_code, "timed_out"),
+            Some(o) if o.cancelled => (o.exit_code, "cancelled"),
+            Some(o) => (o.exit_code, "exited"),
+            None => (None, "spawn_failed"),
+        };
+        let _ = audit.append(windagent_store::AuditRecord::new(
+            windagent_store::AuditKind::Command,
+            serde_json::json!({
+                "command": command_line,
+                "shell": "bash",
+                "cwd": cwd_display,
+                "exit_code": exit_code,
+                "duration_ms": outcome
+                    .as_ref()
+                    .map(|o| u64::try_from(o.duration.as_millis()).unwrap_or(u64::MAX))
+                    .unwrap_or(0),
+                "status": status,
+                "sandbox": "vm",
+                "sandbox_note": error_text.clone(),
+            }),
+        ));
+    }
+    let Some(outcome) = outcome else {
+        return ToolOutcome::error(format!(
+            "Không chạy được lệnh trong máy ảo: {}",
+            error_text.unwrap_or_default()
+        ));
+    };
+    if outcome.cancelled {
+        return ToolOutcome::cancelled();
+    }
+    if outcome.rejected {
+        return ToolOutcome::error(
+            "Máy ảo từ chối lệnh (guest agent không nhận workload này).".to_string(),
+        );
+    }
+    let mut combined = String::from_utf8_lossy(&outcome.stdout).into_owned();
+    if !outcome.stderr.is_empty() {
+        if !combined.is_empty() && !combined.ends_with('\n') {
+            combined.push('\n');
+        }
+        combined.push_str(&String::from_utf8_lossy(&outcome.stderr));
+    }
+    let total_bytes = (outcome.stdout.len() + outcome.stderr.len()) as u64;
+    let status_line = match outcome.exit_code {
+        Some(code) => format!("exit code: {code}"),
+        None if outcome.timed_out => "exit code: (hết thời gian)".to_string(),
+        None => "exit code: (không rõ)".to_string(),
+    };
+    let mut output = format!(
+        "{status_line}; {:.1}s; {total_bytes} byte\nshell: bash\nsandbox: vm\n",
+        outcome.duration.as_secs_f64()
+    );
+    if outcome.truncated {
+        output.push_str(
+            "sandbox note: output vượt trần thu thập 50 MiB trong máy ảo, phần cuối bị lược.\n",
+        );
+    }
+    output.push_str("--- output ---\n");
+    output.push_str(&combined);
+    if output.len() > 16 * 1024 {
+        output = crate::tools::head_tail(&output, 16 * 1024);
+    }
+    if outcome.timed_out {
+        return ToolOutcome::error(format!(
+            "Lệnh trong máy ảo vượt quá thời gian cho phép và đã bị dừng.\n{output}"
+        ));
+    }
+    ToolOutcome::ok(output)
 }
 
 impl OutputSink for CasSink {

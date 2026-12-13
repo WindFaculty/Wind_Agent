@@ -390,6 +390,8 @@ pub struct HostState {
     recovery_started: AtomicBool,
     /// `call_id → session_id`, filled from `model_call_started` notifications.
     pub usage_calls: Arc<Mutex<HashMap<CallId, SessionId>>>,
+    /// Dịch vụ máy ảo agent (G6, ADR-G6-001).
+    pub vm: Arc<crate::vm::VmService>,
 }
 
 impl HostState {
@@ -564,6 +566,10 @@ impl HostState {
             lsp_tx,
         );
         let usage_calls = Arc::new(Mutex::new(HashMap::new()));
+        let vm_service = Arc::new(crate::vm::VmService::from_settings(
+            &settings,
+            profile_root.root(),
+        ));
         let host_log = Arc::new(HostLog::new(profile_root.logs_dir()));
         let shutdown = CancellationToken::new();
         let checkpoints = Arc::new(crate::checkpoints::CheckpointManager::new(
@@ -617,6 +623,7 @@ impl HostState {
             recovery: RwLock::new(RecoveryView::default()),
             recovery_started: AtomicBool::new(false),
             usage_calls: Arc::clone(&usage_calls),
+            vm: vm_service,
         });
         state.open_index_if_ready();
         // Wire the real background executor (H2) and reconcile worktrees
@@ -981,6 +988,8 @@ impl HostState {
             }
         };
         actor.start_indexer();
+        // G6: phiên cũ có máy ảo thì gắn lại backend (không boot lại VM).
+        self.vm.attach_loaded_session(self, &actor).await;
         Ok(actor)
     }
 
@@ -1335,6 +1344,7 @@ pub fn default_settings() -> HostSettings {
         web_search: None,
         browser: None,
         sandbox: None,
+        vm: None,
         ui_layout: None,
         skills: None,
         mcp_servers: None,

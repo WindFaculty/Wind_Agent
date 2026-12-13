@@ -521,6 +521,13 @@ pub struct HostSettings {
         deserialize_with = "optional::deserialize"
     )]
     pub sandbox: Option<SandboxSettings>,
+    /// Cấu hình máy ảo agent mặc định (G6). Vắng = VM tắt theo mặc định phiên.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub vm: Option<super::vm::VmSettings>,
     /// Persisted Monaco layout; the host caps it at 64 KiB.
     #[serde(
         default,
