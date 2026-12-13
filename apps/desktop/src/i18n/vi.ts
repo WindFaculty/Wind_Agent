@@ -526,6 +526,7 @@ export const vi = {
       browser_download: "Tải tệp",
     },
     categories: {
+      bash_job_only: "Git Bash ngoài sandbox restricted",
       delete: "Xóa tệp",
       install_or_download: "Cài đặt hoặc tải xuống",
       outside_workspace: "Ngoài workspace",
@@ -550,7 +551,6 @@ export const vi = {
     lead: "Các ChangeSet do agent ghi, nhóm theo lượt.",
     empty: "Không có ChangeSet nào đang chờ duyệt.",
     loading: "Đang tải ChangeSet…",
-      bash_job_only: "Git Bash ngoài sandbox restricted",
     loadFailed: "Không tải được ChangeSet.",
     badge: (count: number) => `${count}`,
     badgeLabel: (count: number) => `${count} ChangeSet chưa duyệt`,
