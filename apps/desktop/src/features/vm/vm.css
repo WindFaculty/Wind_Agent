@@ -1,0 +1,134 @@
+/* Bảng điều khiển máy ảo (G6 đợt V3) — dùng token màu của shell hiện có. */
+.vm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.4rem 0.2rem;
+}
+
+.vm-state-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.vm-state-chip {
+  border: 1px solid var(--border, currentColor);
+  border-radius: 999px;
+  padding: 0.05rem 0.55rem;
+  font-size: 0.78rem;
+}
+
+.vm-state-running {
+  color: var(--ok, #2e9e62);
+}
+
+.vm-state-error {
+  color: var(--error, #c0392b);
+}
+
+.vm-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem 0.8rem;
+  margin: 0;
+}
+
+.vm-metrics dt {
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+
+.vm-metrics dd {
+  margin: 0.1rem 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.vm-spark {
+  width: 100%;
+  height: 24px;
+  stroke: currentColor;
+  opacity: 0.8;
+}
+
+.vm-actions,
+.vm-resize {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.vm-resize {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.vm-resize label,
+.vm-fields label {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  font-size: 0.82rem;
+}
+
+.vm-resize input[type="number"],
+.vm-fields input[type="number"] {
+  width: 4.5rem;
+}
+
+.vm-log {
+  max-height: 240px;
+  overflow: auto;
+  font-size: 0.72rem;
+  white-space: pre-wrap;
+  border: 1px solid var(--border, currentColor);
+  border-radius: 6px;
+  padding: 0.5rem;
+}
+
+.vm-conflicts ul {
+  list-style: none;
+  margin: 0.3rem 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.vm-conflicts li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.vm-note {
+  font-size: 0.78rem;
+  margin: 0;
+}
+
+.vm-danger {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  align-items: flex-start;
+}
+
+.vm-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.vm-fields-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: flex-start;
+}

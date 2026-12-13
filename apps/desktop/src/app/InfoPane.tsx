@@ -4,6 +4,8 @@ import { latestUsage, useSessionStore, type AppliedChangeSet } from "../state/se
 import { useUiStore, type InfoTab } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { BrowserInfoTab } from "../features/browser/BrowserInfoTab";
+import { VmPanel } from "../features/vm/VmPanel";
+import { vmText } from "../features/vm/vmText";
 import { SubagentCard } from "../features/chat/SubagentCard";
 import { CheckpointPanel } from "../features/planning/CheckpointPanel";
 import { pendingPlanCount, PlanPanel } from "../features/planning/PlanPanel";
@@ -18,6 +20,7 @@ const TABS: { key: InfoTab; label: string }[] = [
   { key: "browser", label: vi.info.tabs.browser },
   { key: "context", label: vi.info.tabs.context },
   { key: "checkpoints", label: vi.checkpoints.tab },
+  { key: "vm", label: vmText.tab },
 ];
 
 function ChangesPanel({ sessionId, workspaceId }: { sessionId?: string; workspaceId: string }) {
@@ -223,6 +226,9 @@ export function InfoPane({ workspaceId }: { workspaceId: string }) {
           <BrowserInfoTab sessionId={sessionId} />
         ) : tab === "checkpoints" ? (
           sessionId ? <CheckpointPanel key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
+            : <p className="muted">{vi.info.noSession}</p>
+        ) : tab === "vm" ? (
+          sessionId ? <VmPanel key={sessionId} sessionId={sessionId} />
             : <p className="muted">{vi.info.noSession}</p>
         ) : (
           <ContextPanel sessionId={sessionId} />

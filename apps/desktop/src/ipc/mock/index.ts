@@ -2074,6 +2074,31 @@ export function createMockHost(): HostClient {
       }),
     }),
 
+    "vm/status": ({ session_id }) => ({
+      session_id,
+      state: "not_created" as const,
+      preset: "default" as const,
+      root: false,
+    }),
+    "vm/stop": ({ session_id }) => ({ session_id, state: "stopped" as const }),
+    "vm/kill": ({ session_id }) => ({ session_id, state: "stopped" as const }),
+    "vm/resize": ({ session_id }) => ({ session_id, state: "stopped" as const }),
+    "vm/set_network": ({ session_id }) => ({ session_id, state: "stopped" as const }),
+    "vm/import": ({ session_id }) => ({
+      session_id,
+      files_changed: 0,
+      files_deleted: 0,
+      conflicts: [],
+    }),
+    "vm/export": ({ session_id }) => ({ session_id, files_changed: 0 }),
+    "vm/delete": () => ({ ok: true, state: "not_created" as const }),
+    "vm/log": () => ({ lines: [] }),
+    "vm/resolve_conflict": ({ session_id, path }) => ({
+      session_id,
+      path,
+      resolved: true,
+    }),
+
     "browser/status": () => {
       if (state.browserRuns.size === 0) {
         return {

@@ -178,6 +178,26 @@ import type {
   SpecUpdateTaskResult,
   UsageSummaryParams,
   UsageSummaryResult,
+  VmDeleteParams,
+  VmDeleteResult,
+  VmExportParams,
+  VmExportResult,
+  VmImportParams,
+  VmImportResult,
+  VmKillParams,
+  VmKillResult,
+  VmLogParams,
+  VmLogResult,
+  VmResizeParams,
+  VmResizeResult,
+  VmResolveConflictParams,
+  VmResolveConflictResult,
+  VmSetNetworkParams,
+  VmSetNetworkResult,
+  VmStatusParams,
+  VmStatusResult,
+  VmStopParams,
+  VmStopResult,
   WorkspaceCloseParams,
   WorkspaceCloseResult,
   WorkspaceGrantWriteParams,
@@ -345,6 +365,19 @@ export interface MethodTypes {
   "acp/registry": { params: AcpRegistryParams; result: AcpRegistryResult };
   "acp/agents/list": { params: AcpAgentsListParams; result: AcpAgentsListResult };
   "acp/agents/probe": { params: AcpAgentsProbeParams; result: AcpAgentsProbeResult };
+  "vm/status": { params: VmStatusParams; result: VmStatusResult };
+  "vm/stop": { params: VmStopParams; result: VmStopResult };
+  "vm/kill": { params: VmKillParams; result: VmKillResult };
+  "vm/resize": { params: VmResizeParams; result: VmResizeResult };
+  "vm/set_network": { params: VmSetNetworkParams; result: VmSetNetworkResult };
+  "vm/import": { params: VmImportParams; result: VmImportResult };
+  "vm/export": { params: VmExportParams; result: VmExportResult };
+  "vm/delete": { params: VmDeleteParams; result: VmDeleteResult };
+  "vm/log": { params: VmLogParams; result: VmLogResult };
+  "vm/resolve_conflict": {
+    params: VmResolveConflictParams;
+    result: VmResolveConflictResult;
+  };
 }
 
 export type Method = keyof MethodTypes;

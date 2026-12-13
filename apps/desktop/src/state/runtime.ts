@@ -225,7 +225,19 @@ function defaultModel(): ModelRef | null {
   return model ? { provider_id: model.provider_id, model_id: model.model_id } : null;
 }
 
-export async function createSession(workspaceId: string, title?: string): Promise<string> {
+export interface CreateSessionVmOptions {
+  preset: "default" | "proxy_only" | "offline";
+  root_workload: boolean;
+  processors: number;
+  ram_mib: number;
+  scratch_gib: number;
+}
+
+export async function createSession(
+  workspaceId: string,
+  title?: string,
+  vmOptions?: CreateSessionVmOptions,
+): Promise<string> {
   const host = activeHost();
   const modelRef = defaultModel();
   if (!modelRef) throw new Error("Chưa có model khả dụng");
@@ -235,6 +247,18 @@ export async function createSession(workspaceId: string, title?: string): Promis
     workspace_id: workspaceId,
     model_ref: modelRef,
     title: resolvedTitle,
+    ...(vmOptions
+      ? {
+          execution: "vm" as const,
+          vm: {
+            processors: vmOptions.processors,
+            ram_mib: vmOptions.ram_mib,
+            scratch_gib: vmOptions.scratch_gib,
+            root_workload: vmOptions.root_workload,
+            network: vmOptions.preset,
+          },
+        }
+      : {}),
   });
   const summary: SessionSummary = {
     session_id: result.session_id,
