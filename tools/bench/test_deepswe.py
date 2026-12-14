@@ -84,6 +84,20 @@ class DockerfileArgTest(unittest.TestCase):
                                  "echo ${NEXTEST_VERSION}"])
 
 
+class PytestPinTest(unittest.TestCase):
+    def _script(self, run):
+        with tempfile.TemporaryDirectory() as td:
+            task = fake_task(Path(td), f"FROM x\nRUN {run}\n")
+            task["language"] = "python"
+            return deepswe.setup_script_v2(task)
+
+    def test_unpinned_python_tasks_get_pytest_8(self):
+        self.assertIn("PIP_CONSTRAINT=/opt/py-constraints.txt", self._script("pip3 install -r r.txt"))
+
+    def test_tasks_requiring_pytest_9_are_not_constrained(self):
+        self.assertNotIn("PIP_CONSTRAINT", self._script("pip install 'pytest>=9.0.0'"))
+
+
 class NodeVerifyTest(unittest.TestCase):
     def _script(self, run):
         with tempfile.TemporaryDirectory() as td:

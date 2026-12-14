@@ -225,6 +225,10 @@ _PYTHON_VENV = (
     "hash -r\n"
     "python3 --version\n"
 )
+_PYTEST_8 = (
+    "printf 'pytest<9\\n' > /opt/py-constraints.txt\n"
+    "export PIP_CONSTRAINT=/opt/py-constraints.txt UV_CONSTRAINT=/opt/py-constraints.txt\n"
+)
 # Console scripts the task steps installed into the venv (pytest, ...):
 # their shebang names /opt/py/bin/python, so plain symlinks work for them.
 _PYTHON_VENV_SCRIPTS = (
@@ -414,6 +418,11 @@ def setup_script_v2(task: dict) -> str:
     lines = [_GUEST_ENV, _APT, f"apt-get install -y -qq {pkgs}\n"]
     if lang == "python":
         lines.append(_PYTHON_VENV)
+        if not re.search(r"pytest\s*(>=|==|~=)\s*9", "\n".join(steps)):
+            # Unpinned dev requirements now resolve to pytest 9.x, whose new
+            # deprecations break collection in repos with filterwarnings=error
+            # (dateutil); the task images were built with pytest 8.
+            lines.append(_PYTEST_8)
     joined = "\n".join(steps)
     if re.search(r"\bbunx?\b", joined):
         # mars-base ships bun; the guest gets it from npm (bun + bunx).
