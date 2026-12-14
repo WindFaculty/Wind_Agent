@@ -761,8 +761,13 @@ impl VmManager {
 const RSYNC_EXCLUDES: &str = "--exclude=/target/ --exclude=target/ --exclude=/node_modules/ --exclude=node_modules/ --exclude=.windagent-cache/";
 
 fn sync_guest_to_work_script() -> String {
+    // Không có rsync: find cắt nhánh ở mọi độ sâu, tar chỉ chép danh sách đó.
+    // pipefail để lỗi liệt kê/đọc không bị che bởi bước giải nén thành công.
     format!(
-        "if command -v rsync >/dev/null 2>&1; then rsync -a --delete {RSYNC_EXCLUDES} {GUEST_SANDBOX_WORKDIR}/ {GUEST_WORK_TARGET}/; else (cd {GUEST_SANDBOX_WORKDIR} && cp -a . {GUEST_WORK_TARGET}/); fi"
+        "if command -v rsync >/dev/null 2>&1; then rsync -a --delete {RSYNC_EXCLUDES} {GUEST_SANDBOX_WORKDIR}/ {GUEST_WORK_TARGET}/; \
+         else bash -o pipefail -c 'cd {GUEST_SANDBOX_WORKDIR} && \
+         find . -mindepth 1 -type d \\( -name target -o -name node_modules -o -name .windagent-cache \\) -prune -o -print0 | \
+         tar -cf - --no-recursion --null -T - | tar -xf - -C {GUEST_WORK_TARGET} --no-same-owner'; fi"
     )
 }
 
@@ -910,6 +915,14 @@ mod tests {
             assert!(script.contains(".windagent-cache"), "{script}");
         }
         assert!(down.contains("rsync -a --delete"), "{down}");
+        assert!(
+            down.contains("-name target -o -name node_modules -o -name .windagent-cache"),
+            "{down}"
+        );
+        assert!(
+            down.contains("-prune") && down.contains("--no-recursion"),
+            "{down}"
+        );
         assert!(!up.contains("--delete"), "{up}");
         assert!(prepare_workdir_script().contains("--exclude=/target/"));
     }
