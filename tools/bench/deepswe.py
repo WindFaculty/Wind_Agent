@@ -176,6 +176,16 @@ def prepare_snapshot(task: dict, target: Path) -> Path:
     git(target, "config", "user.email", "swe@localhost")
     git(target, "config", "user.name", "swe")
     git(target, "config", "core.hooksPath", "/dev/null")
+    # Commit the archive bytes as-is: a host-global core.autocrlf=true would
+    # store LF blobs under CRLF working files, which the guest's git then
+    # reports as modified (and an agent "restoring" them leaks EOL noise
+    # into model.patch).
+    git(target, "config", "core.autocrlf", "false")
+    # WindAgent's per-session files in the guest work tree (gateway.json…)
+    # must never enter the setup tree or the patch.
+    (target / ".git" / "info").mkdir(parents=True, exist_ok=True)
+    with open(target / ".git" / "info" / "exclude", "a", encoding="utf-8", newline="\n") as f:
+        f.write("/.windagent/\n/.windagent-cache/\n/.windagent-synced\n")
     git(target, "add", "-A")
     git(target, "commit", "-q", "-m", "base snapshot")
     git(target, "tag", BASE_TAG)

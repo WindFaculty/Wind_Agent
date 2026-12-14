@@ -268,6 +268,28 @@ class ZipTopTest(unittest.TestCase):
                 t2 = deepswe.prepare_snapshot(task, tmp / "ws2")
                 self.assertEqual((t2 / "hello.txt").read_text(encoding="utf-8"), "hi\n")
 
+    def test_snapshot_keeps_crlf_bytes_and_ignores_windagent_files(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            downloads = tmp / "downloads"
+            downloads.mkdir()
+            zp = downloads / f"eicrud-{self.FULL}.zip"
+            with zipfile.ZipFile(zp, "w") as zf:
+                zf.writestr(f"eicrud-{self.FULL}/LICENSE", "a\r\nb\r\n")
+            glob_cfg = tmp / "gitconfig"
+            glob_cfg.write_text("[core]\n\tautocrlf = true\n", encoding="utf-8")
+            task = {"id": "eicrud-keyset-pagination-cursor", "repo_name": "eicrud",
+                    "slug": "eicrud/eicrud", "base_commit": "68dafce"}
+            with mock.patch.object(deepswe, "RUNS", tmp / "runs"), \
+                    mock.patch.object(deepswe, "DOWNLOADS", downloads), \
+                    mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(glob_cfg)}):
+                ws = deepswe.prepare_snapshot(task, tmp / "ws")
+                self.assertEqual(deepswe.git(ws, "ls-files", "--eol", "LICENSE").stdout.split()[0],
+                                 "i/crlf")
+                (ws / ".windagent").mkdir()
+                (ws / ".windagent" / "gateway.json").write_text("{}", encoding="utf-8")
+                self.assertEqual(deepswe.git(ws, "status", "--porcelain").stdout, "")
+
 
 class PatchSelectTest(unittest.TestCase):
     def _write_guest(self, td: Path, data: bytes) -> Path:
