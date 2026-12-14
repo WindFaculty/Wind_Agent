@@ -185,6 +185,18 @@ _APT = (
     "for i in 1 2 3; do apt-get update -qq && break || sleep 5; done\n"
     "apt-get update -qq || true\n"
 )
+# The guest's distro Python (3.14) is newer than the task images' and than
+# what pinned dependencies build on (pydantic-core/PyO3 <= 3.13, msgspec,
+# aiohttp, uvloop without 3.14 wheels), so Python tasks get a CPython 3.12
+# venv from uv, first on PATH via /usr/local/bin for setup, agent and eval.
+_PYTHON_VENV = (
+    "pip install --break-system-packages -q uv\n"
+    "uv python install 3.12\n"
+    "uv venv /opt/py --python 3.12 --seed\n"
+    "for b in python python3 pip pip3; do ln -sf /opt/py/bin/$b /usr/local/bin/$b; done\n"
+    "hash -r\n"
+    "python3 --version\n"
+)
 _TASK_EXTRAS = {
     "anko-typed-variable-bindings": "go install golang.org/x/tools/cmd/goyacc@v0.42.0\n",
     "arcane-drift-detection-baselines": "",  # mod download handled below
@@ -303,6 +315,8 @@ def setup_script_v2(task: dict) -> str:
     elif lang in ("typescript", "javascript", "node"):
         pkgs += " nodejs npm"
     lines = [_GUEST_ENV, _APT, f"apt-get install -y -qq {pkgs}\n"]
+    if lang == "python":
+        lines.append(_PYTHON_VENV)
     steps = _dockerfile_steps(task)
     joined = "\n".join(steps)
     if "pnpm" in joined:

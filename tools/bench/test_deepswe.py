@@ -58,6 +58,24 @@ class DockerfileStepsTest(unittest.TestCase):
         self.assertNotIn("false)", "\n".join(steps))
 
 
+class PythonVenvSetupTest(unittest.TestCase):
+    def _script(self, language):
+        df = "FROM x\nRUN pip install -e .\n"
+        with tempfile.TemporaryDirectory() as td:
+            task = fake_task(Path(td), df)
+            task["language"] = language
+            return deepswe.setup_script_v2(task)
+
+    def test_python_tasks_get_a_312_venv_before_the_dockerfile_steps(self):
+        script = self._script("python")
+        venv = script.index("uv venv /opt/py --python 3.12")
+        self.assertLess(venv, script.index("pip install --break-system-packages -e ."))
+        self.assertIn("ln -sf /opt/py/bin/$b /usr/local/bin/$b", script)
+
+    def test_other_languages_keep_the_distro_python(self):
+        self.assertNotIn("uv venv", self._script("go"))
+
+
 class ClassifyEvalTest(unittest.TestCase):
     def test_all_missing_fast_is_invalid(self):
         # Modelled on runs/adaptix-name-mapping-aliases (elapsed_ms=206).
