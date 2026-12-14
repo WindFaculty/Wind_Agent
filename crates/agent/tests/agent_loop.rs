@@ -836,3 +836,285 @@ async fn malformed_tool_arguments_return_error_and_sanitize_next_request_to_empt
                 })
     }));
 }
+
+struct CountingTool {
+    manifest: windagent_agent::ToolManifest,
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl CountingTool {
+    fn new(name: &str) -> Self {
+        Self {
+            manifest: windagent_agent::ToolManifest {
+                name: name.to_string(),
+                description: "Counts invocations".to_string(),
+                parameters: json!({
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": false
+                }),
+                kind: windagent_protocol::v3::ToolKind::Read,
+                default_policy: windagent_agent::DefaultPolicy::Auto,
+            },
+            calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        }
+    }
+}
+
+impl windagent_agent::Tool for CountingTool {
+    fn manifest(&self) -> &windagent_agent::ToolManifest {
+        &self.manifest
+    }
+
+    fn execute<'a>(
+        &'a self,
+        _ctx: &'a windagent_agent::ToolContext,
+        _args: serde_json::Value,
+    ) -> futures_util::future::BoxFuture<'a, windagent_agent::ToolOutcome> {
+        let count = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+        Box::pin(async move { windagent_agent::ToolOutcome::ok(format!("ran-{count}")) })
+    }
+}
+
+#[tokio::test]
+async fn stream_retry_recovers_after_mid_stream_timeout_and_discards_partial_history() {
+    let fixture = fixture(&[]);
+    let (session, sink) = new_session(&fixture, "mock-1").await;
+    session.set_stream_retry_budget(Duration::from_secs(5));
+    session.set_stream_retry_backoff(Duration::from_millis(5), Duration::from_millis(20));
+    let counter = Arc::new(CountingTool::new("count_once"));
+    session.register_tool(counter.clone()).expect("register");
+
+    let gateway = ScriptedGateway::new();
+    // Attempt 1: yields partial text + half-built tool call, then mid-stream Timeout.
+    gateway.push(vec![
+        ok(ModelEvent::TextDelta(
+            "PARTIAL_FRAGMENT_MUST_NOT_BE_SENT".to_string(),
+        )),
+        ok(ModelEvent::ToolCallStart {
+            index: 0,
+            id: "call-broken".to_string(),
+            name: "count_once".to_string(),
+        }),
+        ok(ModelEvent::ToolCallArgsDelta {
+            index: 0,
+            delta: "{\"half\":".to_string(),
+        }),
+        Err(windagent_gateway::GatewayError::Timeout),
+    ]);
+    // Attempt 2 (retry of step 1): succeeds and returns a clean tool call.
+    gateway.push(tool_calls(&[("count_once", json!({}))]));
+    // Step 2 (after tool result): final answer.
+    gateway.push(text_reply("Hoàn tất."));
+
+    let turn = session
+        .prompt(prompt_text(&session), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+    assert_eq!(outcome.stop_reason, "end_turn");
+    assert_eq!(
+        counter.calls.load(Ordering::SeqCst),
+        1,
+        "tool must execute exactly once"
+    );
+
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 3, "failed attempt + retry + post-tool step");
+    assert_eq!(
+        requests[0].messages, requests[1].messages,
+        "retry must send the exact same conversation history"
+    );
+    for (idx, req) in requests.iter().enumerate() {
+        let rendered = request_text(req);
+        assert!(
+            !rendered.contains("PARTIAL_FRAGMENT_MUST_NOT_BE_SENT"),
+            "request {idx} leaked partial text from failed attempt: {rendered}"
+        );
+        assert!(
+            !rendered.contains("call-broken"),
+            "request {idx} leaked partial tool call from failed attempt: {rendered}"
+        );
+    }
+
+    // UI received completion for the partial streamed item without adding it to model history.
+    let updates = sink.updates();
+    let partial_item_id = updates
+        .iter()
+        .find_map(|update| match &update.update {
+            SessionUpdate::AgentMessageChunk { item_id, text }
+                if text.contains("PARTIAL_FRAGMENT_MUST_NOT_BE_SENT") =>
+            {
+                Some(item_id.clone())
+            }
+            _ => None,
+        })
+        .expect("partial text chunk emitted to UI");
+    assert!(
+        updates.iter().any(|update| matches!(
+            &update.update,
+            SessionUpdate::ItemCompleted { item_id, .. } if *item_id == partial_item_id
+        )),
+        "partial UI item must be completed before retry"
+    );
+
+    session.flush().await.expect("flush");
+    let events = read_jsonl(&fixture.log_path);
+    let started: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|event| event["type"] == "model_call_started")
+        .collect();
+    let finished: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|event| event["type"] == "model_call_finished")
+        .collect();
+    assert_eq!(started.len(), 3);
+    assert_eq!(finished.len(), 3);
+    assert_eq!(finished[0]["payload"]["stop_reason"], "error");
+    assert!(
+        finished[0]["payload"]["error"]
+            .as_str()
+            .is_some_and(|msg| msg.contains("model stream idle timeout")),
+        "failed attempt record: {:?}",
+        finished[0]
+    );
+    assert_eq!(finished[1]["payload"]["stop_reason"], "tool_calls");
+    assert_eq!(finished[2]["payload"]["stop_reason"], "stop");
+    assert_ne!(
+        started[0]["payload"]["call_id"], started[1]["payload"]["call_id"],
+        "retry must emit a fresh call_id"
+    );
+
+    // Reloading the session must also keep the discarded fragment out of model history.
+    let reloaded = Session::load(SessionLoadParams {
+        log_path: fixture.log_path.clone(),
+        workspace: fixture.workspace.clone(),
+        sink: Arc::new(windagent_agent::sink::MemorySink::new()),
+        workspace_sink: Arc::new(windagent_agent::MemoryWorkspaceSink::new()),
+    })
+    .await
+    .expect("reload session");
+    let reloaded_items = reloaded.items().expect("reloaded items");
+    assert!(
+        reloaded_items.iter().all(|(_, item)| !item
+            .text_preview()
+            .contains("PARTIAL_FRAGMENT_MUST_NOT_BE_SENT")),
+        "reloaded history must not contain failed stream fragment: {reloaded_items:?}"
+    );
+}
+
+#[tokio::test]
+async fn stream_retry_budget_zero_fails_turn_on_mid_stream_timeout_legacy() {
+    let fixture = fixture(&[]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let counter = Arc::new(CountingTool::new("count_once"));
+    session.register_tool(counter.clone()).expect("register");
+
+    let gateway = ScriptedGateway::new();
+    gateway.push(vec![
+        ok(ModelEvent::TextDelta("partial".to_string())),
+        Err(windagent_gateway::GatewayError::Timeout),
+    ]);
+    gateway.push(tool_calls(&[("count_once", json!({}))]));
+    gateway.push(text_reply("Hoàn tất."));
+
+    let turn = session
+        .prompt(prompt_text(&session), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Failed);
+    assert_eq!(outcome.stop_reason, "error");
+    assert_eq!(gateway.call_count(), 1, "legacy budget=0 must not retry");
+    assert_eq!(counter.calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn stream_retry_skips_non_transient_errors_and_honors_budget_and_cancel() {
+    // 1. Non-transient 400 error is never retried even with a retry budget.
+    let fixture_client = fixture(&[]);
+    let (session_client, _) = new_session(&fixture_client, "mock-1").await;
+    session_client.set_stream_retry_budget(Duration::from_secs(5));
+    session_client.set_stream_retry_backoff(Duration::from_millis(5), Duration::from_millis(10));
+    let gw_client = ScriptedGateway::new();
+    gw_client.push(vec![Err(windagent_gateway::GatewayError::Client {
+        status: 400,
+        body: "bad request".to_string(),
+    })]);
+    let turn = session_client
+        .prompt(prompt_text(&session_client), None)
+        .await
+        .expect("prompt");
+    let outcome = session_client
+        .run_turn(&turn, Arc::new(gw_client.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Failed);
+    assert_eq!(gw_client.call_count(), 1);
+
+    // 2. Budget exhausted fails the turn with the standard error message.
+    let fixture_budget = fixture(&[]);
+    let (session_budget, _) = new_session(&fixture_budget, "mock-1").await;
+    session_budget.set_stream_retry_budget(Duration::from_millis(80));
+    session_budget.set_stream_retry_backoff(Duration::from_millis(30), Duration::from_millis(60));
+    let gw_budget = ScriptedGateway::new();
+    for _ in 0..20 {
+        gw_budget.push(vec![Err(windagent_gateway::GatewayError::Timeout)]);
+    }
+    let turn = session_budget
+        .prompt(prompt_text(&session_budget), None)
+        .await
+        .expect("prompt");
+    let outcome = session_budget
+        .run_turn(&turn, Arc::new(gw_budget.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Failed);
+    assert!(
+        outcome
+            .error
+            .as_deref()
+            .is_some_and(|err| err.contains("Provider trả lỗi: model stream idle timeout")),
+        "unexpected error: {:?}",
+        outcome.error
+    );
+
+    // 3. Cancellation during the retry backoff wait ends the turn promptly.
+    let fixture_cancel = fixture(&[]);
+    let (session_cancel, _) = new_session(&fixture_cancel, "mock-1").await;
+    session_cancel.set_stream_retry_budget(Duration::from_secs(60));
+    session_cancel.set_stream_retry_backoff(Duration::from_secs(30), Duration::from_secs(60));
+    let gw_cancel = ScriptedGateway::new();
+    for _ in 0..50 {
+        gw_cancel.push(vec![Err(windagent_gateway::GatewayError::Timeout)]);
+    }
+    let turn = session_cancel
+        .prompt(prompt_text(&session_cancel), None)
+        .await
+        .expect("prompt");
+    let session_for_cancel = Arc::clone(&session_cancel);
+    let turn_for_cancel = turn.clone();
+    let gw_for_poll = gw_cancel.clone();
+    tokio::spawn(async move {
+        wait_for(Duration::from_secs(2), || gw_for_poll.call_count() >= 1).await;
+        let _ = session_for_cancel.cancel(Some(&turn_for_cancel)).await;
+    });
+    let started = std::time::Instant::now();
+    let outcome = session_cancel
+        .run_turn(&turn, Arc::new(gw_cancel.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Cancelled);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "cancellation took {:?}",
+        started.elapsed()
+    );
+}

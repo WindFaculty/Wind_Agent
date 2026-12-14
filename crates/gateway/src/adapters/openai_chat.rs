@@ -1,7 +1,6 @@
 //! OpenAI Chat Completions adapter (NVIDIA, OpenRouter, custom).
 
 use std::collections::BTreeSet;
-use std::time::Duration;
 
 use reqwest::Client;
 use serde_json::{Map, Value, json};
@@ -16,14 +15,14 @@ use crate::types::{
     Usage,
 };
 
-use super::{Flow, drive_sse, parse_json, provider_error, send};
+use super::{Flow, StreamTimeouts, drive_sse, parse_json, provider_error, send};
 
 pub(crate) async fn stream(
     client: &Client,
     provider: &Provider,
     request: &ModelRequest,
     key: Zeroizing<String>,
-    idle: Duration,
+    timeouts: StreamTimeouts,
     cancel: &CancellationToken,
     emit: &mut (dyn FnMut(ModelEvent) + Send),
 ) -> Result<(), GatewayError> {
@@ -37,7 +36,9 @@ pub(crate) async fn stream(
         };
     }
     drop(key);
-    let response = send(builder, idle, cancel).await?;
+    let first_byte_deadline = tokio::time::Instant::now() + timeouts.first_byte;
+    let response = send(builder, first_byte_deadline, timeouts.idle, cancel).await?;
+    let first_byte_deadline = timeouts.body_deadline(first_byte_deadline);
     let mut state = ChatState::default();
     let mut on_event = |event: &crate::sse::SseEvent| -> Result<Flow, GatewayError> {
         if event.data.trim() == "[DONE]" {
@@ -47,7 +48,14 @@ pub(crate) async fn stream(
         state.dispatch(&value, &mut *emit)?;
         Ok(Flow::Continue)
     };
-    drive_sse(response, idle, cancel, &mut on_event).await?;
+    drive_sse(
+        response,
+        first_byte_deadline,
+        timeouts.idle,
+        cancel,
+        &mut on_event,
+    )
+    .await?;
     if !state.finish_emitted {
         emit(ModelEvent::Finish {
             reason: FinishReason::Other,

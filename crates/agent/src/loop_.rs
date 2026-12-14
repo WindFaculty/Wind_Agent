@@ -8,11 +8,13 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_gateway::{FinishReason, ModelEvent, ModelGateway, ModelRequest, ToolChoice, Usage};
+use windagent_gateway::{
+    FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest, ToolChoice, Usage,
+};
 use windagent_policy::{Decision, action_hash, evaluate};
 use windagent_protocol::v3::{
-    CallId, PermissionCategory, PermissionDecision, PermissionResolvedBy, SafeU64, SessionUpdate,
-    ToolKind, ToolStatus, TurnId, TurnState,
+    CallId, ItemId, PermissionCategory, PermissionDecision, PermissionResolvedBy, SafeU64,
+    SessionUpdate, ToolKind, ToolStatus, TurnId, TurnState,
 };
 use windagent_workspace::paths::PathError;
 
@@ -57,9 +59,10 @@ enum LoopEnd {
     EmptyResponseLimit(String),
 }
 
-enum ModelFailure {
-    Error(String),
-    BudgetExhausted(String),
+struct ModelFailure {
+    error: GatewayError,
+    message: String,
+    partial_item_id: Option<ItemId>,
 }
 
 struct StreamModelOutcome {
@@ -385,22 +388,6 @@ impl Session {
                 }
             }
 
-            let call_id = new_call_id();
-            self.emit_model_call_started(&call_id, &model, protocol, turn_id)
-                .await?;
-            let request = ModelRequest {
-                call_id: call_id.clone(),
-                model: model.clone(),
-                system,
-                messages,
-                tools,
-                tool_choice: ToolChoice::Auto,
-                max_output_tokens: None,
-                temperature: None,
-                reasoning_effort: None,
-                stop: Vec::new(),
-                background: self.is_background(),
-            };
             if let Some(options) = self.background_options()
                 && options
                     .usage
@@ -417,72 +404,134 @@ impl Session {
                     options.step_limit
                 )));
             }
-            let stream = self
-                .stream_model_call(
-                    gateway.as_ref(),
-                    &call_id,
-                    &model,
-                    protocol,
-                    request,
-                    turn_id,
-                    cancel,
-                )
-                .await?;
-            match stream {
-                Err(ModelFailure::Error(message)) => return Ok(LoopEnd::Failed(message)),
-                Err(ModelFailure::BudgetExhausted(message)) => {
-                    return Ok(LoopEnd::BudgetExhausted(message));
-                }
-                Ok(StreamModelOutcome { end, model: actual }) => {
-                    if actual != model {
-                        pinned_model = Some(actual);
-                    }
-                    if cancel.is_cancelled() {
-                        return Ok(LoopEnd::Cancelled);
-                    }
-                    if let Some(options) = self.background_options()
-                        && self.total_tokens_used() > options.token_limit
-                    {
-                        return Ok(LoopEnd::Failed(format!(
-                            "{BACKGROUND_TOKEN_CAP_MARKER} ({})",
-                            options.token_limit
-                        )));
-                    }
-                    if end.tool_calls.is_empty() {
-                        if !end.text_empty && !end.truncated {
-                            if let Some(plan) = self.take_turn_plan(turn_id) {
-                                self.record_plan_proposed(plan, Some(turn_id)).await?;
+            let base_request = ModelRequest {
+                call_id: CallId::new(String::new()),
+                model: model.clone(),
+                system,
+                messages,
+                tools,
+                tool_choice: ToolChoice::Auto,
+                max_output_tokens: None,
+                temperature: None,
+                reasoning_effort: None,
+                stop: Vec::new(),
+                background: self.is_background(),
+            };
+            let retry_budget = self.stream_retry_budget();
+            let (retry_base, retry_cap) = self.stream_retry_backoff();
+            let step_retry_started = tokio::time::Instant::now();
+            let mut failed_attempts = 0u32;
+            let outcome = loop {
+                let call_id = new_call_id();
+                self.emit_model_call_started(&call_id, &model, protocol, turn_id)
+                    .await?;
+                let mut request = base_request.clone();
+                request.call_id = call_id.clone();
+                match self
+                    .stream_model_call(
+                        gateway.as_ref(),
+                        &call_id,
+                        &model,
+                        protocol,
+                        request,
+                        turn_id,
+                        cancel,
+                    )
+                    .await?
+                {
+                    Ok(outcome) => break outcome,
+                    Err(failure) => {
+                        if let Some(budget) = retry_budget
+                            && failure.error.is_transient()
+                            && !cancel.is_cancelled()
+                        {
+                            if let Some(item_id) = failure.partial_item_id {
+                                self.emit_internal(
+                                    SessionUpdate::ItemCompleted {
+                                        item_id,
+                                        kind: crate::session::item::KIND_AGENT_MESSAGE.to_string(),
+                                    },
+                                    Some(turn_id),
+                                )
+                                .await?;
                             }
-                            return Ok(LoopEnd::Completed);
-                        }
-                        empty_or_truncated_streak += 1;
-                        if empty_or_truncated_streak > MAX_CONSECUTIVE_EMPTY_NUDGES {
-                            return Ok(LoopEnd::EmptyResponseLimit(
-                                "Model vẫn trả lời rỗng hoặc bị cắt sau 3 lần nhắc tiếp."
-                                    .to_string(),
-                            ));
-                        }
-                        self.persist_continue_nudge(turn_id, CONTINUE_NUDGE_TEXT.to_string())
-                            .await?;
-                        step += 1;
-                        continue;
-                    }
-                    empty_or_truncated_streak = 0;
-                    match self
-                        .execute_tool_calls(turn_id, &end.tool_calls, cancel)
-                        .await?
-                    {
-                        ToolBatchEnd::Continue => {
-                            if let Some(stop_reason) = self.take_hook_stop(turn_id) {
-                                if !stop_reason.trim().is_empty() {
-                                    self.record_hook_context(turn_id, stop_reason).await?;
+                            failed_attempts = failed_attempts.saturating_add(1);
+                            let delay =
+                                stream_retry_backoff(retry_base, retry_cap, failed_attempts);
+                            if step_retry_started.elapsed().saturating_add(delay) <= budget {
+                                if !delay.is_zero() {
+                                    tokio::select! {
+                                        biased;
+                                        _ = cancel.cancelled() => return Ok(LoopEnd::Cancelled),
+                                        () = tokio::time::sleep(delay) => {}
+                                    }
                                 }
-                                return Ok(LoopEnd::HookStopped);
+                                if cancel.is_cancelled() {
+                                    return Ok(LoopEnd::Cancelled);
+                                }
+                                continue;
                             }
                         }
-                        ToolBatchEnd::Cancelled => return Ok(LoopEnd::Cancelled),
+                        self.complete_item(Item::Error {
+                            item_id: new_item_id(),
+                            turn_id: turn_id.clone(),
+                            message: failure.message.clone(),
+                        })
+                        .await?;
+                        if matches!(failure.error, GatewayError::BudgetExhausted) {
+                            return Ok(LoopEnd::BudgetExhausted(failure.message));
+                        }
+                        return Ok(LoopEnd::Failed(failure.message));
                     }
                 }
+            };
+            let StreamModelOutcome { end, model: actual } = outcome;
+            if actual != model {
+                pinned_model = Some(actual);
+            }
+            if cancel.is_cancelled() {
+                return Ok(LoopEnd::Cancelled);
+            }
+            if let Some(options) = self.background_options()
+                && self.total_tokens_used() > options.token_limit
+            {
+                return Ok(LoopEnd::Failed(format!(
+                    "{BACKGROUND_TOKEN_CAP_MARKER} ({})",
+                    options.token_limit
+                )));
+            }
+            if end.tool_calls.is_empty() {
+                if !end.text_empty && !end.truncated {
+                    if let Some(plan) = self.take_turn_plan(turn_id) {
+                        self.record_plan_proposed(plan, Some(turn_id)).await?;
+                    }
+                    return Ok(LoopEnd::Completed);
+                }
+                empty_or_truncated_streak += 1;
+                if empty_or_truncated_streak > MAX_CONSECUTIVE_EMPTY_NUDGES {
+                    return Ok(LoopEnd::EmptyResponseLimit(
+                        "Model vẫn trả lời rỗng hoặc bị cắt sau 3 lần nhắc tiếp.".to_string(),
+                    ));
+                }
+                self.persist_continue_nudge(turn_id, CONTINUE_NUDGE_TEXT.to_string())
+                    .await?;
+                step += 1;
+                continue;
+            }
+            empty_or_truncated_streak = 0;
+            match self
+                .execute_tool_calls(turn_id, &end.tool_calls, cancel)
+                .await?
+            {
+                ToolBatchEnd::Continue => {
+                    if let Some(stop_reason) = self.take_hook_stop(turn_id) {
+                        if !stop_reason.trim().is_empty() {
+                            self.record_hook_context(turn_id, stop_reason).await?;
+                        }
+                        return Ok(LoopEnd::HookStopped);
+                    }
+                }
+                ToolBatchEnd::Cancelled => return Ok(LoopEnd::Cancelled),
             }
             step += 1;
         }
@@ -506,6 +555,7 @@ impl Session {
         let mut first_byte_ms = None;
         let mut effective_model = model.clone();
         let assistant_item_id = new_item_id();
+        let mut streamed_ui_item = false;
         let mut text = String::new();
         let mut reasoning = String::new();
         let mut signature = None;
@@ -567,6 +617,7 @@ impl Session {
                                 None => delta,
                             };
                             if !visible.is_empty() {
+                                streamed_ui_item = true;
                                 self.emit_internal(
                                     SessionUpdate::AgentMessageChunk {
                                         item_id: assistant_item_id.clone(),
@@ -582,6 +633,7 @@ impl Session {
                             if sig.is_some() {
                                 signature = sig;
                             }
+                            streamed_ui_item = true;
                             self.emit_internal(
                                 SessionUpdate::AgentReasoningChunk {
                                     item_id: assistant_item_id.clone(),
@@ -624,19 +676,12 @@ impl Session {
                         }
                     },
                     Some(Err(error)) => {
-                        let budget_exhausted =
-                            matches!(error, windagent_gateway::GatewayError::BudgetExhausted);
+                        let budget_exhausted = matches!(error, GatewayError::BudgetExhausted);
                         let message = if budget_exhausted {
                             error.to_string()
                         } else {
                             format!("Provider trả lỗi: {error}")
                         };
-                        self.complete_item(Item::Error {
-                            item_id: new_item_id(),
-                            turn_id: turn_id.clone(),
-                            message: message.clone(),
-                        })
-                        .await?;
                         self.persist_model_call_finished(
                             call_id,
                             &effective_model,
@@ -652,10 +697,10 @@ impl Session {
                             turn_id,
                         )
                         .await?;
-                        return Ok(Err(if budget_exhausted {
-                            ModelFailure::BudgetExhausted(message)
-                        } else {
-                            ModelFailure::Error(message)
+                        return Ok(Err(ModelFailure {
+                            error,
+                            message,
+                            partial_item_id: streamed_ui_item.then_some(assistant_item_id),
                         }));
                     }
                 },
@@ -1742,4 +1787,31 @@ fn partial_open_suffix_len(text: &str) -> usize {
         }
     }
     0
+}
+
+fn stream_retry_backoff(base: Duration, cap: Duration, attempt: u32) -> Duration {
+    let shift = attempt.saturating_sub(1).min(30);
+    let ceiling_ns = base
+        .as_nanos()
+        .saturating_mul(1u128 << shift)
+        .min(cap.as_nanos())
+        .min(u128::from(u64::MAX));
+    if ceiling_ns == 0 {
+        return Duration::ZERO;
+    }
+    let jitter_ns = u128::from(jitter_u64()) % ceiling_ns.saturating_add(1);
+    Duration::from_nanos(u64::try_from(jitter_ns).unwrap_or(u64::MAX))
+}
+
+fn jitter_u64() -> u64 {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut z = (nanos as u64) ^ ((nanos >> 64) as u64) ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }

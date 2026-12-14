@@ -478,6 +478,9 @@ impl SessionActor {
                 .map_err(|error| error.code())?;
         }
         session.set_command_timeout_s(settings.command_timeout_s.get());
+        if let Some(budget) = state.agent_stream_retry_budget {
+            session.set_stream_retry_budget(budget);
+        }
         session.set_credentials(Arc::clone(&state.credentials));
         session.set_web_search_settings(settings.web_search.clone());
         session.set_skills_settings(settings.skills.clone());
@@ -569,6 +572,9 @@ impl SessionActor {
         }
         session.set_command_timeout_s(settings.command_timeout_s.get());
         session.set_max_steps(settings.max_steps.get() as usize);
+        if let Some(budget) = state.agent_stream_retry_budget {
+            session.set_stream_retry_budget(budget);
+        }
         session.set_credentials(Arc::clone(&state.credentials));
         session.set_web_search_settings(settings.web_search.clone());
         session.set_skills_settings(settings.skills.clone());

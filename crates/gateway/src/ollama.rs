@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 use windagent_protocol::redaction::redact_secrets;
 use windagent_protocol::v3::{GpuInfo, OllamaLoaded, OllamaStatusResult, SafeU64};
 
-use crate::adapters::Flow;
+use crate::adapters::{Flow, StreamTimeouts};
 use crate::error::GatewayError;
 use crate::providers::Provider;
 use crate::types::{
@@ -199,13 +199,21 @@ pub(crate) async fn stream(
     provider: &Provider,
     request: &ModelRequest,
     num_ctx: u64,
-    idle: Duration,
+    timeouts: StreamTimeouts,
     cancel: &CancellationToken,
     emit: &mut (dyn FnMut(ModelEvent) + Send),
 ) -> Result<(), GatewayError> {
     let url = format!("{}/api/chat", provider.base_url.trim_end_matches('/'));
     let body = request_body(request, num_ctx);
-    let response = send_ollama(client.post(url).json(&body), idle, cancel).await?;
+    let first_byte_deadline = tokio::time::Instant::now() + timeouts.first_byte;
+    let response = send_ollama_until(
+        client.post(url).json(&body),
+        first_byte_deadline,
+        timeouts.idle,
+        cancel,
+    )
+    .await?;
+    let first_byte_deadline = timeouts.body_deadline(first_byte_deadline);
     let mut state = OllamaChatState::default();
     let mut on_line = |line: &str| -> Result<Flow, GatewayError> {
         let value: Value = serde_json::from_str(line).map_err(|error| {
@@ -213,7 +221,14 @@ pub(crate) async fn stream(
         })?;
         state.dispatch(&value, &mut *emit)
     };
-    drive_ndjson(response, idle, cancel, &mut on_line).await?;
+    drive_ndjson(
+        response,
+        first_byte_deadline,
+        timeouts.idle,
+        cancel,
+        &mut on_line,
+    )
+    .await?;
     if !state.finish_emitted {
         emit(ModelEvent::Finish {
             reason: if state.saw_tool_calls {
@@ -955,10 +970,20 @@ async fn send_ollama(
     idle: Duration,
     cancel: &CancellationToken,
 ) -> Result<reqwest::Response, GatewayError> {
+    let deadline = tokio::time::Instant::now() + idle;
+    send_ollama_until(builder, deadline, idle, cancel).await
+}
+
+async fn send_ollama_until(
+    builder: reqwest::RequestBuilder,
+    first_byte_deadline: tokio::time::Instant,
+    idle: Duration,
+    cancel: &CancellationToken,
+) -> Result<reqwest::Response, GatewayError> {
     let response = tokio::select! {
         biased;
         _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
-        result = tokio::time::timeout(idle, builder.send()) => match result {
+        result = tokio::time::timeout_at(first_byte_deadline, builder.send()) => match result {
             Err(_) => return Err(GatewayError::Timeout),
             Ok(Err(error)) => return Err(ollama_reqwest_error(error)),
             Ok(Ok(response)) => response,
@@ -1000,6 +1025,7 @@ fn is_loading_text(text: &str) -> bool {
 
 async fn drive_ndjson(
     response: reqwest::Response,
+    first_byte_deadline: tokio::time::Instant,
     idle: Duration,
     cancel: &CancellationToken,
     on_line: &mut (dyn FnMut(&str) -> Result<Flow, GatewayError> + Send),
@@ -1007,17 +1033,34 @@ async fn drive_ndjson(
     let mut chunks = response.bytes_stream();
     let mut buffer = Vec::new();
     let mut lines = Vec::new();
+    let mut saw_first_byte = false;
     loop {
-        let chunk = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
-            result = tokio::time::timeout(idle, chunks.next()) => match result {
-                Err(_) => return Err(GatewayError::Timeout),
-                Ok(None) => break,
-                Ok(Some(Err(error))) => return Err(ollama_reqwest_error(error)),
-                Ok(Some(Ok(chunk))) => chunk,
-            },
+        let chunk = if saw_first_byte {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
+                result = tokio::time::timeout(idle, chunks.next()) => match result {
+                    Err(_) => return Err(GatewayError::Timeout),
+                    Ok(None) => break,
+                    Ok(Some(Err(error))) => return Err(ollama_reqwest_error(error)),
+                    Ok(Some(Ok(chunk))) => chunk,
+                },
+            }
+        } else {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
+                result = tokio::time::timeout_at(first_byte_deadline, chunks.next()) => match result {
+                    Err(_) => return Err(GatewayError::Timeout),
+                    Ok(None) => break,
+                    Ok(Some(Err(error))) => return Err(ollama_reqwest_error(error)),
+                    Ok(Some(Ok(chunk))) => chunk,
+                },
+            }
         };
+        if !chunk.is_empty() {
+            saw_first_byte = true;
+        }
         drain_ndjson_lines(&mut buffer, &chunk, &mut lines)?;
         for line in lines.drain(..) {
             if matches!(on_line(&line)?, Flow::Done) {
