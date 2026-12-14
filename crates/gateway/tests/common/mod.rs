@@ -30,6 +30,8 @@ pub struct Mock {
     pub requests: Arc<AtomicUsize>,
     pub disconnects: Arc<AtomicUsize>,
     pub auth: Arc<Mutex<Vec<String>>>,
+    /// `model` field of each chat-completions request body.
+    pub models: Arc<Mutex<Vec<String>>>,
 }
 
 impl Mock {
@@ -95,9 +97,21 @@ async fn chat(
     Path(scenario): Path<String>,
     State(mock): State<Mock>,
     headers: HeaderMap,
+    body: axum::body::Bytes,
 ) -> Response {
     let count = mock.requests.fetch_add(1, Ordering::SeqCst);
     mock.capture(&headers);
+    if let Some(model) = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("model")
+                .and_then(|m| m.as_str())
+                .map(str::to_string)
+        })
+    {
+        mock.models.lock().unwrap().push(model);
+    }
     match scenario.as_str() {
         "text" => chat_text(),
         "tools" => chat_tools(),

@@ -1356,6 +1356,17 @@ impl Inner {
         fail_fast: bool,
     ) -> Result<(), GatewayError> {
         let resolved = &candidate.resolved;
+        // The adapters send `request.model`; a failover or downgrade
+        // candidate must be asked for its own model id, not the requested one.
+        let rerouted;
+        let req = if req.model == candidate.reference {
+            req
+        } else {
+            let mut cloned = req.clone();
+            cloned.model = candidate.reference.clone();
+            rerouted = cloned;
+            &rerouted
+        };
         let client = self.client_for(&resolved.provider)?;
         let cancel = context.cancel;
         let max_attempts = if probe || fail_fast { 1 } else { MAX_ATTEMPTS };

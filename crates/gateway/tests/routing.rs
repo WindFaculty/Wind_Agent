@@ -638,6 +638,12 @@ async fn retry_budget_fails_over_at_once_instead_of_waiting_on_the_first_model()
     assert!(error.is_none(), "{error:?}");
     assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
     assert_eq!(a.mock.request_count(), 1, "the first model must fail fast");
+    assert_eq!(a.mock.models.lock().unwrap().as_slice(), ["paid-model"]);
+    assert_eq!(
+        b.mock.models.lock().unwrap().as_slice(),
+        ["backup-model"],
+        "the failover provider must be asked for its own model id"
+    );
     assert_eq!(b.mock.request_count(), 1);
     assert!(started.elapsed() < Duration::from_secs(1));
 }
