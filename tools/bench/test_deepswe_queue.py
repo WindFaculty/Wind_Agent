@@ -304,5 +304,34 @@ class ReportTests(unittest.TestCase):
         self.assertIn("aaa-good", text)
 
 
+class CommitGateTests(unittest.TestCase):
+    def test_unknown_free_commit_never_blocks(self):
+        self.assertTrue(queue.commit_allows_start(3, None))
+
+    def test_free_commit_must_cover_recent_starts_and_margin(self):
+        need_one = queue.MIN_FREE_COMMIT_MB + queue.VM_COMMIT_MB
+        self.assertTrue(queue.commit_allows_start(0, need_one))
+        self.assertFalse(queue.commit_allows_start(0, need_one - 1))
+        self.assertFalse(queue.commit_allows_start(1, need_one))
+        self.assertTrue(queue.commit_allows_start(1, need_one + queue.VM_COMMIT_MB))
+
+    def test_run_queue_holds_tasks_while_commit_is_low(self):
+        calls = []
+        original = queue.run_one
+        queue.run_one = lambda item: (calls.append(item[0]) or (item[0], {"resolved": False}))
+        free = iter([0, 0, 10**9, 10**9])
+        sleeps = []
+        original_sleep = queue.time.sleep
+        queue.time.sleep = lambda secs: sleeps.append(secs)
+        try:
+            queue.run_queue([("t1", "normal")], 1,
+                            free_commit=lambda: next(free, 10**9))
+        finally:
+            queue.run_one = original
+            queue.time.sleep = original_sleep
+        self.assertEqual(calls, ["t1"])
+        self.assertGreaterEqual(len(sleeps), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

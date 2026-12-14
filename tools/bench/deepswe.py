@@ -640,6 +640,8 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
                         setup_timeout, agent_timeout, eval_timeout)
         env2["DEEP_SETUP_FILE"] = str(setup_path)
         env2["DEEP_EVAL_FILE"] = str(eval_path)
+        # A previous attempt's eval.out must never be graded as this one's.
+        (eval_out / "eval.out").unlink(missing_ok=True)
         eval_result = run_harness(env2, run_dir / "eval.stdout.log")
         result_rec["eval_harness"] = eval_result
         reward = None
@@ -658,6 +660,9 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
         elapsed = eval_phase.get("elapsed_secs")
         eval_status, eval_reason = classify_eval(
             text, reward, elapsed if isinstance(elapsed, (int, float)) else None)
+        panic = eval_result.get("harness_panic") if isinstance(eval_result, dict) else None
+        if panic:
+            eval_status, eval_reason = "invalid", f"eval harness panic: {str(panic)[:300]}"
         result_rec["eval_status"] = eval_status
         if eval_status == "invalid":
             result_rec["eval_invalid_reason"] = eval_reason

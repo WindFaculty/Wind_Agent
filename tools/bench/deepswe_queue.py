@@ -602,7 +602,42 @@ def run_one(item):
     return tid, rec
 
 
-def run_queue(queue, workers, breaker=None):
+# A VM boot fails ("the recorded VM process exited") when the Windows commit
+# charge cannot cover the guest RAM, so a task starts only while the free
+# commit covers every recently started task's VM plus a margin.
+VM_COMMIT_MB = int(os.environ.get("DEEP_VM_COMMIT_MB", "5120"))
+MIN_FREE_COMMIT_MB = int(os.environ.get("DEEP_MIN_FREE_COMMIT_MB", "2048"))
+RECENT_START_SECS = 300
+
+
+def free_commit_mb():
+    """Available commit (MiB) from GlobalMemoryStatusEx, or None off Windows."""
+    if os.name != "nt":
+        return None
+    import ctypes
+
+    class _MemoryStatus(ctypes.Structure):
+        _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+    status = _MemoryStatus()
+    status.dwLength = ctypes.sizeof(_MemoryStatus)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        return None
+    return status.ullAvailPageFile // (1024 * 1024)
+
+
+def commit_allows_start(recent_starts, free_mb):
+    """True when free commit covers recent starts + this one + the margin."""
+    if free_mb is None:
+        return True
+    return free_mb >= MIN_FREE_COMMIT_MB + (recent_starts + 1) * VM_COMMIT_MB
+
+
+def run_queue(queue, workers, breaker=None, free_commit=free_commit_mb):
     """Dispatch tasks honoring the breaker and its adaptive worker cap.
     The breaker owns running-task registration (checked before each start)."""
     breaker = breaker or CircuitBreaker(RUNS, workers)
@@ -614,15 +649,27 @@ def run_queue(queue, workers, breaker=None):
         with ThreadPoolExecutor(max_workers=workers) as ex:
             pending = list(queue)
             running = {}
+            starts = []
+            last_wait_log = 0.0
             while pending or running:
                 while pending and len(running) < breaker.effective_workers:
                     tid, mode = pending[0]
+                    now = time.time()
+                    starts = [t for t in starts if now - t < RECENT_START_SECS]
+                    free_mb = free_commit()
+                    if not commit_allows_start(len(starts), free_mb):
+                        if now - last_wait_log > 60:
+                            log(f"WAIT commit free={free_mb} MiB < needed for {tid} "
+                                f"(recent starts={len(starts)})")
+                            last_wait_log = now
+                        break
                     if not breaker.try_acquire(tid):
                         break
                     pending.pop(0)
+                    starts.append(now)
                     running[ex.submit(run_one, (tid, mode))] = tid
-                if not running:
-                    time.sleep(2)  # breaker open: poll for probe window
+                if not running and pending:
+                    time.sleep(10)  # breaker open or commit low: poll again
                     continue
                 done, _ = wait(running, timeout=5, return_when=FIRST_COMPLETED)
                 for fut in done:
