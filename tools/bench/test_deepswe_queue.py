@@ -250,6 +250,8 @@ class PlanAndArgsTests(unittest.TestCase):
                                 "ccc-provider": "force"})
         queued = queue.build_queue(50, None, modes=["normal"], runs_dir=runs, tasks_root=tasks)
         self.assertEqual(queued, [("bbb-new", "normal")])
+        forced = queue.build_queue(50, None, runs_dir=runs, tasks_root=tasks, force=True)
+        self.assertEqual(forced, [("bbb-new", "force"), ("ccc-provider", "force")])
 
 
 class FailureRecordTests(unittest.TestCase):

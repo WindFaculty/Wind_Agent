@@ -259,10 +259,17 @@ def plan_queue(first_n=FIRST_N, only=None, runs_dir=None, tasks_root=None):
     return plan
 
 
-def build_queue(first_n=FIRST_N, only=None, modes=None, runs_dir=None, tasks_root=None):
+def build_queue(first_n=FIRST_N, only=None, modes=None, runs_dir=None, tasks_root=None,
+                force=False):
+    """force: rerun the agent on every task that is not resolved (to measure
+    a fix), instead of skipping graded tasks or only re-grading patches."""
     wanted = _mode_set(modes)
     queue = []
     for tid, mode in plan_queue(first_n, only, runs_dir, tasks_root):
+        if force:
+            rec = _load_rec(Path(runs_dir) if runs_dir is not None else RUNS, tid)
+            if not (isinstance(rec, dict) and rec.get("resolved") is True):
+                mode = "force"
         if mode == "skip":
             log(f"SKIP {tid}: already resolved/graded")
             continue
@@ -707,6 +714,8 @@ def parse_args(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="print the plan, run nothing")
     ap.add_argument("--modes", action="append", default=None,
                     help="queue modes to run, comma-separated or repeated (default: all non-skip)")
+    ap.add_argument("--force", action="store_true",
+                    help="rerun the agent on every unresolved task (graded or not)")
     args = ap.parse_args(argv)
     if args.workers < 1:
         ap.error("--workers must be >= 1")
@@ -731,7 +740,7 @@ def main(argv=None):
         log(f"DRY-RUN plan={len(plan)} run={run_count} by_mode={by_mode} "
             f"workers={args.workers} bench={os.environ.get('DEEP_BENCH_BIN')}")
         return 0
-    queue = build_queue(args.first, args.only, args.modes)
+    queue = build_queue(args.first, args.only, args.modes, force=args.force)
     breaker = CircuitBreaker(RUNS, args.workers)
     log(f"queue starting with {args.workers} workers, {len(queue)} items (first {args.first}); "
         f"bench={os.environ.get('DEEP_BENCH_BIN')}")
