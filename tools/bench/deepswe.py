@@ -1,0 +1,575 @@
+"""DeepSWE 1.1 pilot runner: WindAgent (G6 VM session) on DeepSWE tasks.
+
+Mirrors tools/bench/run.py + swe.py for SWE-bench Lite, adapted to DeepSWE's
+Harbor task format and the G6 microVM execution mode:
+
+  prepare   standalone git snapshot of the task repo at base_commit (swe-base)
+            from the browser-downloaded archive/<base_commit>.zip
+  agent     bench_deepswe test binary: VM session (root-workload variant),
+            guest setup script (Dockerfile RUN steps translated), network
+            offline, one agent turn with the task instruction
+  collect   git diff swe-base..worktree -> model.patch (host side)
+  eval      fresh VM session + fresh snapshot + model.patch + task tests/,
+            runs the task's own tests/test.sh + grader.py in the guest
+
+Run with -I from the repo root:
+  python -I tools/bench/deepswe.py abs-module-cache-flags
+  python -I tools/bench/deepswe.py --first 10
+Nothing large lives in the repo: data lives under DEEPSWE_HOME
+(default D:/data/deepswe). Provider keys come from Credential Manager
+(WindAgentV2.Dev/meta) via the bench_deepswe harness.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+import tomllib
+import zipfile
+from pathlib import Path
+
+HOME = Path(os.environ.get("DEEPSWE_HOME", r"D:\data\deepswe")).resolve()
+TASKS_ROOT = HOME / "deep-swe" / "tasks"
+DOWNLOADS = Path(os.environ.get("DEEPSWE_DOWNLOADS", r"D:\tải xuống")).resolve()
+RUNS = HOME / "runs"
+RESULTS = RUNS / "results.jsonl"
+BASE_TAG = "swe-base"
+MODEL = "meta/muse-ember-1.1"
+PROVIDER_BASE = "https://api.meta.ai/v1"
+RUNTIME_ROOT = str(HOME / "nvx-root-variant")
+
+
+def log(msg: str) -> None:
+    print(f"[deepswe {time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def _force_remove(func, path, _exc):
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def rmtree(p: Path) -> None:
+    if p.exists():
+        target = p
+        if os.name == "nt":
+            # Long-path prefix: deep node_modules trees exceed MAX_PATH (260)
+            # and plain rmtree fails partway through them.
+            target = Path("\\\\?\\" + str(p.resolve()))
+        shutil.rmtree(target, onerror=_force_remove)
+
+
+def git(cwd: Path, *args: str, check: bool = True, stdin: str | None = None) -> subprocess.CompletedProcess:
+    r = subprocess.run(
+        ["git", *args], cwd=cwd, input=stdin, capture_output=True, text=True,
+        encoding="utf-8", errors="replace",
+    )
+    if check and r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed rc={r.returncode}: {r.stderr.strip()}")
+    return r
+
+
+def bench_bin() -> Path:
+    env_bin = os.environ.get("DEEP_BENCH_BIN")
+    if env_bin:
+        return Path(env_bin)
+    repo = Path(__file__).resolve().parents[2]
+    cands = sorted(
+        (repo / "target" / "debug" / "deps").glob("bench_deepswe-*.exe"),
+        key=lambda p: p.stat().st_mtime,
+    )
+    if not cands:
+        raise RuntimeError("bench_deepswe binary not built; run cargo test -p windagent-runtime-host --test bench_deepswe --no-run")
+    return cands[-1]
+
+
+def load_task(task_id: str) -> dict:
+    tdir = TASKS_ROOT / task_id
+    meta = tomllib.loads((tdir / "task.toml").read_text(encoding="utf-8"))
+    md = meta.get("metadata", {})
+    repo_url = md["repository_url"].removesuffix(".git")
+    slug = repo_url.rsplit("/", 2)[-2] + "/" + repo_url.rsplit("/", 1)[-1]
+    return {
+        "id": task_id,
+        "dir": tdir,
+        "language": md.get("language", ""),
+        "repo_url": repo_url,
+        "repo_name": repo_url.rsplit("/", 1)[-1],
+        "slug": slug,
+        "base_commit": md["base_commit_hash"],
+        "instruction": (tdir / "instruction.md").read_text(encoding="utf-8").strip(),
+    }
+
+
+def find_zip(task: dict) -> Path:
+    name = f"{task['repo_name']}-{task['base_commit']}.zip"
+    p = DOWNLOADS / name
+    if p.exists():
+        return p
+    matches = sorted(DOWNLOADS.glob(f"{task['repo_name']}-*.zip"))
+    for m in matches:
+        if task["base_commit"] in m.name:
+            return m
+    raise RuntimeError(f"archive for {task['slug']}@{task['base_commit']} not in {DOWNLOADS} (expected {name})")
+
+
+def prepare_snapshot(task: dict, target: Path) -> Path:
+    src = RUNS / task["id"] / "src"
+    top = src / f"{task['repo_name']}-{task['base_commit']}"
+    if not top.is_dir():
+        src.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(find_zip(task)) as zf:
+            zf.extractall(src)
+        if not top.is_dir():
+            # Short base_commit_hash in task.toml: zip top uses the full SHA.
+            cand = [d for d in src.iterdir() if d.is_dir()]
+            if len(cand) == 1:
+                top = cand[0]
+            else:
+                top = next((d for d in cand if d.name.startswith(task["repo_name"] + "-")), top)
+    if target.exists():
+        rmtree(target)
+    target.mkdir(parents=True)
+    shutil.copytree(top, target, dirs_exist_ok=True)
+    git(target, "init", "-q")
+    git(target, "config", "user.email", "swe@localhost")
+    git(target, "config", "user.name", "swe")
+    git(target, "config", "core.hooksPath", "/dev/null")
+    git(target, "add", "-A")
+    git(target, "commit", "-q", "-m", "base snapshot")
+    git(target, "tag", BASE_TAG)
+    return target
+
+
+# --- guest setup scripts (Dockerfile RUN steps after the clone, translated) ---
+
+_APT = (
+    "export DEBIAN_FRONTEND=noninteractive\n"
+    "for i in 1 2 3; do apt-get update -qq && break || sleep 5; done\n"
+    "apt-get update -qq || true\n"
+)
+_TASK_EXTRAS = {
+    "anko-typed-variable-bindings": "go install golang.org/x/tools/cmd/goyacc@v0.42.0\n",
+    "arcane-drift-detection-baselines": "",  # mod download handled below
+}
+
+_AIOMONITOR_PIP = """pip install --no-cache-dir --break-system-packages \\
+    aioconsole==0.8.1 aiohttp==3.10.10 aiotools==1.7.0 attrs==24.2.0 build==1.2.2.post1 \\
+    'click>=8.0' docutils==0.21.2 ipdb==0.13.13 'janus>=1.0' 'jinja2>=3.1.2' \\
+    mypy==1.13.0 pre-commit==3.5.0 'prompt_toolkit>=3.0' pytest==8.3.3 \\
+    pytest-asyncio==0.24.0 pytest-aiohttp==1.0.5 pytest-cov==4.0.0 pytest-sugar==0.9.7 \\
+    ruff==0.7.2 telnetlib3==2.0.4 terminaltables==3.1.10 towncrier==24.8.0 \\
+    'trafaret>=2.1.1' types-requests 'typing-extensions>=4.1' uvloop==0.21.0
+"""
+
+
+def setup_script(task: dict) -> str:
+    lang = task["language"].lower()
+    tid = task["id"]
+    head = _APT
+    verify = {"go": "go version", "python": "python3 --version"}.get(lang, "node --version")
+    tail = f"git config core.hooksPath /dev/null\nln -sf /usr/bin/python3 /usr/bin/python || true\n{verify}\n"
+    if lang == "go":
+        mod = "(cd backend && go mod download)" if tid == "arcane-drift-detection-baselines" else "go mod download"
+        body = (
+            "apt-get install -y -qq git curl ca-certificates build-essential golang-go python3 python3-pip\n"
+            "go version\n"
+            f"{mod}\n"
+            "go install github.com/ctrf-io/go-ctrf-json-reporter/cmd/go-ctrf-json-reporter@v0.1.0\n"
+            "export PATH=/root/go/bin:$PATH\n"
+            + _TASK_EXTRAS.get(tid, "")
+        )
+        return head + body + tail
+    if lang == "python":
+        pkgs = "git curl ca-certificates build-essential python3 python3-pip python3-venv\n"
+        if tid == "aiomonitor-task-snapshots-diff":
+            body = (
+                f"apt-get install -y -qq {pkgs}"
+                + _AIOMONITOR_PIP
+                + "export SETUPTOOLS_SCM_PRETEND_VERSION=0.7.1\n"
+                + "pip install --break-system-packages -e .\n"
+                + "export PYTHONUNBUFFERED=1\n"
+            )
+            return head + body + tail
+        body = (
+            f"apt-get install -y -qq {pkgs}"
+            "pip install --break-system-packages -e tests/tests_helpers\n"
+            "pip install --break-system-packages -r requirements/test_extra_new.txt\n"
+            "pip install --break-system-packages -e .\n"
+        )
+        return head + body + tail
+    if lang in ("typescript", "javascript", "node"):
+        if tid == "arktype-json-schema-refs-dependencies":
+            body = (
+                "apt-get install -y -qq git curl ca-certificates build-essential nodejs npm python3 python3-pip\n"
+                "node --version; npm --version\n"
+                "command -v pnpm >/dev/null 2>&1 || npm install -g pnpm\n"
+                "pnpm i --frozen-lockfile --ignore-scripts\n"
+                "npm install --prefix /opt/ctrf mocha-ctrf-json-reporter@0.0.11\n"
+                "test -f /opt/ctrf/node_modules/mocha-ctrf-json-reporter/dist/index.js\n"
+                "cp -a node_modules /work/node_modules 2>/dev/null || true\n"
+            )
+            return head + body + tail
+        # awilix
+        body = (
+            "apt-get install -y -qq git curl ca-certificates build-essential nodejs npm python3 python3-pip\n"
+            "node --version; npm --version\n"
+            "export NODE_ENV=development\n"
+            "npm install --include=dev\n"
+            "git checkout -- package-lock.json\n"
+            "mkdir -p /opt/jest-ctrf && cd /opt/jest-ctrf\n"
+            "npm install --no-audit --no-fund jest-ctrf-json-reporter@0.0.11 jest-environment-node@29.7.0\n"
+            "node -e \"require('/opt/jest-ctrf/node_modules/jest-ctrf-json-reporter')\"\n"
+            "node -e \"require.resolve('/opt/jest-ctrf/node_modules/jest-ctrf-json-reporter/dist/index.js')\"\n"
+            "cd /tmp/work\n"
+            "cp -a node_modules /work/node_modules 2>/dev/null || true\n"
+        )
+        return head + body + tail
+    raise RuntimeError(f"unsupported language {lang!r} for task {tid}")
+
+
+def _dockerfile_steps(task: dict) -> list[str]:
+    """Translate environment/Dockerfile RUN/ENV steps (after the clone, which
+    the host snapshot replaces) into a guest shell script body."""
+    df = (task["dir"] / "environment" / "Dockerfile").read_text(encoding="utf-8")
+    joined = df.replace("\\\n", " ")
+    steps = []
+    for raw in joined.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("ENV "):
+            steps.append("export " + line[4:].strip())
+            continue
+        if not line.startswith("RUN "):
+            continue
+        cmd = line[4:].strip()
+        if "git clone" in cmd or "core.hooksPath" in cmd:
+            continue
+        segments = [s.strip() for s in cmd.split(" && ")]
+        segments = [s for s in segments if s and "git status --porcelain" not in s]
+        if not segments:
+            continue
+        cmd = " && ".join(segments)
+        cmd = cmd.replace("cd /app", "cd /tmp/work").replace("/app/", "/tmp/work/")
+        cmd = re.sub(r"\b(pip3? install)\b(?! --break-system-packages)",
+                     r"\1 --break-system-packages", cmd)
+        steps.append(cmd)
+    return steps
+
+
+def setup_script_v2(task: dict) -> str:
+    lang = task["language"].lower()
+    pkgs = "git curl ca-certificates build-essential python3 python3-pip python3-venv"
+    if lang == "go":
+        pkgs += " golang-go"
+    elif lang == "rust":
+        pkgs += " cargo rustc"
+    elif lang in ("typescript", "javascript", "node"):
+        pkgs += " nodejs npm"
+    lines = [_APT, f"apt-get install -y -qq {pkgs}\n"]
+    steps = _dockerfile_steps(task)
+    joined = "\n".join(steps)
+    if "pnpm" in joined:
+        lines.append("npm install -g pnpm@10 || corepack enable || npm install -g pnpm\n")
+        lines.append("ln -sf /usr/local/bin/pnpm /usr/bin/pnpm 2>/dev/null || true\n")
+    if lang == "go":
+        lines.append("go version\n")
+    lines.append(joined + "\n")
+    if lang in ("typescript", "javascript", "node"):
+        lines.append("(cd /tmp/work && cp -a node_modules /work/node_modules) 2>/dev/null || true\n")
+    verify = {"go": "go version", "python": "python3 --version",
+              "rust": "cargo --version"}.get(lang, "node --version && pnpm --version" if lang in ("typescript", "javascript", "node") else "git --version")
+    lines.append(f"git config core.hooksPath /dev/null\nln -sf /usr/bin/python3 /usr/bin/python || true\n{verify}\n")
+    return "".join(lines)
+
+
+def agent_prompt(task: dict) -> str:
+    return (
+        f"{task['instruction']}\n\n"
+        "---\n"
+        "The repository in the workspace root is checked out at the commit where the issue "
+        "above was reported. Fix it by changing the source code. Do not modify or add test "
+        "files; hidden tests will check your change.\n"
+        "Your commands run inside a Linux VM guest (root, /tmp/work is the repo root) with the "
+        "language toolchain and the task dependencies already installed; command network "
+        "access is disabled. Use run_command to build and run tests, e.g. "
+        "`go test ./...`, `python3 -m pytest <file> -q`, or `npm test`.\n"
+        "When you are done, reply with a one-paragraph summary of the change."
+    )
+
+
+def run_harness(env: dict, log_path: Path) -> dict:
+    cmd_env = {**os.environ, **env}
+    t0 = time.time()
+    with open(log_path, "w", encoding="utf-8") as logf:
+        r = subprocess.run(
+            [str(bench_bin()), "--ignored", "--nocapture", "deepswe_bench_one"],
+            env=cmd_env, stdout=logf, stderr=subprocess.STDOUT, text=True,
+        )
+    log(f"harness rc={r.returncode} elapsed={time.time()-t0:.0f}s log={log_path}")
+    out_dir = Path(env["DEEP_OUT"])
+    result_path = out_dir / "windagent.json"
+    if not result_path.exists():
+        return {"error": f"no windagent.json (rc={r.returncode})"}
+    return json.loads(result_path.read_text(encoding="utf-8"))
+
+
+def base_env(task_id: str, phase: str, ws: Path, out_dir: Path, vm_data: Path,
+             setup_s: int, agent_s: int, eval_s: int) -> dict:
+    return {
+        "DEEP_WS": str(ws),
+        "DEEP_MODEL": MODEL,
+        "DEEP_PROVIDER_BASE": PROVIDER_BASE,
+        "DEEP_PROVIDER_AUTH": "bearer",
+        "DEEP_REGISTER_MODEL": "1",
+        "DEEP_TIMEOUT_SECS": str(agent_s),
+        "DEEP_SETUP_TIMEOUT_SECS": str(setup_s),
+        "DEEP_EVAL_TIMEOUT_SECS": str(eval_s),
+        "DEEP_VM_DATA_ROOT": str(vm_data),
+        "DEEP_VM_RUNTIME_ROOT": RUNTIME_ROOT,
+        "DEEP_VM_CPUS": "2",
+        "DEEP_VM_RAM_MIB": "4096",
+        "DEEP_VM_SCRATCH_GIB": "6",
+        "DEEP_VM_NETWORK": "default",
+        "DEEP_VM_SCRATCH_TEMPLATE": str(HOME / "scratch-template-6g.ext4"),
+        "DEEP_OFFLINE_AFTER_SETUP": "1",
+        "DEEP_OUT": str(out_dir),
+    }
+
+
+def token_usage(session_jsonl: Path) -> dict:
+    tot = {"input": 0, "output": 0, "reasoning": 0, "calls": 0, "rate_limited": 0}
+    net_attempts = []
+    if not session_jsonl.exists():
+        return {**tot, "net_attempts": net_attempts}
+    net_re = re.compile(r"\b(curl|wget|git\s+(clone|fetch|pull)|pip\s+install|npm\s+install|pnpm\s+install|apt-get)\b")
+    for line in session_jsonl.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        p = rec.get("payload") or {}
+        if rec.get("type") == "model_call_finished":
+            tot["input"] += int(p.get("input_tokens") or 0)
+            tot["output"] += int(p.get("output_tokens") or 0)
+            tot["reasoning"] += int(p.get("reasoning_tokens") or 0)
+            tot["calls"] += 1
+        s = json.dumps(rec)
+        if "429" in s and ("rate" in s.lower() or "limit" in s.lower()):
+            tot["rate_limited"] += 1
+        # run_command texts live in tool call records; scan coarsely.
+        if '"run_command"' in s:
+            m = net_re.search(s)
+            if m:
+                net_attempts.append(m.group(0))
+    tot["net_attempts"] = net_attempts[:20]
+    return tot
+
+
+def ensure_template() -> Path:
+    """One-time 12 GiB scratch template built with mkfs.ext4 inside a probe
+    guest (the stock 64 MiB smoke template cannot grow: guest resize2fs gets
+    EBUSY on the mounted overlay upper). Sessions copy this template, so no
+    guest resize is needed."""
+    tpl = HOME / "scratch-template-6g.ext4"
+    if tpl.exists() and tpl.stat().st_size > 500_000_000:
+        return tpl
+    tpl_dir = RUNS / "_template"
+    tpl_dir.mkdir(parents=True, exist_ok=True)
+    script = tpl_dir / "make-template.sh"
+    script.write_text(
+        "set -e\n"
+        "mkdir -p /work/.bench-template\n"
+        "truncate -s 6G /work/.bench-template/scratch-template.ext4\n"
+        "mkfs.ext4 -q -F /work/.bench-template/scratch-template.ext4\n"
+        "ls -lh /work/.bench-template/scratch-template.ext4\n",
+        encoding="utf-8", newline="\n")
+    ws = HOME / "smoke-ws"
+    ws.mkdir(parents=True, exist_ok=True)
+    if not (ws / "hello.txt").exists():
+        (ws / "hello.txt").write_text("hello\n", encoding="utf-8")
+    env = {
+        "DEEP_WS": str(ws),
+        "DEEP_MODEL": MODEL,
+        "DEEP_PROVIDER_BASE": PROVIDER_BASE,
+        "DEEP_PROVIDER_AUTH": "bearer",
+        "DEEP_REGISTER_MODEL": "1",
+        "DEEP_SETUP_FILE": str(script),
+        "DEEP_SETUP_TIMEOUT_SECS": "600",
+        "DEEP_VM_DATA_ROOT": str(HOME / "vm-template-probe"),
+        "DEEP_VM_RUNTIME_ROOT": RUNTIME_ROOT,
+        "DEEP_VM_CPUS": "2",
+        "DEEP_VM_RAM_MIB": "4096",
+        "DEEP_VM_SCRATCH_GIB": "2",
+        "DEEP_OUT": str(tpl_dir / "out"),
+    }
+    log("building 6 GiB scratch template (one-time, mkfs.ext4 in guest)")
+    run_harness(env, tpl_dir / "make.stdout.log")
+    found = sorted((HOME / "vm-template-probe").glob("sessions/*/work/.bench-template/scratch-template.ext4"))
+    if not found:
+        raise RuntimeError(f"scratch template not created; see {tpl_dir / 'make.stdout.log'}")
+    shutil.copy2(found[0], tpl)
+    rmtree(HOME / "vm-template-probe")
+    log(f"scratch template ready: {tpl} ({tpl.stat().st_size} bytes)")
+    return tpl
+
+
+def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout: int,
+             skip_eval: bool, keep_vm: bool, eval_only: bool = False) -> dict:
+    task = load_task(task_id)
+    ensure_template()
+    run_dir = RUNS / task_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if eval_only and (run_dir / "result.json").exists():
+        result_rec: dict = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))
+    else:
+        result_rec = {"task_id": task_id, "language": task["language"], "repo": task["slug"],
+                      "base_commit": task["base_commit"], "model": MODEL}
+    log(f"=== {task_id} ({task['language']}) {task['slug']}@{task['base_commit'][:8]} ===")
+
+    # --- prepare agent workspace ---
+    agent_ws = prepare_snapshot(task, run_dir / "agent-ws")
+    setup_path = run_dir / "setup.sh"
+    setup_path.write_text(setup_script_v2(task), encoding="utf-8", newline="\n")
+    prompt_path = run_dir / "prompt.txt"
+    prompt_path.write_text(agent_prompt(task), encoding="utf-8", newline="\n")
+
+    # --- agent phase ---
+    agent_out = run_dir / "agent-out"
+    env = base_env(task_id, "agent", agent_ws, agent_out, run_dir / "vm-agent",
+                   setup_timeout, agent_timeout, eval_timeout)
+    env["DEEP_SETUP_FILE"] = str(setup_path)
+    env["DEEP_PROMPT_FILE"] = str(prompt_path)
+    env["DEEP_IMPORT"] = "1"
+    if eval_only:
+        agent_result = result_rec.get("agent", {})
+        usage = result_rec.get("usage") or token_usage(agent_out / "session.jsonl")
+        log(f"eval-only: reusing agent patch from previous run (turn={agent_result.get('turn')})")
+    else:
+        agent_result = run_harness(env, run_dir / "agent.stdout.log")
+        result_rec["agent"] = agent_result
+        usage = token_usage(agent_out / "session.jsonl")
+    result_rec["usage"] = usage
+    log(f"agent done: turn={agent_result.get('turn', {}).get('state') if isinstance(agent_result.get('turn'), dict) else agent_result.get('turn')} "
+        f"elapsed={agent_result.get('agent_elapsed_secs')} tokens_in={usage['input']} calls={usage['calls']}")
+
+    # --- collect patch (host side) ---
+    if eval_only:
+        patch = (run_dir / "model.patch").read_text(encoding="utf-8")
+    else:
+        git(agent_ws, "add", "-A", check=False)
+        patch = git(agent_ws, "diff", "--cached", BASE_TAG).stdout
+    patch_path = run_dir / "model.patch"
+    patch_path.write_text(patch, encoding="utf-8", newline="\n")
+    result_rec["patch_bytes"] = len(patch.encode("utf-8"))
+    log(f"patch bytes={result_rec['patch_bytes']}")
+
+    if not keep_vm:
+        rmtree(run_dir / "vm-agent")
+
+    if skip_eval:
+        result_rec["resolved"] = None
+        result_rec["eval_skipped"] = True
+    else:
+        # --- verifier phase: fresh VM + fresh snapshot + tests ---
+        eval_ws = prepare_snapshot(task, run_dir / "eval-ws")
+        artifacts = eval_ws / ".bench-artifacts"
+        artifacts.mkdir(exist_ok=True)
+        (artifacts / "model.patch").write_text(patch, encoding="utf-8", newline="\n")
+        shutil.copytree(task["dir"] / "tests", eval_ws / ".bench-tests", dirs_exist_ok=True)
+        eval_script = (
+            "mkdir -p /logs/verifier /logs/artifacts /tests\n"
+            "cp -a /tmp/work/.bench-tests/. /tests/\n"
+            "cp /tmp/work/.bench-artifacts/model.patch /logs/artifacts/model.patch\n"
+            "ln -sfn /tmp/work /app\n"
+            "bash /tests/test.sh > /tmp/eval-run.log 2>&1 || true\n"
+            "echo __REWARD_JSON_BEGIN__\n"
+            "cat /logs/verifier/reward.json 2>/dev/null || echo MISSING_REWARD_JSON\n"
+            "echo __REWARD_JSON_END__\n"
+            "echo __EVAL_LOG_TAIL_BEGIN__\n"
+            "tail -120 /tmp/eval-run.log 2>/dev/null || true\n"
+            "echo __EVAL_LOG_TAIL_END__\n"
+        )
+        eval_path = run_dir / "eval.sh"
+        eval_path.write_text(eval_script, encoding="utf-8", newline="\n")
+        eval_out = run_dir / "eval-out"
+        env2 = base_env(task_id, "eval", eval_ws, eval_out, run_dir / "vm-eval",
+                        setup_timeout, agent_timeout, eval_timeout)
+        env2["DEEP_SETUP_FILE"] = str(setup_path)
+        env2["DEEP_EVAL_FILE"] = str(eval_path)
+        eval_result = run_harness(env2, run_dir / "eval.stdout.log")
+        result_rec["eval_harness"] = eval_result
+        reward = None
+        eval_out_path = eval_out / "eval.out"
+        if eval_out_path.exists():
+            text = eval_out_path.read_text(encoding="utf-8", errors="replace")
+            m = re.search(r"__REWARD_JSON_BEGIN__\s*(.*?)\s*__REWARD_JSON_END__", text, re.S)
+            if m:
+                try:
+                    reward = json.loads(m.group(1))
+                except json.JSONDecodeError:
+                    reward = {"raw": m.group(1)[:500]}
+        result_rec["reward"] = reward
+        result_rec["resolved"] = bool(reward and reward.get("reward") == 1)
+        log(f"eval reward={reward}")
+        if not keep_vm:
+            rmtree(run_dir / "vm-eval")
+
+    (run_dir / "result.json").write_text(json.dumps(result_rec, indent=1, ensure_ascii=False), encoding="utf-8")
+    if not eval_only:
+        RUNS.mkdir(parents=True, exist_ok=True)
+        with open(RESULTS, "a", encoding="utf-8") as f:
+            f.write(json.dumps({k: result_rec.get(k) for k in
+                                ("task_id", "language", "repo", "resolved", "reward", "patch_bytes", "usage")},
+                               ensure_ascii=False) + "\n")
+    return result_rec
+
+
+def already_done(task_id: str) -> bool:
+    rp = RUNS / task_id / "result.json"
+    return rp.exists()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("tasks", nargs="*", help="task ids (default: --first N alphabetical)")
+    ap.add_argument("--first", type=int, default=0, help="run the first N tasks alphabetically")
+    ap.add_argument("--agent-timeout", type=int, default=3600)
+    ap.add_argument("--setup-timeout", type=int, default=1800)
+    ap.add_argument("--eval-timeout", type=int, default=1800)
+    ap.add_argument("--skip-eval", action="store_true")
+    ap.add_argument("--eval-only", action="store_true", help="reuse model.patch from a previous agent run; only re-grade")
+    ap.add_argument("--keep-vm", action="store_true", help="keep VM data dirs for forensics")
+    ap.add_argument("--force", action="store_true", help="rerun tasks with existing result.json")
+    args = ap.parse_args()
+
+    if args.first:
+        ids = sorted(p.name for p in TASKS_ROOT.iterdir() if p.is_dir())[: args.first]
+    else:
+        ids = args.tasks
+    if not ids:
+        ap.error("give task ids or --first N")
+    for tid in ids:
+        if already_done(tid) and not args.force:
+            log(f"skip {tid}: result.json exists (use --force to rerun)")
+            continue
+        try:
+            rec = run_task(tid, args.agent_timeout, args.setup_timeout, args.eval_timeout,
+                           args.skip_eval, args.keep_vm, eval_only=args.eval_only)
+            log(f"RESULT {tid}: resolved={rec.get('resolved')} reward={(rec.get('reward') or {}).get('reward') if isinstance(rec.get('reward'), dict) else rec.get('reward')}")
+        except Exception as e:
+            log(f"ERROR {tid}: {e}")
+            RUNS.mkdir(parents=True, exist_ok=True)
+            with open(RESULTS, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"task_id": tid, "error": str(e)}, ensure_ascii=False) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
