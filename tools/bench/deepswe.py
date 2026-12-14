@@ -329,9 +329,30 @@ def _dockerfile_steps(task: dict) -> list[str]:
     return steps
 
 
+def _toolchain_gate(task: dict) -> str:
+    """Shell check for the commands the verifier declares via `require_cmd`
+    in tests/test.sh; empty when the task declares none (or has no test.sh)."""
+    test_sh = task["dir"] / "tests" / "test.sh"
+    if not test_sh.is_file():
+        return ""
+    cmds: list[str] = []
+    for name in re.findall(r"\brequire_cmd\s+([A-Za-z0-9_.+-]+)",
+                           test_sh.read_text(encoding="utf-8", errors="replace")):
+        if name not in cmds:
+            cmds.append(name)
+    if not cmds:
+        return ""
+    return (
+        "_deepswe_missing=0\n"
+        f"for _cmd in {' '.join(cmds)}; do command -v \"$_cmd\" >/dev/null 2>&1 || "
+        "{ echo \"SETUP_TOOLCHAIN_MISSING $_cmd\"; _deepswe_missing=1; }; done\n"
+        "[ \"$_deepswe_missing\" -eq 0 ] || exit 1\n"
+    )
+
+
 def setup_script_v2(task: dict) -> str:
     lang = task["language"].lower()
-    pkgs = "git curl ca-certificates build-essential python3 python3-pip python3-venv"
+    pkgs = "git curl ca-certificates build-essential python3 python3-pip python3-venv rsync unzip xz-utils"
     if lang == "go":
         pkgs += " golang-go"
     elif lang == "rust":
@@ -359,6 +380,9 @@ def setup_script_v2(task: dict) -> str:
     verify = {"go": "go version", "python": "python3 --version",
               "rust": "cargo --version"}.get(lang, node_verify if lang in ("typescript", "javascript", "node") else "git --version")
     lines.append(f"git config core.hooksPath /dev/null\nln -sf /usr/bin/python3 /usr/bin/python || true\n{verify}\n")
+    # Last, after the venv console-script links above: fail setup loudly
+    # instead of grading a verifier that cannot start for lack of a tool.
+    lines.append(_toolchain_gate(task))
     return "".join(lines)
 
 
@@ -373,6 +397,16 @@ def agent_prompt(task: dict) -> str:
         "language toolchain and the task dependencies already installed; command network "
         "access is disabled. Use run_command to build and run tests, e.g. "
         "`go test ./...`, `python3 -m pytest <file> -q`, or `npm test`.\n"
+        "You have about 60 minutes of working time: after a short exploration "
+        "(~10-15 min), start editing; implement incrementally and run the relevant "
+        "tests early. Commit work in progress regularly "
+        "(`git add -A && git commit -m wip`) and make a final commit when done. "
+        "File tools take paths relative to the repository root (`/tmp/work` in "
+        "commands); keep scratch/probe files out of the repository - write them "
+        "under `/tmp` with run_command or delete them before finishing, and never "
+        "leave scratch test files in the repo. Before finishing, run the tests "
+        "relevant to the change and `git status` to check that only intended "
+        "files changed.\n"
         "When you are done, reply with a one-paragraph summary of the change."
     )
 
@@ -494,6 +528,25 @@ def classify_eval(eval_out_text: str, reward: dict | None,
     if passed == 0 and elapsed_secs is not None and elapsed_secs < 5:
         return "invalid", f"eval elapsed {elapsed_secs:.1f}s < 5s with 0 passed (tests did not run)"
     return "valid", None
+
+
+def _agent_never_ran_reason(agent_result: dict | None, usage: dict | None, patch: str) -> str | None:
+    """Eval-invalid reason when the agent never ran (no turn, or zero model
+    calls) and produced no patch, else None. Grading an empty patch would
+    only waste a full eval VM run on a task the agent never attempted."""
+    if patch:
+        return None
+    agent = agent_result if isinstance(agent_result, dict) else {}
+    calls = (usage.get("calls") or 0) if isinstance(usage, dict) else 0
+    if agent.get("turn") and calls:
+        return None
+    if agent.get("harness_panic"):
+        return f"agent never ran: harness_panic: {str(agent['harness_panic'])[:300]}"
+    if agent.get("error"):
+        return f"agent never ran: error: {str(agent['error'])[:300]}"
+    if agent.get("aborted_after_setup"):
+        return "agent never ran: aborted_after_setup"
+    return "agent never ran: no turn" if not agent.get("turn") else "agent never ran: usage.calls == 0"
 
 
 def _select_patch(host_patch: str, agent_out: Path, agent_result: dict) -> tuple[str, str, int, int]:
@@ -689,11 +742,18 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
     if not keep_vm:
         rmtree(run_dir / "vm-agent")
 
+    never_ran = None if eval_only else _agent_never_ran_reason(
+        agent_result if isinstance(agent_result, dict) else {}, usage, patch)
     if skip_eval:
         result_rec["resolved"] = None
         result_rec["eval_skipped"] = True
         result_rec["eval_status"] = "skipped"
         result_rec.pop("eval_invalid_reason", None)
+    elif never_ran is not None:
+        result_rec["eval_status"] = "invalid"
+        result_rec["eval_invalid_reason"] = never_ran
+        result_rec["resolved"] = None
+        log(f"skipping eval: {never_ran}")
     else:
         # --- verifier phase: fresh VM + fresh snapshot + tests ---
         eval_ws = prepare_snapshot(task, run_dir / "eval-ws")

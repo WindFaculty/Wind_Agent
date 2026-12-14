@@ -125,6 +125,38 @@ class PythonVenvSetupTest(unittest.TestCase):
         self.assertNotIn("uv venv", self._script("go"))
 
 
+class ToolchainGateTest(unittest.TestCase):
+    def _script(self, test_sh=None):
+        with tempfile.TemporaryDirectory() as td:
+            task = fake_task(Path(td), "FROM x\nRUN pip install -e .\n")
+            if test_sh is not None:
+                tests = task["dir"] / "tests"
+                tests.mkdir()
+                (tests / "test.sh").write_text(test_sh, encoding="utf-8")
+            return deepswe.setup_script_v2(task)
+
+    def test_base_apt_line_installs_sync_and_archive_tools(self):
+        self.assertIn("rsync unzip xz-utils", self._script())
+
+    def test_require_cmd_gate_after_venv_scripts_and_final_verify(self):
+        script = self._script(
+            'require_cmd() { command -v "$1" >/dev/null 2>&1 || exit 127; }\n'
+            "require_cmd node; require_cmd pnpm\n"
+            "require_cmd node; require_cmd pytest\n")
+        # Order-preserving and unique: the duplicate node collapses, and the
+        # require_cmd() definition line itself declares no tool.
+        self.assertIn("for _cmd in node pnpm pytest;", script)
+        self.assertEqual(script.count("SETUP_TOOLCHAIN_MISSING $_cmd"), 1)
+        self.assertTrue(script.rstrip().endswith('[ "$_deepswe_missing" -eq 0 ] || exit 1'))
+        gate = script.index("SETUP_TOOLCHAIN_MISSING")
+        self.assertGreater(gate, script.index("for f in /opt/py/bin/*"))  # venv scripts linked first
+        self.assertGreater(gate, script.index("git config core.hooksPath /dev/null"))  # after final verify
+
+    def test_no_require_cmd_no_gate(self):
+        self.assertNotIn("SETUP_TOOLCHAIN_MISSING", self._script())
+        self.assertNotIn("SETUP_TOOLCHAIN_MISSING", self._script("# no tools needed\n"))
+
+
 class ClassifyEvalTest(unittest.TestCase):
     def test_all_missing_fast_is_invalid(self):
         # Modelled on runs/adaptix-name-mapping-aliases (elapsed_ms=206).
@@ -167,6 +199,33 @@ class ClassifyEvalTest(unittest.TestCase):
         fail_tail = "[verifier] [f2p] tests.x.test_y\n    AssertionError: boom\n"
         self.assertEqual(deepswe.classify_eval(eval_text(30000, fail_tail), ZERO_REWARD),
                          ("valid", None))
+
+
+class AgentNeverRanTest(unittest.TestCase):
+    def test_reasons_from_agent_result(self):
+        reason = deepswe._agent_never_ran_reason
+        self.assertEqual(
+            reason({"harness_panic": "boom"}, {"calls": 0}, ""),
+            "agent never ran: harness_panic: boom")
+        self.assertEqual(
+            reason({"error": "no windagent.json (rc=101)"}, {"calls": 0}, ""),
+            "agent never ran: error: no windagent.json (rc=101)")
+        self.assertEqual(
+            reason({"aborted_after_setup": True}, {"calls": 0}, ""),
+            "agent never ran: aborted_after_setup")
+        self.assertEqual(
+            reason({"turn": None}, {"calls": 3}, ""),
+            "agent never ran: no turn")
+        self.assertEqual(
+            reason({"turn": {"state": "failed"}}, {"calls": 0}, ""),
+            "agent never ran: usage.calls == 0")
+
+    def test_agent_that_ran_or_produced_a_patch_is_graded(self):
+        reason = deepswe._agent_never_ran_reason
+        # Turn ran and made model calls: an empty patch is a genuine result.
+        self.assertIsNone(reason({"turn": {"state": "completed"}}, {"calls": 2}, ""))
+        # A non-empty patch is graded even when no turn was recorded.
+        self.assertIsNone(reason({"error": "x"}, {"calls": 0}, "diff --git a/x b/x\n"))
 
 
 class ZipTopTest(unittest.TestCase):

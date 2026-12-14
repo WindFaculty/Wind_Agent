@@ -617,7 +617,7 @@ fn deepswe_bench_one() {
             let wall_cap_deadline = started + Duration::from_secs(wall_cap_secs);
             // Retry failed turns with a continuation prompt inside the same
             // session; workspace state persists across turns. Provider errors
-            // retry with a growing back-off, max-steps failures at most twice,
+            // retry with a growing back-off, max-steps failures at most 4 times,
             // anything else never (see classify_turn_failure).
             let mut state = Value::String("timeout".into());
             let mut attempt = 0u32;
@@ -631,8 +631,11 @@ fn deepswe_bench_one() {
                 let text = if attempt == 1 {
                     prompt.clone()
                 } else {
-                    "Continue working on the task from where you left off. \
-                     Previous progress is preserved in the workspace. \
+                    "Your previous turn was interrupted. \
+                     First run `git status` and `git diff --stat` to see what is \
+                     already done, and do not re-read files you already studied \
+                     unless needed. Then continue implementing, run the tests \
+                     and commit. \
                      When you are done, reply with a one-paragraph summary of the change."
                         .to_string()
                 };
@@ -724,7 +727,7 @@ fn deepswe_bench_one() {
                         provider_retries += 1;
                         backoff
                     }
-                    TurnFailure::MaxSteps if maxstep_retries < 2 => {
+                    TurnFailure::MaxSteps if maxstep_retries < 4 => {
                         maxstep_retries += 1;
                         60
                     }
