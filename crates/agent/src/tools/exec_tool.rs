@@ -335,6 +335,8 @@ async fn execute_in_vm(
         None => ctx.session.command_timeout_s().clamp(1, 1800),
     });
     let request = VmExecRequest {
+        turn_id: ctx.turn_id.clone(),
+        tool_call_id: ctx.tool_call_id.clone(),
         command: params.command,
         cwd_host: cwd,
         timeout,
@@ -376,13 +378,17 @@ async fn execute_in_vm(
             error_text.unwrap_or_default()
         ));
     };
-    if outcome.cancelled {
-        return ToolOutcome::cancelled();
-    }
-    if outcome.rejected {
-        return ToolOutcome::error(
-            "Máy ảo từ chối lệnh (guest agent không nhận workload này).".to_string(),
-        );
+    if outcome.cancelled || outcome.rejected {
+        let mut result = if outcome.cancelled {
+            ToolOutcome::cancelled()
+        } else {
+            ToolOutcome::error("Máy ảo từ chối lệnh (guest agent không nhận workload này).")
+        };
+        if let Some(note) = outcome.sync_note {
+            result.text.push('\n');
+            result.text.push_str(&note);
+        }
+        return result;
     }
     let mut combined = String::from_utf8_lossy(&outcome.stdout).into_owned();
     if !outcome.stderr.is_empty() {
@@ -408,8 +414,15 @@ async fn execute_in_vm(
     }
     output.push_str("--- output ---\n");
     output.push_str(&combined);
-    if output.len() > 16 * 1024 {
-        output = crate::tools::head_tail(&output, 16 * 1024);
+    // Chừa chỗ cho ghi chú, dấu cắt và thẻ untrusted khi vòng lặp giới hạn 16 KiB.
+    let reserve = outcome
+        .sync_note
+        .as_ref()
+        .map_or(0, |note| note.len() + 512);
+    output = crate::tools::head_tail(&output, (16 * 1024usize).saturating_sub(reserve));
+    if let Some(note) = outcome.sync_note {
+        output.push('\n');
+        output.push_str(&note);
     }
     if outcome.timed_out {
         return ToolOutcome::error(format!(

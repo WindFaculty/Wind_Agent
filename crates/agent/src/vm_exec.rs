@@ -14,6 +14,8 @@ use tokio_util::sync::CancellationToken;
 /// Một yêu cầu chạy lệnh trong guest.
 #[derive(Debug, Clone)]
 pub struct VmExecRequest {
+    pub turn_id: windagent_protocol::v3::TurnId,
+    pub tool_call_id: windagent_protocol::v3::ToolCallId,
     /// Chuỗi lệnh shell (chạy bằng `bash -c` trong guest).
     pub command: String,
     /// Thư mục làm việc phía host (trong workspace); bản cài đặt tự ánh xạ
@@ -26,6 +28,7 @@ pub struct VmExecRequest {
 /// output và ghi audit như đường host).
 #[derive(Debug, Clone)]
 pub struct VmExecOutcome {
+    pub sync_note: Option<String>,
     pub exit_code: Option<i32>,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,

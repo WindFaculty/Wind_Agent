@@ -119,6 +119,86 @@ async fn one_turn_reads_searches_patches_runs_commands_and_updates_todos() {
 }
 
 #[tokio::test]
+async fn vm_paths_reach_policy_and_file_tools_and_sync_note_reaches_model() {
+    use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
+
+    struct Guest;
+    impl VmExec for Guest {
+        fn exec<'a>(
+            &'a self,
+            request: VmExecRequest,
+            _: tokio_util::sync::CancellationToken,
+        ) -> futures_util::future::BoxFuture<'a, Result<VmExecOutcome, String>> {
+            assert_eq!(request.command, "cat /tmp/work/a.txt");
+            Box::pin(async {
+                Ok(VmExecOutcome {
+                    exit_code: Some(1),
+                    stdout: vec![b'x'; 20_000],
+                    stderr: Vec::new(),
+                    truncated: false,
+                    timed_out: false,
+                    cancelled: false,
+                    rejected: false,
+                    duration: Duration::ZERO,
+                    sync_note: Some("[windagent] VM sync: conflict: a.txt".into()),
+                })
+            })
+        }
+
+        fn guest_cwd(&self, _: &std::path::Path) -> String {
+            "/tmp/work".into()
+        }
+    }
+
+    let fixture = fixture(&[("a.txt", "before\n")]);
+    let (session, _) = new_session(&fixture, "mock-1").await;
+    session.set_vm_exec(Arc::new(Guest));
+    let gateway = ScriptedGateway::new();
+    gateway.push(tool_calls(&[
+        ("list_dir", json!({"path": "/tmp/work"})),
+        ("read_file", json!({"path": "/tmp/work/a.txt"})),
+        ("edit", json!({"path": "/tmp/work/a.txt", "old_string": "before", "new_string": "after"})),
+        ("write_file", json!({"path": "/tmp/work/b.txt", "content": "two"})),
+        ("apply_patch", json!({"patch": "*** Begin Patch\n*** Add File: /tmp/work/c.txt\n+literal /tmp/work/c.txt\n*** End Patch\n"})),
+        ("read_many", json!({"paths": ["/tmp/work/a.txt", "b.txt"]})),
+        ("grep", json!({"path": "/tmp/work/", "pattern": "after"})),
+        ("read_file", json!({"path": "/tmp/work-other/a.txt"})),
+        ("run_command", json!({"command": "cat /tmp/work/a.txt"})),
+    ]));
+    gateway.push(text_reply("xong"));
+    let turn = session
+        .prompt(prompt_text(&session), None)
+        .await
+        .expect("prompt");
+    session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("turn");
+    let root = fixture.workspace.root();
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).expect("a"),
+        "after\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("b.txt")).expect("b"),
+        "two"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("c.txt")).expect("c"),
+        "literal /tmp/work/c.txt\n"
+    );
+    let text = request_text(&gateway.requests()[1]);
+    for expected in [
+        "a.txt:1: after",
+        "== b.txt ==\ntwo",
+        "use a path relative to the workspace root (the VM's /tmp/work)",
+        "[windagent] VM sync: conflict: a.txt",
+    ] {
+        assert!(text.contains(expected), "missing {expected}");
+    }
+}
+
+#[tokio::test]
 async fn edit_then_read_in_one_step_reads_the_new_content() {
     let fixture = fixture(&[("a.txt", "OLD_MARKER\n")]);
     let (session, _sink) = new_session(&fixture, "mock-1").await;

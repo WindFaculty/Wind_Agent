@@ -185,6 +185,61 @@ pub struct ToolContext {
 }
 
 impl ToolContext {
+    /// Normalize before both policy evaluation and execution, including patch headers.
+    pub(crate) fn workspace_args<'a>(
+        &self,
+        tool: &str,
+        args: &'a Value,
+    ) -> Result<std::borrow::Cow<'a, Value>, String> {
+        use std::borrow::Cow;
+        let mut args = Cow::Borrowed(args);
+        if self.vm.is_none() {
+            return Ok(args);
+        }
+        match tool {
+            "read_file" | "list_dir" | "grep" | "glob" | "edit" | "write_file" | "lsp"
+            | "lsp_rename" => {
+                if let Some(path) = args.get("path").and_then(Value::as_str) {
+                    args.to_mut()["path"] = Value::from(vm_relative_path(path)?);
+                }
+            }
+            "read_many" => {
+                if let Some(Value::Array(paths)) = args.to_mut().get_mut("paths") {
+                    for path in paths {
+                        if let Value::String(input) = path {
+                            *input = vm_relative_path(input)?.to_owned();
+                        }
+                    }
+                }
+            }
+            "apply_patch" => {
+                if let Some(Value::String(patch)) = args.to_mut().get_mut("patch") {
+                    let mut mapped = String::with_capacity(patch.len());
+                    for line in patch.split_inclusive('\n') {
+                        if let Some(header) = [
+                            "*** Add File: ",
+                            "*** Update File: ",
+                            "*** Delete File: ",
+                            "*** Move to: ",
+                        ]
+                        .into_iter()
+                        .find(|header| line.starts_with(header))
+                        {
+                            mapped.push_str(header);
+                            mapped.push_str(vm_relative_path(&line[header.len()..])?);
+                            mapped.push('\n');
+                        } else {
+                            mapped.push_str(line);
+                        }
+                    }
+                    *patch = mapped;
+                }
+            }
+            _ => {}
+        }
+        Ok(args)
+    }
+
     /// Resolves a tool path through the workspace engine, using the one-time
     /// outside approval only for the exact path the policy approved.
     pub fn resolve(&self, input: &str) -> Result<ResolvedPath, WorkspaceError> {
@@ -399,6 +454,20 @@ pub enum FileActionKind {
     Read,
     Write,
     Delete,
+}
+
+fn vm_relative_path(input: &str) -> Result<&str, String> {
+    let input = input.trim();
+    let path = match input {
+        "/tmp/work" | "/tmp/work/" => ".",
+        _ => input.strip_prefix("/tmp/work/").unwrap_or(input).trim(),
+    };
+    if path.starts_with(['/', '\\']) || path.as_bytes().get(1) == Some(&b':') {
+        return Err(format!(
+            "invalid path {input}: use a path relative to the workspace root (the VM's /tmp/work)"
+        ));
+    }
+    Ok(path)
 }
 
 /// Builds a file policy action from workspace facts.
