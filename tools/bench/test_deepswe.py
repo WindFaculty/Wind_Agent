@@ -57,6 +57,23 @@ class DockerfileStepsTest(unittest.TestCase):
         self.assertEqual(steps, ["echo keep-me"])
         self.assertNotIn("false)", "\n".join(steps))
 
+    def test_porcelain_check_dropped_but_rest_of_run_kept(self):
+        # awilix/katex: the CTRF reporter install shares a RUN with the check.
+        df = ("FROM x\n"
+              "RUN mkdir -p /opt/r && cd /opt/r && npm install rep \\\n"
+              " && node -e \"require('/opt/r/node_modules/rep')\" \\\n"
+              " && cd /app && git status --porcelain | (! grep -q .)\n"
+              "RUN cd /app && git status --porcelain > /tmp/porcelain.before \\\n"
+              " && npm install -g j2c && diff /tmp/porcelain.before /tmp/porcelain.after\n"
+              "RUN git status --porcelain | tee /tmp/porcelain.txt && test ! -s /tmp/porcelain.txt\n")
+        with tempfile.TemporaryDirectory() as td:
+            steps = deepswe._dockerfile_steps(fake_task(Path(td), df))
+        self.assertEqual(steps, [
+            "mkdir -p /opt/r && cd /opt/r && npm install rep && "
+            "node -e \"require('/opt/r/node_modules/rep')\"",
+            "cd /tmp/work && npm install -g j2c",
+        ])
+
 
 class DockerfileArgTest(unittest.TestCase):
     def test_arg_with_default_becomes_an_overridable_export(self):

@@ -327,16 +327,47 @@ def _dockerfile_steps(task: dict) -> list[str]:
         if not line.startswith("RUN "):
             continue
         cmd = line[4:].strip()
-        # Drop the whole RUN: splitting on " && " and dropping only the
-        # porcelain segment leaves a stray "false)" from e.g.
-        # `test -z "$(git status --porcelain)" || (git status --porcelain && false)`.
-        if "git clone" in cmd or "core.hooksPath" in cmd or "git status --porcelain" in cmd:
+        if "git clone" in cmd or "core.hooksPath" in cmd:
             continue
+        if "git status --porcelain" in cmd:
+            # Keep the rest of the RUN (e.g. the out-of-tree CTRF reporter
+            # install): drop only the top-level `&&` segments of the
+            # porcelain check, plus a then-dangling trailing `cd`.
+            parts = [p for p in _split_top_and(cmd) if "porcelain" not in p]
+            while parts and re.fullmatch(r"cd\s+\S+", parts[-1]):
+                parts.pop()
+            if not parts:
+                continue
+            cmd = " && ".join(parts)
         cmd = cmd.replace("cd /app", "cd /tmp/work").replace("/app/", "/tmp/work/")
         cmd = re.sub(r"\b(pip3? install)\b(?! --break-system-packages)",
                      r"\1 --break-system-packages", cmd)
         steps.append(cmd)
     return steps
+
+
+def _split_top_and(cmd: str) -> list[str]:
+    """Split a shell command on `&&` outside quotes, parentheses and $(...)."""
+    parts, buf, depth, quote, i = [], [], 0, "", 0
+    while i < len(cmd):
+        c = cmd[i]
+        if quote:
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0 and cmd.startswith("&&", i):
+            parts.append("".join(buf).strip())
+            buf, i = [], i + 2
+            continue
+        buf.append(c)
+        i += 1
+    parts.append("".join(buf).strip())
+    return [p for p in parts if p]
 
 
 def _toolchain_gate(task: dict) -> str:
@@ -381,7 +412,10 @@ def setup_script_v2(task: dict) -> str:
         lines.append("ln -sf /usr/local/bin/pnpm /usr/bin/pnpm 2>/dev/null || true\n")
     if lang == "go":
         lines.append("go version\n")
-    lines.append(joined + "\n")
+    # Docker starts every RUN in WORKDIR (/app); a `cd` inside one step
+    # (e.g. into /opt/jest-ctrf) must not leak into the next.
+    lines.append("".join(s + "\n" if s.startswith("export ") else f"cd /tmp/work\n{s}\n"
+                         for s in steps))
     if lang == "python":
         lines.append(_PYTHON_VENV_SCRIPTS)
     if lang in ("typescript", "javascript", "node"):
@@ -389,7 +423,7 @@ def setup_script_v2(task: dict) -> str:
     node_verify = "node --version && pnpm --version" if "pnpm" in joined else "node --version"
     verify = {"go": "go version", "python": "python3 --version",
               "rust": "cargo --version"}.get(lang, node_verify if lang in ("typescript", "javascript", "node") else "git --version")
-    lines.append(f"git config core.hooksPath /dev/null\nln -sf /usr/bin/python3 /usr/bin/python || true\n{verify}\n")
+    lines.append(f"cd /tmp/work\ngit config core.hooksPath /dev/null\nln -sf /usr/bin/python3 /usr/bin/python || true\n{verify}\n")
     # Last, after the venv console-script links above: fail setup loudly
     # instead of grading a verifier that cannot start for lack of a tool.
     lines.append(_toolchain_gate(task))
