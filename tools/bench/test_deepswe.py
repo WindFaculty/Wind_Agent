@@ -1,0 +1,228 @@
+"""Unit tests for tools/bench/deepswe.py (no harness/VM, temp dirs only)."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import deepswe  # noqa: E402
+
+PATH_LINE = ("export PATH=/usr/local/sbin:/usr/local/bin:/root/.local/bin:"
+             "/root/.cargo/bin:/root/go/bin:/usr/local/go/bin:$PATH\n")
+
+
+def fake_task(tmp: Path, dockerfile: str = "FROM x\nRUN echo setup\n") -> dict:
+    tdir = tmp / "task"
+    (tdir / "environment").mkdir(parents=True)
+    (tdir / "environment" / "Dockerfile").write_text(dockerfile, encoding="utf-8")
+    return {"id": "some-task", "dir": tdir, "language": "python",
+            "repo_name": "repo", "slug": "o/repo", "base_commit": "abc1234",
+            "instruction": "fix it"}
+
+
+def eval_text(elapsed_ms: int, tail: str) -> str:
+    return (f"== eval exit=Some(0) timed_out=false rejected=false truncated=false elapsed_ms={elapsed_ms} ==\n"
+            "--- stdout ---\n__EVAL_LOG_TAIL_BEGIN__\n" + tail + "\n__EVAL_LOG_TAIL_END__\n")
+
+
+MISSING_TAIL = ("[verifier] [p2p] tests.unit.test_a.test_one\n"
+                "    missing from report (test did not run or produced no result)\n"
+                "[verifier] [f2p] tests.unit.test_a.test_two\n"
+                "    missing from report (test did not run or produced no result)\n"
+                "P2P 0/1 pass 1 fail; F2P 0/1 pass 1 fail; PARTIAL 0.0; BINARY 0\n")
+ZERO_REWARD = {"reward": 0, "f2p_total": 1, "f2p_passed": 0, "p2p_total": 1, "p2p_passed": 0}
+
+
+class GuestPathTest(unittest.TestCase):
+    def test_setup_scripts_and_eval_start_with_path_export(self):
+        with tempfile.TemporaryDirectory() as td:
+            task = fake_task(Path(td))
+            for script in (deepswe.setup_script(task), deepswe.setup_script_v2(task)):
+                self.assertTrue(script.startswith(PATH_LINE + "export HOME=/root\n"), script[:200])
+            self.assertTrue(deepswe._eval_script().startswith(PATH_LINE + "export HOME=/root\n"))
+
+
+class DockerfileStepsTest(unittest.TestCase):
+    def test_porcelain_run_dropped_whole(self):
+        # Exact cliffy-config-file-parsing line: segment-splitting left "false)".
+        df = ("FROM x\n"
+              "RUN test -z \"$(git status --porcelain)\" || (git status --porcelain && false)\n"
+              "RUN echo keep-me\n")
+        with tempfile.TemporaryDirectory() as td:
+            steps = deepswe._dockerfile_steps(fake_task(Path(td), df))
+        self.assertEqual(steps, ["echo keep-me"])
+        self.assertNotIn("false)", "\n".join(steps))
+
+
+class ClassifyEvalTest(unittest.TestCase):
+    def test_all_missing_fast_is_invalid(self):
+        # Modelled on runs/adaptix-name-mapping-aliases (elapsed_ms=206).
+        status, reason = deepswe.classify_eval(eval_text(206, MISSING_TAIL), ZERO_REWARD)
+        self.assertEqual(status, "invalid")
+        self.assertIn("< 5s", reason)
+
+    def test_all_missing_after_build_failure_is_valid_fail(self):
+        # Modelled on runs/go-git-worktree-merge-conflicts: the patch broke the
+        # build (eval 20 s), every test is missing -> a genuine failure.
+        status, reason = deepswe.classify_eval(eval_text(20537, MISSING_TAIL), ZERO_REWARD)
+        self.assertEqual((status, reason), ("valid", None))
+
+    def test_verifier_error_is_invalid(self):
+        text = eval_text(20000, "[verifier] ERROR: missing pytest; PATH=/usr/sbin:/usr/bin:/sbin:/bin\n")
+        status, reason = deepswe.classify_eval(text, ZERO_REWARD)
+        self.assertEqual((status, reason), ("invalid", "[verifier] ERROR in eval.out"))
+
+    def test_missing_reward_is_invalid(self):
+        status, reason = deepswe.classify_eval(eval_text(20000, "MISSING_REWARD_JSON"), None)
+        self.assertEqual(status, "invalid")
+        self.assertIn("missing reward", reason)
+        status, _ = deepswe.classify_eval(eval_text(20000, "ok"), {"raw": "MISSING_REWARD_JSON"})
+        self.assertEqual(status, "invalid")
+
+    def test_fast_eval_is_invalid_only_without_passes(self):
+        status, reason = deepswe.classify_eval(eval_text(900, "nothing ran\n"), ZERO_REWARD)
+        self.assertEqual(status, "invalid")
+        self.assertIn("< 5s", reason)
+        # csstree: 16 715 p2p tests really pass in 2.6 s -> valid.
+        fast = {"reward": 0, "f2p_total": 79, "f2p_passed": 0, "p2p_total": 16715, "p2p_passed": 16715}
+        self.assertEqual(deepswe.classify_eval(eval_text(2600, "ok\n"), fast), ("valid", None))
+
+    def test_valid_pass_and_valid_fail(self):
+        # Modelled on runs/abs-module-cache-flags (elapsed_ms=14227, reward 1).
+        ok = {"reward": 1, "f2p_total": 20, "f2p_passed": 20, "p2p_total": 3, "p2p_passed": 3}
+        self.assertEqual(deepswe.classify_eval(eval_text(14227, "[verifier] all green\n"), ok),
+                         ("valid", None))
+        # Tests ran and failed: zero passes but not missing -> valid (resolved=False).
+        fail_tail = "[verifier] [f2p] tests.x.test_y\n    AssertionError: boom\n"
+        self.assertEqual(deepswe.classify_eval(eval_text(30000, fail_tail), ZERO_REWARD),
+                         ("valid", None))
+
+
+class ZipTopTest(unittest.TestCase):
+    FULL = "68dafce500a85227b996d8fcab466d7a0c88809e"  # eicrud short-hash case
+
+    def _fake_zip(self, dest: Path) -> Path:
+        zp = dest / f"eicrud-{self.FULL}.zip"
+        with zipfile.ZipFile(zp, "w") as zf:
+            zf.writestr(f"eicrud-{self.FULL}/hello.txt", "hi\n")
+        return zp
+
+    def test_short_commit_resolves_full_top(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            zp = self._fake_zip(tmp)
+            src = tmp / "src"
+            src.mkdir()
+            with zipfile.ZipFile(zp) as zf:
+                zf.extractall(src)
+            top = deepswe._resolve_zip_top(src, "eicrud", "68dafce")
+            self.assertEqual(top, src / f"eicrud-{self.FULL}")
+            # A stray dir next to the top must not derail prefix resolution.
+            (src / "stray").mkdir()
+            self.assertEqual(deepswe._resolve_zip_top(src, "eicrud", "68dafce"), top)
+            self.assertIsNone(deepswe._resolve_zip_top(tmp / "nope", "eicrud", "68dafce"))
+
+    def test_prepare_snapshot_reuses_extracted_top(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            downloads = tmp / "downloads"
+            downloads.mkdir()
+            zp = self._fake_zip(downloads)
+            task = {"id": "eicrud-keyset-pagination-cursor", "repo_name": "eicrud",
+                    "slug": "eicrud/eicrud", "base_commit": "68dafce"}
+            with mock.patch.object(deepswe, "RUNS", tmp / "runs"), \
+                    mock.patch.object(deepswe, "DOWNLOADS", downloads):
+                t1 = deepswe.prepare_snapshot(task, tmp / "ws1")
+                self.assertEqual((t1 / "hello.txt").read_text(encoding="utf-8"), "hi\n")
+                zp.unlink()  # second call must reuse the extracted top, not re-extract
+                t2 = deepswe.prepare_snapshot(task, tmp / "ws2")
+                self.assertEqual((t2 / "hello.txt").read_text(encoding="utf-8"), "hi\n")
+
+
+class PatchSelectTest(unittest.TestCase):
+    def _write_guest(self, td: Path, data: bytes) -> Path:
+        out = td / "agent-out"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "guest.patch").write_bytes(data)
+        return out
+
+    def test_guest_preferred_when_exit0_untruncated(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = self._write_guest(Path(td), b"diff --guest\n")
+            patch, source, gb, hb = deepswe._select_patch(
+                "diff --host\n", out, {"phases": {"guest_patch": {"exit": 0, "bytes": 13, "truncated": False}}})
+            self.assertEqual((patch, source), ("diff --guest\n", "guest"))
+            self.assertEqual((gb, hb), (13, 12))
+
+    def test_fallbacks(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = self._write_guest(Path(td), b"diff --guest\n")
+            for phase in ({"exit": 1, "truncated": False}, {"exit": 0, "truncated": True}, {}):
+                patch, source, gb, hb = deepswe._select_patch(
+                    "diff --host\n", out, {"phases": {"guest_patch": phase}})
+                self.assertEqual((patch, source), ("diff --host\n", "host"))
+                self.assertEqual((gb, hb), (13, 12))
+            patch, source, gb, hb = deepswe._select_patch("diff --host\n", Path(td) / "missing", {})
+            self.assertEqual((source, gb), ("host", 0))
+
+
+class BaseEnvTest(unittest.TestCase):
+    def test_defaults_and_overrides(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            with mock.patch.dict(os.environ, {}, clear=True):
+                env = deepswe.base_env("t", "agent", p, p, p, 1800, 3600, 1800)
+            self.assertEqual(env["DEEP_WALL_CAP_SECS"], "7200")
+            self.assertEqual(env["DEEP_IMPORT_TIMEOUT_SECS"], "900")
+            self.assertEqual(env["DEEP_PAUSE_ON_PROVIDER_WAIT"], "1")
+            self.assertEqual(env["DEEP_TURN_RETRIES"], "6")
+            self.assertIn("WINDAGENT_GATEWAY_FIRST_BYTE_TIMEOUT_SECS=120", env["DEEP_HOST_ENV"])
+            with mock.patch.dict(os.environ, {"DEEP_WALL_CAP_SECS": "42", "DEEP_TURN_RETRIES": "2"}):
+                env = deepswe.base_env("t", "agent", p, p, p, 1800, 3600, 1800)
+            self.assertEqual(env["DEEP_WALL_CAP_SECS"], "42")
+            self.assertEqual(env["DEEP_TURN_RETRIES"], "2")
+
+
+def session_line(n: int) -> str:
+    return json.dumps({"type": "model_call_finished",
+                       "payload": {"input_tokens": n, "output_tokens": 1, "reasoning_tokens": 0}})
+
+
+class PreserveAttemptTest(unittest.TestCase):
+    def test_preserve_and_all_attempts_usage(self):
+        with tempfile.TemporaryDirectory() as td:
+            run = Path(td)
+            self.assertEqual(deepswe._preserve_previous_attempt(run), 1)  # first run
+            (run / "agent-out").mkdir()
+            (run / "agent-out" / "session.jsonl").write_text(session_line(10) + "\n", encoding="utf-8")
+            (run / "agent.stdout.log").write_text("log1\n", encoding="utf-8")
+            self.assertEqual(deepswe._preserve_previous_attempt(run), 2)
+            self.assertTrue((run / "agent-out.attempt1" / "session.jsonl").exists())
+            self.assertEqual((run / "agent.stdout.attempt1.log").read_text(encoding="utf-8"), "log1\n")
+            self.assertFalse((run / "agent-out").exists())
+            (run / "agent-out").mkdir()
+            (run / "agent-out" / "session.jsonl").write_text(session_line(5) + "\n", encoding="utf-8")
+            (run / "agent.stdout.log").write_text("log2\n", encoding="utf-8")
+            self.assertEqual(deepswe._preserve_previous_attempt(run), 3)
+            (run / "agent-out").mkdir()
+            (run / "agent-out" / "session.jsonl").write_text(session_line(1) + "\n", encoding="utf-8")
+            usage = deepswe.all_attempts_usage(run)
+            self.assertEqual((usage["input"], usage["calls"], usage["output"]), (16, 3, 3))
+
+
+class RmtreeTest(unittest.TestCase):
+    def test_rmtree_failure_is_non_fatal(self):
+        with tempfile.TemporaryDirectory() as td:
+            victim = Path(td) / "vm-agent"
+            victim.mkdir()
+            with mock.patch.object(deepswe.shutil, "rmtree", side_effect=OSError("boom")):
+                deepswe.rmtree(victim)  # must log + continue, not raise
+            self.assertTrue(victim.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
