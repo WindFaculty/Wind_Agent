@@ -976,6 +976,11 @@ impl Session {
             bash_job_only_approved: false,
             vm: self.vm_exec(),
         };
+        let workspace_args = match base_ctx.workspace_args(&runtime.call.tool, args) {
+            Ok(args) => args,
+            Err(error) => return Ok(tool_result(runtime, ToolOutcome::error(error))),
+        };
+        let args = workspace_args.as_ref();
         let actions = match tool.actions(args, &base_ctx) {
             Ok(actions) => actions,
             Err(error) => {

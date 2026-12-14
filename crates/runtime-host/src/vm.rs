@@ -6,7 +6,7 @@
 //! Ranh giới tin cậy (ADR-G6-001): máy ảo + mạng + thư mục chia sẻ là biên
 //! cô lập; khóa API thật chỉ ở host (gateway loopback cấp token riêng cho
 //! guest qua `.windagent/gateway.json` trong `work\`); nhập thay đổi về
-//! workspace thật là hành động người dùng chủ động bấm nút.
+//! workspace qua ChangeSet sau mỗi exec hoặc khi người dùng yêu cầu.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -152,13 +152,10 @@ impl VmService {
                 return Err(ErrorCode::Internal);
             }
         }
-        let workspace_root = workspace_root_of(state, actor)
-            .ok_or(ErrorCode::NotFound)?
-            .to_path_buf();
         actor.session.set_vm_exec(Arc::new(VmSessionExec {
             service: Arc::clone(self),
             session_id: session_id.as_str().to_string(),
-            workspace_root,
+            workspace: Arc::clone(actor.session.workspace()),
             spec: spec.clone(),
         }));
         self.write_gateway_file(&session_id);
@@ -374,16 +371,24 @@ impl VmService {
 
     /// Đồng bộ sau mỗi exec (H2): guest → `work\` để host nhìn thấy thay đổi
     /// mới nhất ngay trong cùng lượt (vm/status, import, lượt kế tiếp).
-    async fn sync_after_exec(&self, session_id: &str) {
+    async fn sync_after_exec(&self, session_id: &str) -> Result<(), String> {
         let manager = Arc::clone(&self.manager);
         let sid = session_id.to_string();
-        let result = tokio::task::spawn_blocking(move || {
-            manager.sync_guest_to_work(&sid).map_err(|e| e.to_string())
+        tokio::task::spawn_blocking(move || {
+            let paths = manager.paths(&sid).map_err(|e| format!("sync_guest_to_work: {e}"))?;
+            let sync = manager.sync_guest_to_work(&sid)
+                .map_err(|e| format!("sync_guest_to_work ({}): {e}", paths.saved_vm_json().display()))?;
+            if sync.exit_code != Some(0) {
+                return Err(format!(
+                    "sync_guest_to_work ({}): mã thoát {:?}, hết hạn {}, bị hủy {}, bị từ chối {}: {}",
+                    paths.work_dir().display(), sync.exit_code, sync.timed_out, sync.cancelled,
+                    sync.rejected, String::from_utf8_lossy(&sync.stderr)
+                ));
+            }
+            Ok(())
         })
-        .await;
-        if let Err(e) = result {
-            eprintln!("windagent-runtime-host: đồng bộ sau exec từ VM lỗi: {e:?}");
-        }
+        .await
+        .map_err(|e| format!("sync_guest_to_work: tác vụ đồng bộ bị hủy: {e}"))?
     }
 
     fn write_gateway_file(&self, session_id: &SessionId) {
@@ -486,6 +491,17 @@ impl VmService {
     ) -> Result<ImportReport, String> {
         let lock = self.vm_lock(session_id).await;
         let _guard = lock.lock().await;
+        self.sync_after_exec(session_id).await?;
+        self.import_locked(session_id, workspace, None).await
+    }
+
+    /// Bên gọi đã giữ khóa VM và đồng bộ guest → work thành công.
+    async fn import_locked(
+        &self,
+        session_id: &str,
+        workspace: &Arc<windagent_workspace::Workspace>,
+        request: Option<&VmExecRequest>,
+    ) -> Result<ImportReport, String> {
         let manager = Arc::clone(&self.manager);
         let sid = session_id.to_string();
         let sid_for_mark = sid.clone();
@@ -493,16 +509,9 @@ impl VmService {
         let ws_root = workspace.root().to_path_buf();
         let ws_clone = Arc::clone(workspace);
         let built = tokio::task::spawn_blocking(move || -> Result<ImportBuild, String> {
-            let paths = manager.paths(&sid).map_err(|e| format!("sync_guest_to_work: {e}"))?;
-            let sync = manager.sync_guest_to_work(&sid)
-                .map_err(|e| format!("sync_guest_to_work ({}): {e}", paths.saved_vm_json().display()))?;
-            if sync.exit_code != Some(0) {
-                return Err(format!(
-                    "sync_guest_to_work ({}): mã thoát {:?}, hết hạn {}, bị hủy {}, bị từ chối {}: {}",
-                    paths.work_dir().display(), sync.exit_code, sync.timed_out, sync.cancelled,
-                    sync.rejected, String::from_utf8_lossy(&sync.stderr)
-                ));
-            }
+            let paths = manager
+                .paths(&sid)
+                .map_err(|e| format!("import_plan: {e}"))?;
             let plan = manager
                 .import_plan(&sid, &ws_root)
                 .map_err(|e| format!("import_plan: {e}"))?;
@@ -514,12 +523,15 @@ impl VmService {
                 &plan.to_copy,
                 &plan.to_delete,
                 plan.conflicts,
-            ).map_err(|e| format!("build_draft: {e}"))?;
+            )
+            .map_err(|e| format!("build_draft: {e}"))?;
             built.reasons.extend(plan.conflict_reasons);
             Ok(built)
         })
         .await
-        .map_err(|e| format!("sync_guest_to_work/import_plan/build_draft: tác vụ dựng changeset nhập VM bị hủy: {e}"))??;
+        .map_err(|e| {
+            format!("import_plan/build_draft: tác vụ dựng changeset nhập VM bị hủy: {e}")
+        })??;
         let ImportBuild {
             draft,
             copied,
@@ -528,7 +540,11 @@ impl VmService {
             reasons,
         } = built;
         if !copied.is_empty() || !deleted.is_empty() {
-            let changeset = draft.build().map_err(|e| format!("build_draft: {e}"))?;
+            let mut changeset = draft.build().map_err(|e| format!("build_draft: {e}"))?;
+            if let Some(request) = request {
+                changeset.turn_id = Some(request.turn_id.clone());
+                changeset.tool_call_id = Some(request.tool_call_id.clone());
+            }
             workspace
                 .commit(changeset)
                 .await
@@ -699,9 +715,18 @@ fn merge_and_push_sync(
     let report = manager
         .merge_host_into_work(session_id, workspace_root)
         .map_err(|e| e.to_string())?;
-    manager
+    let sync = manager
         .sync_work_to_guest(session_id)
         .map_err(|e| e.to_string())?;
+    if sync.exit_code != Some(0) {
+        // Không chặn lệnh: rsync có thể trả 23/24 (chép một phần) mà guest vẫn
+        // dùng được; lần exec sau chép lại vì mốc chưa được cập nhật.
+        eprintln!(
+            "windagent-runtime-host: sync_work_to_guest mã thoát {:?}: {}",
+            sync.exit_code,
+            String::from_utf8_lossy(&sync.stderr)
+        );
+    }
     if !report.deleted_from_work.is_empty() {
         manager
             .delete_in_guest(session_id, &report.deleted_from_work)
@@ -747,7 +772,7 @@ fn workspace_root_of(state: &HostState, actor: &SessionActor) -> Option<PathBuf>
 struct VmSessionExec {
     service: Arc<VmService>,
     session_id: String,
-    workspace_root: PathBuf,
+    workspace: Arc<windagent_workspace::Workspace>,
     /// Đặc tả lúc gắn (dùng khi chưa có bản ghi vm.json nào).
     spec: VmSpec,
 }
@@ -770,12 +795,12 @@ impl VmExec for VmSessionExec {
             let lock = self.service.vm_lock(&self.session_id).await;
             let _guard = lock.lock().await;
             self.service
-                .ensure_running(&self.session_id, &self.workspace_root, &self.spec)
+                .ensure_running(&self.session_id, self.workspace.root(), &self.spec)
                 .await?;
             // H2: đồng bộ hai chiều quanh MỖI exec để guest thấy sửa đổi mới
             // nhất từ công cụ tệp và host thấy thay đổi của guest ngay trong lượt.
             self.service
-                .sync_before_exec(&self.session_id, &self.workspace_root)
+                .sync_before_exec(&self.session_id, self.workspace.root())
                 .await?;
             let manager = Arc::clone(&self.service.manager);
             let sid = self.session_id.clone();
@@ -793,9 +818,30 @@ impl VmExec for VmSessionExec {
             .await
             .map_err(|e| format!("tác vụ exec VM bị hủy: {e}"))
             .and_then(|r| r.map_err(|e| e.to_string()));
-            self.service.sync_after_exec(&self.session_id).await;
-            let outcome = result?;
+            let imported = match self.service.sync_after_exec(&self.session_id).await {
+                Ok(()) => {
+                    self.service
+                        .import_locked(&self.session_id, &self.workspace, Some(&request))
+                        .await
+                }
+                Err(error) => Err(error),
+            };
+            let sync_note = match imported {
+                Ok(report) => report.sync_note(),
+                Err(error) => {
+                    eprintln!("windagent-runtime-host: nhập thay đổi VM lỗi: {error}");
+                    Some(format!(
+                        "[windagent] VM sync: nhập thay đổi thất bại: {}",
+                        windagent_agent::tools::truncate_bytes(&error, 400).0
+                    ))
+                }
+            };
+            let outcome = result.map_err(|error| match &sync_note {
+                Some(note) => format!("{error}\n{note}"),
+                None => error,
+            })?;
             Ok(VmExecOutcome {
+                sync_note,
                 exit_code: outcome.exit_code,
                 stdout: outcome.stdout,
                 stderr: outcome.stderr,
@@ -809,7 +855,7 @@ impl VmExec for VmSessionExec {
     }
 
     fn guest_cwd(&self, cwd_host: &Path) -> String {
-        match cwd_host.strip_prefix(&self.workspace_root) {
+        match cwd_host.strip_prefix(self.workspace.display_root()) {
             Ok(rel) if rel.as_os_str().is_empty() => "/tmp/work".to_string(),
             Ok(rel) => {
                 let joined = rel
@@ -887,6 +933,32 @@ pub struct ImportReport {
     pub deleted: u64,
     pub conflicts: Vec<String>,
     pub reasons: std::collections::BTreeMap<String, String>,
+}
+
+impl ImportReport {
+    fn sync_note(&self) -> Option<String> {
+        if self.copied == 0 && self.deleted == 0 && self.conflicts.is_empty() {
+            return None;
+        }
+        let mut note = format!(
+            "[windagent] VM sync: đã nhập {} tệp mới hoặc sửa, xóa {} tệp",
+            self.copied, self.deleted
+        );
+        if let Some(path) = self.conflicts.first() {
+            let reason = self
+                .reasons
+                .get(path)
+                .map(String::as_str)
+                .unwrap_or("host và guest cùng thay đổi");
+            let detail = format!("{path} ({reason})");
+            note.push_str(&format!(
+                "; {} xung đột: {} — hãy đọc lại tệp",
+                self.conflicts.len(),
+                windagent_agent::tools::truncate_bytes(&detail, 400).0
+            ));
+        }
+        Some(note)
+    }
 }
 
 /// Mỗi op dùng draft riêng vì lỗi create/update/delete tiêu thụ cả draft.
@@ -1038,6 +1110,57 @@ fn safe_relative_path(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn nhap_sau_exec_giu_khoa_va_ghi_nhan_xung_dot() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let ws = tmp.path().join("ws");
+        std::fs::create_dir(&ws).expect("mkdir");
+        let service = VmService::new(VmRoot::new(tmp.path().to_owned()));
+        let paths = service.manager.paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let work = paths.work_dir();
+        for path in ["edit", "gone", "both"] {
+            std::fs::write(ws.join(path), "old").expect("write");
+        }
+        service.manager.stage_manifest("s1", &ws).expect("stage");
+        let workspace = open_test_workspace(&ws, &tmp.path().join("profile"));
+        std::fs::write(ws.join("both"), "host").expect("write");
+        for path in ["edit", "new", "both"] {
+            std::fs::write(work.join(path), "guest").expect("write");
+        }
+        let request = VmExecRequest {
+            turn_id: TurnId::from("t1"),
+            tool_call_id: windagent_protocol::v3::ToolCallId::from("call-run_command"),
+            command: String::new(),
+            cwd_host: ws.clone(),
+            timeout: Duration::from_secs(1),
+        };
+        let lock = service.vm_lock("s1").await;
+        let _guard = lock.lock().await;
+        let report = tokio::time::timeout(
+            Duration::from_secs(10),
+            service.import_locked("s1", &workspace, Some(&request)),
+        )
+        .await
+        .expect("không khóa hai lần")
+        .expect("import");
+        assert_eq!((report.copied, report.deleted), (2, 1));
+        assert!(report.sync_note().expect("note").contains("both"));
+        assert_eq!(service.manager.manifest_conflicts("s1"), ["both"]);
+        assert_eq!(std::fs::read(ws.join("both")).expect("read"), b"host");
+        assert_eq!(std::fs::read(ws.join("edit")).expect("read"), b"guest");
+        assert!(ws.join("new").is_file() && !ws.join("gone").exists());
+        let stored = workspace.changesets();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(
+            stored[0].changeset.tool_call_id.as_ref(),
+            Some(&request.tool_call_id)
+        );
+        let next = service.manager.import_plan("s1", &ws).expect("plan");
+        assert!(next.to_copy.is_empty() && next.to_delete.is_empty());
+        assert_eq!(next.conflicts, ["both"]);
+    }
 
     #[tokio::test]
     async fn import_loi_dong_bo_neu_ro_buoc_va_duong_dan() {

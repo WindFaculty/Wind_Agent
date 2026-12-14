@@ -632,8 +632,7 @@ impl VmManager {
     /// chiều này là an toàn (chỉ xóa trong `work\` phía host, workspace thật
     /// không bị đụng) và giúp lan truyền xóa từ guest. Thư mục build bị loại
     /// khỏi cả hai chiều (R2-2) để không chép `target`/`node_modules` nhiều
-    /// GB qua virtio-fs sau mỗi exec. Nhánh tar không lan truyền xóa — giới
-    /// hạn đã biết khi image thiếu rsync.
+    /// GB qua virtio-fs sau mỗi exec. Nhánh tar so danh sách tệp để lan truyền xóa.
     pub fn sync_guest_to_work(&self, session_id: &str) -> VmResult<ExecOutcome> {
         self.exec(
             session_id,
@@ -760,27 +759,66 @@ impl VmManager {
 /// này trong guest cũng được giữ nguyên khi đồng bộ ngược.
 const RSYNC_EXCLUDES: &str = "--exclude=/target/ --exclude=target/ --exclude=/node_modules/ --exclude=node_modules/ --exclude=.windagent-cache/";
 
+// Mốc nằm ngoài cả hai cây. Lấy thời điểm trước khi quét để không bỏ sót
+// thay đổi trong lúc chép, nhưng chỉ công bố mốc khi toàn bộ lệnh thành công.
+fn incremental_sync_script(src: &str, dst: &str, to_work: bool) -> String {
+    const FIND: &str = r"find . -mindepth 1 -type d \( -name target -o -name node_modules -o -name .windagent-cache \) -prune -o";
+    let direction = if to_work { "down" } else { "up" };
+    let scan = if to_work {
+        // So tên phân cách NUL. Chỉ xóa tên lấy từ chính cây đích, không
+        // dùng đường dẫn do guest ghi vào một manifest từ lần chạy trước.
+        format!(
+            r#"{FIND} -fprint0 "$tmp/current" "${{newer[@]}}" -print0 > "$tmp/changed"
+sort -z "$tmp/current" > "$tmp/guest"
+(
+    cd {dst}
+    {FIND} ! -type d -print0 | sort -z > "$tmp/work"
+    comm -z -23 "$tmp/work" "$tmp/guest" | xargs -0 -r rm -f --
+)"#
+        )
+    } else {
+        format!(r#"{FIND} "${{newer[@]}}" -print0 > "$tmp/changed""#)
+    };
+    let script = format!(
+        r#"export LC_ALL=C
+stamp=/tmp/.windagent-sync-{direction}
+tmp=$(mktemp -d /tmp/.windagent-sync.XXXXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+# Lùi mốc 10 giây: mtime phía `work` do đồng hồ host ghi, mốc do guest ghi.
+touch -d "@$(( $(date +%s) - 10 ))" "$tmp/start"
+cd {src}
+newer=()
+if [ -f "$stamp" ]; then newer=(! -type d -newer "$stamp"); fi
+{scan}
+if [ -s "$tmp/changed" ]; then
+    tar --format=posix -cf - --no-recursion --null -T "$tmp/changed" | tar -xf - -C {dst} --no-same-owner
+fi
+mv -f "$tmp/start" "$stamp""#
+    );
+    format!("bash -eo pipefail -c {}", shell_quote(&script))
+}
+
 fn sync_guest_to_work_script() -> String {
-    // Không có rsync: find cắt nhánh ở mọi độ sâu, tar chỉ chép danh sách đó.
-    // pipefail để lỗi liệt kê/đọc không bị che bởi bước giải nén thành công.
+    let fallback = incremental_sync_script(GUEST_SANDBOX_WORKDIR, GUEST_WORK_TARGET, true);
     format!(
         "if command -v rsync >/dev/null 2>&1; then rsync -a --delete {RSYNC_EXCLUDES} {GUEST_SANDBOX_WORKDIR}/ {GUEST_WORK_TARGET}/; \
-         else bash -o pipefail -c 'cd {GUEST_SANDBOX_WORKDIR} && \
-         find . -mindepth 1 -type d \\( -name target -o -name node_modules -o -name .windagent-cache \\) -prune -o -print0 | \
-         tar -cf - --no-recursion --null -T - | tar -xf - -C {GUEST_WORK_TARGET} --no-same-owner'; fi"
+         else {fallback}; fi"
     )
 }
 
 fn sync_work_to_guest_script() -> String {
+    let fallback = incremental_sync_script(GUEST_WORK_TARGET, GUEST_SANDBOX_WORKDIR, false);
     format!(
-        "mkdir -p {GUEST_SANDBOX_WORKDIR}; if command -v rsync >/dev/null 2>&1; then rsync -a {RSYNC_EXCLUDES} {GUEST_WORK_TARGET}/ {GUEST_SANDBOX_WORKDIR}/; else (cd {GUEST_WORK_TARGET} && cp -a . {GUEST_SANDBOX_WORKDIR}/); fi"
+        "mkdir -p {GUEST_SANDBOX_WORKDIR} && if command -v rsync >/dev/null 2>&1; then rsync -a {RSYNC_EXCLUDES} {GUEST_WORK_TARGET}/ {GUEST_SANDBOX_WORKDIR}/; else {fallback}; fi"
     )
 }
 
 /// Lưới guest dùng khi boot (khớp `network::GUEST_NETWORK_CIDR`).
 fn prepare_workdir_script() -> String {
     format!(
-        "mkdir -p {GUEST_SANDBOX_WORKDIR}; if command -v rsync >/dev/null 2>&1; then rsync -a {RSYNC_EXCLUDES} {GUEST_WORK_TARGET}/ {GUEST_SANDBOX_WORKDIR}/; else (cd {GUEST_WORK_TARGET} && cp -a . {GUEST_SANDBOX_WORKDIR}/); fi; true"
+        "rm -f /tmp/.windagent-sync-up /tmp/.windagent-sync-down && {} && \
+         if [ -f /tmp/.windagent-sync-up ]; then touch -r /tmp/.windagent-sync-up /tmp/.windagent-sync-down; fi",
+        sync_work_to_guest_script()
     )
 }
 
@@ -900,6 +938,27 @@ mod tests {
         assert_eq!(shell_quote("abc-1.txt"), "abc-1.txt");
         assert_eq!(shell_quote("a b"), "'a b'");
         assert_eq!(shell_quote("a'b"), "'a'\\''b'");
+    }
+
+    #[test]
+    fn script_khong_rsync_chi_cap_nhat_moc_sau_khi_chep_thanh_cong() {
+        let up = sync_work_to_guest_script();
+        let down = sync_guest_to_work_script();
+        for (script, direction) in [(&up, "up"), (&down, "down")] {
+            assert!(script.contains(&format!("stamp=/tmp/.windagent-sync-{direction}")));
+            assert!(script.contains("bash -eo pipefail"));
+            assert!(
+                script.contains("-name target -o -name node_modules -o -name .windagent-cache")
+            );
+            assert!(script.contains(r#"-newer "$stamp""#));
+            assert!(script.contains(r#"--no-recursion --null -T "$tmp/changed""#));
+            assert!(!script.contains("cp -a ."));
+            let publish = script.find(r#"mv -f "$tmp/start" "$stamp""#).expect("mốc");
+            assert!(publish > script.find("tar -xf").expect("giải nén"));
+        }
+        assert!(!up.contains("comm -z"));
+        assert!(down.contains("comm -z -23") && down.contains("xargs -0 -r rm -f --"));
+        assert!(prepare_workdir_script().contains("touch -r /tmp/.windagent-sync-up"));
     }
 
     #[test]
