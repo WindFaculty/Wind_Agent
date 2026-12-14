@@ -195,7 +195,15 @@ def prepare_snapshot(task: dict, target: Path) -> Path:
 # --- guest setup scripts (Dockerfile RUN steps after the clone, translated) ---
 
 _GUEST_PATH = "/usr/local/sbin:/usr/local/bin:/root/.local/bin:/root/.cargo/bin:/root/go/bin:/usr/local/go/bin:$PATH"
-_GUEST_ENV = f"export PATH={_GUEST_PATH}\nexport HOME=/root\n"
+# Offline VMs cannot reach DNS: resolve localhost from /etc/hosts first, or
+# glibc answers EAI_AGAIN for it (clack's vitest failed to start).
+_GUEST_LOCALHOST = (
+    "grep -qE '^127\\.0\\.0\\.1[[:space:]].*\\blocalhost\\b' /etc/hosts 2>/dev/null"
+    " || echo '127.0.0.1 localhost' >> /etc/hosts\n"
+    "grep -qE '^hosts:.*files' /etc/nsswitch.conf 2>/dev/null"
+    " || { sed -i '/^hosts:/d' /etc/nsswitch.conf 2>/dev/null; echo 'hosts: files dns' >> /etc/nsswitch.conf; }\n"
+)
+_GUEST_ENV = f"export PATH={_GUEST_PATH}\nexport HOME=/root\n" + _GUEST_LOCALHOST
 
 _APT = (
     "export DEBIAN_FRONTEND=noninteractive\n"
@@ -643,6 +651,7 @@ def _eval_script() -> str:
         "echo __REWARD_JSON_END__\n"
         "echo __EVAL_DIAG_BEGIN__\n"
         "command -v python python3 pytest 2>&1; python3 --version 2>&1\n"
+        "getent hosts localhost 2>&1 | head -2; grep '^hosts:' /etc/nsswitch.conf 2>&1\n"
         "python3 -c 'import pytest; print(\"pytest\", pytest.__version__)' 2>&1 | tail -2\n"
         "head -60 /tmp/eval-run.log 2>/dev/null || true\n"
         "echo __EVAL_DIAG_END__\n"
