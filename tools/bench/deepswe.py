@@ -618,6 +618,10 @@ def ensure_template(gib: int = 6) -> Path:
 
 def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout: int,
              skip_eval: bool, keep_vm: bool, eval_only: bool = False) -> dict:
+    # HOME/PAUSE holds new tasks (a running queue reloads this driver per
+    # task) while tasks already running finish; delete it to resume.
+    while (HOME / "PAUSE").exists():
+        time.sleep(30)
     task = load_task(task_id)
     ensure_template()
     run_dir = RUNS / task_id
