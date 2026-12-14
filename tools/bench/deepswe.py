@@ -400,13 +400,16 @@ def setup_script_v2(task: dict) -> str:
         pkgs += " cargo rustc"
     steps = _dockerfile_steps(task)
     # Non-node tasks may still use node tooling (e.g. boa's junit-to-ctrf).
-    uses_node = re.search(r"(^|[\s;&|(])(node|npm|npx|pnpm|corepack)\s", "\n".join(steps))
+    uses_node = re.search(r"(^|[\s;&|(])(node|npm|npx|pnpm|corepack|bunx?)\s", "\n".join(steps))
     if lang in ("typescript", "javascript", "node") or uses_node:
         pkgs += " nodejs npm"
     lines = [_GUEST_ENV, _APT, f"apt-get install -y -qq {pkgs}\n"]
     if lang == "python":
         lines.append(_PYTHON_VENV)
     joined = "\n".join(steps)
+    if re.search(r"\bbunx?\b", joined):
+        # mars-base ships bun; the guest gets it from npm (bun + bunx).
+        lines.append("command -v bun >/dev/null 2>&1 || npm install -g bun\n")
     if "pnpm" in joined:
         lines.append("npm install -g pnpm@10 || corepack enable || npm install -g pnpm\n")
         lines.append("ln -sf /usr/local/bin/pnpm /usr/bin/pnpm 2>/dev/null || true\n")

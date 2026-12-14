@@ -91,6 +91,12 @@ class NodeVerifyTest(unittest.TestCase):
             task["language"] = "typescript"
             return deepswe.setup_script_v2(task)
 
+    def test_bun_projects_install_bun(self):
+        script = self._script("cd backend && bun install")
+        self.assertIn("npm install -g bun", script)
+        self.assertIn("nodejs npm", script)
+        self.assertNotIn("npm install -g bun", self._script("npm install"))
+
     def test_npm_projects_do_not_require_pnpm(self):
         self.assertNotIn("pnpm --version", self._script("npm install"))
 
