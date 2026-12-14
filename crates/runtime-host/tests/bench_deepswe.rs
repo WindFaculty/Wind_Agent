@@ -11,6 +11,11 @@
 //!   DEEP_PROVIDER_AUTH       provider auth ("bearer" reads CM WindAgentV2.Dev/<id>)
 //!   DEEP_REGISTER_MODEL      present = register the model in the user catalog
 //!   DEEP_TIMEOUT_SECS        agent turn timeout (default 3600)
+//!   DEEP_WALL_CAP_SECS       turn wall-clock cap (default 2 x DEEP_TIMEOUT_SECS)
+//!   DEEP_PAUSE_ON_PROVIDER_WAIT  set 0 to disable the active-time clock (default on)
+//!   DEEP_TURN_RETRIES        provider-error turn retries (default 6)
+//!   DEEP_IMPORT_TIMEOUT_SECS vm/import timeout (default 900)
+//!   DEEP_HOST_ENV            extra host process env, format K=V;K=V
 //!   DEEP_SETUP_FILE          guest setup shell script (run in /tmp/work before prompt)
 //!   DEEP_SETUP_TIMEOUT_SECS  setup exec timeout (default 1800)
 //!   DEEP_EVAL_FILE           guest eval shell script (run after prompt/setup)
@@ -29,7 +34,9 @@ use std::time::{Duration, Instant};
 
 use common::{HostProcess, ProfileFixture};
 use serde_json::{Value, json};
-use windagent_vm::{ShareSpec, VmManager, VmNetworkPreset, VmRoot, VmSpec, saved::GUEST_WORK_TARGET};
+use windagent_vm::{
+    ShareSpec, VmManager, VmNetworkPreset, VmRoot, VmSpec, saved::GUEST_WORK_TARGET,
+};
 
 fn env_str(key: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| panic!("{key}"))
@@ -51,10 +58,6 @@ fn parse_secs(key: &str, default: u64) -> u64 {
         .unwrap_or(default)
 }
 
-fn instant_left(deadline: Instant) -> u64 {
-    deadline.saturating_duration_since(Instant::now()).as_secs()
-}
-
 fn write_exec_outcome(out: &Path, label: &str, outcome: &windagent_vm::ExecOutcome) {
     let mut text = String::new();
     text.push_str(&format!(
@@ -72,6 +75,168 @@ fn write_exec_outcome(out: &Path, label: &str, outcome: &windagent_vm::ExecOutco
     std::fs::write(out, text).expect("write exec outcome");
 }
 
+fn write_windagent(out: &Path, result: &Value) {
+    let _ = std::fs::write(
+        out.join("windagent.json"),
+        serde_json::to_vec_pretty(result).unwrap_or_default(),
+    );
+}
+
+/// Copies the session `*.jsonl` and host logs into `DEEP_OUT` (best effort).
+fn copy_artifacts(profile_root: &Path, out: &Path) {
+    for entry in walk(&profile_root.join("sessions")) {
+        if entry.extension().is_some_and(|e| e == "jsonl") {
+            let _ = std::fs::copy(&entry, out.join("session.jsonl"));
+        }
+    }
+    for log in walk(&profile_root.join("logs")) {
+        let _ = std::fs::copy(&log, out.join("host.log"));
+    }
+}
+
+fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
+    if let Some(text) = payload.downcast_ref::<&str>() {
+        text.to_string()
+    } else if let Some(text) = payload.downcast_ref::<String>() {
+        text.clone()
+    } else {
+        "unknown panic".to_string()
+    }
+}
+
+/// Parses `DEEP_HOST_ENV` (`K=V;K=V`); segments without `=` are skipped and
+/// values may contain `=`.
+fn parse_deep_host_env(value: Option<&str>) -> Vec<(String, String)> {
+    let Some(value) = value else {
+        return Vec::new();
+    };
+    value
+        .split(';')
+        .filter_map(|part| {
+            let part = part.trim();
+            let (key, val) = part.split_once('=')?;
+            Some((key.trim().to_string(), val.to_string()))
+        })
+        .collect()
+}
+
+/// The active-time clock pauses on provider waits unless disabled with `0`.
+fn pause_enabled(value: Option<&str>) -> bool {
+    value.is_none_or(|v| v.trim() != "0")
+}
+
+fn parse_jsonl_lines(text: &str) -> Vec<Value> {
+    text.lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .collect()
+}
+
+/// Provider-wait seconds over parsed session JSONL lines (records carrying
+/// `type`/`payload`, or flat payloads): first-byte latency beyond 15 s on
+/// every finished model call, plus for `stop_reason == "error"` calls their
+/// whole duration and the gap until the next `model_call_started`.
+/// `extra_secs` is the harness's own retry back-off, added verbatim.
+/// All timestamps are unix milliseconds.
+fn provider_wait_secs(lines: &[Value], extra_secs: f64) -> f64 {
+    let mut wait = extra_secs.max(0.0);
+    let mut error_ended: Option<i64> = None;
+    for line in lines {
+        let payload = line.get("payload").unwrap_or(line);
+        let type_name = line
+            .get("type")
+            .and_then(Value::as_str)
+            .or_else(|| payload.get("type").and_then(Value::as_str));
+        match type_name {
+            Some("model_call_finished") => {
+                if let Some(first_byte_ms) = payload.get("first_byte_ms").and_then(Value::as_u64) {
+                    wait += first_byte_ms.saturating_sub(15_000) as f64 / 1000.0;
+                }
+                if payload.get("stop_reason").and_then(Value::as_str) == Some("error")
+                    && let (Some(started), Some(ended)) = (
+                        payload.get("started").and_then(Value::as_i64),
+                        payload.get("ended").and_then(Value::as_i64),
+                    )
+                {
+                    wait += (ended - started).max(0) as f64 / 1000.0;
+                    error_ended = Some(ended);
+                }
+            }
+            Some("model_call_started") => {
+                if let Some(ended) = error_ended.take()
+                    && let Some(ts) = line
+                        .get("ts")
+                        .and_then(Value::as_i64)
+                        .or_else(|| payload.get("ts").and_then(Value::as_i64))
+                        .or_else(|| payload.get("started").and_then(Value::as_i64))
+                {
+                    wait += (ts - ended).max(0) as f64 / 1000.0;
+                }
+            }
+            _ => {}
+        }
+    }
+    wait
+}
+
+fn find_session_jsonl(profile_root: &Path, session_id: &str) -> Option<PathBuf> {
+    let wanted = format!("{session_id}.jsonl");
+    let candidates: Vec<PathBuf> = walk(&profile_root.join("sessions"))
+        .into_iter()
+        .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+        .collect();
+    candidates
+        .iter()
+        .find(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy() == wanted)
+        })
+        .cloned()
+        .or_else(|| candidates.into_iter().next())
+}
+
+fn provider_wait_from_disk(profile_root: &Path, session_id: &str, retry_backoff_secs: f64) -> f64 {
+    let Some(path) = find_session_jsonl(profile_root, session_id) else {
+        return retry_backoff_secs;
+    };
+    let Ok(bytes) = std::fs::read(&path) else {
+        return retry_backoff_secs;
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    provider_wait_secs(&parse_jsonl_lines(&text), retry_backoff_secs)
+}
+
+#[derive(Debug, PartialEq)]
+enum TurnFailure {
+    Provider,
+    MaxSteps,
+    Other,
+}
+
+fn classify_turn_failure(error_text: &str) -> TurnFailure {
+    if error_text.contains("Provider trả lỗi") {
+        TurnFailure::Provider
+    } else if error_text.contains("vượt quá số bước tối đa") {
+        TurnFailure::MaxSteps
+    } else {
+        TurnFailure::Other
+    }
+}
+
+/// Back-off before provider-error retry `retry_index` (0-based):
+/// 60, 120, 240, 480, 600, 600, then 600 s.
+fn provider_backoff_secs(retry_index: u32) -> u64 {
+    const TABLE: [u64; 6] = [60, 120, 240, 480, 600, 600];
+    TABLE[(retry_index.min(5)) as usize]
+}
+
+fn turn_failure_text(state: &Value) -> String {
+    match state.get("error") {
+        Some(Value::String(text)) => text.clone(),
+        Some(other) => other.to_string(),
+        None => state.to_string(),
+    }
+}
+
 #[test]
 #[ignore = "uses real Credential Manager keys, network and WHP (DeepSWE bench)"]
 fn deepswe_bench_one() {
@@ -85,13 +250,27 @@ fn deepswe_bench_one() {
     std::fs::create_dir_all(&out).expect("out dir");
     let data_root = PathBuf::from(env_str("DEEP_VM_DATA_ROOT"));
     let runtime_root = PathBuf::from(env_str("DEEP_VM_RUNTIME_ROOT"));
-    let cpus: u64 = std::env::var("DEEP_VM_CPUS").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
-    let ram_mib: u64 = std::env::var("DEEP_VM_RAM_MIB").ok().and_then(|v| v.parse().ok()).unwrap_or(8192);
-    let scratch_gib: u64 = std::env::var("DEEP_VM_SCRATCH_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(20);
+    let cpus: u64 = std::env::var("DEEP_VM_CPUS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2);
+    let ram_mib: u64 = std::env::var("DEEP_VM_RAM_MIB")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8192);
+    let scratch_gib: u64 = std::env::var("DEEP_VM_SCRATCH_GIB")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20);
     let network = std::env::var("DEEP_VM_NETWORK").unwrap_or_else(|_| "default".to_string());
     let offline_after_setup = std::env::var_os("DEEP_OFFLINE_AFTER_SETUP").is_some();
     let do_import = std::env::var_os("DEEP_IMPORT").is_some();
     let started_all = Instant::now();
+    let prompt_present = std::env::var_os("DEEP_PROMPT_FILE").is_some();
+    let pause_on = pause_enabled(std::env::var("DEEP_PAUSE_ON_PROVIDER_WAIT").ok().as_deref());
+    let wall_cap_secs = parse_secs("DEEP_WALL_CAP_SECS", timeout.saturating_mul(2));
+    let turn_retries_max = parse_secs("DEEP_TURN_RETRIES", 6);
+    let host_env = parse_deep_host_env(std::env::var("DEEP_HOST_ENV").ok().as_deref());
 
     let profile = ProfileFixture::new();
     let catalog = profile.root().join("catalog");
@@ -114,153 +293,222 @@ fn deepswe_bench_one() {
             .expect("user catalog");
     }
 
-    let mut host = HostProcess::spawn_with_env(
-        &profile,
-        false,
-        &[
-            ("WINDAGENT_VM_DATA_ROOT", data_root.to_string_lossy().into_owned()),
-            ("WINDAGENT_NVX_RUNTIME_ROOT", runtime_root.to_string_lossy().into_owned()),
-        ],
-    );
-    host.initialize();
-    let workspace_id = host.open_workspace(Path::new(&workspace));
-    let created = host.request(
-        "session/new",
-        json!({
-            "workspace_id": workspace_id,
-            "model_ref": { "provider_id": provider, "model_id": model_id },
-            "execution": "vm",
-            "vm": {
-                "processors": cpus,
-                "ram_mib": ram_mib,
-                "scratch_gib": scratch_gib,
-                "root_workload": true,
-                "network": network,
-                "runtime_root": runtime_root.to_string_lossy(),
-                "data_root": data_root.to_string_lossy(),
-            },
-        }),
-    );
-    assert!(
-        created.get("error").is_none(),
-        "session/new (execution=vm) failed: {created}"
-    );
-    let session_id = created["result"]["session_id"]
-        .as_str()
-        .expect("session id")
-        .to_string();
-    eprintln!("deepswe: session {session_id} created, waiting for VM running");
-
-    let manager = VmManager::new(VmRoot::with_runtime_root(
-        data_root.clone(),
-        runtime_root.clone(),
-    ));
-
-    // Boot the VM deterministically now, mirroring runtime-host's
-    // ensure_running (secure dirs -> stage workspace into work\ ->
-    // manifest -> ensure_vm), so direct manager.exec setup can run before
-    // the agent's first turn. The host's lazy ensure will find it running.
-    let spec = VmSpec {
-        processors: cpus.min(u64::from(u32::MAX)) as u32,
-        memory_mib: ram_mib,
-        scratch_gib,
-        root_workload: true,
-        network: VmNetworkPreset::parse(&network).unwrap_or_default(),
-        scratch_template: std::env::var_os("DEEP_VM_SCRATCH_TEMPLATE")
-            .map(PathBuf::from),
-        ..VmSpec::default()
-    };
-    let shares = vec![ShareSpec::new(
-        manager.paths(&session_id).expect("session paths").work_dir(),
-        GUEST_WORK_TARGET,
-    )];
-    let mut vm_status = Value::Null;
-    {
-        let paths = manager.paths(&session_id).expect("session paths");
-        paths.create_dirs().expect("create session dirs");
-        copy_tree(Path::new(&workspace), &paths.work_dir());
-        manager
-            .stage_manifest(&session_id, Path::new(&workspace))
-            .expect("stage manifest");
-        let st = manager
-            .ensure_vm(&session_id, &spec, &shares)
-            .expect("ensure_vm (boot root-workload VM)");
-        eprintln!("deepswe: VM ensured state={} pid={:?}", st.state.as_str(), st.pid);
-    }
-
-    // Poll vm/status until running (bounded).
-    let poll_deadline = Instant::now() + Duration::from_secs(240);
-    while Instant::now() < poll_deadline {
-        let st = host.request("vm/status", json!({ "session_id": session_id }));
-        vm_status = st.clone();
-        if st["result"]["state"].as_str() == Some("running") {
-            break;
+    let mut result = json!({ "model": model, "phases": {} });
+    write_windagent(&out, &result);
+    // The phase sequence runs inside catch_unwind so a panic in any phase
+    // still copies session/host artifacts and writes windagent.json below;
+    // `profile` (temp dir) lives outside the closure so it outlives the copy.
+    let mut run_body = || {
+        let mut host_extra: Vec<(&str, String)> = vec![
+            (
+                "WINDAGENT_VM_DATA_ROOT",
+                data_root.to_string_lossy().into_owned(),
+            ),
+            (
+                "WINDAGENT_NVX_RUNTIME_ROOT",
+                runtime_root.to_string_lossy().into_owned(),
+            ),
+        ];
+        for (key, value) in &host_env {
+            host_extra.push((key.as_str(), value.clone()));
         }
-        std::thread::sleep(Duration::from_secs(2));
-    }
-    eprintln!("deepswe: vm status after poll: {vm_status}");
-    let mut result = json!({
-        "session_id": session_id,
-        "model": model,
-        "vm_status_after_create": vm_status,
-        "phases": {},
-    });
+        let mut host = HostProcess::spawn_with_env_and_stderr(
+            &profile,
+            false,
+            &host_extra,
+            Some(&out.join("host.stderr.log")),
+        );
+        host.initialize();
+        let workspace_id = host.open_workspace(Path::new(&workspace));
+        let created = host.request(
+            "session/new",
+            json!({
+                "workspace_id": workspace_id,
+                "model_ref": { "provider_id": provider, "model_id": model_id },
+                "execution": "vm",
+                "vm": {
+                    "processors": cpus,
+                    "ram_mib": ram_mib,
+                    "scratch_gib": scratch_gib,
+                    "root_workload": true,
+                    "network": network,
+                    "runtime_root": runtime_root.to_string_lossy(),
+                    "data_root": data_root.to_string_lossy(),
+                },
+            }),
+        );
+        assert!(
+            created.get("error").is_none(),
+            "session/new (execution=vm) failed: {created}"
+        );
+        let session_id = created["result"]["session_id"]
+            .as_str()
+            .expect("session id")
+            .to_string();
+        result["session_id"] = json!(session_id);
+        write_windagent(&out, &result);
+        eprintln!("deepswe: session {session_id} created, waiting for VM running");
 
-    // Stage workspace into the guest sandbox workdir before direct execs.
-    match manager.sync_work_to_guest(&session_id) {
-        Ok(o) => {
-            result["phases"]["sync_work_to_guest"] = json!({
-                "exit": o.exit_code, "timed_out": o.timed_out,
-                "elapsed_ms": o.duration.as_millis(),
-            });
-        }
-        Err(e) => {
-            result["phases"]["sync_work_to_guest"] = json!({ "error": e.to_string() });
-        }
-    }
+        let manager = VmManager::new(VmRoot::with_runtime_root(
+            data_root.clone(),
+            runtime_root.clone(),
+        ));
 
-    let mut aborted = false;
-    if let Some(script) = opt_file("DEEP_SETUP_FILE") {
-        let t0 = Instant::now();
-        match manager.exec(&session_id, &script, "/tmp/work", Duration::from_secs(setup_timeout), &|| false) {
+        // Boot the VM deterministically now, mirroring runtime-host's
+        // ensure_running (secure dirs -> stage workspace into work\ ->
+        // manifest -> ensure_vm), so direct manager.exec setup can run before
+        // the agent's first turn. The host's lazy ensure will find it running.
+        let spec = VmSpec {
+            processors: cpus.min(u64::from(u32::MAX)) as u32,
+            memory_mib: ram_mib,
+            scratch_gib,
+            root_workload: true,
+            network: VmNetworkPreset::parse(&network).unwrap_or_default(),
+            scratch_template: std::env::var_os("DEEP_VM_SCRATCH_TEMPLATE").map(PathBuf::from),
+            ..VmSpec::default()
+        };
+        let shares = vec![ShareSpec::new(
+            manager
+                .paths(&session_id)
+                .expect("session paths")
+                .work_dir(),
+            GUEST_WORK_TARGET,
+        )];
+        let mut vm_status = Value::Null;
+        {
+            let paths = manager.paths(&session_id).expect("session paths");
+            paths.create_dirs().expect("create session dirs");
+            copy_tree(Path::new(&workspace), &paths.work_dir());
+            manager
+                .stage_manifest(&session_id, Path::new(&workspace))
+                .expect("stage manifest");
+            let st = manager
+                .ensure_vm(&session_id, &spec, &shares)
+                .expect("ensure_vm (boot root-workload VM)");
+            eprintln!(
+                "deepswe: VM ensured state={} pid={:?}",
+                st.state.as_str(),
+                st.pid
+            );
+        }
+
+        // Poll vm/status until running (bounded).
+        let poll_deadline = Instant::now() + Duration::from_secs(240);
+        while Instant::now() < poll_deadline {
+            let st = host
+                .request_with_timeout(
+                    "vm/status",
+                    json!({ "session_id": session_id }),
+                    Duration::from_secs(60),
+                )
+                .unwrap_or(Value::Null);
+            vm_status = st.clone();
+            if st["result"]["state"].as_str() == Some("running") {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        eprintln!("deepswe: vm status after poll: {vm_status}");
+        result["vm_status_after_create"] = vm_status;
+        write_windagent(&out, &result);
+
+        // Stage workspace into the guest sandbox workdir before direct execs.
+        match manager.sync_work_to_guest(&session_id) {
             Ok(o) => {
-                write_exec_outcome(&out.join("setup.out"), "setup", &o);
-                result["phases"]["setup"] = json!({
+                result["phases"]["sync_work_to_guest"] = json!({
                     "exit": o.exit_code, "timed_out": o.timed_out,
-                    "rejected": o.rejected, "truncated": o.truncated,
-                    "elapsed_secs": t0.elapsed().as_secs_f64(),
+                    "elapsed_ms": o.duration.as_millis(),
                 });
-                if o.exit_code != Some(0) {
+            }
+            Err(e) => {
+                result["phases"]["sync_work_to_guest"] = json!({ "error": e.to_string() });
+            }
+        }
+        write_windagent(&out, &result);
+
+        let mut aborted = false;
+        let mut setup_tree: Option<String> = None;
+        if let Some(script) = opt_file("DEEP_SETUP_FILE") {
+            let t0 = Instant::now();
+            match manager.exec(
+                &session_id,
+                &script,
+                "/tmp/work",
+                Duration::from_secs(setup_timeout),
+                &|| false,
+            ) {
+                Ok(o) => {
+                    write_exec_outcome(&out.join("setup.out"), "setup", &o);
+                    result["phases"]["setup"] = json!({
+                        "exit": o.exit_code, "timed_out": o.timed_out,
+                        "rejected": o.rejected, "truncated": o.truncated,
+                        "elapsed_secs": t0.elapsed().as_secs_f64(),
+                    });
+                    if o.exit_code != Some(0) {
+                        aborted = true;
+                    }
+                }
+                Err(e) => {
+                    result["phases"]["setup"] = json!({ "error": e.to_string() });
                     aborted = true;
                 }
             }
-            Err(e) => {
-                result["phases"]["setup"] = json!({ "error": e.to_string() });
-                aborted = true;
-            }
         }
-    }
-    result["aborted_after_setup"] = json!(aborted);
+        result["aborted_after_setup"] = json!(aborted);
+        write_windagent(&out, &result);
 
-    if !aborted && offline_after_setup {
-        // Reboot into the offline preset via the manager (same scratch and
-        // work share; overlay-upper contents persist). The vm/set_network
-        // RPC proved unreliable here (internal error, VM left stopped).
-        let stopped = manager.stop(&session_id, Duration::from_secs(120));
-        result["phases"]["offline_stop"] = json!({
-            "ok": stopped.is_ok(),
-            "error": stopped.err().map(|e| e.to_string()),
-        });
-        let mut offline_spec = spec.clone();
-        offline_spec.network = VmNetworkPreset::Offline;
-        std::thread::sleep(Duration::from_secs(3));
-        // The stopped VM leaves reserved output files (openvmm.log,
-        // outcome.json, ...) in vm\ with the old process's ACLs; nvx
-        // reserves them create-new on spawn, so clear vm\ files first.
-        let vm_dir = manager.paths(&session_id).map(|p| p.vm_dir()).ok();
-        let clear_vm_dir = |vm_dir: &Option<PathBuf>| {
-            if let Some(dir) = vm_dir {
-                if let Ok(entries) = std::fs::read_dir(dir) {
+        // Baseline for the guest patch: the post-setup git tree, captured before
+        // the prompt so the later diff holds only the agent's changes.
+        if !aborted && prompt_present {
+            match manager.exec(
+                &session_id,
+                "export GIT_INDEX_FILE=/tmp/.bench-setup-index; rm -f \"$GIT_INDEX_FILE\"; git add -A >/dev/null 2>&1; git write-tree",
+                "/tmp/work",
+                Duration::from_secs(300),
+                &|| false,
+            ) {
+                Ok(o) => {
+                    let stdout = String::from_utf8_lossy(&o.stdout);
+                    let tree = stdout
+                        .split_whitespace()
+                        .last()
+                        .filter(|t| t.len() >= 7 && t.bytes().all(|b| b.is_ascii_hexdigit()))
+                        .map(str::to_string);
+                    result["phases"]["setup_tree"] = json!({
+                        "tree": tree.clone(),
+                        "exit": o.exit_code,
+                        "timed_out": o.timed_out,
+                        "truncated": o.truncated,
+                    });
+                    setup_tree = tree;
+                }
+                Err(e) => {
+                    result["phases"]["setup_tree"] = json!({ "error": e.to_string() });
+                }
+            }
+            write_windagent(&out, &result);
+        }
+
+        if !aborted && offline_after_setup {
+            // Reboot into the offline preset via the manager (same scratch and
+            // work share; overlay-upper contents persist). The vm/set_network
+            // RPC proved unreliable here (internal error, VM left stopped).
+            let stopped = manager.stop(&session_id, Duration::from_secs(120));
+            result["phases"]["offline_stop"] = json!({
+                "ok": stopped.is_ok(),
+                "error": stopped.err().map(|e| e.to_string()),
+            });
+            let mut offline_spec = spec.clone();
+            offline_spec.network = VmNetworkPreset::Offline;
+            std::thread::sleep(Duration::from_secs(3));
+            // The stopped VM leaves reserved output files (openvmm.log,
+            // outcome.json, ...) in vm\ with the old process's ACLs; nvx
+            // reserves them create-new on spawn, so clear vm\ files first.
+            let vm_dir = manager.paths(&session_id).map(|p| p.vm_dir()).ok();
+            let clear_vm_dir = |vm_dir: &Option<PathBuf>| {
+                if let Some(dir) = vm_dir
+                    && let Ok(entries) = std::fs::read_dir(dir)
+                {
                     for entry in entries.flatten() {
                         let p = entry.path();
                         if p.is_file() {
@@ -268,65 +516,70 @@ fn deepswe_bench_one() {
                         }
                     }
                 }
-            }
-        };
-        clear_vm_dir(&vm_dir);
-        let mut boot_attempt = manager.ensure_vm(&session_id, &offline_spec, &shares);
-        for attempt in 2..=6u32 {
-            if boot_attempt.is_ok() {
-                break;
-            }
+            };
             clear_vm_dir(&vm_dir);
-            eprintln!("deepswe: offline boot attempt {attempt} failed, retrying after pause");
-            std::thread::sleep(Duration::from_secs(5));
-            boot_attempt = manager.ensure_vm(&session_id, &offline_spec, &shares);
-        }
-        match boot_attempt {
-            Ok(st) => {
-                result["phases"]["offline_boot"] = json!({
-                    "state": st.state.as_str(), "pid": st.pid,
-                });
-                // node_modules installed during setup lives in /tmp/work and
-                // is excluded from work-share sync, so a reboot loses it;
-                // TS setup scripts also copy it to /work — restore it here.
-                match manager.exec(
-                    &session_id,
-                    "cp -a /work/node_modules /tmp/work/ 2>/dev/null || true",
-                    "/tmp/work",
-                    Duration::from_secs(600),
-                    &|| false,
-                ) {
-                    Ok(o) => {
-                        result["phases"]["restore_node_modules"] = json!({
-                            "exit": o.exit_code, "timed_out": o.timed_out,
-                        });
-                    }
-                    Err(e) => {
-                        result["phases"]["restore_node_modules"] = json!({ "error": e.to_string() });
+            let mut boot_attempt = manager.ensure_vm(&session_id, &offline_spec, &shares);
+            for attempt in 2..=6u32 {
+                if boot_attempt.is_ok() {
+                    break;
+                }
+                clear_vm_dir(&vm_dir);
+                eprintln!("deepswe: offline boot attempt {attempt} failed, retrying after pause");
+                std::thread::sleep(Duration::from_secs(5));
+                boot_attempt = manager.ensure_vm(&session_id, &offline_spec, &shares);
+            }
+            match boot_attempt {
+                Ok(st) => {
+                    result["phases"]["offline_boot"] = json!({
+                        "state": st.state.as_str(), "pid": st.pid,
+                    });
+                    // node_modules installed during setup lives in /tmp/work and
+                    // is excluded from work-share sync, so a reboot loses it;
+                    // TS setup scripts also copy it to /work — restore it here.
+                    match manager.exec(
+                        &session_id,
+                        "cp -a /work/node_modules /tmp/work/ 2>/dev/null || true",
+                        "/tmp/work",
+                        Duration::from_secs(600),
+                        &|| false,
+                    ) {
+                        Ok(o) => {
+                            result["phases"]["restore_node_modules"] = json!({
+                                "exit": o.exit_code, "timed_out": o.timed_out,
+                            });
+                        }
+                        Err(e) => {
+                            result["phases"]["restore_node_modules"] =
+                                json!({ "error": e.to_string() });
+                        }
                     }
                 }
-            }
-            Err(e) => {
-                result["phases"]["offline_boot"] = json!({ "error": e.to_string() });
-                aborted = true;
-                result["aborted_after_offline"] = json!(true);
+                Err(e) => {
+                    result["phases"]["offline_boot"] = json!({ "error": e.to_string() });
+                    aborted = true;
+                    result["aborted_after_offline"] = json!(true);
+                }
             }
         }
-    }
 
-    let mut permissions = 0u32;
-    let mut turn_state = Value::Null;
-    let mut agent_elapsed = 0.0f64;
-    if !aborted {
-        if let Some(prompt) = opt_file("DEEP_PROMPT_FILE") {
+        let mut permissions = 0u32;
+        let mut turn_state = Value::Null;
+        let mut agent_elapsed = 0.0f64;
+        if !aborted && let Some(prompt) = opt_file("DEEP_PROMPT_FILE") {
             let started = Instant::now();
-            let deadline_global = started + Duration::from_secs(timeout);
-            // Retry failed turns (e.g. provider stream idle timeout) with a
-            // continuation prompt inside the same overall task deadline;
-            // session and workspace state persist across turns.
+            let wall_cap_deadline = started + Duration::from_secs(wall_cap_secs);
+            // Retry failed turns with a continuation prompt inside the same
+            // session; workspace state persists across turns. Provider errors
+            // retry with a growing back-off, max-steps failures at most twice,
+            // anything else never (see classify_turn_failure).
             let mut state = Value::String("timeout".into());
             let mut attempt = 0u32;
-            loop {
+            let mut provider_retries = 0u32;
+            let mut maxstep_retries = 0u32;
+            let mut turn_failures: Vec<String> = Vec::new();
+            let mut retry_backoff_secs = 0.0f64;
+            let mut timeout_reason: Option<&'static str> = None;
+            'attempts: loop {
                 attempt += 1;
                 let text = if attempt == 1 {
                     prompt.clone()
@@ -337,57 +590,240 @@ fn deepswe_bench_one() {
                         .to_string()
                 };
                 let turn_id = host.prompt(&session_id, &text);
-                let deadline = deadline_global;
-                state = Value::String("timeout".into());
-                while Instant::now() < deadline {
-                    let left = deadline.saturating_duration_since(Instant::now());
-                    let Some(message) = host.wait_for_session_update(&session_id, left, |update| {
-                        update["type"] == "permission_requested" || update["type"] == "turn_completed"
-                    }) else {
-                        break;
+                let mut last_copy = Instant::now();
+                // Wait in ~15 s slices so the active-time clock can re-read
+                // provider waits from the live session log and extend the
+                // deadline (never past the wall cap); artifacts are copied
+                // every 60 s while waiting.
+                'wait: loop {
+                    let wait_secs = if pause_on {
+                        provider_wait_from_disk(profile.root(), &session_id, retry_backoff_secs)
+                    } else {
+                        0.0
+                    };
+                    let active_deadline = started
+                        + Duration::from_secs(timeout)
+                        + Duration::from_secs_f64(wait_secs.clamp(0.0, 86_400.0));
+                    let deadline = active_deadline.min(wall_cap_deadline);
+                    let now = Instant::now();
+                    if now >= deadline {
+                        timeout_reason = Some(if wall_cap_deadline <= active_deadline {
+                            "wall_cap"
+                        } else {
+                            "active_limit"
+                        });
+                        break 'wait;
+                    }
+                    let slice = Duration::from_secs(15).min(deadline - now);
+                    let wait_t0 = Instant::now();
+                    let Some(message) =
+                        host.wait_for_session_update(&session_id, slice, |update| {
+                            update["type"] == "permission_requested"
+                                || update["type"] == "turn_completed"
+                        })
+                    else {
+                        if wait_t0.elapsed() < Duration::from_secs(1) {
+                            // Host stdout closed early; do not spin to the deadline.
+                            timeout_reason = Some("active_limit");
+                            break 'wait;
+                        }
+                        if last_copy.elapsed() >= Duration::from_secs(60) {
+                            copy_artifacts(profile.root(), &out);
+                            last_copy = Instant::now();
+                            let pw = provider_wait_from_disk(
+                                profile.root(),
+                                &session_id,
+                                retry_backoff_secs,
+                            );
+                            let wall = started.elapsed().as_secs_f64();
+                            result["provider_wait_secs"] = json!(pw);
+                            result["wall_secs"] = json!(wall);
+                            result["active_secs"] = json!((wall - pw).max(0.0));
+                            result["timeout_reason"] = Value::Null;
+                            write_windagent(&out, &result);
+                        }
+                        continue 'wait;
                     };
                     let update = &message["params"]["update"];
                     if update["type"] == "permission_requested" {
                         permissions += 1;
-                        host.request(
+                        let _ = host.request_with_timeout(
                             "permission/respond",
                             json!({
                                 "request_id": update["request_id"],
                                 "approval_token": update["approval_token"],
                                 "decision": "allow_once",
                             }),
+                            Duration::from_secs(60),
                         );
-                        continue;
+                        continue 'wait;
                     }
                     if update["turn_id"].as_str() == Some(turn_id.as_str()) {
                         state = update.clone();
-                        break;
+                        break 'wait;
                     }
                 }
                 result["turn_attempts"] = json!(attempt);
                 let failed = state.get("state").and_then(Value::as_str) == Some("failed");
-                if failed && attempt < 3 && instant_left(deadline_global) > 180 {
-                    eprintln!("deepswe: turn attempt {attempt} failed ({state}); backing off 60s and retrying");
-                    std::thread::sleep(Duration::from_secs(60));
-                    continue;
+                if !failed {
+                    break 'attempts;
                 }
-                break;
+                let error_text = turn_failure_text(&state);
+                turn_failures.push(error_text.clone());
+                result["turn_failures"] = json!(turn_failures);
+                let backoff = match classify_turn_failure(&error_text) {
+                    TurnFailure::Provider if u64::from(provider_retries) < turn_retries_max => {
+                        let backoff = provider_backoff_secs(provider_retries);
+                        provider_retries += 1;
+                        backoff
+                    }
+                    TurnFailure::MaxSteps if maxstep_retries < 2 => {
+                        maxstep_retries += 1;
+                        60
+                    }
+                    _ => break 'attempts,
+                };
+                // A retry must be able to start before the effective limit:
+                // the wall cap when the clock pauses on provider waits, else
+                // the plain turn timeout.
+                let limit = if pause_on {
+                    wall_cap_deadline
+                } else {
+                    started + Duration::from_secs(timeout)
+                };
+                if Instant::now() + Duration::from_secs(backoff) >= limit {
+                    break 'attempts;
+                }
+                eprintln!(
+                    "deepswe: turn attempt {attempt} failed ({error_text}); backing off {backoff}s and retrying"
+                );
+                retry_backoff_secs += backoff as f64;
+                result["retry_backoff_secs"] = json!(retry_backoff_secs);
+                write_windagent(&out, &result);
+                let mut remaining = backoff;
+                while remaining > 0 {
+                    let chunk = remaining.min(60);
+                    std::thread::sleep(Duration::from_secs(chunk));
+                    remaining -= chunk;
+                    copy_artifacts(profile.root(), &out);
+                }
+                // Reset for the next attempt (only reached when retrying).
+                state = Value::String("timeout".into());
+                timeout_reason = None;
             }
             agent_elapsed = started.elapsed().as_secs_f64();
             if state == Value::String("timeout".into()) {
-                let _ = host.request("session/cancel", json!({ "session_id": session_id }));
+                let _ = host.request_with_timeout(
+                    "session/cancel",
+                    json!({ "session_id": session_id }),
+                    Duration::from_secs(30),
+                );
             }
+            result["turn_attempts"] = json!(attempt);
+            result["turn_failures"] = json!(turn_failures);
+            result["retry_backoff_secs"] = json!(retry_backoff_secs);
+            let provider_wait =
+                provider_wait_from_disk(profile.root(), &session_id, retry_backoff_secs);
+            result["provider_wait_secs"] = json!(provider_wait);
+            result["wall_secs"] = json!(agent_elapsed);
+            result["active_secs"] = json!((agent_elapsed - provider_wait).max(0.0));
+            result["timeout_reason"] = if state == Value::String("timeout".into()) {
+                json!(timeout_reason.unwrap_or("active_limit"))
+            } else {
+                Value::Null
+            };
             turn_state = state;
         }
-    }
-    result["turn"] = turn_state;
-    result["agent_elapsed_secs"] = json!(agent_elapsed);
-    result["permissions_allowed"] = json!(permissions);
+        result["turn"] = turn_state;
+        result["agent_elapsed_secs"] = json!(agent_elapsed);
+        result["permissions_allowed"] = json!(permissions);
+        write_windagent(&out, &result);
 
-    if !aborted {
-        if let Some(script) = opt_file("DEEP_EVAL_FILE") {
+        // Guest patch: sync host-side edits into the guest, then diff the index
+        // against the post-setup tree so committed agent changes are kept even
+        // when the later vm/import fails.
+        if !aborted && prompt_present {
+            match manager.sync_work_to_guest(&session_id) {
+                Ok(o) => {
+                    result["phases"]["sync_work_to_guest"] = json!({
+                        "exit": o.exit_code, "timed_out": o.timed_out,
+                        "elapsed_ms": o.duration.as_millis(),
+                    });
+                }
+                Err(e) => {
+                    result["phases"]["sync_work_to_guest"] = json!({ "error": e.to_string() });
+                }
+            }
+            write_windagent(&out, &result);
+            let base = setup_tree.clone().unwrap_or_else(|| "swe-base".to_string());
+            // A throwaway index keeps the agent's own index untouched.
+            let script = format!(
+                "export GIT_INDEX_FILE=/tmp/.bench-patch-index; rm -f \"$GIT_INDEX_FILE\"; git add -A >/dev/null 2>&1; git diff --cached --binary {base}"
+            );
+            match manager.exec(
+                &session_id,
+                &script,
+                "/tmp/work",
+                Duration::from_secs(300),
+                &|| false,
+            ) {
+                Ok(o) => {
+                    let mut patch = o.stdout.clone();
+                    let mut phase = json!({
+                        "exit": o.exit_code,
+                        "bytes": patch.len(),
+                        "timed_out": o.timed_out,
+                        "truncated": o.truncated,
+                        "base": base,
+                    });
+                    if o.truncated {
+                        // Exec output was cut at the collect ceiling; re-run the
+                        // diff into the /work share and read the file host-side.
+                        let redirect = format!(
+                            "export GIT_INDEX_FILE=/tmp/.bench-patch-index; rm -f \"$GIT_INDEX_FILE\"; git add -A >/dev/null 2>&1; git diff --cached --binary {base} > /work/.windagent-guest.patch"
+                        );
+                        match manager.exec(
+                            &session_id,
+                            &redirect,
+                            "/tmp/work",
+                            Duration::from_secs(300),
+                            &|| false,
+                        ) {
+                            Ok(ro) => {
+                                phase["redirect_exit"] = json!(ro.exit_code);
+                                if let Ok(paths) = manager.paths(&session_id) {
+                                    let host_patch =
+                                        paths.work_dir().join(".windagent-guest.patch");
+                                    if let Ok(bytes) = std::fs::read(&host_patch) {
+                                        patch = bytes;
+                                    }
+                                    let _ = std::fs::remove_file(&host_patch);
+                                }
+                            }
+                            Err(e) => phase["redirect_error"] = json!(e.to_string()),
+                        }
+                    }
+                    let _ = std::fs::write(out.join("guest.patch"), &patch);
+                    phase["bytes"] = json!(patch.len());
+                    result["phases"]["guest_patch"] = phase;
+                }
+                Err(e) => {
+                    result["phases"]["guest_patch"] =
+                        json!({ "error": e.to_string(), "base": base });
+                }
+            }
+            write_windagent(&out, &result);
+        }
+
+        if !aborted && let Some(script) = opt_file("DEEP_EVAL_FILE") {
             let t0 = Instant::now();
-            match manager.exec(&session_id, &script, "/tmp/work", Duration::from_secs(eval_timeout), &|| false) {
+            match manager.exec(
+                &session_id,
+                &script,
+                "/tmp/work",
+                Duration::from_secs(eval_timeout),
+                &|| false,
+            ) {
                 Ok(o) => {
                     write_exec_outcome(&out.join("eval.out"), "eval", &o);
                     result["phases"]["eval"] = json!({
@@ -401,38 +837,52 @@ fn deepswe_bench_one() {
                 }
             }
         }
-    }
+        write_windagent(&out, &result);
 
-    if do_import {
-        let _ = manager.sync_guest_to_work(&session_id);
-        let imported = host.request("vm/import", json!({ "session_id": session_id }));
-        result["phases"]["vm_import"] = imported;
-    }
-
-    let deleted = host.request(
-        "vm/delete",
-        json!({ "session_id": session_id, "delete_data": false }),
-    );
-    result["phases"]["vm_delete_keep_data"] = deleted;
-    eprintln!("deepswe: deleting VM (keep data) before host shutdown");
-    std::thread::sleep(Duration::from_secs(2));
-    let _ = host.shutdown();
-    let _ = manager.kill(&session_id);
-
-    for entry in walk(&profile.root().join("sessions")) {
-        if entry.extension().is_some_and(|e| e == "jsonl") {
-            let _ = std::fs::copy(&entry, out.join("session.jsonl"));
+        if do_import {
+            let _ = manager.sync_guest_to_work(&session_id);
+            let import_timeout = parse_secs("DEEP_IMPORT_TIMEOUT_SECS", 900);
+            result["phases"]["vm_import"] = match host.request_with_timeout(
+                "vm/import",
+                json!({ "session_id": session_id }),
+                Duration::from_secs(import_timeout),
+            ) {
+                Some(imported) => imported,
+                None => json!({ "error": "timeout", "secs": import_timeout }),
+            };
+            write_windagent(&out, &result);
         }
+
+        result["phases"]["vm_delete_keep_data"] = match host.request_with_timeout(
+            "vm/delete",
+            json!({ "session_id": session_id, "delete_data": false }),
+            Duration::from_secs(120),
+        ) {
+            Some(deleted) => deleted,
+            None => json!({ "error": "timeout", "secs": 120u64 }),
+        };
+        write_windagent(&out, &result);
+        eprintln!("deepswe: deleting VM (keep data) before host shutdown");
+        std::thread::sleep(Duration::from_secs(2));
+        result["phases"]["shutdown"] = match host.shutdown_with_timeout(Duration::from_secs(120)) {
+            Some(status) => json!({ "exit": status.code() }),
+            None => json!({ "error": "timeout", "secs": 120u64 }),
+        };
+        let _ = manager.kill(&session_id);
+        write_windagent(&out, &result);
+    };
+    let harness_panic = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut run_body))
+    {
+        Ok(()) => None,
+        Err(payload) => Some(panic_message(&payload)),
+    };
+    if let Some(message) = harness_panic {
+        eprintln!("deepswe: harness panic caught: {message}");
+        result["harness_panic"] = json!(message);
     }
-    for log in walk(&profile.root().join("logs")) {
-        let _ = std::fs::copy(&log, out.join("host.log"));
-    }
+    copy_artifacts(profile.root(), &out);
     result["total_elapsed_secs"] = json!(started_all.elapsed().as_secs_f64());
-    std::fs::write(
-        out.join("windagent.json"),
-        serde_json::to_vec_pretty(&result).unwrap(),
-    )
-    .unwrap();
+    write_windagent(&out, &result);
     eprintln!("deepswe: {result}");
 }
 
@@ -476,4 +926,104 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
         }
     }
     found
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests for the pure harness logic (no VM, no network)
+// ---------------------------------------------------------------------------
+
+fn finished_line(started: i64, ended: i64, first_byte_ms: Option<u64>, stop_reason: &str) -> Value {
+    let mut payload = json!({ "started": started, "ended": ended, "stop_reason": stop_reason });
+    if let Some(first_byte_ms) = first_byte_ms {
+        payload["first_byte_ms"] = json!(first_byte_ms);
+    }
+    json!({ "type": "model_call_finished", "ts": ended, "payload": payload })
+}
+
+fn started_line(ts: i64) -> Value {
+    json!({ "type": "model_call_started", "ts": ts, "payload": { "call_id": "c1" } })
+}
+
+fn approx(got: f64, expected: f64) {
+    assert!(
+        (got - expected).abs() < 0.001,
+        "got {got}, expected {expected}"
+    );
+}
+
+#[test]
+fn provider_wait_counts_first_byte_excess_only() {
+    let lines = vec![
+        finished_line(0, 5_000, Some(20_000), "end_turn"),
+        finished_line(0, 5_000, Some(10_000), "end_turn"),
+        finished_line(0, 5_000, None, "end_turn"),
+    ];
+    approx(provider_wait_secs(&lines, 0.0), 5.0);
+}
+
+#[test]
+fn provider_wait_counts_error_duration_and_gap() {
+    // first-byte excess 25 s + error duration 30 s + gap 60 s + back-off 10 s.
+    let lines = vec![
+        finished_line(1_000, 31_000, Some(40_000), "error"),
+        started_line(91_000),
+    ];
+    approx(provider_wait_secs(&lines, 10.0), 125.0);
+}
+
+#[test]
+fn provider_wait_gap_only_after_error() {
+    let lines = vec![
+        // No gap after a successful call, however long the pause was.
+        finished_line(0, 10_000, None, "end_turn"),
+        started_line(60_000),
+        // Error duration counts even without a following started line.
+        finished_line(1_000, 31_000, None, "error"),
+    ];
+    approx(provider_wait_secs(&lines, 0.0), 30.0);
+}
+
+#[test]
+fn provider_wait_empty_lines_keep_backoff() {
+    approx(provider_wait_secs(&[], 42.0), 42.0);
+    approx(provider_wait_secs(&[], -5.0), 0.0);
+}
+
+#[test]
+fn deep_host_env_parsing() {
+    assert!(parse_deep_host_env(None).is_empty());
+    assert_eq!(
+        parse_deep_host_env(Some("A=1;B=x=y;;C=")),
+        vec![
+            ("A".to_string(), "1".to_string()),
+            ("B".to_string(), "x=y".to_string()),
+            ("C".to_string(), String::new()),
+        ]
+    );
+    assert!(parse_deep_host_env(Some("bad")).is_empty());
+}
+
+#[test]
+fn pause_and_retry_policy() {
+    assert!(pause_enabled(None));
+    assert!(!pause_enabled(Some("0")));
+    assert!(!pause_enabled(Some(" 0 ")));
+    assert!(pause_enabled(Some("1")));
+
+    assert_eq!(
+        classify_turn_failure("Provider trả lỗi: 500"),
+        TurnFailure::Provider
+    );
+    assert_eq!(
+        classify_turn_failure("Đã vượt quá số bước tối đa (8)."),
+        TurnFailure::MaxSteps
+    );
+    assert_eq!(classify_turn_failure("boom"), TurnFailure::Other);
+
+    assert_eq!(provider_backoff_secs(0), 60);
+    assert_eq!(provider_backoff_secs(1), 120);
+    assert_eq!(provider_backoff_secs(2), 240);
+    assert_eq!(provider_backoff_secs(3), 480);
+    assert_eq!(provider_backoff_secs(4), 600);
+    assert_eq!(provider_backoff_secs(9), 600);
 }
