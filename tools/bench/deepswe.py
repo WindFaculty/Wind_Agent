@@ -8,7 +8,8 @@ Harbor task format and the G6 microVM execution mode:
   agent     bench_deepswe test binary: VM session (root-workload variant),
             guest setup script (Dockerfile RUN steps translated), network
             offline, one agent turn with the task instruction
-  collect   git diff swe-base..worktree -> model.patch (host side)
+  collect   agent-out/guest.patch if the harness produced one, else host
+            git diff swe-base..worktree -> model.patch
   eval      fresh VM session + fresh snapshot + model.patch + task tests/,
             runs the task's own tests/test.sh + grader.py in the guest
 
@@ -54,14 +55,22 @@ def _force_remove(func, path, _exc):
     func(path)
 
 
+def _long(p: Path) -> Path:
+    # Long-path prefix: deep node_modules trees exceed MAX_PATH (260)
+    # and plain shutil operations fail partway through them.
+    if os.name != "nt" or str(p).startswith("\\\\?\\"):
+        return p
+    return Path("\\\\?\\" + str(p.resolve()))
+
+
 def rmtree(p: Path) -> None:
-    if p.exists():
-        target = p
-        if os.name == "nt":
-            # Long-path prefix: deep node_modules trees exceed MAX_PATH (260)
-            # and plain rmtree fails partway through them.
-            target = Path("\\\\?\\" + str(p.resolve()))
-        shutil.rmtree(target, onerror=_force_remove)
+    # Non-fatal: a cleanup error must never turn a finished task into driver_error.
+    if not p.exists():
+        return
+    try:
+        shutil.rmtree(_long(p), onerror=_force_remove)
+    except Exception as e:
+        log(f"rmtree failed (continuing): {p}: {e}")
 
 
 def git(cwd: Path, *args: str, check: bool = True, stdin: str | None = None) -> subprocess.CompletedProcess:
@@ -118,24 +127,44 @@ def find_zip(task: dict) -> Path:
     raise RuntimeError(f"archive for {task['slug']}@{task['base_commit']} not in {DOWNLOADS} (expected {name})")
 
 
+def _resolve_zip_top(src: Path, repo_name: str, base_commit: str) -> Path | None:
+    """Top dir of an extracted GitHub archive under src, or None.
+
+    A short base_commit_hash (e.g. eicrud's "68dafce") never matches the
+    archive top dir, which carries the full SHA ("eicrud-68dafce500...").
+    Resolve by prefix before deciding extraction is needed; the old code
+    keyed existence on the short name (re-extracting every call) and could
+    fall back to that nonexistent short path, so copytree died with
+    WinError 3 on .../src/eicrud-68dafce.
+    """
+    exact = src / f"{repo_name}-{base_commit}"
+    if exact.is_dir():
+        return exact
+    if not src.is_dir():
+        return None
+    dirs = [d for d in src.iterdir() if d.is_dir()]
+    for prefix in (f"{repo_name}-{base_commit}", f"{repo_name}-"):
+        matches = sorted(d for d in dirs if d.name.startswith(prefix))
+        if matches:
+            return matches[0]
+    return dirs[0] if len(dirs) == 1 else None
+
+
 def prepare_snapshot(task: dict, target: Path) -> Path:
     src = RUNS / task["id"] / "src"
-    top = src / f"{task['repo_name']}-{task['base_commit']}"
-    if not top.is_dir():
+    top = _resolve_zip_top(src, task["repo_name"], task["base_commit"])
+    if top is None:
         src.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(find_zip(task)) as zf:
-            zf.extractall(src)
-        if not top.is_dir():
-            # Short base_commit_hash in task.toml: zip top uses the full SHA.
-            cand = [d for d in src.iterdir() if d.is_dir()]
-            if len(cand) == 1:
-                top = cand[0]
-            else:
-                top = next((d for d in cand if d.name.startswith(task["repo_name"] + "-")), top)
+            zf.extractall(_long(src))
+        top = _resolve_zip_top(src, task["repo_name"], task["base_commit"])
+    if top is None or not top.is_dir():
+        raise RuntimeError(
+            f"extracted archive for {task['slug']}@{task['base_commit']} has no top dir in {src}")
     if target.exists():
         rmtree(target)
     target.mkdir(parents=True)
-    shutil.copytree(top, target, dirs_exist_ok=True)
+    shutil.copytree(_long(top), _long(target), dirs_exist_ok=True)
     git(target, "init", "-q")
     git(target, "config", "user.email", "swe@localhost")
     git(target, "config", "user.name", "swe")
@@ -147,6 +176,9 @@ def prepare_snapshot(task: dict, target: Path) -> Path:
 
 
 # --- guest setup scripts (Dockerfile RUN steps after the clone, translated) ---
+
+_GUEST_PATH = "/usr/local/sbin:/usr/local/bin:/root/.local/bin:/root/.cargo/bin:/root/go/bin:/usr/local/go/bin:$PATH"
+_GUEST_ENV = f"export PATH={_GUEST_PATH}\nexport HOME=/root\n"
 
 _APT = (
     "export DEBIAN_FRONTEND=noninteractive\n"
@@ -171,7 +203,7 @@ _AIOMONITOR_PIP = """pip install --no-cache-dir --break-system-packages \\
 def setup_script(task: dict) -> str:
     lang = task["language"].lower()
     tid = task["id"]
-    head = _APT
+    head = _GUEST_ENV + _APT
     verify = {"go": "go version", "python": "python3 --version"}.get(lang, "node --version")
     tail = f"git config core.hooksPath /dev/null\nln -sf /usr/bin/python3 /usr/bin/python || true\n{verify}\n"
     if lang == "go":
@@ -249,13 +281,11 @@ def _dockerfile_steps(task: dict) -> list[str]:
         if not line.startswith("RUN "):
             continue
         cmd = line[4:].strip()
-        if "git clone" in cmd or "core.hooksPath" in cmd:
+        # Drop the whole RUN: splitting on " && " and dropping only the
+        # porcelain segment leaves a stray "false)" from e.g.
+        # `test -z "$(git status --porcelain)" || (git status --porcelain && false)`.
+        if "git clone" in cmd or "core.hooksPath" in cmd or "git status --porcelain" in cmd:
             continue
-        segments = [s.strip() for s in cmd.split(" && ")]
-        segments = [s for s in segments if s and "git status --porcelain" not in s]
-        if not segments:
-            continue
-        cmd = " && ".join(segments)
         cmd = cmd.replace("cd /app", "cd /tmp/work").replace("/app/", "/tmp/work/")
         cmd = re.sub(r"\b(pip3? install)\b(?! --break-system-packages)",
                      r"\1 --break-system-packages", cmd)
@@ -272,7 +302,7 @@ def setup_script_v2(task: dict) -> str:
         pkgs += " cargo rustc"
     elif lang in ("typescript", "javascript", "node"):
         pkgs += " nodejs npm"
-    lines = [_APT, f"apt-get install -y -qq {pkgs}\n"]
+    lines = [_GUEST_ENV, _APT, f"apt-get install -y -qq {pkgs}\n"]
     steps = _dockerfile_steps(task)
     joined = "\n".join(steps)
     if "pnpm" in joined:
@@ -340,6 +370,16 @@ def base_env(task_id: str, phase: str, ws: Path, out_dir: Path, vm_data: Path,
         "DEEP_VM_SCRATCH_TEMPLATE": str(HOME / "scratch-template-6g.ext4"),
         "DEEP_OFFLINE_AFTER_SETUP": "1",
         "DEEP_OUT": str(out_dir),
+        # Each overridable from the driver's own env var of the same name.
+        "DEEP_IMPORT_TIMEOUT_SECS": os.environ.get("DEEP_IMPORT_TIMEOUT_SECS", "900"),
+        "DEEP_PAUSE_ON_PROVIDER_WAIT": os.environ.get("DEEP_PAUSE_ON_PROVIDER_WAIT", "1"),
+        "DEEP_WALL_CAP_SECS": os.environ.get("DEEP_WALL_CAP_SECS", str(2 * agent_s)),
+        "DEEP_TURN_RETRIES": os.environ.get("DEEP_TURN_RETRIES", "6"),
+        "DEEP_HOST_ENV": os.environ.get(
+            "DEEP_HOST_ENV",
+            "WINDAGENT_GATEWAY_FIRST_BYTE_TIMEOUT_SECS=120;"
+            "WINDAGENT_GATEWAY_RETRY_BUDGET_SECS=600;"
+            "WINDAGENT_AGENT_STREAM_RETRY_BUDGET_SECS=900"),
     }
 
 
@@ -370,6 +410,96 @@ def token_usage(session_jsonl: Path) -> dict:
                 net_attempts.append(m.group(0))
     tot["net_attempts"] = net_attempts[:20]
     return tot
+
+
+def all_attempts_usage(run_dir: Path) -> dict:
+    """token_usage summed over agent-out*/session.jsonl (current + preserved)."""
+    tot = {"input": 0, "output": 0, "reasoning": 0, "calls": 0, "rate_limited": 0, "net_attempts": []}
+    for session in sorted(run_dir.glob("agent-out*/session.jsonl")):
+        u = token_usage(session)
+        for k in ("input", "output", "reasoning", "calls", "rate_limited"):
+            tot[k] += u[k]
+        tot["net_attempts"] += u["net_attempts"]
+    return tot
+
+
+def classify_eval(eval_out_text: str, reward: dict | None,
+                  elapsed_secs: float | None = None) -> tuple[str, str | None]:
+    """(eval_status, invalid_reason) for a finished eval phase.
+
+    Invalid when the verifier never actually ran the tests: a verifier
+    ERROR, a missing reward.json, or a suspiciously fast (<5 s) eval phase.
+    Zero passes with every test "missing from report" is NOT enough on its
+    own: a patch that breaks the build (e.g. go-git, "build failed") yields
+    the same report and is a genuine failure.
+    """
+    if "[verifier] ERROR" in eval_out_text:
+        return "invalid", "[verifier] ERROR in eval.out"
+    if not isinstance(reward, dict) or "reward" not in reward:
+        return "invalid", "missing reward.json"
+    if elapsed_secs is None:
+        em = re.search(r"elapsed_ms=(\d+(?:\.\d+)?)", eval_out_text)
+        elapsed_secs = float(em.group(1)) / 1000 if em else None
+    try:
+        passed = int(reward.get("f2p_passed") or 0) + int(reward.get("p2p_passed") or 0)
+    except (TypeError, ValueError):
+        passed = 0
+    # Fast suites are real (csstree: 16 715 tests pass in 2.6 s); only a fast
+    # eval with nothing passing means the tests never ran.
+    if passed == 0 and elapsed_secs is not None and elapsed_secs < 5:
+        return "invalid", f"eval elapsed {elapsed_secs:.1f}s < 5s with 0 passed (tests did not run)"
+    return "valid", None
+
+
+def _select_patch(host_patch: str, agent_out: Path, agent_result: dict) -> tuple[str, str, int, int]:
+    """(patch, source, guest_bytes, host_bytes): prefer agent-out/guest.patch
+    when the harness guest_patch phase exited 0 untruncated and it is non-empty."""
+    guest_path = agent_out / "guest.patch"
+    guest = guest_path.read_bytes() if guest_path.exists() else b""
+    phase = (agent_result.get("phases") or {}).get("guest_patch") or {}
+    use_guest = bool(guest) and phase.get("exit") == 0 and not phase.get("truncated")
+    patch = guest.decode("utf-8", errors="replace") if use_guest else host_patch
+    return patch, ("guest" if use_guest else "host"), len(guest), len(host_patch.encode("utf-8"))
+
+
+def _preserve_previous_attempt(run_dir: Path) -> int:
+    """Rename a previous run's agent-out/agent.stdout.log aside; return this
+    run's attempt number (preserved copy takes the next free suffix, this
+    run is the following number; 1 when nothing was preserved)."""
+    agent_out = run_dir / "agent-out"
+    agent_log = run_dir / "agent.stdout.log"
+    if not agent_out.exists() and not agent_log.exists():
+        suffixes = []
+        for p in run_dir.glob("agent-out.attempt*"):
+            try:
+                suffixes.append(int(p.name.rsplit(".", 1)[-1]))
+            except ValueError:
+                continue
+        return (max(suffixes) + 1) if suffixes else 1
+    n = 1
+    while (run_dir / f"agent-out.attempt{n}").exists() or (run_dir / f"agent.stdout.attempt{n}.log").exists():
+        n += 1
+    if agent_out.exists():
+        agent_out.rename(run_dir / f"agent-out.attempt{n}")
+    if agent_log.exists():
+        agent_log.rename(run_dir / f"agent.stdout.attempt{n}.log")
+    return n + 1
+
+
+def _eval_script() -> str:
+    return _GUEST_ENV + (
+        "mkdir -p /logs/verifier /logs/artifacts /tests\n"
+        "cp -a /tmp/work/.bench-tests/. /tests/\n"
+        "cp /tmp/work/.bench-artifacts/model.patch /logs/artifacts/model.patch\n"
+        "ln -sfn /tmp/work /app\n"
+        "bash /tests/test.sh > /tmp/eval-run.log 2>&1 || true\n"
+        "echo __REWARD_JSON_BEGIN__\n"
+        "cat /logs/verifier/reward.json 2>/dev/null || echo MISSING_REWARD_JSON\n"
+        "echo __REWARD_JSON_END__\n"
+        "echo __EVAL_LOG_TAIL_BEGIN__\n"
+        "tail -120 /tmp/eval-run.log 2>/dev/null || true\n"
+        "echo __EVAL_LOG_TAIL_END__\n"
+    )
 
 
 def ensure_template() -> Path:
@@ -414,7 +544,7 @@ def ensure_template() -> Path:
     found = sorted((HOME / "vm-template-probe").glob("sessions/*/work/.bench-template/scratch-template.ext4"))
     if not found:
         raise RuntimeError(f"scratch template not created; see {tpl_dir / 'make.stdout.log'}")
-    shutil.copy2(found[0], tpl)
+    shutil.copy2(_long(found[0]), tpl)
     rmtree(HOME / "vm-template-probe")
     log(f"scratch template ready: {tpl} ({tpl.stat().st_size} bytes)")
     return tpl
@@ -441,6 +571,8 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
     prompt_path.write_text(agent_prompt(task), encoding="utf-8", newline="\n")
 
     # --- agent phase ---
+    if not eval_only:
+        result_rec["attempt"] = _preserve_previous_attempt(run_dir)
     agent_out = run_dir / "agent-out"
     env = base_env(task_id, "agent", agent_ws, agent_out, run_dir / "vm-agent",
                    setup_timeout, agent_timeout, eval_timeout)
@@ -456,19 +588,32 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
         result_rec["agent"] = agent_result
         usage = token_usage(agent_out / "session.jsonl")
     result_rec["usage"] = usage
+    result_rec["usage_all_attempts"] = all_attempts_usage(run_dir)
+    if isinstance(agent_result, dict):
+        for k in ("active_secs", "provider_wait_secs", "wall_secs", "timeout_reason"):
+            if k in agent_result:
+                result_rec[k] = agent_result[k]
     log(f"agent done: turn={agent_result.get('turn', {}).get('state') if isinstance(agent_result.get('turn'), dict) else agent_result.get('turn')} "
         f"elapsed={agent_result.get('agent_elapsed_secs')} tokens_in={usage['input']} calls={usage['calls']}")
 
-    # --- collect patch (host side) ---
+    # --- collect patch: guest.patch preferred, host git diff as fallback ---
     if eval_only:
         patch = (run_dir / "model.patch").read_text(encoding="utf-8")
+        result_rec.setdefault("patch_source", "host")
+        result_rec.setdefault("patch_bytes_guest", 0)
+        result_rec.setdefault("patch_bytes_host", len(patch.encode("utf-8")))
     else:
         git(agent_ws, "add", "-A", check=False)
-        patch = git(agent_ws, "diff", "--cached", BASE_TAG).stdout
+        host_patch = git(agent_ws, "diff", "--cached", BASE_TAG).stdout
+        patch, source, guest_bytes, host_bytes = _select_patch(
+            host_patch, agent_out, agent_result if isinstance(agent_result, dict) else {})
+        result_rec["patch_source"] = source
+        result_rec["patch_bytes_guest"] = guest_bytes
+        result_rec["patch_bytes_host"] = host_bytes
     patch_path = run_dir / "model.patch"
     patch_path.write_text(patch, encoding="utf-8", newline="\n")
     result_rec["patch_bytes"] = len(patch.encode("utf-8"))
-    log(f"patch bytes={result_rec['patch_bytes']}")
+    log(f"patch bytes={result_rec['patch_bytes']} source={result_rec.get('patch_source')}")
 
     if not keep_vm:
         rmtree(run_dir / "vm-agent")
@@ -476,26 +621,16 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
     if skip_eval:
         result_rec["resolved"] = None
         result_rec["eval_skipped"] = True
+        result_rec["eval_status"] = "skipped"
+        result_rec.pop("eval_invalid_reason", None)
     else:
         # --- verifier phase: fresh VM + fresh snapshot + tests ---
         eval_ws = prepare_snapshot(task, run_dir / "eval-ws")
         artifacts = eval_ws / ".bench-artifacts"
         artifacts.mkdir(exist_ok=True)
         (artifacts / "model.patch").write_text(patch, encoding="utf-8", newline="\n")
-        shutil.copytree(task["dir"] / "tests", eval_ws / ".bench-tests", dirs_exist_ok=True)
-        eval_script = (
-            "mkdir -p /logs/verifier /logs/artifacts /tests\n"
-            "cp -a /tmp/work/.bench-tests/. /tests/\n"
-            "cp /tmp/work/.bench-artifacts/model.patch /logs/artifacts/model.patch\n"
-            "ln -sfn /tmp/work /app\n"
-            "bash /tests/test.sh > /tmp/eval-run.log 2>&1 || true\n"
-            "echo __REWARD_JSON_BEGIN__\n"
-            "cat /logs/verifier/reward.json 2>/dev/null || echo MISSING_REWARD_JSON\n"
-            "echo __REWARD_JSON_END__\n"
-            "echo __EVAL_LOG_TAIL_BEGIN__\n"
-            "tail -120 /tmp/eval-run.log 2>/dev/null || true\n"
-            "echo __EVAL_LOG_TAIL_END__\n"
-        )
+        shutil.copytree(_long(task["dir"] / "tests"), _long(eval_ws / ".bench-tests"), dirs_exist_ok=True)
+        eval_script = _eval_script()
         eval_path = run_dir / "eval.sh"
         eval_path.write_text(eval_script, encoding="utf-8", newline="\n")
         eval_out = run_dir / "eval-out"
@@ -506,6 +641,7 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
         eval_result = run_harness(env2, run_dir / "eval.stdout.log")
         result_rec["eval_harness"] = eval_result
         reward = None
+        text = ""
         eval_out_path = eval_out / "eval.out"
         if eval_out_path.exists():
             text = eval_out_path.read_text(encoding="utf-8", errors="replace")
@@ -516,8 +652,18 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
                 except json.JSONDecodeError:
                     reward = {"raw": m.group(1)[:500]}
         result_rec["reward"] = reward
-        result_rec["resolved"] = bool(reward and reward.get("reward") == 1)
-        log(f"eval reward={reward}")
+        eval_phase = ((eval_result.get("phases") or {}).get("eval") or {}) if isinstance(eval_result, dict) else {}
+        elapsed = eval_phase.get("elapsed_secs")
+        eval_status, eval_reason = classify_eval(
+            text, reward, elapsed if isinstance(elapsed, (int, float)) else None)
+        result_rec["eval_status"] = eval_status
+        if eval_status == "invalid":
+            result_rec["eval_invalid_reason"] = eval_reason
+            result_rec["resolved"] = None
+        else:
+            result_rec.pop("eval_invalid_reason", None)
+            result_rec["resolved"] = bool(isinstance(reward, dict) and reward.get("reward") == 1)
+        log(f"eval reward={reward} status={eval_status} reason={eval_reason}")
         if not keep_vm:
             rmtree(run_dir / "vm-eval")
 
@@ -526,7 +672,8 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
         RUNS.mkdir(parents=True, exist_ok=True)
         with open(RESULTS, "a", encoding="utf-8") as f:
             f.write(json.dumps({k: result_rec.get(k) for k in
-                                ("task_id", "language", "repo", "resolved", "reward", "patch_bytes", "usage")},
+                                ("task_id", "language", "repo", "resolved", "reward", "patch_bytes", "usage",
+                                 "attempt", "eval_status")},
                                ensure_ascii=False) + "\n")
     return result_rec
 
