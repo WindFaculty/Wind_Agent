@@ -32,7 +32,7 @@ use crate::state::HostState;
 pub const GUEST_GATEWAY_HOST: &str = "10.0.0.1";
 /// Thư mục/thân cây bị bỏ qua khi mirror workspace → `work\` (build nặng
 /// nằm ở scratch phía guest; `.git` chỉ chép ở lần staged đầu tiên).
-const MIRROR_SKIP_DIRS: &[&str] = &["target", "node_modules", ".windagent"];
+const MIRROR_SKIP_DIRS: &[&str] = &["target", "node_modules", ".windagent", ".windagent-cache"];
 
 /// Dịch vụ máy ảo dùng chung cho toàn host.
 pub struct VmService {
@@ -479,12 +479,13 @@ impl VmService {
     /// checkpoint + review/undo như các sửa đổi bằng công cụ tệp), ba chiều
     /// theo `import_plan`. Tệp binary/quá lớn không nhập được dạng text được
     /// tính là xung đột chứ không âm thầm bỏ qua.
-    /// Trả (số tệp chép, số tệp xóa, xung đột không ghi).
     pub async fn import_from_work(
         &self,
         session_id: &str,
         workspace: &Arc<windagent_workspace::Workspace>,
-    ) -> Result<(u64, u64, Vec<String>), String> {
+    ) -> Result<ImportReport, String> {
+        let lock = self.vm_lock(session_id).await;
+        let _guard = lock.lock().await;
         let manager = Arc::clone(&self.manager);
         let sid = session_id.to_string();
         let sid_for_mark = sid.clone();
@@ -492,37 +493,46 @@ impl VmService {
         let ws_root = workspace.root().to_path_buf();
         let ws_clone = Arc::clone(workspace);
         let built = tokio::task::spawn_blocking(move || -> Result<ImportBuild, String> {
-            manager
-                .sync_guest_to_work(&sid)
-                .map_err(|e| e.to_string())?;
-            let paths = manager.paths(&sid).map_err(|e| e.to_string())?;
+            let paths = manager.paths(&sid).map_err(|e| format!("sync_guest_to_work: {e}"))?;
+            let sync = manager.sync_guest_to_work(&sid)
+                .map_err(|e| format!("sync_guest_to_work ({}): {e}", paths.saved_vm_json().display()))?;
+            if sync.exit_code != Some(0) {
+                return Err(format!(
+                    "sync_guest_to_work ({}): mã thoát {:?}, hết hạn {}, bị hủy {}, bị từ chối {}: {}",
+                    paths.work_dir().display(), sync.exit_code, sync.timed_out, sync.cancelled,
+                    sync.rejected, String::from_utf8_lossy(&sync.stderr)
+                ));
+            }
             let plan = manager
                 .import_plan(&sid, &ws_root)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| format!("import_plan: {e}"))?;
             let work_dir = paths.work_dir();
-            build_import_draft(
+            let mut built = build_import_draft(
                 &ws_clone,
                 sid_typed,
                 &work_dir,
                 &plan.to_copy,
                 &plan.to_delete,
-                plan.conflicts.clone(),
-            )
+                plan.conflicts,
+            ).map_err(|e| format!("build_draft: {e}"))?;
+            built.reasons.extend(plan.conflict_reasons);
+            Ok(built)
         })
         .await
-        .map_err(|e| format!("tác vụ dựng changeset nhập VM bị hủy: {e}"))??;
+        .map_err(|e| format!("sync_guest_to_work/import_plan/build_draft: tác vụ dựng changeset nhập VM bị hủy: {e}"))??;
         let ImportBuild {
             draft,
             copied,
             deleted,
             conflicts,
+            reasons,
         } = built;
         if !copied.is_empty() || !deleted.is_empty() {
-            let changeset = draft.build().map_err(|e| e.to_string())?;
+            let changeset = draft.build().map_err(|e| format!("build_draft: {e}"))?;
             workspace
                 .commit(changeset)
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| format!("commit ({}): {e}", workspace.root().display()))?;
         }
         let manager2 = Arc::clone(&self.manager);
         let copied2 = copied.clone();
@@ -531,15 +541,20 @@ impl VmService {
         tokio::task::spawn_blocking(move || -> Result<(), String> {
             manager2
                 .mark_imported(&sid_for_mark, &copied2, &deleted2)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| format!("mark_imported: {e}"))?;
             manager2
                 .record_conflicts(&sid_for_mark, &conflicts2)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| format!("mark_imported/record_conflicts: {e}"))?;
             Ok(())
         })
         .await
-        .map_err(|e| format!("tác vụ đánh dấu nhập VM bị hủy: {e}"))??;
-        Ok((copied.len() as u64, deleted.len() as u64, conflicts))
+        .map_err(|e| format!("mark_imported: tác vụ đánh dấu nhập VM bị hủy: {e}"))??;
+        Ok(ImportReport {
+            copied: copied.len() as u64,
+            deleted: deleted.len() as u64,
+            conflicts,
+            reasons,
+        })
     }
 
     /// Giải quyết một xung đột đồng bộ (M1/P3): giữ bản guest thì nhập đúng
@@ -866,16 +881,43 @@ fn is_reparse(meta: &std::fs::Metadata) -> bool {
     }
 }
 
+#[derive(Debug)]
+pub struct ImportReport {
+    pub copied: u64,
+    pub deleted: u64,
+    pub conflicts: Vec<String>,
+    pub reasons: std::collections::BTreeMap<String, String>,
+}
+
+/// Mỗi op dùng draft riêng vì lỗi create/update/delete tiêu thụ cả draft.
+/// Ghép các op hợp lệ để vẫn chỉ commit một lần, cùng phiên và nguồn.
+struct ImportDraft(Vec<windagent_workspace::ChangeSetDraft>);
+
+impl ImportDraft {
+    fn build(self) -> Result<windagent_workspace::ChangeSet, String> {
+        let mut drafts = self.0.into_iter();
+        let mut changeset = drafts
+            .next()
+            .ok_or("không có thay đổi")?
+            .build()
+            .map_err(|e| e.to_string())?;
+        for draft in drafts {
+            changeset
+                .ops
+                .extend(draft.build().map_err(|e| e.to_string())?.ops);
+        }
+        Ok(changeset)
+    }
+}
+
 /// Kết quả dựng changeset nhập VM (draft chưa commit + danh sách đã áp).
 struct ImportBuild {
-    draft: windagent_workspace::ChangeSetDraft,
+    draft: ImportDraft,
     copied: Vec<String>,
     deleted: Vec<String>,
     conflicts: Vec<String>,
+    reasons: std::collections::BTreeMap<String, String>,
 }
-
-/// Giới hạn kích thước một tệp nhập qua changeset text (16 MiB).
-const IMPORT_MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
 
 /// VersionToken hiện tại của một tệp workspace (qua read_text của workspace).
 fn token_of(
@@ -885,14 +927,11 @@ fn token_of(
     let resolved = windagent_workspace::resolve(workspace, rel, None).map_err(|e| e.to_string())?;
     match windagent_workspace::read_text(workspace, &resolved).map_err(|e| e.to_string())? {
         windagent_workspace::ReadResult::Text(read) => Ok(read.version),
-        windagent_workspace::ReadResult::Binary(binary) => Ok(binary.version),
+        windagent_workspace::ReadResult::Binary(_) => Err("tệp đích nhị phân".into()),
     }
 }
 
-/// Dựng changeset import từ kế hoạch ba chiều (M1): tiền-kiểm từng tệp
-/// (đọc nội dung guest dạng text + token đích hiện tại) rồi mới áp op vào
-/// draft — op nào lỗi khi áp thì hủy toàn bộ draft (chưa commit gì), tệp
-/// binary/quá lớn/không đọc được thành xung đột chứ không âm thầm bỏ qua.
+/// Kiểm tra từng tệp độc lập, giữ nguyên đường dẫn để giải quyết xung đột.
 fn build_import_draft(
     workspace: &Arc<windagent_workspace::Workspace>,
     sid_typed: windagent_protocol::v3::SessionId,
@@ -901,128 +940,276 @@ fn build_import_draft(
     to_delete: &[String],
     mut conflicts: Vec<String>,
 ) -> Result<ImportBuild, String> {
-    struct CopyItem {
-        rel: String,
-        text: String,
-        token: Option<windagent_protocol::v3::VersionToken>,
-    }
-    let mut copies: Vec<CopyItem> = Vec::new();
-    for rel in to_copy {
-        if !safe_relative_path(rel) {
-            conflicts.push(rel.clone());
-            continue;
+    use windagent_vm::manifest::IMPORT_MAX_FILE_BYTES;
+    use windagent_workspace::{ChangeSetDraft, Edit};
+
+    let work = work_dir
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", work_dir.display()))?;
+    let mut drafts = Vec::new();
+    let mut copied = Vec::new();
+    let mut deleted = Vec::new();
+    let mut reasons = std::collections::BTreeMap::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut prepare = |rel: &str, delete: bool| -> Result<Option<ChangeSetDraft>, String> {
+        if !safe_relative_path(rel) || !seen.insert(rel.to_lowercase()) {
+            return Err("đường dẫn không hợp lệ hoặc trùng".into());
         }
-        let src = work_dir.join(rel);
-        let Ok(meta) = std::fs::symlink_metadata(&src) else {
-            conflicts.push(rel.clone());
-            continue;
-        };
-        if meta.file_type().is_symlink() || is_reparse(&meta) || !meta.is_file() {
-            conflicts.push(rel.clone());
-            continue;
-        }
-        if meta.len() > IMPORT_MAX_FILE_BYTES as u64 {
-            conflicts.push(rel.clone());
-            continue;
-        }
-        let bytes = match std::fs::read(&src) {
-            Ok(b) => b,
-            Err(_) => {
-                conflicts.push(rel.clone());
-                continue;
+        let local = rel.replace('/', std::path::MAIN_SEPARATOR_STR);
+        let dest = workspace.root().join(&local);
+        let token = match dest.symlink_metadata() {
+            Ok(meta) => {
+                if meta.is_symlink() || is_reparse(&meta) || !meta.is_file() {
+                    return Err("đích không phải tệp thường".into());
+                }
+                if meta.len() > IMPORT_MAX_FILE_BYTES {
+                    return Err("tệp đích vượt 16 MiB".into());
+                }
+                if cfg!(windows) && meta.permissions().readonly() {
+                    return Err("tệp đích chỉ đọc".into());
+                }
+                Some(token_of(workspace, rel)?)
             }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.to_string()),
         };
-        let text = match String::from_utf8(bytes) {
-            Ok(t) => t,
-            Err(_) => {
-                conflicts.push(rel.clone());
-                continue;
-            }
-        };
-        let dest = workspace.root().join(rel);
-        let token = if dest.symlink_metadata().is_ok() {
-            match token_of(workspace, rel) {
-                Ok(t) => Some(t),
-                Err(_) => {
+        let draft = ChangeSetDraft::new(Arc::clone(workspace))
+            .source(windagent_protocol::v3::ChangeSource::Agent)
+            .session(Some(sid_typed.clone()));
+        if delete {
+            return token
+                .map(|t| draft.delete(rel, &t))
+                .transpose()
+                .map_err(|e| e.to_string());
+        }
+        let src = work.join(local);
+        let meta = src.symlink_metadata().map_err(|e| e.to_string())?;
+        if meta.is_symlink() || is_reparse(&meta) || !meta.is_file() {
+            return Err("nguồn không phải tệp thường".into());
+        }
+        if meta.len() > IMPORT_MAX_FILE_BYTES {
+            return Err("tệp nguồn vượt 16 MiB".into());
+        }
+        let bytes = std::fs::read(src).map_err(|e| e.to_string())?;
+        if bytes.contains(&0) {
+            return Err("tệp nhị phân (NUL)".into());
+        }
+        let text = String::from_utf8(bytes).map_err(|_| "tệp nhị phân hoặc không phải UTF-8")?;
+        match token {
+            Some(token) => draft.update(rel, &token, Edit::Text(text)),
+            None => draft.create(rel, text),
+        }
+        .map(Some)
+        .map_err(|e| e.to_string())
+    };
+    for (paths, delete, applied) in [
+        (to_copy, false, &mut copied),
+        (to_delete, true, &mut deleted),
+    ] {
+        for rel in paths {
+            match prepare(rel, delete) {
+                Ok(Some(draft)) => {
+                    drafts.push(draft);
+                    applied.push(rel.clone());
+                }
+                Ok(None) => {}
+                Err(reason) => {
                     conflicts.push(rel.clone());
-                    continue;
+                    reasons.insert(rel.clone(), format!("build_draft: {reason}"));
                 }
             }
-        } else {
-            None
-        };
-        copies.push(CopyItem {
-            rel: rel.clone(),
-            text,
-            token,
-        });
-    }
-    let mut deletes: Vec<(String, windagent_protocol::v3::VersionToken)> = Vec::new();
-    for rel in to_delete {
-        if !safe_relative_path(rel) {
-            conflicts.push(rel.clone());
-            continue;
         }
-        let dest = workspace.root().join(rel);
-        if dest.symlink_metadata().is_err() {
-            continue; // đã không còn phía host — coi như đã xóa xong
-        }
-        match token_of(workspace, rel) {
-            Ok(token) => deletes.push((rel.clone(), token)),
-            Err(_) => conflicts.push(rel.clone()),
-        }
-    }
-    let mut draft = windagent_workspace::ChangeSetDraft::new(Arc::clone(workspace))
-        .source(windagent_protocol::v3::ChangeSource::Agent)
-        .session(Some(sid_typed));
-    let mut copied: Vec<String> = Vec::new();
-    for item in &copies {
-        draft = match &item.token {
-            Some(token) => draft
-                .update(
-                    &item.rel,
-                    token,
-                    windagent_workspace::Edit::Text(item.text.clone()),
-                )
-                .map_err(|e| format!("không dựng được op cập nhật {}: {e}", item.rel))?,
-            None => draft
-                .create(&item.rel, item.text.clone())
-                .map_err(|e| format!("không dựng được op tạo {}: {e}", item.rel))?,
-        };
-        copied.push(item.rel.clone());
-    }
-    let mut deleted: Vec<String> = Vec::new();
-    for (rel, token) in &deletes {
-        draft = draft
-            .delete(rel, token)
-            .map_err(|e| format!("không dựng được op xóa {rel}: {e}"))?;
-        deleted.push(rel.clone());
     }
     Ok(ImportBuild {
-        draft,
+        draft: ImportDraft(drafts),
         copied,
         deleted,
         conflicts,
+        reasons,
     })
 }
 
 fn safe_relative_path(name: &str) -> bool {
-    let mut first = true;
-    for part in name.split('/').filter(|p| !p.is_empty()) {
-        if part == ".." || part.contains('\\') {
-            return false;
-        }
-        if first && (part == ".git" || part == "target" || part == "node_modules") {
-            return false;
-        }
-        first = false;
-    }
-    !name.is_empty()
+    !windagent_vm::manifest::excluded_from_import(name)
+        && !name.contains(['\\', ':'])
+        && name.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn import_loi_dong_bo_neu_ro_buoc_va_duong_dan() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let ws = open_test_workspace(tmp.path(), &tmp.path().join("profile"));
+        let service = VmService::new(VmRoot::new(tmp.path().to_owned()));
+        let err = service
+            .import_from_work("s1", &ws)
+            .await
+            .expect_err("thiếu VM");
+        assert!(
+            err.contains("sync_guest_to_work") && err.contains("saved-vm.json"),
+            "{err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn import_bo_qua_hai_van_tep_build_va_chi_ghi_thay_doi_that() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let ws = tmp.path().join("ws");
+        let manager = VmManager::new(VmRoot::new(tmp.path().to_owned()));
+        let paths = manager.paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let work = paths.work_dir();
+        std::fs::create_dir_all(&ws).expect("mkdir");
+        std::fs::write(ws.join("edit.txt"), b"old").expect("write");
+        std::fs::write(ws.join("gone.txt"), b"old").expect("write");
+        manager.stage_manifest("s1", &ws).expect("stage");
+        let workspace = open_test_workspace(&ws, &tmp.path().join("profile"));
+        let deps = work.join("packages/app/node_modules");
+        std::fs::create_dir_all(&deps).expect("mkdir");
+        for i in 0..20_000 {
+            std::fs::write(deps.join(format!("{i}.js")), b"x").expect("write");
+        }
+        for dir in [
+            "packages/app/target",
+            "packages/.windagent-cache",
+            ".git/objects",
+        ] {
+            std::fs::create_dir_all(work.join(dir)).expect("mkdir");
+            std::fs::write(work.join(dir).join("ignored"), b"x").expect("write");
+        }
+        std::fs::write(work.join("edit.txt"), b"changed").expect("write");
+        std::fs::write(work.join("new.txt"), b"new").expect("write");
+
+        let start = std::time::Instant::now();
+        let plan = manager.import_plan("s1", &ws).expect("plan");
+        assert_eq!(plan.to_copy, ["edit.txt", "new.txt"]);
+        assert_eq!(plan.to_delete, ["gone.txt"]);
+        let built = build_import_draft(
+            &workspace,
+            SessionId::from("s1"),
+            &work,
+            &plan.to_copy,
+            &plan.to_delete,
+            plan.conflicts,
+        )
+        .expect("draft");
+        assert_eq!(built.copied, plan.to_copy);
+        assert_eq!(built.deleted, plan.to_delete);
+        assert!(built.conflicts.is_empty(), "{:?}", built.conflicts);
+        let changeset = built.draft.build().expect("changeset");
+        let elapsed = start.elapsed();
+        assert!(elapsed < Duration::from_secs(30), "{elapsed:?}");
+        assert_eq!(changeset.ops.len(), 3);
+        workspace.commit(changeset).await.expect("commit");
+        assert_eq!(
+            std::fs::read(ws.join("edit.txt")).expect("read"),
+            b"changed"
+        );
+        assert!(ws.join("new.txt").is_file() && !ws.join("gone.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn import_tep_loi_thanh_xung_dot_van_ghi_tep_tot() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let ws = tmp.path().join("ws");
+        let manager = VmManager::new(VmRoot::new(tmp.path().to_owned()));
+        let paths = manager.paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let work = paths.work_dir();
+        std::fs::create_dir_all(&ws).expect("mkdir");
+        std::fs::write(ws.join("large"), b"keep").expect("write");
+        std::fs::write(ws.join("binary"), b"a\0b").expect("write");
+        manager.stage_manifest("s1", &ws).expect("stage");
+        let workspace = open_test_workspace(&ws, &tmp.path().join("profile"));
+        std::fs::File::create(work.join("large"))
+            .expect("create")
+            .set_len(windagent_vm::manifest::IMPORT_MAX_FILE_BYTES + 1)
+            .expect("size");
+        std::fs::write(work.join("good"), b"ok").expect("write");
+        std::fs::write(work.join("has-nul.bin"), b"a\0b").expect("write");
+        std::fs::write(work.join("raw"), [0xff]).expect("write");
+        std::fs::create_dir_all(work.join("new")).expect("mkdir");
+        std::fs::write(work.join("new/file"), b"x").expect("write");
+        let plan = manager.import_plan("s1", &ws).expect("plan");
+        assert_eq!(plan.conflicts, ["large"]);
+        assert!(plan.conflict_reasons["large"].contains("16 MiB"));
+        let built = build_import_draft(
+            &workspace,
+            SessionId::from("s1"),
+            &work,
+            &plan.to_copy,
+            &plan.to_delete,
+            plan.conflicts,
+        )
+        .expect("draft");
+        assert_eq!(built.copied, ["good"]);
+        assert!(built.deleted.is_empty());
+        for path in ["binary", "new/file", "has-nul.bin", "raw"] {
+            assert!(
+                built.conflicts.iter().any(|c| c == path),
+                "{path}: {:?}",
+                built.conflicts
+            );
+            assert!(built.reasons[path].contains("build_draft"));
+        }
+        workspace
+            .commit(built.draft.build().expect("changeset"))
+            .await
+            .expect("commit");
+        assert_eq!(std::fs::read(ws.join("good")).expect("read"), b"ok");
+        assert_eq!(std::fs::read(ws.join("large")).expect("read"), b"keep");
+        assert!(ws.join("binary").is_file());
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn import_duong_dan_dai_va_khong_xoa_tep_bi_khoa() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().expect("tmp");
+        let manager = VmManager::new(VmRoot::new(tmp.path().to_owned()));
+        let paths = manager.paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let work = paths.work_dir();
+        let ws = tmp.path().join("ws");
+        let rel = format!("{}long.txt", "abcdefghij/".repeat(26));
+        assert!(work.join(&rel).as_os_str().len() > 260);
+        for dir in [&ws, &work] {
+            std::fs::create_dir_all(dir.join(&rel).parent().expect("parent")).expect("mkdir");
+            std::fs::write(dir.join("locked"), b"keep").expect("write");
+        }
+        manager.stage_manifest("s1", &ws).expect("stage");
+        let workspace = open_test_workspace(&ws, &tmp.path().join("profile"));
+        let _lock = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .share_mode(0)
+            .open(work.join("locked"))
+            .expect("lock");
+        std::fs::write(work.join(&rel), b"ok").expect("write");
+        let plan = manager.import_plan("s1", &ws).expect("plan");
+        assert_eq!(plan.conflicts, ["locked"]);
+        assert!(!plan.conflict_reasons["locked"].is_empty());
+        assert!(plan.to_delete.is_empty());
+        let built = build_import_draft(
+            &workspace,
+            SessionId::from("s1"),
+            &work,
+            &plan.to_copy,
+            &plan.to_delete,
+            plan.conflicts,
+        )
+        .expect("draft");
+        assert_eq!(built.copied, std::slice::from_ref(&rel));
+        workspace
+            .commit(built.draft.build().expect("changeset"))
+            .await
+            .expect("commit");
+        assert_eq!(std::fs::read(ws.join(rel)).expect("read"), b"ok");
+        assert!(ws.join("locked").is_file());
+    }
 
     #[test]
     fn mirror_va_import_khong_theo_symlink_o_muc_co_ban() {
