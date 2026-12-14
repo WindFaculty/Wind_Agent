@@ -443,7 +443,7 @@ def setup_script_v2(task: dict) -> str:
         # For the agent's commands (plain `sh -c`, no image ENV): see agent_prompt.
         lines.append(f"mkdir -p /etc/profile.d\ncat > {TASK_ENV_FILE} <<'DEEPSWE_ENV'\n{env}DEEPSWE_ENV\n")
     if lang in ("typescript", "javascript", "node"):
-        lines.append("(cd /tmp/work && cp -a node_modules /work/node_modules) 2>/dev/null || true\n")
+        lines.append(_ARCHIVE_NODE_MODULES)
     node_verify = "node --version && pnpm --version" if "pnpm" in joined else "node --version"
     verify = {"go": "go version", "python": "python3 --version",
               "rust": "cargo --version"}.get(lang, node_verify if lang in ("typescript", "javascript", "node") else "git --version")
@@ -656,6 +656,16 @@ def _preserve_previous_attempt(run_dir: Path) -> int:
 
 
 TASK_ENV_FILE = "/etc/profile.d/deepswe-env.sh"
+# The offline reboot after setup loses /tmp/work's node_modules (not synced).
+# One tar on the work share instead of a file-by-file cp: tens of thousands
+# of small files over virtio-fs ran past the setup timeout (dynamodb,
+# drizzle), and nested workspace node_modules dirs were not kept at all.
+# .windagent-cache is excluded from sync, import and the patch.
+_ARCHIVE_NODE_MODULES = (
+    "mkdir -p /work/.windagent-cache && (cd /tmp/work && "
+    "find . -name node_modules -type d -prune -print0 | "
+    "tar --null -cf /work/.windagent-cache/node_modules.tar -T -) || true\n"
+)
 
 
 def _task_env(task: dict) -> str:

@@ -582,10 +582,14 @@ fn deepswe_bench_one() {
                     });
                     // node_modules installed during setup lives in /tmp/work and
                     // is excluded from work-share sync, so a reboot loses it;
-                    // TS setup scripts also copy it to /work — restore it here.
+                    // TS setup scripts archive every node_modules dir into one
+                    // tar under /work/.windagent-cache (older ones copied the
+                    // top-level dir to /work) — restore it here.
                     match manager.exec(
                         &session_id,
-                        "cp -a /work/node_modules /tmp/work/ 2>/dev/null || true",
+                        "if [ -f /work/.windagent-cache/node_modules.tar ]; then \
+                         tar -xf /work/.windagent-cache/node_modules.tar -C /tmp/work; \
+                         else cp -a /work/node_modules /tmp/work/ 2>/dev/null || true; fi",
                         "/tmp/work",
                         Duration::from_secs(600),
                         &|| false,
