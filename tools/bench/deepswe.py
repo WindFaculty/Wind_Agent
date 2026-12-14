@@ -214,6 +214,19 @@ _APT = (
 # what pinned dependencies build on (pydantic-core/PyO3 <= 3.13, msgspec,
 # aiohttp, uvloop without 3.14 wheels), so Python tasks get a CPython 3.12
 # venv from uv, first on PATH via /usr/local/bin for setup, agent and eval.
+# The task images were built from the dataset snapshot (every task file is
+# dated 2026-08-27); unpinned dependencies resolved today drift past them
+# (anyio 4.16 / pytest 9.2 deprecations under filterwarnings=error broke
+# collection in fastapi and dateutil). Resolve as of that date.
+DEPS_CUTOFF = "2026-08-27T00:00:00Z"
+_DEPS_AS_OF = (
+    f"export UV_EXCLUDE_NEWER={DEPS_CUTOFF} NPM_CONFIG_BEFORE={DEPS_CUTOFF}\n"
+)
+_PIP_AS_OF = (
+    "pip install --help 2>/dev/null | grep -q -- --uploaded-prior-to"
+    f" && export PIP_UPLOADED_PRIOR_TO={DEPS_CUTOFF}"
+    " && echo \"pip resolves as of $PIP_UPLOADED_PRIOR_TO\"\n"
+)
 _PYTHON_VENV = (
     "pip install --break-system-packages -q uv\n"
     "uv python install 3.12\n"
@@ -415,9 +428,10 @@ def setup_script_v2(task: dict) -> str:
     uses_node = re.search(r"(^|[\s;&|(])(node|npm|npx|pnpm|corepack|bunx?)\s", "\n".join(steps))
     if lang in ("typescript", "javascript", "node") or uses_node:
         pkgs += " nodejs npm"
-    lines = [_GUEST_ENV, _APT, f"apt-get install -y -qq {pkgs}\n"]
+    lines = [_GUEST_ENV, _APT, f"apt-get install -y -qq {pkgs}\n", _DEPS_AS_OF]
     if lang == "python":
         lines.append(_PYTHON_VENV)
+        lines.append(_PIP_AS_OF)
         if not re.search(r"pytest\s*(>=|==|~=)\s*9", "\n".join(steps)):
             # Unpinned dev requirements now resolve to pytest 9.x, whose new
             # deprecations break collection in repos with filterwarnings=error
