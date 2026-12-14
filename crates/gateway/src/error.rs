@@ -32,8 +32,9 @@ pub enum GatewayError {
 }
 
 impl GatewayError {
+    /// Transient provider or transport fault eligible for retry.
     #[must_use]
-    pub const fn is_retryable_before_first_byte(&self) -> bool {
+    pub const fn is_transient(&self) -> bool {
         matches!(
             self,
             Self::RateLimited { .. }
@@ -42,6 +43,11 @@ impl GatewayError {
                 | Self::Timeout
                 | Self::Server { status: 500..=599 }
         )
+    }
+
+    #[must_use]
+    pub const fn is_retryable_before_first_byte(&self) -> bool {
+        self.is_transient()
     }
 
     /// Only provider faults count towards the circuit breaker; a bad key or a

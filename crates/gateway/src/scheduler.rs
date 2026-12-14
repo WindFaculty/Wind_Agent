@@ -23,7 +23,7 @@ use windagent_protocol::v3::{
 };
 use zeroize::Zeroizing;
 
-use crate::adapters;
+use crate::adapters::{self, StreamTimeouts};
 use crate::auto::{
     AutoResolution, AutoResolveInput, DEFAULT_AUTO_DEADLINE_MS, EligibleModel, TierPools,
     default_classifier, resolve_with_classifier,
@@ -52,6 +52,8 @@ const RETRY_DELAYS: [Duration; 3] = [
     Duration::from_secs(15),
     Duration::from_secs(45),
 ];
+const DEFAULT_RETRY_BACKOFF_BASE: Duration = Duration::from_secs(5);
+const DEFAULT_RETRY_BACKOFF_CAP: Duration = Duration::from_secs(300);
 const DEFAULT_BREAKER_FAILURES: u32 = 5;
 const DEFAULT_BREAKER_WINDOW: Duration = Duration::from_secs(60);
 const DEFAULT_BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
@@ -126,6 +128,16 @@ pub struct GatewayConfig {
     pub catalog_path: PathBuf,
     pub profile: Profile,
     pub idle_timeout: Duration,
+    /// Optional separate timeout for the first byte of a streamed response.
+    /// When `None`, the first byte uses `idle_timeout` (legacy).
+    pub first_byte_timeout: Option<Duration>,
+    /// Opt-in total retry budget for pre-first-byte retryable errors.
+    /// When `None` (or zero), the legacy 3-attempt schedule is used.
+    pub retry_budget: Option<Duration>,
+    /// Base delay for exponential full-jitter backoff when `retry_budget` is set.
+    pub retry_backoff_base: Duration,
+    /// Maximum delay for exponential full-jitter backoff when `retry_budget` is set.
+    pub retry_backoff_cap: Duration,
     pub routing: Option<RoutingSettings>,
     pub auto_model: Option<AutoModelSettings>,
     pub budgets: Vec<Budget>,
@@ -152,6 +164,10 @@ impl GatewayConfig {
             catalog_path: catalog_path.into(),
             profile,
             idle_timeout: DEFAULT_IDLE_TIMEOUT,
+            first_byte_timeout: None,
+            retry_budget: None,
+            retry_backoff_base: DEFAULT_RETRY_BACKOFF_BASE,
+            retry_backoff_cap: DEFAULT_RETRY_BACKOFF_CAP,
             routing: None,
             auto_model: None,
             budgets: Vec::new(),
@@ -169,6 +185,25 @@ impl GatewayConfig {
     #[must_use]
     pub fn with_idle_timeout(mut self, idle_timeout: Duration) -> Self {
         self.idle_timeout = idle_timeout;
+        self
+    }
+
+    #[must_use]
+    pub fn with_first_byte_timeout(mut self, first_byte_timeout: Duration) -> Self {
+        self.first_byte_timeout = Some(first_byte_timeout);
+        self
+    }
+
+    #[must_use]
+    pub fn with_retry_budget(mut self, retry_budget: Duration) -> Self {
+        self.retry_budget = (!retry_budget.is_zero()).then_some(retry_budget);
+        self
+    }
+
+    #[must_use]
+    pub fn with_retry_backoff(mut self, base: Duration, cap: Duration) -> Self {
+        self.retry_backoff_base = base;
+        self.retry_backoff_cap = cap.max(base);
         self
     }
 
@@ -243,6 +278,8 @@ impl std::fmt::Debug for GatewayConfig {
             .field("catalog_path", &self.catalog_path)
             .field("profile", &self.profile)
             .field("idle_timeout", &self.idle_timeout)
+            .field("first_byte_timeout", &self.first_byte_timeout)
+            .field("retry_budget", &self.retry_budget)
             .field("routing", &self.routing)
             .field("budgets", &self.budgets)
             .finish_non_exhaustive()
@@ -259,6 +296,11 @@ struct Inner {
     credentials: Arc<dyn CredentialSource>,
     usage: Arc<dyn UsageSink>,
     idle_timeout: Duration,
+    first_byte_timeout: Duration,
+    first_byte_configured: bool,
+    retry_budget: Option<Duration>,
+    retry_backoff_base: Duration,
+    retry_backoff_cap: Duration,
     breakers: Mutex<HashMap<(ProviderId, ModelId), Breaker>>,
     routing: RwLock<RoutingConfig>,
     auto_model: RwLock<Option<AutoModelSettings>>,
@@ -340,6 +382,11 @@ impl Gateway {
                 credentials,
                 usage,
                 idle_timeout: config.idle_timeout,
+                first_byte_timeout: config.first_byte_timeout.unwrap_or(config.idle_timeout),
+                first_byte_configured: config.first_byte_timeout.is_some(),
+                retry_budget: config.retry_budget.filter(|budget| !budget.is_zero()),
+                retry_backoff_base: config.retry_backoff_base,
+                retry_backoff_cap: config.retry_backoff_cap.max(config.retry_backoff_base),
                 breakers: Mutex::new(HashMap::new()),
                 routing: RwLock::new(routing),
                 auto_model: RwLock::new(config.auto_model),
@@ -456,7 +503,7 @@ impl Gateway {
             }
         }
         let routing = self.routing();
-        let now = Instant::now();
+        let now = monotonic_now();
         let now_ms = unix_ms();
         let mut breakers = self
             .inner
@@ -1057,6 +1104,7 @@ impl Inner {
             usage: UsageAccumulator::default(),
             first_byte_ms: None,
             started: Instant::now(),
+            budget_started: monotonic_now(),
         };
         let mut protocol = None;
         let (outcome, actual) = self.call(&req, &mut context, &mut protocol).await;
@@ -1157,16 +1205,20 @@ impl Inner {
             if context.cancel.is_cancelled() {
                 return (Err(GatewayError::Cancelled), candidate.reference.clone());
             }
-            let permit = match self.acquire_breaker(&candidate.reference, &self.routing()) {
-                Permit::Open(delay) => {
+            let permit = match self
+                .acquire_permit_for_call(&candidate.reference, context)
+                .await
+            {
+                Ok(permit) => permit,
+                Err(GatewayError::Cancelled) => {
+                    return (Err(GatewayError::Cancelled), candidate.reference.clone());
+                }
+                Err(open_error) => {
                     if first_error.is_none() {
-                        first_error = Some(GatewayError::Overloaded {
-                            retry_after: Some(delay),
-                        });
+                        first_error = Some(open_error);
                     }
                     continue;
                 }
-                permit => permit,
             };
             if candidate.reference != previous {
                 let cause = if index == 0 {
@@ -1216,18 +1268,58 @@ impl Inner {
         )
     }
 
+    /// Acquires a breaker permit for a candidate. When a retry budget is
+    /// configured and the breaker is open, waits out the cooldown while budget
+    /// remains (interruptible by cancellation) instead of failing fast.
+    async fn acquire_permit_for_call(
+        &self,
+        reference: &ModelRef,
+        context: &CallContext<'_>,
+    ) -> Result<Permit, GatewayError> {
+        let Some(budget) = self.retry_budget else {
+            return match self.acquire_breaker(reference, &self.routing()) {
+                Permit::Open(delay) => Err(GatewayError::Overloaded {
+                    retry_after: Some(delay),
+                }),
+                permit => Ok(permit),
+            };
+        };
+        loop {
+            match self.acquire_breaker(reference, &self.routing()) {
+                Permit::Open(delay) => {
+                    if context.budget_started.elapsed().saturating_add(delay) > budget {
+                        return Err(GatewayError::Overloaded {
+                            retry_after: Some(delay),
+                        });
+                    }
+                    tokio::select! {
+                        biased;
+                        _ = context.cancel.cancelled() => return Err(GatewayError::Cancelled),
+                        () = tokio::time::sleep(delay) => {}
+                    }
+                }
+                permit => return Ok(permit),
+            }
+        }
+    }
+
     /// One candidate's bounded attempts. The breaker is updated per attempt.
     async fn attempts(
         &self,
         candidate: &Candidate,
         req: &ModelRequest,
         context: &mut CallContext<'_>,
-        probe: bool,
+        mut probe: bool,
     ) -> Result<(), GatewayError> {
         let resolved = &candidate.resolved;
         let client = self.client_for(&resolved.provider)?;
         let cancel = context.cancel;
         let max_attempts = if probe { 1 } else { MAX_ATTEMPTS };
+        let timeouts = StreamTimeouts {
+            first_byte: self.first_byte_timeout,
+            idle: self.idle_timeout,
+            legacy_split: !self.first_byte_configured,
+        };
         let mut attempt = 0u32;
         loop {
             attempt += 1;
@@ -1253,7 +1345,7 @@ impl Inner {
                         &resolved.provider,
                         req,
                         key,
-                        self.idle_timeout,
+                        timeouts,
                         cancel,
                         &mut emit,
                     )
@@ -1265,7 +1357,7 @@ impl Inner {
                         &resolved.provider,
                         req,
                         key,
-                        self.idle_timeout,
+                        timeouts,
                         cancel,
                         &mut emit,
                     )
@@ -1277,7 +1369,7 @@ impl Inner {
                         &resolved.provider,
                         req,
                         key,
-                        self.idle_timeout,
+                        timeouts,
                         cancel,
                         &mut emit,
                     )
@@ -1307,7 +1399,7 @@ impl Inner {
                         &ollama_provider,
                         &ollama_req,
                         num_ctx,
-                        self.idle_timeout,
+                        timeouts,
                         cancel,
                         &mut emit,
                     )
@@ -1340,6 +1432,59 @@ impl Inner {
                     };
                     let ollama_down = resolved.provider.protocol == Protocol::Ollama
                         && matches!(&error, GatewayError::Network(message) if message.contains("Ollama chưa chạy"));
+                    if let Some(budget) = self.retry_budget {
+                        if !after_first_byte
+                            && !ollama_down
+                            && error.is_retryable_before_first_byte()
+                            && !cancel.is_cancelled()
+                        {
+                            let delay = retry_delay_with_budget(
+                                &error,
+                                attempt,
+                                self.retry_backoff_base,
+                                self.retry_backoff_cap,
+                            );
+                            let min_wait = self
+                                .breaker_open_remaining(&candidate.reference)
+                                .map_or(delay, |cooldown| delay.max(cooldown));
+                            if context.budget_started.elapsed().saturating_add(min_wait) > budget {
+                                return Err(error);
+                            }
+                            if !delay.is_zero() {
+                                tokio::select! {
+                                    biased;
+                                    _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
+                                    () = tokio::time::sleep(delay) => {}
+                                }
+                            }
+                            loop {
+                                match self.acquire_breaker(&candidate.reference, &self.routing()) {
+                                    Permit::Call => {
+                                        probe = false;
+                                        break;
+                                    }
+                                    Permit::Probe => {
+                                        probe = true;
+                                        break;
+                                    }
+                                    Permit::Open(cooldown) => {
+                                        if context.budget_started.elapsed().saturating_add(cooldown)
+                                            > budget
+                                        {
+                                            return Err(error);
+                                        }
+                                        tokio::select! {
+                                            biased;
+                                            _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
+                                            () = tokio::time::sleep(cooldown) => {}
+                                        }
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        return Err(error);
+                    }
                     if !after_first_byte
                         && !opened
                         && !ollama_down
@@ -1586,13 +1731,25 @@ impl Inner {
         breakers
             .entry(key)
             .or_default()
-            .acquire(Instant::now(), routing)
+            .acquire(monotonic_now(), routing)
+    }
+
+    fn breaker_open_remaining(&self, reference: &ModelRef) -> Option<Duration> {
+        let key = (reference.provider_id.clone(), reference.model_id.clone());
+        let now = monotonic_now();
+        let breakers = self
+            .breakers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        breakers
+            .get(&key)
+            .and_then(|breaker| breaker.open_remaining(now))
     }
 
     fn breaker_open(&self, reference: &ModelRef) -> bool {
         let key = (reference.provider_id.clone(), reference.model_id.clone());
         let routing = self.routing();
-        let now = Instant::now();
+        let now = monotonic_now();
         let mut breakers = self
             .breakers
             .lock()
@@ -1609,7 +1766,7 @@ impl Inner {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(breaker) = breakers.get_mut(&key) {
-            breaker.success(probe, Instant::now(), routing);
+            breaker.success(probe, monotonic_now(), routing);
         }
     }
 
@@ -1623,7 +1780,7 @@ impl Inner {
         breakers
             .entry(key)
             .or_default()
-            .failure(timeout, Instant::now(), routing)
+            .failure(timeout, monotonic_now(), routing)
     }
 
     fn record_neutral(&self, reference: &ModelRef, probe: bool) {
@@ -1998,6 +2155,7 @@ struct CallContext<'a> {
     usage: UsageAccumulator,
     first_byte_ms: Option<u64>,
     started: Instant,
+    budget_started: tokio::time::Instant,
 }
 
 #[derive(Default)]
@@ -2017,9 +2175,9 @@ impl UsageAccumulator {
 
 #[derive(Default)]
 struct Breaker {
-    failures: Vec<std::time::Instant>,
+    failures: Vec<tokio::time::Instant>,
     consecutive_timeouts: u32,
-    open_until: Option<Instant>,
+    open_until: Option<tokio::time::Instant>,
     half_open_in_flight: bool,
 }
 
@@ -2030,7 +2188,18 @@ enum Permit {
 }
 
 impl Breaker {
-    fn acquire(&mut self, now: Instant, routing: &RoutingConfig) -> Permit {
+    fn open_remaining(&self, now: tokio::time::Instant) -> Option<Duration> {
+        let until = self.open_until?;
+        if now < until {
+            Some(until.saturating_duration_since(now))
+        } else if self.half_open_in_flight {
+            Some(Duration::from_millis(100))
+        } else {
+            None
+        }
+    }
+
+    fn acquire(&mut self, now: tokio::time::Instant, routing: &RoutingConfig) -> Permit {
         if let Some(until) = self.open_until {
             if now < until {
                 return Permit::Open(until.saturating_duration_since(now));
@@ -2049,7 +2218,7 @@ impl Breaker {
         Permit::Call
     }
 
-    fn is_open(&mut self, now: Instant, routing: &RoutingConfig) -> bool {
+    fn is_open(&mut self, now: tokio::time::Instant, routing: &RoutingConfig) -> bool {
         if let Some(until) = self.open_until {
             return now < until || self.half_open_in_flight;
         }
@@ -2058,7 +2227,7 @@ impl Breaker {
             || self.consecutive_timeouts >= CONSECUTIVE_TIMEOUTS
     }
 
-    fn success(&mut self, probe: bool, now: Instant, routing: &RoutingConfig) {
+    fn success(&mut self, probe: bool, now: tokio::time::Instant, routing: &RoutingConfig) {
         self.consecutive_timeouts = 0;
         self.half_open_in_flight = false;
         if probe {
@@ -2070,7 +2239,12 @@ impl Breaker {
     }
 
     /// Returns `true` when the breaker is now open.
-    fn failure(&mut self, timeout: bool, now: Instant, routing: &RoutingConfig) -> bool {
+    fn failure(
+        &mut self,
+        timeout: bool,
+        now: tokio::time::Instant,
+        routing: &RoutingConfig,
+    ) -> bool {
         self.half_open_in_flight = false;
         if timeout {
             self.consecutive_timeouts = self.consecutive_timeouts.saturating_add(1);
@@ -2097,7 +2271,7 @@ impl Breaker {
 
     fn health(
         &mut self,
-        now: Instant,
+        now: tokio::time::Instant,
         now_ms: u64,
         routing: &RoutingConfig,
     ) -> Option<ModelHealth> {
@@ -2125,7 +2299,7 @@ impl Breaker {
         })
     }
 
-    fn prune(&mut self, now: Instant, window: Duration) {
+    fn prune(&mut self, now: tokio::time::Instant, window: Duration) {
         while let Some(first) = self.failures.first() {
             if now.saturating_duration_since(*first) > window {
                 self.failures.remove(0);
@@ -2225,6 +2399,14 @@ fn probe_client() -> Result<reqwest::Client, GatewayError> {
         .map_err(|error| GatewayError::Network(error.to_string()))
 }
 
+fn monotonic_now() -> tokio::time::Instant {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        tokio::time::Instant::now()
+    } else {
+        tokio::time::Instant::from_std(Instant::now())
+    }
+}
+
 fn retry_delay(error: &GatewayError, attempt: u32) -> Duration {
     match error {
         GatewayError::RateLimited { retry_after } => *retry_after,
@@ -2235,6 +2417,48 @@ fn retry_delay(error: &GatewayError, attempt: u32) -> Duration {
             .get(attempt.saturating_sub(1) as usize)
             .copied()
             .unwrap_or(Duration::from_secs(45)),
+    }
+}
+
+fn retry_delay_with_budget(
+    error: &GatewayError,
+    attempt: u32,
+    base: Duration,
+    cap: Duration,
+) -> Duration {
+    match error {
+        GatewayError::RateLimited { retry_after } => *retry_after,
+        GatewayError::Overloaded {
+            retry_after: Some(delay),
+        } => *delay,
+        _ => exponential_full_jitter(base, cap, attempt),
+    }
+}
+
+fn exponential_full_jitter(base: Duration, cap: Duration, attempt: u32) -> Duration {
+    let shift = attempt.saturating_sub(1).min(30);
+    let ceiling_ns = base
+        .as_nanos()
+        .saturating_mul(1u128 << shift)
+        .min(cap.as_nanos())
+        .min(u128::from(u64::MAX));
+    if ceiling_ns == 0 {
+        return Duration::ZERO;
+    }
+    let jitter_ns = u128::from(random_u64()) % ceiling_ns.saturating_add(1);
+    Duration::from_nanos(u64::try_from(jitter_ns).unwrap_or(u64::MAX))
+}
+
+fn random_u64() -> u64 {
+    let mut bytes = [0u8; 8];
+    if getrandom::fill(&mut bytes).is_ok() {
+        u64::from_le_bytes(bytes)
+    } else {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        (nanos as u64) ^ ((nanos >> 64) as u64)
     }
 }
 
@@ -2255,7 +2479,11 @@ mod tests {
 
     use super::*;
 
-    fn failure_until_open(breaker: &mut Breaker, routing: &RoutingConfig, now: Instant) {
+    fn failure_until_open(
+        breaker: &mut Breaker,
+        routing: &RoutingConfig,
+        now: tokio::time::Instant,
+    ) {
         for _ in 0..routing.failures {
             breaker.failure(false, now, routing);
         }
@@ -2264,7 +2492,7 @@ mod tests {
     #[test]
     fn breaker_opens_after_five_failures_in_the_window() {
         let routing = RoutingConfig::default();
-        let now = Instant::now();
+        let now = monotonic_now();
         let mut breaker = Breaker::default();
         failure_until_open(&mut breaker, &routing, now);
         assert!(matches!(breaker.acquire(now, &routing), Permit::Open(_)));
@@ -2276,7 +2504,7 @@ mod tests {
             failures: 100,
             ..RoutingConfig::default()
         };
-        let now = Instant::now();
+        let now = monotonic_now();
         let mut breaker = Breaker::default();
         breaker.failure(true, now, &routing);
         breaker.failure(true, now, &routing);
@@ -2294,7 +2522,7 @@ mod tests {
     #[test]
     fn half_open_allows_exactly_one_concurrent_probe() {
         let routing = RoutingConfig::default();
-        let now = Instant::now();
+        let now = monotonic_now();
         let mut breaker = Breaker::default();
         failure_until_open(&mut breaker, &routing, now);
         let breaker = Arc::new(Mutex::new(breaker));
@@ -2324,7 +2552,7 @@ mod tests {
     #[test]
     fn health_reports_degraded_then_open_with_retry_time() {
         let routing = RoutingConfig::default();
-        let now = Instant::now();
+        let now = monotonic_now();
         let mut breaker = Breaker::default();
         breaker.failure(false, now, &routing);
         let degraded = breaker.health(now, 1_000, &routing).unwrap();

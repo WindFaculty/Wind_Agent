@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Shared};
@@ -59,6 +59,10 @@ use tokio_util::sync::CancellationToken;
 pub const SNAPSHOT_PAGE_LIMIT: usize = 500;
 /// Default maximum model steps per turn.
 pub const DEFAULT_MAX_STEPS: usize = 200;
+/// Default exponential backoff base for opt-in agent stream retries (10 s).
+pub const DEFAULT_STREAM_RETRY_BASE: Duration = Duration::from_secs(10);
+/// Default exponential backoff cap for opt-in agent stream retries (300 s).
+pub const DEFAULT_STREAM_RETRY_CAP: Duration = Duration::from_secs(300);
 /// Resume note required by DES-G3-035.
 pub const RESUME_NOTE: &str = "Lượt trước bị gián đoạn; kiểm tra trạng thái tệp trước khi tiếp tục";
 
@@ -309,6 +313,9 @@ pub struct Session {
     context_window: AtomicU64,
     max_steps: AtomicUsize,
     command_timeout_s: AtomicU64,
+    stream_retry_budget_ms: AtomicU64,
+    stream_retry_base_ms: AtomicU64,
+    stream_retry_cap_ms: AtomicU64,
     memory_enabled: AtomicBool,
     /// Background-run options (DES-G5-306); `None` for interactive sessions.
     background: Mutex<Option<crate::permission::BackgroundOptions>>,
@@ -388,6 +395,9 @@ impl Session {
             ),
             max_steps: AtomicUsize::new(params.max_steps.unwrap_or(DEFAULT_MAX_STEPS)),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
+            stream_retry_budget_ms: AtomicU64::new(0),
+            stream_retry_base_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BASE.as_millis() as u64),
+            stream_retry_cap_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_CAP.as_millis() as u64),
             memory_enabled: AtomicBool::new(true),
             background: Mutex::new(None),
             background_pending: Mutex::new(None),
@@ -623,6 +633,9 @@ impl Session {
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
+            stream_retry_budget_ms: AtomicU64::new(0),
+            stream_retry_base_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BASE.as_millis() as u64),
+            stream_retry_cap_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_CAP.as_millis() as u64),
             memory_enabled: AtomicBool::new(true),
             background: Mutex::new(None),
             background_pending: Mutex::new(None),
@@ -1191,6 +1204,43 @@ impl Session {
     pub fn set_command_timeout_s(&self, seconds: u64) {
         self.command_timeout_s
             .store(seconds.clamp(1, 1800), Ordering::SeqCst);
+    }
+
+    /// Opt-in per-step retry budget for transient model stream errors.
+    /// `None` (zero) preserves legacy fail-immediately behavior.
+    #[must_use]
+    pub fn stream_retry_budget(&self) -> Option<Duration> {
+        let ms = self.stream_retry_budget_ms.load(Ordering::SeqCst);
+        (ms > 0).then(|| Duration::from_millis(ms))
+    }
+
+    /// Configures the opt-in per-step stream retry budget (`Duration::ZERO`
+    /// restores legacy fail-immediately behavior).
+    pub fn set_stream_retry_budget(&self, budget: Duration) {
+        let ms = if budget.is_zero() {
+            0
+        } else {
+            u64::try_from(budget.as_millis()).unwrap_or(u64::MAX).max(1)
+        };
+        self.stream_retry_budget_ms.store(ms, Ordering::SeqCst);
+    }
+
+    /// Exponential backoff `(base, cap)` for opt-in stream retries.
+    #[must_use]
+    pub fn stream_retry_backoff(&self) -> (Duration, Duration) {
+        let base = Duration::from_millis(self.stream_retry_base_ms.load(Ordering::SeqCst));
+        let cap = Duration::from_millis(self.stream_retry_cap_ms.load(Ordering::SeqCst));
+        (base, cap.max(base))
+    }
+
+    /// Overrides the exponential backoff `(base, cap)` for stream retries
+    /// (defaults to 10 s base, 300 s cap).
+    pub fn set_stream_retry_backoff(&self, base: Duration, cap: Duration) {
+        let base_ms = u64::try_from(base.as_millis()).unwrap_or(u64::MAX);
+        let cap_ms = u64::try_from(cap.as_millis()).unwrap_or(u64::MAX);
+        self.stream_retry_base_ms.store(base_ms, Ordering::SeqCst);
+        self.stream_retry_cap_ms
+            .store(cap_ms.max(base_ms), Ordering::SeqCst);
     }
 
     pub fn thresholds(&self) -> crate::context::Thresholds {

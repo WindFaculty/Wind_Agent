@@ -2,7 +2,7 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{Adapter, finishes, fixture, last_usage, reasoning_of, text_of};
+use common::{Adapter, finishes, fixture, fixture_with_config, last_usage, reasoning_of, text_of};
 use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent};
@@ -284,4 +284,133 @@ async fn every_protocol_sends_the_configured_auth_header() {
             .clone();
         assert_eq!(auth.first().map(String::as_str), Some(expected));
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_budget_recovers_after_six_consecutive_overloaded_responses() {
+    // 6 consecutive 503s cross the default 5-failure circuit breaker threshold,
+    // exercising both backoff retries and waiting out the breaker cooldown.
+    let fixture = fixture_with_config(Adapter::Chat, "503-six", |config| {
+        config
+            .with_idle_timeout(Duration::from_secs(5))
+            .with_retry_budget(Duration::from_secs(600))
+            .with_retry_backoff(Duration::from_millis(20), Duration::from_millis(100))
+    })
+    .await;
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(fixture.server.mock.request_count(), 7);
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    let entry = fixture
+        .gateway
+        .list()
+        .into_iter()
+        .find(|entry| entry.provider_id == fixture.provider_id)
+        .expect("catalog entry");
+    assert_eq!(
+        entry.health.as_ref().map(|health| health.state),
+        Some(windagent_protocol::v3::HealthState::Healthy),
+        "successful half-open probe must close the breaker"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_budget_exhausted_returns_original_error_class() {
+    let fixture = fixture_with_config(Adapter::Chat, "503", |config| {
+        config
+            .with_idle_timeout(Duration::from_secs(5))
+            .with_retry_budget(Duration::from_millis(120))
+            .with_retry_backoff(Duration::from_millis(50), Duration::from_millis(100))
+    })
+    .await;
+    let (events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), token())).await;
+    assert!(events.is_empty());
+    assert_eq!(error, Some(GatewayError::Overloaded { retry_after: None }));
+    assert!(
+        fixture.server.mock.request_count() >= 1,
+        "at least one attempt must run before budget exhaustion"
+    );
+    assert_eq!(fixture.usage.records().len(), 1);
+    assert_eq!(
+        fixture.usage.records()[0].error,
+        Some(windagent_protocol::v3::ErrorCode::ProviderOverloaded)
+    );
+}
+
+#[tokio::test]
+async fn retry_budget_wait_is_interrupted_promptly_by_cancellation() {
+    let fixture = fixture_with_config(Adapter::Chat, "503", |config| {
+        config
+            .with_idle_timeout(Duration::from_secs(5))
+            .with_retry_budget(Duration::from_secs(600))
+            .with_retry_backoff(Duration::from_secs(30), Duration::from_secs(60))
+    })
+    .await;
+    let cancel = CancellationToken::new();
+    let cancel_trigger = cancel.clone();
+    let mock = fixture.server.mock.clone();
+    tokio::spawn(async move {
+        for _ in 0..100 {
+            if mock.request_count() >= 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        cancel_trigger.cancel();
+    });
+    let started = Instant::now();
+    let (_events, error) =
+        common::collect(fixture.gateway.stream(common::request(&fixture), cancel)).await;
+    assert_eq!(error, Some(GatewayError::Cancelled));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "cancellation took {:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn first_byte_timeout_is_distinct_from_chunk_idle_timeout() {
+    // Headers arrive immediately, then first body chunk arrives after 160 ms:
+    // longer than idle (80 ms) but shorter than first_byte (500 ms) -> success.
+    let ok_fixture = fixture_with_config(Adapter::Chat, "slow-first-byte", |config| {
+        config
+            .with_idle_timeout(Duration::from_millis(80))
+            .with_first_byte_timeout(Duration::from_millis(500))
+    })
+    .await;
+    let (events, error) = common::collect(
+        ok_fixture
+            .gateway
+            .stream(common::request(&ok_fixture), token()),
+    )
+    .await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 ");
+    assert_eq!(ok_fixture.server.mock.request_count(), 1);
+
+    // Same timeouts, but after the first chunk arrives at 160 ms the body stalls:
+    // between-chunk idle timeout (80 ms) must fire promptly rather than waiting 500 ms.
+    let stall_fixture = fixture_with_config(Adapter::Chat, "slow-first-then-stall", |config| {
+        config
+            .with_idle_timeout(Duration::from_millis(80))
+            .with_first_byte_timeout(Duration::from_millis(500))
+    })
+    .await;
+    let started = Instant::now();
+    let (events, error) = common::collect(
+        stall_fixture
+            .gateway
+            .stream(common::request(&stall_fixture), token()),
+    )
+    .await;
+    let elapsed = started.elapsed();
+    assert_eq!(text_of(&events), "first ");
+    assert_eq!(error, Some(GatewayError::Timeout));
+    assert!(
+        elapsed < Duration::from_millis(450),
+        "chunk idle timeout should fire well before first_byte_timeout, took {elapsed:?}"
+    );
 }
