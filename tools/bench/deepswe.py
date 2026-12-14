@@ -84,6 +84,13 @@ def git(cwd: Path, *args: str, check: bool = True, stdin: str | None = None) -> 
 
 
 def bench_bin() -> Path:
+    # HOME/bench-bin.txt overrides the env var, so a rebuilt harness (new
+    # target dir while the old exe is still running) reaches a running queue.
+    override = HOME / "bench-bin.txt"
+    if override.exists():
+        path = override.read_text(encoding="utf-8").strip()
+        if path and Path(path).is_file():
+            return Path(path)
     env_bin = os.environ.get("DEEP_BENCH_BIN")
     if env_bin:
         return Path(env_bin)
