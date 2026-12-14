@@ -541,7 +541,15 @@ impl HostProcess {
     ) -> Option<Value> {
         let id = self.next_id;
         self.next_id += 1;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        // Unlike send(), a dead host (broken stdin) yields None, not a panic.
+        let body = serde_json::to_vec(
+            &json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
+        )
+        .ok()?;
+        let length = u32::try_from(body.len()).ok()?.to_le_bytes();
+        self.input.write_all(&length).ok()?;
+        self.input.write_all(&body).ok()?;
+        self.input.flush().ok()?;
         self.receive_matching(id, timeout)
     }
 

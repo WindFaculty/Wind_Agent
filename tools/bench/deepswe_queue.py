@@ -237,7 +237,9 @@ def plan_queue(first_n=FIRST_N, only=None, runs_dir=None, tasks_root=None):
     for tid in ids:
         rec = _load_rec(runs_dir, tid)
         patch = runs_dir / tid / "model.patch"
-        patch_bytes = patch.stat().st_size if patch.exists() else None
+        # A missing model.patch is authoritative (0), never the stale
+        # result.json patch_bytes: eval_only would crash reading it.
+        patch_bytes = patch.stat().st_size if patch.exists() else 0
         plan.append((tid, classify_mode(rec, patch_bytes)))
     return plan
 

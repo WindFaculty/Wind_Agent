@@ -202,7 +202,13 @@ fn provider_wait_from_disk(profile_root: &Path, session_id: &str, retry_backoff_
         return retry_backoff_secs;
     };
     let text = String::from_utf8_lossy(&bytes);
-    provider_wait_secs(&parse_jsonl_lines(&text), retry_backoff_secs)
+    // The harness back-off sleep already lies inside the gap between the
+    // failed call's end and the next model_call_started, which
+    // provider_wait_secs counts; adding it again would double-count it.
+    // Only a back-off still in progress (no next call yet) is missing; use
+    // the larger of the two so that case is still covered.
+    let from_log = provider_wait_secs(&parse_jsonl_lines(&text), 0.0);
+    from_log.max(retry_backoff_secs)
 }
 
 #[derive(Debug, PartialEq)]
@@ -791,11 +797,16 @@ fn deepswe_bench_one() {
                         ) {
                             Ok(ro) => {
                                 phase["redirect_exit"] = json!(ro.exit_code);
+                                let redirect_ok = ro.exit_code == Some(0) && !ro.timed_out;
                                 if let Ok(paths) = manager.paths(&session_id) {
                                     let host_patch =
                                         paths.work_dir().join(".windagent-guest.patch");
-                                    if let Ok(bytes) = std::fs::read(&host_patch) {
+                                    if redirect_ok && let Ok(bytes) = std::fs::read(&host_patch) {
+                                        // The file holds the whole diff, so the
+                                        // patch is no longer truncated.
                                         patch = bytes;
+                                        phase["truncated"] = json!(false);
+                                        phase["rescued_from_file"] = json!(true);
                                     }
                                     let _ = std::fs::remove_file(&host_patch);
                                 }
@@ -879,6 +890,16 @@ fn deepswe_bench_one() {
     if let Some(message) = harness_panic {
         eprintln!("deepswe: harness panic caught: {message}");
         result["harness_panic"] = json!(message);
+        // The VM manager lived inside the closure; a panic before its final
+        // kill would leave openvmm running, so kill the session's VM here.
+        if let Some(sid) = result["session_id"].as_str() {
+            let manager = VmManager::new(VmRoot::with_runtime_root(
+                data_root.clone(),
+                runtime_root.clone(),
+            ));
+            let killed = manager.kill(sid);
+            result["phases"]["panic_vm_kill"] = json!({ "ok": killed.is_ok() });
+        }
     }
     copy_artifacts(profile.root(), &out);
     result["total_elapsed_secs"] = json!(started_all.elapsed().as_secs_f64());
