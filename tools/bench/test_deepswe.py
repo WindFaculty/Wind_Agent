@@ -81,6 +81,28 @@ class NodeVerifyTest(unittest.TestCase):
         self.assertIn("pnpm --version", self._script("pnpm i --frozen-lockfile"))
 
 
+class NodeForOtherLanguagesTest(unittest.TestCase):
+    def _script(self, run):
+        with tempfile.TemporaryDirectory() as td:
+            task = fake_task(Path(td), f"FROM x\nRUN {run}\n")
+            task["language"] = "rust"
+            return deepswe.setup_script_v2(task)
+
+    def test_rust_task_using_npm_gets_nodejs(self):
+        self.assertIn("nodejs npm", self._script("node --version && npm install -g junit-to-ctrf"))
+
+    def test_rust_task_without_node_does_not(self):
+        self.assertNotIn("nodejs", self._script("cargo fetch"))
+
+
+class ScratchSizeTest(unittest.TestCase):
+    def test_rust_and_listed_big_tasks_get_12_gib(self):
+        self.assertEqual(deepswe.scratch_gib({"id": "x", "language": "Rust"}), 12)
+        self.assertEqual(deepswe.scratch_gib(
+            {"id": "arktype-json-schema-refs-dependencies", "language": "typescript"}), 12)
+        self.assertEqual(deepswe.scratch_gib({"id": "x", "language": "go"}), 6)
+
+
 class PythonVenvSetupTest(unittest.TestCase):
     def _script(self, language):
         df = "FROM x\nRUN pip install -e .\n"

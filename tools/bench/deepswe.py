@@ -329,12 +329,14 @@ def setup_script_v2(task: dict) -> str:
         pkgs += " golang-go"
     elif lang == "rust":
         pkgs += " cargo rustc"
-    elif lang in ("typescript", "javascript", "node"):
+    steps = _dockerfile_steps(task)
+    # Non-node tasks may still use node tooling (e.g. boa's junit-to-ctrf).
+    uses_node = re.search(r"(^|[\s;&|(])(node|npm|npx|pnpm|corepack)\s", "\n".join(steps))
+    if lang in ("typescript", "javascript", "node") or uses_node:
         pkgs += " nodejs npm"
     lines = [_GUEST_ENV, _APT, f"apt-get install -y -qq {pkgs}\n"]
     if lang == "python":
         lines.append(_PYTHON_VENV)
-    steps = _dockerfile_steps(task)
     joined = "\n".join(steps)
     if "pnpm" in joined:
         lines.append("npm install -g pnpm@10 || corepack enable || npm install -g pnpm\n")
@@ -543,21 +545,37 @@ def _eval_script() -> str:
     )
 
 
-def ensure_template() -> Path:
+# Rust builds and large pnpm monorepos fill a 6 GiB scratch (boa's target
+# dir, arktype's node_modules), failing builds and tests with ENOSPC; they
+# get a 12 GiB template (a guest resize of a smaller one hits EBUSY).
+_BIG_SCRATCH_TASKS = {"arktype-json-schema-refs-dependencies", "boa-hierarchical-evaluation-cancellation"}
+
+
+def scratch_gib(task: dict) -> int:
+    big = task["language"].lower() == "rust" or task["id"] in _BIG_SCRATCH_TASKS
+    return 12 if big else 6
+
+
+def apply_scratch(env: dict, gib: int) -> None:
+    env["DEEP_VM_SCRATCH_GIB"] = str(gib)
+    env["DEEP_VM_SCRATCH_TEMPLATE"] = str(ensure_template(gib))
+
+
+def ensure_template(gib: int = 6) -> Path:
     """One-time 12 GiB scratch template built with mkfs.ext4 inside a probe
     guest (the stock 64 MiB smoke template cannot grow: guest resize2fs gets
     EBUSY on the mounted overlay upper). Sessions copy this template, so no
     guest resize is needed."""
-    tpl = HOME / "scratch-template-6g.ext4"
-    if tpl.exists() and tpl.stat().st_size > 500_000_000:
+    tpl = HOME / f"scratch-template-{gib}g.ext4"
+    if tpl.exists() and tpl.stat().st_size >= gib * 1024**3:
         return tpl
-    tpl_dir = RUNS / "_template"
+    tpl_dir = RUNS / f"_template{gib}"
     tpl_dir.mkdir(parents=True, exist_ok=True)
     script = tpl_dir / "make-template.sh"
     script.write_text(
         "set -e\n"
         "mkdir -p /work/.bench-template\n"
-        "truncate -s 6G /work/.bench-template/scratch-template.ext4\n"
+        f"truncate -s {gib}G /work/.bench-template/scratch-template.ext4\n"
         "mkfs.ext4 -q -F /work/.bench-template/scratch-template.ext4\n"
         "ls -lh /work/.bench-template/scratch-template.ext4\n",
         encoding="utf-8", newline="\n")
@@ -573,20 +591,20 @@ def ensure_template() -> Path:
         "DEEP_REGISTER_MODEL": "1",
         "DEEP_SETUP_FILE": str(script),
         "DEEP_SETUP_TIMEOUT_SECS": "600",
-        "DEEP_VM_DATA_ROOT": str(HOME / "vm-template-probe"),
+        "DEEP_VM_DATA_ROOT": str(HOME / f"vm-template-probe-{gib}"),
         "DEEP_VM_RUNTIME_ROOT": RUNTIME_ROOT,
         "DEEP_VM_CPUS": "2",
         "DEEP_VM_RAM_MIB": "4096",
         "DEEP_VM_SCRATCH_GIB": "2",
         "DEEP_OUT": str(tpl_dir / "out"),
     }
-    log("building 6 GiB scratch template (one-time, mkfs.ext4 in guest)")
+    log(f"building {gib} GiB scratch template (one-time, mkfs.ext4 in guest)")
     run_harness(env, tpl_dir / "make.stdout.log")
-    found = sorted((HOME / "vm-template-probe").glob("sessions/*/work/.bench-template/scratch-template.ext4"))
+    found = sorted((HOME / f"vm-template-probe-{gib}").glob("sessions/*/work/.bench-template/scratch-template.ext4"))
     if not found:
         raise RuntimeError(f"scratch template not created; see {tpl_dir / 'make.stdout.log'}")
     shutil.copy2(_long(found[0]), tpl)
-    rmtree(HOME / "vm-template-probe")
+    rmtree(HOME / f"vm-template-probe-{gib}")
     log(f"scratch template ready: {tpl} ({tpl.stat().st_size} bytes)")
     return tpl
 
@@ -617,6 +635,7 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
     agent_out = run_dir / "agent-out"
     env = base_env(task_id, "agent", agent_ws, agent_out, run_dir / "vm-agent",
                    setup_timeout, agent_timeout, eval_timeout)
+    apply_scratch(env, scratch_gib(task))
     env["DEEP_SETUP_FILE"] = str(setup_path)
     env["DEEP_PROMPT_FILE"] = str(prompt_path)
     env["DEEP_IMPORT"] = "1"
@@ -677,6 +696,7 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
         eval_out = run_dir / "eval-out"
         env2 = base_env(task_id, "eval", eval_ws, eval_out, run_dir / "vm-eval",
                         setup_timeout, agent_timeout, eval_timeout)
+        apply_scratch(env2, scratch_gib(task))
         env2["DEEP_SETUP_FILE"] = str(setup_path)
         env2["DEEP_EVAL_FILE"] = str(eval_path)
         # A previous attempt's eval.out must never be graded as this one's.
