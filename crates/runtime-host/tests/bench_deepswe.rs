@@ -10,6 +10,9 @@
 //!   DEEP_PROVIDER_BASE       custom provider base URL (registers provider)
 //!   DEEP_PROVIDER_AUTH       provider auth ("bearer" reads CM WindAgentV2.Dev/<id>)
 //!   DEEP_REGISTER_MODEL      present = register the model in the user catalog
+//!   DEEP_FALLBACK_MODEL      provider/model used when DEEP_MODEL is rate-limited
+//!                            or overloaded (routing fallback chain; the
+//!                            provider must be built in, e.g. openrouter)
 //!   DEEP_TIMEOUT_SECS        agent turn timeout (default 3600)
 //!   DEEP_WALL_CAP_SECS       turn wall-clock cap (default 2 x DEEP_TIMEOUT_SECS)
 //!   DEEP_PAUSE_ON_PROVIDER_WAIT  set 0 to disable the active-time clock (default on)
@@ -287,6 +290,24 @@ fn deepswe_bench_one() {
         "context_window": 1_048_576, "max_output_tokens": 32_768,
         "supports_tools": true, "supports_reasoning": true,
     }]});
+    let fallback = std::env::var("DEEP_FALLBACK_MODEL")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    let fallback_ref = fallback.as_deref().map(|value| {
+        let (fb_provider, fb_model) = value.split_once('/').expect("fallback provider/model");
+        json!({ "provider_id": fb_provider, "model_id": fb_model })
+    });
+    if let Some(reference) = &fallback_ref {
+        user_catalog["models"]
+            .as_array_mut()
+            .expect("models")
+            .push(json!({
+                "provider_id": reference["provider_id"], "model_id": reference["model_id"],
+                "display_name": reference["model_id"],
+                "context_window": 1_048_576, "max_output_tokens": 32_768,
+                "supports_tools": true, "supports_reasoning": true,
+            }));
+    }
     if let Ok(base_url) = std::env::var("DEEP_PROVIDER_BASE") {
         let auth = std::env::var("DEEP_PROVIDER_AUTH").unwrap_or_else(|_| "none".to_string());
         user_catalog["providers"] = json!([{
@@ -325,6 +346,26 @@ fn deepswe_bench_one() {
             Some(&out.join("host.stderr.log")),
         );
         host.initialize();
+        if let Some(reference) = &fallback_ref {
+            // Preferred model first; the fallback takes calls while the
+            // preferred one is rate-limited/overloaded or its breaker is open.
+            let current = host.request("settings/get", json!({}));
+            let mut settings = current["result"]["settings"].clone();
+            settings["routing"] = json!({
+                "free_first": false,
+                "fallback_chain": [
+                    { "provider_id": provider, "model_id": model_id },
+                    reference,
+                ],
+                "breaker": { "failures": 3, "window_s": 60, "cooldown_s": 90 },
+            });
+            let updated = host.request("settings/update", json!({ "settings": settings }));
+            assert!(
+                updated.get("error").is_none(),
+                "settings/update routing failed: {updated}"
+            );
+            result["fallback_model"] = json!(fallback);
+        }
         let workspace_id = host.open_workspace(Path::new(&workspace));
         let created = host.request(
             "session/new",

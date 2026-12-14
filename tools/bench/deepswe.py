@@ -375,6 +375,8 @@ def base_env(task_id: str, phase: str, ws: Path, out_dir: Path, vm_data: Path,
         "DEEP_PAUSE_ON_PROVIDER_WAIT": os.environ.get("DEEP_PAUSE_ON_PROVIDER_WAIT", "1"),
         "DEEP_WALL_CAP_SECS": os.environ.get("DEEP_WALL_CAP_SECS", str(2 * agent_s)),
         "DEEP_TURN_RETRIES": os.environ.get("DEEP_TURN_RETRIES", "6"),
+        # e.g. openrouter/meta/muse-ember-1.1:free; empty = no fallback.
+        "DEEP_FALLBACK_MODEL": os.environ.get("DEEP_FALLBACK_MODEL", ""),
         "DEEP_HOST_ENV": os.environ.get(
             "DEEP_HOST_ENV",
             "WINDAGENT_GATEWAY_FIRST_BYTE_TIMEOUT_SECS=120;"

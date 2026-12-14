@@ -1201,65 +1201,107 @@ impl Inner {
         candidates.extend(self.failover_candidates(req, &requested, &first));
         let mut first_error = None;
         let mut previous = requested.reference.clone();
-        for (index, candidate) in candidates.iter().enumerate() {
-            if context.cancel.is_cancelled() {
-                return (Err(GatewayError::Cancelled), candidate.reference.clone());
-            }
-            let permit = match self
-                .acquire_permit_for_call(&candidate.reference, context)
-                .await
-            {
-                Ok(permit) => permit,
-                Err(GatewayError::Cancelled) => {
+        // With a retry budget and a fallback chain, each candidate fails fast
+        // so a rate-limited or overloaded model hands the call to the next
+        // one at once; only when every candidate failed does the call wait
+        // (back-off / Retry-After / shortest breaker cooldown) and start a
+        // new round from the first, preferred candidate.
+        let cycle = self.retry_budget.is_some() && candidates.len() > 1;
+        let mut round = 0u32;
+        loop {
+            let mut last_retryable = None;
+            for (index, candidate) in candidates.iter().enumerate() {
+                if context.cancel.is_cancelled() {
                     return (Err(GatewayError::Cancelled), candidate.reference.clone());
                 }
-                Err(open_error) => {
-                    if first_error.is_none() {
-                        first_error = Some(open_error);
+                let permit = match self
+                    .acquire_permit_for_call(&candidate.reference, context, cycle)
+                    .await
+                {
+                    Ok(permit) => permit,
+                    Err(GatewayError::Cancelled) => {
+                        return (Err(GatewayError::Cancelled), candidate.reference.clone());
                     }
-                    continue;
+                    Err(open_error) => {
+                        if first_error.is_none() {
+                            first_error = Some(open_error);
+                        }
+                        continue;
+                    }
+                };
+                if candidate.reference != previous {
+                    let cause = if index == 0 && round == 0 {
+                        RerouteCause::BudgetDowngrade
+                    } else {
+                        RerouteCause::Failover
+                    };
+                    let _ = context.sender.send(Ok(ModelEvent::Rerouted {
+                        from: previous.clone(),
+                        to: candidate.reference.clone(),
+                        cause,
+                    }));
                 }
-            };
-            if candidate.reference != previous {
-                let cause = if index == 0 {
-                    RerouteCause::BudgetDowngrade
-                } else {
-                    RerouteCause::Failover
-                };
-                let _ = context.sender.send(Ok(ModelEvent::Rerouted {
-                    from: previous.clone(),
-                    to: candidate.reference.clone(),
-                    cause,
-                }));
-            }
-            previous = candidate.reference.clone();
-            *protocol = Some(candidate.resolved.provider.protocol);
+                previous = candidate.reference.clone();
+                *protocol = Some(candidate.resolved.provider.protocol);
 
-            let probe = matches!(permit, Permit::Probe);
-            let reservation = self.reserve(candidate, input_tokens, max_output, req.background);
-            let outcome = self.attempts(candidate, req, context, probe).await;
-            if outcome.is_ok() {
-                let actual = if context.usage.seen {
-                    candidate.price.map_or(0, |price| {
-                        price.cost_micros(context.usage.usage.input, context.usage.usage.output)
-                    })
-                } else {
-                    reservation.micros()
-                };
-                reservation.settle(self.ledger.as_ref(), actual);
-                return (Ok(()), candidate.reference.clone());
+                let probe = matches!(permit, Permit::Probe);
+                let reservation = self.reserve(candidate, input_tokens, max_output, req.background);
+                let outcome = self.attempts(candidate, req, context, probe, cycle).await;
+                if outcome.is_ok() {
+                    let actual = if context.usage.seen {
+                        candidate.price.map_or(0, |price| {
+                            price.cost_micros(context.usage.usage.input, context.usage.usage.output)
+                        })
+                    } else {
+                        reservation.micros()
+                    };
+                    reservation.settle(self.ledger.as_ref(), actual);
+                    return (Ok(()), candidate.reference.clone());
+                }
+                reservation.release(self.ledger.as_ref());
+                let error = outcome.err().unwrap_or(GatewayError::Cancelled);
+                let first_error_value = first_error.is_none();
+                if first_error_value {
+                    first_error = Some(error.clone());
+                }
+                let can_failover = context.first_byte_ms.is_none()
+                    && !context.cancel.is_cancelled()
+                    && error.is_retryable_before_first_byte();
+                if !can_failover {
+                    return (Err(error), candidate.reference.clone());
+                }
+                last_retryable = Some(error);
             }
-            reservation.release(self.ledger.as_ref());
-            let error = outcome.err().unwrap_or(GatewayError::Cancelled);
-            let first_error_value = first_error.is_none();
-            if first_error_value {
-                first_error = Some(error.clone());
+            let Some(budget) = self.retry_budget.filter(|_| cycle) else {
+                break;
+            };
+            round = round.saturating_add(1);
+            let mut delay = last_retryable
+                .as_ref()
+                .map_or(self.retry_backoff_base, |error| {
+                    retry_delay_with_budget(
+                        error,
+                        round,
+                        self.retry_backoff_base,
+                        self.retry_backoff_cap,
+                    )
+                });
+            let open: Vec<Duration> = candidates
+                .iter()
+                .filter_map(|candidate| self.breaker_open_remaining(&candidate.reference))
+                .collect();
+            if open.len() == candidates.len()
+                && let Some(shortest) = open.into_iter().min()
+            {
+                delay = delay.max(shortest);
             }
-            let can_failover = context.first_byte_ms.is_none()
-                && !context.cancel.is_cancelled()
-                && error.is_retryable_before_first_byte();
-            if !can_failover {
-                return (Err(error), candidate.reference.clone());
+            if context.budget_started.elapsed().saturating_add(delay) > budget {
+                break;
+            }
+            tokio::select! {
+                biased;
+                _ = context.cancel.cancelled() => return (Err(GatewayError::Cancelled), previous),
+                () = tokio::time::sleep(delay) => {}
             }
         }
         (
@@ -1275,8 +1317,9 @@ impl Inner {
         &self,
         reference: &ModelRef,
         context: &CallContext<'_>,
+        fail_fast: bool,
     ) -> Result<Permit, GatewayError> {
-        let Some(budget) = self.retry_budget else {
+        let Some(budget) = self.retry_budget.filter(|_| !fail_fast) else {
             return match self.acquire_breaker(reference, &self.routing()) {
                 Permit::Open(delay) => Err(GatewayError::Overloaded {
                     retry_after: Some(delay),
@@ -1310,11 +1353,12 @@ impl Inner {
         req: &ModelRequest,
         context: &mut CallContext<'_>,
         mut probe: bool,
+        fail_fast: bool,
     ) -> Result<(), GatewayError> {
         let resolved = &candidate.resolved;
         let client = self.client_for(&resolved.provider)?;
         let cancel = context.cancel;
-        let max_attempts = if probe { 1 } else { MAX_ATTEMPTS };
+        let max_attempts = if probe || fail_fast { 1 } else { MAX_ATTEMPTS };
         let timeouts = StreamTimeouts {
             first_byte: self.first_byte_timeout,
             idle: self.idle_timeout,
@@ -1432,7 +1476,7 @@ impl Inner {
                     };
                     let ollama_down = resolved.provider.protocol == Protocol::Ollama
                         && matches!(&error, GatewayError::Network(message) if message.contains("Ollama chưa chạy"));
-                    if let Some(budget) = self.retry_budget {
+                    if let Some(budget) = self.retry_budget.filter(|_| !fail_fast) {
                         if !after_first_byte
                             && !ollama_down
                             && error.is_retryable_before_first_byte()
