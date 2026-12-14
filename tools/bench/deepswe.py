@@ -300,6 +300,13 @@ def _dockerfile_steps(task: dict) -> list[str]:
         if line.startswith("ENV "):
             steps.append("export " + line[4:].strip())
             continue
+        if line.startswith("ARG "):
+            # Build args with a default (ARG NAME=value) become shell vars
+            # a caller may still override; bare ARG NAME has nothing to set.
+            name, sep, value = line[4:].strip().partition("=")
+            if sep and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+                steps.append(f"export {name}=\"${{{name}:-{value.strip().strip(chr(34))}}}\"")
+            continue
         if not line.startswith("RUN "):
             continue
         cmd = line[4:].strip()
@@ -339,8 +346,9 @@ def setup_script_v2(task: dict) -> str:
         lines.append(_PYTHON_VENV_SCRIPTS)
     if lang in ("typescript", "javascript", "node"):
         lines.append("(cd /tmp/work && cp -a node_modules /work/node_modules) 2>/dev/null || true\n")
+    node_verify = "node --version && pnpm --version" if "pnpm" in joined else "node --version"
     verify = {"go": "go version", "python": "python3 --version",
-              "rust": "cargo --version"}.get(lang, "node --version && pnpm --version" if lang in ("typescript", "javascript", "node") else "git --version")
+              "rust": "cargo --version"}.get(lang, node_verify if lang in ("typescript", "javascript", "node") else "git --version")
     lines.append(f"git config core.hooksPath /dev/null\nln -sf /usr/bin/python3 /usr/bin/python || true\n{verify}\n")
     return "".join(lines)
 

@@ -58,6 +58,29 @@ class DockerfileStepsTest(unittest.TestCase):
         self.assertNotIn("false)", "\n".join(steps))
 
 
+class DockerfileArgTest(unittest.TestCase):
+    def test_arg_with_default_becomes_an_overridable_export(self):
+        df = "FROM x\nARG NEXTEST_VERSION=0.9.97\nARG BARE\nRUN echo ${NEXTEST_VERSION}\n"
+        with tempfile.TemporaryDirectory() as td:
+            steps = deepswe._dockerfile_steps(fake_task(Path(td), df))
+        self.assertEqual(steps, ['export NEXTEST_VERSION="${NEXTEST_VERSION:-0.9.97}"',
+                                 "echo ${NEXTEST_VERSION}"])
+
+
+class NodeVerifyTest(unittest.TestCase):
+    def _script(self, run):
+        with tempfile.TemporaryDirectory() as td:
+            task = fake_task(Path(td), f"FROM x\nRUN {run}\n")
+            task["language"] = "typescript"
+            return deepswe.setup_script_v2(task)
+
+    def test_npm_projects_do_not_require_pnpm(self):
+        self.assertNotIn("pnpm --version", self._script("npm install"))
+
+    def test_pnpm_projects_verify_pnpm(self):
+        self.assertIn("pnpm --version", self._script("pnpm i --frozen-lockfile"))
+
+
 class PythonVenvSetupTest(unittest.TestCase):
     def _script(self, language):
         df = "FROM x\nRUN pip install -e .\n"
