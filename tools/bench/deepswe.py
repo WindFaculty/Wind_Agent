@@ -200,6 +200,13 @@ _PYTHON_VENV = (
     "hash -r\n"
     "python3 --version\n"
 )
+# Console scripts the task steps installed into the venv (pytest, ...):
+# their shebang names /opt/py/bin/python, so plain symlinks work for them.
+_PYTHON_VENV_SCRIPTS = (
+    "for f in /opt/py/bin/*; do n=${f##*/}; case $n in python*|pip|pip3|activate*|deactivate) continue;; esac; "
+    "[ -e /usr/local/bin/$n ] || ln -s \"$f\" /usr/local/bin/$n; done\n"
+    "hash -r\n"
+)
 _TASK_EXTRAS = {
     "anko-typed-variable-bindings": "go install golang.org/x/tools/cmd/goyacc@v0.42.0\n",
     "arcane-drift-detection-baselines": "",  # mod download handled below
@@ -328,6 +335,8 @@ def setup_script_v2(task: dict) -> str:
     if lang == "go":
         lines.append("go version\n")
     lines.append(joined + "\n")
+    if lang == "python":
+        lines.append(_PYTHON_VENV_SCRIPTS)
     if lang in ("typescript", "javascript", "node"):
         lines.append("(cd /tmp/work && cp -a node_modules /work/node_modules) 2>/dev/null || true\n")
     verify = {"go": "go version", "python": "python3 --version",

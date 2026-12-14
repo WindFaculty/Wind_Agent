@@ -72,6 +72,9 @@ class PythonVenvSetupTest(unittest.TestCase):
         self.assertLess(venv, script.index("pip install --break-system-packages -e ."))
         self.assertIn("exec /opt/py/bin/%s", script)
         self.assertNotIn("ln -sf /opt/py", script)
+        # Console scripts are linked after the task's own pip installs.
+        self.assertGreater(script.index("for f in /opt/py/bin/*"),
+                           script.index("pip install --break-system-packages -e ."))
 
     def test_other_languages_keep_the_distro_python(self):
         self.assertNotIn("uv venv", self._script("go"))

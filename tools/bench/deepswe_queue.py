@@ -46,19 +46,34 @@ TASKS_ROOT = Path(r"D:\data\deepswe\deep-swe\tasks")
 deepswe = None
 
 
+_deepswe_lock = threading.Lock()
+_deepswe_mtime = None
+
+
 def _load_deepswe():
-    global deepswe
-    if deepswe is not None:
-        return deepswe
+    """The driver module, re-executed when deepswe.py changed on disk, so a
+    driver fix reaches the next task without restarting the queue (tasks
+    already running keep the module they started with)."""
+    global deepswe, _deepswe_mtime
     here = Path(__file__).resolve().with_name("deepswe.py")
     candidates = [here, Path(r"D:\code_ca_nhan\Wind_Agent\tools\bench\deepswe.py")]
-    for path in candidates:
-        if path.exists():
+    with _deepswe_lock:
+        for path in candidates:
+            if not path.exists():
+                continue
+            mtime = path.stat().st_mtime
+            if deepswe is not None and mtime == _deepswe_mtime:
+                return deepswe
             spec = importlib.util.spec_from_file_location("deepswe", path)
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
+            if deepswe is not None:
+                log(f"driver reloaded from {path}")
             deepswe = mod
+            _deepswe_mtime = mtime
             return mod
+    if deepswe is not None:
+        return deepswe
     raise RuntimeError(f"deepswe.py not found (tried {[str(c) for c in candidates]})")
 
 
