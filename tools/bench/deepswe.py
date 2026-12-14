@@ -438,6 +438,10 @@ def setup_script_v2(task: dict) -> str:
                          for s in steps))
     if lang == "python":
         lines.append(_PYTHON_VENV_SCRIPTS)
+    env = _task_env(task)
+    if env:
+        # For the agent's commands (plain `sh -c`, no image ENV): see agent_prompt.
+        lines.append(f"mkdir -p /etc/profile.d\ncat > {TASK_ENV_FILE} <<'DEEPSWE_ENV'\n{env}DEEPSWE_ENV\n")
     if lang in ("typescript", "javascript", "node"):
         lines.append("(cd /tmp/work && cp -a node_modules /work/node_modules) 2>/dev/null || true\n")
     node_verify = "node --version && pnpm --version" if "pnpm" in joined else "node --version"
@@ -471,7 +475,10 @@ def agent_prompt(task: dict) -> str:
         "leave scratch test files in the repo. Before finishing, run the tests "
         "relevant to the change and `git status` to check that only intended "
         "files changed.\n"
-        "When you are done, reply with a one-paragraph summary of the change."
+        + (f"The task's environment variables (from its original container image) are in "
+           f"{TASK_ENV_FILE}; source it before build/test commands, e.g. "
+           f"`. {TASK_ENV_FILE} && <command>`.\n" if _task_env(task) else "")
+        + "When you are done, reply with a one-paragraph summary of the change."
     )
 
 
@@ -648,8 +655,17 @@ def _preserve_previous_attempt(run_dir: Path) -> int:
     return n + 1
 
 
-def _eval_script() -> str:
-    return _GUEST_ENV + (
+TASK_ENV_FILE = "/etc/profile.d/deepswe-env.sh"
+
+
+def _task_env(task: dict) -> str:
+    """The Dockerfile's ENV/ARG exports: the original image carried them into
+    every process (DENO_DIR, GOCACHE, VIRTUAL_ENV, PATH additions...)."""
+    return "".join(s + "\n" for s in _dockerfile_steps(task) if s.startswith("export "))
+
+
+def _eval_script(task: dict | None = None) -> str:
+    return _GUEST_ENV + (_task_env(task) if task else "") + (
         "mkdir -p /logs/verifier /logs/artifacts /tests\n"
         "cp -a /tmp/work/.bench-tests/. /tests/\n"
         "cp /tmp/work/.bench-artifacts/model.patch /logs/artifacts/model.patch\n"
@@ -826,7 +842,7 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
         artifacts.mkdir(exist_ok=True)
         (artifacts / "model.patch").write_text(patch, encoding="utf-8", newline="\n")
         shutil.copytree(_long(task["dir"] / "tests"), _long(eval_ws / ".bench-tests"), dirs_exist_ok=True)
-        eval_script = _eval_script()
+        eval_script = _eval_script(task)
         eval_path = run_dir / "eval.sh"
         eval_path.write_text(eval_script, encoding="utf-8", newline="\n")
         eval_out = run_dir / "eval-out"

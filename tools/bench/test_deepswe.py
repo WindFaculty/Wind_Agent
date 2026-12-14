@@ -84,6 +84,18 @@ class DockerfileArgTest(unittest.TestCase):
                                  "echo ${NEXTEST_VERSION}"])
 
 
+class TaskEnvTest(unittest.TestCase):
+    def test_dockerfile_env_reaches_eval_setup_file_and_prompt(self):
+        with tempfile.TemporaryDirectory() as td:
+            task = fake_task(Path(td), "FROM x\nENV DENO_DIR=/deno-cache\nRUN echo hi\n")
+            task.setdefault("instruction", "fix it")
+            self.assertIn("export DENO_DIR=/deno-cache\n", deepswe._eval_script(task))
+            setup = deepswe.setup_script_v2(task)
+            self.assertIn(f"cat > {deepswe.TASK_ENV_FILE} <<'DEEPSWE_ENV'\n"
+                          "export DENO_DIR=/deno-cache\nDEEPSWE_ENV\n", setup)
+            self.assertIn(deepswe.TASK_ENV_FILE, deepswe.agent_prompt(task))
+
+
 class PytestPinTest(unittest.TestCase):
     def _script(self, run):
         with tempfile.TemporaryDirectory() as td:
