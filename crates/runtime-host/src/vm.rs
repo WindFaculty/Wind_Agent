@@ -1067,6 +1067,13 @@ fn build_import_draft(
             return Err("tệp nhị phân (NUL)".into());
         }
         let text = String::from_utf8(bytes).map_err(|_| "tệp nhị phân hoặc không phải UTF-8")?;
+        if token.is_none() {
+            // Tệp mới trong thư mục guest vừa tạo: dựng thư mục cha trên host
+            // trước, vì ChangeSet chỉ tạo tệp khi thư mục cha đã tồn tại.
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+        }
         match token {
             Some(token) => draft.update(rel, &token, Edit::Text(text)),
             None => draft.create(rel, text),
@@ -1256,8 +1263,20 @@ mod tests {
         std::fs::write(work.join("raw"), [0xff]).expect("write");
         std::fs::create_dir_all(work.join("new")).expect("mkdir");
         std::fs::write(work.join("new/file"), b"x").expect("write");
+        for cache in ["src/pkg.egg-info", ".pytest_cache/v", "src/__pycache__"] {
+            std::fs::create_dir_all(work.join(cache)).expect("mkdir");
+            std::fs::write(work.join(cache).join("f"), b"c").expect("write");
+        }
         let plan = manager.import_plan("s1", &ws).expect("plan");
         assert_eq!(plan.conflicts, ["large"]);
+        assert!(
+            !plan
+                .to_copy
+                .iter()
+                .any(|p| p.contains("cache") || p.contains("egg-info")),
+            "{:?}",
+            plan.to_copy
+        );
         assert!(plan.conflict_reasons["large"].contains("16 MiB"));
         let built = build_import_draft(
             &workspace,
@@ -1268,9 +1287,9 @@ mod tests {
             plan.conflicts,
         )
         .expect("draft");
-        assert_eq!(built.copied, ["good"]);
+        assert_eq!(built.copied, ["good", "new/file"]);
         assert!(built.deleted.is_empty());
-        for path in ["binary", "new/file", "has-nul.bin", "raw"] {
+        for path in ["binary", "has-nul.bin", "raw"] {
             assert!(
                 built.conflicts.iter().any(|c| c == path),
                 "{path}: {:?}",
@@ -1283,6 +1302,7 @@ mod tests {
             .await
             .expect("commit");
         assert_eq!(std::fs::read(ws.join("good")).expect("read"), b"ok");
+        assert_eq!(std::fs::read(ws.join("new/file")).expect("read"), b"x");
         assert_eq!(std::fs::read(ws.join("large")).expect("read"), b"keep");
         assert!(ws.join("binary").is_file());
     }

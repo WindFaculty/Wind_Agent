@@ -43,7 +43,16 @@ pub fn excluded_from_import(rel: &str) -> bool {
         || rel
             .rsplit('/')
             .skip(1)
-            .any(|part| MANIFEST_SKIP_DIRS.contains(&part))
+            .any(|part| MANIFEST_SKIP_DIRS.contains(&part) || generated_cache_dir(part))
+}
+
+/// Thư mục cache/metadata do công cụ build hoặc test sinh ra trong guest
+/// (pytest, Python, mypy, setuptools…): không đưa về workspace host.
+fn generated_cache_dir(part: &str) -> bool {
+    matches!(
+        part,
+        "__pycache__" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | ".tox" | ".venv"
+    ) || part.ends_with(".egg-info")
 }
 
 /// Chữ ký một tệp: kích thước + mtime + sha256 (mtime/size khớp cache thì khỏi đọc lại).
