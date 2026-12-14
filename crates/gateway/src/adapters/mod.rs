@@ -116,9 +116,9 @@ pub(crate) async fn drive_sse(
                 },
             }
         };
-        if !chunk.is_empty() {
-            saw_first_byte = true;
-        }
+        // Any chunk (even an empty frame) ends the first-byte wait, so later
+        // waits get a fresh idle window as in the legacy per-chunk timeout.
+        saw_first_byte = true;
         parser.feed(&chunk, &mut events)?;
         for event in events.drain(..) {
             if matches!(on_event(&event)?, Flow::Done) {

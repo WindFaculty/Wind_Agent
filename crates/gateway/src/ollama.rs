@@ -1058,9 +1058,9 @@ async fn drive_ndjson(
                 },
             }
         };
-        if !chunk.is_empty() {
-            saw_first_byte = true;
-        }
+        // Any chunk (even an empty frame) ends the first-byte wait, so later
+        // waits get a fresh idle window as in the legacy per-chunk timeout.
+        saw_first_byte = true;
         drain_ndjson_lines(&mut buffer, &chunk, &mut lines)?;
         for line in lines.drain(..) {
             if matches!(on_line(&line)?, Flow::Done) {

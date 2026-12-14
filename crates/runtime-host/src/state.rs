@@ -1641,7 +1641,8 @@ fn parse_env_duration_secs(name: &str, raw: &str, allow_zero: bool) -> Option<Du
     let trimmed = raw.trim();
     match trimmed.parse::<u64>() {
         Ok(0) if allow_zero => None,
-        Ok(secs) if secs > 0 => Some(Duration::from_secs(secs)),
+        // Cap at 7 days: larger values overflow Instant arithmetic.
+        Ok(secs) if secs > 0 && secs <= 7 * 86_400 => Some(Duration::from_secs(secs)),
         _ => {
             eprintln!(
                 "windagent-runtime-host: ignoring invalid {name}={raw:?} (expected {}integer seconds)",

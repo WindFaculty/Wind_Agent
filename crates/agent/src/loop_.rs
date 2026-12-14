@@ -456,8 +456,16 @@ impl Session {
                                 .await?;
                             }
                             failed_attempts = failed_attempts.saturating_add(1);
+                            // Like the gateway, a provider Retry-After wins over
+                            // a shorter jittered back-off.
+                            let retry_after = match &failure.error {
+                                GatewayError::RateLimited { retry_after } => Some(*retry_after),
+                                GatewayError::Overloaded { retry_after } => *retry_after,
+                                _ => None,
+                            };
                             let delay =
-                                stream_retry_backoff(retry_base, retry_cap, failed_attempts);
+                                stream_retry_backoff(retry_base, retry_cap, failed_attempts)
+                                    .max(retry_after.unwrap_or_default());
                             if step_retry_started.elapsed().saturating_add(delay) <= budget {
                                 if !delay.is_zero() {
                                     tokio::select! {
@@ -677,6 +685,11 @@ impl Session {
                     },
                     Some(Err(error)) => {
                         let budget_exhausted = matches!(error, GatewayError::BudgetExhausted);
+                        // Tokens billed by a failed attempt still count toward the
+                        // session totals (and background token caps) when retried.
+                        if let Some(seen) = usage {
+                            self.record_model_usage(seen.input, seen.output);
+                        }
                         let message = if budget_exhausted {
                             error.to_string()
                         } else {
