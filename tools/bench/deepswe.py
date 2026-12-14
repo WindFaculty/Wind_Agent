@@ -193,7 +193,10 @@ _PYTHON_VENV = (
     "pip install --break-system-packages -q uv\n"
     "uv python install 3.12\n"
     "uv venv /opt/py --python 3.12 --seed\n"
-    "for b in python python3 pip pip3; do ln -sf /opt/py/bin/$b /usr/local/bin/$b; done\n"
+    # Wrappers, not symlinks: a venv interpreter reached through a symlink
+    # outside the venv does not find pyvenv.cfg and runs as the base Python.
+    "for b in python python3 pip pip3; do printf '#!/bin/sh\\nexec /opt/py/bin/%s \"$@\"\\n' $b > /usr/local/bin/$b; chmod 755 /usr/local/bin/$b; done\n"
+    "python3 -c 'import sys; assert sys.prefix == \"/opt/py\", sys.prefix'\n"
     "hash -r\n"
     "python3 --version\n"
 )
@@ -512,6 +515,11 @@ def _eval_script() -> str:
         "echo __REWARD_JSON_BEGIN__\n"
         "cat /logs/verifier/reward.json 2>/dev/null || echo MISSING_REWARD_JSON\n"
         "echo __REWARD_JSON_END__\n"
+        "echo __EVAL_DIAG_BEGIN__\n"
+        "command -v python python3 pytest 2>&1; python3 --version 2>&1\n"
+        "python3 -c 'import pytest; print(\"pytest\", pytest.__version__)' 2>&1 | tail -2\n"
+        "head -60 /tmp/eval-run.log 2>/dev/null || true\n"
+        "echo __EVAL_DIAG_END__\n"
         "echo __EVAL_LOG_TAIL_BEGIN__\n"
         "tail -120 /tmp/eval-run.log 2>/dev/null || true\n"
         "echo __EVAL_LOG_TAIL_END__\n"
