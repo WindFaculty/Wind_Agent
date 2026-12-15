@@ -951,6 +951,14 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
     """Claimed wrapper around _run_task: a task held by another live queue
     process is skipped (resolved None, claimed_by set) instead of rerun."""
     run_dir = RUNS / task_id
+    # HOME/skip-tasks.txt (one id per line) keeps a second queue from rerunning
+    # tasks another queue already finished; eval-only runs are not affected.
+    skip_file = HOME / "skip-tasks.txt"
+    if not eval_only and skip_file.exists():
+        skip = {s.strip() for s in skip_file.read_text(encoding="utf-8").splitlines()}
+        if task_id in skip:
+            log(f"skip {task_id}: listed in skip-tasks.txt")
+            return {"task_id": task_id, "resolved": None, "skipped": True}
     if not claim_task(run_dir):
         log(f"skip {task_id}: claimed by another queue process")
         return {"task_id": task_id, "resolved": None, "claimed_by_other": True}
