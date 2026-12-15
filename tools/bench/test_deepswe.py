@@ -96,6 +96,15 @@ class TaskEnvTest(unittest.TestCase):
             self.assertIn(deepswe.TASK_ENV_FILE, deepswe.agent_prompt(task))
 
 
+class TmpEnvTest(unittest.TestCase):
+    def test_env_caches_under_tmp_move_to_var_tmp(self):
+        df = "FROM x\nENV GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomodcache W=/tmp/work/x\n"
+        with tempfile.TemporaryDirectory() as td:
+            steps = deepswe._dockerfile_steps(fake_task(Path(td), df))
+        self.assertEqual(steps, ["export GOCACHE=/var/tmp/gocache "
+                                 "GOMODCACHE=/var/tmp/gomodcache W=/tmp/work/x"])
+
+
 class PytestPinTest(unittest.TestCase):
     def _script(self, run):
         with tempfile.TemporaryDirectory() as td:

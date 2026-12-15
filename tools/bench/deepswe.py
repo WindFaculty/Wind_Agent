@@ -340,7 +340,11 @@ def _dockerfile_steps(task: dict) -> list[str]:
         if not line or line.startswith("#"):
             continue
         if line.startswith("ENV "):
-            steps.append("export " + line[4:].strip())
+            # /tmp does not survive the offline reboot after setup (only the
+            # root fs does): caches the image kept under /tmp (goreleaser's
+            # GOMODCACHE=/tmp/gomodcache) move to /var/tmp.
+            env = re.sub(r"=/tmp/(?!work\b)", "=/var/tmp/", line[4:].strip())
+            steps.append("export " + env)
             continue
         if line.startswith("ARG "):
             # Build args with a default (ARG NAME=value) become shell vars
