@@ -19,7 +19,7 @@ use windagent_agent::{
 };
 use windagent_gateway::LoopbackRun;
 use windagent_protocol::v3::{
-    AcpAgentConfig, ChangeSource, ItemId, ModelRef, TurnId, TurnState, WorkspaceId,
+    AcpAgentConfig, ChangeSource, ItemId, ModelRef, SessionMode, TurnId, TurnState, WorkspaceId,
 };
 use windagent_store::{AuditKind, AuditRecord};
 use windagent_workspace::{
@@ -62,6 +62,16 @@ impl SubagentService for HostSubagents {
 
 impl HostSubagents {
     async fn spawn_inner(&self, request: SpawnRequest) -> Result<SpawnOutcome, String> {
+        // The tool already rejects this; refuse here too so a direct
+        // `SpawnRequest` cannot smuggle a session mode into an external run.
+        if matches!(request.target, AgentTarget::External(_))
+            && request.mode.is_some_and(|mode| mode != SessionMode::Normal)
+        {
+            return Err(
+                "`mode: \"plan\"` chỉ dùng được với agent nội bộ `internal`, không dùng được với agent ngoài."
+                    .to_string(),
+            );
+        }
         let state = self.state()?;
         let parent = Arc::clone(&request.parent);
         let parent_turn = request.parent_turn_id.clone();
@@ -118,6 +128,7 @@ impl HostSubagents {
             parent.id().clone(),
             log_dir,
             Some(main_workspace_id.clone()),
+            request.mode,
         )
         .await
         {
@@ -135,7 +146,9 @@ impl HostSubagents {
         state.register_session(Arc::clone(&actor));
         // G6: sub-agent chạy trong cùng máy ảo với phiên cha (ADR-G6-001).
         // Lưu ý đợt V2: isolation Worktree chưa có bản guest riêng — con vẫn
-        // dùng chung /tmp/work của cha (guest_cwd rơi về mặc định).
+        // dùng chung /tmp/work của cha (guest_cwd rơi về mặc định). Chế độ Plan
+        // (reviewer) không đổi đường truyền workspace/vm_exec này: với
+        // isolation shared, con đọc đúng các tệp workspace của cha.
         if let Some(vm_exec) = parent.vm_exec() {
             actor.session.set_vm_exec(vm_exec);
         }
@@ -144,6 +157,11 @@ impl HostSubagents {
             .unwrap_or_else(|_| ToolRegistry::m1());
         if depth + 1 >= 2 {
             registry = registry.without("spawn_agent");
+        }
+        if request.mode == Some(SessionMode::Plan) {
+            // Reviewer không được ghi gì: gỡ write_plan/memory khỏi registry
+            // (mode gate đã chặn edit/run_command/spawn_agent).
+            registry = registry.without("write_plan").without("memory");
         }
         let _ = actor.session.set_tools(registry);
         let child_id = actor.session.id().clone();

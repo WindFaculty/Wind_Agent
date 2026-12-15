@@ -388,6 +388,7 @@ impl SessionActor {
 
     /// Creates a sub-agent child session: own log, own notification stream and
     /// index rows, with `parent_session_id` set (DES-G3-033).
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_child(
         state: Arc<HostState>,
         workspace: Arc<Workspace>,
@@ -396,6 +397,7 @@ impl SessionActor {
         parent_session_id: SessionId,
         log_dir: Option<PathBuf>,
         record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+        mode: Option<SessionMode>,
     ) -> Result<Arc<Self>, ErrorCode> {
         Self::create_in(
             state,
@@ -406,7 +408,7 @@ impl SessionActor {
             Some(parent_session_id),
             log_dir,
             record_workspace_id,
-            None,
+            mode,
         )
         .await
     }
