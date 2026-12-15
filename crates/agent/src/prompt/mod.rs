@@ -22,6 +22,14 @@ const WINDOWS_INSTRUCTIONS: &str = "\
 
 Máy này thiếu Git Bash. `run_command` mặc định dùng PowerShell. Dùng cú pháp PowerShell cho lệnh, build và test. Có thể dùng `grep`, `glob`, `list_dir` và `read_file` để khảo sát.";
 
+const VM_INSTRUCTIONS: &str = "\
+## Chế độ Normal · Máy ảo Linux
+
+Phiên này chạy trong một máy ảo Linux. `run_command` chạy bằng `/bin/sh` trong guest tại kho mã ở `/tmp/work`; đường dẫn tương đối tính từ gốc kho dùng được với các tool tệp như cũ.
+- Tệp thử/probe ghi vào `/tmp` (ngoài `/tmp/work`) hoặc `/var/tmp` bằng `write_file`/`read_file`; chúng nằm ngoài kho và không bao giờ thuộc thay đổi.
+- Tìm mã bằng `rg` nếu có, không thì `git grep`/`grep -rn`. Đọc dòng `exit code:` của kết quả và tránh pipe che nó (hoặc thêm `set -o pipefail` ở đầu lệnh).
+- Lệnh dài hơn ~3 KB vẫn chạy được bình thường (nội dung được lưu ra tệp script).";
+
 const PLAN_MODE_INSTRUCTIONS: &str = "\
 ## Chế độ hiện tại: Plan mode (chỉ đọc)
 
@@ -43,15 +51,15 @@ Phiên đang ở **Spec mode**. Mọi công cụ sửa tệp mã nguồn, chạy
 /// Mode-specific system prompt instructions injected into the `mode_instructions`
 /// segment of [`crate::context::build_system_extra`] (DES-G5-201).
 #[must_use]
-pub fn mode_instructions(mode: SessionMode) -> Option<&'static str> {
+pub fn mode_instructions(mode: SessionMode, in_vm: bool) -> Option<&'static str> {
     match mode {
-        SessionMode::Normal => Some(
-            if crate::exec::default_shell() == crate::exec::Shell::Bash {
-                BASH_INSTRUCTIONS
-            } else {
-                WINDOWS_INSTRUCTIONS
-            },
-        ),
+        SessionMode::Normal => Some(if in_vm {
+            VM_INSTRUCTIONS
+        } else if crate::exec::default_shell() == crate::exec::Shell::Bash {
+            BASH_INSTRUCTIONS
+        } else {
+            WINDOWS_INSTRUCTIONS
+        }),
         SessionMode::Plan => Some(PLAN_MODE_INSTRUCTIONS),
         SessionMode::Spec => Some(SPEC_MODE_INSTRUCTIONS),
     }
@@ -92,4 +100,29 @@ pub fn compose_system(workspace: &Workspace) -> String {
         system.push_str(&instructions);
     }
     system
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vm_session_gets_vm_instructions_in_normal_mode_only() {
+        let vm = mode_instructions(SessionMode::Normal, true).expect("normal instructions");
+        assert!(vm.contains("/tmp/work"), "{vm}");
+        assert!(vm.contains("/bin/sh"), "{vm}");
+        assert!(vm.contains("exit code:"), "{vm}");
+
+        let host = mode_instructions(SessionMode::Normal, false).expect("normal instructions");
+        assert_ne!(host, vm);
+
+        assert_eq!(
+            mode_instructions(SessionMode::Plan, true),
+            mode_instructions(SessionMode::Plan, false)
+        );
+        assert_eq!(
+            mode_instructions(SessionMode::Spec, true),
+            mode_instructions(SessionMode::Spec, false)
+        );
+    }
 }
