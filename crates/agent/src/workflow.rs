@@ -1,16 +1,21 @@
-//! Kiểu dữ liệu workflow cho phiên autonomous (M4 CT-3/CT-9): hàng checklist
-//! chuẩn hoá từ `todo_write` và khóa chốt lượt của finish gate. Chỉ định
-//! nghĩa kiểu ở P0.1; parse/validate/join thuộc P4.1–P4.3.
+//! Workflow core thuần cho phiên autonomous (M4 CT-3/CT-9, P4.1): suy pha,
+//! hàng checklist và bằng chứng từ ledger kiểm chứng, không thêm lưu trữ.
+//! Validate cứng ở `todo_write` thuộc P4.2, các gate (pre-edit/finish)
+//! thuộc P4.3; module này chỉ suy trạng thái và render khối `<workflow>`.
 //!
 //! `TodoEntry`/`TodoStatus` ở đây là schema chuẩn mới, khác schema tối thiểu
 //! trong `tools::todo` (giữ nguyên cho interactive tới P4.2).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::verification::VerificationSource;
+use crate::session::Item;
+use crate::verification::{
+    VerificationEntry, VerificationSource, session_edited_paths, session_verification_entries,
+};
 
 /// Trạng thái một hàng checklist (M4 CT-3).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -25,7 +30,9 @@ pub enum TodoStatus {
 }
 
 /// Loại yêu cầu của một hàng (M4 CT-3), cho required-kind checks ở P4.2.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RowKind {
     Spec,
@@ -85,7 +92,7 @@ pub struct ChecklistRow {
 pub struct RowEvidence {
     /// Seq của lần chạy đỏ đầu tiên khớp probe của hàng.
     pub red_seq: Option<u64>,
-    /// Seq của lần chạy xanh (và không masked) sau lần đỏ đó.
+    /// Seq của lần chạy xanh (và không masked) khớp probe gần nhất.
     pub green_seq: Option<u64>,
     /// Seq của lần chạy khớp probe gần nhất.
     pub last_seq: Option<u64>,
@@ -113,4 +120,1371 @@ pub struct FinishKey {
 pub struct FinishGateState {
     pub bounces: BTreeMap<String, u8>,
     pub review_bounces: u8,
+}
+
+/// Số hàng tối đa của matrix autonomous (M4 CT-3; P4.2 chặn cứng ở đây).
+pub const MAX_ROWS: usize = 60;
+/// Số lần bounce tối đa cho một khóa hard blocker (M4 CT-9, dùng ở P4.3).
+pub const MAX_HARD_BOUNCES: u8 = 2;
+/// Số lần bounce tối đa cho một khóa soft blocker (M4 CT-9, dùng ở P4.3).
+pub const MAX_SOFT_BOUNCES: u8 = 1;
+/// Khối `<workflow>` không bao giờ dài quá số ký tự này (M4 CT-7).
+pub const WORKFLOW_BLOCK_MAX_CHARS: usize = 1_200;
+
+const ALL_KINDS: [RowKind; 10] = [
+    RowKind::Spec,
+    RowKind::Falsy,
+    RowKind::Whitespace,
+    RowKind::Namespace,
+    RowKind::Error,
+    RowKind::Api,
+    RowKind::Entry,
+    RowKind::Unsupported,
+    RowKind::Interaction,
+    RowKind::Regression,
+];
+
+impl RowKind {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Spec => "spec",
+            Self::Falsy => "falsy",
+            Self::Whitespace => "whitespace",
+            Self::Namespace => "namespace",
+            Self::Error => "error",
+            Self::Api => "api",
+            Self::Entry => "entry",
+            Self::Unsupported => "unsupported",
+            Self::Interaction => "interaction",
+            Self::Regression => "regression",
+        }
+    }
+}
+
+impl TodoStatus {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::InProgress => "in_progress",
+            Self::Completed => "completed",
+            Self::Blocked => "blocked",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// Trạng thái review đã join (P4.3/P5.3 điền từ marker `request_review`;
+/// P4.1 giữ `None` trong [`workflow_state`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ReviewState {
+    #[default]
+    None,
+    MissingVerdict {
+        seq: u64,
+    },
+    FixFirst {
+        seq: u64,
+    },
+    Ready {
+        seq: u64,
+    },
+    Stale {
+        seq: u64,
+    },
+}
+
+impl ReviewState {
+    /// Review `ready` sau lần sửa cuối (`last_edit_seq`) mới là đã review.
+    #[must_use]
+    pub fn is_ready_after(self, last_edit_seq: Option<u64>) -> bool {
+        match self {
+            Self::Ready { seq } => last_edit_seq.is_none_or(|edit| seq > edit),
+            _ => false,
+        }
+    }
+}
+
+/// Pha của task autonomous (A4 §3.4), suy từ [`WorkflowState`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskPhase {
+    Orient,
+    Matrix,
+    Reproduce,
+    Implement,
+    Verify,
+    Review,
+    Done,
+}
+
+impl TaskPhase {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Orient => "orient",
+            Self::Matrix => "matrix",
+            Self::Reproduce => "reproduce",
+            Self::Implement => "implement",
+            Self::Verify => "verify",
+            Self::Review => "review",
+            Self::Done => "done",
+        }
+    }
+}
+
+/// Workflow state suy thuần từ items (A4 §3.4): hàng của lần `todo_write`
+/// gần nhất join với ledger kiểm chứng của cả phiên, không có lưu trữ mới.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkflowState {
+    pub rows: Vec<ChecklistRow>,
+    /// Bằng chứng song song với `rows` (cùng thứ tự).
+    pub evidence: Vec<RowEvidence>,
+    pub missing_kinds: Vec<RowKind>,
+    pub invalid_rows: Vec<String>,
+    pub open_rows: Vec<String>,
+    pub uncovered_rows: Vec<String>,
+    pub never_red_rows: Vec<String>,
+    pub duplicate_probes: Vec<String>,
+    /// Test hỏng mới so với baseline pristine; P4.3 điền (cần output text).
+    pub new_failing_tests: Vec<String>,
+    /// Join marker review thuộc P4.3/P5.3; ở P4.1 luôn `None`.
+    pub review: ReviewState,
+    pub first_edit_seq: Option<u64>,
+    pub last_edit_seq: Option<u64>,
+}
+
+fn opt_field(entry: &Value, key: &str) -> Option<String> {
+    entry
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+/// Parse arguments của lần gọi `todo_write` thành hàng chuẩn hoá.
+///
+/// `None` khi JSON hỏng, thiếu `items`, một hàng thiếu `text` rỗng hoặc có
+/// `status`/`kind` không nhận diện được: degrade, không đoán. Hàng thiếu
+/// `id` được cấp `R<n>` theo vị trí; thiếu `status` thì suy từ cờ legacy
+/// `done` (như pinned state ở `context`).
+#[must_use]
+pub fn parse_checklist(arguments: &str) -> Option<Vec<ChecklistRow>> {
+    let args: Value = serde_json::from_str(arguments).ok()?;
+    let raw = args.get("items")?.as_array()?;
+    let mut rows = Vec::with_capacity(raw.len());
+    for (index, entry) in raw.iter().enumerate() {
+        let text = entry.get("text")?.as_str()?.trim().to_string();
+        if text.is_empty() {
+            return None;
+        }
+        let status = match entry.get("status").and_then(Value::as_str) {
+            Some(raw_status) => match raw_status.trim().to_ascii_lowercase().as_str() {
+                "pending" => TodoStatus::Pending,
+                "in_progress" => TodoStatus::InProgress,
+                "completed" => TodoStatus::Completed,
+                "blocked" => TodoStatus::Blocked,
+                "cancelled" => TodoStatus::Cancelled,
+                _ => return None,
+            },
+            None if entry.get("done").and_then(Value::as_bool) == Some(true) => {
+                TodoStatus::Completed
+            }
+            None => TodoStatus::Pending,
+        };
+        let kind = match entry.get("kind").and_then(Value::as_str) {
+            None => None,
+            Some(raw_kind) => Some(match raw_kind.trim().to_ascii_lowercase().as_str() {
+                "spec" => RowKind::Spec,
+                "falsy" => RowKind::Falsy,
+                "whitespace" => RowKind::Whitespace,
+                "namespace" => RowKind::Namespace,
+                "error" => RowKind::Error,
+                "api" => RowKind::Api,
+                "entry" => RowKind::Entry,
+                "unsupported" => RowKind::Unsupported,
+                "interaction" => RowKind::Interaction,
+                "regression" => RowKind::Regression,
+                _ => return None,
+            }),
+        };
+        rows.push(ChecklistRow {
+            id: opt_field(entry, "id").unwrap_or_else(|| format!("R{}", index + 1)),
+            text,
+            status,
+            spec_ref: opt_field(entry, "spec_ref"),
+            expected: opt_field(entry, "expected"),
+            probe: opt_field(entry, "probe").or_else(|| opt_field(entry, "verify")),
+            kind,
+            exemption: opt_field(entry, "exemption"),
+            reason: opt_field(entry, "reason"),
+        });
+    }
+    Some(rows)
+}
+
+/// Các segment lệnh tách tại `&&`, `;` và xuống dòng không nằm trong nháy;
+/// mỗi segment được gộp khoảng trắng ngoài nháy về một dấu cách.
+fn split_command_segments(command: &str) -> Vec<String> {
+    let mut segments = Vec::new();
+    let mut current = String::new();
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let chars: Vec<char> = command.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if escaped {
+            current.push(c);
+            escaped = false;
+        } else if c == '\\' && !single {
+            current.push(c);
+            escaped = true;
+        } else if c == '\'' && !double {
+            single = !single;
+            current.push(c);
+        } else if c == '"' && !single {
+            double = !double;
+            current.push(c);
+        } else if !single && !double && c == '&' && chars.get(i + 1) == Some(&'&') {
+            segments.push(std::mem::take(&mut current));
+            i += 1;
+        } else if !single && !double && (c == ';' || c == '\n') {
+            segments.push(std::mem::take(&mut current));
+        } else {
+            current.push(c);
+        }
+        i += 1;
+    }
+    segments.push(current);
+    segments
+        .into_iter()
+        .map(|segment| normalize_segment(&segment))
+        .filter(|segment| !segment.is_empty())
+        .collect()
+}
+
+fn normalize_segment(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    let (mut single, mut double, mut escaped, mut pending_space) = (false, false, false, false);
+    for c in segment.chars() {
+        if escaped {
+            out.push(c);
+            escaped = false;
+        } else if c == '\\' && !single {
+            if pending_space && !out.is_empty() {
+                out.push(' ');
+            }
+            pending_space = false;
+            out.push(c);
+            escaped = true;
+        } else if c == '\'' && !double {
+            single = !single;
+            if pending_space && !out.is_empty() {
+                out.push(' ');
+            }
+            pending_space = false;
+            out.push(c);
+        } else if c == '"' && !single {
+            double = !double;
+            if pending_space && !out.is_empty() {
+                out.push(' ');
+            }
+            pending_space = false;
+            out.push(c);
+        } else if !single && !double && c.is_whitespace() {
+            pending_space = true;
+        } else {
+            if pending_space && !out.is_empty() {
+                out.push(' ');
+            }
+            pending_space = false;
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Lệnh đã chạy có khớp probe của hàng không: mọi segment của probe phải
+/// xuất hiện (theo thứ tự) nguyên vẹn thành một segment của lệnh đã chạy.
+/// Khớp cả segment chứ không phải substring, nên `pytest x.py.bak` không
+/// khớp probe `pytest x.py`, và `&&`/`;` trong nháy không tách segment.
+#[must_use]
+pub fn command_matches_probe(executed: &str, probe: &str) -> bool {
+    let probe_segments = split_command_segments(probe);
+    if probe_segments.is_empty() {
+        return false;
+    }
+    let mut matched = 0;
+    for segment in split_command_segments(executed) {
+        if matched < probe_segments.len() && segment == probe_segments[matched] {
+            matched += 1;
+        }
+    }
+    matched == probe_segments.len()
+}
+
+fn contains_any(haystack: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|needle| haystack.contains(needle))
+}
+
+/// Kind mà đề bài ngụ ý (A4 §3.4): cue không phân biệt hoa thường theo
+/// substring; luôn có `Spec` và `Regression`. Thứ tự trả về là thứ tự enum.
+#[must_use]
+pub fn required_kinds(task: &str) -> Vec<RowKind> {
+    let text = task.to_ascii_lowercase();
+    let required = |cues: &[&str]| contains_any(&text, cues);
+    let wanted: [(RowKind, bool); 10] = [
+        (RowKind::Spec, true),
+        (
+            RowKind::Falsy,
+            required(&[
+                "default",
+                "option",
+                "config",
+                "precedence",
+                "override",
+                "falsy",
+                "zero",
+                "false",
+                "empty",
+                "null",
+                "optional",
+            ]),
+        ),
+        (
+            RowKind::Whitespace,
+            required(&[
+                "space",
+                "tab",
+                "whitespace",
+                "header",
+                "continuation",
+                "trim",
+            ]),
+        ),
+        (
+            RowKind::Namespace,
+            required(&["repr", "eval", "namespace", "serializ", "json", "format"]),
+        ),
+        (
+            RowKind::Error,
+            required(&[
+                "error",
+                "exception",
+                "raise",
+                "panic",
+                "throw",
+                "invalid",
+                "reject",
+            ]),
+        ),
+        (
+            RowKind::Api,
+            required(&[
+                "constructor",
+                "export",
+                "api",
+                "method",
+                "function",
+                "endpoint",
+                "signature",
+                "interface",
+                "provides",
+            ]),
+        ),
+        (
+            RowKind::Entry,
+            required(&[
+                "entry point",
+                "transport",
+                "caller",
+                "loader",
+                "import",
+                "hook",
+                "plugin",
+            ]),
+        ),
+        (
+            RowKind::Unsupported,
+            required(&[
+                "unsupported",
+                "not supported",
+                "only",
+                "must not",
+                "must keep",
+                "remain",
+                "unchanged",
+                "no-op",
+            ]),
+        ),
+        (
+            RowKind::Interaction,
+            required(&[
+                "nested",
+                "precedence",
+                "inherit",
+                "recursive",
+                "union",
+                "anyof",
+                "multiple",
+                "interaction",
+            ]),
+        ),
+        (RowKind::Regression, true),
+    ];
+    ALL_KINDS
+        .into_iter()
+        .filter(|kind| {
+            wanted
+                .iter()
+                .any(|(wanted_kind, on)| wanted_kind == kind && *on)
+        })
+        .collect()
+}
+
+const COMMON_ANCHOR_WORDS: &[&str] = &[
+    "the", "and", "for", "with", "when", "then", "must", "should", "will", "from", "this", "that",
+    "each", "other", "before", "after", "during", "without", "through", "against", "between",
+    "into", "over", "under", "while", "which", "whose", "have", "has", "had", "are", "was", "were",
+    "been", "being", "does", "did", "done", "can", "could", "may", "might", "shall", "would",
+    "also", "only", "more", "most", "same", "such", "than", "then", "there", "these", "those",
+    "them", "they", "your", "what", "any", "all", "not", "but", "per", "via", "use", "used",
+    "using", "make", "makes", "made", "keep", "keeps", "give", "given", "take", "takes",
+];
+
+fn anchor_qualifies(token: &str) -> bool {
+    if !token.chars().any(|c| c.is_alphabetic()) {
+        return false;
+    }
+    if COMMON_ANCHOR_WORDS.contains(&token.to_ascii_lowercase().as_str()) {
+        return false;
+    }
+    let interior_upper = token
+        .chars()
+        .enumerate()
+        .any(|(index, c)| index > 0 && c.is_uppercase());
+    token.contains('_')
+        || token.contains('.')
+        || token.contains("::")
+        || interior_upper
+        || token.chars().count() >= 6
+}
+
+/// Neo định danh trong đề bài (A4 §3.4): span trong backtick luôn tính là
+/// neo; token trần tính khi chứa `_`, `.`, `::`, chữ hoa nội bộ hoặc dài
+/// ≥ 6 ký tự. Khử trùng, giữ thứ tự xuất hiện, tối đa 32 neo.
+#[must_use]
+pub fn spec_anchors(task: &str) -> Vec<String> {
+    const MAX_ANCHORS: usize = 32;
+    let chars: Vec<char> = task.chars().collect();
+    let mut anchors: Vec<String> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut push = |token: String, out: &mut Vec<String>| {
+        if out.len() < MAX_ANCHORS && seen.insert(token.clone()) {
+            out.push(token);
+        }
+    };
+    let mut i = 0;
+    while i < chars.len() && anchors.len() < MAX_ANCHORS {
+        if chars[i] == '`' {
+            match (i + 1..chars.len()).find(|&j| chars[j] == '`') {
+                Some(end) => {
+                    let span: String = chars[i + 1..end]
+                        .iter()
+                        .collect::<String>()
+                        .trim()
+                        .to_string();
+                    if !span.is_empty() && span.chars().count() <= 120 {
+                        push(span, &mut anchors);
+                    }
+                    i = end + 1;
+                }
+                None => i += 1,
+            }
+        } else if chars[i].is_alphanumeric() || matches!(chars[i], '_' | '.' | '$' | ':') {
+            let start = i;
+            while i < chars.len()
+                && (chars[i].is_alphanumeric() || matches!(chars[i], '_' | '.' | '$' | ':'))
+            {
+                i += 1;
+            }
+            let token: String = chars[start..i]
+                .iter()
+                .collect::<String>()
+                .trim_matches(|c| matches!(c, '.' | ':' | '$' | '_'))
+                .to_string();
+            if anchor_qualifies(&token) {
+                push(token, &mut anchors);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    anchors
+}
+
+/// Bằng chứng của một hàng suy từ ledger: lần chạy khớp probe được đếm vào
+/// `runs`/`last_*` kể cả khi masked, nhưng masked không bao giờ là đỏ hay
+/// xanh. `red_seq` là lần đỏ đầu tiên; `green_seq` là lần xanh gần nhất.
+#[must_use]
+pub fn row_evidence(row: &ChecklistRow, entries: &[VerificationEntry]) -> RowEvidence {
+    let mut evidence = RowEvidence::default();
+    let Some(probe) = row
+        .probe
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    else {
+        return evidence;
+    };
+    for entry in entries {
+        if !command_matches_probe(&entry.command, probe) {
+            continue;
+        }
+        if !evidence.sources.contains(&entry.source) {
+            evidence.sources.push(entry.source);
+        }
+        evidence.runs += 1;
+        evidence.last_seq = Some(entry.seq);
+        evidence.last_exit = entry.exit_code;
+        evidence.last_masked = entry.masked;
+        if !entry.masked {
+            match entry.exit_code {
+                Some(0) => evidence.green_seq = Some(entry.seq),
+                Some(_) if evidence.red_seq.is_none() => {
+                    evidence.red_seq = Some(entry.seq);
+                }
+                Some(_) => {}
+                None => {}
+            }
+        }
+    }
+    evidence
+}
+
+/// Lần chạy quyết định (không masked) khớp probe gần nhất có xanh và nằm
+/// sau `after_seq` không: định nghĩa "covered" của hàng (M4 CT-4).
+fn covered_after(
+    row: &ChecklistRow,
+    entries: &[VerificationEntry],
+    after_seq: Option<u64>,
+) -> bool {
+    let Some(probe) = row
+        .probe
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    else {
+        return false;
+    };
+    let threshold = after_seq.unwrap_or(0);
+    let mut last_decisive_green: Option<bool> = None;
+    let mut last_decisive_seq = 0;
+    for entry in entries {
+        if entry.masked || !command_matches_probe(&entry.command, probe) {
+            continue;
+        }
+        match entry.exit_code {
+            Some(0) => {
+                last_decisive_green = Some(true);
+                last_decisive_seq = entry.seq;
+            }
+            Some(_) => {
+                last_decisive_green = Some(false);
+                last_decisive_seq = entry.seq;
+            }
+            None => {}
+        }
+    }
+    last_decisive_green == Some(true) && last_decisive_seq > threshold
+}
+
+fn row_text_lower(row: &ChecklistRow) -> String {
+    format!(
+        "{} {} {}",
+        row.text,
+        row.expected.as_deref().unwrap_or(""),
+        row.spec_ref.as_deref().unwrap_or("")
+    )
+    .to_ascii_lowercase()
+}
+
+/// Vi phạm theo kind (soft report): hàng có `kind` mà nội dung không đáp
+/// ứng rule của kind đó thì là invalid. Cancelled được miễn; các rule cần
+/// đề bài bị bỏ qua khi không có task text.
+fn kind_is_invalid(row: &ChecklistRow, task: Option<&str>, anchors: &[String]) -> bool {
+    if row.status == TodoStatus::Cancelled {
+        return false;
+    }
+    let Some(kind) = row.kind else {
+        return false;
+    };
+    let combined = row_text_lower(row);
+    let probe = row
+        .probe
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty());
+    match kind {
+        RowKind::Spec => match (row.spec_ref.as_deref(), task) {
+            (None, _) => true,
+            (Some(spec_ref), Some(task_text)) => !task_text.contains(spec_ref),
+            (Some(_), None) => false,
+        },
+        RowKind::Api | RowKind::Entry => match probe {
+            None => true,
+            Some(probe_text) => {
+                task.is_some()
+                    && !anchors.is_empty()
+                    && !anchors.iter().any(|anchor| probe_text.contains(anchor))
+            }
+        },
+        RowKind::Unsupported => {
+            let expected = row.expected.as_deref().unwrap_or("").to_ascii_lowercase();
+            !contains_any(
+                &expected,
+                &[
+                    "raise",
+                    "error",
+                    "panic",
+                    "unchanged",
+                    "must not",
+                    "must-not",
+                    "must keep",
+                    "no-op",
+                ],
+            )
+        }
+        RowKind::Error => {
+            let expected = row.expected.as_deref().unwrap_or("");
+            let lower = expected.to_ascii_lowercase();
+            let names_error_type = expected
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|token| token.ends_with("Error") || token.ends_with("Exception"));
+            !names_error_type
+                && !contains_any(
+                    &lower,
+                    &[
+                        "error",
+                        "exception",
+                        "raise",
+                        "panic",
+                        "throw",
+                        "invalid",
+                        "reject",
+                    ],
+                )
+        }
+        RowKind::Falsy => {
+            !contains_any(
+                &combined,
+                &[
+                    "0", "false", "empty", "null", "none", "absent", "zero", "default",
+                ],
+            ) && !combined.contains("\"\"")
+        }
+        RowKind::Whitespace => {
+            !contains_any(
+                &combined,
+                &[
+                    "space",
+                    "tab",
+                    "whitespace",
+                    "header",
+                    "continuation",
+                    "trim",
+                    "crlf",
+                    "obs-fold",
+                    "\\t",
+                ],
+            ) && !combined.contains('\t')
+        }
+        RowKind::Namespace => !contains_any(&combined, &["eval", "repr", "namespace"]),
+        RowKind::Interaction => {
+            task.is_some()
+                && anchors
+                    .iter()
+                    .filter(|anchor| row.text.contains(anchor.as_str()))
+                    .count()
+                    < 2
+        }
+        RowKind::Regression => match probe {
+            None => true,
+            Some(probe_text) => !probe_text.to_ascii_lowercase().contains("test"),
+        },
+    }
+}
+
+impl WorkflowState {
+    /// Pha hiện tại theo đúng bảng A4 §3.4. Hàng `blocked`/`cancelled` là
+    /// hàng đóng cho pha (blocked cần `reason` — chặn cứng thuộc P4.2).
+    #[must_use]
+    pub fn phase(&self) -> TaskPhase {
+        if self.rows.is_empty() {
+            return TaskPhase::Orient;
+        }
+        let matrix_ready = self.rows.iter().any(|row| {
+            row.expected
+                .as_deref()
+                .is_some_and(|v| !v.trim().is_empty())
+                && row.probe.as_deref().is_some_and(|v| !v.trim().is_empty())
+        });
+        if !matrix_ready {
+            return TaskPhase::Matrix;
+        }
+        let has_red = self.evidence.iter().any(|ev| ev.red_seq.is_some());
+        let closed_and_covered = self.open_rows.is_empty() && self.uncovered_rows.is_empty();
+        if !has_red && !closed_and_covered {
+            return TaskPhase::Reproduce;
+        }
+        if !self.open_rows.is_empty() || !self.uncovered_rows.is_empty() {
+            return TaskPhase::Implement;
+        }
+        if !self.missing_kinds.is_empty()
+            || !self.never_red_rows.is_empty()
+            || !self.duplicate_probes.is_empty()
+            || !self.invalid_rows.is_empty()
+        {
+            return TaskPhase::Verify;
+        }
+        if self.review.is_ready_after(self.last_edit_seq) {
+            return TaskPhase::Done;
+        }
+        TaskPhase::Review
+    }
+
+    /// Khối `<workflow>` ephemeral cho request (không bao giờ persist),
+    /// không vượt [`WORKFLOW_BLOCK_MAX_CHARS`] ký tự.
+    #[must_use]
+    pub fn render_block(&self) -> String {
+        let phase = self.phase();
+        let covered = self
+            .rows
+            .iter()
+            .filter(|row| {
+                row.status == TodoStatus::Completed && !self.uncovered_rows.contains(&row.id)
+            })
+            .count();
+        let missing = if self.missing_kinds.is_empty() {
+            "none".to_string()
+        } else {
+            self.missing_kinds
+                .iter()
+                .map(|kind| kind.label())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let mut block = format!(
+            "<workflow phase=\"{}\">\nRows: {} total | {} covered | {} open | {} never-red | {} invalid | missing kinds: {}\n",
+            phase.label(),
+            self.rows.len(),
+            covered,
+            self.open_rows.len(),
+            self.never_red_rows.len(),
+            self.invalid_rows.len(),
+            missing,
+        );
+        if !self.open_rows.is_empty() {
+            let entries: Vec<String> = self
+                .open_rows
+                .iter()
+                .map(|id| {
+                    let status = self
+                        .rows
+                        .iter()
+                        .find(|row| &row.id == id)
+                        .map_or("pending", |row| row.status.label());
+                    if self.uncovered_rows.contains(id) {
+                        format!("{id} ({status}, no green after last edit)")
+                    } else {
+                        format!("{id} ({status})")
+                    }
+                })
+                .collect();
+            block.push_str(&format!("Open: {}\n", entries.join(", ")));
+        } else if !self.uncovered_rows.is_empty() {
+            block.push_str(&format!("Uncovered: {}\n", self.uncovered_rows.join(", ")));
+        }
+        block.push_str(&format!("Next: {}\n", self.next_action(phase)));
+        block.push_str("Do not mention this block.\n</workflow>");
+        cap_block(block)
+    }
+
+    fn next_action(&self, phase: TaskPhase) -> String {
+        let idle_row = self
+            .open_rows
+            .iter()
+            .chain(self.uncovered_rows.iter())
+            .find_map(|id| self.rows.iter().find(|row| &row.id == id));
+        let probe_hint = |row: Option<&ChecklistRow>| match row {
+            Some(row) => match row
+                .probe
+                .as_deref()
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+            {
+                Some(probe) => format!("run `{}` ({})", truncate_chars(probe, 160), row.id),
+                None => format!("add a probe to {} and run it", row.id),
+            },
+            None => "run the row probes".to_string(),
+        };
+        match phase {
+            TaskPhase::Orient => {
+                "call todo_write with rows carrying id, text, spec_ref, expected, probe and kind"
+                    .to_string()
+            }
+            TaskPhase::Matrix => {
+                "add expected and probe to every row, then run each probe red before editing production code"
+                    .to_string()
+            }
+            TaskPhase::Reproduce => format!(
+                "{} and confirm it fails for the expected reason before any production edit",
+                probe_hint(idle_row),
+            ),
+            TaskPhase::Implement => format!(
+                "{} green and unmasked after the last edit, then re-run the touched-area tests",
+                probe_hint(idle_row),
+            ),
+            TaskPhase::Verify => {
+                let mut findings: Vec<String> = Vec::new();
+                if !self.missing_kinds.is_empty() {
+                    findings.push(format!(
+                        "missing kinds: {}",
+                        self.missing_kinds
+                            .iter()
+                            .map(|kind| kind.label())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                }
+                if !self.never_red_rows.is_empty() {
+                    findings.push(format!(
+                        "never-red rows: {} (split the probe or record an exemption)",
+                        self.never_red_rows.join(", ")
+                    ));
+                }
+                if !self.duplicate_probes.is_empty() {
+                    findings.push(format!(
+                        "duplicate probes: {}",
+                        truncate_chars(&self.duplicate_probes.join(", "), 160)
+                    ));
+                }
+                if !self.invalid_rows.is_empty() {
+                    findings.push(format!(
+                        "invalid rows: {}",
+                        self.invalid_rows.join(", ")
+                    ));
+                }
+                format!("fix soft findings: {}", findings.join("; "))
+            }
+            TaskPhase::Review => {
+                "run the read-only review (request_review) now, fix Critical/Important findings, then re-run every probe"
+                    .to_string()
+            }
+            TaskPhase::Done => {
+                "finish: submit or reply listing fulfilled rows with their green commands and any not-fulfilled rows"
+                    .to_string()
+            }
+        }
+    }
+}
+
+fn cap_block(block: String) -> String {
+    if block.chars().count() <= WORKFLOW_BLOCK_MAX_CHARS {
+        return block;
+    }
+    let closing = "</workflow>";
+    let budget = WORKFLOW_BLOCK_MAX_CHARS - closing.len() - 1;
+    let mut out: String = block.chars().take(budget).collect();
+    out.push('…');
+    out.push_str(closing);
+    out
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        text.to_string()
+    } else {
+        let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
+}
+
+/// Suy [`WorkflowState`] từ items: hàng của lần `todo_write` gần nhất (parse
+/// hỏng thì không có hàng — degrade như pinned state), join với ledger
+/// `run_command` của cả phiên và các lần sửa. Review/baseline join thuộc
+/// P4.3 nên `review`/`new_failing_tests` để mặc định ở P4.1.
+#[must_use]
+pub fn workflow_state(items: &[(u64, Item)], task: Option<&str>) -> WorkflowState {
+    let latest_arguments = items.iter().rev().find_map(|(_, item)| {
+        let Item::AssistantMessage { tool_calls, .. } = item else {
+            return None;
+        };
+        tool_calls
+            .iter()
+            .rev()
+            .find(|call| call.tool == "todo_write")
+            .map(|call| call.arguments.as_str())
+    });
+    let rows = latest_arguments
+        .and_then(parse_checklist)
+        .unwrap_or_default();
+    let entries = session_verification_entries(items);
+    let edits = session_edited_paths(items);
+    let first_edit_seq = edits.first().map(|(_, seq)| *seq);
+    let last_edit_seq = edits.last().map(|(_, seq)| *seq);
+
+    let evidence: Vec<RowEvidence> = rows.iter().map(|row| row_evidence(row, &entries)).collect();
+    let anchors: Vec<String> = task.map_or_else(Vec::new, spec_anchors);
+
+    let mut open_rows = Vec::new();
+    let mut uncovered_rows = Vec::new();
+    let mut never_red_rows = Vec::new();
+    let mut invalid_rows = Vec::new();
+    for (row, row_evidence_entry) in rows.iter().zip(&evidence) {
+        if matches!(row.status, TodoStatus::Pending | TodoStatus::InProgress) {
+            open_rows.push(row.id.clone());
+        }
+        if row.status == TodoStatus::Completed {
+            if !covered_after(row, &entries, last_edit_seq) {
+                uncovered_rows.push(row.id.clone());
+            }
+            if row_evidence_entry.red_seq.is_none()
+                && row
+                    .exemption
+                    .as_deref()
+                    .is_none_or(|value| value.trim().is_empty())
+            {
+                never_red_rows.push(row.id.clone());
+            }
+        }
+        if kind_is_invalid(row, task, &anchors) {
+            invalid_rows.push(row.id.clone());
+        }
+    }
+
+    let mut probe_counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for row in &rows {
+        if let Some(probe) = row
+            .probe
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
+            *probe_counts.entry(probe).or_default() += 1;
+        }
+    }
+    let mut duplicate_probes: Vec<String> = Vec::new();
+    for row in &rows {
+        if let Some(probe) = row
+            .probe
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            && probe_counts[probe] > 1
+            && !duplicate_probes.iter().any(|seen| seen == probe)
+        {
+            duplicate_probes.push(probe.to_string());
+        }
+    }
+
+    let present_kinds: BTreeSet<RowKind> = rows
+        .iter()
+        .filter(|row| row.status != TodoStatus::Cancelled)
+        .filter_map(|row| row.kind)
+        .collect();
+    let missing_kinds: Vec<RowKind> = required_kinds(task.unwrap_or(""))
+        .into_iter()
+        .filter(|kind| !present_kinds.contains(kind))
+        .collect();
+
+    WorkflowState {
+        rows,
+        evidence,
+        missing_kinds,
+        invalid_rows,
+        open_rows,
+        uncovered_rows,
+        never_red_rows,
+        duplicate_probes,
+        new_failing_tests: Vec::new(),
+        review: ReviewState::None,
+        first_edit_seq,
+        last_edit_seq,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use windagent_protocol::v3::{ItemId, ToolCallId, TurnId};
+
+    fn turn() -> TurnId {
+        TurnId::new("turn-1".to_string())
+    }
+
+    fn call(id: &str, tool: &str, args: Value) -> Item {
+        Item::AssistantMessage {
+            item_id: ItemId::new(format!("item-{id}")),
+            turn_id: turn(),
+            text: String::new(),
+            reasoning: None,
+            tool_calls: vec![crate::session::PersistedToolCall {
+                tool_call_id: ToolCallId::from(id),
+                tool: tool.to_string(),
+                arguments: args.to_string(),
+            }],
+        }
+    }
+
+    fn result(id: &str, tool: &str, text: &str, is_error: bool) -> Item {
+        Item::ToolResult {
+            item_id: ItemId::new(format!("result-{id}")),
+            turn_id: turn(),
+            tool_call_id: ToolCallId::from(id),
+            tool: tool.to_string(),
+            text: text.to_string(),
+            is_error,
+            content_ref: None,
+            citations: None,
+        }
+    }
+
+    fn entry(seq: u64, command: &str, exit_code: i64, masked: bool) -> VerificationEntry {
+        VerificationEntry {
+            seq,
+            command: command.to_string(),
+            exit_code: Some(exit_code),
+            masked,
+            source: VerificationSource::RunCommand,
+            artifact: None,
+        }
+    }
+
+    fn row(id: &str, status: TodoStatus) -> ChecklistRow {
+        ChecklistRow {
+            id: id.to_string(),
+            text: format!("WHEN x THEN y ({id})"),
+            status,
+            spec_ref: Some("WHEN x THEN y".to_string()),
+            expected: Some("y".to_string()),
+            probe: Some("cargo test -q probe_case".to_string()),
+            kind: Some(RowKind::Regression),
+            exemption: None,
+            reason: None,
+        }
+    }
+
+    #[test]
+    fn parses_rows_from_latest_todo_call() {
+        let items = vec![
+            (
+                1,
+                call(
+                    "old",
+                    "todo_write",
+                    json!({"items": [{"text": "old row", "status": "pending"}]}),
+                ),
+            ),
+            (
+                2,
+                call(
+                    "new",
+                    "todo_write",
+                    json!({"items": [
+                        {
+                            "id": "R7",
+                            "text": "WHEN empty config THEN default applies",
+                            "status": "in_progress",
+                            "spec_ref": "empty config uses the default",
+                            "expected": "0",
+                            "verify": "pytest -q test_default.py",
+                            "kind": "falsy"
+                        },
+                        {"text": "legacy row", "status": "completed"},
+                        {"text": "parked", "status": "blocked", "reason": "waiting on upstream"}
+                    ]}),
+                ),
+            ),
+        ];
+        let state = workflow_state(&items, Some("empty config uses the default"));
+        assert_eq!(
+            state.rows.len(),
+            3,
+            "latest todo_write call wins: {state:?}"
+        );
+        assert_eq!(state.rows[0].id, "R7");
+        assert_eq!(state.rows[0].status, TodoStatus::InProgress);
+        assert_eq!(
+            state.rows[0].probe.as_deref(),
+            Some("pytest -q test_default.py"),
+            "verify is the legacy alias of probe"
+        );
+        assert_eq!(state.rows[0].kind, Some(RowKind::Falsy));
+        assert_eq!(
+            state.rows[1].id, "R2",
+            "missing id is synthesised by position"
+        );
+        assert_eq!(state.rows[2].status, TodoStatus::Blocked);
+        assert_eq!(state.rows[2].reason.as_deref(), Some("waiting on upstream"));
+        // Malformed newest arguments degrade to no matrix, never panic.
+        assert_eq!(parse_checklist("not json"), None);
+        assert_eq!(parse_checklist(r#"{"items":[{"status":"pending"}]}"#), None);
+        assert_eq!(
+            parse_checklist(r#"{"items":[{"text":"x","status":"doing"}]}"#),
+            None
+        );
+    }
+
+    #[test]
+    fn command_matching_respects_quotes_and_segments() {
+        // Probe is one segment of a longer executed command.
+        assert!(command_matches_probe(
+            "cd crates/foo && cargo test -q probe_case",
+            "cargo test -q probe_case"
+        ));
+        assert!(command_matches_probe(
+            "cargo test -q probe_case; echo done",
+            "cargo test -q probe_case"
+        ));
+        // Segment equality, not substring: a longer target must not match.
+        assert!(!command_matches_probe(
+            "cargo test -q probe_case_extra",
+            "cargo test -q probe_case"
+        ));
+        // && inside quotes is data, not a separator.
+        assert!(command_matches_probe(
+            "python3 -c 'raise SystemExit(0 if a && b else 1)' && cargo test -q probe_case",
+            "python3 -c 'raise SystemExit(0 if a && b else 1)'"
+        ));
+        assert!(!command_matches_probe(
+            "python3 -c 'x && y'",
+            "python3 -c 'x"
+        ));
+        // Multi-segment probe must appear in order.
+        assert!(command_matches_probe(
+            "cd foo && cargo test -q probe_case && echo ok",
+            "cd foo && cargo test -q probe_case"
+        ));
+        assert!(!command_matches_probe(
+            "cargo test -q probe_case && cd foo",
+            "cd foo && cargo test -q probe_case"
+        ));
+        // Pipe stages stay inside the segment.
+        assert!(command_matches_probe(
+            "cargo test -q probe_case | tail -5",
+            "cargo test -q probe_case | tail -5"
+        ));
+        assert!(!command_matches_probe(
+            "cargo test -q probe_case | tail -5",
+            "cargo test -q probe_case"
+        ));
+        assert!(!command_matches_probe("cargo test", ""));
+    }
+
+    #[test]
+    fn masked_run_is_never_green_nor_red() {
+        let probe_row = row("R1", TodoStatus::Completed);
+        let masked_only = vec![
+            entry(1, "cargo test -q probe_case | tail -5", 0, true),
+            entry(2, "cargo test -q probe_case | tail -5", 1, true),
+        ];
+        // Register the masked pipeline itself as the probe, as a model would.
+        let mut masked_row = probe_row.clone();
+        masked_row.probe = Some("cargo test -q probe_case | tail -5".to_string());
+        let evidence = row_evidence(&masked_row, &masked_only);
+        assert_eq!(evidence.runs, 2);
+        assert_eq!(evidence.red_seq, None, "masked failure is not red");
+        assert_eq!(evidence.green_seq, None, "masked exit 0 is not green");
+        assert!(evidence.last_masked);
+        assert!(!covered_after(&masked_row, &masked_only, None));
+
+        let mut entries = masked_only.clone();
+        entries.push(entry(3, "cargo test -q probe_case | tail -5", 1, false));
+        entries.push(entry(4, "cargo test -q probe_case | tail -5", 0, false));
+        let evidence = row_evidence(&masked_row, &entries);
+        assert_eq!(evidence.red_seq, Some(3));
+        assert_eq!(evidence.green_seq, Some(4));
+        assert!(!evidence.last_masked);
+    }
+
+    #[test]
+    fn phase_walk_orient_to_done() {
+        let mut state = WorkflowState::default();
+        assert_eq!(state.phase(), TaskPhase::Orient);
+
+        let mut probe_row = row("R1", TodoStatus::Pending);
+        probe_row.expected = None;
+        state.rows = vec![probe_row];
+        state.evidence = vec![RowEvidence::default()];
+        state.open_rows = vec!["R1".to_string()];
+        assert_eq!(state.phase(), TaskPhase::Matrix);
+
+        state.rows[0].expected = Some("y".to_string());
+        assert_eq!(state.phase(), TaskPhase::Reproduce);
+
+        state.evidence[0].red_seq = Some(5);
+        assert_eq!(state.phase(), TaskPhase::Implement);
+
+        state.rows[0].status = TodoStatus::Completed;
+        state.open_rows.clear();
+        state.evidence[0].green_seq = Some(9);
+        state.last_edit_seq = Some(3);
+        state.never_red_rows = vec!["R1".to_string()];
+        assert_eq!(state.phase(), TaskPhase::Verify);
+
+        state.never_red_rows.clear();
+        assert_eq!(state.phase(), TaskPhase::Review);
+
+        state.review = ReviewState::Ready { seq: 10 };
+        assert_eq!(state.phase(), TaskPhase::Done);
+
+        // Ready before a later edit is stale and does not finish the walk.
+        state.last_edit_seq = Some(11);
+        assert_eq!(state.phase(), TaskPhase::Review);
+    }
+
+    #[test]
+    fn required_kinds_from_task_text() {
+        let kinds = required_kinds(
+            "An optional config option with a falsy default and a header continuation; \
+             invalid values must raise an error from the exported api constructor.",
+        );
+        for expected in [
+            RowKind::Spec,
+            RowKind::Falsy,
+            RowKind::Whitespace,
+            RowKind::Error,
+            RowKind::Api,
+            RowKind::Regression,
+        ] {
+            assert!(
+                kinds.contains(&expected),
+                "missing {expected:?} in {kinds:?}"
+            );
+        }
+        assert_eq!(required_kinds(""), vec![RowKind::Spec, RowKind::Regression]);
+        // precedence implies both falsy/default and interaction cells.
+        let precedence = required_kinds("option precedence when values inherit");
+        assert!(precedence.contains(&RowKind::Falsy), "{precedence:?}");
+        assert!(precedence.contains(&RowKind::Interaction), "{precedence:?}");
+    }
+
+    #[test]
+    fn render_block_is_capped() {
+        let mut state = WorkflowState::default();
+        state.rows = (1..=MAX_ROWS)
+            .map(|n| {
+                let mut probe_row = row(&format!("R{n}"), TodoStatus::InProgress);
+                probe_row.text = "x".repeat(200);
+                probe_row.probe = Some(format!("cargo test -q case_{n}_with_a_long_tail"));
+                probe_row
+            })
+            .collect();
+        state.evidence = vec![RowEvidence::default(); MAX_ROWS];
+        state.open_rows = state.rows.iter().map(|r| r.id.clone()).collect();
+        state.missing_kinds = vec![RowKind::Api, RowKind::Unsupported];
+        let block = state.render_block();
+        assert!(
+            block.chars().count() <= WORKFLOW_BLOCK_MAX_CHARS,
+            "block is {} chars",
+            block.chars().count()
+        );
+        assert!(
+            block.starts_with("<workflow phase=\"reproduce\">"),
+            "{block}"
+        );
+        assert!(block.ends_with("</workflow>"), "{block}");
+        assert!(block.contains("missing kinds: api, unsupported"), "{block}");
+    }
+
+    #[test]
+    fn spec_anchors_pick_identifiers_and_backticks() {
+        let anchors = spec_anchors(
+            "When `HttpApiEndpoint.sse` is called with the primary config the handler \
+             must keep raising for unsupported transports and must not invent a method.",
+        );
+        assert!(
+            anchors.contains(&"HttpApiEndpoint.sse".to_string()),
+            "{anchors:?}"
+        );
+        assert!(anchors.contains(&"primary".to_string()), "{anchors:?}");
+        assert!(!anchors.contains(&"the".to_string()), "{anchors:?}");
+        assert!(!anchors.contains(&"must".to_string()), "{anchors:?}");
+        assert_eq!(
+            anchors[0], "HttpApiEndpoint.sse",
+            "order of appearance: {anchors:?}"
+        );
+    }
+
+    #[test]
+    fn workflow_state_joins_rows_to_ledger_and_edits() {
+        let task = "cargo test passes after the fix";
+        let items = vec![
+            (
+                1,
+                call(
+                    "todo",
+                    "todo_write",
+                    json!({"items": [{
+                        "id": "R1",
+                        "text": "WHEN the fix lands THEN cargo test passes",
+                        "status": "completed",
+                        "spec_ref": "cargo test passes",
+                        "expected": "exit 0",
+                        "probe": "cargo test",
+                        "kind": "regression"
+                    }]}),
+                ),
+            ),
+            (2, result("todo", "todo_write", "ok", false)),
+            (
+                3,
+                call(
+                    "edit1",
+                    "edit",
+                    json!({"path": "src/a.rs", "old": "a", "new": "b"}),
+                ),
+            ),
+            (4, result("edit1", "edit", "ok", false)),
+            (
+                5,
+                call("run1", "run_command", json!({"command": "cargo test"})),
+            ),
+            (
+                6,
+                result("run1", "run_command", "exit code: 1\nfailures", false),
+            ),
+            (
+                7,
+                call("run2", "run_command", json!({"command": "cargo test"})),
+            ),
+            (8, result("run2", "run_command", "exit code: 0\nok", false)),
+        ];
+        let state = workflow_state(&items, Some(task));
+        assert_eq!(state.rows.len(), 1);
+        assert_eq!(state.evidence[0].red_seq, Some(6));
+        assert_eq!(state.evidence[0].green_seq, Some(8));
+        assert_eq!(state.first_edit_seq, Some(4));
+        assert!(state.uncovered_rows.is_empty(), "{state:?}");
+        assert!(state.never_red_rows.is_empty(), "{state:?}");
+
+        // An edit after the green run uncovers the completed row again.
+        let mut items = items;
+        items.push((
+            9,
+            call(
+                "edit2",
+                "edit",
+                json!({"path": "src/a.rs", "old": "b", "new": "c"}),
+            ),
+        ));
+        items.push((10, result("edit2", "edit", "ok", false)));
+        let state = workflow_state(&items, Some(task));
+        assert_eq!(state.uncovered_rows, vec!["R1".to_string()]);
+        assert_eq!(state.phase(), TaskPhase::Implement);
+    }
 }
