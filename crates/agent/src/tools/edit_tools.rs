@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use windagent_policy::Action;
-use windagent_protocol::v3::{ToolKind, VersionToken};
+use windagent_protocol::v3::{SessionMode, ToolKind, VersionToken};
 use windagent_workspace::changeset::{ChangeSetDraft, ChangeSetMeta, Edit};
 use windagent_workspace::paths::path_string;
 use windagent_workspace::read::ReadResult;
@@ -63,6 +63,14 @@ impl Tool for ApplyPatch {
                 Ok(params) => params,
                 Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
             };
+            let added_lines: Vec<&str> = params
+                .patch
+                .lines()
+                .filter_map(|line| line.strip_prefix('+'))
+                .collect();
+            if contains_omission_placeholder(&added_lines.join("\n")) {
+                return ToolOutcome::error(omission_error("patch added lines"));
+            }
             for (target, _) in patch_targets(&params.patch) {
                 if let Err(error) = check_edit_target(ctx, &target) {
                     return ToolOutcome::error(error);
@@ -148,6 +156,9 @@ impl Tool for EditTool {
             };
             if let Err(error) = check_edit_target(ctx, &params.path) {
                 return ToolOutcome::error(error);
+            }
+            if contains_omission_placeholder(&params.new_string) {
+                return ToolOutcome::error(omission_error("new_string"));
             }
             let resolved = match ctx.resolve(&params.path) {
                 Ok(resolved) => resolved,
@@ -240,6 +251,9 @@ impl Tool for WriteFile {
                 Ok(params) => params,
                 Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
             };
+            if contains_omission_placeholder(&params.content) {
+                return ToolOutcome::error(omission_error("content"));
+            }
             if let Some(scratch) = vm_scratch_path(&params.path) {
                 if ctx.vm.is_none() {
                     return ToolOutcome::error(no_vm_absolute_path_error(&params.path));
@@ -337,6 +351,42 @@ struct Summary {
     notice: Option<String>,
 }
 
+/// Chính sách lỗi LSP mới khi sửa tệp (`WINDAGENT_EDIT_NEW_ERRORS`):
+/// `block` từ chối commit, `warn` commit rồi báo lỗi, `off` bỏ qua kiểm tra.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EditNewErrors {
+    Block,
+    Warn,
+    Off,
+}
+
+const EDIT_NEW_ERRORS_ENV: &str = "WINDAGENT_EDIT_NEW_ERRORS";
+
+fn parse_edit_new_errors(value: &str) -> Option<EditNewErrors> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "block" => Some(EditNewErrors::Block),
+        "warn" => Some(EditNewErrors::Warn),
+        "off" => Some(EditNewErrors::Off),
+        _ => None,
+    }
+}
+
+fn edit_new_errors_policy(ctx: &ToolContext) -> EditNewErrors {
+    // Ghi chú cho lead: `session/mod.rs` do P1.2 sửa song song nên P2.4 không
+    // đặt field/policy ở đó; đọc env + mode của phiên ngay tại đường sửa này.
+    // Hành vi mặc định: `block` ở Autonomous, `warn` ở mode tương tác.
+    if let Ok(value) = std::env::var(EDIT_NEW_ERRORS_ENV)
+        && let Some(policy) = parse_edit_new_errors(&value)
+    {
+        return policy;
+    }
+    if ctx.session.mode().unwrap_or_default() == SessionMode::Autonomous {
+        EditNewErrors::Block
+    } else {
+        EditNewErrors::Warn
+    }
+}
+
 pub(super) async fn commit_edit(
     ctx: &ToolContext,
     changeset: ChangeSet,
@@ -347,12 +397,29 @@ pub(super) async fn commit_edit(
     if ctx.cancel.is_cancelled() {
         return Err(WorkspaceError::InvalidParams("Edit cancelled".into()));
     }
+    let policy = edit_new_errors_policy(ctx);
+    let proposed_errors = if policy == EditNewErrors::Off {
+        Vec::new()
+    } else {
+        match &diagnostics {
+            Some(pending) => super::lsp_diagnostics::check_proposed(ctx, pending, &changeset).await,
+            None => Vec::new(),
+        }
+    };
+    if policy == EditNewErrors::Block && !proposed_errors.is_empty() {
+        // Chưa commit: tệp trên đĩa giữ nguyên từng byte.
+        return Err(WorkspaceError::InvalidParams(format!(
+            "Edit not applied: it would introduce {} new LSP error(s):\n{}\nFix the root cause or re-read the file and make a smaller edit.",
+            proposed_errors.len(),
+            proposed_errors.join("\n")
+        )));
+    }
     let for_record = changeset.clone();
     ctx.workspace.commit(changeset).await?;
     ctx.session
         .forget_versions(paths.iter().map(String::as_str));
     let (new_errors, ()) = tokio::join!(
-        super::lsp_diagnostics::after_commit(ctx, diagnostics),
+        super::lsp_diagnostics::after_commit(ctx, diagnostics, Some(proposed_errors)),
         ctx.record_changeset(&for_record),
     );
     refresh_versions(ctx, paths);
@@ -363,10 +430,85 @@ pub(super) async fn commit_edit(
     Ok(())
 }
 
+fn omission_error(field: &str) -> String {
+    format!(
+        "{field} contains an omission placeholder (\"... existing code ...\"). Provide the exact literal replacement text."
+    )
+}
+
+/// True khi một dòng là placeholder lược bớt thay vì mã thật, ví dụ
+/// `// ... existing code ...` hay `(rest of methods ...)`. Spread hợp lệ như
+/// `{...existing}` không bị chặn: cụm lược bớt cần dấu cách sau `...` hoặc
+/// nằm trong dòng chú thích.
+fn contains_omission_placeholder(text: &str) -> bool {
+    const PHRASES: &[&str] = &[
+        "... existing",
+        "existing code ...",
+        "... unchanged",
+        "unchanged ...",
+        "... omitted",
+        "omitted for brevity",
+        "... (rest",
+        "(rest of",
+        "rest of the file",
+        "rest of the code",
+        "... previous implementation",
+        "same as before",
+    ];
+    const KEYWORDS: &[&str] = &[
+        "existing",
+        "rest of",
+        "unchanged",
+        "omitted",
+        "remaining code",
+        "same as before",
+    ];
+    text.lines().any(|raw| {
+        let lower = raw.trim().to_ascii_lowercase();
+        let is_comment = ["//", "#", "/*", "*", "<!--"]
+            .iter()
+            .any(|marker| lower.starts_with(marker));
+        let mut body = lower.as_str();
+        for marker in ["//", "/*", "<!--", "#", "*"] {
+            if let Some(rest) = body.strip_prefix(marker) {
+                body = rest.trim_start();
+                break;
+            }
+        }
+        let body = body.trim_end_matches("*/").trim_end_matches("-->").trim();
+        let has_ellipsis = body.contains("...") || body.contains('…');
+        let has_keyword = KEYWORDS.iter().any(|keyword| body.contains(keyword));
+        if is_comment {
+            // `// ...`, `# … rest of the file …`, `/* existing code unchanged */`.
+            return body == "..."
+                || body == "…"
+                || (has_ellipsis && has_keyword)
+                || PHRASES.iter().any(|phrase| body.contains(phrase));
+        }
+        // Mã thật: một dòng `...` trần là Ellipsis hợp lệ (Python stub,
+        // Protocol). Chỉ chặn dòng không phải comment khi nó là placeholder
+        // bọc dấu ba chấm có từ khóa, ví dụ `(rest of methods ...)` hoặc
+        // `... existing code ...`.
+        has_ellipsis
+            && has_keyword
+            && (body.starts_with("...")
+                || body.starts_with('…')
+                || body.starts_with('(')
+                || body.starts_with('['))
+    })
+}
+
+const MAX_DIFF_LINES: usize = 60;
+const MAX_DIFF_HUNKS_PER_OP: usize = 3;
+const MAX_DIFF_LINE_CHARS: usize = 240;
+
 fn changeset_summary(changeset: &ChangeSet) -> Summary {
     let mut paths = Vec::new();
     let mut text = String::new();
     let mut notice = None;
+    let mut diff_budget = MAX_DIFF_LINES;
+    let mut any_diff = false;
+    let mut truncated = false;
     for op in &changeset.ops {
         let path = path_string(&op.path);
         paths.push(path.clone());
@@ -383,11 +525,179 @@ fn changeset_summary(changeset: &ChangeSet) -> Summary {
         if op.kind == windagent_workspace::OpKind::Delete {
             notice = Some("Tệp đã bị xoá theo yêu cầu.".to_string());
         }
+        let (diff, op_truncated) = render_op_diff(op, &path, &mut diff_budget);
+        if !diff.is_empty() {
+            any_diff = true;
+        }
+        truncated |= op_truncated;
+        text.push_str(&diff);
+        if let Some(warning) = removal_warning(op, &path) {
+            text.push_str(&warning);
+            text.push('\n');
+        }
+    }
+    if any_diff {
+        if truncated {
+            text.push_str("[diff truncated: showing only the first hunks up to the 60-line cap; run `git diff` to see the full change]\n");
+        }
+        text.push_str(
+            "\nReview the diff above. If it is not the change you intended, edit again now; do not re-read the whole file.\n",
+        );
     }
     Summary {
         paths,
         text,
         notice,
+    }
+}
+
+fn removal_warning(op: &windagent_workspace::ChangeSetOp, path: &str) -> Option<String> {
+    if op.kind == windagent_workspace::OpKind::Delete || op.removed == 0 {
+        return None;
+    }
+    let post_lines = op.new_bytes.as_ref().map_or(0, |bytes| {
+        String::from_utf8_lossy(bytes).lines().count() as u64
+    });
+    // Số dòng trước sửa = dòng sau sửa - dòng thêm + dòng xoá (theo hunks).
+    let old_total = post_lines
+        .saturating_sub(op.added)
+        .saturating_add(op.removed);
+    if old_total == 0 {
+        return None;
+    }
+    let percent = op.removed * 100 / old_total;
+    if percent > 30 {
+        Some(format!(
+            "Warning: this edit removed {percent}% of {path}; if that was not intended, revert and make a smaller edit."
+        ))
+    } else {
+        None
+    }
+}
+
+/// Render numbered diff cho một op: tối đa 3 hunks/op và tổng
+/// [`MAX_DIFF_LINES`] dòng toàn ChangeSet (`budget` dùng chung, trừ dần).
+/// Trả `(text, truncated)` — `truncated` khi còn hunk/dòng chưa hiển thị.
+fn render_op_diff(
+    op: &windagent_workspace::ChangeSetOp,
+    path: &str,
+    budget: &mut usize,
+) -> (String, bool) {
+    let mut out = String::new();
+    let mut truncated = false;
+    for (hunk_index, hunk) in op.hunks.iter().enumerate() {
+        if hunk_index >= MAX_DIFF_HUNKS_PER_OP || *budget == 0 {
+            truncated = true;
+            break;
+        }
+        if !push_diff_line(
+            &mut out,
+            budget,
+            None,
+            None,
+            &format!(
+                "@@ -{},{} +{},{} @@ ({path})",
+                hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines
+            ),
+        ) {
+            truncated = true;
+            break;
+        }
+        let before_lines: Vec<&str> = hunk.match_before.lines().collect();
+        let before_start = hunk.new_start.saturating_sub(before_lines.len() as u64);
+        for (offset, line) in before_lines.iter().enumerate() {
+            if !push_diff_line(
+                &mut out,
+                budget,
+                Some(before_start + offset as u64),
+                Some(' '),
+                line,
+            ) {
+                truncated = true;
+                break;
+            }
+        }
+        if truncated {
+            break;
+        }
+        for (offset, line) in hunk.old_text.lines().enumerate() {
+            if !push_diff_line(
+                &mut out,
+                budget,
+                Some(hunk.old_start + offset as u64),
+                Some('-'),
+                line,
+            ) {
+                truncated = true;
+                break;
+            }
+        }
+        if truncated {
+            break;
+        }
+        for (offset, line) in hunk.new_text.lines().enumerate() {
+            if !push_diff_line(
+                &mut out,
+                budget,
+                Some(hunk.new_start + offset as u64),
+                Some('+'),
+                line,
+            ) {
+                truncated = true;
+                break;
+            }
+        }
+        if truncated {
+            break;
+        }
+        let after_start = hunk.new_start + hunk.new_lines;
+        for (offset, line) in hunk.match_after.lines().enumerate() {
+            if !push_diff_line(
+                &mut out,
+                budget,
+                Some(after_start + offset as u64),
+                Some(' '),
+                line,
+            ) {
+                truncated = true;
+                break;
+            }
+        }
+        if truncated {
+            break;
+        }
+    }
+    (out, truncated)
+}
+
+/// Thêm một dòng diff nếu còn ngân sách; `false` khi đã hết 60 dòng.
+fn push_diff_line(
+    out: &mut String,
+    budget: &mut usize,
+    number: Option<u64>,
+    sign: Option<char>,
+    text: &str,
+) -> bool {
+    if *budget == 0 {
+        return false;
+    }
+    *budget -= 1;
+    let text = clip_diff_line(text.trim_end_matches('\r'));
+    match (number, sign) {
+        (Some(number), Some(sign)) => {
+            out.push_str(&format!("{number:>4} {sign} {text}\n"));
+        }
+        _ => out.push_str(&format!("{text}\n")),
+    }
+    true
+}
+
+fn clip_diff_line(text: &str) -> String {
+    if text.chars().count() <= MAX_DIFF_LINE_CHARS {
+        text.to_string()
+    } else {
+        let clipped: String = text.chars().take(MAX_DIFF_LINE_CHARS).collect();
+        format!("{clipped}…")
     }
 }
 
@@ -426,6 +736,42 @@ fn commit_error(error: WorkspaceError) -> String {
 mod tests {
     use super::*;
     use crate::tools::Tool;
+
+    #[test]
+    fn omission_placeholders_are_detected_without_flagging_spread() {
+        assert!(contains_omission_placeholder(
+            "fn a() {}\n// ... existing code ..."
+        ));
+        assert!(contains_omission_placeholder("# ... rest of the file ..."));
+        assert!(contains_omission_placeholder("(rest of methods ...)"));
+        assert!(contains_omission_placeholder("// ...\n"));
+        // Python Ellipsis / stub bodies are real code.
+        assert!(!contains_omission_placeholder("...\n"));
+        assert!(!contains_omission_placeholder(
+            "    def f(self) -> int: ...\n"
+        ));
+        assert!(!contains_omission_placeholder(
+            "doc = \"read the rest of the file\"\n"
+        ));
+        assert!(!contains_omission_placeholder(
+            "const x = { ...existing, id: 1 };"
+        ));
+        assert!(!contains_omission_placeholder(
+            "fn a() { let b = foo(...args); }"
+        ));
+        assert!(!contains_omission_placeholder(
+            "let label = \"waiting...\";"
+        ));
+    }
+
+    #[test]
+    fn edit_new_errors_env_parsing() {
+        assert_eq!(parse_edit_new_errors("block"), Some(EditNewErrors::Block));
+        assert_eq!(parse_edit_new_errors(" WARN "), Some(EditNewErrors::Warn));
+        assert_eq!(parse_edit_new_errors("off"), Some(EditNewErrors::Off));
+        assert_eq!(parse_edit_new_errors("bogus"), None);
+        assert_eq!(parse_edit_new_errors(""), None);
+    }
 
     #[test]
     fn edit_descriptions_forbid_shell_editing_and_name_the_next_step() {
