@@ -25,6 +25,12 @@
 //!   DEEP_EVAL_TIMEOUT_SECS   eval exec timeout (default 1800)
 //!   DEEP_OFFLINE_AFTER_SETUP present = vm/set_network offline after setup
 //!   DEEP_IMPORT              present = vm/import into workspace at the end
+//!   DEEP_SETUP_SNAPSHOT_DIR  reuse a post-setup snapshot dir instead of
+//!                            running setup (hash-verified; falls back to
+//!                            setup on any mismatch)
+//!   DEEP_SAVE_SETUP_SNAPSHOT snapshot dir to save post-setup scratch+work
+//!                            (and /opt/windagent/pristine) into after setup
+//!   DEEP_SNAPSHOT_ONLY       present = save snapshot, skip prompt and eval
 //!   DEEP_VM_DATA_ROOT        VM data root (sessions live under it)
 //!   DEEP_VM_RUNTIME_ROOT     nvx package root (root-workload variant)
 //!   DEEP_VM_CPUS / DEEP_VM_RAM_MIB / DEEP_VM_SCRATCH_GIB / DEEP_VM_NETWORK
@@ -32,6 +38,7 @@
 
 mod common;
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -170,6 +177,225 @@ fn parse_deep_host_env(value: Option<&str>) -> Vec<(String, String)> {
 /// The active-time clock pauses on provider waits unless disabled with `0`.
 fn pause_enabled(value: Option<&str>) -> bool {
     value.is_none_or(|v| v.trim() != "0")
+}
+
+// ---------------------------------------------------------------------------
+// P3.6: setup-once VM snapshot — pure meta/hash/disk decisions (no VM).
+// Snapshot dir layout: meta.json (written last; presence = complete),
+// scratch.ext4 (post-setup session scratch), work/ (post-setup work tree).
+// ---------------------------------------------------------------------------
+
+const SNAPSHOT_META_FILE: &str = "meta.json";
+const SNAPSHOT_SCRATCH_FILE: &str = "scratch.ext4";
+const SNAPSHOT_WORK_DIR: &str = "work";
+const SNAPSHOT_VERSION: u32 = 1;
+/// Cùng biên an toàn với `ensure_disk_space` của vm crate (512 MiB).
+const SNAPSHOT_DISK_MARGIN_BYTES: u64 = 512 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct SnapshotMeta {
+    version: u32,
+    scratch_sha256: String,
+    scratch_bytes: u64,
+    /// SHA-256 của nội dung script setup đã tạo snapshot (None = không rõ,
+    /// khi đó không so khớp).
+    setup_sha256: Option<String>,
+    /// Commit gốc guest ghi tại thời điểm lưu (nội dung
+    /// `/opt/windagent/base-commit`), để P3.4/P5.5 đối chiếu.
+    base_commit: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SnapshotFallback {
+    MissingMeta,
+    MissingScratch,
+    UnsupportedVersion,
+    SizeMismatch,
+    HashMismatch,
+    SetupMismatch,
+    DiskGuard,
+}
+
+impl SnapshotFallback {
+    fn reason(self) -> &'static str {
+        match self {
+            Self::MissingMeta => "missing-meta",
+            Self::MissingScratch => "missing-scratch",
+            Self::UnsupportedVersion => "unsupported-version",
+            Self::SizeMismatch => "size-mismatch",
+            Self::HashMismatch => "hash-mismatch",
+            Self::SetupMismatch => "setup-mismatch",
+            Self::DiskGuard => "disk-guard",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SnapshotReuse {
+    Reuse,
+    Fallback(SnapshotFallback),
+}
+
+/// Env snapshot đã lọc rỗng: không env nào đặt = không snapshot (hành vi
+/// hôm nay giữ nguyên từng chữ).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct SnapshotConfig {
+    reuse_dir: Option<PathBuf>,
+    save_dir: Option<PathBuf>,
+    only: bool,
+}
+
+fn snapshot_config(
+    reuse: Option<std::ffi::OsString>,
+    save: Option<std::ffi::OsString>,
+    only: bool,
+) -> SnapshotConfig {
+    let clean =
+        |value: Option<std::ffi::OsString>| value.filter(|v| !v.is_empty()).map(PathBuf::from);
+    SnapshotConfig {
+        reuse_dir: clean(reuse),
+        save_dir: clean(save),
+        only,
+    }
+}
+
+fn snapshot_meta_to_bytes(meta: &SnapshotMeta) -> Option<Vec<u8>> {
+    serde_json::to_vec_pretty(meta).ok()
+}
+
+fn snapshot_meta_from_bytes(bytes: &[u8]) -> Option<SnapshotMeta> {
+    serde_json::from_slice(bytes).ok()
+}
+
+fn load_snapshot_meta(dir: &Path) -> Option<SnapshotMeta> {
+    std::fs::read(dir.join(SNAPSHOT_META_FILE))
+        .ok()
+        .and_then(|bytes| snapshot_meta_from_bytes(&bytes))
+}
+
+fn sha256_hex_bytes(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Băm stream tệp lớn (scratch 6–12 GiB) theo từng khối 1 MiB.
+fn sha256_file_hex(path: &Path) -> Option<String> {
+    use sha2::Digest;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buf = [0u8; 1024 * 1024];
+    loop {
+        let read = file.read(&mut buf).ok()?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
+    }
+    Some(
+        hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+    )
+}
+
+/// Quyết định dùng lại snapshot hay chạy setup lại. Thuần: mọi đầu vào là
+/// giá trị đã đọc sẵn. Hash chỉ được tính khi kích thước khớp (lỗi kích
+/// thước đã đủ để loại, khỏi đọc 12 GiB vô ích). `setup_sha256` hiện tại
+/// vắng mặt (phase không có file setup) thì bỏ qua so khớp setup.
+fn decide_snapshot_reuse(
+    meta: Option<&SnapshotMeta>,
+    scratch_bytes: Option<u64>,
+    scratch_sha256: Option<&str>,
+    setup_sha256: Option<&str>,
+    disk_ok: bool,
+) -> SnapshotReuse {
+    let Some(meta) = meta else {
+        return SnapshotReuse::Fallback(SnapshotFallback::MissingMeta);
+    };
+    if meta.version != SNAPSHOT_VERSION {
+        return SnapshotReuse::Fallback(SnapshotFallback::UnsupportedVersion);
+    }
+    let Some(bytes) = scratch_bytes else {
+        return SnapshotReuse::Fallback(SnapshotFallback::MissingScratch);
+    };
+    if bytes != meta.scratch_bytes {
+        return SnapshotReuse::Fallback(SnapshotFallback::SizeMismatch);
+    }
+    match scratch_sha256 {
+        Some(actual) if actual == meta.scratch_sha256 => {}
+        _ => return SnapshotReuse::Fallback(SnapshotFallback::HashMismatch),
+    }
+    if let (Some(current), Some(saved)) = (setup_sha256, meta.setup_sha256.as_deref())
+        && current != saved
+    {
+        return SnapshotReuse::Fallback(SnapshotFallback::SetupMismatch);
+    }
+    if !disk_ok {
+        return SnapshotReuse::Fallback(SnapshotFallback::DiskGuard);
+    }
+    SnapshotReuse::Reuse
+}
+
+/// Chặn dùng snapshot khi ổ không đủ cho `consumers` bản sao scratch +
+/// biên an toàn. Không đo được chỗ trống (`None`) thì không chặn — giống
+/// `ensure_disk_space` của vm crate.
+fn snapshot_disk_ok(free_bytes: Option<u64>, scratch_bytes: u64, consumers: u64) -> bool {
+    let Some(free) = free_bytes else {
+        return true;
+    };
+    let needed = scratch_bytes
+        .saturating_mul(consumers.max(1))
+        .saturating_add(SNAPSHOT_DISK_MARGIN_BYTES);
+    free >= needed
+}
+
+fn disk_free_for(dir: &Path) -> Option<u64> {
+    let probe = dir
+        .ancestors()
+        .find(|p| p.exists())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    windagent_vm::disk_free_bytes(&probe)
+}
+
+/// Guest script tạo `/opt/windagent/pristine` (checkout của commit gốc,
+/// nằm trên scratch nên đi theo snapshot) + ghi `/opt/windagent/base-commit`.
+/// Commit gốc ưu tiên tag swe-base (prepare của python đặt), thiếu thì HEAD.
+/// Worktree giữ `.git` cho các probe cần thông tin VCS; lỗi thì giải nén
+/// bằng `git archive` (không `.git`, bản dự phòng cuối).
+fn pristine_setup_script() -> &'static str {
+    "cd /tmp/work || exit 1\n\
+     base=$(git rev-parse --verify -q 'swe-base^{commit}' 2>/dev/null)\n\
+     if [ -z \"$base\" ]; then base=$(git rev-parse HEAD); fi\n\
+     [ -n \"$base\" ] || exit 1\n\
+     mkdir -p /opt/windagent\n\
+     printf '%s\\n' \"$base\" > /opt/windagent/base-commit\n\
+     rm -rf /opt/windagent/pristine\n\
+     git worktree prune || true\n\
+     if git worktree add --detach /opt/windagent/pristine \"$base\"; then\n\
+       echo PRISTINE_MODE=worktree\n\
+     else\n\
+       mkdir -p /opt/windagent/pristine\n\
+       git archive \"$base\" | tar -x -C /opt/windagent/pristine || exit 1\n\
+       echo PRISTINE_MODE=archive\n\
+     fi\n\
+     echo \"BASE_COMMIT=$base\"\n"
+}
+
+fn parse_base_commit(stdout: &[u8]) -> Option<String> {
+    String::from_utf8_lossy(stdout)
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("BASE_COMMIT="))
+        .next_back()
+        .filter(|hash| {
+            hash.len() >= 7 && hash.len() <= 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+        .map(str::to_string)
 }
 
 fn parse_jsonl_lines(text: &str) -> Vec<Value> {
@@ -324,6 +550,11 @@ fn deepswe_bench_one() {
     let wall_cap_secs = parse_secs("DEEP_WALL_CAP_SECS", timeout.saturating_mul(2));
     let turn_retries_max = parse_secs("DEEP_TURN_RETRIES", 6);
     let host_env = parse_deep_host_env(std::env::var("DEEP_HOST_ENV").ok().as_deref());
+    let snapshot_cfg = snapshot_config(
+        std::env::var_os("DEEP_SETUP_SNAPSHOT_DIR"),
+        std::env::var_os("DEEP_SAVE_SETUP_SNAPSHOT"),
+        std::env::var_os("DEEP_SNAPSHOT_ONLY").is_some(),
+    );
 
     let profile = ProfileFixture::new();
     let catalog = profile.root().join("catalog");
@@ -449,13 +680,82 @@ fn deepswe_bench_one() {
         // ensure_running (secure dirs -> stage workspace into work\ ->
         // manifest -> ensure_vm), so direct manager.exec setup can run before
         // the agent's first turn. The host's lazy ensure will find it running.
+        // P3.6: quyết định snapshot dùng lại (hash scratch + script setup +
+        // chỗ trống) trước khi boot; hỏng thì log SETUP_SNAPSHOT_INVALID
+        // và chạy setup như thường.
+        // Chỉ đọc script setup khi snapshot bật: không env snapshot thì
+        // đường mặc định giữ nguyên từng chữ như cũ.
+        let setup_script_hash =
+            if snapshot_cfg.reuse_dir.is_some() || snapshot_cfg.save_dir.is_some() {
+                opt_file("DEEP_SETUP_FILE").map(|script| sha256_hex_bytes(script.as_bytes()))
+            } else {
+                None
+            };
+        let mut snapshot_reuse_dir: Option<PathBuf> = None;
+        if let Some(dir) = &snapshot_cfg.reuse_dir {
+            let meta = load_snapshot_meta(dir);
+            let scratch_path = dir.join(SNAPSHOT_SCRATCH_FILE);
+            let scratch_bytes = std::fs::metadata(&scratch_path).ok().map(|m| m.len());
+            // Chỉ băm khi kích thước khớp meta (lỗi kích thước đã đủ loại).
+            let scratch_hash = match (&meta, scratch_bytes) {
+                (Some(meta), Some(bytes)) if bytes == meta.scratch_bytes => {
+                    sha256_file_hex(&scratch_path)
+                }
+                _ => None,
+            };
+            let expected_bytes = meta
+                .as_ref()
+                .map(|meta| meta.scratch_bytes)
+                .unwrap_or_else(|| scratch_bytes.unwrap_or(0));
+            let disk_ok = snapshot_disk_ok(disk_free_for(&data_root), expected_bytes, 1);
+            match decide_snapshot_reuse(
+                meta.as_ref(),
+                scratch_bytes,
+                scratch_hash.as_deref(),
+                setup_script_hash.as_deref(),
+                disk_ok,
+            ) {
+                SnapshotReuse::Reuse => {
+                    eprintln!("deepswe: SETUP_SNAPSHOT_REUSED {}", dir.display());
+                    result["phases"]["setup_snapshot"] = json!({
+                        "reused": true, "dir": dir.to_string_lossy(),
+                    });
+                    snapshot_reuse_dir = Some(dir.clone());
+                }
+                SnapshotReuse::Fallback(reason) => {
+                    eprintln!(
+                        "SETUP_SNAPSHOT_INVALID reason={} dir={}",
+                        reason.reason(),
+                        dir.display()
+                    );
+                    result["phases"]["setup_snapshot"] = json!({
+                        "reused": false, "invalid": reason.reason(),
+                        "fallback": "setup", "dir": dir.to_string_lossy(),
+                    });
+                }
+            }
+        }
+        let snapshot_reuse = snapshot_reuse_dir.is_some();
+        // Snapshot đã dùng lại thì bất biến: không ghi đè trong lần chạy này.
+        let snapshot_save_dir = if snapshot_reuse {
+            None
+        } else {
+            snapshot_cfg.save_dir.clone()
+        };
+        write_windagent(&out, &result);
+
         let spec = VmSpec {
             processors: cpus.min(u64::from(u32::MAX)) as u32,
             memory_mib: ram_mib,
             scratch_gib,
             root_workload: true,
             network: VmNetworkPreset::parse(&network).unwrap_or_default(),
-            scratch_template: std::env::var_os("DEEP_VM_SCRATCH_TEMPLATE").map(PathBuf::from),
+            // Snapshot thắng template thường: scratch của nó đã chứa
+            // toolchain sau setup và /opt/windagent/pristine.
+            scratch_template: match &snapshot_reuse_dir {
+                Some(dir) => Some(dir.join(SNAPSHOT_SCRATCH_FILE)),
+                None => std::env::var_os("DEEP_VM_SCRATCH_TEMPLATE").map(PathBuf::from),
+            },
             ..VmSpec::default()
         };
         let shares = vec![ShareSpec::new(
@@ -469,7 +769,22 @@ fn deepswe_bench_one() {
         {
             let paths = manager.paths(&session_id).expect("session paths");
             paths.create_dirs().expect("create session dirs");
-            copy_tree(Path::new(&workspace), &paths.work_dir());
+            if let Some(dir) = &snapshot_reuse_dir {
+                // Gieo cây work sau setup; manifest vẫn neo theo workspace gốc
+                // (base checkout) để hợp nhất host→guest không hoàn lại các
+                // thay đổi do setup tạo trong cây đã gieo.
+                copy_tree(&dir.join(SNAPSHOT_WORK_DIR), &paths.work_dir());
+                // Phase eval đặt thêm thư mục staging vào eval workspace mà
+                // snapshot (lưu trước eval) không có: phủ đúng hai thư mục đó.
+                for extra in [".bench-tests", ".bench-artifacts"] {
+                    let src = Path::new(&workspace).join(extra);
+                    if src.is_dir() {
+                        copy_tree(&src, &paths.work_dir().join(extra));
+                    }
+                }
+            } else {
+                copy_tree(Path::new(&workspace), &paths.work_dir());
+            }
             manager
                 .stage_manifest(&session_id, Path::new(&workspace))
                 .expect("stage manifest");
@@ -519,7 +834,15 @@ fn deepswe_bench_one() {
 
         let mut aborted = false;
         let mut setup_tree: Option<String> = None;
-        if let Some(script) = opt_file("DEEP_SETUP_FILE") {
+        if snapshot_reuse {
+            // Snapshot đã chứa cây sau setup; bỏ qua exec setup.
+            let snapshot_dir_value = snapshot_reuse_dir
+                .as_ref()
+                .map(|dir| dir.to_string_lossy().into_owned());
+            result["phases"]["setup"] = json!({
+                "reused": true, "snapshot_dir": snapshot_dir_value,
+            });
+        } else if let Some(script) = opt_file("DEEP_SETUP_FILE") {
             let t0 = Instant::now();
             match manager.exec(
                 &session_id,
@@ -550,7 +873,9 @@ fn deepswe_bench_one() {
 
         // Baseline for the guest patch: the post-setup git tree, captured before
         // the prompt so the later diff holds only the agent's changes.
-        if !aborted && prompt_present {
+        // Snapshot-only runs (không prompt) cũng phải chụp cây này: snapshot
+        // chỉ được lưu khi capture thành công.
+        if !aborted && (prompt_present || snapshot_save_dir.is_some()) {
             match manager.exec(
                 &session_id,
                 "export GIT_INDEX_FILE=/tmp/.bench-setup-index; rm -f \"$GIT_INDEX_FILE\"; git add -A >/dev/null 2>&1; git write-tree",
@@ -657,10 +982,171 @@ fn deepswe_bench_one() {
             }
         }
 
+        // P3.6: lưu snapshot sau setup (+ cây setup đã chụp) — gồm pristine
+        // trên scratch; lỗi bất kỳ bước nào thì ghi phase và chạy tiếp như
+        // thường (không có meta.json thì lần sau tự fallback setup).
+        if !aborted && let Some(save_dir) = &snapshot_save_dir {
+            let mut save_phase = json!({ "dir": save_dir.to_string_lossy() });
+            let paths = manager.paths(&session_id).expect("session paths");
+            let scratch_src = paths.scratch_img();
+            let scratch_bytes = std::fs::metadata(&scratch_src).ok().map(|m| m.len());
+            let disk_ok = snapshot_disk_ok(disk_free_for(save_dir), scratch_bytes.unwrap_or(0), 1);
+            let mut vm_stopped = false;
+            if setup_tree.is_none() {
+                save_phase["error"] = json!("setup_tree_missing");
+            } else if !disk_ok {
+                save_phase["error"] = json!("disk_guard");
+            } else {
+                match manager.exec(
+                    &session_id,
+                    pristine_setup_script(),
+                    "/tmp/work",
+                    Duration::from_secs(600),
+                    &|| false,
+                ) {
+                    Ok(o) if o.exit_code == Some(0) => {
+                        save_phase["pristine_exit"] = json!(o.exit_code);
+                        save_phase["base_commit"] = json!(parse_base_commit(&o.stdout));
+                        match manager.sync_guest_to_work(&session_id) {
+                            Ok(sync) if sync.exit_code == Some(0) => {
+                                save_phase["sync_guest_to_work_exit"] = json!(sync.exit_code);
+                                // Dừng êm mới flush scratch; chép hỏng giữa
+                                // chừng cũng không sao vì meta ghi sau cùng.
+                                match manager.stop(&session_id, Duration::from_secs(120)) {
+                                    Ok(_) => {
+                                        vm_stopped = true;
+                                        let _ = std::fs::create_dir_all(save_dir);
+                                        let _ =
+                                            std::fs::remove_file(save_dir.join(SNAPSHOT_META_FILE));
+                                        let scratch_dst = save_dir.join(SNAPSHOT_SCRATCH_FILE);
+                                        match std::fs::copy(&scratch_src, &scratch_dst) {
+                                            Ok(_) => {
+                                                // copy_tree bỏ qua node_modules/target:
+                                                // sync_guest_to_work cũng đã loại chúng
+                                                // khỏi work\ phía host.
+                                                copy_tree(
+                                                    &paths.work_dir(),
+                                                    &save_dir.join(SNAPSHOT_WORK_DIR),
+                                                );
+                                                let bytes = std::fs::metadata(&scratch_dst)
+                                                    .ok()
+                                                    .map(|m| m.len())
+                                                    .unwrap_or(0);
+                                                // Băm bản chép tại đích: cả việc
+                                                // chép lẫn nội dung đều được kiểm.
+                                                let hash = sha256_file_hex(&scratch_dst)
+                                                    .unwrap_or_default();
+                                                let meta = SnapshotMeta {
+                                                    version: SNAPSHOT_VERSION,
+                                                    scratch_sha256: hash,
+                                                    scratch_bytes: bytes,
+                                                    setup_sha256: setup_script_hash.clone(),
+                                                    base_commit: parse_base_commit(&o.stdout),
+                                                };
+                                                let written = snapshot_meta_to_bytes(&meta)
+                                                    .and_then(|bytes| {
+                                                        std::fs::write(
+                                                            save_dir.join(SNAPSHOT_META_FILE),
+                                                            bytes,
+                                                        )
+                                                        .ok()
+                                                    });
+                                                match written {
+                                                    Some(()) => {
+                                                        save_phase["saved"] = json!(true);
+                                                        save_phase["scratch_bytes"] = json!(bytes);
+                                                    }
+                                                    None => {
+                                                        save_phase["error"] =
+                                                            json!("meta_write_failed")
+                                                    }
+                                                }
+                                            }
+                                            Err(e) => {
+                                                save_phase["error"] =
+                                                    json!(format!("scratch_copy_failed: {e}"))
+                                            }
+                                        }
+                                    }
+                                    Err(e) => {
+                                        save_phase["error"] = json!(format!("stop_failed: {e}"))
+                                    }
+                                }
+                            }
+                            Ok(sync) => {
+                                save_phase["error"] =
+                                    json!(format!("sync_guest_to_work_exit={:?}", sync.exit_code))
+                            }
+                            Err(e) => {
+                                save_phase["error"] =
+                                    json!(format!("sync_guest_to_work_failed: {e}"))
+                            }
+                        }
+                    }
+                    Ok(o) => {
+                        save_phase["error"] = json!(format!("pristine_exit={:?}", o.exit_code))
+                    }
+                    Err(e) => save_phase["error"] = json!(format!("pristine_failed: {e}")),
+                }
+            }
+            let saved = save_phase["saved"].as_bool() == Some(true);
+            result["phases"]["setup_snapshot_save"] = save_phase;
+            write_windagent(&out, &result);
+            if (saved || vm_stopped) && !snapshot_cfg.only {
+                // VM đã dừng để flush scratch; boot lại đúng preset mạng
+                // hiện tại cho agent (cùng nhịp dọn vm\ như khối offline).
+                let mut reboot_spec = spec.clone();
+                if offline_after_setup {
+                    reboot_spec.network = VmNetworkPreset::Offline;
+                }
+                let vm_dir = manager.paths(&session_id).map(|p| p.vm_dir()).ok();
+                let clear_vm_dir = |vm_dir: &Option<PathBuf>| {
+                    if let Some(dir) = vm_dir
+                        && let Ok(entries) = std::fs::read_dir(dir)
+                    {
+                        for entry in entries.flatten() {
+                            let p = entry.path();
+                            if p.is_file() {
+                                let _ = std::fs::remove_file(&p);
+                            }
+                        }
+                    }
+                };
+                clear_vm_dir(&vm_dir);
+                let mut boot_attempt = manager.ensure_vm(&session_id, &reboot_spec, &shares);
+                for attempt in 2..=6u32 {
+                    if boot_attempt.is_ok() {
+                        break;
+                    }
+                    clear_vm_dir(&vm_dir);
+                    eprintln!(
+                        "deepswe: snapshot reboot attempt {attempt} failed, retrying after pause"
+                    );
+                    std::thread::sleep(Duration::from_secs(5));
+                    boot_attempt = manager.ensure_vm(&session_id, &reboot_spec, &shares);
+                }
+                match boot_attempt {
+                    Ok(st) => {
+                        result["phases"]["snapshot_reboot"] =
+                            json!({ "state": st.state.as_str(), "pid": st.pid });
+                    }
+                    Err(e) => {
+                        result["phases"]["snapshot_reboot"] = json!({ "error": e.to_string() });
+                        aborted = true;
+                        result["aborted_after_snapshot_save"] = json!(true);
+                    }
+                }
+                write_windagent(&out, &result);
+            }
+        }
+
         let mut permissions = 0u32;
         let mut turn_state = Value::Null;
         let mut agent_elapsed = 0.0f64;
-        if !aborted && let Some(prompt) = opt_file("DEEP_PROMPT_FILE") {
+        if !aborted
+            && !snapshot_cfg.only
+            && let Some(prompt) = opt_file("DEEP_PROMPT_FILE")
+        {
             let started = Instant::now();
             let wall_cap_deadline = started + Duration::from_secs(wall_cap_secs);
             // Retry failed turns with a continuation prompt inside the same
@@ -840,7 +1326,7 @@ fn deepswe_bench_one() {
         // Guest patch: sync host-side edits into the guest, then diff the index
         // against the post-setup tree so committed agent changes are kept even
         // when the later vm/import fails.
-        if !aborted && prompt_present {
+        if !aborted && prompt_present && !snapshot_cfg.only {
             match manager.sync_work_to_guest(&session_id) {
                 Ok(o) => {
                     result["phases"]["sync_work_to_guest"] = json!({
@@ -918,7 +1404,10 @@ fn deepswe_bench_one() {
             write_windagent(&out, &result);
         }
 
-        if !aborted && let Some(script) = opt_file("DEEP_EVAL_FILE") {
+        if !aborted
+            && !snapshot_cfg.only
+            && let Some(script) = opt_file("DEEP_EVAL_FILE")
+        {
             let t0 = Instant::now();
             match manager.exec(
                 &session_id,
@@ -1200,4 +1689,144 @@ fn copy_artifacts_puts_parent_log_in_session_jsonl() {
         "CHILD\n"
     );
     let _ = std::fs::remove_dir_all(&base);
+}
+
+fn snapshot_meta_fixture() -> SnapshotMeta {
+    SnapshotMeta {
+        version: SNAPSHOT_VERSION,
+        scratch_sha256: "a".repeat(64),
+        scratch_bytes: 100,
+        setup_sha256: Some("b".repeat(64)),
+        base_commit: Some("0123456789abcdef0123456789abcdef01234567".to_string()),
+    }
+}
+
+#[test]
+fn snapshot_meta_roundtrip() {
+    let meta = snapshot_meta_fixture();
+    let bytes = snapshot_meta_to_bytes(&meta).expect("meta serializes");
+    assert_eq!(snapshot_meta_from_bytes(&bytes), Some(meta));
+    // Thư mục không tồn tại / JSON hỏng đều không có meta hợp lệ.
+    assert_eq!(
+        load_snapshot_meta(&PathBuf::from("wa-no-such-snapshot-dir")),
+        None
+    );
+    assert_eq!(snapshot_meta_from_bytes(b"not json"), None);
+    assert_eq!(snapshot_meta_from_bytes(b"{}"), None);
+}
+
+#[test]
+fn snapshot_hash_mismatch_falls_back() {
+    let meta = snapshot_meta_fixture();
+    let good_hash = meta.scratch_sha256.clone();
+    let good_setup = meta.setup_sha256.clone().expect("setup hash");
+    let decide =
+        |meta: Option<&SnapshotMeta>,
+         bytes: Option<u64>,
+         hash: Option<&str>,
+         setup: Option<&str>,
+         disk_ok: bool| { decide_snapshot_reuse(meta, bytes, hash, setup, disk_ok) };
+    assert_eq!(
+        decide(
+            Some(&meta),
+            Some(100),
+            Some(&good_hash),
+            Some(&good_setup),
+            true
+        ),
+        SnapshotReuse::Reuse
+    );
+    // Lệch hash scratch -> chạy lại setup.
+    assert_eq!(
+        decide(Some(&meta), Some(100), Some("c"), Some(&good_setup), true),
+        SnapshotReuse::Fallback(SnapshotFallback::HashMismatch)
+    );
+    assert_eq!(SnapshotFallback::HashMismatch.reason(), "hash-mismatch");
+    // Kích thước lệch (hash chưa kịp tính) cũng fallback, không panic.
+    assert_eq!(
+        decide(Some(&meta), Some(99), None, Some(&good_setup), true),
+        SnapshotReuse::Fallback(SnapshotFallback::SizeMismatch)
+    );
+    // Script setup đổi sau khi lưu snapshot -> setup của snapshot đã cũ.
+    assert_eq!(
+        decide(Some(&meta), Some(100), Some(&good_hash), Some("d"), true),
+        SnapshotReuse::Fallback(SnapshotFallback::SetupMismatch)
+    );
+    // Không có file setup ở phase hiện tại: bỏ qua so khớp setup.
+    assert_eq!(
+        decide(Some(&meta), Some(100), Some(&good_hash), None, true),
+        SnapshotReuse::Reuse
+    );
+    assert_eq!(
+        decide(None, None, None, None, true),
+        SnapshotReuse::Fallback(SnapshotFallback::MissingMeta)
+    );
+    let mut future = meta.clone();
+    future.version = SNAPSHOT_VERSION + 1;
+    assert_eq!(
+        decide(
+            Some(&future),
+            Some(100),
+            Some(&good_hash),
+            Some(&good_setup),
+            true
+        ),
+        SnapshotReuse::Fallback(SnapshotFallback::UnsupportedVersion)
+    );
+    assert_eq!(
+        decide(
+            Some(&meta),
+            Some(100),
+            Some(&good_hash),
+            Some(&good_setup),
+            false
+        ),
+        SnapshotReuse::Fallback(SnapshotFallback::DiskGuard)
+    );
+}
+
+#[test]
+fn snapshot_disk_guard() {
+    // Không đo được chỗ trống thì không chặn (như ensure_disk_space).
+    assert!(snapshot_disk_ok(None, u64::MAX, 3));
+    let margin = SNAPSHOT_DISK_MARGIN_BYTES;
+    assert!(snapshot_disk_ok(Some(100 + margin), 100, 1));
+    assert!(!snapshot_disk_ok(Some(100 + margin - 1), 100, 1));
+    // K nhân viên: cần K × scratch + biên.
+    assert!(snapshot_disk_ok(Some(3 * 100 + margin), 100, 3));
+    assert!(!snapshot_disk_ok(Some(3 * 100 + margin - 1), 100, 3));
+    // consumers = 0 được nâng thành 1.
+    assert!(snapshot_disk_ok(Some(100 + margin), 100, 0));
+}
+
+#[test]
+fn snapshot_config_and_hash_helpers() {
+    let cfg = snapshot_config(None, None, false);
+    assert_eq!(cfg, SnapshotConfig::default());
+    let cfg = snapshot_config(Some("".into()), Some("snap".into()), true);
+    assert_eq!(cfg.reuse_dir, None);
+    assert_eq!(cfg.save_dir, Some(PathBuf::from("snap")));
+    assert!(cfg.only);
+
+    // Vector SHA-256 chuẩn của "abc".
+    assert_eq!(
+        sha256_hex_bytes(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    let file = std::env::temp_dir().join(format!("wa-bench-snapshot-hash-{}", std::process::id()));
+    std::fs::write(&file, b"snap").expect("write temp scratch");
+    assert_eq!(sha256_file_hex(&file), Some(sha256_hex_bytes(b"snap")));
+    assert_eq!(sha256_file_hex(&file.with_extension("missing")), None);
+    let _ = std::fs::remove_file(&file);
+
+    let out = b"noise\nBASE_COMMIT=0123456789abcdef0123456789abcdef01234567\ntail\n";
+    assert_eq!(
+        parse_base_commit(out).as_deref(),
+        Some("0123456789abcdef0123456789abcdef01234567")
+    );
+    assert_eq!(parse_base_commit(b"BASE_COMMIT=xyz\n"), None);
+    let script = pristine_setup_script();
+    assert!(script.contains("/opt/windagent/pristine"), "{script}");
+    assert!(script.contains("/opt/windagent/base-commit"), "{script}");
+    assert!(script.contains("swe-base"), "{script}");
 }

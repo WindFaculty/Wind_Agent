@@ -583,6 +583,28 @@ class BaseEnvTest(unittest.TestCase):
                 env = deepswe.base_env("t", "agent", p, p, p, 1800, 3600, 1800)
             self.assertEqual(env["DEEP_FALLBACK_MODEL"], "openrouter/other:free")
 
+    def test_base_env_passes_snapshot_dir(self):
+        # P3.6: snapshot mode is off by default (env byte-identical to before);
+        # when the driver env enables it, base_env forwards the value and
+        # _run_task addresses the per-task <run>/setup-snapshot dir.
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            with mock.patch.dict(os.environ, {}, clear=True):
+                env = deepswe.base_env("t", "agent", p, p, p, 1800, 3600, 1800)
+                self.assertNotIn("DEEP_SETUP_SNAPSHOT_DIR", env)
+                self.assertNotIn("DEEP_SAVE_SETUP_SNAPSHOT", env)
+                self.assertNotIn("DEEP_SNAPSHOT_ONLY", env)
+                self.assertIsNone(deepswe._setup_snapshot_dir(p))
+            with mock.patch.dict(os.environ,
+                                   {"DEEP_SETUP_SNAPSHOT_DIR": "/snapshots"}):
+                env = deepswe.base_env("t", "agent", p, p, p, 1800, 3600, 1800)
+                self.assertEqual(env["DEEP_SETUP_SNAPSHOT_DIR"], "/snapshots")
+                self.assertEqual(deepswe._setup_snapshot_dir(p), p / "setup-snapshot")
+            with mock.patch.dict(os.environ, {"DEEP_SETUP_SNAPSHOT_DIR": ""}):
+                env = deepswe.base_env("t", "agent", p, p, p, 1800, 3600, 1800)
+                self.assertNotIn("DEEP_SETUP_SNAPSHOT_DIR", env)
+                self.assertIsNone(deepswe._setup_snapshot_dir(p))
+
 
 def session_line(n: int) -> str:
     return json.dumps({"type": "model_call_finished",

@@ -691,7 +691,7 @@ def run_harness(env: dict, log_path: Path) -> dict:
 
 def base_env(task_id: str, phase: str, ws: Path, out_dir: Path, vm_data: Path,
              setup_s: int, agent_s: int, eval_s: int) -> dict:
-    return {
+    env = {
         "DEEP_WS": str(ws),
         "DEEP_MODEL": MODEL,
         "DEEP_PROVIDER_BASE": PROVIDER_BASE,
@@ -728,6 +728,25 @@ def base_env(task_id: str, phase: str, ws: Path, out_dir: Path, vm_data: Path,
             "WINDAGENT_FINISH_GATE=1;"
             f"WINDAGENT_TURN_DEADLINE_SECS={agent_s}"),
     }
+    # P3.6: forward the driver's snapshot switch to the harness. Only its
+    # presence is forwarded here; _run_task rewrites it to the per-task
+    # snapshot dir for agent/eval and drops it for the prepare run.
+    if os.environ.get("DEEP_SETUP_SNAPSHOT_DIR"):
+        env["DEEP_SETUP_SNAPSHOT_DIR"] = os.environ["DEEP_SETUP_SNAPSHOT_DIR"]
+    return env
+
+
+def _setup_snapshot_dir(run_dir: Path) -> Path | None:
+    """Per-task setup snapshot dir (P3.6), or None when snapshot mode is off.
+
+    Snapshot mode is on only when the driver env sets
+    DEEP_SETUP_SNAPSHOT_DIR (any non-empty value enables it). The snapshot
+    itself always lives at <run>/setup-snapshot so one queue-wide env value
+    can never collide across tasks; the harness hash-verifies it before
+    reuse and falls back to running setup when it is missing or stale."""
+    if not os.environ.get("DEEP_SETUP_SNAPSHOT_DIR"):
+        return None
+    return run_dir / "setup-snapshot"
 
 
 def token_usage(session_jsonl: Path) -> dict:
@@ -1096,6 +1115,41 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
     prompt_path = run_dir / "prompt.txt"
     prompt_path.write_text(agent_prompt(task), encoding="utf-8", newline="\n")
 
+    # --- prepare phase (P3.6): setup once into a snapshot reused by the
+    # agent and eval phases; absent entirely unless snapshot mode is on ---
+    snapshot_dir = _setup_snapshot_dir(run_dir)
+    if snapshot_dir is not None and eval_only and not (snapshot_dir / "meta.json").is_file():
+        snapshot_dir = None
+    if snapshot_dir is not None and not eval_only:
+        if (snapshot_dir / "meta.json").is_file():
+            result_rec["setup_snapshot"] = {"dir": str(snapshot_dir), "prepared": True,
+                                            "preexisting": True}
+            log(f"setup snapshot present: {snapshot_dir} "
+                "(harness verifies its hash before reuse)")
+        else:
+            env_prep = base_env(task_id, "prepare", agent_ws, run_dir / "setup-prepare-out",
+                                run_dir / "vm-prepare", setup_timeout, agent_timeout, eval_timeout)
+            apply_scratch(env_prep, scratch_gib(task))
+            env_prep["DEEP_SETUP_FILE"] = str(setup_path)
+            env_prep["DEEP_SAVE_SETUP_SNAPSHOT"] = str(snapshot_dir)
+            env_prep["DEEP_SNAPSHOT_ONLY"] = "1"
+            env_prep.pop("DEEP_SETUP_SNAPSHOT_DIR", None)
+            prep_result = run_harness(env_prep, run_dir / "setup-prepare.stdout.log")
+            saved = (snapshot_dir / "meta.json").is_file()
+            save_phase = None
+            if isinstance(prep_result, dict):
+                save_phase = (prep_result.get("phases") or {}).get("setup_snapshot_save")
+            result_rec["setup_snapshot"] = {"dir": str(snapshot_dir), "prepared": saved,
+                                            "save_phase": save_phase}
+            if saved:
+                log(f"setup snapshot saved: {snapshot_dir}")
+            else:
+                log("setup snapshot prepare did not save (see setup-prepare.stdout.log); "
+                    "agent/eval fall back to running setup")
+                snapshot_dir = None
+            if not keep_vm:
+                rmtree(run_dir / "vm-prepare")
+
     # --- agent phase ---
     if not eval_only:
         result_rec["attempt"] = _preserve_previous_attempt(run_dir)
@@ -1103,6 +1157,8 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
     env = base_env(task_id, "agent", agent_ws, agent_out, run_dir / "vm-agent",
                    setup_timeout, agent_timeout, eval_timeout)
     apply_scratch(env, scratch_gib(task))
+    if snapshot_dir is not None:
+        env["DEEP_SETUP_SNAPSHOT_DIR"] = str(snapshot_dir)
     env["DEEP_SETUP_FILE"] = str(setup_path)
     env["DEEP_PROMPT_FILE"] = str(prompt_path)
     env["DEEP_IMPORT"] = "1"
@@ -1170,6 +1226,8 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
         env2 = base_env(task_id, "eval", eval_ws, eval_out, run_dir / "vm-eval",
                         setup_timeout, agent_timeout, eval_timeout)
         apply_scratch(env2, scratch_gib(task))
+        if snapshot_dir is not None:
+            env2["DEEP_SETUP_SNAPSHOT_DIR"] = str(snapshot_dir)
         env2["DEEP_SETUP_FILE"] = str(setup_path)
         env2["DEEP_EVAL_FILE"] = str(eval_path)
         # A previous attempt's eval.out must never be graded as this one's.
