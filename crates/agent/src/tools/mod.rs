@@ -142,16 +142,21 @@ impl ToolProfile {
     }
 
     /// Hồ sơ có đưa công cụ `name` ra cho model hay không. `Interactive` cho
-    /// phép mọi công cụ đã đăng ký; hai hồ sơ còn lại là allowlist theo tên.
+    /// phép mọi công cụ đã đăng ký trừ công cụ chỉ dành cho chế độ tự động
+    /// ([`AUTONOMOUS_ONLY_TOOL_NAMES`]); hai hồ sơ còn lại là allowlist theo tên.
     #[must_use]
     pub fn allows(&self, name: &str) -> bool {
         match self {
-            Self::Interactive => true,
+            Self::Interactive => !AUTONOMOUS_ONLY_TOOL_NAMES.contains(&name),
             Self::Autonomous => AUTONOMOUS_TOOL_NAMES.contains(&name),
             Self::Review => REVIEW_TOOL_NAMES.contains(&name) || name == "lsp",
         }
     }
 }
+
+/// Công cụ chỉ có nghĩa trong phiên Autonomous (kết thúc bằng `submit`,
+/// ghi chú ghim, chọn ứng viên): phiên tương tác không quảng bá chúng.
+pub const AUTONOMOUS_ONLY_TOOL_NAMES: &[&str] = &["submit", "scratchpad_write", "candidate_select"];
 
 /// Tóm tắt cấu trúc của một kết quả tool (M4 CT-6): đích nhắm, exit code và
 /// dung lượng bị lược, kèm ref nội dung đầy đủ khi đã spill ra CAS.
@@ -1139,7 +1144,6 @@ mod tests {
             "lsp",
             "web_fetch",
             "spawn_agent",
-            "submit",
             "mcp__server__tool",
             "browser_open",
         ] {
@@ -1147,6 +1151,13 @@ mod tests {
                 ToolProfile::Interactive.allows(name),
                 "interactive phải cho phép {name}"
             );
+        }
+        for name in crate::tools::AUTONOMOUS_ONLY_TOOL_NAMES {
+            assert!(
+                !ToolProfile::Interactive.allows(name),
+                "{name} chỉ dành cho autonomous"
+            );
+            assert!(ToolProfile::Autonomous.allows(name), "{name}");
         }
 
         // Suy từ mode (M4 CT-1): reviewer con -> Review; Autonomous -> Autonomous;
@@ -1206,9 +1217,15 @@ mod tests {
             );
         }
 
-        // filtered(Interactive) là bản sao nguyên vẹn (hành vi cũ).
+        // filtered(Interactive) giữ mọi công cụ trừ công cụ chỉ dành cho
+        // autonomous (hành vi cũ cho các công cụ sẵn có).
         let interactive = base.filtered(ToolProfile::Interactive);
-        assert_eq!(interactive.names(), base.names());
+        let expected_interactive: Vec<String> = base
+            .names()
+            .into_iter()
+            .filter(|name| !crate::tools::AUTONOMOUS_ONLY_TOOL_NAMES.contains(&name.as_str()))
+            .collect();
+        assert_eq!(interactive.names(), expected_interactive);
 
         // retain_only giữ đúng tên được liệt kê.
         let mut retained = base.clone();

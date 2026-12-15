@@ -276,9 +276,15 @@ async fn submit_is_rejected_outside_autonomous_mode() {
 
     assert_eq!(outcome.state, TurnState::Completed);
     let (text, is_error) = submit_result(&session);
+    // Ngoài Autonomous, `submit` không được quảng bá nên gọi nó là lỗi
+    // (công cụ không tồn tại với phiên này); lệnh vẫn bị từ chối.
     assert!(is_error, "{text}");
     assert!(
-        text.contains("only available in an Autonomous session"),
-        "{text}"
+        !session
+            .tool_specs()
+            .expect("specs")
+            .iter()
+            .any(|spec| spec.name == "submit"),
+        "submit không được quảng bá ngoài autonomous"
     );
 }
