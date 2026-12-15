@@ -3,8 +3,9 @@
 //! Validate cứng ở `todo_write` thuộc P4.2, các gate (pre-edit/finish)
 //! thuộc P4.3; module này chỉ suy trạng thái và render khối `<workflow>`.
 //!
-//! `TodoEntry`/`TodoStatus` ở đây là schema chuẩn mới, khác schema tối thiểu
-//! trong `tools::todo` (giữ nguyên cho interactive tới P4.2).
+//! `TodoEntry`/`TodoStatus` ở đây là schema chuẩn duy nhất của `todo_write`
+//! (M4 P4.2): `tools::todo` tiêu thụ trực tiếp các type này, interactive chỉ
+//! nới lỏng validation chứ không có schema riêng.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,7 +15,8 @@ use serde_json::Value;
 
 use crate::session::Item;
 use crate::verification::{
-    VerificationEntry, VerificationSource, session_edited_paths, session_verification_entries,
+    VerificationEntry, VerificationSource, is_masked_command, session_edited_paths,
+    session_verification_entries,
 };
 
 /// Trạng thái một hàng checklist (M4 CT-3).
@@ -48,9 +50,10 @@ pub enum RowKind {
 }
 
 /// Một hàng `todo_write` như model gửi (M4 CT-3). `evidence` không bao giờ
-/// do model viết: bằng chứng được suy từ ledger kiểm chứng (xem
-/// [`RowEvidence`]). `verify` là alias cũ của `probe`.
+/// do model viết (field lạ bị từ chối): bằng chứng được suy từ ledger kiểm
+/// chứng (xem [`RowEvidence`]). `verify` là alias cũ của `probe`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TodoEntry {
     pub text: String,
     pub status: TodoStatus,
@@ -124,6 +127,16 @@ pub struct FinishGateState {
 
 /// Số hàng tối đa của matrix autonomous (M4 CT-3; P4.2 chặn cứng ở đây).
 pub const MAX_ROWS: usize = 60;
+/// Số hàng tối đa ở interactive (giới hạn cũ của `todo_write`, giữ nguyên).
+pub const MAX_INTERACTIVE_ROWS: usize = 100;
+/// Trần ký tự từng trường của một hàng autonomous (M4 CT-3).
+pub const MAX_ID_CHARS: usize = 16;
+pub const MAX_TEXT_CHARS: usize = 200;
+pub const MAX_SPEC_REF_CHARS: usize = 200;
+pub const MAX_EXPECTED_CHARS: usize = 300;
+pub const MAX_PROBE_CHARS: usize = 1_000;
+pub const MAX_EXEMPTION_CHARS: usize = 200;
+pub const MAX_REASON_CHARS: usize = 200;
 /// Số lần bounce tối đa cho một khóa hard blocker (M4 CT-9, dùng ở P4.3).
 pub const MAX_HARD_BOUNCES: u8 = 2;
 /// Số lần bounce tối đa cho một khóa soft blocker (M4 CT-9, dùng ở P4.3).
@@ -322,6 +335,347 @@ pub fn parse_checklist(arguments: &str) -> Option<Vec<ChecklistRow>> {
         });
     }
     Some(rows)
+}
+
+fn trimmed_opt(value: &Option<String>) -> Option<String> {
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+}
+
+/// Chuẩn hoá các hàng như model gửi thành [`ChecklistRow`] (cùng quy tắc với
+/// [`parse_checklist`]): trim mọi trường, trường tuỳ chọn rỗng thành `None`,
+/// hàng thiếu `id` nhận `R<n>` theo vị trí.
+#[must_use]
+pub fn normalize_rows(entries: &[TodoEntry]) -> Vec<ChecklistRow> {
+    entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| ChecklistRow {
+            id: trimmed_opt(&entry.id).unwrap_or_else(|| format!("R{}", index + 1)),
+            text: entry.text.trim().to_string(),
+            status: entry.status,
+            spec_ref: trimmed_opt(&entry.spec_ref),
+            expected: trimmed_opt(&entry.expected),
+            probe: trimmed_opt(&entry.probe),
+            kind: entry.kind,
+            exemption: trimmed_opt(&entry.exemption),
+            reason: trimmed_opt(&entry.reason),
+        })
+        .collect()
+}
+
+/// Kết quả validate một bản `todo_write` autonomous (M4 P4.2): `hard` là lỗi
+/// chặn cứng (không persist, liệt kê kèm cách sửa), `soft` là finding vẫn
+/// persist và được append vào tool result. Các trường còn lại phục vụ dòng
+/// tổng kết `Workflow: X/Y covered; open …; never-red …; missing kinds …`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RowValidation {
+    pub hard: Vec<String>,
+    pub soft: Vec<String>,
+    pub covered: usize,
+    pub open_rows: Vec<String>,
+    pub never_red_rows: Vec<String>,
+    pub missing_kinds: Vec<RowKind>,
+    pub duplicate_probes: Vec<String>,
+}
+
+/// Probe chỉ in mà không assert gì: token đầu của segment cuối nằm trong
+/// danh sách print-only của A4 §3.3.
+fn is_print_only_probe(probe: &str) -> bool {
+    const PRINT_ONLY: [&str; 8] = ["echo", "printf", "true", ":", "cat", "ls", "pwd", "sleep"];
+    let segments = split_command_segments(probe);
+    let Some(last) = segments.last() else {
+        return false;
+    };
+    let Some(first) = last.split_whitespace().next() else {
+        return false;
+    };
+    let base = first
+        .rsplit('/')
+        .next()
+        .unwrap_or(first)
+        .trim_matches(['"', '\'']);
+    PRINT_ONLY
+        .iter()
+        .any(|token| base.eq_ignore_ascii_case(token))
+}
+
+fn check_cap(hard: &mut Vec<String>, row_label: &str, field: &str, value: &str, max: usize) {
+    let count = value.chars().count();
+    if count > max {
+        hard.push(format!(
+            "row {row_label}: `{field}` is {count} chars (max {max}): shorten it to at most {max} chars and send the full list again."
+        ));
+    }
+}
+
+fn kind_fix(row_id: &str, kind: RowKind) -> String {
+    let label = kind.label();
+    let fix = match kind {
+        RowKind::Spec => {
+            "set `spec_ref` to a sentence from the task quoted verbatim (it must appear in the task text)"
+        }
+        RowKind::Api | RowKind::Entry => {
+            "set `probe` to a command containing a spec-named identifier from the task"
+        }
+        RowKind::Unsupported => {
+            "set `expected` to say the path stays unsupported (raise / error / panic / unchanged / must not)"
+        }
+        RowKind::Error => {
+            "set `expected` to name an error form (e.g. an `Error`/`Exception` type or raise/error)"
+        }
+        RowKind::Falsy => {
+            "mention a falsy token (0 / false / empty / null / none / absent / zero / default) in `text`, `expected` or `spec_ref`"
+        }
+        RowKind::Whitespace => {
+            "mention a whitespace token (space / tab / whitespace / header / continuation / trim) in `text`, `expected` or `spec_ref`"
+        }
+        RowKind::Namespace => "mention eval / repr / namespace in `text`, `expected` or `spec_ref`",
+        RowKind::Interaction => "name at least two spec identifiers from the task in `text`",
+        RowKind::Regression => "set `probe` to a test command (it must contain `test`)",
+    };
+    format!("row {row_id} kind `{label}` is invalid: {fix}.")
+}
+
+/// Validate các hàng `todo_write` cho phiên autonomous (M4 CT-3/P4.2, đúng
+/// bảng hard/soft của A4 §3.3): hàng thừa trường/không đúng chuẩn bị chặn
+/// cứng và không persist; vi phạm kind, thiếu kind, trùng probe và hàng
+/// covered/never-red theo ledger là soft report (vẫn persist).
+#[must_use]
+pub fn validate_rows(
+    entries: &[TodoEntry],
+    task: Option<&str>,
+    ledger: &[VerificationEntry],
+    last_edit_seq: Option<u64>,
+) -> RowValidation {
+    let rows = normalize_rows(entries);
+    let mut hard: Vec<String> = Vec::new();
+    let mut soft: Vec<String> = Vec::new();
+
+    if entries.len() > MAX_ROWS {
+        hard.push(format!(
+            "too many rows: {} rows (max {MAX_ROWS} in Autonomous): merge or remove rows so the full list has at most {MAX_ROWS} rows.",
+            entries.len()
+        ));
+    }
+    let open_rows: Vec<String> = rows
+        .iter()
+        .filter(|row| matches!(row.status, TodoStatus::Pending | TodoStatus::InProgress))
+        .map(|row| row.id.clone())
+        .collect();
+    let in_progress: Vec<&str> = rows
+        .iter()
+        .filter(|row| row.status == TodoStatus::InProgress)
+        .map(|row| row.id.as_str())
+        .collect();
+    if in_progress.len() > 1 {
+        hard.push(format!(
+            "more than one row is `in_progress` ({}): keep exactly one `in_progress` row and set the others to `pending`.",
+            in_progress.join(", ")
+        ));
+    }
+
+    for (index, (entry, row)) in entries.iter().zip(&rows).enumerate() {
+        let label = row.id.as_str();
+        if entry.id.as_deref().is_some_and(|id| id.trim().is_empty()) {
+            hard.push(format!(
+                "row at position {} has an empty `id`: set `id` to a stable value such as `R{}` (max {MAX_ID_CHARS} chars) and reuse it on every update.",
+                index + 1,
+                index + 1
+            ));
+        }
+        if let Some(id) = entry
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        {
+            check_cap(&mut hard, label, "id", id, MAX_ID_CHARS);
+        }
+        if row.text.is_empty() {
+            hard.push(format!(
+                "row {label}: `text` is empty: write one WHEN <trigger> THEN <observable outcome> behaviour per row."
+            ));
+        } else {
+            check_cap(&mut hard, label, "text", &row.text, MAX_TEXT_CHARS);
+        }
+        if let Some(spec_ref) = &row.spec_ref {
+            check_cap(&mut hard, label, "spec_ref", spec_ref, MAX_SPEC_REF_CHARS);
+        }
+        if let Some(expected) = &row.expected {
+            check_cap(&mut hard, label, "expected", expected, MAX_EXPECTED_CHARS);
+        }
+        if let Some(exemption) = &row.exemption {
+            check_cap(
+                &mut hard,
+                label,
+                "exemption",
+                exemption,
+                MAX_EXEMPTION_CHARS,
+            );
+        }
+        if let Some(reason) = &row.reason {
+            check_cap(&mut hard, label, "reason", reason, MAX_REASON_CHARS);
+        }
+        if entry
+            .probe
+            .as_deref()
+            .is_some_and(|probe| probe.trim().is_empty())
+        {
+            hard.push(format!(
+                "row {label}: `probe` is empty: remove `probe` or set it to the exact command that proves the row."
+            ));
+        }
+        if let Some(probe) = &row.probe {
+            check_cap(&mut hard, label, "probe", probe, MAX_PROBE_CHARS);
+            if is_masked_command(probe) {
+                hard.push(format!(
+                    "row {label}: `probe` `{}` is masked (its exit code is hidden by a pipe such as `| tail`): run it unmasked so a failure exits non-zero, or add `set -o pipefail;` before it.",
+                    truncate_chars(probe, 160)
+                ));
+            } else if is_print_only_probe(probe) {
+                hard.push(format!(
+                    "row {label}: `probe` `{}` only prints and proves nothing: replace it with an asserting command that exits non-zero when the behaviour is wrong (e.g. the test runner for this row).",
+                    truncate_chars(probe, 160)
+                ));
+            }
+        }
+        match row.status {
+            TodoStatus::Completed => {
+                let mut missing: Vec<&str> = Vec::new();
+                if row.probe.is_none() {
+                    missing.push("`probe`");
+                }
+                if row.expected.is_none() {
+                    missing.push("`expected`");
+                }
+                if !missing.is_empty() {
+                    hard.push(format!(
+                        "row {label} is `completed` but has no {}: set `probe` to the exact command that proves the row and `expected` to the exact observable result derived from the spec, run the probe green and unmasked, then mark it completed (or set the status back to `in_progress`).",
+                        missing.join(" and ")
+                    ));
+                }
+            }
+            TodoStatus::Blocked if row.reason.is_none() => {
+                hard.push(format!(
+                    "row {label} is `blocked` but has no `reason`: set `reason` to one line saying what blocks it (max {MAX_REASON_CHARS} chars), or set the status to `pending` if it is not blocked."
+                ));
+            }
+            _ => {}
+        }
+    }
+
+    // Id trùng sau chuẩn hoá (gồm id được cấp tự động) chặn cứng một lần mỗi id.
+    let mut seen_ids: Vec<&str> = Vec::new();
+    let mut reported_ids: Vec<&str> = Vec::new();
+    for row in &rows {
+        if seen_ids.contains(&row.id.as_str()) && !reported_ids.contains(&row.id.as_str()) {
+            reported_ids.push(row.id.as_str());
+            hard.push(format!(
+                "duplicate `id` `{}`: give every row a unique stable id (e.g. R1, R2, ...) and reuse the same id when you update that row.",
+                row.id
+            ));
+        }
+        seen_ids.push(row.id.as_str());
+    }
+
+    // Soft: vi phạm theo kind (kind_is_invalid đã có từ P4.1).
+    let anchors = task.map_or_else(Vec::new, spec_anchors);
+    for row in &rows {
+        if kind_is_invalid(row, task, &anchors)
+            && let Some(kind) = row.kind
+        {
+            soft.push(kind_fix(&row.id, kind));
+        }
+    }
+
+    // Soft: kind mà đề bài ngụ ý nhưng chưa có hàng (cancelled không tính).
+    let present_kinds: BTreeSet<RowKind> = rows
+        .iter()
+        .filter(|row| row.status != TodoStatus::Cancelled)
+        .filter_map(|row| row.kind)
+        .collect();
+    let missing_kinds: Vec<RowKind> = required_kinds(task.unwrap_or(""))
+        .into_iter()
+        .filter(|kind| !present_kinds.contains(kind))
+        .collect();
+    for kind in &missing_kinds {
+        soft.push(format!(
+            "missing kind `{}` implied by the task: add a row with `kind: \"{}\"` carrying its own `probe` and `expected`.",
+            kind.label(),
+            kind.label()
+        ));
+    }
+
+    // Soft: probe trùng giữa các hàng.
+    let mut probe_counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for row in &rows {
+        if let Some(probe) = row.probe.as_deref() {
+            *probe_counts.entry(probe).or_default() += 1;
+        }
+    }
+    let mut duplicate_probes: Vec<String> = Vec::new();
+    for row in &rows {
+        if let Some(probe) = row.probe.as_deref()
+            && probe_counts[probe] > 1
+            && !duplicate_probes.iter().any(|seen| seen == probe)
+        {
+            duplicate_probes.push(probe.to_string());
+            let rows_with_probe: Vec<&str> = rows
+                .iter()
+                .filter(|candidate| candidate.probe.as_deref() == Some(probe))
+                .map(|candidate| candidate.id.as_str())
+                .collect();
+            soft.push(format!(
+                "duplicate `probe` `{}` on rows {}: give each row its own asserting probe, or merge the rows.",
+                truncate_chars(probe, 160),
+                rows_with_probe.join(", ")
+            ));
+        }
+    }
+
+    // Soft + tổng kết từ ledger: hàng completed chưa covered / chưa từng đỏ.
+    let mut covered = 0usize;
+    let mut never_red_rows: Vec<String> = Vec::new();
+    for row in &rows {
+        if row.status != TodoStatus::Completed {
+            continue;
+        }
+        let probe_display = row
+            .probe
+            .as_deref()
+            .map(|probe| truncate_chars(probe, 160))
+            .unwrap_or_else(|| "<no probe>".to_string());
+        if covered_after(row, ledger, last_edit_seq) {
+            covered += 1;
+        } else {
+            soft.push(format!(
+                "row {} is `completed` but uncovered: no green unmasked run of `{probe_display}` after the last edit. Run `{probe_display}` now and read its exit code, or set the status back to `in_progress`.",
+                row.id
+            ));
+        }
+        let evidence = row_evidence(row, ledger);
+        if evidence.red_seq.is_none() && row.exemption.is_none() {
+            never_red_rows.push(row.id.clone());
+            soft.push(format!(
+                "row {} has never been seen to fail (never-red): run `{probe_display}` against the original behaviour first, split or strengthen the probe, or add an `exemption` explaining why a red run is impossible.",
+                row.id
+            ));
+        }
+    }
+
+    RowValidation {
+        hard,
+        soft,
+        covered,
+        open_rows,
+        never_red_rows,
+        missing_kinds,
+        duplicate_probes,
+    }
 }
 
 /// Các segment lệnh tách tại `&&`, `;` và xuống dòng không nằm trong nháy;
