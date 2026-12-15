@@ -228,7 +228,12 @@ _GUEST_LOCALHOST = (
 # no locale); is-unicode-supported then answers false and clack's snapshots
 # render ASCII. A container run without a TTY has no TERM and a UTF-8 locale.
 _GUEST_LOCALE = "export LANG=C.UTF-8\nunset TERM\n"
-_GUEST_ENV = f"export PATH={_GUEST_PATH}\nexport HOME=/root\n" + _GUEST_LOCALE + _GUEST_LOCALHOST
+# Many-file tools (mongod, jest workers) die with EMFILE at the default
+# 1024 open-file limit; raise it where the hard limit allows. Pagers must
+# never block a non-interactive guest shell waiting for a TTY keypress.
+_ULIMIT_NOFILE = "ulimit -n 65536 2>/dev/null || true\n"
+_GUEST_PAGER = "export PAGER=cat MANPAGER=cat LESS=-R GIT_PAGER=cat\n"
+_GUEST_ENV = f"export PATH={_GUEST_PATH}\nexport HOME=/root\n" + _ULIMIT_NOFILE + _GUEST_LOCALE + _GUEST_PAGER + _GUEST_LOCALHOST
 
 _APT = (
     "export DEBIAN_FRONTEND=noninteractive\n"
@@ -475,6 +480,91 @@ _NODE_24 = (
     "node --version\n"
 )
 
+# pnpm installs in the task images sometimes fetch a tarball that has since
+# been removed from the registry (ERR_PNPM_FETCH_404, drizzle). Retry once
+# without that package; the toolchain gate at the end of setup still fails
+# the task when the verifier's required tools are missing, so excluding a
+# package cannot produce a false-green setup. Written for /bin/sh (the
+# guest exec shell): no PIPESTATUS, so log to a file and capture $?.
+_PNPM_INSTALL = r"""_pnpm_install() {
+  pnpm i --frozen-lockfile --ignore-scripts "$@" > /tmp/pnpm.log 2>&1; _rc=$?
+  cat /tmp/pnpm.log
+  if [ "$_rc" -ne 0 ] && grep -q 'ERR_PNPM_FETCH_404' /tmp/pnpm.log; then
+    _pkg=$(grep -o 'ERR_PNPM_FETCH_404.*' /tmp/pnpm.log | grep -oE '[A-Za-z0-9@._/-]+\.tgz' | head -1 | sed 's#.*/##; s/-[0-9].*//')
+    if [ -n "$_pkg" ]; then
+      echo "SETUP_PNPM_EXCLUDED $_pkg (404)"
+      pnpm i --frozen-lockfile --ignore-scripts --filter "!$_pkg" "$@"
+      return $?
+    fi
+  fi
+  return "$_rc"
+}
+"""
+
+# Best-effort Go build-cache warm-up after `go mod download` (a Dockerfile
+# step): compiling every test binary once (`-run '^$'` runs none) keeps the
+# agent's and verifier's cold builds from timing out (arcane). The cache
+# lives under /var/tmp so it survives the offline reboot after setup, and
+# _eval_script exports the same GOCACHE. arcane keeps go.mod in backend/.
+_GO_CACHE_WARM = (
+    "export GOCACHE=/var/tmp/gocache\n"
+    "mkdir -p /var/tmp/gocache\n"
+    "if [ -f /tmp/work/go.mod ]; then (cd /tmp/work && timeout 900 go test -run '^$' ./... >/tmp/gocache-warm.log 2>&1) || true; "
+    "elif [ -f /tmp/work/backend/go.mod ]; then (cd /tmp/work/backend && timeout 900 go test -run '^$' ./... >/tmp/gocache-warm.log 2>&1) || true; fi\n"
+    "tail -n 20 /tmp/gocache-warm.log 2>/dev/null || true\n"
+)
+
+
+def _rewrite_pnpm_step(step: str) -> str:
+    """Replace a top-level `pnpm i|install` segment with `_pnpm_install`,
+    preserving `cd ... &&` prefix segments and trailing pnpm arguments.
+    The helper owns `--frozen-lockfile`/`--ignore-scripts`, so drop those
+    exact tokens from the segment: pnpm rejects a repeated
+    `--frozen-lockfile` outright."""
+    parts = _split_top(step, ("&&", ";"))
+    if not parts:
+        return step
+    rebuilt = ""
+    for seg, sep in parts:
+        m = re.match(r"pnpm\s+(?:i|install)(?=\s|$)", seg)
+        if m:
+            seg = "_pnpm_install" + seg[m.end():]
+            seg = re.sub(r"\s--(?:frozen-lockfile|ignore-scripts)(?=\s|$)", "", seg)
+        rebuilt += seg + (f" {sep} " if sep else "")
+    return rebuilt.strip()
+
+
+def _setup_step_tolerated(step: str) -> bool:
+    # Explicit allowlist of tolerated setup-step failures: a step the
+    # Dockerfile itself guards with a trailing `|| true`/`|| :` (its own
+    # "optional" marker, e.g. optional installs) and a lone `git config`
+    # (a compound step is never tolerated wholesale: its other half could
+    # be the part that matters).
+    s = step.strip()
+    return bool(re.search(r"\|\|\s*(?:true|:)\s*$", s)) or bool(re.fullmatch(r"git\s+config\b[^;&|]*", s))
+
+
+def _single_quote(s: str) -> str:
+    return "'" + s.replace("'", "'\\''") + "'"
+
+
+def _wrap_setup_step(step: str) -> str:
+    """One Dockerfile step in its own subshell, with Docker's `sh -c`
+    semantics (no added `set -e`: `RUN a; b` runs b after a fails, and the
+    step's status is its last command's). A failed step is never silent: it
+    prints `SETUP_STEP_FAILED: <step>`. It aborts setup (exit 1) only when
+    DEEP_SETUP_FAIL_FAST=1, because the guest image differs from the task
+    image and a step that fails here may be harmless; the toolchain gate at
+    the end still fails a setup that cannot run the verifier. `export`
+    steps stay unwrapped so the variable persists in the setup shell."""
+    if step.startswith("export "):
+        return step + "\n"
+    body = f"( cd /tmp/work; {step} )"
+    if _setup_step_tolerated(step):
+        return body + " || true\n"
+    abort = "; exit 1" if os.environ.get("DEEP_SETUP_FAIL_FAST") == "1" else ""
+    return body + f" || {{ echo {_single_quote('SETUP_STEP_FAILED: ' + step)}{abort}; }}\n"
+
 
 def setup_script_v2(task: dict) -> str:
     lang = task["language"].lower()
@@ -514,13 +604,20 @@ def setup_script_v2(task: dict) -> str:
     if "pnpm" in joined:
         lines.append("npm install -g pnpm@10 || corepack enable || npm install -g pnpm\n")
         lines.append("ln -sf /usr/local/bin/pnpm /usr/bin/pnpm 2>/dev/null || true\n")
+    if re.search(r"\bpnpm\s+(?:i|install)(?=\s|$)", joined):
+        lines.append(_PNPM_INSTALL)
+        steps = [_rewrite_pnpm_step(s) for s in steps]
+        joined = "\n".join(steps)
     if lang == "go":
         lines.append("go version\n")
     # Docker starts every RUN in WORKDIR (/app); a `cd` inside one step
     # (e.g. into /opt/jest-ctrf) must not leak into the next.
     # ...and in its own shell: a `set -eu` inside one RUN must not leak.
-    lines.append("".join(s + "\n" if s.startswith("export ") else f"(\ncd /tmp/work\n{s}\n)\n"
-                         for s in steps))
+    # A failed step is reported (SETUP_STEP_FAILED) and, with
+    # DEEP_SETUP_FAIL_FAST=1, aborts setup (allowlist: _setup_step_tolerated).
+    lines.append("".join(_wrap_setup_step(s) for s in steps))
+    if lang == "go":
+        lines.append(_GO_CACHE_WARM)
     if py and re.search(r"pip3? install\b[^&;|\n]*\s-e\s+\.", joined):
         # The snapshot has no git tags, so a VCS-derived version (setuptools_scm)
         # comes out as 0.x; a later dependency (dateutil's freezegun needs
@@ -800,6 +897,11 @@ def _task_env(task: dict) -> str:
 
 def _eval_script(task: dict | None = None) -> str:
     return _GUEST_ENV + (_task_env(task) if task else "") + (
+        # Same open-file limit as setup (already in _GUEST_ENV; repeated so
+        # the verifier shell raises it even if the header changes), plus
+        # the Go cache location setup warmed when the tree is a Go module.
+        "ulimit -n 65536 2>/dev/null || true\n"
+        "if [ -f /tmp/work/go.mod ] || [ -f /tmp/work/backend/go.mod ]; then export GOCACHE=/var/tmp/gocache; fi\n"
         "mkdir -p /logs/verifier /logs/artifacts /tests\n"
         "cp -a /tmp/work/.bench-tests/. /tests/\n"
         "cp /tmp/work/.bench-artifacts/model.patch /logs/artifacts/model.patch\n"
@@ -809,6 +911,7 @@ def _eval_script(task: dict | None = None) -> str:
         "cat /logs/verifier/reward.json 2>/dev/null || echo MISSING_REWARD_JSON\n"
         "echo __REWARD_JSON_END__\n"
         "echo __EVAL_DIAG_BEGIN__\n"
+        "echo open-files-limit: $(ulimit -n) hard: $(ulimit -Hn)\n"
         "command -v python python3 pytest 2>&1; python3 --version 2>&1\n"
         "getent hosts localhost 2>&1 | head -2; grep '^hosts:' /etc/nsswitch.conf 2>&1\n"
         "python3 -c 'import pytest; print(\"pytest\", pytest.__version__)' 2>&1 | tail -2\n"
