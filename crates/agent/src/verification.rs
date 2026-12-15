@@ -18,8 +18,9 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use windagent_protocol::v3::TurnId;
+use windagent_protocol::v3::{ContentRef, TurnId};
 
 use crate::session::Item;
 
@@ -34,17 +35,40 @@ pub const MAX_COMMAND_CHARS: usize = 200;
 const MASKING_LAST_STAGE: [&str; 8] =
     ["tail", "head", "grep", "less", "more", "cat", "sort", "tee"];
 
+/// Pha chạy của một probe (M4 CT-4): cây pristine hay cây hiện tại.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProbePhase {
+    Pristine,
+    Current,
+}
+
+/// Nguồn của một mục ledger kiểm chứng (M4 CT-4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationSource {
+    RunCommand,
+    RunTests,
+    RunProbe { phase: ProbePhase },
+    CandidateSelect,
+}
+
 /// One `run_command` call joined with its result.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerificationEntry {
     /// Sequence of the tool-result item.
     pub seq: u64,
-    /// Command as issued, capped at [`MAX_COMMAND_CHARS`] chars.
+    /// Command as issued, capped at [`MAX_COMMAND_CHARS`] chars (P4.3 bỏ cap
+    /// lưu trữ, chỉ cap khi render).
     pub command: String,
     /// Exit code parsed from the result, `None` on timeout / unknown.
     pub exit_code: Option<i64>,
     /// True when the command pipes through a masking last stage.
     pub masked: bool,
+    /// Tool nào tạo ra mục này (M4 CT-4).
+    pub source: VerificationSource,
+    /// Nội dung đầy đủ đã spill ra CAS, khi có (M4 CT-4/CT-6).
+    pub artifact: Option<ContentRef>,
 }
 
 impl VerificationEntry {
@@ -200,6 +224,8 @@ fn entries_for(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> Vec<Verificat
                 command: truncate_chars(&command, MAX_COMMAND_CHARS),
                 exit_code: parse_exit_code(&outcome.text),
                 masked: is_masked_command(&command),
+                source: VerificationSource::RunCommand,
+                artifact: None,
             });
         }
     }

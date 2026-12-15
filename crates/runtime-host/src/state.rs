@@ -1371,6 +1371,7 @@ pub fn default_settings() -> HostSettings {
         checkpoints: None,
         background: None,
         tray: None,
+        context: None,
     }
 }
 

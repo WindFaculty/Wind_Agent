@@ -71,7 +71,7 @@ pub fn mode_instructions(
     is_reviewer: bool,
 ) -> Option<&'static str> {
     match mode {
-        SessionMode::Normal => Some(if in_vm {
+        SessionMode::Normal | SessionMode::Autonomous => Some(if in_vm {
             VM_INSTRUCTIONS
         } else if crate::exec::default_shell() == crate::exec::Shell::Bash {
             BASH_INSTRUCTIONS

@@ -623,7 +623,7 @@ export const vi = {
   },
   planning: {
     modeLabel: "Chế độ phiên",
-    modes: { normal: "Thường", plan: "Plan", spec: "Spec" },
+    modes: { normal: "Thường", plan: "Plan", spec: "Spec", autonomous: "Autonomous" },
     readOnly: "Chỉ đọc",
     running: "Đang chạy lượt — đổi chế độ sau khi lượt dừng",
     placeholder: "Mô tả việc cần lập kế hoạch trong chế độ chỉ đọc…",

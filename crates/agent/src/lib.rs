@@ -21,6 +21,7 @@ pub mod mode_gate;
 pub mod permission;
 pub mod plan;
 pub mod prompt;
+pub mod review;
 pub mod session;
 pub mod sink;
 pub mod skills;
@@ -29,6 +30,7 @@ pub mod tools;
 pub mod turn;
 pub mod verification;
 pub mod vm_exec;
+pub mod workflow;
 
 pub use checkpoint::{CapturedCheckpoint, CheckpointService};
 pub use context::{

@@ -36,6 +36,8 @@ fn compact_reserve(window: u64) -> u64 {
 pub struct Thresholds {
     pub compact: u64,
     pub prepare: u64,
+    /// Ngưỡng cứng (M4 CT-2); với `for_window` hôm nay bằng `compact`.
+    pub hard: u64,
 }
 
 impl Thresholds {
@@ -43,8 +45,54 @@ impl Thresholds {
     pub fn for_window(window: u64) -> Self {
         let compact = MAX_COMPACT_TOKENS.min(window.saturating_sub(compact_reserve(window)));
         let prepare = MAX_PREPARE_TOKENS.min(compact.saturating_sub(COMPACT_GAP));
-        Self { compact, prepare }
+        Self {
+            compact,
+            prepare,
+            hard: compact,
+        }
     }
+}
+
+/// Profile ngữ cảnh của phiên (M4 CT-1); kiểu chuẩn sống ở protocol
+/// (`HostSettings.context`), re-export để code agent dùng một đường.
+pub use windagent_protocol::v3::ContextProfile;
+
+/// Chính sách ngữ cảnh đã resolve cho một phiên (M4 CT-2, type-only ở P0.1;
+/// resolution thuộc P1.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextPolicy {
+    pub profile: ContextProfile,
+    pub prepare: Option<u64>,
+    pub compact: Option<u64>,
+    pub hard: Option<u64>,
+    pub keep_recent_results: u64,
+    pub mask_tranche_bytes: u64,
+    pub repo_map_tokens: u64,
+    pub tail_verbatim_tokens: u64,
+    pub system_budget_bytes: Option<u64>,
+}
+
+/// Mức chiếu (projection) của một request (M4 P1.2): `Full` là đường cũ,
+/// L1/L2/L3 là các mức che kết quả tool cũ dần theo ngân sách.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ProjectionLevel {
+    #[default]
+    Full,
+    L1,
+    L2,
+    L3,
+}
+
+/// Trạng thái chiếu của phiên (M4 P1.2, type-only ở P0.1): mức hiện tại và
+/// các item đã bị che, để một lượt không bao giờ tự "gỡ che" làm tiền tố
+/// cache nhảy loạn.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectionState {
+    pub level: ProjectionLevel,
+    /// Seq của các item đang bị che ở mức hiện tại.
+    pub masked_seqs: std::collections::BTreeSet<u64>,
+    /// Tổng byte đã che kể từ lần tăng mức gần nhất (hạch toán tranche).
+    pub masked_bytes: u64,
 }
 
 /// `ceil(utf8_bytes / 3.5)`.
@@ -987,35 +1035,40 @@ mod spec_tests {
             Thresholds::for_window(128_000),
             Thresholds {
                 compact: 112_000,
-                prepare: 62_000
+                prepare: 62_000,
+                hard: 112_000
             }
         );
         assert_eq!(
             Thresholds::for_window(131_072),
             Thresholds {
                 compact: 115_072,
-                prepare: 65_072
+                prepare: 65_072,
+                hard: 115_072
             }
         );
         assert_eq!(
             Thresholds::for_window(131_073),
             Thresholds {
                 compact: 125_073,
-                prepare: 75_073
+                prepare: 75_073,
+                hard: 125_073
             }
         );
         assert_eq!(
             Thresholds::for_window(262_144),
             Thresholds {
                 compact: 256_144,
-                prepare: 206_144
+                prepare: 206_144,
+                hard: 256_144
             }
         );
         assert_eq!(
             Thresholds::for_window(1_000_000),
             Thresholds {
                 compact: 475_000,
-                prepare: 400_000
+                prepare: 400_000,
+                hard: 475_000
             }
         );
     }

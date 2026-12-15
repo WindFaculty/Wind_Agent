@@ -48,7 +48,7 @@ pub fn mode_gate_check(
 
 fn mode_label(session_mode: SessionMode) -> Option<&'static str> {
     match session_mode {
-        SessionMode::Normal => None,
+        SessionMode::Normal | SessionMode::Autonomous => None,
         SessionMode::Plan => Some("plan"),
         SessionMode::Spec => Some("spec"),
     }
