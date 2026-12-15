@@ -1,0 +1,450 @@
+//! Brief K: pinned state across compaction/continuation.
+
+mod common;
+
+use common::*;
+use serde_json::json;
+use windagent_agent::Item;
+use windagent_agent::context::{self, CompactionRecord};
+use windagent_agent::session::PersistedToolCall;
+use windagent_gateway::{Part, Role};
+use windagent_protocol::v3::{CallId, ContentBlock, ItemId, ToolCallId, TurnId, TurnState};
+
+fn turn(id: &str) -> TurnId {
+    TurnId::new(id.to_string())
+}
+
+fn user_item(seq: u64, turn_id: &str, text: &str, system: bool) -> (u64, Item) {
+    (
+        seq,
+        Item::UserMessage {
+            item_id: ItemId::new(format!("item-{seq}")),
+            turn_id: turn(turn_id),
+            content: vec![ContentBlock::Text {
+                text: text.to_string(),
+            }],
+            system,
+        },
+    )
+}
+
+fn call_item(seq: u64, turn_id: &str, id: &str, tool: &str, arguments: String) -> (u64, Item) {
+    (
+        seq,
+        Item::AssistantMessage {
+            item_id: ItemId::new(format!("item-{seq}")),
+            turn_id: turn(turn_id),
+            text: String::new(),
+            reasoning: None,
+            tool_calls: vec![PersistedToolCall {
+                tool_call_id: ToolCallId::from(id),
+                tool: tool.to_string(),
+                arguments,
+            }],
+        },
+    )
+}
+
+fn result_item(
+    seq: u64,
+    turn_id: &str,
+    id: &str,
+    tool: &str,
+    text: &str,
+    is_error: bool,
+) -> (u64, Item) {
+    (
+        seq,
+        Item::ToolResult {
+            item_id: ItemId::new(format!("result-{seq}")),
+            turn_id: turn(turn_id),
+            tool_call_id: ToolCallId::from(id),
+            tool: tool.to_string(),
+            text: text.to_string(),
+            is_error,
+            content_ref: None,
+            citations: None,
+        },
+    )
+}
+
+fn text_item(seq: u64, turn_id: &str, text: &str) -> (u64, Item) {
+    (
+        seq,
+        Item::AssistantMessage {
+            item_id: ItemId::new(format!("item-{seq}")),
+            turn_id: turn(turn_id),
+            text: text.to_string(),
+            reasoning: None,
+            tool_calls: Vec::new(),
+        },
+    )
+}
+
+fn todo_call(seq: u64, turn_id: &str, id: &str, items: serde_json::Value) -> (u64, Item) {
+    call_item(
+        seq,
+        turn_id,
+        id,
+        "todo_write",
+        json!({"items": items}).to_string(),
+    )
+}
+
+fn compaction(covers_until_seq: u64) -> CompactionRecord {
+    CompactionRecord {
+        summary: "SUMMARY-TEXT".to_string(),
+        covers_until_seq,
+        tokens_before: 100,
+        tokens_after: 10,
+    }
+}
+
+const TASK: &str = "Fix the parser bug: `parse(input)` returns None for trailing commas.";
+
+#[test]
+fn pinned_task_survives_a_simulated_compaction_cut() {
+    let fixture = fixture(&[]);
+    let items = vec![
+        user_item(1, "turn-1", "IGNORED SYSTEM NOTE", true),
+        user_item(2, "turn-1", TASK, false),
+        call_item(
+            3,
+            "turn-1",
+            "c1",
+            "read_file",
+            json!({"path": "note.txt"}).to_string(),
+        ),
+        result_item(4, "turn-1", "c1", "read_file", "hello", false),
+        text_item(5, "turn-1", "working on it"),
+    ];
+
+    let pinned = context::pinned_state(&items);
+    assert_eq!(pinned.task.as_deref(), Some(TASK));
+    assert_eq!(pinned.task_seq, Some(2));
+    assert!(pinned.render().contains(TASK), "{}", pinned.render());
+
+    let messages = context::build_messages(&fixture.workspace, &items, Some(&compaction(4)));
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    assert_eq!(messages[0].role, Role::User);
+    assert!(
+        messages[0]
+            .parts
+            .iter()
+            .any(|part| matches!(part, Part::Text(text) if text == TASK)),
+        "first message must be the verbatim pinned task: {:?}",
+        messages[0]
+    );
+}
+
+#[test]
+fn checklist_comes_from_the_latest_todo_write_only() {
+    let items = vec![
+        user_item(1, "turn-1", TASK, false),
+        todo_call(
+            2,
+            "turn-1",
+            "t1",
+            json!([{"text": "first task", "status": "completed"}]),
+        ),
+        result_item(3, "turn-1", "t1", "todo_write", "ok", false),
+        todo_call(
+            4,
+            "turn-1",
+            "t2",
+            json!([
+                {"text": "second pending", "status": "pending"},
+                {"text": "second done", "status": "completed"},
+            ]),
+        ),
+        result_item(5, "turn-1", "t2", "todo_write", "ok", false),
+    ];
+
+    let pinned = context::pinned_state(&items);
+    let texts: Vec<&str> = pinned
+        .checklist
+        .iter()
+        .map(|item| item.text.as_str())
+        .collect();
+    assert_eq!(texts, vec!["second pending", "second done"]);
+    assert!(!pinned.checklist[0].done);
+    assert!(pinned.checklist[1].done);
+    let rendered = pinned.render();
+    assert!(rendered.contains("- [x] second done"), "{rendered}");
+    assert!(!rendered.contains("first task"), "{rendered}");
+
+    // Unparseable latest todo_write arguments: omit the section, never guess
+    // by falling back to the older list.
+    let broken = vec![
+        user_item(1, "turn-1", TASK, false),
+        todo_call(
+            2,
+            "turn-1",
+            "t1",
+            json!([{"text": "first task", "status": "pending"}]),
+        ),
+        call_item(3, "turn-1", "t2", "todo_write", "{broken json".to_string()),
+    ];
+    let pinned = context::pinned_state(&broken);
+    assert!(pinned.checklist.is_empty());
+    assert!(
+        !pinned.render().contains("### Checklist"),
+        "{}",
+        pinned.render()
+    );
+}
+
+#[test]
+fn stale_is_edit_after_green_and_masked_check_does_not_clear_it() {
+    let items = vec![
+        user_item(1, "turn-1", TASK, false),
+        call_item(
+            2,
+            "turn-1",
+            "e1",
+            "write_file",
+            json!({"path": "src/b.rs", "content": "x"}).to_string(),
+        ),
+        result_item(3, "turn-1", "e1", "write_file", "ok", false),
+        call_item(
+            4,
+            "turn-1",
+            "e2",
+            "edit",
+            json!({"path": "src/a.rs"}).to_string(),
+        ),
+        result_item(5, "turn-1", "e2", "edit", "ok", false),
+        call_item(
+            6,
+            "turn-1",
+            "r1",
+            "run_command",
+            json!({"command": "cargo test"}).to_string(),
+        ),
+        result_item(
+            7,
+            "turn-1",
+            "r1",
+            "run_command",
+            "exit code: 0; 1.0s; 1 byte\nok",
+            false,
+        ),
+        call_item(
+            8,
+            "turn-1",
+            "e3",
+            "edit",
+            json!({"path": "src/a.rs"}).to_string(),
+        ),
+        result_item(9, "turn-1", "e3", "edit", "ok", false),
+        call_item(
+            10,
+            "turn-1",
+            "r2",
+            "run_command",
+            json!({"command": "npm test | tail -5"}).to_string(),
+        ),
+        result_item(
+            11,
+            "turn-1",
+            "r2",
+            "run_command",
+            "exit code: 0; 1.0s; 1 byte\n1 failed",
+            false,
+        ),
+    ];
+
+    let pinned = context::pinned_state(&items);
+    // edit (b, a) -> green -> edit (a): only a is stale; the masked run
+    // afterwards does not clear it.
+    assert_eq!(pinned.stale, vec!["src/a.rs".to_string()]);
+    assert_eq!(
+        pinned.changed_files,
+        vec!["src/b.rs".to_string(), "src/a.rs".to_string()]
+    );
+    let rendered = pinned.render();
+    assert!(rendered.contains("PASS (exit 0): cargo test"), "{rendered}");
+    assert!(
+        rendered.contains("MASKED (exit 0): npm test | tail -5"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("### Stale"), "{rendered}");
+    assert!(rendered.contains("- src/a.rs"), "{rendered}");
+}
+
+#[test]
+fn build_system_is_deterministic_and_unchanged_without_compaction() {
+    let fixture = fixture(&[]);
+    let items = vec![
+        user_item(1, "turn-1", TASK, false),
+        todo_call(
+            2,
+            "turn-1",
+            "t1",
+            json!([{"text": "fix parser", "status": "in_progress"}]),
+        ),
+    ];
+    let record = compaction(1);
+
+    let first = context::build_system(&fixture.workspace, &items, Some(&record), "");
+    let second = context::build_system(&fixture.workspace, &items, Some(&record), "");
+    assert_eq!(first, second, "same items must render identical system");
+    let summary_at = first.find("SUMMARY-TEXT").expect("summary");
+    let pinned_at = first.find("## Pinned state").expect("pinned block");
+    assert!(
+        summary_at < pinned_at,
+        "pinned block must follow the summary:\n{first}"
+    );
+    assert!(first.contains(TASK), "{first}");
+
+    let without = context::build_system(&fixture.workspace, &items, None, "");
+    assert!(!without.contains("Pinned state"), "{without}");
+    assert_eq!(
+        without,
+        context::build_system(&fixture.workspace, &[], None, ""),
+        "no compaction record: items must not change the prompt"
+    );
+}
+
+#[test]
+fn caps_task_checks_and_rendered_block() {
+    let long_task = format!("HEAD{}TAIL", "x".repeat(9_000));
+    let mut items = vec![user_item(1, "turn-1", &long_task, false)];
+    let mut seq = 2u64;
+    for index in 0..10 {
+        let turn_id = if index % 2 == 0 { "turn-1" } else { "turn-2" };
+        let command = if index == 9 {
+            "y".repeat(300)
+        } else {
+            format!("cargo test-{index}")
+        };
+        let id = format!("r{index}");
+        items.push(call_item(
+            seq,
+            turn_id,
+            &id,
+            "run_command",
+            json!({"command": command}).to_string(),
+        ));
+        seq += 1;
+        let exit = if index % 2 == 0 { 0 } else { 1 };
+        items.push(result_item(
+            seq,
+            turn_id,
+            &id,
+            "run_command",
+            &format!("exit code: {exit}; 1.0s; 1 byte\nout"),
+            exit != 0,
+        ));
+        seq += 1;
+    }
+
+    let pinned = context::pinned_state(&items);
+    let task = pinned.task.as_ref().expect("task");
+    assert!(task.chars().count() <= 8_000, "{}", task.chars().count());
+    assert!(task.starts_with("HEAD"), "head must survive the cap");
+    assert!(task.ends_with("TAIL"), "tail must survive the cap");
+    assert_eq!(pinned.last_checks.len(), 8, "last 8 checks across turns");
+    assert_eq!(pinned.last_checks[0].command, "cargo test-2");
+    assert_eq!(pinned.last_checks[7].command.chars().count(), 200);
+    assert!(
+        pinned.render().chars().count() <= 6_000,
+        "rendered block must stay within the cap"
+    );
+}
+
+#[test]
+fn summary_prompt_has_the_structured_headings() {
+    let items = vec![user_item(1, "turn-1", TASK, false)];
+    let request = context::summary_request(
+        CallId::new("call-1".to_string()),
+        model_ref("mock-1"),
+        None,
+        &items,
+        false,
+    );
+    for heading in [
+        "## Objective",
+        "## Spec checklist",
+        "## Decisions and constraints",
+        "## Changed files",
+        "## Verification ledger",
+        "## Blockers",
+        "## Next steps",
+    ] {
+        assert!(
+            request.system.contains(heading),
+            "{heading}:\n{}",
+            request.system
+        );
+    }
+    assert!(request.system.contains("UNASSERTED"), "{}", request.system);
+    assert!(request.system.contains("evidence:"), "{}", request.system);
+    assert!(
+        request.system.contains("never invent"),
+        "{}",
+        request.system
+    );
+    assert!(
+        request.system.contains("do not continue the task"),
+        "{}",
+        request.system
+    );
+    assert!(
+        request.system.contains("verbatim"),
+        "objective quotes must be kept verbatim:\n{}",
+        request.system
+    );
+}
+
+fn prompt_blocks(text: &str) -> Vec<ContentBlock> {
+    vec![ContentBlock::Text {
+        text: text.to_string(),
+    }]
+}
+
+#[tokio::test]
+async fn resume_from_note_carries_the_pinned_block() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let turn = session
+        .prompt(prompt_blocks(TASK), None)
+        .await
+        .expect("prompt");
+    session
+        .finish_turn(&turn, TurnState::Interrupted, "interrupted", None)
+        .await
+        .expect("finish");
+
+    let _resumed = session.resume_from(turn).await.expect("resume_from");
+    let items = session.items().expect("items");
+    assert!(
+        items.iter().any(|(_, item)| matches!(
+            item,
+            Item::Note { text, .. }
+                if text.contains("[continuation] Previous turn ended: interrupted. Do not restart exploration.")
+                    && text.contains(TASK)
+                    && text.contains("## Pinned state")
+                    && text.contains("First action: if STALE is non-empty, re-run those checks; otherwise continue the first unfinished checklist item.")
+        )),
+        "resume note must frame the pinned block: {items:?}"
+    );
+}
+
+#[tokio::test]
+async fn resume_from_with_empty_items_keeps_the_legacy_note() {
+    let fixture = fixture(&[("a.txt", "a\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let _resumed = session
+        .resume_from(turn("no-such-turn"))
+        .await
+        .expect("resume_from empty");
+    let items = session.items().expect("items");
+    assert!(
+        items.iter().any(|(_, item)| matches!(
+            item,
+            Item::Note { text, .. } if text == windagent_agent::RESUME_NOTE
+        )),
+        "empty item list keeps legacy behaviour: {items:?}"
+    );
+}

@@ -3,7 +3,7 @@ mod common;
 use std::sync::Arc;
 
 use common::*;
-use windagent_agent::{RESUME_NOTE, Session, SessionLoadParams};
+use windagent_agent::{Session, SessionLoadParams};
 use windagent_protocol::v3::{ContentBlock, SessionUpdate, TurnState};
 use windagent_store::read_log;
 
@@ -91,8 +91,13 @@ async fn load_marks_a_running_turn_interrupted_and_can_resume_without_replay() {
     assert_eq!(turns.len(), 2);
     assert_eq!(turns[1].turn_id, resumed);
     assert_eq!(turns[1].parent_turn_id, Some(turn.clone()));
+    // Brief K: the resume note is the continuation block pinning the
+    // original task, not the legacy one-liner (items are non-empty here).
     assert!(loaded.items().expect("items").iter().any(|(_, item)| {
-        matches!(item, windagent_agent::Item::Note { text, .. } if text == RESUME_NOTE)
+        matches!(item, windagent_agent::Item::Note { text, .. }
+            if text.contains("[continuation] Previous turn ended: interrupted. Do not restart exploration.")
+                && text.contains("làm việc")
+                && text.contains("First action: if STALE is non-empty"))
     }));
 
     let gateway = ScriptedGateway::new();
@@ -105,7 +110,10 @@ async fn load_marks_a_running_turn_interrupted_and_can_resume_without_replay() {
     let requests = gateway.requests();
     assert_eq!(requests.len(), 1);
     let context = request_text(&requests[0]);
-    assert!(context.contains(RESUME_NOTE), "{context}");
+    assert!(
+        context.contains("[continuation] Previous turn ended: interrupted."),
+        "{context}"
+    );
     assert_eq!(count_tool_results(&requests[0]), 0);
     assert!(
         !requests[0]

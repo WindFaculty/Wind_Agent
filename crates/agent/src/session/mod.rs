@@ -97,6 +97,63 @@ fn turn_deadline_from_env() -> u64 {
         .unwrap_or(0)
 }
 
+/// How the parent turn ended, for the continuation note (Brief K):
+/// `failed` / `interrupted` / `step-limit`. The persisted turn record does
+/// not keep the failure message, so step-limit is detected from the
+/// stop reason and from Error items of the parent turn; anything else
+/// `Failed` falls back to `failed`.
+fn resume_ended_label(
+    parent: &TurnId,
+    record: Option<&TurnRecord>,
+    items: &[(u64, Item)],
+) -> &'static str {
+    fn is_step_limit(text: &str) -> bool {
+        let lowered = text.to_ascii_lowercase();
+        lowered.contains("step limit")
+            || lowered.contains("step_limit")
+            || lowered.contains("số bước tối đa")
+            || lowered.contains(crate::loop_::BACKGROUND_TURN_CAP_MARKER)
+    }
+    let stop_reason = record.and_then(|turn| turn.stop_reason.as_deref());
+    if stop_reason.is_some_and(is_step_limit)
+        || items.iter().any(|(_, item)| {
+            item.turn_id() == parent
+                && matches!(item, Item::Error { message, .. } if is_step_limit(message))
+        })
+    {
+        return "step-limit";
+    }
+    match record.map(|turn| turn.state) {
+        Some(TurnState::Failed) => "failed",
+        // Interrupted/Cancelled/unknown parent: legacy wording ("bị gián đoạn").
+        _ => "interrupted",
+    }
+}
+
+/// Continuation note for `resume_from` (Brief K): the rendered pinned block
+/// framed by the ended label and the first action. An empty item list (or a
+/// block with nothing pinned) keeps the legacy [`RESUME_NOTE`] behaviour.
+fn continuation_note_text(
+    parent: &TurnId,
+    record: Option<&TurnRecord>,
+    items: &[(u64, Item)],
+) -> String {
+    if items.is_empty() {
+        return RESUME_NOTE.to_string();
+    }
+    let pinned = crate::context::pinned_state(items).render();
+    if pinned.is_empty() {
+        return RESUME_NOTE.to_string();
+    }
+    format!(
+        "[continuation] Previous turn ended: {}. Do not restart exploration.\n\n{}\n\n\
+         First action: if STALE is non-empty, re-run those checks; otherwise continue \
+         the first unfinished checklist item.",
+        resume_ended_label(parent, record, items),
+        pinned
+    )
+}
+
 /// Result of a per-action policy evaluation (web_fetch hops, ACP fs calls).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ApproveOutcome {
@@ -2313,7 +2370,8 @@ impl Session {
     }
 
     /// Starts a new turn continuing the last interrupted or failed turn. No
-    /// tool call is replayed; the context gets a Vietnamese resume note.
+    /// tool call is replayed; the context gets a continuation note carrying
+    /// the pinned state (Brief K; legacy [`RESUME_NOTE`] when empty).
     pub async fn resume(self: &Arc<Self>) -> Result<TurnId, SessionError> {
         let parent = {
             let inner = self.inner()?;
@@ -2341,6 +2399,10 @@ impl Session {
                 return Err(SessionError::Busy(turn_id));
             }
         }
+        // Brief K: snapshot parent + items before the new turn exists so the
+        // continuation note pins the state the previous turn ended with.
+        let parent_record = self.turn(&parent)?;
+        let note_text = continuation_note_text(&parent, parent_record.as_ref(), &self.items()?);
         let model = self.model_ref()?;
         let turn_id = new_turn_id();
         let cancel = CancellationToken::new();
@@ -2378,7 +2440,7 @@ impl Session {
         self.complete_item(Item::Note {
             item_id: new_item_id(),
             turn_id: turn_id.clone(),
-            text: RESUME_NOTE.to_string(),
+            text: note_text,
         })
         .await?;
         self.maybe_fire_session_start_hook(&turn_id).await;

@@ -23,6 +23,10 @@ use windagent_protocol::v3::TurnId;
 
 use crate::session::Item;
 
+// Pinned state (Brief K) chính sống ở `context` (nơi build prompt); re-export
+// ở đây vì nó được dựng từ ledger của module này.
+pub use crate::context::{PinnedState, pinned_state};
+
 /// Command text stored on a ledger entry is capped at this many chars.
 pub const MAX_COMMAND_CHARS: usize = 200;
 
@@ -142,8 +146,8 @@ struct CallOutcome {
     seq: u64,
 }
 
-/// Tool results of one turn by tool-call id.
-fn turn_results(items: &[(u64, Item)], turn_id: &TurnId) -> BTreeMap<String, CallOutcome> {
+/// Tool results by tool-call id; `None` collects every turn (session-wide).
+fn turn_results(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> BTreeMap<String, CallOutcome> {
     let mut results = BTreeMap::new();
     for (seq, item) in items {
         if let Item::ToolResult {
@@ -153,7 +157,7 @@ fn turn_results(items: &[(u64, Item)], turn_id: &TurnId) -> BTreeMap<String, Cal
             is_error,
             ..
         } = item
-            && item_turn == turn_id
+            && turn_id.is_none_or(|turn| item_turn == turn)
         {
             results.insert(
                 tool_call_id.to_string(),
@@ -168,9 +172,7 @@ fn turn_results(items: &[(u64, Item)], turn_id: &TurnId) -> BTreeMap<String, Cal
     results
 }
 
-/// Every `run_command` of the turn joined with its result, in seq order.
-#[must_use]
-pub fn verification_entries(items: &[(u64, Item)], turn_id: &TurnId) -> Vec<VerificationEntry> {
+fn entries_for(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> Vec<VerificationEntry> {
     let results = turn_results(items, turn_id);
     let mut entries = Vec::new();
     for (_, item) in items {
@@ -182,7 +184,7 @@ pub fn verification_entries(items: &[(u64, Item)], turn_id: &TurnId) -> Vec<Veri
         else {
             continue;
         };
-        if item_turn != turn_id {
+        if turn_id.is_some_and(|turn| item_turn != turn) {
             continue;
         }
         for call in tool_calls {
@@ -203,6 +205,20 @@ pub fn verification_entries(items: &[(u64, Item)], turn_id: &TurnId) -> Vec<Veri
     }
     entries.sort_by_key(|entry| entry.seq);
     entries
+}
+
+/// Every `run_command` of the turn joined with its result, in seq order.
+#[must_use]
+pub fn verification_entries(items: &[(u64, Item)], turn_id: &TurnId) -> Vec<VerificationEntry> {
+    entries_for(items, Some(turn_id))
+}
+
+/// Every `run_command` of the session joined with its result, in seq order.
+/// Pinned state (Brief K) spans turns: checks from an earlier turn still
+/// count after compaction/continuation.
+#[must_use]
+pub fn session_verification_entries(items: &[(u64, Item)]) -> Vec<VerificationEntry> {
+    entries_for(items, None)
 }
 
 fn call_command(arguments: &str) -> String {
@@ -254,8 +270,9 @@ fn normalize_path(path: &str) -> String {
     normalized
 }
 
-/// (path, result seq) for every successful edit of the turn, in seq order.
-fn edited_paths(items: &[(u64, Item)], turn_id: &TurnId) -> Vec<(String, u64)> {
+/// (path, result seq) for every successful edit in scope, in seq order.
+/// `None` scope is the whole session (pinned state, Brief K).
+fn edits_for(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> Vec<(String, u64)> {
     let results = turn_results(items, turn_id);
     let mut edits = Vec::new();
     for (_, item) in items {
@@ -267,7 +284,7 @@ fn edited_paths(items: &[(u64, Item)], turn_id: &TurnId) -> Vec<(String, u64)> {
         else {
             continue;
         };
-        if item_turn != turn_id {
+        if turn_id.is_some_and(|turn| item_turn != turn) {
             continue;
         }
         for call in tool_calls {
@@ -289,6 +306,29 @@ fn edited_paths(items: &[(u64, Item)], turn_id: &TurnId) -> Vec<(String, u64)> {
     edits
 }
 
+/// (path, result seq) for every successful edit of the session, in seq order.
+#[must_use]
+pub fn session_edited_paths(items: &[(u64, Item)]) -> Vec<(String, u64)> {
+    edits_for(items, None)
+}
+
+/// Paths edited after the last green entry among `entries`, sorted/deduped.
+fn stale_from(entries: &[VerificationEntry], edits: &[(String, u64)]) -> Vec<String> {
+    let last_green = entries
+        .iter()
+        .filter(|entry| entry.is_green())
+        .map(|entry| entry.seq)
+        .max();
+    let mut stale: Vec<String> = edits
+        .iter()
+        .filter(|(_, seq)| last_green.is_none_or(|green| *seq > green))
+        .map(|(path, _)| path.clone())
+        .collect();
+    stale.sort();
+    stale.dedup();
+    stale
+}
+
 /// Paths edited after the last green verification entry of the turn (all of
 /// them when the turn has no green entry), sorted and de-duplicated.
 #[must_use]
@@ -300,21 +340,9 @@ pub fn stale_paths(items: &[(u64, Item)], turn_id: &TurnId) -> Vec<String> {
 #[must_use]
 pub fn analyze_turn(items: &[(u64, Item)], turn_id: &TurnId) -> TurnVerification {
     let entries = verification_entries(items, turn_id);
-    let last_green = entries
-        .iter()
-        .filter(|entry| entry.is_green())
-        .map(|entry| entry.seq)
-        .max();
-    let edits = edited_paths(items, turn_id);
-    let mut stale: Vec<String> = edits
-        .iter()
-        .filter(|(_, seq)| last_green.is_none_or(|green| *seq > green))
-        .map(|(path, _)| path.clone())
-        .collect();
-    stale.sort();
-    stale.dedup();
+    let edits = edits_for(items, Some(turn_id));
     TurnVerification {
-        stale,
+        stale: stale_from(&entries, &edits),
         has_edits: !edits.is_empty(),
         last_masked: entries.last().is_some_and(|entry| entry.masked),
     }

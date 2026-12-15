@@ -363,7 +363,8 @@ impl Session {
                     self.vm_exec().is_some(),
                 ),
             });
-            let system = context::build_system(self.workspace(), compaction.as_ref(), &extra);
+            let system =
+                context::build_system(self.workspace(), &items, compaction.as_ref(), &extra);
             let mut messages =
                 context::build_messages(self.workspace(), &items, compaction.as_ref());
             // Brief I: ephemeral suffixes built per request, never persisted,
@@ -402,7 +403,7 @@ impl Session {
             // post-compaction estimates include it; estimates add the
             // summary itself separately.
             let tools_bytes = tool_specs_bytes(&tools);
-            let fixed_system = context::build_system(self.workspace(), None, &extra);
+            let fixed_system = context::build_system(self.workspace(), &items, None, &extra);
             self.record_request_overhead(fixed_system.len() as u64 + tools_bytes);
 
             if model.is_auto() {
@@ -551,6 +552,7 @@ impl Session {
                                     let fresh_items = self.items()?;
                                     base_request.system = context::build_system(
                                         self.workspace(),
+                                        &fresh_items,
                                         fresh_compaction.as_ref(),
                                         &extra,
                                     );
@@ -560,8 +562,12 @@ impl Session {
                                         fresh_compaction.as_ref(),
                                     );
                                     base_request.messages.extend(ephemeral.clone());
-                                    let fixed_system =
-                                        context::build_system(self.workspace(), None, &extra);
+                                    let fixed_system = context::build_system(
+                                        self.workspace(),
+                                        &fresh_items,
+                                        None,
+                                        &extra,
+                                    );
                                     self.record_request_overhead(
                                         fixed_system.len() as u64 + tools_bytes,
                                     );

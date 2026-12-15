@@ -7,6 +7,7 @@ use windagent_workspace::read::{ReadResult, read_text, read_text_range};
 use windagent_workspace::registry::Workspace;
 
 use crate::session::item::Item;
+use crate::verification::{VerificationEntry, session_edited_paths, session_verification_entries};
 
 /// Assumed window when the catalogue has no entry (matches the gateway).
 /// "128K" in DES-G3-031 (TC-M1-008 uses 128,000).
@@ -103,6 +104,265 @@ pub struct CompactionRecord {
     pub covers_until_seq: u64,
     pub tokens_before: u64,
     pub tokens_after: u64,
+}
+
+/// Task text kept in [`PinnedState::task`] is head+tail capped at this length.
+pub const PINNED_TASK_MAX_CHARS: usize = 8_000;
+/// Rendered pinned block never exceeds this many chars (Brief K: ~6,000).
+pub const PINNED_RENDER_MAX_CHARS: usize = 6_000;
+/// Verification entries kept in [`PinnedState::last_checks`].
+pub const PINNED_CHECKS_KEPT: usize = 8;
+/// Changed files kept in [`PinnedState::changed_files`].
+pub const PINNED_CHANGED_FILES_KEPT: usize = 30;
+
+/// One checklist row from the latest `todo_write` call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinnedChecklistItem {
+    pub text: String,
+    /// `pending` / `in_progress` / `completed` as persisted in the call.
+    pub status: String,
+    pub done: bool,
+}
+
+/// State that must survive compaction/continuation (Brief K): derived purely
+/// from persisted items, no new storage. Rendered into the prompt after a
+/// compaction summary (see [`build_system`]) and into the resume note.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PinnedState {
+    /// First non-system user message text, verbatim (head+tail capped).
+    pub task: Option<String>,
+    /// Seq of the item [`Self::task`] came from, so `build_messages` can keep
+    /// that exact message even when a compaction record covers it.
+    pub task_seq: Option<u64>,
+    /// Items of the *latest* `todo_write` call (full replacement semantics).
+    pub checklist: Vec<PinnedChecklistItem>,
+    /// Last [`PINNED_CHECKS_KEPT`] verification entries of the whole session.
+    pub last_checks: Vec<VerificationEntry>,
+    /// Paths edited after the last green check, sorted and de-duplicated.
+    pub stale: Vec<String>,
+    /// All edited paths of the session, de-duplicated by last edit (last 30).
+    pub changed_files: Vec<String>,
+}
+
+impl PinnedState {
+    /// Renders the pinned block (≤ [`PINNED_RENDER_MAX_CHARS`] chars); empty
+    /// state renders as an empty string. Sections with no data are omitted.
+    #[must_use]
+    pub fn render(&self) -> String {
+        let full = render_pinned(self, self.task.as_deref());
+        if full.chars().count() <= PINNED_RENDER_MAX_CHARS {
+            return full;
+        }
+        // Shrink the task first (head+tail); only then hard-cap the block.
+        let excess = full.chars().count() - PINNED_RENDER_MAX_CHARS;
+        let task_len = self.task.as_ref().map_or(0, |task| task.chars().count());
+        let shrunk_task = self
+            .task
+            .as_deref()
+            .map(|task| head_tail_chars(task, task_len.saturating_sub(excess).saturating_sub(64)));
+        let shrunk = render_pinned(self, shrunk_task.as_deref());
+        if shrunk.chars().count() <= PINNED_RENDER_MAX_CHARS {
+            return shrunk;
+        }
+        let mut out: String = shrunk
+            .chars()
+            .take(PINNED_RENDER_MAX_CHARS.saturating_sub(1))
+            .collect();
+        out.push('…');
+        out
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.task.is_none()
+            && self.checklist.is_empty()
+            && self.last_checks.is_empty()
+            && self.stale.is_empty()
+            && self.changed_files.is_empty()
+    }
+}
+
+impl std::fmt::Display for PinnedState {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.render())
+    }
+}
+
+fn render_pinned(state: &PinnedState, task: Option<&str>) -> String {
+    if state.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("## Pinned state (survives compaction/continuation)\n");
+    if let Some(task) = task.filter(|task| !task.is_empty()) {
+        out.push_str("\n### Task\n");
+        out.push_str(task);
+        out.push('\n');
+    }
+    if !state.checklist.is_empty() {
+        out.push_str("\n### Checklist\n");
+        for item in &state.checklist {
+            let mark = match item.status.as_str() {
+                "completed" => "[x]",
+                "in_progress" => "[~]",
+                _ => "[ ]",
+            };
+            out.push_str(&format!("- {mark} {}\n", item.text));
+        }
+    }
+    if !state.last_checks.is_empty() {
+        out.push_str("\n### Last checks\n");
+        for entry in &state.last_checks {
+            let label = if entry.masked {
+                "MASKED"
+            } else if entry.is_green() {
+                "PASS"
+            } else {
+                "FAIL"
+            };
+            let exit = entry
+                .exit_code
+                .map_or_else(|| "unknown".to_string(), |code| code.to_string());
+            out.push_str(&format!("- {label} (exit {exit}): {}\n", entry.command));
+        }
+    }
+    if !state.stale.is_empty() {
+        out.push_str("\n### Stale (edited after last passing check)\n");
+        for path in &state.stale {
+            out.push_str(&format!("- {path}\n"));
+        }
+    }
+    if !state.changed_files.is_empty() {
+        out.push_str("\n### Changed files\n");
+        for path in &state.changed_files {
+            out.push_str(&format!("- {path}\n"));
+        }
+    }
+    out.trim_end().to_string()
+}
+
+/// First non-system user message with text: (seq, verbatim text).
+fn pinned_task_item(items: &[(u64, Item)]) -> Option<(u64, String)> {
+    for (seq, item) in items {
+        let Item::UserMessage {
+            content, system, ..
+        } = item
+        else {
+            continue;
+        };
+        if *system {
+            continue;
+        }
+        let text: String = content
+            .iter()
+            .filter_map(|block| match block {
+                ContentBlock::Text { text } => Some(text.as_str()),
+                ContentBlock::File { .. } => None,
+            })
+            .collect();
+        if !text.trim().is_empty() {
+            return Some((*seq, text));
+        }
+    }
+    None
+}
+
+/// Checklist of the latest `todo_write` call, parsed from its persisted
+/// arguments. `None` (section omitted) when there is no such call or the
+/// latest call's arguments do not parse — degrade, never guess.
+fn pinned_checklist(items: &[(u64, Item)]) -> Option<Vec<PinnedChecklistItem>> {
+    let call = items.iter().rev().find_map(|(_, item)| {
+        let Item::AssistantMessage { tool_calls, .. } = item else {
+            return None;
+        };
+        tool_calls
+            .iter()
+            .rev()
+            .find(|call| call.tool == "todo_write")
+    })?;
+    let args: serde_json::Value = serde_json::from_str(&call.arguments).ok()?;
+    let raw_items = args.get("items")?.as_array()?;
+    Some(
+        raw_items
+            .iter()
+            .filter_map(|entry| {
+                let text = entry.get("text")?.as_str()?.to_string();
+                let done_flag = entry.get("done").and_then(serde_json::Value::as_bool);
+                let status = entry
+                    .get("status")
+                    .and_then(serde_json::Value::as_str)
+                    .map(|status| status.to_ascii_lowercase())
+                    .unwrap_or_else(|| {
+                        if done_flag == Some(true) {
+                            "completed".to_string()
+                        } else {
+                            "pending".to_string()
+                        }
+                    });
+                Some(PinnedChecklistItem {
+                    done: status == "completed" || done_flag == Some(true),
+                    text,
+                    status,
+                })
+            })
+            .collect(),
+    )
+}
+
+/// Computes the pinned state from items only (Brief K, pure). All sections
+/// degrade independently: unparseable `todo_write` arguments omit the
+/// checklist, a missing task omits the task, and so on.
+#[must_use]
+pub fn pinned_state(items: &[(u64, Item)]) -> PinnedState {
+    let (task_seq, task) = match pinned_task_item(items) {
+        Some((seq, text)) => (
+            Some(seq),
+            Some(head_tail_chars(&text, PINNED_TASK_MAX_CHARS)),
+        ),
+        None => (None, None),
+    };
+    let checklist = pinned_checklist(items).unwrap_or_default();
+
+    // Stale is measured from the last green check of the whole session,
+    // even when it falls outside the last-8 window kept for display.
+    let mut last_checks = session_verification_entries(items);
+    let last_green = last_checks
+        .iter()
+        .filter(|entry| entry.is_green())
+        .map(|entry| entry.seq)
+        .max();
+    if last_checks.len() > PINNED_CHECKS_KEPT {
+        last_checks.drain(..last_checks.len() - PINNED_CHECKS_KEPT);
+    }
+
+    let edits = session_edited_paths(items);
+    let mut stale: Vec<String> = edits
+        .iter()
+        .filter(|(_, seq)| last_green.is_none_or(|green| *seq > green))
+        .map(|(path, _)| path.clone())
+        .collect();
+    stale.sort();
+    stale.dedup();
+
+    // De-dup by last edit: re-edited paths move to their latest position.
+    let mut changed_files: Vec<String> = Vec::new();
+    for (path, _) in &edits {
+        if let Some(pos) = changed_files.iter().position(|seen| seen == path) {
+            changed_files.remove(pos);
+        }
+        changed_files.push(path.clone());
+    }
+    if changed_files.len() > PINNED_CHANGED_FILES_KEPT {
+        changed_files.drain(..changed_files.len() - PINNED_CHANGED_FILES_KEPT);
+    }
+
+    PinnedState {
+        task,
+        task_seq,
+        checklist,
+        last_checks,
+        stale,
+        changed_files,
+    }
 }
 
 /// Context-relevant entry from the append-only session log (DES-G5-211).
@@ -275,15 +535,23 @@ pub fn plan_compaction(items: &[(u64, Item)], estimated_tokens: u64) -> Option<C
 }
 
 /// Renders items after `covers_until_seq` (all items when there is no
-/// compaction) as gateway messages.
+/// compaction) as gateway messages. With a compaction record the pinned
+/// task message is kept even when covered (Brief K); see module docs of
+/// [`pinned_state`].
 pub fn build_messages(
     workspace: &Workspace,
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
 ) -> Vec<Message> {
+    // Brief K: the pinned task survives compaction — keep that exact first
+    // user message even when the summary covers its seq (once: when it is
+    // past the cut it is included by the normal path below).
+    let pinned_task_seq = pinned_task_item(items).map(|(seq, _)| seq);
     let mut messages = Vec::new();
     for (seq, item) in items {
-        if compaction.is_some_and(|record| *seq <= record.covers_until_seq) {
+        if compaction
+            .is_some_and(|record| *seq <= record.covers_until_seq && Some(*seq) != pinned_task_seq)
+        {
             continue;
         }
         match item {
@@ -436,10 +704,15 @@ pub fn build_system_extra(segments: &SystemExtraSegments<'_>) -> String {
 }
 
 /// Builds the system prompt including workspace instructions and the latest
-/// compaction summary.
+/// compaction summary. When a compaction record exists, the pinned block
+/// (Brief K) is appended right after the summary, regenerated from `items`
+/// on every request — deterministic, so identical across steps while
+/// nothing changed. Without a compaction record nothing is appended, so
+/// short sessions keep the exact previous prompt (and its cache prefix).
 #[must_use]
 pub fn build_system(
     workspace: &Workspace,
+    items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     extra: &str,
 ) -> String {
@@ -451,11 +724,16 @@ pub fn build_system(
     if let Some(record) = compaction {
         system.push_str("\n\n## Tóm tắt hội thoại trước\n\n");
         system.push_str(&record.summary);
+        let pinned = pinned_state(items).render();
+        if !pinned.is_empty() {
+            system.push_str("\n\n");
+            system.push_str(&pinned);
+        }
     }
     system
 }
 
-/// Vietnamese summary prompt for the summary model.
+/// Structured English summary prompt for the summary model (Brief K).
 #[must_use]
 pub fn summary_request(
     call_id: CallId,
@@ -477,9 +755,37 @@ pub fn summary_request(
     ModelRequest {
         call_id,
         model,
-        system: "Bạn tóm tắt lịch sử hội thoại lập trình bằng tiếng Việt, giữ nguyên thuật ngữ IT tiếng Anh. \
-                 Trả về một bản tóm tắt có cấu trúc gồm bốn mục: mục tiêu, quyết định, tệp đã sửa, việc còn lại. \
-                 Chỉ dùng dữ kiện có trong lịch sử; không thêm yêu cầu mới."
+        system: "You summarize programming conversation history so a later \
+                 continuation can resume the task without re-reading it. Do not \
+                 continue the task, do not solve anything, and never invent \
+                 results. Copy file paths, commands, test names and error \
+                 strings exactly as they appear in the history; never rephrase, \
+                 shorten or translate them. Keep the user's objective in \
+                 verbatim quotes. Return exactly these headings, in this order:\n\n\
+                 ## Objective\n\
+                 The original task, keeping verbatim quotes from the user.\n\n\
+                 ## Spec checklist\n\
+                 One line per requirement: `- [x] item — evidence: <check>` for \
+                 proven items, `- [ ] item — evidence: none` otherwise. Evidence \
+                 is the exact asserting check (command and exit code) that proved \
+                 the item. Mark print-only probes (output printed but never \
+                 asserted, e.g. `echo`/print without a failing condition) as \
+                 UNASSERTED.\n\n\
+                 ## Decisions and constraints\n\
+                 Decisions made and constraints that still bind, briefly.\n\n\
+                 ## Changed files\n\
+                 Every file edited in the session, committed or not, one per line.\n\n\
+                 ## Verification ledger\n\
+                 Exact commands run, their exit codes, and the names of failing \
+                 tests. A masked pipe (e.g. `| tail`) is not a passing check: \
+                 say so instead of reporting PASS.\n\n\
+                 ## Blockers\n\
+                 Exact error strings blocking progress, copied verbatim.\n\n\
+                 ## Next steps\n\
+                 Concrete remaining steps; the first item is the very next action.\n\n\
+                 Rules: copy paths, commands, test names and error strings \
+                 exactly; never invent results (no passing check, file or test \
+                 that the history does not show); do not continue the task."
             .to_string(),
         messages: vec![Message {
             role: Role::User,
@@ -557,6 +863,26 @@ fn render_transcript_item(item: &Item, out: &mut String) {
             out.push_str(&format!("TÓM TẮT TRƯỚC: {summary}\n"));
         }
     }
+}
+
+/// Head+tail cap by chars: first half, a marker line, last half. The result
+/// is at most `max_chars` chars (a plain head cut when `max_chars` is tiny).
+fn head_tail_chars(text: &str, max_chars: usize) -> String {
+    let total = text.chars().count();
+    if total <= max_chars {
+        return text.to_string();
+    }
+    const MARKER: &str = "\n[... truncated ...]\n";
+    let marker_len = MARKER.chars().count();
+    if max_chars <= marker_len + 2 {
+        return text.chars().take(max_chars).collect();
+    }
+    let budget = max_chars - marker_len;
+    let head_n = budget / 2;
+    let tail_n = budget - head_n;
+    let head: String = text.chars().take(head_n).collect();
+    let tail: String = text.chars().skip(total - tail_n).collect();
+    format!("{head}{MARKER}{tail}")
 }
 
 fn truncate(text: &str, max_chars: usize) -> String {
