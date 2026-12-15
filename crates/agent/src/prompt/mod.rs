@@ -1,6 +1,7 @@
 //! System prompt and workspace instructions (DES-G3-030 step 4).
 
 use std::fs;
+use std::sync::OnceLock;
 
 use windagent_protocol::v3::SessionMode;
 use windagent_workspace::registry::Workspace;
@@ -60,12 +61,64 @@ Phiên đang ở **Spec mode**. Mọi công cụ sửa tệp mã nguồn, chạy
   2. Tiếp theo ghi `design` với cùng `spec_id`.
   3. Cuối cùng ghi `tasks` theo định dạng danh sách đánh dấu `- [ ] T1 Tiêu đề` và hậu tố `(depends: T1, T2)` khi có phụ thuộc; thụt lề 2 khoảng trắng cho task con.";
 
+/// Hướng dẫn phiên autonomous (P4.1, bản khởi tạo ngắn; P4.4 chốt bản cuối):
+/// sáu pha bắt buộc, matrix trong `todo_write` là hợp đồng runtime kiểm,
+/// kèm mục context discipline của A1. Văn bản ngắn và mệnh lệnh vì model
+/// yếu đọc nó ở mọi request.
+pub const AUTONOMOUS_INSTRUCTIONS: &str = "\
+## Chế độ hiện tại: Autonomous task mode
+
+Phiên này chạy tự động, không có người để hỏi. Runtime theo dõi tiến độ qua `todo_write`, hiện khối `<workflow>` mỗi bước và chặn kết thúc khi pha chưa xong. Làm đúng thứ tự, không bỏ pha:
+
+1. **ORIENT** - đọc repo bằng tool native (`grep`/`search_symbol`/`read_file`/`glob`/`list_dir`): lệnh build/test thật, entry point, code anh em (sibling), test hiện có và baseline hỏng sẵn của vùng chạm. Chưa sửa mã nguồn.
+2. **MATRIX** - trước lần sửa production đầu tiên, gọi `todo_write`: mỗi hàng một hành vi gồm `id` (R1, R2...), `text` dạng WHEN ... THEN ..., `spec_ref` trích nguyên văn đề bài, `expected` viết từ spec hoặc code anh em TRƯỚC khi chạy, `probe` là đúng lệnh sẽ chạy, `kind`. Phủ các trục đề bài ngụ ý: falsy, whitespace, namespace eval/repr, error, API/export, entry point, đường phải giữ nguyên không hỗ trợ, interaction, regression.
+3. **REPRODUCE** - chạy probe TRƯỚC khi sửa mã nguồn; nó phải đỏ vì lý do mong đợi (đọc exit code và dòng khẳng định), không vì lỗi cú pháp/import. Probe ghi ở /tmp trong VM, ngoài thay đổi sẽ giao.
+4. **IMPLEMENT** - sửa tối thiểu cho từng hàng, chạy lại probe ngay sau mỗi sửa. Đường spec không gọi tên giữ nguyên như cũ: không phát minh hành vi mới cho nó.
+5. **VERIFY** - chạy lại mọi probe sau lần sửa cuối, không qua pipe che exit code như `| tail`/`| head`. Hàng chỉ `completed` khi probe xanh, không masked, chạy sau lần sửa cuối. Chạy test vùng chạm, đối chiếu tên test hỏng với baseline pristine và dọn scratch.
+6. **REVIEW** - gọi reviewer chỉ đọc (`request_review`) với diff, checklist và bằng chứng đã chạy; sửa phát hiện Critical/Important rồi chạy lại probe. Chưa review xong thì việc chưa xong.
+
+## Autonomous mode - context discipline
+
+- Context là ngân sách làm việc, không phải giới hạn của model: kết quả tool cũ có thể bị thay bằng tóm tắt một dòng. Cần chi tiết thì đọc lại đúng đoạn bằng `grep`/`read_file` theo đoạn hoặc chạy lại tool.
+- Ưu tiên `grep` + `read_file` theo `start_line`/`max_lines` thay vì đọc cả tệp dài hay shell `cat`/`find`. Gộp các lần đọc độc lập vào cùng một lượt; mỗi lệnh shell trong VM tốn một vòng đồng bộ.
+- `todo_write` là kế hoạch chính: cập nhật ngay khi trạng thái hàng thay đổi, giữ đúng một hàng `in_progress`. Không bao giờ nói một kiểm tra đã PASS trước khi nó chạy xong và bạn đọc exit code.
+- Đừng mô tả kiểm tra là pass khi chưa chạy nó. Không nhắc khối `<workflow>` hay `<budget>` cho người dùng.";
+
+fn environment_instructions(in_vm: bool) -> &'static str {
+    if in_vm {
+        VM_INSTRUCTIONS
+    } else if crate::exec::default_shell() == crate::exec::Shell::Bash {
+        BASH_INSTRUCTIONS
+    } else {
+        WINDOWS_INSTRUCTIONS
+    }
+}
+
+/// Autonomous vẫn nhận hướng dẫn môi trường như Normal (VM/Bash/Windows),
+/// nối thêm [`AUTONOMOUS_INSTRUCTIONS`]. Mỗi biến thể môi trường dựng một
+/// lần trong `OnceLock` để giữ nguyên chữ ký `&'static str` của caller.
+fn autonomous_with_environment(in_vm: bool) -> &'static str {
+    static VM_AUTONOMOUS: OnceLock<String> = OnceLock::new();
+    static BASH_AUTONOMOUS: OnceLock<String> = OnceLock::new();
+    static WINDOWS_AUTONOMOUS: OnceLock<String> = OnceLock::new();
+    let (environment, slot) = if in_vm {
+        (VM_INSTRUCTIONS, &VM_AUTONOMOUS)
+    } else if crate::exec::default_shell() == crate::exec::Shell::Bash {
+        (BASH_INSTRUCTIONS, &BASH_AUTONOMOUS)
+    } else {
+        (WINDOWS_INSTRUCTIONS, &WINDOWS_AUTONOMOUS)
+    };
+    slot.get_or_init(|| format!("{environment}\n\n{AUTONOMOUS_INSTRUCTIONS}"))
+        .as_str()
+}
+
 /// Mode-specific system prompt instructions injected into the `mode_instructions`
 /// segment of [`crate::context::build_system_extra`] (DES-G5-201).
 ///
 /// `is_reviewer` chỉ đúng với phiên con chỉ đọc do `spawn_agent` tạo trong
 /// Plan mode (xem [`REVIEWER_INSTRUCTIONS`]); Plan mode thường giữ nguyên
-/// văn bản cũ.
+/// văn bản cũ. Autonomous nhận hướng dẫn môi trường cộng
+/// [`AUTONOMOUS_INSTRUCTIONS`]; Normal giữ nguyên văn bản cũ.
 #[must_use]
 pub fn mode_instructions(
     mode: SessionMode,
@@ -73,13 +126,8 @@ pub fn mode_instructions(
     is_reviewer: bool,
 ) -> Option<&'static str> {
     match mode {
-        SessionMode::Normal | SessionMode::Autonomous => Some(if in_vm {
-            VM_INSTRUCTIONS
-        } else if crate::exec::default_shell() == crate::exec::Shell::Bash {
-            BASH_INSTRUCTIONS
-        } else {
-            WINDOWS_INSTRUCTIONS
-        }),
+        SessionMode::Normal => Some(environment_instructions(in_vm)),
+        SessionMode::Autonomous => Some(autonomous_with_environment(in_vm)),
         SessionMode::Plan => Some(if is_reviewer {
             REVIEWER_INSTRUCTIONS
         } else {
@@ -252,5 +300,50 @@ mod tests {
             skill.contains("search_symbol"),
             "thiếu search_symbol: {skill}"
         );
+    }
+
+    #[test]
+    fn autonomous_mode_has_workflow_instructions() {
+        for in_vm in [false, true] {
+            let text = mode_instructions(SessionMode::Autonomous, in_vm, false)
+                .expect("autonomous instructions");
+            for phase in [
+                "ORIENT",
+                "MATRIX",
+                "REPRODUCE",
+                "IMPLEMENT",
+                "VERIFY",
+                "REVIEW",
+            ] {
+                assert!(text.contains(phase), "thiếu pha {phase}: {text}");
+            }
+            assert!(text.contains("todo_write"), "{text}");
+            assert!(
+                text.contains("Autonomous mode - context discipline"),
+                "{text}"
+            );
+            assert!(
+                text.contains("run_command"),
+                "phải giữ hướng dẫn môi trường: {text}"
+            );
+            // Cờ reviewer không đổi văn bản autonomous.
+            assert_eq!(
+                mode_instructions(SessionMode::Autonomous, in_vm, true),
+                mode_instructions(SessionMode::Autonomous, in_vm, false)
+            );
+        }
+        // Trong VM autonomous vẫn nhận VM instructions, không chỉ workflow.
+        let vm = mode_instructions(SessionMode::Autonomous, true, false).expect("vm autonomous");
+        assert!(vm.contains("/tmp/work"), "{vm}");
+        assert!(vm.contains("/bin/sh"), "{vm}");
+        assert!(vm.contains("exit code:"), "{vm}");
+        assert!(vm.contains("pipefail"), "{vm}");
+        // Normal không bị lẫn văn bản autonomous (giữ byte-identical cũ).
+        let normal_vm = mode_instructions(SessionMode::Normal, true, false).expect("normal vm");
+        assert_eq!(normal_vm, VM_INSTRUCTIONS);
+        assert!(!normal_vm.contains("ORIENT"), "{normal_vm}");
+        let normal_host =
+            mode_instructions(SessionMode::Normal, false, false).expect("normal host");
+        assert!(!normal_host.contains("ORIENT"), "{normal_host}");
     }
 }

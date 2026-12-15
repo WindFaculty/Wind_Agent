@@ -48,7 +48,10 @@ pub fn mode_gate_check(
 
 fn mode_label(session_mode: SessionMode) -> Option<&'static str> {
     match session_mode {
-        SessionMode::Normal | SessionMode::Autonomous => None,
+        SessionMode::Normal => None,
+        // Autonomous qua được mọi tool như Normal; kỷ luật workflow của nó
+        // nằm ở gate riêng (P4.3), không phải allow-list của mode gate.
+        SessionMode::Autonomous => None,
         SessionMode::Plan => Some("plan"),
         SessionMode::Spec => Some("spec"),
     }
@@ -302,6 +305,57 @@ mod tests {
             &[Action::Other],
             &ws,
         ));
+    }
+
+    #[test]
+    fn autonomous_mode_allows_everything() {
+        let ws = root();
+        for (name, kind, actions) in [
+            ("run_command", ToolKind::Exec, vec![Action::Other]),
+            (
+                "write_file",
+                ToolKind::Edit,
+                vec![write_action(r"C:\workspace\src\lib.rs", true)],
+            ),
+            (
+                "edit_file",
+                ToolKind::Edit,
+                vec![write_action(r"C:\workspace\src\lib.rs", true)],
+            ),
+            (
+                "apply_patch",
+                ToolKind::Edit,
+                vec![write_action(r"C:\workspace\src\lib.rs", true)],
+            ),
+            (
+                "spawn_agent",
+                ToolKind::Agent,
+                vec![Action::SpawnAgent {
+                    kind: AgentKind::Internal,
+                    first_use_in_session: false,
+                }],
+            ),
+            ("browser_open", ToolKind::Browser, vec![Action::Other]),
+            ("mcp__gh__list_issues", ToolKind::Other, vec![Action::Other]),
+            ("lsp_rename", ToolKind::Edit, vec![Action::Other]),
+        ] {
+            assert!(
+                mode_gate_allows(
+                    SessionMode::Autonomous,
+                    name,
+                    kind,
+                    &json!({}),
+                    &actions,
+                    &ws
+                ),
+                "{name} must be allowed in Autonomous mode"
+            );
+            // Hard-block path agrees: the same tools are refused in Plan.
+            assert!(
+                mode_gate_hard_block(SessionMode::Autonomous, name, kind).is_ok(),
+                "{name} must not hard-block in Autonomous mode"
+            );
+        }
     }
 
     #[test]

@@ -178,24 +178,31 @@ pub fn resolve_acp_mode_id(
         return None;
     }
     let key = agent_key.to_ascii_lowercase();
+    // Autonomous maps onto the same unrestricted agent ids as Normal: an
+    // external agent has no autonomous mode to select, so it gets the
+    // build/default mode that can edit and run commands.
     let table: &[&str] = if key.contains("opencode") {
         match mode {
-            SessionMode::Normal | SessionMode::Autonomous => &["build", "default"],
+            SessionMode::Normal => &["build", "default"],
+            SessionMode::Autonomous => &["build", "default"],
             SessionMode::Plan | SessionMode::Spec => &["plan"],
         }
     } else if key.contains("claude") {
         match mode {
-            SessionMode::Normal | SessionMode::Autonomous => &["default", "acceptedits"],
+            SessionMode::Normal => &["default", "acceptedits"],
+            SessionMode::Autonomous => &["default", "acceptedits"],
             SessionMode::Plan | SessionMode::Spec => &["plan"],
         }
     } else if key.contains("codex") {
         match mode {
-            SessionMode::Normal | SessionMode::Autonomous => &["agent"],
+            SessionMode::Normal => &["agent"],
+            SessionMode::Autonomous => &["agent"],
             SessionMode::Plan | SessionMode::Spec => &["read-only", "plan"],
         }
     } else {
         match mode {
-            SessionMode::Normal | SessionMode::Autonomous => &["default", "build", "agent"],
+            SessionMode::Normal => &["default", "build", "agent"],
+            SessionMode::Autonomous => &["default", "build", "agent"],
             SessionMode::Plan => &["plan"],
             SessionMode::Spec => &["spec", "plan"],
         }
@@ -1407,6 +1414,31 @@ mod tests {
             resolve_acp_mode_id("opencode", SessionMode::Normal, &[]),
             None
         );
+    }
+
+    #[test]
+    fn autonomous_maps_to_the_unrestricted_agent_mode_ids() {
+        let available = || {
+            vec![
+                "build".to_string(),
+                "plan".to_string(),
+                "default".to_string(),
+                "agent".to_string(),
+                "read-only".to_string(),
+            ]
+        };
+        for agent in ["opencode", "claude-agent-acp", "codex-acp", "some-agent"] {
+            assert_eq!(
+                resolve_acp_mode_id(agent, SessionMode::Autonomous, &available()),
+                resolve_acp_mode_id(agent, SessionMode::Normal, &available()),
+                "{agent}: autonomous must map like normal"
+            );
+            assert_ne!(
+                resolve_acp_mode_id(agent, SessionMode::Autonomous, &available()),
+                resolve_acp_mode_id(agent, SessionMode::Plan, &available()),
+                "{agent}: autonomous must not map to the read-only plan ids"
+            );
+        }
     }
 
     #[test]
