@@ -220,7 +220,9 @@ _APT = (
 # collection in fastapi and dateutil). Resolve as of that date.
 DEPS_CUTOFF = "2026-08-27T00:00:00Z"
 _DEPS_AS_OF = (
-    f"export UV_EXCLUDE_NEWER={DEPS_CUTOFF} NPM_CONFIG_BEFORE={DEPS_CUTOFF}\n"
+    # Not NPM_CONFIG_BEFORE: Debian's npm keeps the env value a string and
+    # dies on it (this.before.toISOString is not a function, ink).
+    f"export UV_EXCLUDE_NEWER={DEPS_CUTOFF}\n"
 )
 _PIP_AS_OF = (
     "pip install --help 2>/dev/null | grep -q -- --uploaded-prior-to"

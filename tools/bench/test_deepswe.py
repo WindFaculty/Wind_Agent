@@ -118,7 +118,7 @@ class PytestPinTest(unittest.TestCase):
     def test_dependencies_resolve_as_of_the_dataset_date(self):
         script = self._script("pip3 install -r r.txt")
         self.assertIn(f"UV_EXCLUDE_NEWER={deepswe.DEPS_CUTOFF}", script)
-        self.assertIn(f"NPM_CONFIG_BEFORE={deepswe.DEPS_CUTOFF}", script)
+        self.assertNotIn("NPM_CONFIG_BEFORE", script)
         self.assertIn(f"PIP_UPLOADED_PRIOR_TO={deepswe.DEPS_CUTOFF}", script)
         self.assertLess(script.index("PIP_UPLOADED_PRIOR_TO"), script.index("r.txt"))
 
