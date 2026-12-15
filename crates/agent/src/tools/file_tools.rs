@@ -12,7 +12,8 @@ use windagent_workspace::{MAX_TREE_DEPTH, read};
 
 use crate::tools::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
-    params_schema,
+    is_guest_absolute_path, no_vm_absolute_path_error, params_schema, run_vm_scratch_command,
+    vm_invalid_absolute_path_error, vm_scratch_path, vm_scratch_read_command,
 };
 
 const MAX_READ_LINES: u64 = 2_000;
@@ -37,7 +38,7 @@ impl Tool for ReadFile {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "read_file".to_string(),
-            description: "Read a text file in the workspace. Returns the file text with its line range. Read a file before editing it.".to_string(),
+            description: "Read a text file in the workspace. Returns the file text with its line range. Read a file before editing it. In a VM session, absolute paths under /tmp (outside /tmp/work) or /var/tmp are scratch files inside the VM, never part of the change; use them for probes and reproduction scripts.".to_string(),
             parameters: params_schema::<ReadFileParams>(),
             kind: ToolKind::Read,
             default_policy: DefaultPolicy::Auto,
@@ -47,6 +48,18 @@ impl Tool for ReadFile {
     fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
         let params: ReadFileParams =
             serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+        if vm_scratch_path(&params.path).is_some() {
+            // Trong VM, guest là ranh giới cô lập: giống run_command (Action::Other),
+            // không hỏi quyền từng tệp. Không có VM thì từ chối với hướng dẫn rõ ràng.
+            return if ctx.vm.is_some() {
+                Ok(vec![Action::Other])
+            } else {
+                Err(no_vm_absolute_path_error(&params.path))
+            };
+        }
+        if ctx.vm.is_none() && is_guest_absolute_path(&params.path) {
+            return Err(no_vm_absolute_path_error(&params.path));
+        }
         Ok(vec![file_action(
             &ctx.workspace,
             &params.path,
@@ -60,11 +73,23 @@ impl Tool for ReadFile {
                 Ok(params) => params,
                 Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
             };
+            let max_lines = params.max_lines.map(|max| max.clamp(1, MAX_READ_LINES));
+            if let Some(scratch) = vm_scratch_path(&params.path) {
+                if ctx.vm.is_none() {
+                    return ToolOutcome::error(no_vm_absolute_path_error(&params.path));
+                }
+                return read_vm_scratch(ctx, &scratch, params.start_line, max_lines).await;
+            }
+            if ctx.vm.is_none() && is_guest_absolute_path(&params.path) {
+                return ToolOutcome::error(no_vm_absolute_path_error(&params.path));
+            }
+            if ctx.vm.is_some() && params.path.trim().starts_with('/') {
+                return ToolOutcome::error(vm_invalid_absolute_path_error(params.path.trim()));
+            }
             let resolved = match ctx.resolve(&params.path) {
                 Ok(resolved) => resolved,
                 Err(error) => return ToolOutcome::error(error.to_string()),
             };
-            let max_lines = params.max_lines.map(|max| max.clamp(1, MAX_READ_LINES));
             let result = read::read_text_range(
                 ctx.workspace.as_ref(),
                 &resolved,
@@ -74,14 +99,11 @@ impl Tool for ReadFile {
             match result {
                 Ok(ReadResult::Text(read)) => {
                     ctx.remember_version(&resolved.display, &read.version);
-                    let mut text = read.text;
-                    if read.truncated {
-                        text.push_str(&format!(
-                            "\n\n[đã cắt: tổng {} dòng, dùng start_line để đọc tiếp]",
-                            read.total_lines
-                        ));
-                    }
-                    ToolOutcome::ok(text)
+                    ToolOutcome::ok(append_read_truncation_note(
+                        read.text,
+                        read.total_lines,
+                        read.truncated,
+                    ))
                 }
                 Ok(ReadResult::Binary(binary)) => {
                     ctx.remember_version(&resolved.display, &binary.version);
@@ -94,6 +116,66 @@ impl Tool for ReadFile {
             }
         })
     }
+}
+
+/// Cùng định dạng ghi chú cắt dòng cho đường đọc workspace và đường scratch VM.
+fn append_read_truncation_note(mut text: String, total_lines: u64, truncated: bool) -> String {
+    if truncated {
+        text.push_str(&format!(
+            "\n\n[đã cắt: tổng {total_lines} dòng, dùng start_line để đọc tiếp]"
+        ));
+    }
+    text
+}
+
+/// Đọc tệp scratch trong guest bằng `cat`, áp cùng giới hạn dòng và định dạng
+/// như `read_file` trên workspace; không ghi version vào phiên.
+async fn read_vm_scratch(
+    ctx: &ToolContext,
+    path: &str,
+    start_line: Option<u64>,
+    max_lines: Option<u64>,
+) -> ToolOutcome {
+    let outcome = match run_vm_scratch_command(ctx, vm_scratch_read_command(path)).await {
+        Ok(outcome) => outcome,
+        Err(outcome) => return outcome,
+    };
+    if outcome.exit_code != Some(0) {
+        let stderr = String::from_utf8_lossy(&outcome.stderr).trim().to_string();
+        if stderr.contains("No such file") {
+            return ToolOutcome::error(format!("not found: {path} ({stderr})"));
+        }
+        return ToolOutcome::error(if stderr.is_empty() {
+            format!(
+                "Không đọc được tệp scratch {path} trong máy ảo (exit {:?}).",
+                outcome.exit_code
+            )
+        } else {
+            format!("Không đọc được tệp scratch {path} trong máy ảo: {stderr}")
+        });
+    }
+    let bytes = &outcome.stdout;
+    if bytes[..bytes.len().min(8 * 1024)].contains(&0) {
+        return ToolOutcome::error(format!(
+            "Tệp nhị phân ({} byte), không trả nội dung.",
+            bytes.len()
+        ));
+    }
+    let text = String::from_utf8_lossy(bytes).into_owned();
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let total_lines = lines.len() as u64;
+    let start_index = usize::try_from(start_line.unwrap_or(1).max(1) - 1)
+        .unwrap_or(usize::MAX)
+        .min(lines.len());
+    let end_index = match max_lines {
+        Some(max) => start_index
+            .saturating_add(usize::try_from(max).unwrap_or(usize::MAX))
+            .min(lines.len()),
+        None => lines.len(),
+    };
+    let truncated = end_index < lines.len();
+    let sliced: String = lines[start_index..end_index].concat();
+    ToolOutcome::ok(append_read_truncation_note(sliced, total_lines, truncated))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

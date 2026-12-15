@@ -197,8 +197,24 @@ impl ToolContext {
             return Ok(args);
         }
         match tool {
-            "read_file" | "list_dir" | "grep" | "glob" | "edit" | "write_file" | "lsp"
-            | "lsp_rename" => {
+            "read_file" | "write_file" => {
+                if let Some(path) = args.get("path").and_then(Value::as_str) {
+                    // Tệp scratch trong guest giữ nguyên đường dẫn tuyệt đối;
+                    // phần còn lại vẫn ánh xạ /tmp/work -> workspace như cũ.
+                    if vm_scratch_path(path).is_none() {
+                        args.to_mut()["path"] = Value::from(vm_relative_path(path)?);
+                    }
+                }
+            }
+            "edit" => {
+                if let Some(path) = args.get("path").and_then(Value::as_str) {
+                    if vm_scratch_path(path).is_some() {
+                        return Err(vm_scratch_edit_error(path));
+                    }
+                    args.to_mut()["path"] = Value::from(vm_relative_path(path)?);
+                }
+            }
+            "list_dir" | "grep" | "glob" | "lsp" | "lsp_rename" => {
                 if let Some(path) = args.get("path").and_then(Value::as_str) {
                     args.to_mut()["path"] = Value::from(vm_relative_path(path)?);
                 }
@@ -225,8 +241,12 @@ impl ToolContext {
                         .into_iter()
                         .find(|header| line.starts_with(header))
                         {
+                            let target = &line[header.len()..];
+                            if vm_scratch_path(target).is_some() {
+                                return Err(vm_scratch_edit_error(target));
+                            }
                             mapped.push_str(header);
-                            mapped.push_str(vm_relative_path(&line[header.len()..])?);
+                            mapped.push_str(vm_relative_path(target)?);
                             mapped.push('\n');
                         } else {
                             mapped.push_str(line);
@@ -463,11 +483,153 @@ fn vm_relative_path(input: &str) -> Result<&str, String> {
         _ => input.strip_prefix("/tmp/work/").unwrap_or(input).trim(),
     };
     if path.starts_with(['/', '\\']) || path.as_bytes().get(1) == Some(&b':') {
-        return Err(format!(
-            "invalid path {input}: use a path relative to the workspace root (the VM's /tmp/work)"
-        ));
+        return Err(vm_invalid_absolute_path_error(input));
     }
     Ok(path)
+}
+
+/// Đường dẫn scratch hợp lệ trong guest: dưới `/tmp/` (ngoài `/tmp/work`) hoặc
+/// `/var/tmp/`, không chứa thành phần `..` hay byte NUL, có tên tệp ở cuối.
+/// Trả về đường dẫn đã trim; `None` cho mọi đường dẫn khác (kể cả `/tmp/work`).
+pub(crate) fn vm_scratch_path(input: &str) -> Option<String> {
+    let path = input.trim();
+    if path.is_empty() || path.contains('\0') {
+        return None;
+    }
+    if path.split('/').any(|part| part == "..") {
+        return None;
+    }
+    if path == "/tmp/work" || path.starts_with("/tmp/work/") {
+        return None;
+    }
+    let rest = path
+        .strip_prefix("/tmp/")
+        .or_else(|| path.strip_prefix("/var/tmp/"))?;
+    if rest.is_empty()
+        || rest.ends_with('/')
+        || matches!(rest.rsplit('/').next(), None | Some("" | "."))
+    {
+        return None;
+    }
+    Some(path.to_string())
+}
+
+/// True cho đường dẫn tuyệt đối kiểu guest (`/tmp/...`, `/var/tmp/...`), kể cả
+/// `/tmp/work` của workspace trong VM. Dùng để từ chối khi không có VM.
+pub(crate) fn is_guest_absolute_path(input: &str) -> bool {
+    let path = input.trim();
+    path == "/tmp"
+        || path == "/var/tmp"
+        || path.starts_with("/tmp/")
+        || path.starts_with("/var/tmp/")
+}
+
+/// Lỗi đường dẫn tuyệt đối khi phiên không có VM: phải dùng đường tương đối,
+/// tệp scratch chỉ có trong phiên VM.
+pub(crate) fn no_vm_absolute_path_error(input: &str) -> String {
+    format!(
+        "invalid path {input}: use a path relative to the workspace root \
+         (absolute paths inside the workspace are also accepted); \
+         scratch files under /tmp are only available in VM sessions"
+    )
+}
+
+/// Lỗi đường dẫn tuyệt đối không hợp lệ trong phiên VM.
+pub(crate) fn vm_invalid_absolute_path_error(input: &str) -> String {
+    format!(
+        "invalid path {input}: use a path relative to the workspace root \
+         (the VM's /tmp/work), or a scratch path under /tmp (outside /tmp/work) \
+         or /var/tmp with write_file/read_file"
+    )
+}
+
+/// Lỗi khi `edit`/`apply_patch` nhắm vào tệp scratch trong VM.
+pub(crate) fn vm_scratch_edit_error(input: &str) -> String {
+    format!(
+        "invalid path {}: edit/apply_patch do not support VM scratch files; \
+         write the whole scratch file again with write_file",
+        input.trim()
+    )
+}
+
+/// Trích-quote một chuỗi cho shell POSIX: bọc nháy đơn, escape nháy đơn bằng `'\''`.
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// Base64 chuẩn có padding (không thêm dependency chỉ cho một chỗ dùng).
+fn base64_encode(data: &[u8]) -> String {
+    const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let n = u32::from(chunk[0]) << 16
+            | u32::from(*chunk.get(1).unwrap_or(&0)) << 8
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(B64[(n >> 18) as usize & 63] as char);
+        out.push(B64[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            B64[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            B64[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Lệnh guest ghi toàn bộ nội dung xuống tệp scratch: tạo thư mục cha rồi giải
+/// base64 để bảo toàn byte chính xác kể cả khi nội dung dài.
+pub(crate) fn vm_scratch_write_command(path: &str, content: &str) -> String {
+    let dir = path.rsplit_once('/').map_or("/tmp", |(dir, _)| dir);
+    format!(
+        "mkdir -p {} && printf '%s' '{}' | base64 -d > {}",
+        shell_quote(dir),
+        base64_encode(content.as_bytes()),
+        shell_quote(path)
+    )
+}
+
+/// Lệnh guest đọc tệp scratch.
+#[must_use]
+pub(crate) fn vm_scratch_read_command(path: &str) -> String {
+    format!("cat {}", shell_quote(path))
+}
+
+/// Chạy một lệnh scratch qua backend VM của phiên. Lỗi transport, hủy, bị từ
+/// chối và timeout được chuyển thành `ToolOutcome` sẵn sàng trả về.
+pub(crate) async fn run_vm_scratch_command(
+    ctx: &ToolContext,
+    command: String,
+) -> Result<crate::vm_exec::VmExecOutcome, ToolOutcome> {
+    let Some(vm) = ctx.vm.clone() else {
+        return Err(ToolOutcome::error(
+            "scratch files are only available in VM sessions",
+        ));
+    };
+    let request = crate::vm_exec::VmExecRequest {
+        turn_id: ctx.turn_id.clone(),
+        tool_call_id: ctx.tool_call_id.clone(),
+        command,
+        cwd_host: ctx.workspace.display_root().to_path_buf(),
+        timeout: std::time::Duration::from_secs(ctx.session.command_timeout_s().clamp(1, 1800)),
+    };
+    match vm.exec(request, ctx.cancel.clone()).await {
+        Err(message) => Err(ToolOutcome::error(format!(
+            "Không chạy được lệnh trong máy ảo: {message}"
+        ))),
+        Ok(outcome) if outcome.cancelled => Err(ToolOutcome::cancelled()),
+        Ok(outcome) if outcome.rejected => Err(ToolOutcome::error(
+            "Máy ảo từ chối lệnh (guest agent không nhận workload này).",
+        )),
+        Ok(outcome) if outcome.timed_out => Err(ToolOutcome::error(
+            "Lệnh trong máy ảo vượt quá thời gian cho phép và đã bị dừng.",
+        )),
+        Ok(outcome) => Ok(outcome),
+    }
 }
 
 /// Builds a file policy action from workspace facts.

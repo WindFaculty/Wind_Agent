@@ -72,9 +72,9 @@ impl Tool for RunCommand {
         MANIFEST.get_or_init(|| ToolManifest {
             name: "run_command".to_string(),
             description: if exec::default_shell() == Shell::Bash {
-                "Primary tool in Normal mode for workspace exploration, search, reading, Git, builds and tests. Defaults to Git Bash. Pass a direct command, e.g. rg -n TODO src | head -50. Each call starts fresh. Bash requires one-time approval to run outside restricted (job_only). Use read_file before editing and dedicated tools for edits. Output is capped. In a VM session this runs inside the session microVM with full guest access (bash only; pwsh/cmd are rejected) and needs no per-command approval.".to_string()
+                "Primary tool in Normal mode for workspace exploration, search, reading, Git, builds and tests. Defaults to Git Bash. Pass a direct command, e.g. rg -n TODO src | head -50. Each call starts fresh. Bash requires one-time approval to run outside restricted (job_only). Use read_file before editing and dedicated tools for edits. Output is capped. In a VM session this runs inside the session microVM with full guest access (bash only; pwsh/cmd are rejected) and needs no per-command approval. Paths under /tmp (outside /tmp/work) in the VM are scratch files, never part of the change.".to_string()
             } else {
-                "Run a workspace command, build or test in Normal mode. Defaults to PowerShell. Git Bash is unavailable. Output is capped. Restricted by default. network: true requires approval. In a VM session this runs inside the session microVM with full guest access (bash only; pwsh/cmd are rejected) and needs no per-command approval.".to_string()
+                "Run a workspace command, build or test in Normal mode. Defaults to PowerShell. Git Bash is unavailable. Output is capped. Restricted by default. network: true requires approval. In a VM session this runs inside the session microVM with full guest access (bash only; pwsh/cmd are rejected) and needs no per-command approval. Paths under /tmp (outside /tmp/work) in the VM are scratch files, never part of the change.".to_string()
             },
             parameters: params_schema::<RunCommandParams>(),
             kind: ToolKind::Exec,

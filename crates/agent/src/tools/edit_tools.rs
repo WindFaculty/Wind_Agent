@@ -15,7 +15,9 @@ use windagent_workspace::{ChangeSet, WorkspaceError, read};
 
 use crate::tools::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
-    params_schema, patch_targets,
+    is_guest_absolute_path, no_vm_absolute_path_error, params_schema, patch_targets,
+    run_vm_scratch_command, vm_invalid_absolute_path_error, vm_scratch_edit_error, vm_scratch_path,
+    vm_scratch_write_command,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -42,6 +44,9 @@ impl Tool for ApplyPatch {
     fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
         let params: ApplyPatchParams =
             serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+        for (target, _) in patch_targets(&params.patch) {
+            check_edit_target(ctx, &target)?;
+        }
         let targets = patch_targets(&params.patch);
         if targets.is_empty() {
             return Ok(vec![Action::Other]);
@@ -58,6 +63,11 @@ impl Tool for ApplyPatch {
                 Ok(params) => params,
                 Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
             };
+            for (target, _) in patch_targets(&params.patch) {
+                if let Err(error) = check_edit_target(ctx, &target) {
+                    return ToolOutcome::error(error);
+                }
+            }
             let known: HashMap<String, VersionToken> = ctx.session.version_map();
             let draft = ChangeSetDraft::new(ctx.workspace.clone()).meta(ChangeSetMeta {
                 source: ctx
@@ -122,6 +132,7 @@ impl Tool for EditTool {
 
     fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
         let params: EditParams = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+        check_edit_target(ctx, &params.path)?;
         Ok(vec![file_action(
             &ctx.workspace,
             &params.path,
@@ -135,6 +146,9 @@ impl Tool for EditTool {
                 Ok(params) => params,
                 Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
             };
+            if let Err(error) = check_edit_target(ctx, &params.path) {
+                return ToolOutcome::error(error);
+            }
             let resolved = match ctx.resolve(&params.path) {
                 Ok(resolved) => resolved,
                 Err(error) => return ToolOutcome::error(error.to_string()),
@@ -191,7 +205,7 @@ impl Tool for WriteFile {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "write_file".to_string(),
-            description: "Create a new file. Overwriting an existing file requires reading it first in this session.".to_string(),
+            description: "Create a new file. Overwriting an existing file requires reading it first in this session. In a VM session, absolute paths under /tmp (outside /tmp/work) or /var/tmp are scratch files inside the VM, never part of the change; use them for probes and reproduction scripts.".to_string(),
             parameters: params_schema::<WriteFileParams>(),
             kind: ToolKind::Edit,
             default_policy: DefaultPolicy::Auto,
@@ -201,6 +215,18 @@ impl Tool for WriteFile {
     fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
         let params: WriteFileParams =
             serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+        if vm_scratch_path(&params.path).is_some() {
+            // Trong VM, guest là ranh giới cô lập: giống run_command (Action::Other),
+            // không hỏi quyền từng tệp. Không có VM thì từ chối với hướng dẫn rõ ràng.
+            return if ctx.vm.is_some() {
+                Ok(vec![Action::Other])
+            } else {
+                Err(no_vm_absolute_path_error(&params.path))
+            };
+        }
+        if ctx.vm.is_none() && is_guest_absolute_path(&params.path) {
+            return Err(no_vm_absolute_path_error(&params.path));
+        }
         Ok(vec![file_action(
             &ctx.workspace,
             &params.path,
@@ -214,6 +240,18 @@ impl Tool for WriteFile {
                 Ok(params) => params,
                 Err(error) => return ToolOutcome::error(format!("Tham số không hợp lệ: {error}")),
             };
+            if let Some(scratch) = vm_scratch_path(&params.path) {
+                if ctx.vm.is_none() {
+                    return ToolOutcome::error(no_vm_absolute_path_error(&params.path));
+                }
+                return write_vm_scratch(ctx, &scratch, &params.content).await;
+            }
+            if ctx.vm.is_none() && is_guest_absolute_path(&params.path) {
+                return ToolOutcome::error(no_vm_absolute_path_error(&params.path));
+            }
+            if ctx.vm.is_some() && params.path.trim().starts_with('/') {
+                return ToolOutcome::error(vm_invalid_absolute_path_error(params.path.trim()));
+            }
             let resolved = match ctx.resolve(&params.path) {
                 Ok(resolved) => resolved,
                 Err(error) => return ToolOutcome::error(error.to_string()),
@@ -249,6 +287,48 @@ impl Tool for WriteFile {
             }
         })
     }
+}
+
+/// Chặn `edit`/`apply_patch` trên tệp scratch (và đường guest khi không có VM);
+/// trong VM, tệp scratch chỉ ghi lại toàn bộ bằng `write_file`.
+fn check_edit_target(ctx: &ToolContext, path: &str) -> Result<(), String> {
+    if vm_scratch_path(path).is_some() {
+        return if ctx.vm.is_some() {
+            Err(vm_scratch_edit_error(path))
+        } else {
+            Err(no_vm_absolute_path_error(path))
+        };
+    }
+    if ctx.vm.is_none() && is_guest_absolute_path(path) {
+        return Err(no_vm_absolute_path_error(path));
+    }
+    if ctx.vm.is_some() && path.trim().starts_with('/') && !path.trim().starts_with("/tmp/work") {
+        return Err(vm_invalid_absolute_path_error(path.trim()));
+    }
+    Ok(())
+}
+
+/// Ghi tệp scratch trong guest qua backend VM; không chạm workspace/changeset.
+async fn write_vm_scratch(ctx: &ToolContext, path: &str, content: &str) -> ToolOutcome {
+    let outcome = match run_vm_scratch_command(ctx, vm_scratch_write_command(path, content)).await {
+        Ok(outcome) => outcome,
+        Err(outcome) => return outcome,
+    };
+    if outcome.exit_code != Some(0) {
+        let stderr = String::from_utf8_lossy(&outcome.stderr).trim().to_string();
+        return ToolOutcome::error(if stderr.is_empty() {
+            format!(
+                "Không ghi được tệp scratch {path} trong máy ảo (exit {:?}).",
+                outcome.exit_code
+            )
+        } else {
+            format!("Không ghi được tệp scratch {path} trong máy ảo: {stderr}")
+        });
+    }
+    ToolOutcome::ok(format!(
+        "Đã ghi tệp:\n- {path} (scratch VM, không thuộc thay đổi): {} byte\n",
+        content.len()
+    ))
 }
 
 struct Summary {

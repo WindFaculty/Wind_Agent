@@ -162,7 +162,7 @@ async fn vm_paths_reach_policy_and_file_tools_and_sync_note_reaches_model() {
         ("apply_patch", json!({"patch": "*** Begin Patch\n*** Add File: /tmp/work/c.txt\n+literal /tmp/work/c.txt\n*** End Patch\n"})),
         ("read_many", json!({"paths": ["/tmp/work/a.txt", "b.txt"]})),
         ("grep", json!({"path": "/tmp/work/", "pattern": "after"})),
-        ("read_file", json!({"path": "/tmp/work-other/a.txt"})),
+        ("read_file", json!({"path": "/etc/passwd"})),
         ("run_command", json!({"command": "cat /tmp/work/a.txt"})),
     ]));
     gateway.push(text_reply("xong"));
@@ -191,11 +191,204 @@ async fn vm_paths_reach_policy_and_file_tools_and_sync_note_reaches_model() {
     for expected in [
         "a.txt:1: after",
         "== b.txt ==\ntwo",
-        "use a path relative to the workspace root (the VM's /tmp/work)",
+        "or a scratch path under /tmp (outside /tmp/work) or /var/tmp with write_file/read_file",
         "[windagent] VM sync: conflict: a.txt",
     ] {
         assert!(text.contains(expected), "missing {expected}");
     }
+}
+
+#[tokio::test]
+async fn vm_scratch_files_bypass_workspace_and_reject_invalid_paths() {
+    use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
+
+    struct RecordingGuest {
+        commands: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl VmExec for RecordingGuest {
+        fn exec<'a>(
+            &'a self,
+            request: VmExecRequest,
+            _: tokio_util::sync::CancellationToken,
+        ) -> futures_util::future::BoxFuture<'a, Result<VmExecOutcome, String>> {
+            self.commands
+                .lock()
+                .expect("commands")
+                .push(request.command.clone());
+            let command = request.command.clone();
+            Box::pin(async move {
+                let mut outcome = VmExecOutcome {
+                    exit_code: Some(0),
+                    stdout: Vec::new(),
+                    stderr: Vec::new(),
+                    truncated: false,
+                    timed_out: false,
+                    cancelled: false,
+                    rejected: false,
+                    duration: Duration::ZERO,
+                    sync_note: None,
+                };
+                if command == "cat '/tmp/missing.py'" {
+                    outcome.exit_code = Some(1);
+                    outcome.stderr = b"cat: /tmp/missing.py: No such file or directory\n".to_vec();
+                } else if command.starts_with("cat ") {
+                    outcome.stdout = b"line1\nline2\nline3\n".to_vec();
+                }
+                Ok(outcome)
+            })
+        }
+
+        fn guest_cwd(&self, _: &std::path::Path) -> String {
+            "/tmp/work".into()
+        }
+    }
+
+    let fixture = fixture(&[("a.py", "work a\n")]);
+    let (session, sink) = new_session(&fixture, "mock-1").await;
+    let commands = Arc::new(std::sync::Mutex::new(Vec::new()));
+    session.set_vm_exec(Arc::new(RecordingGuest {
+        commands: Arc::clone(&commands),
+    }));
+    let gateway = ScriptedGateway::new();
+    gateway.push(tool_calls(&[
+        (
+            "write_file",
+            json!({"path": "/tmp/probe.py", "content": "hello scratch\n"}),
+        ),
+        ("read_file", json!({"path": "/tmp/probe.py"})),
+        (
+            "read_file",
+            json!({"path": "/tmp/probe.py", "start_line": 2, "max_lines": 1}),
+        ),
+        ("read_file", json!({"path": "/tmp/work/a.py"})),
+        ("read_file", json!({"path": "/tmp/work-other/a.txt"})),
+        (
+            "write_file",
+            json!({"path": "/var/tmp/sub/probe2.py", "content": "x"}),
+        ),
+        (
+            "edit",
+            json!({"path": "/tmp/probe.py", "old_string": "line1", "new_string": "changed"}),
+        ),
+        (
+            "apply_patch",
+            json!({"patch": "*** Begin Patch\n*** Add File: /tmp/probe.py\n+x\n*** End Patch\n"}),
+        ),
+        ("read_file", json!({"path": "/etc/passwd"})),
+        ("read_file", json!({"path": "/tmp/../etc/x"})),
+        ("read_file", json!({"path": "/tmp/pro\u{0}be.py"})),
+        ("read_file", json!({"path": "/tmp/missing.py"})),
+    ]));
+    gateway.push(text_reply("xong"));
+    let turn = session
+        .prompt(prompt_text(&session), None)
+        .await
+        .expect("prompt");
+    session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("turn");
+
+    let commands = commands.lock().expect("commands").clone();
+    assert_eq!(commands.len(), 6, "{commands:?}");
+    assert_eq!(
+        commands[0],
+        "mkdir -p '/tmp' && printf '%s' 'aGVsbG8gc2NyYXRjaAo=' | base64 -d > '/tmp/probe.py'"
+    );
+    assert_eq!(commands[1], "cat '/tmp/probe.py'");
+    assert_eq!(commands[2], "cat '/tmp/probe.py'");
+    assert!(
+        !commands
+            .iter()
+            .any(|command| command.contains("/tmp/work/a.py")),
+        "/tmp/work must map to the workspace, not the VM: {commands:?}"
+    );
+    assert!(commands.contains(&"cat '/tmp/work-other/a.txt'".to_string()));
+    assert!(
+        commands.contains(
+            &"mkdir -p '/var/tmp/sub' && printf '%s' 'eA==' | base64 -d > '/var/tmp/sub/probe2.py'"
+                .to_string()
+        )
+    );
+    assert!(permission_events(&sink).is_empty(), "scratch must not ask");
+
+    let text = request_text(&gateway.requests()[1]);
+    for expected in [
+        "- /tmp/probe.py (scratch VM, không thuộc thay đổi): 14 byte",
+        "line1\nline2\nline3",
+        "[đã cắt: tổng 3 dòng, dùng start_line để đọc tiếp]",
+        "work a",
+        "write the whole scratch file again with write_file",
+        "or a scratch path under /tmp (outside /tmp/work) or /var/tmp with write_file/read_file",
+        "not found: /tmp/missing.py",
+        "No such file or directory",
+    ] {
+        assert!(text.contains(expected), "missing {expected}");
+    }
+
+    let root = fixture.workspace.root();
+    assert!(!root.join("probe.py").exists());
+    assert!(!root.join("tmp/probe.py").exists());
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.py")).expect("a.py"),
+        "work a\n"
+    );
+    assert!(
+        fixture.workspace.changesets().iter().all(|stored| stored
+            .changeset
+            .ops
+            .iter()
+            .all(|op| !op.path.to_string_lossy().contains("probe"))),
+        "scratch files must never enter a changeset"
+    );
+}
+
+#[tokio::test]
+async fn vm_scratch_paths_without_vm_get_new_error_text() {
+    let fixture = fixture(&[("a.py", "work a\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    gateway.push(tool_calls(&[
+        (
+            "write_file",
+            json!({"path": "/tmp/probe.py", "content": "x"}),
+        ),
+        ("read_file", json!({"path": "/tmp/probe.py"})),
+        ("read_file", json!({"path": "/tmp/work/a.py"})),
+        (
+            "edit",
+            json!({"path": "/tmp/probe.py", "old_string": "a", "new_string": "b"}),
+        ),
+        (
+            "apply_patch",
+            json!({"patch": "*** Begin Patch\n*** Add File: /tmp/probe.py\n+x\n*** End Patch\n"}),
+        ),
+    ]));
+    gateway.push(text_reply("xong"));
+    let turn = session
+        .prompt(prompt_text(&session), None)
+        .await
+        .expect("prompt");
+    session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("turn");
+
+    let text = request_text(&gateway.requests()[1]);
+    for expected in [
+        "use a path relative to the workspace root",
+        "scratch files under /tmp are only available in VM sessions",
+    ] {
+        assert!(text.contains(expected), "missing {expected}");
+    }
+    let root = fixture.workspace.root();
+    assert!(!root.join("probe.py").exists());
+    assert!(!root.join("tmp/probe.py").exists());
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.py")).expect("a.py"),
+        "work a\n"
+    );
 }
 
 #[tokio::test]
