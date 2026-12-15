@@ -21,6 +21,7 @@ pub mod mode_gate;
 pub mod permission;
 pub mod plan;
 pub mod prompt;
+pub mod repeat_guard;
 pub mod review;
 pub mod session;
 pub mod sink;
@@ -70,7 +71,9 @@ pub use session::{
 pub use sink::{
     MemorySink, MemoryWorkspaceSink, NoopSink, NoopWorkspaceSink, UpdateSink, WorkspaceSink,
 };
-pub use subagent::{AgentTarget, Isolation, SpawnOutcome, SpawnRequest, SubagentService};
+pub use subagent::{
+    AgentTarget, Isolation, SpawnLimits, SpawnOutcome, SpawnRequest, SubagentService,
+};
 pub use tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolRegistry};
 pub use turn::{ActiveTurn, TurnOutcome, TurnRecord};
 pub use verification::{TurnVerification, VerificationEntry};

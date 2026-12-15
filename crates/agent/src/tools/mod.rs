@@ -15,6 +15,7 @@ mod lsp_diagnostics;
 mod memory;
 pub mod scratchpad;
 mod spawn_agent;
+pub mod submit;
 mod todo;
 mod web_fetch;
 mod web_search;
@@ -503,6 +504,7 @@ impl ToolRegistry {
             registry.register(Arc::new(web_search::WebSearch::new()));
         }
         registry.register(Arc::new(spawn_agent::SpawnAgent));
+        registry.register(Arc::new(submit::Submit));
         registry.register(Arc::new(todo::TodoWrite));
         // P1.4: registered normally for now; ToolProfile filtering (P2.1)
         // will gate `scratchpad_write` to Autonomous (read_artifact stays
