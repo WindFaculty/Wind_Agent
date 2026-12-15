@@ -347,6 +347,7 @@ async fn make_test_session(
         max_steps: Some(10),
         summary_model: None,
         mode,
+        context: None,
     })
     .await
     .expect("create session");

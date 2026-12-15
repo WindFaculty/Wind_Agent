@@ -19,11 +19,11 @@ use windagent_gateway::{
 use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_protocol::v3::{
     BrowserSettings, CallId, ChangeSetFileChange, ChangeSource, CheckpointKind, ContentBlock,
-    ErrorCode, HunkId, ItemId, ModeSource, ModelRef, PermissionCategory, PermissionDecision,
-    PermissionExpiry, PermissionResolvedBy, PlanExecutePlace, Protocol, RequestId, RewindScope,
-    SafeU64, SessionId, SessionItem, SessionMode, SessionUpdate, SessionUpdateNotification,
-    SkillsSettings, ToolCallId, TurnId, TurnState, VersionToken, WebSearchSettings, WorkspaceId,
-    WorkspaceUpdate,
+    ContextSettings, ErrorCode, HunkId, ItemId, ModeSource, ModelRef, PermissionCategory,
+    PermissionDecision, PermissionExpiry, PermissionResolvedBy, PlanExecutePlace, Protocol,
+    RequestId, RewindScope, SafeU64, SessionId, SessionItem, SessionMode, SessionUpdate,
+    SessionUpdateNotification, SkillsSettings, ToolCallId, TurnId, TurnState, VersionToken,
+    WebSearchSettings, WorkspaceId, WorkspaceUpdate,
 };
 use windagent_store::eventlog::{
     BrowserStep as StoredBrowserStep, ChangeSetFileEntry,
@@ -44,7 +44,7 @@ use windagent_workspace::registry::Workspace;
 use windagent_workspace::{ChangeSet, WorkspaceError};
 
 use crate::checkpoint::CheckpointService;
-use crate::context::{CompactionRecord, TokenState, apply_rewound};
+use crate::context::{CompactionRecord, ContextPolicy, TokenState, apply_rewound};
 use crate::hooks::{NoopToolHookRunner, ToolHookRunner};
 use crate::permission::PermissionBroker;
 use crate::plan::{ProposedPlanRecord, SpecRecord};
@@ -254,6 +254,9 @@ pub struct SessionParams {
     pub summary_model: Option<ModelRef>,
     /// Initial session mode (`session/new` optional `mode`, defaults to `Normal`).
     pub mode: Option<SessionMode>,
+    /// Host context settings (`HostSettings.context`, M4 P1.1); `None` =
+    /// mặc định suy từ mode của phiên (env `WINDAGENT_CONTEXT_*` vẫn thắng).
+    pub context: Option<ContextSettings>,
 }
 
 /// Parameters for [`Session::load`].
@@ -405,6 +408,12 @@ pub struct Session {
     turn_checkpoint: Mutex<TurnCheckpointState>,
     checkpoint_shutdown: CancellationToken,
     context_window: AtomicU64,
+    /// Chính sách ngữ cảnh đã resolve cho mode/cửa sổ hiện tại (M4 P1.1);
+    /// tính lại khi mode, cửa sổ hoặc settings ngữ cảnh đổi.
+    context_policy: Mutex<ContextPolicy>,
+    /// Settings ngữ cảnh thô từ host (`HostSettings.context`) để resolve lại
+    /// khi mode/cửa sổ đổi; `None` = mặc định theo mode + env.
+    context_settings: Mutex<Option<ContextSettings>>,
     max_steps: AtomicUsize,
     command_timeout_s: AtomicU64,
     stream_retry_budget_ms: AtomicU64,
@@ -437,6 +446,15 @@ impl Session {
         let writer = BatchWriter::open(&log_path)?;
         let title = params.title.unwrap_or_else(|| "Phiên mới".to_string());
         let initial_mode = params.mode.unwrap_or_default();
+        let context_window = params
+            .context_window
+            .unwrap_or(crate::context::DEFAULT_CONTEXT_WINDOW);
+        let context_policy = ContextPolicy::from_settings_with_env(
+            params.context.as_ref(),
+            initial_mode,
+            context_window,
+        );
+        let context_settings = params.context.clone();
         let session = Arc::new(Self {
             id: id.clone(),
             workspace: params.workspace,
@@ -489,11 +507,9 @@ impl Session {
             vm_exec: Mutex::new(None),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
-            context_window: AtomicU64::new(
-                params
-                    .context_window
-                    .unwrap_or(crate::context::DEFAULT_CONTEXT_WINDOW),
-            ),
+            context_window: AtomicU64::new(context_window),
+            context_policy: Mutex::new(context_policy),
+            context_settings: Mutex::new(context_settings),
             max_steps: AtomicUsize::new(params.max_steps.unwrap_or(DEFAULT_MAX_STEPS)),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
             stream_retry_budget_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BUDGET.as_millis() as u64),
@@ -692,6 +708,11 @@ impl Session {
             inner.compaction.as_ref(),
             SYSTEM_PROMPT.len() as u64,
         );
+        let context_policy = ContextPolicy::from_settings_with_env(
+            None,
+            current_mode,
+            crate::context::DEFAULT_CONTEXT_WINDOW,
+        );
         let writer = BatchWriter::open(&params.log_path)?;
         let session = Arc::new(Self {
             id: session_id,
@@ -742,6 +763,8 @@ impl Session {
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
+            context_policy: Mutex::new(context_policy),
+            context_settings: Mutex::new(None),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
             stream_retry_budget_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BUDGET.as_millis() as u64),
@@ -823,6 +846,8 @@ impl Session {
             previous
         };
         if mode != previous_mode {
+            // `ContextProfile::Auto` suy từ mode hiện tại (M4 P1.1).
+            self.refresh_context_policy();
             self.emit_internal(
                 SessionUpdate::ModeChanged {
                     mode,
@@ -1295,6 +1320,39 @@ impl Session {
 
     pub fn set_context_window(&self, window: u64) {
         self.context_window.store(window, Ordering::SeqCst);
+        self.refresh_context_policy();
+    }
+
+    /// Chính sách ngữ cảnh đã resolve cho mode/cửa sổ hiện tại (M4 P1.1).
+    pub fn context_policy(&self) -> Result<ContextPolicy, SessionError> {
+        Ok(*self.lock(&self.context_policy)?)
+    }
+
+    /// Áp `HostSettings.context` mới (host gọi lúc load và khi model/settings
+    /// đổi); resolve lại ngay theo mode/cửa sổ hiện tại.
+    pub fn set_context_settings(
+        &self,
+        settings: Option<ContextSettings>,
+    ) -> Result<(), SessionError> {
+        {
+            *self.lock(&self.context_settings)? = settings;
+        }
+        self.refresh_context_policy();
+        Ok(())
+    }
+
+    fn refresh_context_policy(&self) {
+        let settings = self
+            .context_settings
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        let mode = self.mode().unwrap_or_default();
+        let resolved =
+            ContextPolicy::from_settings_with_env(settings.as_ref(), mode, self.context_window());
+        if let Ok(mut slot) = self.context_policy.lock() {
+            *slot = resolved;
+        }
     }
 
     pub fn max_steps(&self) -> usize {
@@ -1383,7 +1441,10 @@ impl Session {
     }
 
     pub fn thresholds(&self) -> crate::context::Thresholds {
-        crate::context::Thresholds::for_window(self.context_window())
+        crate::context::Thresholds::for_policy(
+            self.context_window(),
+            Some(&self.context_policy().unwrap_or_default()),
+        )
     }
 
     pub fn set_rules(&self, rules: Rules) -> Result<(), SessionError> {
@@ -2204,6 +2265,28 @@ impl Session {
 
     pub fn estimated_tokens(&self) -> Result<u64, SessionError> {
         Ok(self.lock(&self.tokens)?.tokens())
+    }
+
+    /// Kích thước request kế tiếp (M4 P1.1): [`Self::estimated_tokens`] khi
+    /// ước lượng đã gồm overhead cố định (provider/post-compaction), cộng
+    /// overhead đo được khi chỉ là ước lượng thuần item (sau tải lại).
+    pub fn estimated_request_tokens(&self) -> Result<u64, SessionError> {
+        let overhead = self.fixed_overhead_bytes();
+        Ok(self.lock(&self.tokens)?.tokens_with_overhead(overhead))
+    }
+
+    /// Số item kể từ lần nén gần nhất (ngưỡng phụ ≥150 ở P1.1 trigger).
+    pub(crate) fn items_since_compaction(&self) -> Result<u64, SessionError> {
+        let inner = self.inner()?;
+        let covers = inner
+            .compaction
+            .as_ref()
+            .map_or(0, |record| record.covers_until_seq);
+        Ok(inner
+            .items
+            .iter()
+            .filter(|(seq, item)| *seq > covers && !matches!(item, Item::Compaction { .. }))
+            .count() as u64)
     }
 
     pub(crate) fn observe_usage(&self, input_tokens: u64) -> Result<(), SessionError> {
@@ -3124,6 +3207,33 @@ impl Session {
         )
         .await
         .map(Some)
+    }
+
+    /// Kiểm tra ngưỡng ngay sau một đợt tool (M4 P1.1): gọi trước model call
+    /// kế tiếp. Vượt `compact` thì nén ngay; đạt `prepare` kèm ≥150 item kể
+    /// từ lần nén gần nhất thì chỉ prepare nền (bản tóm tắt chỉ được hoán đổi
+    /// ở `compact`). P4.3 cắm lệnh gọi này vào loop sau `execute_tool_calls`.
+    pub async fn compact_after_tool_batch<G>(
+        self: &Arc<Self>,
+        gateway: Arc<G>,
+        turn_id: &TurnId,
+        cancel: CancellationToken,
+    ) -> Result<Option<CompactionRecord>, SessionError>
+    where
+        G: ModelGateway + Send + Sync + 'static,
+    {
+        let estimated = self.estimated_request_tokens()?;
+        let thresholds = self.thresholds();
+        if estimated >= thresholds.compact {
+            // Ép nén: `compact_if_needed` không ép sẽ so theo
+            // `estimated_tokens()` thuần item, có thể chậm hơn một nhịp vì
+            // overhead cố định chưa vào ước lượng đó.
+            return self.compact_if_needed(gateway, turn_id, true, cancel).await;
+        }
+        if estimated >= thresholds.prepare && self.items_since_compaction()? >= 150 {
+            self.spawn_prepare(gateway, cancel);
+        }
+        Ok(None)
     }
 
     /// `session/compact` entry point: summarise now and emit events.
@@ -4391,6 +4501,7 @@ mod tests {
             max_steps: None,
             summary_model: None,
             mode,
+            context: None,
         })
         .await
         .expect("create session");
@@ -4517,6 +4628,111 @@ mod tests {
             session.prepared_summary().expect("prepared").summary,
             "prepared again"
         );
+    }
+
+    #[tokio::test]
+    async fn post_batch_compaction_fires_before_the_next_call() {
+        use std::sync::atomic::Ordering;
+        let (dir, workspace) = test_workspace();
+        let (session, _) = create_test_session(
+            workspace,
+            dir.path().join("post-batch.jsonl"),
+            Some(SessionMode::Autonomous),
+        )
+        .await;
+        session.set_context_window(1_048_576);
+        assert_eq!(
+            session.thresholds(),
+            crate::context::Thresholds {
+                prepare: 90_000,
+                compact: 130_000,
+                hard: 150_000,
+            },
+            "Auto theo mode Autonomous cho ngân sách tuyệt đối"
+        );
+        // Phiên mới: ước lượng thuần item cộng overhead cố định.
+        assert!(
+            session
+                .estimated_request_tokens()
+                .expect("request estimate")
+                > session.estimated_tokens().expect("estimate"),
+            "post-reload estimate must add fixed overhead"
+        );
+
+        let turn_id = TurnId::from("turn-1");
+        {
+            let mut inner = session.inner().expect("inner");
+            inner.items.push((
+                1,
+                Item::UserMessage {
+                    item_id: new_item_id(),
+                    turn_id: turn_id.clone(),
+                    content: vec![ContentBlock::Text {
+                        text: "đọc tệp".to_string(),
+                    }],
+                    system: false,
+                },
+            ));
+            inner.items.push((
+                2,
+                Item::AssistantMessage {
+                    item_id: new_item_id(),
+                    turn_id: turn_id.clone(),
+                    text: String::new(),
+                    reasoning: None,
+                    tool_calls: vec![PersistedToolCall {
+                        tool_call_id: ToolCallId::from("call-1"),
+                        tool: "read_file".to_string(),
+                        arguments: "{}".to_string(),
+                    }],
+                },
+            ));
+            inner.items.push((
+                3,
+                Item::ToolResult {
+                    item_id: new_item_id(),
+                    turn_id: turn_id.clone(),
+                    tool_call_id: ToolCallId::from("call-1"),
+                    tool: "read_file".to_string(),
+                    text: "nội dung tệp".to_string(),
+                    is_error: false,
+                    content_ref: None,
+                    citations: None,
+                },
+            ));
+        }
+        session.seq.store(3, Ordering::SeqCst);
+
+        // Đợt tool vừa xong báo usage 140k: provider đã gồm overhead nên
+        // request estimate không cộng trùng.
+        session.observe_usage(140_000).expect("usage");
+        assert_eq!(
+            session
+                .estimated_request_tokens()
+                .expect("request estimate"),
+            140_000
+        );
+
+        let gateway = Arc::new(FlakySummaryGateway {
+            calls: std::sync::atomic::AtomicUsize::new(0),
+            fail: std::sync::atomic::AtomicBool::new(false),
+        });
+        let record = session
+            .compact_after_tool_batch(gateway.clone(), &turn_id, CancellationToken::new())
+            .await
+            .expect("post-batch check")
+            .expect("compaction must fire at the autonomous compact threshold");
+        assert!(
+            record.tokens_before >= 130_000,
+            "tokens before: {}",
+            record.tokens_before
+        );
+        assert_eq!(
+            gateway.calls.load(Ordering::SeqCst),
+            1,
+            "summary call must run inside the check, before the next main call"
+        );
+        assert!(session.compaction().expect("compaction").is_some());
     }
 
     #[tokio::test]

@@ -49,6 +49,7 @@ async fn child_session(fixture: &Fixture) -> (Arc<Session>, Arc<windagent_agent:
         max_steps: None,
         summary_model: None,
         mode: None,
+        context: None,
     })
     .await
     .expect("child session");
@@ -858,6 +859,7 @@ async fn child_session_with_mode(
         max_steps: None,
         summary_model: None,
         mode,
+        context: None,
     })
     .await
     .expect("child session");
