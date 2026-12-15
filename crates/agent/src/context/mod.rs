@@ -1,7 +1,9 @@
 //! Prompt building, token accounting and compaction (DES-G3-031).
 
 use windagent_gateway::{Message, ModelRequest, Part, Role, ToolChoice};
-use windagent_protocol::v3::{CallId, ContentBlock, ModelRef, TurnId};
+use windagent_protocol::v3::{
+    CallId, ContentBlock, ContextSettings, ModelRef, SafeU64, SessionMode, TurnId,
+};
 use windagent_workspace::paths;
 use windagent_workspace::read::{ReadResult, read_text, read_text_range};
 use windagent_workspace::registry::Workspace;
@@ -40,6 +42,18 @@ pub struct Thresholds {
     pub hard: u64,
 }
 
+/// Ngưỡng tuyệt đối của profile autonomous trên cửa sổ lớn (M4 CT-2).
+pub const AUTONOMOUS_PREPARE_TOKENS: u64 = 90_000;
+pub const AUTONOMOUS_COMPACT_TOKENS: u64 = 130_000;
+pub const AUTONOMOUS_HARD_TOKENS: u64 = 150_000;
+pub const AUTONOMOUS_KEEP_RECENT_RESULTS: u64 = 8;
+pub const AUTONOMOUS_MASK_TRANCHE_BYTES: u64 = 65_536;
+pub const AUTONOMOUS_REPO_MAP_TOKENS: u64 = 2_000;
+pub const AUTONOMOUS_TAIL_VERBATIM_TOKENS: u64 = 24_000;
+pub const AUTONOMOUS_SYSTEM_BUDGET_BYTES: u64 = 65_536;
+/// Cửa sổ dưới ngưỡng này thì ngưỡng autonomous thu theo tỉ lệ (CT-2).
+const AUTONOMOUS_SCALED_BELOW_WINDOW: u64 = 200_000;
+
 impl Thresholds {
     #[must_use]
     pub fn for_window(window: u64) -> Self {
@@ -49,6 +63,67 @@ impl Thresholds {
             compact,
             prepare,
             hard: compact,
+        }
+    }
+
+    /// Ngưỡng theo chính sách đã resolve (M4 CT-2). `None` (hoặc profile
+    /// `Auto` chưa resolve theo mode — caller phải resolve trước) đi đường
+    /// interactive `for_window` nguyên vẹn. Autonomous dùng số tuyệt đối
+    /// 90k/130k/150k bất kể cửa sổ lớn, thu tỉ lệ khi `window < 200k`, rồi
+    /// luôn kẹp: `hard ≤ window − reserve`, `compact ≤ hard`,
+    /// `prepare ≤ compact − 10_000`. Ghi đè tường minh (`Some`) thắng mặc
+    /// định nhưng vẫn chịu kẹp.
+    #[must_use]
+    pub fn for_policy(window: u64, policy: Option<&ContextPolicy>) -> Self {
+        let Some(policy) = policy else {
+            return Self::for_window(window);
+        };
+        let max_hard = window.saturating_sub(compact_reserve(window));
+        let (mut prepare, mut compact, mut hard) = match policy.profile {
+            ContextProfile::Autonomous => {
+                if window < AUTONOMOUS_SCALED_BELOW_WINDOW {
+                    (
+                        max_hard.saturating_mul(60) / 100,
+                        max_hard.saturating_mul(85) / 100,
+                        max_hard,
+                    )
+                } else {
+                    (
+                        AUTONOMOUS_PREPARE_TOKENS,
+                        AUTONOMOUS_COMPACT_TOKENS,
+                        AUTONOMOUS_HARD_TOKENS,
+                    )
+                }
+            }
+            ContextProfile::Interactive | ContextProfile::Auto => {
+                let base = Self::for_window(window);
+                let compact = policy.compact.unwrap_or(base.compact);
+                // Interactive hôm nay đặt hard = compact.
+                let hard = policy.hard.unwrap_or(compact);
+                let prepare = policy
+                    .prepare
+                    .unwrap_or_else(|| base.prepare.min(compact.saturating_sub(COMPACT_GAP)));
+                (prepare, compact, hard)
+            }
+        };
+        if policy.profile == ContextProfile::Autonomous {
+            if let Some(value) = policy.prepare {
+                prepare = value;
+            }
+            if let Some(value) = policy.compact {
+                compact = value;
+            }
+            if let Some(value) = policy.hard {
+                hard = value;
+            }
+        }
+        hard = hard.min(max_hard);
+        compact = compact.min(hard);
+        prepare = prepare.min(compact.saturating_sub(10_000));
+        Self {
+            prepare,
+            compact,
+            hard,
         }
     }
 }
@@ -70,6 +145,154 @@ pub struct ContextPolicy {
     pub repo_map_tokens: u64,
     pub tail_verbatim_tokens: u64,
     pub system_budget_bytes: Option<u64>,
+}
+
+impl Default for ContextPolicy {
+    fn default() -> Self {
+        Self {
+            profile: ContextProfile::Auto,
+            prepare: None,
+            compact: None,
+            hard: None,
+            keep_recent_results: 0,
+            mask_tranche_bytes: 0,
+            repo_map_tokens: 0,
+            tail_verbatim_tokens: 0,
+            system_budget_bytes: None,
+        }
+    }
+}
+
+/// Env ghi đè chính sách ngữ cảnh (chỉ cho test/ablation, M4 CT-10).
+pub const CONTEXT_PROFILE_ENV: &str = "WINDAGENT_CONTEXT_PROFILE";
+pub const CONTEXT_PREPARE_TOKENS_ENV: &str = "WINDAGENT_CONTEXT_PREPARE_TOKENS";
+pub const CONTEXT_COMPACT_TOKENS_ENV: &str = "WINDAGENT_CONTEXT_COMPACT_TOKENS";
+pub const CONTEXT_HARD_TOKENS_ENV: &str = "WINDAGENT_CONTEXT_HARD_TOKENS";
+pub const CONTEXT_KEEP_RESULTS_ENV: &str = "WINDAGENT_CONTEXT_KEEP_RESULTS";
+pub const CONTEXT_MASK_TRANCHE_BYTES_ENV: &str = "WINDAGENT_CONTEXT_MASK_TRANCHE_BYTES";
+pub const CONTEXT_REPO_MAP_TOKENS_ENV: &str = "WINDAGENT_CONTEXT_REPO_MAP_TOKENS";
+pub const CONTEXT_SYSTEM_BUDGET_BYTES_ENV: &str = "WINDAGENT_CONTEXT_SYSTEM_BUDGET_BYTES";
+
+fn overlay_context_env(
+    settings: Option<&ContextSettings>,
+    get: impl Fn(&str) -> Option<String>,
+) -> ContextSettings {
+    let mut effective = settings.cloned().unwrap_or_default();
+    if let Some(raw) = get(CONTEXT_PROFILE_ENV) {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "autonomous" => effective.profile = ContextProfile::Autonomous,
+            "interactive" => effective.profile = ContextProfile::Interactive,
+            "auto" => effective.profile = ContextProfile::Auto,
+            _ => {}
+        }
+    }
+    let number = |name: &str| get(name).and_then(|raw| raw.trim().parse::<u64>().ok());
+    if let Some(value) = number(CONTEXT_PREPARE_TOKENS_ENV) {
+        effective.prepare = Some(SafeU64::saturating(value));
+    }
+    if let Some(value) = number(CONTEXT_COMPACT_TOKENS_ENV) {
+        effective.compact = Some(SafeU64::saturating(value));
+    }
+    if let Some(value) = number(CONTEXT_HARD_TOKENS_ENV) {
+        effective.hard = Some(SafeU64::saturating(value));
+    }
+    if let Some(value) = number(CONTEXT_KEEP_RESULTS_ENV) {
+        effective.keep_recent_results = Some(SafeU64::saturating(value));
+    }
+    if let Some(value) = number(CONTEXT_MASK_TRANCHE_BYTES_ENV) {
+        effective.mask_tranche_bytes = Some(SafeU64::saturating(value));
+    }
+    if let Some(value) = number(CONTEXT_REPO_MAP_TOKENS_ENV) {
+        effective.repo_map_tokens = Some(SafeU64::saturating(value));
+    }
+    if let Some(value) = number(CONTEXT_SYSTEM_BUDGET_BYTES_ENV) {
+        effective.system_budget_bytes = Some(SafeU64::saturating(value));
+    }
+    effective
+}
+
+impl ContextPolicy {
+    /// Resolve `HostSettings.context` + mode phiên thành chính sách cụ thể
+    /// (profile không còn `Auto`, ngưỡng đã kẹp theo `window`). `Auto` chỉ
+    /// thành `Autonomous` khi mode phiên là `Autonomous` (CT-1), không theo
+    /// finish gate. Trường vắng trong settings nhận mặc định của profile:
+    /// autonomous 90k/130k/150k, giữ 8 kết quả, tranche 64 KiB, repo map
+    /// 2k, tail 24k, ngân sách system 64 KiB; interactive giữ `for_window`,
+    /// chiếu tắt (keep/tranche/repo = 0), tail không kẹp (`u64::MAX` =
+    /// quy tắc 30% hôm nay), system không giới hạn (`None`).
+    #[must_use]
+    pub fn from_settings(
+        settings: Option<&ContextSettings>,
+        mode: SessionMode,
+        window: u64,
+    ) -> Self {
+        let profile = settings
+            .map_or(ContextProfile::Auto, |settings| settings.profile)
+            .resolve(mode);
+        let autonomous = profile == ContextProfile::Autonomous;
+        let number = |value: Option<SafeU64>| value.map(SafeU64::get);
+        let (prepare, compact, hard, keep, tranche, repo, tail, system) = match settings {
+            Some(settings) => (
+                number(settings.prepare),
+                number(settings.compact),
+                number(settings.hard),
+                number(settings.keep_recent_results),
+                number(settings.mask_tranche_bytes),
+                number(settings.repo_map_tokens),
+                number(settings.tail_verbatim_tokens),
+                number(settings.system_budget_bytes),
+            ),
+            None => (None, None, None, None, None, None, None, None),
+        };
+        let mut policy = Self {
+            profile,
+            prepare,
+            compact,
+            hard,
+            keep_recent_results: keep.unwrap_or(if autonomous {
+                AUTONOMOUS_KEEP_RECENT_RESULTS
+            } else {
+                0
+            }),
+            mask_tranche_bytes: tranche.unwrap_or(if autonomous {
+                AUTONOMOUS_MASK_TRANCHE_BYTES
+            } else {
+                0
+            }),
+            repo_map_tokens: repo.unwrap_or(if autonomous {
+                AUTONOMOUS_REPO_MAP_TOKENS
+            } else {
+                0
+            }),
+            tail_verbatim_tokens: tail.unwrap_or(if autonomous {
+                AUTONOMOUS_TAIL_VERBATIM_TOKENS
+            } else {
+                u64::MAX
+            }),
+            system_budget_bytes: system.or(if autonomous {
+                Some(AUTONOMOUS_SYSTEM_BUDGET_BYTES)
+            } else {
+                None
+            }),
+        };
+        let thresholds = Thresholds::for_policy(window, Some(&policy));
+        policy.prepare = Some(thresholds.prepare);
+        policy.compact = Some(thresholds.compact);
+        policy.hard = Some(thresholds.hard);
+        policy
+    }
+
+    /// Như [`Self::from_settings`] nhưng env (CT-10) thắng settings: profile
+    /// và từng ngưỡng/knob có env hợp lệ sẽ thay giá trị trong settings.
+    #[must_use]
+    pub fn from_settings_with_env(
+        settings: Option<&ContextSettings>,
+        mode: SessionMode,
+        window: u64,
+    ) -> Self {
+        let effective = overlay_context_env(settings, |name| std::env::var(name).ok());
+        Self::from_settings(Some(&effective), mode, window)
+    }
 }
 
 /// Mức chiếu (projection) của một request (M4 P1.2): `Full` là đường cũ,
@@ -107,6 +330,11 @@ pub fn estimate_tokens(bytes: u64) -> u64 {
 pub struct TokenState {
     last_input: u64,
     bytes_since: u64,
+    /// Ước lượng hiện tại đã gộp phần cố định (system + tool specs): số của
+    /// provider sau một call, hoặc bytes sau compaction. Chỉ ước lượng thuần
+    /// item (phiên mới/tải lại chưa nén) mới cần cộng overhead — xem
+    /// [`Self::tokens_with_overhead`].
+    includes_overhead: bool,
 }
 
 impl TokenState {
@@ -118,6 +346,7 @@ impl TokenState {
     pub fn observe_usage(&mut self, input_tokens: u64) {
         self.last_input = input_tokens;
         self.bytes_since = 0;
+        self.includes_overhead = true;
     }
 
     #[must_use]
@@ -125,6 +354,7 @@ impl TokenState {
         Self {
             last_input: 0,
             bytes_since: bytes,
+            includes_overhead: true,
         }
     }
 
@@ -134,6 +364,19 @@ impl TokenState {
             .saturating_add(estimate_tokens(self.bytes_since))
     }
 
+    /// Ước lượng kích thước request kế tiếp: `tokens()` khi ước lượng đã gồm
+    /// overhead (provider/post-compaction), cộng `estimate_tokens(overhead)`
+    /// khi chưa (item-only sau tải lại) — tránh cộng trùng hai lần.
+    #[must_use]
+    pub fn tokens_with_overhead(&self, overhead_bytes: u64) -> u64 {
+        if self.includes_overhead {
+            self.tokens()
+        } else {
+            self.tokens()
+                .saturating_add(estimate_tokens(overhead_bytes))
+        }
+    }
+
     /// Approximate tokens of a full item list, used when loading a session.
     #[must_use]
     pub fn from_items(items: &[(u64, Item)]) -> Self {
@@ -141,6 +384,7 @@ impl TokenState {
         Self {
             last_input: 0,
             bytes_since: bytes,
+            includes_overhead: false,
         }
     }
 }
@@ -1071,6 +1315,171 @@ mod spec_tests {
                 hard: 475_000
             }
         );
+    }
+
+    fn raw_policy(profile: ContextProfile) -> ContextPolicy {
+        ContextPolicy {
+            profile,
+            prepare: None,
+            compact: None,
+            hard: None,
+            keep_recent_results: 0,
+            mask_tranche_bytes: 0,
+            repo_map_tokens: 0,
+            tail_verbatim_tokens: 0,
+            system_budget_bytes: None,
+        }
+    }
+
+    #[test]
+    fn autonomous_thresholds_are_absolute_on_a_large_window() {
+        let expected = Thresholds {
+            prepare: 90_000,
+            compact: 130_000,
+            hard: 150_000,
+        };
+        // Chính sách thô (chưa resolve số) và chính sách đã resolve từ
+        // settings đều cho cùng ngưỡng tuyệt đối trên cửa sổ 1M.
+        assert_eq!(
+            Thresholds::for_policy(1_048_576, Some(&raw_policy(ContextProfile::Autonomous))),
+            expected
+        );
+        let resolved = ContextPolicy::from_settings(None, SessionMode::Autonomous, 1_048_576);
+        assert_eq!(resolved.profile, ContextProfile::Autonomous);
+        assert_eq!(Thresholds::for_policy(1_048_576, Some(&resolved)), expected);
+        assert_eq!(resolved.keep_recent_results, 8);
+        assert_eq!(resolved.mask_tranche_bytes, 65_536);
+        assert_eq!(resolved.repo_map_tokens, 2_000);
+        assert_eq!(resolved.tail_verbatim_tokens, 24_000);
+        assert_eq!(resolved.system_budget_bytes, Some(65_536));
+        // Auto không thành Autonomous khi mode không phải Autonomous.
+        let interactive = ContextPolicy::from_settings(None, SessionMode::Normal, 1_048_576);
+        assert_eq!(interactive.profile, ContextProfile::Interactive);
+        assert_eq!(interactive.keep_recent_results, 0);
+        assert_eq!(interactive.repo_map_tokens, 0);
+        assert_eq!(interactive.tail_verbatim_tokens, u64::MAX);
+        assert_eq!(interactive.system_budget_bytes, None);
+    }
+
+    #[test]
+    fn autonomous_thresholds_clamp_to_a_small_window() {
+        let policy = raw_policy(ContextProfile::Autonomous);
+        // window < 200k: hard = window − reserve, compact 85%, prepare 60%.
+        assert_eq!(
+            Thresholds::for_policy(128_000, Some(&policy)),
+            Thresholds {
+                prepare: 67_200,
+                compact: 95_200,
+                hard: 112_000,
+            }
+        );
+        assert_eq!(
+            Thresholds::for_policy(100_000, Some(&policy)),
+            Thresholds {
+                prepare: 50_400,
+                compact: 71_400,
+                hard: 84_000,
+            }
+        );
+        // Ghi đè quá lớn vẫn bị kẹp: hard ≤ window − reserve (6k ở cửa sổ
+        // này), compact ≤ hard, prepare ≤ compact − 10_000.
+        let huge = ContextPolicy {
+            prepare: Some(500_000),
+            compact: Some(600_000),
+            hard: Some(700_000),
+            ..raw_policy(ContextProfile::Autonomous)
+        };
+        let clamped = Thresholds::for_policy(262_144, Some(&huge));
+        assert_eq!(
+            clamped,
+            Thresholds {
+                prepare: 246_144,
+                compact: 256_144,
+                hard: 256_144,
+            }
+        );
+        assert!(clamped.prepare < clamped.compact);
+        assert!(clamped.compact <= clamped.hard);
+        assert!(clamped.hard <= 262_144 - 6_000);
+        // Resolve từ settings cũng kẹp tương tự và là điểm cố định.
+        let resolved = ContextPolicy::from_settings(None, SessionMode::Autonomous, 128_000);
+        assert_eq!(
+            Thresholds::for_policy(128_000, Some(&resolved)).hard,
+            112_000
+        );
+        assert_eq!(
+            Thresholds::for_policy(128_000, Some(&resolved)),
+            Thresholds::for_policy(128_000, Some(&policy))
+        );
+    }
+
+    #[test]
+    fn interactive_thresholds_are_unchanged() {
+        let windows = [128_000, 131_072, 131_073, 262_144, 1_000_000];
+        for window in windows {
+            let expected = Thresholds::for_window(window);
+            assert_eq!(Thresholds::for_policy(window, None), expected);
+            assert_eq!(
+                Thresholds::for_policy(window, Some(&raw_policy(ContextProfile::Interactive))),
+                expected,
+                "window {window}"
+            );
+            let resolved = ContextPolicy::from_settings(None, SessionMode::Normal, window);
+            assert_eq!(
+                Thresholds::for_policy(window, Some(&resolved)),
+                expected,
+                "resolved window {window}"
+            );
+            assert_eq!(expected.hard, expected.compact);
+        }
+        // Auto chưa resolve (không có mode) cũng đi đường interactive.
+        assert_eq!(
+            Thresholds::for_policy(128_000, Some(&raw_policy(ContextProfile::Auto))),
+            Thresholds::for_window(128_000)
+        );
+        // Ghi đè tường minh trong settings vẫn thắng, nhưng chịu kẹp.
+        let settings = ContextSettings {
+            profile: ContextProfile::Autonomous,
+            prepare: Some(SafeU64::saturating(80_000)),
+            ..ContextSettings::default()
+        };
+        let resolved =
+            ContextPolicy::from_settings(Some(&settings), SessionMode::Normal, 1_048_576);
+        assert_eq!(
+            Thresholds::for_policy(1_048_576, Some(&resolved)),
+            Thresholds {
+                prepare: 80_000,
+                compact: 130_000,
+                hard: 150_000,
+            }
+        );
+    }
+
+    #[test]
+    fn context_env_overrides_settings() {
+        let settings = ContextSettings {
+            profile: ContextProfile::Interactive,
+            prepare: Some(SafeU64::saturating(70_000)),
+            ..ContextSettings::default()
+        };
+        let get = |name: &str| match name {
+            "WINDAGENT_CONTEXT_PROFILE" => Some("autonomous".to_string()),
+            "WINDAGENT_CONTEXT_PREPARE_TOKENS" => Some("80_000".replace('_', "")),
+            "WINDAGENT_CONTEXT_HARD_TOKENS" => Some("not-a-number".to_string()),
+            _ => None,
+        };
+        let effective = overlay_context_env(Some(&settings), get);
+        assert_eq!(effective.profile, ContextProfile::Autonomous);
+        assert_eq!(
+            effective.prepare,
+            Some(SafeU64::saturating(80_000)),
+            "env thắng settings"
+        );
+        assert_eq!(effective.hard, None, "env không hợp lệ bị bỏ qua");
+        let resolved =
+            ContextPolicy::from_settings(Some(&effective), SessionMode::Normal, 1_048_576);
+        assert_eq!(resolved.prepare, Some(80_000));
+        assert_eq!(resolved.compact, Some(130_000));
     }
 
     #[test]

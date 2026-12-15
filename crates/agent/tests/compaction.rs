@@ -7,7 +7,7 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::context;
 use windagent_gateway::{GatewayError, ModelEvent};
-use windagent_protocol::v3::{ContentBlock, SessionUpdate, TurnState};
+use windagent_protocol::v3::{ContentBlock, ModeSource, SessionMode, SessionUpdate, TurnState};
 
 fn overflow_error() -> Vec<Result<ModelEvent, GatewayError>> {
     vec![Err(GatewayError::Client {
@@ -159,6 +159,60 @@ async fn compaction_at_a_safe_point_continues_the_turn() {
     assert!(
         requests[2].system.contains("MỤC TIÊU: đọc tệp"),
         "{}",
+        requests[2].system
+    );
+}
+
+#[tokio::test]
+async fn working_budget_compacts_at_the_autonomous_threshold() {
+    let fixture = fixture(&[("note.txt", "hello\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    // Cửa sổ 1M nhưng mode Autonomous: ngân sách làm việc tuyệt đối
+    // 90k/130k/150k thay vì ngưỡng theo cửa sổ (400k/475k).
+    session.set_context_window(1_048_576);
+    session
+        .set_mode(SessionMode::Autonomous, ModeSource::User)
+        .await
+        .expect("autonomous mode");
+    assert_eq!(
+        session.thresholds(),
+        context::Thresholds {
+            prepare: 90_000,
+            compact: 130_000,
+            hard: 150_000,
+        }
+    );
+
+    let gateway = ScriptedGateway::new();
+    let mut first = tool_calls(&[("read_file", json!({"path": "note.txt"}))]);
+    first.insert(0, ok(usage(140_000, 10)));
+    gateway.push(first);
+    gateway.push(text_reply("MỤC TIÊU: đọc tệp\nVIỆC CÒN LẠI: trả lời"));
+    gateway.push(text_reply("đã xong"));
+
+    let turn = session.prompt(text("đọc tệp"), None).await.expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run");
+    assert_eq!(outcome.state, TurnState::Completed);
+    let compaction = session.compaction().expect("compaction").expect("record");
+    assert!(
+        compaction.tokens_before >= 130_000,
+        "phải nén ở ngưỡng autonomous 130k, không đợi 475k: {}",
+        compaction.tokens_before
+    );
+    assert!(compaction.tokens_after < compaction.tokens_before);
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 3, "model, summary, model");
+    assert!(
+        requests[1].tools.is_empty(),
+        "request 1 is the summary call"
+    );
+    assert_eq!(requests[1].tool_choice, windagent_gateway::ToolChoice::None);
+    assert!(
+        requests[2].system.contains("MỤC TIÊU: đọc tệp"),
+        "summary must be swapped in before the next main call: {}",
         requests[2].system
     );
 }

@@ -471,6 +471,7 @@ impl SessionActor {
             max_steps: Some(settings.max_steps.get() as usize),
             summary_model: settings.summary_model.clone(),
             mode,
+            context: settings.context.clone(),
         })
         .await
         .map_err(|error| error.code())?;
@@ -570,6 +571,7 @@ impl SessionActor {
                     .map_err(|error| error.code())?;
             }
             session.set_context_window(context_window_of(&state, &model));
+            let _ = session.set_context_settings(settings.context.clone());
             let _ = session.set_summary_model(settings.summary_model.clone());
         }
         session.set_command_timeout_s(settings.command_timeout_s.get());

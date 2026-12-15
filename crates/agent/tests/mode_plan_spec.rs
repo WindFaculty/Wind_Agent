@@ -42,6 +42,7 @@ async fn new_session_with_mode(
         max_steps: None,
         summary_model: None,
         mode,
+        context: None,
     })
     .await
     .expect("create session");

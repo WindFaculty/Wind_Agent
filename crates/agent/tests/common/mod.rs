@@ -78,6 +78,7 @@ pub async fn new_session(fixture: &Fixture, model: &str) -> (Arc<Session>, Arc<M
         max_steps: None,
         summary_model: None,
         mode: None,
+        context: None,
     })
     .await
     .expect("create session");
