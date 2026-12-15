@@ -20,8 +20,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use windagent_protocol::v3::{ContentRef, TurnId};
+use windagent_protocol::v3::{ContentBlock, ContentRef, TurnId};
 
+use crate::review::{ReviewMarker, ReviewVerdict};
 use crate::session::Item;
 
 // Pinned state (Brief K) chính sống ở `context` (nơi build prompt); re-export
@@ -88,6 +89,11 @@ pub struct TurnVerification {
     pub has_edits: bool,
     /// True when the last verification entry of the turn is masked.
     pub last_masked: bool,
+    /// Trạng thái review gate suy từ marker mới nhất (M4 P5.3); rulings
+    /// `deferred` chưa áp dụng vì `analyze_turn` không biết budget-low —
+    /// P4.3 gọi [`analyze_review`] lúc chốt gate và [`review_gate_block`]
+    /// mới quyết định chặn.
+    pub review: ReviewGateState,
 }
 
 /// Parses `exit code: N` from a `run_command` result. Both the host and the
@@ -371,6 +377,7 @@ pub fn analyze_turn(items: &[(u64, Item)], turn_id: &TurnId) -> TurnVerification
         stale: stale_from(&entries, &edits),
         has_edits: !edits.is_empty(),
         last_masked: entries.last().is_some_and(|entry| entry.masked),
+        review: derive_review(items, turn_id, None),
     }
 }
 
@@ -395,6 +402,581 @@ pub fn gate_note_text(paths: &[String], masked: bool) -> String {
          exit code, remove scratch files, check `git status`, then finish again. If a check \
          fails, fix it or report it as failing — do not describe it as passing."
     )
+}
+
+// ---------------------------------------------------------------------------
+// Review gate (M4 P5.3, A5 §3.3/CT-5): suy trạng thái review thuần từ items
+// đã lưu — marker mới nhất của `request_review` trong turn, join với edit
+// thành công, entry xanh không masked và ruling trong text của model sau
+// review. Module này chỉ suy trạng thái và quyết định chặn (note + cap +
+// once-per-key); P4.3 nối vào finish pipeline trong `loop_.rs`, P1.2 render
+// pinned line từ cùng marker qua `context::parse_review_marker`.
+// ---------------------------------------------------------------------------
+
+/// Số lần bounce review tối đa trong một turn, kể cả khi khóa thay đổi
+/// (M4 CT-9: 2 review bounces total).
+pub const MAX_REVIEW_BOUNCES: u8 = 2;
+
+/// Ngưỡng budget-low của review gate (A5 §3.3): còn ≤15 phút là thấp.
+pub const BUDGET_LOW_MINUTES: u64 = 15;
+
+/// Độ dài tối thiểu của trích dẫn spec trong ruling `false-positive` (CT-5).
+pub const MIN_RULING_QUOTE_CHARS: usize = 20;
+
+/// Phân loại review gate suy từ marker mới nhất và các join sau đó.
+/// `Stale` là verdict `ready` nhưng có edit thành công sau review.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ReviewGateClass {
+    #[default]
+    None,
+    Ready,
+    FixFirst,
+    Invalid,
+    Stale,
+}
+
+impl ReviewGateClass {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Ready => "ready",
+            Self::FixFirst => "fix-first",
+            Self::Invalid => "invalid",
+            Self::Stale => "stale",
+        }
+    }
+}
+
+/// Một phát hiện Critical/Important chưa được xử lý (M4 A5 §3.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenFinding {
+    /// Id chuẩn hoá dạng `F<n>` như trong marker/ruling.
+    pub id: String,
+    pub severity: String,
+    pub path: String,
+    pub line: u64,
+    pub claim: String,
+    pub spec: String,
+}
+
+/// Loại ruling trong text cuối của model (M4 CT-5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewRulingKind {
+    FalsePositive { quote: String },
+    FixedBy { command: String },
+    Deferred { reason: String },
+}
+
+/// Một dòng `REVIEW RULING <id>: …` đã parse cú pháp (chưa validate ngữ
+/// nghĩa: quote phải có trong task text, command phải có entry xanh phủ,
+/// deferred chỉ hợp lệ ở budget-low — xem [`derive_review`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewRuling {
+    /// Id finding chuẩn hoá dạng `F<n>`.
+    pub id: String,
+    pub kind: ReviewRulingKind,
+}
+
+/// Trạng thái review gate của một turn, suy thuần từ items (M4 P5.3).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReviewGateState {
+    /// Seq của tool result `request_review` mới nhất trong turn.
+    pub last_review_seq: Option<u64>,
+    /// `rev-<n>` của marker mới nhất, khi parse được.
+    pub review_id: Option<String>,
+    /// Verdict của marker; `None` khi chưa có review hoặc không parse được.
+    pub verdict: ReviewVerdict,
+    pub class: ReviewGateClass,
+    /// Lý do không có verdict dùng được (timeout, marker hỏng), khi `Invalid`.
+    pub invalid_reason: Option<String>,
+    /// Marker đã parse của review mới nhất (ruling/gate note dùng lại).
+    pub marker: Option<ReviewMarker>,
+    /// Phát hiện Critical/Important chưa xử lý: chưa sửa file sau review,
+    /// chưa có entry xanh nhắc tới file, và chưa có ruling hợp lệ phủ.
+    /// Ruling `deferred` vẫn nằm ở đây — nó chỉ có hiệu lực ở budget-low,
+    /// quyết định ở [`review_gate_block`].
+    pub open: Vec<OpenFinding>,
+    /// Mọi ruling parse được trong text sau review (kể cả chưa hợp lệ).
+    pub rulings: Vec<ReviewRuling>,
+    /// Lý do trong dòng `REVIEW SKIPPED: …`, khi model đã nêu.
+    pub skipped_reason: Option<String>,
+}
+
+impl ReviewGateState {
+    /// Khóa once-per-key của review gate (M4 CT-9/A5 §3.3): review seq,
+    /// phân loại và tập finding còn mở hiệu lực ở budget hiện tại. Cùng
+    /// khóa chỉ bounce một lần; thêm [`MAX_REVIEW_BOUNCES`] để chặn vòng lặp
+    /// khi khóa thay đổi liên tục.
+    #[must_use]
+    pub fn key(&self, budget_low: bool) -> String {
+        format!(
+            "review seq={:?} class={} open={}",
+            self.last_review_seq,
+            self.class.label(),
+            open_finding_ids(self, budget_low).join(",")
+        )
+    }
+}
+
+/// Id các finding còn mở hiệu lực: ở budget-low, finding có ruling
+/// `deferred` hợp lệ coi như đã xử lý (A5 §3.3).
+#[must_use]
+pub fn open_finding_ids(state: &ReviewGateState, budget_low: bool) -> Vec<String> {
+    state
+        .open
+        .iter()
+        .filter(|finding| {
+            !(budget_low
+                && state.rulings.iter().any(|ruling| {
+                    ruling.id == finding.id
+                        && matches!(ruling.kind, ReviewRulingKind::Deferred { .. })
+                }))
+        })
+        .map(|finding| finding.id.clone())
+        .collect()
+}
+
+/// Budget-low của review gate: còn ≤ [`BUDGET_LOW_MINUTES`] phút hoặc đang
+/// ở pha Final (A5 §3.3).
+#[must_use]
+pub fn is_budget_low(minutes_left: Option<u64>, phase: Option<BudgetPhase>) -> bool {
+    minutes_left.is_some_and(|mins| mins <= BUDGET_LOW_MINUTES) || phase == Some(BudgetPhase::Final)
+}
+
+/// Chuẩn hoá id finding về dạng `F<n>` (marker render `F1`, struct chứa
+/// `1`, ruling viết `F1` hay `f1` đều khớp nhau).
+fn normalize_finding_id(id: &str) -> String {
+    let id = id.trim();
+    let tail = id
+        .strip_prefix(['F', 'f'])
+        .filter(|tail| !tail.is_empty() && tail.chars().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or(id);
+    format!("F{}", tail.to_ascii_uppercase())
+}
+
+/// Parse các dòng ruling `REVIEW RULING <id>: …` (M4 CT-5). Ruling hỏng cú
+/// pháp (thiếu quote đóng, quote ngắn hơn 20 ký tự, lý do trống…) bị bỏ qua
+/// — finding coi như chưa được ruling.
+#[must_use]
+pub fn parse_rulings(text: &str) -> Vec<ReviewRuling> {
+    let mut rulings = Vec::new();
+    for line in text.lines() {
+        // Ruling có thể đứng sau bullet/khoảng trắng đầu dòng.
+        let Some(pos) = line.find("REVIEW RULING") else {
+            continue;
+        };
+        let rest = &line[pos + "REVIEW RULING".len()..];
+        let Some((id_part, body)) = rest.trim_start().split_once(':') else {
+            continue;
+        };
+        let id_raw = id_part.trim();
+        let tail_ok = id_raw
+            .strip_prefix(['F', 'f'])
+            .is_some_and(|tail| !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()));
+        if !tail_ok {
+            continue;
+        }
+        let id = normalize_finding_id(id_raw);
+        let body = body.trim();
+        let lower = body.to_ascii_lowercase();
+        if lower.starts_with("false-positive because") {
+            let quoted = body
+                .split_once('"')
+                .and_then(|(_, tail)| tail.split_once('"'))
+                .map(|(quote, _)| quote.trim().to_string());
+            if let Some(quote) = quoted
+                && quote.chars().count() >= MIN_RULING_QUOTE_CHARS
+            {
+                rulings.push(ReviewRuling {
+                    id,
+                    kind: ReviewRulingKind::FalsePositive { quote },
+                });
+            }
+        } else if lower.starts_with("fixed-by") {
+            let command = match body
+                .split_once('`')
+                .and_then(|(_, tail)| tail.split_once('`'))
+            {
+                Some((command, _)) => command.trim().to_string(),
+                None => body["fixed-by".len()..]
+                    .trim()
+                    .trim_start_matches(':')
+                    .split(" (")
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+            };
+            if !command.is_empty() {
+                rulings.push(ReviewRuling {
+                    id,
+                    kind: ReviewRulingKind::FixedBy { command },
+                });
+            }
+        } else if lower.starts_with("deferred") {
+            let reason = body["deferred".len()..]
+                .trim()
+                .trim_start_matches(':')
+                .trim()
+                .to_string();
+            if !reason.is_empty() {
+                rulings.push(ReviewRuling {
+                    id,
+                    kind: ReviewRulingKind::Deferred { reason },
+                });
+            }
+        }
+    }
+    rulings
+}
+
+/// Lý do của dòng `REVIEW SKIPPED: …` đầu tiên có lý do không rỗng.
+#[must_use]
+pub fn review_skipped_reason(text: &str) -> Option<String> {
+    for line in text.lines() {
+        let Some((_, reason)) = line.trim().split_once("REVIEW SKIPPED:") else {
+            continue;
+        };
+        let reason = reason.trim();
+        if !reason.is_empty() {
+            return Some(reason.to_string());
+        }
+    }
+    None
+}
+
+/// Lệnh xanh có nhắc tới file của finding không: chứa đường dẫn đã chuẩn
+/// hoá hoặc tên file (basename). Chỉ xét entry sau review, xanh, không masked.
+fn command_mentions_path(command: &str, path: &str) -> bool {
+    let path = normalize_path(path);
+    let command = command.replace('\\', "/");
+    if command.contains(&path) {
+        return true;
+    }
+    match path.rsplit('/').next() {
+        Some(base) if !base.is_empty() => command.contains(base),
+        _ => false,
+    }
+}
+
+/// Suy [`ReviewGateState`] của turn từ items (M4 P5.3): marker mới nhất >
+/// join edit/entry xanh sau review > ruling trong text assistant sau review
+/// (và `final_text` nếu có). Ruling `deferred` được giữ trong `rulings`
+/// nhưng không đóng finding ở đây vì hiệu lực phụ thuộc budget-low.
+#[must_use]
+pub fn analyze_review(items: &[(u64, Item)], turn_id: &TurnId) -> ReviewGateState {
+    derive_review(items, turn_id, None)
+}
+
+/// Như [`analyze_review`] nhưng tính thêm text của câu trả lời cuối đang
+/// xét (ruling/skipped nằm trong đó) — điểm P4.3 gọi lúc finish.
+#[must_use]
+pub fn analyze_review_with_text(
+    items: &[(u64, Item)],
+    turn_id: &TurnId,
+    final_text: &str,
+) -> ReviewGateState {
+    derive_review(items, turn_id, Some(final_text))
+}
+
+fn derive_review(
+    items: &[(u64, Item)],
+    turn_id: &TurnId,
+    final_text: Option<&str>,
+) -> ReviewGateState {
+    let mut state = ReviewGateState::default();
+
+    // Text nguồn của ruling: assistant text của turn sau review (khi đã có
+    // marker) cộng text cuối đang xét. Gom ở cuối sau khi biết review seq.
+    let latest = items.iter().rev().find_map(|(seq, item)| {
+        let Item::ToolResult {
+            turn_id: item_turn,
+            tool,
+            text,
+            ..
+        } = item
+        else {
+            return None;
+        };
+        if item_turn == turn_id && tool == "request_review" {
+            Some((*seq, text.clone()))
+        } else {
+            None
+        }
+    });
+
+    let (review_seq, result_text) = match latest {
+        Some(found) => found,
+        None => {
+            // Chưa review nào: vẫn đọc skipped trong text cuối để gate
+            // budget-low quyết được.
+            let text = final_text.unwrap_or_default();
+            state.skipped_reason = review_skipped_reason(text);
+            return state;
+        }
+    };
+    state.last_review_seq = Some(review_seq);
+
+    let ruling_texts: Vec<String> = items
+        .iter()
+        .filter(|(seq, _)| *seq > review_seq)
+        .filter_map(|(_, item)| match item {
+            Item::AssistantMessage {
+                turn_id: item_turn,
+                text,
+                ..
+            } if item_turn == turn_id && !text.trim().is_empty() => Some(text.clone()),
+            _ => None,
+        })
+        .chain(
+            final_text
+                .filter(|text| !text.trim().is_empty())
+                .map(str::to_string),
+        )
+        .collect();
+    let ruling_text = ruling_texts.join("\n");
+    state.rulings = parse_rulings(&ruling_text);
+    state.skipped_reason = review_skipped_reason(&ruling_text);
+
+    let Some(marker) = crate::context::parse_review_marker(&result_text) else {
+        state.verdict = ReviewVerdict::Invalid;
+        state.class = ReviewGateClass::Invalid;
+        state.invalid_reason =
+            Some("latest request_review result has no parsable REVIEW marker".to_string());
+        return state;
+    };
+    state.review_id = Some(format!("rev-{}", marker.rev));
+    state.verdict = marker.verdict;
+
+    let edits = edits_for(items, Some(turn_id));
+    let edited_after: Vec<&str> = edits
+        .iter()
+        .filter(|(_, seq)| *seq > review_seq)
+        .map(|(path, _)| path.as_str())
+        .collect();
+    let entries = verification_entries(items, turn_id);
+    let green_after: Vec<&VerificationEntry> = entries
+        .iter()
+        .filter(|entry| entry.seq > review_seq && entry.is_green())
+        .collect();
+
+    // Task text để validate quote của ruling false-positive: mọi user
+    // message không phải system trong items.
+    let task_text: Vec<String> = items
+        .iter()
+        .filter_map(|(_, item)| match item {
+            Item::UserMessage {
+                content,
+                system: false,
+                ..
+            } => Some(
+                content
+                    .iter()
+                    .filter_map(|block| match block {
+                        ContentBlock::Text { text } => Some(text.as_str()),
+                        ContentBlock::File { .. } => None,
+                    })
+                    .collect::<String>(),
+            ),
+            _ => None,
+        })
+        .collect();
+    let task_text = task_text.join("\n");
+
+    let rulings = state.rulings.clone();
+    let ruling_covers = |finding_id: &str| -> bool {
+        rulings.iter().any(|ruling| {
+            if ruling.id != finding_id {
+                return false;
+            }
+            match &ruling.kind {
+                ReviewRulingKind::FalsePositive { quote } => task_text.contains(quote.as_str()),
+                ReviewRulingKind::FixedBy { command } => green_after
+                    .iter()
+                    .any(|entry| crate::workflow::command_matches_probe(&entry.command, command)),
+                // Deferred chỉ đóng finding ở budget-low (xem open_finding_ids).
+                ReviewRulingKind::Deferred { .. } => false,
+            }
+        })
+    };
+
+    state.open = marker
+        .findings
+        .iter()
+        .filter(|finding| {
+            finding.severity.eq_ignore_ascii_case("critical")
+                || finding.severity.eq_ignore_ascii_case("important")
+        })
+        .filter(|finding| {
+            let id = normalize_finding_id(&finding.id);
+            let path = normalize_path(&finding.path);
+            !(edited_after.contains(&path.as_str())
+                || green_after
+                    .iter()
+                    .any(|entry| command_mentions_path(&entry.command, &finding.path))
+                || ruling_covers(&id))
+        })
+        .map(|finding| OpenFinding {
+            id: normalize_finding_id(&finding.id),
+            severity: finding.severity.clone(),
+            path: finding.path.clone(),
+            line: finding.line,
+            claim: finding.claim.clone(),
+            spec: finding.spec.clone(),
+        })
+        .collect();
+
+    state.class = if marker.timeout {
+        state.invalid_reason = Some("reviewer timed out; a timeout is never ready".to_string());
+        ReviewGateClass::Invalid
+    } else {
+        match marker.verdict {
+            ReviewVerdict::Ready => {
+                if edited_after.is_empty() {
+                    ReviewGateClass::Ready
+                } else {
+                    // shortcut: mọi edit sau review đều làm stale, <re-review
+                    // khi P4.3 cần phân biệt edit của finding>.
+                    ReviewGateClass::Stale
+                }
+            }
+            ReviewVerdict::FixFirst => ReviewGateClass::FixFirst,
+            ReviewVerdict::Invalid | ReviewVerdict::None => {
+                state.invalid_reason = Some("reviewer returned no usable verdict".to_string());
+                ReviewGateClass::Invalid
+            }
+        }
+    };
+    if state.class != ReviewGateClass::Invalid {
+        state.invalid_reason = None;
+    }
+    state.marker = Some(marker);
+    state
+}
+
+fn open_finding_lines(open: &[OpenFinding]) -> String {
+    let mut out = String::new();
+    for finding in open {
+        out.push_str(&format!(
+            "- {} [{}] {}:{} - {}",
+            finding.id, finding.severity, finding.path, finding.line, finding.claim
+        ));
+        if !finding.spec.trim().is_empty() {
+            out.push_str(&format!("  (spec: \"{}\")", finding.spec.trim()));
+        }
+        out.push('\n');
+    }
+    out
+}
+
+const BUDGET_LOW_HINT: &str = "Less than 15 minutes remain: a `REVIEW SKIPPED: <reason>` line in your final answer also satisfies this gate.";
+
+/// Note của review gate, hoặc `None` khi gate cho qua (chưa tính cap và
+/// once-per-key — xem [`review_gate_block`]). Mọi note đều nêu việc sai và
+/// hành động kế tiếp chính xác (M4 L8).
+#[must_use]
+pub fn review_gate_note(state: &ReviewGateState, budget_low: bool) -> Option<String> {
+    if budget_low && state.skipped_reason.is_some() {
+        return None;
+    }
+    let open: Vec<OpenFinding> = state
+        .open
+        .iter()
+        .filter(|finding| {
+            !(budget_low
+                && state.rulings.iter().any(|ruling| {
+                    ruling.id == finding.id
+                        && matches!(ruling.kind, ReviewRulingKind::Deferred { .. })
+                }))
+        })
+        .cloned()
+        .collect();
+    let rev = state.review_id.as_deref().unwrap_or("the last review");
+    let budget_hint = if budget_low {
+        format!("\n{BUDGET_LOW_HINT}")
+    } else {
+        String::new()
+    };
+    Some(match state.class {
+        ReviewGateClass::None => {
+            if budget_low {
+                "Review gate: less than 15 minutes remain, so no new review is demanded. \
+                 State why no review ran in your final answer:\n\
+                 REVIEW SKIPPED: <reason>\n\
+                 or rule every open finding (none is open without a review)."
+                    .to_string()
+            } else {
+                "Review gate: autonomous mode requires one independent review this turn. Call \
+                 `request_review` with focus \"<your least certain checklist row>\". The reviewer \
+                 gets the requirements, checklist, ledger and diff from the host; you do not paste \
+                 anything."
+                    .to_string()
+            }
+        }
+        ReviewGateClass::Invalid => {
+            let reason = state
+                .invalid_reason
+                .as_deref()
+                .unwrap_or("output unparsable");
+            format!(
+                "Review gate: no usable verdict from {rev} ({reason}). Retry once with a \
+                 narrower focus, or state why no review is possible:\n\
+                 REVIEW SKIPPED: <reason>{budget_hint}"
+            )
+        }
+        ReviewGateClass::Stale => {
+            let mut note = format!(
+                "Review gate: {rev} is stale — files changed after it ran, so its verdict does \
+                 not cover the current tree. Call `request_review` again before finishing."
+            );
+            if !open.is_empty() {
+                note.push_str(&format!(
+                    "\n{} says stale with {} open finding(s):\n{}",
+                    rev,
+                    open.len(),
+                    open_finding_lines(&open)
+                ));
+            }
+            note.push_str(&budget_hint);
+            note
+        }
+        ReviewGateClass::Ready if open.is_empty() => return None,
+        ReviewGateClass::FixFirst if open.is_empty() => return None,
+        ReviewGateClass::Ready | ReviewGateClass::FixFirst => {
+            format!(
+                "Review gate: {rev} says fix-first with {} open finding(s):\n{}Fix them and \
+                 re-run the registry, or rule each one in your final answer:\n\
+                 REVIEW RULING F1: false-positive because \"<verbatim spec quote>\" | \
+                 fixed-by `<command>` | deferred: <reason>\n\
+                 A false-positive ruling needs a spec quote of at least 20 characters from the \
+                 task text. Deferred is accepted only for Minor findings or when less than 15 \
+                 minutes remain.{budget_hint}",
+                open.len(),
+                open_finding_lines(&open)
+            )
+        }
+    })
+}
+
+/// Quyết định bounce review của finish pipeline (P4.3 gọi): trả note khi
+/// gate chặn, tôn trọng cap [`MAX_REVIEW_BOUNCES`] review bounce và
+/// once-per-key theo [`ReviewGateState::key`]. `None` nghĩa là cho kết thúc
+/// (kể cả khi gate chưa thỏa mãn nhưng đã hết lượt bounce).
+#[must_use]
+pub fn review_gate_block(
+    state: &ReviewGateState,
+    budget_low: bool,
+    fired_key: Option<&str>,
+    review_bounces: u8,
+) -> Option<String> {
+    if review_bounces >= MAX_REVIEW_BOUNCES {
+        return None;
+    }
+    if fired_key == Some(state.key(budget_low).as_str()) {
+        return None;
+    }
+    review_gate_note(state, budget_low)
 }
 
 /// Budget phase shown in the ephemeral budget block.
@@ -684,5 +1266,407 @@ mod tests {
             masked.contains("piped output through `tail`/`head`"),
             "{masked}"
         );
+    }
+
+    // --- Review gate (M4 P5.3) -------------------------------------------
+
+    use crate::review::{ReviewFinding, ReviewMarker, ReviewVerdict};
+
+    const SPEC_QUOTE: &str = "reject trailing commas in every list literal form";
+    const TASK_TEXT: &str =
+        "Fix the parser: it must reject trailing commas in every list literal form.";
+
+    fn finding(id: &str, severity: &str, path: &str) -> ReviewFinding {
+        ReviewFinding {
+            id: id.to_string(),
+            severity: severity.to_string(),
+            path: path.to_string(),
+            line: 42,
+            confidence: 8,
+            spec: SPEC_QUOTE.to_string(),
+            claim: "drops the empty input case silently".to_string(),
+        }
+    }
+
+    fn marker_text(verdict: ReviewVerdict, findings: Vec<ReviewFinding>, timeout: bool) -> String {
+        ReviewMarker {
+            rev: 3,
+            verdict,
+            findings,
+            dropped: 0,
+            pre_existing: 0,
+            timeout,
+            raw: Some(".windagent/review/rev-3.md".to_string()),
+        }
+        .render_line()
+    }
+
+    fn user_item(seq: u64, text: &str) -> (u64, Item) {
+        (
+            seq,
+            Item::UserMessage {
+                item_id: ItemId::new(format!("item-{seq}")),
+                turn_id: turn(),
+                content: vec![windagent_protocol::v3::ContentBlock::Text {
+                    text: text.to_string(),
+                }],
+                system: false,
+            },
+        )
+    }
+
+    /// Task + một lần `request_review` với marker đã cho (result ở seq 5).
+    fn reviewed_items(marker: &str) -> Vec<(u64, Item)> {
+        vec![
+            user_item(1, TASK_TEXT),
+            (
+                4,
+                call(
+                    "rev1",
+                    "request_review",
+                    serde_json::json!({"focus": "empty input"}),
+                ),
+            ),
+            (5, result("rev1", "request_review", marker, false)),
+        ]
+    }
+
+    fn run_at(seq: u64, id: &str, command: &str, exit: i64) -> Vec<(u64, Item)> {
+        vec![
+            (
+                seq,
+                call(id, "run_command", serde_json::json!({"command": command})),
+            ),
+            (
+                seq + 1,
+                result(
+                    id,
+                    "run_command",
+                    &format!("exit code: {exit}; 1.0s; 1 byte\nout"),
+                    exit != 0,
+                ),
+            ),
+        ]
+    }
+
+    #[test]
+    fn review_missing_blocks_finish_once_per_key() {
+        let items = vec![
+            user_item(1, TASK_TEXT),
+            (
+                2,
+                call(
+                    "c1",
+                    "write_file",
+                    serde_json::json!({"path": "src/a.rs", "content": "x"}),
+                ),
+            ),
+            (3, result("c1", "write_file", "ok", false)),
+        ];
+        let state = analyze_review(&items, &turn());
+        assert_eq!(state.class, ReviewGateClass::None);
+        assert_eq!(state.verdict, ReviewVerdict::None);
+        assert_eq!(state.last_review_seq, None);
+        assert!(state.open.is_empty());
+
+        let note = review_gate_block(&state, false, None, 0).expect("bounce");
+        assert!(note.contains("`request_review`"), "{note}");
+
+        // Cùng một khóa chỉ bounce một lần: câu trả lời cuối giống hệt lần
+        // hai luôn được kết thúc.
+        let key = state.key(false);
+        assert_eq!(review_gate_block(&state, false, Some(&key), 1), None);
+        // analyze_turn mang cùng trạng thái review.
+        assert_eq!(
+            analyze_turn(&items, &turn()).review.class,
+            ReviewGateClass::None
+        );
+    }
+
+    #[test]
+    fn open_finding_cleared_by_edit_and_green_run() {
+        let marker = marker_text(
+            ReviewVerdict::FixFirst,
+            vec![finding("1", "Critical", "src/a.rs")],
+            false,
+        );
+        // Chưa xử lý: finding mở, gate chặn và note liệt kê F1.
+        let state = analyze_review(&reviewed_items(&marker), &turn());
+        assert_eq!(state.class, ReviewGateClass::FixFirst);
+        assert_eq!(state.open.len(), 1);
+        assert_eq!(state.open[0].id, "F1");
+        let note = review_gate_block(&state, false, None, 0).expect("bounce");
+        assert!(note.contains("F1 [Critical] src/a.rs:42"), "{note}");
+        assert!(note.contains("REVIEW RULING F1:"), "{note}");
+
+        // Edit đúng file sau review đóng finding.
+        let mut items = reviewed_items(&marker);
+        items.push((
+            6,
+            call("e1", "edit", serde_json::json!({"path": "src/a.rs"})),
+        ));
+        items.push((7, result("e1", "edit", "ok", false)));
+        let state = analyze_review(&items, &turn());
+        assert!(state.open.is_empty(), "{state:?}");
+        assert_eq!(review_gate_block(&state, false, None, 0), None);
+
+        // Entry xanh nhắc tới file sau review cũng đóng finding.
+        let mut items = reviewed_items(&marker);
+        items.extend(run_at(6, "r1", "cargo test src/a.rs", 0));
+        let state = analyze_review(&items, &turn());
+        assert!(state.open.is_empty(), "{state:?}");
+
+        // Entry xanh không nhắc file, entry masked nhắc file, và entry xanh
+        // trước review đều không đóng finding.
+        let mut items = reviewed_items(&marker);
+        items.extend(run_at(6, "r1", "cargo test --lib other", 0));
+        assert_eq!(analyze_review(&items, &turn()).open.len(), 1);
+
+        let mut items = reviewed_items(&marker);
+        items.extend(run_at(6, "r1", "cargo test src/a.rs | tail -5", 0));
+        assert_eq!(analyze_review(&items, &turn()).open.len(), 1);
+
+        let mut items = run_at(6, "r0", "cargo test src/a.rs", 0);
+        items.push(user_item(1, TASK_TEXT));
+        items.push((
+            8,
+            call(
+                "rev1",
+                "request_review",
+                serde_json::json!({"focus": "empty input"}),
+            ),
+        ));
+        items.push((9, result("rev1", "request_review", &marker, false)));
+        items.sort_by_key(|(seq, _)| *seq);
+        assert_eq!(analyze_review(&items, &turn()).open.len(), 1);
+    }
+
+    #[test]
+    fn ruling_requires_spec_quote_and_covered_command() {
+        let marker = marker_text(
+            ReviewVerdict::FixFirst,
+            vec![
+                finding("1", "Critical", "src/a.rs"),
+                finding("2", "Important", "src/b.rs"),
+            ],
+            false,
+        );
+        let mut items = reviewed_items(&marker);
+        items.extend(run_at(6, "r1", "cargo test --lib b", 0));
+
+        // F1: quote ≥20 ký tự và nguyên văn trong task text → đóng. F2:
+        // fixed-by có entry xanh sau review phủ đúng lệnh → đóng.
+        let final_text = format!(
+            "REVIEW RULING F1: false-positive because \"{SPEC_QUOTE}\"\n\
+             REVIEW RULING F2: fixed-by `cargo test --lib b`"
+        );
+        let state = analyze_review_with_text(&items, &turn(), &final_text);
+        assert!(state.open.is_empty(), "{state:?}");
+        assert_eq!(review_gate_block(&state, false, None, 0), None);
+
+        // Quote quá ngắn (<20) không đóng F1.
+        let state = analyze_review_with_text(
+            &items,
+            &turn(),
+            "REVIEW RULING F1: false-positive because \"reject commas\"",
+        );
+        assert!(state.open.iter().any(|f| f.id == "F1"), "{state:?}");
+
+        // Quote đủ dài nhưng không có nguyên văn trong task text.
+        let state = analyze_review_with_text(
+            &items,
+            &turn(),
+            "REVIEW RULING F1: false-positive because \"the moon is made of green cheese\"",
+        );
+        assert!(state.open.iter().any(|f| f.id == "F1"), "{state:?}");
+
+        // fixed-by một lệnh chưa từng chạy xanh sau review không đóng F2.
+        let state = analyze_review_with_text(
+            &items,
+            &turn(),
+            "REVIEW RULING F2: fixed-by `cargo test --lib never-ran`",
+        );
+        assert!(state.open.iter().any(|f| f.id == "F2"), "{state:?}");
+
+        // fixed-by phủ bằng lệnh đã chạy đỏ cũng không đóng.
+        let mut items = reviewed_items(&marker);
+        items.extend(run_at(6, "r1", "cargo test --lib b", 1));
+        let state = analyze_review_with_text(
+            &items,
+            &turn(),
+            "REVIEW RULING F2: fixed-by `cargo test --lib b`",
+        );
+        assert!(state.open.iter().any(|f| f.id == "F2"), "{state:?}");
+    }
+
+    #[test]
+    fn budget_low_requires_ruling_or_skip_line() {
+        assert!(is_budget_low(Some(15), None));
+        assert!(!is_budget_low(Some(16), None));
+        assert!(is_budget_low(None, Some(BudgetPhase::Final)));
+        assert!(!is_budget_low(None, Some(BudgetPhase::Implement)));
+
+        // Chưa có review, còn ít thời gian: không đòi review mới nhưng bắt
+        // buộc một dòng REVIEW SKIPPED.
+        let items = vec![user_item(1, TASK_TEXT)];
+        let state = analyze_review(&items, &turn());
+        let note = review_gate_block(&state, true, None, 0).expect("bounce");
+        assert!(note.contains("REVIEW SKIPPED:"), "{note}");
+        let state = analyze_review_with_text(
+            &items,
+            &turn(),
+            "Done.\nREVIEW SKIPPED: 8 minutes left, a review would not finish",
+        );
+        assert_eq!(review_gate_block(&state, true, None, 0), None);
+        // Skipped chỉ thỏa mãn ở budget-low.
+        assert!(review_gate_block(&state, false, None, 0).is_some());
+
+        // Deferred đóng finding Critical chỉ ở budget-low.
+        let marker = marker_text(
+            ReviewVerdict::FixFirst,
+            vec![finding("1", "Critical", "src/a.rs")],
+            false,
+        );
+        let items = reviewed_items(&marker);
+        let state = analyze_review_with_text(
+            &items,
+            &turn(),
+            "REVIEW RULING F1: deferred: needs a separate change for the CLI",
+        );
+        assert_eq!(state.open.len(), 1, "deferred nằm trong open: {state:?}");
+        assert_eq!(review_gate_block(&state, true, None, 0), None);
+        let note = review_gate_block(&state, false, None, 0).expect("bounce");
+        assert!(note.contains("F1"), "{note}");
+    }
+
+    #[test]
+    fn bounce_cap_is_two() {
+        assert_eq!(MAX_REVIEW_BOUNCES, 2);
+        let items = vec![user_item(1, TASK_TEXT)];
+        let state = analyze_review(&items, &turn());
+        assert!(review_gate_block(&state, false, None, 0).is_some());
+        assert!(review_gate_block(&state, false, None, 1).is_some());
+        // Hết 2 lượt: luôn cho kết thúc dù khóa khác (finding mới xuất hiện).
+        assert_eq!(review_gate_block(&state, false, None, 2), None);
+        assert_eq!(review_gate_block(&state, false, Some("other-key"), 2), None);
+
+        let marker = marker_text(
+            ReviewVerdict::FixFirst,
+            vec![finding("1", "Critical", "src/a.rs")],
+            false,
+        );
+        let state = analyze_review(&reviewed_items(&marker), &turn());
+        assert_eq!(review_gate_block(&state, false, Some("other-key"), 2), None);
+    }
+
+    #[test]
+    fn ready_marker_is_stale_after_later_edit_and_invalid_never_ready() {
+        // Ready sạch: không chặn.
+        let marker = marker_text(ReviewVerdict::Ready, vec![], false);
+        let state = analyze_review(&reviewed_items(&marker), &turn());
+        assert_eq!(state.class, ReviewGateClass::Ready);
+        assert_eq!(state.review_id.as_deref(), Some("rev-3"));
+        assert_eq!(review_gate_block(&state, false, None, 0), None);
+
+        // Edit sau review ready → stale, chặn và đòi re-review.
+        let mut items = reviewed_items(&marker);
+        items.push((
+            6,
+            call("e1", "edit", serde_json::json!({"path": "src/other.rs"})),
+        ));
+        items.push((7, result("e1", "edit", "ok", false)));
+        let state = analyze_review(&items, &turn());
+        assert_eq!(state.class, ReviewGateClass::Stale);
+        let note = review_gate_block(&state, false, None, 0).expect("bounce");
+        assert!(note.contains("stale"), "{note}");
+        assert!(note.contains("`request_review`"), "{note}");
+        assert_eq!(
+            analyze_turn(&items, &turn()).review.class,
+            ReviewGateClass::Stale
+        );
+
+        // Timeout: verdict invalid, never ready.
+        let marker = marker_text(ReviewVerdict::Invalid, vec![], true);
+        let state = analyze_review(&reviewed_items(&marker), &turn());
+        assert_eq!(state.class, ReviewGateClass::Invalid);
+        assert_eq!(state.verdict, ReviewVerdict::Invalid);
+        let note = review_gate_block(&state, false, None, 0).expect("bounce");
+        assert!(note.contains("no usable verdict"), "{note}");
+        assert!(note.contains("timed out"), "{note}");
+
+        // Kết quả không có marker parse được cũng là invalid.
+        let state = analyze_review(
+            &reviewed_items("request_review failed: no subagent service is installed"),
+            &turn(),
+        );
+        assert_eq!(state.class, ReviewGateClass::Invalid);
+        assert!(review_gate_block(&state, false, None, 0).is_some());
+    }
+
+    #[test]
+    fn latest_review_supersedes_older_and_minor_is_not_open() {
+        let fix = marker_text(
+            ReviewVerdict::FixFirst,
+            vec![finding("1", "Critical", "src/a.rs")],
+            false,
+        );
+        let ready = ReviewMarker {
+            rev: 4,
+            verdict: ReviewVerdict::Ready,
+            findings: vec![finding("1", "Minor", "src/a.rs")],
+            dropped: 0,
+            pre_existing: 0,
+            timeout: false,
+            raw: None,
+        }
+        .render_line();
+        let mut items = reviewed_items(&fix);
+        items.push((
+            6,
+            call(
+                "rev2",
+                "request_review",
+                serde_json::json!({"since": "rev-3"}),
+            ),
+        ));
+        items.push((7, result("rev2", "request_review", &ready, false)));
+        let state = analyze_review(&items, &turn());
+        assert_eq!(state.class, ReviewGateClass::Ready);
+        assert_eq!(state.review_id.as_deref(), Some("rev-4"));
+        assert_eq!(state.last_review_seq, Some(7));
+        assert!(state.open.is_empty(), "Minor không bao giờ mở: {state:?}");
+        assert_eq!(review_gate_block(&state, false, None, 0), None);
+    }
+
+    #[test]
+    fn parse_rulings_grammar_edges() {
+        let rulings = parse_rulings(
+            "REVIEW RULING F1: false-positive because \"a long enough verbatim quote\"\n\
+             REVIEW RULING F2: fixed-by `cargo test`\n\
+             REVIEW RULING F3: deferred: later\n\
+             REVIEW RULING F4: deferred:\n\
+             REVIEW RULING X9: deferred: bad id\n\
+             REVIEW RULING F5: whatever: nope\n\
+             just prose REVIEW RULING F6: deferred: not at line start (still parsed)",
+        );
+        let ids: Vec<&str> = rulings.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, vec!["F1", "F2", "F3", "F6"]);
+        assert_eq!(
+            rulings[0].kind,
+            ReviewRulingKind::FalsePositive {
+                quote: "a long enough verbatim quote".to_string()
+            }
+        );
+        assert_eq!(
+            rulings[1].kind,
+            ReviewRulingKind::FixedBy {
+                command: "cargo test".to_string()
+            }
+        );
+        assert_eq!(
+            review_skipped_reason("REVIEW SKIPPED:\nREVIEW SKIPPED: out of time"),
+            Some("out of time".to_string())
+        );
+        assert_eq!(review_skipped_reason("nothing here"), None);
     }
 }
