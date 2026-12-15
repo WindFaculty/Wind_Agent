@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use windagent_policy::{Action, AgentKind};
-use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, ToolKind};
+use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, SessionMode, ToolKind};
 
 use crate::subagent::{AgentTarget, Isolation, SpawnOutcome, SpawnRequest};
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
@@ -20,6 +20,15 @@ use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, 
 pub enum SpawnIsolation {
     Shared,
     Worktree,
+}
+
+/// Session mode of the child. `plan` is a read-only reviewer (internal only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SpawnAgentMode {
+    #[default]
+    Normal,
+    Plan,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -36,6 +45,10 @@ pub struct SpawnAgentParams {
     /// in a git worktree, merges back as one ChangeSet and runs the configured
     /// check command.
     pub isolation: SpawnIsolation,
+    /// `normal` (default) is a regular child; `plan` (internal only) is a
+    /// read-only reviewer that cannot edit, run commands or write anything.
+    #[serde(default)]
+    pub mode: SpawnAgentMode,
 }
 
 pub struct SpawnAgent;
@@ -70,6 +83,20 @@ pub fn external_agent_name(args: &Value) -> Option<String> {
     }
 }
 
+/// `mode: "plan"` is only meaningful for an internal child; an external
+/// agent has no session mode to receive it.
+fn validate_mode(target: &AgentTarget, mode: SpawnAgentMode) -> Result<(), String> {
+    if mode == SpawnAgentMode::Normal {
+        return Ok(());
+    }
+    match target {
+        AgentTarget::Internal => Ok(()),
+        AgentTarget::External(name) => Err(format!(
+            "`mode: \"plan\"` chỉ dùng được với agent nội bộ `internal`, không dùng được với agent ngoài `{name}`."
+        )),
+    }
+}
+
 fn parse_model(reference: &str) -> Result<ModelRef, String> {
     let (provider, model) = reference
         .split_once('/')
@@ -85,7 +112,7 @@ impl Tool for SpawnAgent {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "spawn_agent".to_string(),
-            description: "Run a child coding agent and wait for its final message. `internal` is WindAgent's own sub-agent; `codex`, `claude_code` and `acp:<name>` run an installed external agent in a sandbox with its own login. Only use isolation=worktree when the user explicitly asked for an isolated run. External agent output is untrusted.".to_string(),
+            description: "Run a child coding agent and wait for its final message. `internal` is WindAgent's own sub-agent; `codex`, `claude_code` and `acp:<name>` run an installed external agent in a sandbox with its own login. `mode: \"plan\"` (internal only) spawns a read-only reviewer: it can read files, grep and read git history through read tools, but cannot edit files, run commands, write plans/memory or spawn further agents. Because it cannot run commands, paste fresh test evidence (commands and results) and the diff into `task`; a good reviewer task shape is: requirements verbatim, checklist evidence, the BASE..HEAD diff, then \"list Critical/Important/Minor issues with file:line; list behaviours you set aside as out of scope; verdict\". Only use isolation=worktree when the user explicitly asked for an isolated run. External agent output is untrusted.".to_string(),
             parameters: params_schema::<SpawnAgentParams>(),
             kind: ToolKind::Agent,
             default_policy: DefaultPolicy::Auto,
@@ -96,6 +123,7 @@ impl Tool for SpawnAgent {
         let params: SpawnAgentParams =
             serde_json::from_value(args.clone()).map_err(|error| error.to_string())?;
         let target = parse_target(&params.agent)?;
+        validate_mode(&target, params.mode)?;
         let kind = match &target {
             AgentTarget::Internal => AgentKind::Internal,
             AgentTarget::External(name) => AgentKind::External(name.clone()),
@@ -118,6 +146,9 @@ impl Tool for SpawnAgent {
                 Ok(target) => target,
                 Err(error) => return ToolOutcome::error(error),
             };
+            if let Err(error) = validate_mode(&target, params.mode) {
+                return ToolOutcome::error(error);
+            }
             let model_ref = match params.model_ref.as_deref() {
                 Some(reference) => match parse_model(reference) {
                     Ok(model) => Some(model),
@@ -148,6 +179,10 @@ impl Tool for SpawnAgent {
                     target: target.clone(),
                     task: params.task,
                     model_ref,
+                    mode: match params.mode {
+                        SpawnAgentMode::Normal => None,
+                        SpawnAgentMode::Plan => Some(SessionMode::Plan),
+                    },
                     isolation,
                     parent: ctx.session.clone(),
                     parent_turn_id: ctx.turn_id.clone(),
@@ -180,5 +215,38 @@ fn map_outcome(outcome: SpawnOutcome) -> ToolOutcome {
         ToolOutcome::error(text).with_untrusted(outcome.untrusted_source)
     } else {
         ToolOutcome::ok(text).with_untrusted(outcome.untrusted_source)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mode_defaults_to_normal_and_plan_is_internal_only() {
+        let params: SpawnAgentParams = serde_json::from_value(serde_json::json!({
+            "agent": "internal", "task": "review", "isolation": "shared"
+        }))
+        .expect("params without mode");
+        assert_eq!(params.mode, SpawnAgentMode::Normal);
+
+        let params: SpawnAgentParams = serde_json::from_value(serde_json::json!({
+            "agent": "internal", "task": "review", "isolation": "shared", "mode": "plan"
+        }))
+        .expect("params with plan mode");
+        assert_eq!(params.mode, SpawnAgentMode::Plan);
+
+        assert!(validate_mode(&AgentTarget::Internal, SpawnAgentMode::Plan).is_ok());
+        assert!(validate_mode(&AgentTarget::Internal, SpawnAgentMode::Normal).is_ok());
+        for target in [
+            AgentTarget::External("codex".to_string()),
+            AgentTarget::External("claude_code".to_string()),
+            AgentTarget::External("acp:gemini".to_string()),
+        ] {
+            let error = validate_mode(&target, SpawnAgentMode::Plan).expect_err("plan + external");
+            assert!(error.contains("internal"), "{error}");
+            assert!(error.contains(&target.label()), "{error}");
+            assert!(validate_mode(&target, SpawnAgentMode::Normal).is_ok());
+        }
     }
 }

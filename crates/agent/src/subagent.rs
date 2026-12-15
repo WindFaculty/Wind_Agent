@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{ModelRef, SessionId, ToolCallId, TurnId};
+use windagent_protocol::v3::{ModelRef, SessionId, SessionMode, ToolCallId, TurnId};
 
 use crate::session::Session;
 
@@ -53,6 +53,9 @@ pub struct SpawnRequest {
     pub target: AgentTarget,
     pub task: String,
     pub model_ref: Option<ModelRef>,
+    /// Child session mode: `Some(Plan)` is a read-only reviewer (internal
+    /// only); `None`/`Normal` keeps the default behaviour.
+    pub mode: Option<SessionMode>,
     pub isolation: Isolation,
     pub parent: Arc<Session>,
     pub parent_turn_id: TurnId,
