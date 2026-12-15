@@ -13,6 +13,7 @@ mod file_tools;
 mod lsp;
 mod lsp_diagnostics;
 mod memory;
+pub mod output;
 pub mod repo_map;
 pub mod request_review;
 pub mod scratchpad;

@@ -16,7 +16,9 @@ use windagent_workspace::error::WorkspaceError;
 use crate::exec::{
     self, ExecError, OutputPreview, OutputSink, RunSpec, RunStatus, SandboxBackend, SandboxSpec,
 };
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tools::{
+    DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolSummary, params_schema,
+};
 use crate::vm_exec::{VmExec, VmExecRequest};
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -256,44 +258,24 @@ impl Tool for RunCommand {
             match result {
                 Ok(result) => {
                     if result.status == RunStatus::Cancelled {
-                        return ToolOutcome::cancelled();
+                        let mut cancelled = ToolOutcome::cancelled();
+                        cancelled.summary = Some(ToolSummary {
+                            target: command_line.clone(),
+                            exit_code: None,
+                            total_bytes: result.total_bytes,
+                            omitted_bytes: result.total_bytes,
+                            artifact: result.content_ref.clone(),
+                        });
+                        return cancelled;
                     }
-                    let mut output = String::new();
-                    let status_line = match result.status {
-                        RunStatus::Exited { code } => format!("exit code: {code}"),
-                        RunStatus::TimedOut => "exit code: (hết thời gian)".to_string(),
-                        RunStatus::Cancelled => "exit code: (đã hủy)".to_string(),
-                    };
-                    output.push_str(&format!(
-                        "{status_line}; {:.1}s; {} byte\n",
-                        result.duration.as_secs_f64(),
-                        result.total_bytes
-                    ));
-                    output.push_str(&format!("shell: {}\n", result.shell.as_str()));
-                    output.push_str(&format!("sandbox: {}\n", result.backend.as_str()));
-                    if let Some(note) = &result.sandbox_note {
-                        output.push_str(&format!("sandbox note: {note}\n"));
-                    }
-                    if let Some(ms) = result.first_grant_ms.filter(|ms| *ms > 1000) {
-                        output.push_str(&format!(
-                            "Ghi chú: Lần đầu cấp quyền ghi sandbox cho workspace này mất {ms} ms; các lệnh sau dùng lại quyền đã cấp.\n"
-                        ));
-                    }
-                    output.push_str("--- output ---\n");
-                    if result.truncated && !result.head.is_empty() && !result.tail.is_empty() {
-                        output.push_str(&result.head);
-                        output.push_str("\n[... đã lược bớt phần giữa ...]\n");
-                        output.push_str(&result.tail);
-                    } else if !result.head.is_empty() {
-                        output.push_str(&result.head);
-                    } else {
-                        output.push_str(&result.tail);
-                    }
-                    if output.len() > 16 * 1024 {
-                        output = crate::tools::head_tail(&output, 16 * 1024);
-                    }
+                    let exit_code = result.exit_code;
+                    let total_bytes = result.total_bytes;
+                    let original_ref = result.content_ref.clone();
+                    // Ghi chú đi sau phần thân: tính trước để chừa chỗ trong
+                    // ngân sách 16 KiB cho chúng và cho khung <untrusted>.
+                    let mut trailing = String::new();
                     if network_blocked(&result) {
-                        output.push_str(
+                        trailing.push_str(
                             "\nGhi chú: HTTPS qua Schannel không chạy được trong sandbox restricted. \
                              Chạy lại đúng lệnh này với `network: true` (sẽ hỏi người dùng) để dùng backend job_only.\n",
                         );
@@ -302,15 +284,112 @@ impl Tool for RunCommand {
                         && result.status == (RunStatus::Exited { code: 0 })
                         && let Some(note) = masked_pipeline_note(&command_line)
                     {
-                        output.push_str(note);
+                        trailing.push_str(note);
                     }
-                    if result.status == RunStatus::TimedOut {
-                        return ToolOutcome::error(format!(
+                    let shape_limit = (16 * 1024usize)
+                        .saturating_sub(trailing.len() + 512)
+                        .max(1024);
+                    let mut header = format!(
+                        "shell: {}\nsandbox: {}\n",
+                        result.shell.as_str(),
+                        result.backend.as_str()
+                    );
+                    if let Some(note) = &result.sandbox_note {
+                        header.push_str(&format!("sandbox note: {note}\n"));
+                    }
+                    if let Some(ms) = result.first_grant_ms.filter(|ms| *ms > 1000) {
+                        header.push_str(&format!(
+                            "Ghi chú: Lần đầu cấp quyền ghi sandbox cho workspace này mất {ms} ms; các lệnh sau dùng lại quyền đã cấp.\n"
+                        ));
+                    }
+                    let status_suffix = format!(
+                        "; {:.1}s; {total_bytes} byte",
+                        result.duration.as_secs_f64()
+                    );
+                    // Nguồn định hình: output đầy đủ đã spill trong CAS khi
+                    // còn nguyên vẹn (để trích lỗi ở giữa và spill bản đã bỏ
+                    // ANSI); ngược lại dùng head+tail như trước.
+                    let mut source_missing = 0u64;
+                    let cas_raw = if result.truncated {
+                        cas_full_output(ctx, &result)
+                    } else {
+                        None
+                    };
+                    let (source, artifact_ref): (Vec<u8>, Option<ContentRef>) = match cas_raw {
+                        Some(raw) => {
+                            let cleaned =
+                                crate::tools::output::strip_ansi(&String::from_utf8_lossy(&raw))
+                                    .into_owned();
+                            let respilled = if cleaned.is_empty() {
+                                None
+                            } else {
+                                ctx.workspace
+                                    .objects()
+                                    .put_bytes(cleaned.as_bytes())
+                                    .ok()
+                                    .map(|hash| ContentRef::new(hash.as_str()))
+                            };
+                            (raw, respilled.or_else(|| original_ref.clone()))
+                        }
+                        None => {
+                            if result.truncated {
+                                source_missing = total_bytes
+                                    .saturating_sub((result.head.len() + result.tail.len()) as u64);
+                            }
+                            let mut fallback = Vec::new();
+                            if result.truncated
+                                && !result.head.is_empty()
+                                && !result.tail.is_empty()
+                            {
+                                // Giữ dấu lược phần giữa như trước: khi thân
+                                // vừa khít, model vẫn thấy output không liền mạch.
+                                fallback.extend_from_slice(result.head.as_bytes());
+                                fallback.extend_from_slice(
+                                    "\n[... đã lược bớt phần giữa ...]\n".as_bytes(),
+                                );
+                                fallback.extend_from_slice(result.tail.as_bytes());
+                            } else {
+                                if !result.head.is_empty() {
+                                    fallback.extend_from_slice(result.head.as_bytes());
+                                    if !result.tail.is_empty() && !result.head.ends_with('\n') {
+                                        fallback.push(b'\n');
+                                    }
+                                }
+                                fallback.extend_from_slice(result.tail.as_bytes());
+                            }
+                            (fallback, original_ref.clone())
+                        }
+                    };
+                    let shaped = crate::tools::output::shape_output(
+                        exit_code,
+                        result.status == RunStatus::TimedOut,
+                        &status_suffix,
+                        &header,
+                        &source,
+                        &[],
+                        total_bytes,
+                        artifact_ref.as_ref().map(|reference| reference.as_str()),
+                        shape_limit,
+                    );
+                    let mut output = shaped.text;
+                    output.push_str(&trailing);
+                    let omitted_bytes = shaped.omitted_bytes.saturating_add(source_missing);
+                    let mut outcome = if result.status == RunStatus::TimedOut {
+                        ToolOutcome::error(format!(
                             "Lệnh vượt quá thời gian cho phép và đã bị dừng.\n{output}"
                         ))
-                        .with_content_ref(result.content_ref);
-                    }
-                    ToolOutcome::ok(output).with_content_ref(result.content_ref)
+                    } else {
+                        ToolOutcome::ok(output)
+                    };
+                    outcome.content_ref = artifact_ref.clone();
+                    outcome.summary = Some(ToolSummary {
+                        target: command_line.clone(),
+                        exit_code: exit_code.map(i64::from),
+                        total_bytes,
+                        omitted_bytes,
+                        artifact: artifact_ref,
+                    });
+                    outcome
                 }
                 Err(error) => ToolOutcome::error(exec_error(error)),
             }
@@ -365,8 +444,8 @@ struct CasSink {
 }
 
 /// Chạy lệnh trong máy ảo của phiên (G6 đợt V2). Định dạng output và ghi
-/// audit bám theo đường host; stdout/stderr của guest được nối tiếp nhau
-/// (stdout trước) rồi cắt head/tail như Capture phía host.
+/// audit bám theo đường host; output được định hình và spill vào CAS bởi
+/// `tools::output` (xem P3.2) như đường host.
 async fn execute_in_vm(
     ctx: &ToolContext,
     vm: std::sync::Arc<dyn VmExec>,
@@ -432,57 +511,100 @@ async fn execute_in_vm(
         } else {
             ToolOutcome::error("Máy ảo từ chối lệnh (guest agent không nhận workload này).")
         };
-        if let Some(note) = outcome.sync_note {
+        if let Some(note) = &outcome.sync_note {
             result.text.push('\n');
-            result.text.push_str(&note);
+            result.text.push_str(note);
         }
+        let total_bytes = (outcome.stdout.len() + outcome.stderr.len()) as u64;
+        result.summary = Some(ToolSummary {
+            target: command_line.clone(),
+            exit_code: outcome.exit_code.map(i64::from),
+            total_bytes,
+            omitted_bytes: total_bytes,
+            artifact: None,
+        });
         return result;
     }
-    let mut combined = String::from_utf8_lossy(&outcome.stdout).into_owned();
-    if !outcome.stderr.is_empty() {
-        if !combined.is_empty() && !combined.ends_with('\n') {
-            combined.push('\n');
-        }
-        combined.push_str(&String::from_utf8_lossy(&outcome.stderr));
-    }
     let total_bytes = (outcome.stdout.len() + outcome.stderr.len()) as u64;
-    let status_line = match outcome.exit_code {
-        Some(code) => format!("exit code: {code}"),
-        None if outcome.timed_out => "exit code: (hết thời gian)".to_string(),
-        None => "exit code: (không rõ)".to_string(),
-    };
-    let mut output = format!(
-        "{status_line}; {:.1}s; {total_bytes} byte\nshell: sh\nsandbox: vm\n",
-        outcome.duration.as_secs_f64()
-    );
-    if outcome.truncated {
-        output.push_str(
-            "sandbox note: output vượt trần thu thập 50 MiB trong máy ảo, phần cuối bị lược.\n",
-        );
+    // Spill output đầy đủ (đã bỏ ANSI) vào CAS trước khi định hình, để gợi ý
+    // ref= trong marker đọc lại được đúng bản sạch mà model nhìn thấy.
+    let mut full =
+        crate::tools::output::strip_ansi(&String::from_utf8_lossy(&outcome.stdout)).into_owned();
+    if !outcome.stderr.is_empty() {
+        let stderr_clean =
+            crate::tools::output::strip_ansi(&String::from_utf8_lossy(&outcome.stderr))
+                .into_owned();
+        if !stderr_clean.is_empty() {
+            if !full.is_empty() && !full.ends_with('\n') {
+                full.push('\n');
+            }
+            full.push_str("--- stderr ---\n");
+            full.push_str(&stderr_clean);
+        }
     }
-    output.push_str("--- output ---\n");
-    output.push_str(&combined);
-    // Chừa chỗ cho ghi chú, dấu cắt và thẻ untrusted khi vòng lặp giới hạn 16 KiB.
-    let reserve = outcome
-        .sync_note
-        .as_ref()
-        .map_or(0, |note| note.len() + 512);
-    output = crate::tools::head_tail(&output, (16 * 1024usize).saturating_sub(reserve));
+    let artifact_ref: Option<ContentRef> = if full.is_empty() {
+        None
+    } else {
+        ctx.workspace
+            .objects()
+            .put_bytes(full.as_bytes())
+            .ok()
+            .map(|hash| ContentRef::new(hash.as_str()))
+    };
+    // Ghi chú đi sau phần thân: tính trước để chừa chỗ trong ngân sách 16 KiB
+    // cho chúng và cho khung <untrusted> khi vòng lặp giới hạn lại.
+    let mut trailing = String::new();
     if outcome.exit_code == Some(0)
         && let Some(note) = masked_pipeline_note(&command_line)
     {
-        output.push_str(note);
+        trailing.push_str(note);
     }
-    if let Some(note) = outcome.sync_note {
-        output.push('\n');
-        output.push_str(&note);
+    if let Some(note) = &outcome.sync_note {
+        trailing.push('\n');
+        trailing.push_str(note);
     }
-    if outcome.timed_out {
-        return ToolOutcome::error(format!(
+    let shape_limit = (16 * 1024usize)
+        .saturating_sub(trailing.len() + 512)
+        .max(1024);
+    let mut header = String::from("shell: sh\nsandbox: vm\n");
+    if outcome.truncated {
+        header.push_str(
+            "sandbox note: output vượt trần thu thập 50 MiB trong máy ảo, phần cuối bị lược.\n",
+        );
+    }
+    let status_suffix = format!(
+        "; {:.1}s; {total_bytes} byte",
+        outcome.duration.as_secs_f64()
+    );
+    let shaped = crate::tools::output::shape_output(
+        outcome.exit_code,
+        outcome.timed_out,
+        &status_suffix,
+        &header,
+        &outcome.stdout,
+        &outcome.stderr,
+        total_bytes,
+        artifact_ref.as_ref().map(|reference| reference.as_str()),
+        shape_limit,
+    );
+    let mut output = shaped.text;
+    output.push_str(&trailing);
+    let mut result = if outcome.timed_out {
+        ToolOutcome::error(format!(
             "Lệnh trong máy ảo vượt quá thời gian cho phép và đã bị dừng.\n{output}"
-        ));
-    }
-    ToolOutcome::ok(output)
+        ))
+    } else {
+        ToolOutcome::ok(output)
+    };
+    result.content_ref = artifact_ref.clone();
+    result.summary = Some(ToolSummary {
+        target: command_line.clone(),
+        exit_code: outcome.exit_code.map(i64::from),
+        total_bytes,
+        omitted_bytes: shaped.omitted_bytes,
+        artifact: artifact_ref,
+    });
+    result
 }
 
 impl OutputSink for CasSink {
@@ -571,6 +693,20 @@ fn sandbox_mode(ctx: &ToolContext) -> SandboxMode {
         .and_then(|settings| settings.sandbox)
         .map(|settings| settings.mode)
         .unwrap_or(SandboxMode::Restricted)
+}
+
+/// Output đầy đủ đã spill vào CAS khi còn nguyên vẹn so với tổng byte; `None`
+/// khi không có ref, đọc lỗi hoặc sink đã cắt ở 50 MiB (khi đó head+tail của
+/// `CommandResult` vẫn giữ phần đuôi thật).
+fn cas_full_output(ctx: &ToolContext, result: &exec::CommandResult) -> Option<Vec<u8>> {
+    // Sink đã cắt ở trần 50 MiB thì bản CAS không còn nguyên vẹn; khỏi đọc nó.
+    if result.total_bytes > exec::SINK_MAX_BYTES as u64 {
+        return None;
+    }
+    let reference = result.content_ref.as_ref()?;
+    let hash = windagent_store::Sha256Hex::parse(reference.as_str()).ok()?;
+    let raw = ctx.workspace.objects().get(&hash).ok()?;
+    (raw.len() as u64 == result.total_bytes).then_some(raw)
 }
 
 /// A restricted run failed with the Schannel credential error: tell the agent
