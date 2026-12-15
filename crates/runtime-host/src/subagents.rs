@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
+use windagent_agent::tools::ToolProfile;
 use windagent_agent::{
     AgentTarget, ExternalContext, ExternalLoopback, Isolation, RunSpec, RunStatus, Session, Shell,
     SpawnOutcome, SpawnRequest, SubagentService, ToolRegistry, TurnOutcome,
@@ -42,6 +43,29 @@ const MERGE_TITLE: &str = "Agent con";
 /// Hạn mức bước của reviewer cho `mode` của phiên con, nếu là reviewer.
 fn reviewer_step_limit(mode: Option<SessionMode>) -> Option<usize> {
     (mode == Some(SessionMode::Plan)).then_some(REVIEWER_MAX_STEPS)
+}
+
+/// Dựng registry cho phiên con từ registry của cha: ở độ sâu tối đa gỡ
+/// `spawn_agent` (giữ nguyên như cũ); reviewer con (Plan mode) nhận hồ sơ
+/// `Review` thay cho kiểu "cha trừ hai công cụ", và `lsp` chỉ được giữ khi
+/// phiên cha có dịch vụ LSP gắn kèm.
+fn child_registry(
+    base: ToolRegistry,
+    mode: Option<SessionMode>,
+    parent_depth: usize,
+    lsp_attached: bool,
+) -> ToolRegistry {
+    let mut registry = base;
+    if parent_depth + 1 >= 2 {
+        registry = registry.without("spawn_agent");
+    }
+    if mode == Some(SessionMode::Plan) {
+        registry = registry.filtered(ToolProfile::Review);
+        if !lsp_attached {
+            registry = registry.without("lsp");
+        }
+    }
+    registry
 }
 
 pub struct HostSubagents {
@@ -161,17 +185,14 @@ impl HostSubagents {
         if let Some(vm_exec) = parent.vm_exec() {
             actor.session.set_vm_exec(vm_exec);
         }
-        let mut registry = parent
-            .tool_registry()
-            .unwrap_or_else(|_| ToolRegistry::m1());
-        if depth + 1 >= 2 {
-            registry = registry.without("spawn_agent");
-        }
-        if request.mode == Some(SessionMode::Plan) {
-            // Reviewer không được ghi gì: gỡ write_plan/memory khỏi registry
-            // (mode gate đã chặn edit/run_command/spawn_agent).
-            registry = registry.without("write_plan").without("memory");
-        }
+        let registry = child_registry(
+            parent
+                .tool_registry()
+                .unwrap_or_else(|_| ToolRegistry::m1()),
+            request.mode,
+            depth,
+            parent.lsp_service().is_some(),
+        );
         if let Some(limit) = reviewer_step_limit(request.mode) {
             // Reviewer con: trần 40 bước và tắt finish gate (kể cả khi
             // `WINDAGENT_FINISH_GATE` bật cho phiên cha); phiên cha không đổi.
@@ -1207,5 +1228,48 @@ mod tests {
         assert_eq!(reviewer_step_limit(None), None);
         assert_eq!(reviewer_step_limit(Some(SessionMode::Normal)), None);
         assert_eq!(reviewer_step_limit(Some(SessionMode::Spec)), None);
+    }
+
+    #[test]
+    fn plan_child_gets_review_profile() {
+        // Reviewer con (Plan mode) nhận đúng hồ sơ Review, không còn kiểu
+        // "cha trừ write_plan/memory": mọi công cụ ghi/thực thi/web đều vắng.
+        let with_lsp = child_registry(ToolRegistry::m1(), Some(SessionMode::Plan), 0, true);
+        assert_eq!(with_lsp.profile(), ToolProfile::Review);
+        for name in ["read_file", "read_many", "list_dir", "glob", "grep", "lsp"] {
+            assert!(with_lsp.get(name).is_some(), "reviewer thiếu {name}");
+        }
+        for name in [
+            "edit",
+            "apply_patch",
+            "write_file",
+            "run_command",
+            "write_plan",
+            "memory",
+            "spawn_agent",
+            "todo_write",
+            "activate_skill",
+            "web_fetch",
+            "web_search",
+            "lsp_rename",
+        ] {
+            assert!(
+                with_lsp.get(name).is_none(),
+                "reviewer không được có {name}"
+            );
+        }
+
+        // Không có LSP gắn kèm thì `lsp` cũng bị gỡ (tối đa 7, tối thiểu 6).
+        let without_lsp = child_registry(ToolRegistry::m1(), Some(SessionMode::Plan), 0, false);
+        assert!(without_lsp.get("lsp").is_none());
+        assert!(without_lsp.get("read_file").is_some());
+
+        // Quy tắc độ sâu giữ nguyên: con thường ở độ sâu 1 mất `spawn_agent`
+        // nhưng giữ phần còn lại của registry cha.
+        let deep_child = child_registry(ToolRegistry::m1(), None, 1, true);
+        assert!(deep_child.get("spawn_agent").is_none());
+        assert!(deep_child.get("edit").is_some());
+        let shallow_child = child_registry(ToolRegistry::m1(), None, 0, true);
+        assert!(shallow_child.get("spawn_agent").is_some());
     }
 }

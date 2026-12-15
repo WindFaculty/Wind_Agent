@@ -771,31 +771,21 @@ fn plan_mode_child_is_a_read_only_reviewer() {
         result_for(&results, "read_file").contains("reviewer-canary"),
         "{results:?}"
     );
-    assert!(
-        result_for(&results, "edit").contains("không cho phép"),
-        "{results:?}"
-    );
-    assert!(
-        result_for(&results, "write_file").contains("không cho phép sửa tệp"),
-        "{results:?}"
-    );
-    assert!(
-        result_for(&results, "run_command").contains("không cho phép chạy lệnh shell"),
-        "{results:?}"
-    );
-    // write_plan/memory are not even in the reviewer registry.
-    assert!(
-        result_for(&results, "write_plan").contains("Công cụ không tồn tại"),
-        "{results:?}"
-    );
-    assert!(
-        result_for(&results, "memory").contains("Công cụ không tồn tại"),
-        "{results:?}"
-    );
-    assert!(
-        result_for(&results, "spawn_agent").contains("không cho phép gọi sub-agent"),
-        "{results:?}"
-    );
+    // Hồ sơ Review (P2.1): mọi công cụ ghi/thực thi/spawn đều không có trong
+    // registry của reviewer, không chỉ bị mode gate chặn lúc thực thi.
+    for name in [
+        "edit",
+        "write_file",
+        "run_command",
+        "write_plan",
+        "memory",
+        "spawn_agent",
+    ] {
+        assert!(
+            result_for(&results, name).contains("Công cụ không tồn tại"),
+            "{name}: {results:?}"
+        );
+    }
 
     // No permission prompt, no changeset; the verdict reached the parent.
     let child_updates = host.session_updates(&child_id);
