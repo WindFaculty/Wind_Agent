@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::tools::ToolProfile;
 use windagent_agent::{
     AgentTarget, ExternalContext, ExternalLoopback, Isolation, RunSpec, RunStatus, Session, Shell,
-    SpawnOutcome, SpawnRequest, SubagentService, ToolRegistry, TurnOutcome,
+    SpawnLimits, SpawnOutcome, SpawnRequest, SubagentService, ToolRegistry, TurnOutcome,
     external::{self, AgentVersion},
     run_command,
 };
@@ -34,15 +34,14 @@ use crate::state::HostState;
 /// Workspaces above these limits must use worktree isolation (DES-G3-034).
 pub const MAX_SHARED_FILES: usize = 20_000;
 pub const MAX_SHARED_BYTES: u64 = 500 * 1024 * 1024;
-/// Giới hạn bước cho reviewer con chỉ đọc (Plan-mode child): việc rà soát
-/// không cần hạn mức mặc định 200 bước, và finish gate (dành cho phiên tự
-/// trị có việc sửa tệp) không áp dụng cho nó.
-pub(crate) const REVIEWER_MAX_STEPS: usize = 40;
 const MERGE_TITLE: &str = "Agent con";
 
-/// Hạn mức bước của reviewer cho `mode` của phiên con, nếu là reviewer.
-fn reviewer_step_limit(mode: Option<SessionMode>) -> Option<usize> {
-    (mode == Some(SessionMode::Plan)).then_some(REVIEWER_MAX_STEPS)
+/// Giới hạn của reviewer con chỉ đọc (Plan-mode child) từ limits được yêu
+/// cầu: mặc định 25/600 (M4 CT-8/P2.5, thay hằng `REVIEWER_MAX_STEPS` cũ),
+/// kẹp 1-50 bước / 30-1800 giây, hồ sơ ép `Review`. Con không phải plan
+/// không nhận giới hạn reviewer.
+fn plan_child_settings(mode: Option<SessionMode>, requested: SpawnLimits) -> Option<SpawnLimits> {
+    (mode == Some(SessionMode::Plan)).then(|| requested.clamped_for_plan())
 }
 
 /// Dựng registry cho phiên con từ registry của cha: ở độ sâu tối đa gỡ
@@ -193,11 +192,18 @@ impl HostSubagents {
             depth,
             parent.lsp_service().is_some(),
         );
-        if let Some(limit) = reviewer_step_limit(request.mode) {
-            // Reviewer con: trần 40 bước và tắt finish gate (kể cả khi
-            // `WINDAGENT_FINISH_GATE` bật cho phiên cha); phiên cha không đổi.
-            actor.session.set_max_steps(limit);
+        if let Some(limits) = plan_child_settings(request.mode, request.limits) {
+            // Reviewer con: trần bước theo limits (mặc định 25) và tắt finish
+            // gate (kể cả khi `WINDAGENT_FINISH_GATE` bật cho phiên cha);
+            // phiên cha không đổi. `timeout_s` cùng được helper kẹp; việc
+            // đọc lại để dựng wrapper chờ timeout thuộc P5.1.
+            if let Some(steps) = limits.max_steps {
+                actor.session.set_max_steps(steps);
+            }
             actor.session.set_finish_gate(false);
+        } else if let Some(steps) = request.limits.max_steps {
+            // Con thường/with explicit cap: áp bước tường minh (tối thiểu 1).
+            actor.session.set_max_steps(steps.max(1));
         }
         let _ = actor.session.set_tools(registry);
         let child_id = actor.session.id().clone();
@@ -1214,20 +1220,64 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plan_mode_child_is_a_reviewer_with_capped_steps() {
-        assert_eq!(REVIEWER_MAX_STEPS, 40);
+    fn plan_child_limits_and_profile() {
+        // Mặc định CT-8 cho spawn tay plan: 25 bước / 600 giây, hồ sơ Review.
         assert_eq!(
-            reviewer_step_limit(Some(SessionMode::Plan)),
-            Some(40),
-            "phiên con Plan mode phải nhận trần 40 bước"
+            plan_child_settings(Some(SessionMode::Plan), SpawnLimits::default()),
+            Some(SpawnLimits {
+                max_steps: Some(25),
+                timeout_s: Some(600),
+                profile: Some(ToolProfile::Review),
+            })
+        );
+        // Ngoài khoảng 1-50 / 30-1800 bị kẹp; hồ sơ khác bị ép về Review.
+        assert_eq!(
+            plan_child_settings(
+                Some(SessionMode::Plan),
+                SpawnLimits {
+                    max_steps: Some(999),
+                    timeout_s: Some(99_999),
+                    profile: Some(ToolProfile::Interactive),
+                },
+            ),
+            Some(SpawnLimits {
+                max_steps: Some(50),
+                timeout_s: Some(1800),
+                profile: Some(ToolProfile::Review),
+            })
+        );
+        assert_eq!(
+            plan_child_settings(
+                Some(SessionMode::Plan),
+                SpawnLimits {
+                    max_steps: Some(0),
+                    timeout_s: Some(1),
+                    profile: None,
+                },
+            ),
+            Some(SpawnLimits {
+                max_steps: Some(1),
+                timeout_s: Some(30),
+                profile: Some(ToolProfile::Review),
+            })
         );
     }
 
     #[test]
     fn non_plan_children_keep_the_default_limit() {
-        assert_eq!(reviewer_step_limit(None), None);
-        assert_eq!(reviewer_step_limit(Some(SessionMode::Normal)), None);
-        assert_eq!(reviewer_step_limit(Some(SessionMode::Spec)), None);
+        assert_eq!(plan_child_settings(None, SpawnLimits::default()), None);
+        assert_eq!(
+            plan_child_settings(Some(SessionMode::Normal), SpawnLimits::default()),
+            None
+        );
+        assert_eq!(
+            plan_child_settings(Some(SessionMode::Spec), SpawnLimits::default()),
+            None
+        );
+        assert_eq!(
+            plan_child_settings(Some(SessionMode::Autonomous), SpawnLimits::default()),
+            None
+        );
     }
 
     #[test]

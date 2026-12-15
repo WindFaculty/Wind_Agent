@@ -15,13 +15,89 @@ use crate::session::Session;
 use crate::tools::ToolProfile;
 
 /// Giới hạn một lần spawn (M4 CT-8): số bước, thời gian chờ và hồ sơ công cụ
-/// cho phiên con; `None` nghĩa là dùng mặc định của đường gọi. Type-only ở
-/// P0.1, plumbing thuộc P2.5/P5.1.
+/// cho phiên con; `None` nghĩa là dùng mặc định của đường gọi (P2.5 nối
+/// plumbing; timeout wrapper ở `run_internal` thuộc P5.1).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SpawnLimits {
     pub max_steps: Option<usize>,
     pub timeout_s: Option<u64>,
     pub profile: Option<ToolProfile>,
+}
+
+/// Mặc định spawn tay `mode:"plan"` (M4 CT-8/P2.5): 25 bước / 600 giây.
+pub const PLAN_DEFAULT_MAX_STEPS: usize = 25;
+pub const PLAN_DEFAULT_TIMEOUT_S: u64 = 600;
+pub const PLAN_MIN_MAX_STEPS: usize = 1;
+pub const PLAN_MAX_MAX_STEPS: usize = 50;
+pub const PLAN_MIN_TIMEOUT_S: u64 = 30;
+pub const PLAN_MAX_TIMEOUT_S: u64 = 1_800;
+
+/// Mặc định `request_review` (lead amendment L3, dùng ở P5.1): 20 bước /
+/// 420 giây, trần 40 bước / 900 giây.
+pub const REVIEW_DEFAULT_MAX_STEPS: usize = 20;
+pub const REVIEW_DEFAULT_TIMEOUT_S: u64 = 420;
+pub const REVIEW_MIN_MAX_STEPS: usize = 1;
+pub const REVIEW_MAX_STEPS_CEILING: usize = 40;
+pub const REVIEW_MIN_TIMEOUT_S: u64 = 30;
+pub const REVIEW_TIMEOUT_CEILING_S: u64 = 900;
+/// Env ghi đè trần reviewer (M4 CT-8/CT-10; P5.1 đọc qua
+/// [`SpawnLimits::review_from_env`]).
+pub const REVIEW_MAX_STEPS_ENV: &str = "WINDAGENT_REVIEW_MAX_STEPS";
+pub const REVIEW_TIMEOUT_ENV: &str = "WINDAGENT_REVIEW_TIMEOUT_SECS";
+
+impl SpawnLimits {
+    /// Spawn tay `mode:"plan"`: điền mặc định 25/600, kẹp 1-50 bước và
+    /// 30-1800 giây, ép hồ sơ `Review` (con plan luôn là reviewer chỉ đọc).
+    #[must_use]
+    pub fn clamped_for_plan(self) -> Self {
+        Self {
+            max_steps: Some(
+                self.max_steps
+                    .unwrap_or(PLAN_DEFAULT_MAX_STEPS)
+                    .clamp(PLAN_MIN_MAX_STEPS, PLAN_MAX_MAX_STEPS),
+            ),
+            timeout_s: Some(
+                self.timeout_s
+                    .unwrap_or(PLAN_DEFAULT_TIMEOUT_S)
+                    .clamp(PLAN_MIN_TIMEOUT_S, PLAN_MAX_TIMEOUT_S),
+            ),
+            profile: Some(ToolProfile::Review),
+        }
+    }
+
+    /// `request_review` (P5.1): điền mặc định L3 20/420, kẹp theo trần
+    /// 40 bước / 900 giây, ép hồ sơ `Review`.
+    #[must_use]
+    pub fn clamped_for_review(self) -> Self {
+        Self {
+            max_steps: Some(
+                self.max_steps
+                    .unwrap_or(REVIEW_DEFAULT_MAX_STEPS)
+                    .clamp(REVIEW_MIN_MAX_STEPS, REVIEW_MAX_STEPS_CEILING),
+            ),
+            timeout_s: Some(
+                self.timeout_s
+                    .unwrap_or(REVIEW_DEFAULT_TIMEOUT_S)
+                    .clamp(REVIEW_MIN_TIMEOUT_S, REVIEW_TIMEOUT_CEILING_S),
+            ),
+            profile: Some(ToolProfile::Review),
+        }
+    }
+
+    /// Giới hạn reviewer đọc từ env `WINDAGENT_REVIEW_*` rồi kẹp theo L3.
+    /// Giá trị env không parse được coi như không đặt.
+    #[must_use]
+    pub fn review_from_env() -> Self {
+        fn parse_env(name: &str) -> Option<u64> {
+            std::env::var(name).ok()?.trim().parse::<u64>().ok()
+        }
+        Self {
+            max_steps: parse_env(REVIEW_MAX_STEPS_ENV).map(|value| value as usize),
+            timeout_s: parse_env(REVIEW_TIMEOUT_ENV),
+            profile: Some(ToolProfile::Review),
+        }
+        .clamped_for_review()
+    }
 }
 
 /// `isolation` of a `spawn_agent` call.
@@ -68,6 +144,10 @@ pub struct SpawnRequest {
     /// only); `None`/`Normal` keeps the default behaviour.
     pub mode: Option<SessionMode>,
     pub isolation: Isolation,
+    /// Giới hạn con (M4 CT-8/P2.5): `max_steps` được host áp ngay khi dựng
+    /// con; `timeout_s` do host kẹp theo đường gọi (timeout wrapper thuộc
+    /// P5.1).
+    pub limits: SpawnLimits,
     pub parent: Arc<Session>,
     pub parent_turn_id: TurnId,
     pub tool_call_id: ToolCallId,
@@ -103,4 +183,27 @@ impl SpawnOutcome {
 /// Host service that creates the child session and runs the requested agent.
 pub trait SubagentService: Send + Sync {
     fn spawn<'a>(&'a self, request: SpawnRequest) -> BoxFuture<'a, Result<SpawnOutcome, String>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn review_limits_default_to_l3_and_clamp_to_ceilings() {
+        let defaults = SpawnLimits::default().clamped_for_review();
+        assert_eq!(defaults.max_steps, Some(20));
+        assert_eq!(defaults.timeout_s, Some(420));
+        assert_eq!(defaults.profile, Some(ToolProfile::Review));
+
+        let clamped = SpawnLimits {
+            max_steps: Some(100),
+            timeout_s: Some(9_999),
+            profile: Some(ToolProfile::Interactive),
+        }
+        .clamped_for_review();
+        assert_eq!(clamped.max_steps, Some(REVIEW_MAX_STEPS_CEILING));
+        assert_eq!(clamped.timeout_s, Some(REVIEW_TIMEOUT_CEILING_S));
+        assert_eq!(clamped.profile, Some(ToolProfile::Review));
+    }
 }
