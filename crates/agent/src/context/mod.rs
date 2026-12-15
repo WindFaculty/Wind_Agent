@@ -2,7 +2,7 @@
 
 use windagent_gateway::{Message, ModelRequest, Part, Role, ToolChoice};
 use windagent_protocol::v3::{
-    CallId, ContentBlock, ContextSettings, ModelRef, SafeU64, SessionMode, TurnId,
+    CallId, ContentBlock, ContentRef, ContextSettings, ModelRef, SafeU64, SessionMode, TurnId,
 };
 use windagent_workspace::paths;
 use windagent_workspace::read::{ReadResult, read_text, read_text_range};
@@ -306,17 +306,56 @@ pub enum ProjectionLevel {
     L3,
 }
 
-/// Trạng thái chiếu của phiên (M4 P1.2, type-only ở P0.1): mức hiện tại và
-/// các item đã bị che, để một lượt không bao giờ tự "gỡ che" làm tiền tố
-/// cache nhảy loạn.
+/// Trạng thái chiếu của phiên (M4 P1.2): mức hiện tại và các item đã bị
+/// che/rơi, để một lượt không bao giờ tự "gỡ che" làm tiền tố cache nhảy
+/// loạn. Tập đã che chỉ lớn lên trong một phiên (đơn điệu) cho tới khi nén
+/// xong thì đặt lại ở L1 (xem `session::persist_compaction`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProjectionState {
     pub level: ProjectionLevel,
-    /// Seq của các item đang bị che ở mức hiện tại.
+    /// Seq của các tool result đang bị che ở mức hiện tại.
     pub masked_seqs: std::collections::BTreeSet<u64>,
-    /// Tổng byte đã che kể từ lần tăng mức gần nhất (hạch toán tranche).
+    /// Tổng byte bị lược bởi các kết quả đã che/rơi ở tranche gần nhất.
     pub masked_bytes: u64,
+    /// Byte ước lượng của phần nhìn thấy được tại tranche gần nhất; tranche
+    /// mới chỉ tính lại khi phần này tăng ít nhất `mask_tranche_bytes`
+    /// (hợp đồng ổn định cache) — trừ khi buộc L3.
+    pub tranche_bytes: u64,
+    /// Lượt mà trạng thái này thuộc về; đổi lượt là một trigger tính lại.
+    pub turn_id: Option<TurnId>,
+    /// Seq của các cặp assistant/tool-result đã rơi ở L3 (gồm cả seq của
+    /// assistant lẫn các result của nó; không bao giờ để lại mồ côi).
+    pub dropped_seqs: std::collections::BTreeSet<u64>,
 }
+
+impl ProjectionLevel {
+    #[must_use]
+    pub fn rank(self) -> u8 {
+        match self {
+            Self::Full => 0,
+            Self::L1 => 1,
+            Self::L2 => 2,
+            Self::L3 => 3,
+        }
+    }
+
+    #[must_use]
+    pub fn max(self, other: Self) -> Self {
+        if other.rank() > self.rank() {
+            other
+        } else {
+            self
+        }
+    }
+}
+
+/// Ngân sách ký tự của khối pinned ở autonomous (M4 CT-7).
+pub const PINNED_RENDER_MAX_CHARS_AUTONOMOUS: usize = 12_000;
+/// Giới hạn tối thiểu để một tool result được xét che; kết quả nhỏ che đi
+/// không tiết kiệm được bao nhiêu mà chỉ gây nhiễu.
+const MIN_MASK_BYTES: usize = 512;
+/// Mục bảo vệ: review findings được pin tối đa chừng này ký tự.
+const PINNED_REVIEW_MAX_CHARS: usize = 1_500;
 
 /// `ceil(utf8_bytes / 3.5)`.
 #[must_use]
@@ -414,6 +453,12 @@ pub struct PinnedChecklistItem {
     /// `pending` / `in_progress` / `completed` as persisted in the call.
     pub status: String,
     pub done: bool,
+    /// Chuẩn hoá bởi `workflow::parse_checklist` (hàng thiếu id nhận R<n>).
+    pub id: String,
+    /// Lệnh probe asserting của hàng, khi model ghi (alias `verify` cũ).
+    pub probe: Option<String>,
+    /// Kết quả kỳ vọng của hàng, khi model ghi.
+    pub expected: Option<String>,
 }
 
 /// State that must survive compaction/continuation (Brief K): derived purely
@@ -434,6 +479,12 @@ pub struct PinnedState {
     pub stale: Vec<String>,
     /// All edited paths of the session, de-duplicated by last edit (last 30).
     pub changed_files: Vec<String>,
+    /// Ghi chú làm việc mới nhất của lần `scratchpad_write` gần nhất
+    /// (M4 P1.4); `None` khi chưa có hoặc args hỏng.
+    pub scratchpad: Option<String>,
+    /// Marker review gần nhất (`request_review`), suy từ tool result mới
+    /// nhất còn marker (M4 CT-5/P1.2); `None` khi chưa có review.
+    pub last_review: Option<crate::review::ReviewMarker>,
 }
 
 impl PinnedState {
@@ -441,27 +492,66 @@ impl PinnedState {
     /// state renders as an empty string. Sections with no data are omitted.
     #[must_use]
     pub fn render(&self) -> String {
-        let full = render_pinned(self, self.task.as_deref());
-        if full.chars().count() <= PINNED_RENDER_MAX_CHARS {
-            return full;
+        self.render_capped(PINNED_RENDER_MAX_CHARS)
+    }
+
+    /// Render với trần ký tự do policy quyết (M4 CT-7: 12k autonomous / 6k
+    /// interactive). Giảm dung lượng theo thứ tự cố định: bỏ changed files →
+    /// bỏ các hàng checklist đã completed cũ nhất → giữ ít checks hơn → cắt
+    /// scratchpad; cuối cùng mới cắt cứng kèm marker `[pinned truncated: …]`
+    /// ghi rõ số ký tự bị lược và cách lấy lại (state đầy đủ ở history).
+    /// Thuần và xác định: cùng items luôn cho cùng khối.
+    #[must_use]
+    pub fn render_capped(&self, cap_chars: usize) -> String {
+        let fits = |state: &PinnedState, task: Option<&str>| {
+            render_pinned(state, task).chars().count() <= cap_chars
+        };
+        if fits(self, self.task.as_deref()) {
+            return render_pinned(self, self.task.as_deref());
         }
-        // Shrink the task first (head+tail); only then hard-cap the block.
-        let excess = full.chars().count() - PINNED_RENDER_MAX_CHARS;
-        let task_len = self.task.as_ref().map_or(0, |task| task.chars().count());
-        let shrunk_task = self
-            .task
+        let mut view = self.clone();
+        view.changed_files.clear();
+        if fits(&view, view.task.as_deref()) {
+            return render_pinned(&view, view.task.as_deref());
+        }
+        // Bỏ dần hàng completed cũ nhất (hàng đang mở bao giờ cũng ở lại).
+        while let Some(pos) = view.checklist.iter().position(|item| item.done) {
+            view.checklist.remove(pos);
+            if fits(&view, view.task.as_deref()) {
+                return render_pinned(&view, view.task.as_deref());
+            }
+        }
+        // Giữ lần lượt 4 rồi 2 checks cuối.
+        for keep in [4usize, 2, 1] {
+            if view.last_checks.len() > keep {
+                let drop = view.last_checks.len() - keep;
+                view.last_checks.drain(..drop);
+            }
+            if fits(&view, view.task.as_deref()) {
+                return render_pinned(&view, view.task.as_deref());
+            }
+        }
+        view.scratchpad = view
+            .scratchpad
             .as_deref()
-            .map(|task| head_tail_chars(task, task_len.saturating_sub(excess).saturating_sub(64)));
-        let shrunk = render_pinned(self, shrunk_task.as_deref());
-        if shrunk.chars().count() <= PINNED_RENDER_MAX_CHARS {
-            return shrunk;
+            .map(|text| head_tail_chars(text, 500));
+        if fits(&view, view.task.as_deref()) {
+            return render_pinned(&view, view.task.as_deref());
         }
-        let mut out: String = shrunk
-            .chars()
-            .take(PINNED_RENDER_MAX_CHARS.saturating_sub(1))
-            .collect();
-        out.push('…');
-        out
+        // Cắt cứng cuối cùng, kèm marker nêu số ký tự đã lược.
+        let shrunk = render_pinned(&view, view.task.as_deref());
+        let total = shrunk.chars().count();
+        let marker = format!(
+            "\n[pinned truncated: {} chars omitted; full state in history]",
+            total
+        );
+        let marker_len = marker.chars().count();
+        let budget = cap_chars.saturating_sub(marker_len);
+        let head: String = shrunk.chars().take(budget).collect();
+        let omitted = total - head.chars().count();
+        let marker =
+            format!("\n[pinned truncated: {omitted} chars omitted; full state in history]");
+        format!("{head}{marker}")
     }
 
     #[must_use]
@@ -471,6 +561,8 @@ impl PinnedState {
             && self.last_checks.is_empty()
             && self.stale.is_empty()
             && self.changed_files.is_empty()
+            && self.scratchpad.is_none()
+            && self.last_review.is_none()
     }
 }
 
@@ -496,10 +588,22 @@ fn render_pinned(state: &PinnedState, task: Option<&str>) -> String {
             let mark = match item.status.as_str() {
                 "completed" => "[x]",
                 "in_progress" => "[~]",
+                "blocked" => "[!]",
                 _ => "[ ]",
             };
             out.push_str(&format!("- {mark} {}\n", item.text));
+            if let Some(probe) = &item.probe {
+                out.push_str(&format!("  probe: `{probe}`\n"));
+                if let Some(expected) = &item.expected {
+                    out.push_str(&format!("  expected: {expected}\n"));
+                }
+            }
         }
+    }
+    if let Some(scratchpad) = state.scratchpad.as_deref().filter(|text| !text.is_empty()) {
+        out.push_str("\n### Scratchpad\n");
+        out.push_str(scratchpad);
+        out.push('\n');
     }
     if !state.last_checks.is_empty() {
         out.push_str("\n### Last checks\n");
@@ -527,6 +631,44 @@ fn render_pinned(state: &PinnedState, task: Option<&str>) -> String {
         out.push_str("\n### Changed files\n");
         for path in &state.changed_files {
             out.push_str(&format!("- {path}\n"));
+        }
+    }
+    if let Some(marker) = state.last_review.as_ref() {
+        out.push_str("\n### Review findings (latest reviewer, capped)\n");
+        let header = format!(
+            "- rev={} verdict={} findings={} dropped={} pre_existing={} timeout={}\n",
+            marker.rev,
+            match marker.verdict {
+                crate::review::ReviewVerdict::Ready => "ready",
+                crate::review::ReviewVerdict::FixFirst => "fix-first",
+                crate::review::ReviewVerdict::Invalid => "invalid",
+                crate::review::ReviewVerdict::None => "none",
+            },
+            marker.findings.len(),
+            marker.dropped,
+            marker.pre_existing,
+            marker.timeout
+        );
+        out.push_str(&header);
+        let mut used = header.chars().count();
+        for finding in &marker.findings {
+            let line = format!(
+                "- {} [{}] {}:{} ({}%): {}\n",
+                finding.id,
+                finding.severity,
+                finding.path,
+                finding.line,
+                finding.confidence,
+                finding.claim
+            );
+            if used + line.chars().count() > PINNED_REVIEW_MAX_CHARS {
+                break;
+            }
+            used += line.chars().count();
+            out.push_str(&line);
+        }
+        if let Some(raw) = marker.raw.as_deref() {
+            out.push_str(&format!("- raw: {raw}\n"));
         }
     }
     out.trim_end().to_string()
@@ -559,7 +701,8 @@ fn pinned_task_item(items: &[(u64, Item)]) -> Option<(u64, String)> {
 }
 
 /// Checklist of the latest `todo_write` call, parsed from its persisted
-/// arguments. `None` (section omitted) when there is no such call or the
+/// arguments via the shared `workflow::parse_checklist` (M4 P4.1; P1.2 chỉ
+/// tiêu thụ). `None` (section omitted) when there is no such call or the
 /// latest call's arguments do not parse — degrade, never guess.
 fn pinned_checklist(items: &[(u64, Item)]) -> Option<Vec<PinnedChecklistItem>> {
     let call = items.iter().rev().find_map(|(_, item)| {
@@ -571,33 +714,120 @@ fn pinned_checklist(items: &[(u64, Item)]) -> Option<Vec<PinnedChecklistItem>> {
             .rev()
             .find(|call| call.tool == "todo_write")
     })?;
-    let args: serde_json::Value = serde_json::from_str(&call.arguments).ok()?;
-    let raw_items = args.get("items")?.as_array()?;
+    let rows = crate::workflow::parse_checklist(&call.arguments)?;
     Some(
-        raw_items
-            .iter()
-            .filter_map(|entry| {
-                let text = entry.get("text")?.as_str()?.to_string();
-                let done_flag = entry.get("done").and_then(serde_json::Value::as_bool);
-                let status = entry
-                    .get("status")
-                    .and_then(serde_json::Value::as_str)
-                    .map(|status| status.to_ascii_lowercase())
-                    .unwrap_or_else(|| {
-                        if done_flag == Some(true) {
-                            "completed".to_string()
-                        } else {
-                            "pending".to_string()
-                        }
-                    });
-                Some(PinnedChecklistItem {
-                    done: status == "completed" || done_flag == Some(true),
-                    text,
-                    status,
-                })
+        rows.into_iter()
+            .map(|row| {
+                let done = row.status == crate::workflow::TodoStatus::Completed;
+                PinnedChecklistItem {
+                    text: row.text,
+                    status: row.status.label().to_string(),
+                    done,
+                    id: row.id,
+                    probe: row.probe,
+                    expected: row.expected,
+                }
             })
             .collect(),
     )
+}
+
+/// Marker review (`REVIEW rev=…`) mới nhất còn trong history, suy từ tool
+/// result của `request_review` (M4 CT-5/P1.2). Parse tối thiểu ở đây; parser
+/// đầy đủ thuộc P5.2/P5.3 và sẽ thay chỗ này khi landed. `None` khi chưa có
+/// review hoặc marker hỏng — mục pinned bị bỏ qua, không đoán.
+fn pinned_last_review(items: &[(u64, Item)]) -> Option<crate::review::ReviewMarker> {
+    for (_, item) in items.iter().rev() {
+        let Item::ToolResult { tool, text, .. } = item else {
+            continue;
+        };
+        if tool != "request_review" {
+            continue;
+        }
+        return parse_review_marker(text);
+    }
+    None
+}
+
+/// Parse một marker review từ text (nằm trong `<untrusted>` wrapper hay thô
+/// đều được): dòng `REVIEW rev=<n> verdict=<…> findings=<k> dropped=<d>
+/// pre_existing=<p> timeout=<…> [raw=<path>]` và các dòng finding `F<id>
+/// severity=… path=… line=… confidence=… spec="…" claim="…"`. Dòng finding
+/// hỏng trường bắt buộc bị bỏ qua thay vì làm hỏng cả marker.
+#[must_use]
+pub fn parse_review_marker(text: &str) -> Option<crate::review::ReviewMarker> {
+    use crate::review::{ReviewFinding, ReviewMarker, ReviewVerdict};
+    let marker_line = text
+        .lines()
+        .find(|line| line.trim().starts_with("REVIEW rev="))?;
+    let field = |key: &str| -> Option<String> {
+        marker_line.split_whitespace().find_map(|token| {
+            token
+                .strip_prefix(key)
+                .map(|value| value.trim().to_string())
+        })
+    };
+    let rev: u32 = field("rev=")?.parse().ok()?;
+    let verdict = match field("verdict=")?.as_str() {
+        "ready" => ReviewVerdict::Ready,
+        "fix-first" => ReviewVerdict::FixFirst,
+        "invalid" => ReviewVerdict::Invalid,
+        _ => return None,
+    };
+    let number = |key: &str| field(key).and_then(|value| value.parse().ok()).unwrap_or(0);
+    let mut findings = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix('F') else {
+            continue;
+        };
+        let Some((id, tail)) = rest.split_once(' ') else {
+            continue;
+        };
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+            continue;
+        }
+        let token = |key: &str| -> Option<String> {
+            tail.split_whitespace()
+                .find_map(|token| token.strip_prefix(key).map(str::to_string))
+        };
+        let (Some(severity), Some(path), Some(line_no), Some(confidence)) = (
+            token("severity="),
+            token("path="),
+            token("line=").and_then(|value| value.parse::<u64>().ok()),
+            token("confidence=").and_then(|value| value.parse::<u8>().ok()),
+        ) else {
+            continue;
+        };
+        let quoted = |key: &str| -> String {
+            let Some(start) = tail.find(&format!("{key}=\"")) else {
+                return String::new();
+            };
+            let after = &tail[start + key.len() + 2..];
+            match after.find('"') {
+                Some(end) => after[..end].to_string(),
+                None => after.trim().to_string(),
+            }
+        };
+        findings.push(ReviewFinding {
+            id: format!("F{id}"),
+            severity,
+            path,
+            line: line_no,
+            confidence,
+            spec: quoted("spec"),
+            claim: quoted("claim"),
+        });
+    }
+    Some(ReviewMarker {
+        rev,
+        verdict,
+        findings,
+        dropped: number("dropped="),
+        pre_existing: number("pre_existing="),
+        timeout: field("timeout=").is_some_and(|value| value == "true"),
+        raw: field("raw="),
+    })
 }
 
 /// Computes the pinned state from items only (Brief K, pure). All sections
@@ -647,6 +877,9 @@ pub fn pinned_state(items: &[(u64, Item)]) -> PinnedState {
         changed_files.drain(..changed_files.len() - PINNED_CHANGED_FILES_KEPT);
     }
 
+    let scratchpad = crate::tools::scratchpad::latest_scratchpad(items);
+    let last_review = pinned_last_review(items);
+
     PinnedState {
         task,
         task_seq,
@@ -654,6 +887,8 @@ pub fn pinned_state(items: &[(u64, Item)]) -> PinnedState {
         last_checks,
         stale,
         changed_files,
+        scratchpad,
+        last_review,
     }
 }
 
@@ -757,14 +992,30 @@ pub struct CompactionPlan {
 }
 
 /// Chooses the verbatim tail: the larger of the last two turns and the newest
-/// 30% of tokens.
+/// 30% of tokens, capped at `tail_cap` tokens (M4 P1.2; `u64::MAX` = quy tắc
+/// 30% hôm nay, không kẹp — đường interactive).
+///
+/// Incremental: chỉ các item sau `previous.covers_until_seq` (và không phải
+/// `Item::Compaction`) mới là nguồn lần này; bản tóm tắt trước không bị tóm
+/// tắt lại. `cut` luôn được lùi về ranh giới cặp call/result và không bao
+/// giờ phủ mất user message mới nhất.
 #[must_use]
-pub fn plan_compaction(items: &[(u64, Item)], estimated_tokens: u64) -> Option<CompactionPlan> {
-    if items.len() < 2 {
+pub fn plan_compaction(
+    items: &[(u64, Item)],
+    estimated_tokens: u64,
+    previous: Option<&CompactionRecord>,
+    tail_cap: u64,
+) -> Option<CompactionPlan> {
+    let floor_seq = previous.map_or(0, |record| record.covers_until_seq);
+    let eligible: Vec<&(u64, Item)> = items
+        .iter()
+        .filter(|(seq, item)| *seq > floor_seq && !matches!(item, Item::Compaction { .. }))
+        .collect();
+    if eligible.len() < 2 {
         return None;
     }
     let mut turns: Vec<TurnId> = Vec::new();
-    for (_, item) in items {
+    for (_, item) in &eligible {
         if turns.last() != Some(item.turn_id()) {
             turns.push(item.turn_id().clone());
         }
@@ -772,13 +1023,16 @@ pub fn plan_compaction(items: &[(u64, Item)], estimated_tokens: u64) -> Option<C
     let mut turn_cut = None;
     if turns.len() >= 2 {
         let keep_turn = &turns[turns.len() - 2];
-        if let Some((seq, _)) = items.iter().find(|(_, item)| item.turn_id() == keep_turn) {
+        if let Some((seq, _)) = eligible
+            .iter()
+            .find(|(_, item)| item.turn_id() == keep_turn)
+        {
             turn_cut = Some(seq.saturating_sub(1));
         }
     }
 
     let target = estimate_tokens(
-        items
+        eligible
             .iter()
             .map(|(_, item)| item.context_bytes())
             .sum::<u64>(),
@@ -786,14 +1040,18 @@ pub fn plan_compaction(items: &[(u64, Item)], estimated_tokens: u64) -> Option<C
     .max(estimated_tokens);
     let target = target.saturating_mul(30) / 100;
     let mut accumulated = 0u64;
-    let mut token_cut = 0u64;
-    for (seq, item) in items.iter().rev() {
+    let mut token_cut = floor_seq;
+    for (seq, item) in eligible.iter().rev() {
         if accumulated >= target {
             break;
         }
         accumulated = accumulated.saturating_add(estimate_tokens(item.context_bytes()));
         token_cut = seq.saturating_sub(1);
     }
+    // token_cut/turn_cut có thể rơi xuống dưới floor khi eligible bắt đầu
+    // muộn; nguồn chỉ tính từ floor trở đi nên kẹp lại ở floor.
+    let token_cut = token_cut.max(floor_seq);
+    let turn_cut = turn_cut.map(|cut| cut.max(floor_seq));
     // The tail is the LARGER region, so the summary stops at the older of the
     // two boundaries. With fewer than two turns only the token boundary counts.
     let cut = match turn_cut {
@@ -801,14 +1059,41 @@ pub fn plan_compaction(items: &[(u64, Item)], estimated_tokens: u64) -> Option<C
         None => token_cut,
     };
 
-    let last_seq = items.last().map(|(seq, _)| *seq).unwrap_or(0);
-    // Always cover at least the oldest item when compaction is needed.
-    let cut = if cut < items[0].0 { items[0].0 } else { cut };
-    let mut cut = if cut >= last_seq {
-        last_seq.saturating_sub(1)
-    } else {
-        cut
-    };
+    let last_seq = eligible.last().map(|(seq, _)| *seq).unwrap_or(0);
+    let first_seq = eligible.first().map(|(seq, _)| *seq).unwrap_or(0);
+    let newest_user_seq = eligible.iter().rev().find_map(|(seq, item)| match item {
+        Item::UserMessage { .. } => Some(*seq),
+        _ => None,
+    });
+    let mut cut = cut.max(first_seq);
+    if cut >= last_seq {
+        cut = last_seq.saturating_sub(1);
+    }
+    // Kẹp đuôi verbatim ở `tail_cap`: tiến cut về phía trước (phủ thêm các
+    // item cũ) cho tới khi đuôi vừa ngân sách, nhưng không bao giờ phủ mất
+    // user message mới nhất.
+    if tail_cap < u64::MAX {
+        let tail_tokens = |cut: u64| -> u64 {
+            eligible
+                .iter()
+                .filter(|(seq, _)| *seq > cut)
+                .map(|(_, item)| estimate_tokens(item.context_bytes()))
+                .sum()
+        };
+        while tail_tokens(cut) > tail_cap {
+            let Some(next) = eligible
+                .iter()
+                .find(|(seq, _)| *seq > cut)
+                .map(|(seq, _)| *seq)
+            else {
+                break;
+            };
+            if newest_user_seq.is_some_and(|user_seq| next >= user_seq) {
+                break;
+            }
+            cut = next;
+        }
+    }
     // Không cắt giữa một assistant mang tool call và tool result của nó:
     // nếu không, lịch sử sau tóm tắt bắt đầu bằng tool result mồ côi mà
     // API kiểu OpenAI từ chối (400). Lùi `cut` về trước assistant đó;
@@ -837,22 +1122,25 @@ pub fn plan_compaction(items: &[(u64, Item)], estimated_tokens: u64) -> Option<C
                 .min();
             match offender {
                 Some(assistant_seq) => {
-                    cut = assistant_seq.saturating_sub(1);
-                    if cut == 0 {
+                    // Không lùi xuống dưới ranh giới của bản nén trước: covers
+                    // không được thụt lùi. Cặp bị cắt bởi bản nén cũ đã được
+                    // `build_messages` bỏ result mồ côi ở tầng hai.
+                    if assistant_seq <= floor_seq {
                         break;
                     }
+                    cut = assistant_seq.saturating_sub(1).max(floor_seq);
                 }
                 None => break,
             }
         }
     }
-    if cut == 0 || cut >= last_seq {
+    if cut < first_seq || cut >= last_seq {
         return None;
     }
-    let source_items: Vec<(u64, Item)> = items
+    let source_items: Vec<(u64, Item)> = eligible
         .iter()
         .filter(|(seq, _)| *seq <= cut)
-        .cloned()
+        .map(|(seq, item)| (*seq, (*item).clone()))
         .collect();
     if source_items.is_empty() {
         return None;
@@ -872,6 +1160,24 @@ pub fn build_messages(
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
 ) -> Vec<Message> {
+    render_messages(workspace, items, compaction, None)
+}
+
+/// Tuỳ chọn chiếu cho [`render_messages`]: tập đã che/rơi và các lượt mà
+/// reasoning bị thay bằng placeholder (L2).
+struct RenderProjection<'a> {
+    masked_seqs: &'a std::collections::BTreeSet<u64>,
+    dropped_seqs: &'a std::collections::BTreeSet<u64>,
+    reasoning_masked_turns: std::collections::BTreeSet<TurnId>,
+    call_arguments: std::collections::HashMap<String, String>,
+}
+
+fn render_messages(
+    workspace: &Workspace,
+    items: &[(u64, Item)],
+    compaction: Option<&CompactionRecord>,
+    projection: Option<&RenderProjection<'_>>,
+) -> Vec<Message> {
     // Brief K: the pinned task survives compaction — keep that exact first
     // user message even when the summary covers its seq (once: when it is
     // past the cut it is included by the normal path below).
@@ -888,6 +1194,10 @@ pub fn build_messages(
             continue;
         }
         if let Item::AssistantMessage { tool_calls, .. } = item {
+            // Cặp đã rơi ở L3: cả assistant lẫn result đều biến mất.
+            if projection.is_some_and(|proj| proj.dropped_seqs.contains(seq)) {
+                continue;
+            }
             for call in tool_calls {
                 rendered_call_ids.insert(call.tool_call_id.to_string());
             }
@@ -920,16 +1230,34 @@ pub fn build_messages(
                 text,
                 reasoning,
                 tool_calls,
+                turn_id,
                 ..
             } => {
+                if projection.is_some_and(|proj| proj.dropped_seqs.contains(seq)) {
+                    continue;
+                }
                 let mut parts = Vec::new();
                 if let Some(reasoning) = reasoning
                     && !reasoning.text.is_empty()
                 {
-                    parts.push(Part::Reasoning {
-                        text: reasoning.text.clone(),
-                        signature: reasoning.signature.clone(),
-                    });
+                    // L2: reasoning của các lượt cũ hơn hai lượt gần nhất bị
+                    // thay bằng placeholder một dòng (chữ ký bị bỏ vì không
+                    // còn khớp nội dung đã che).
+                    if projection.is_some_and(|proj| proj.reasoning_masked_turns.contains(turn_id))
+                    {
+                        parts.push(Part::Reasoning {
+                            text: format!(
+                                "[reasoning masked: {} chars]",
+                                reasoning.text.chars().count()
+                            ),
+                            signature: None,
+                        });
+                    } else {
+                        parts.push(Part::Reasoning {
+                            text: reasoning.text.clone(),
+                            signature: reasoning.signature.clone(),
+                        });
+                    }
                 }
                 if !text.is_empty() {
                     parts.push(Part::Text(text.clone()));
@@ -950,19 +1278,32 @@ pub fn build_messages(
             }
             Item::ToolResult {
                 tool_call_id,
+                tool,
                 text,
                 is_error,
+                content_ref,
                 ..
             } => {
+                if projection.is_some_and(|proj| proj.dropped_seqs.contains(seq)) {
+                    continue;
+                }
                 // Bỏ result mồ côi (lời gọi không còn trong phần đã render).
                 if !rendered_call_ids.contains(tool_call_id.to_string().as_str()) {
                     continue;
                 }
+                let content = if projection.is_some_and(|proj| proj.masked_seqs.contains(seq)) {
+                    let arguments = projection
+                        .and_then(|proj| proj.call_arguments.get(tool_call_id.to_string().as_str()))
+                        .map_or("", String::as_str);
+                    summarize_tool_result(tool, arguments, text, *is_error, content_ref.as_ref())
+                } else {
+                    text.clone()
+                };
                 messages.push(Message {
                     role: Role::Tool,
                     parts: vec![Part::ToolResult {
                         tool_call_id: tool_call_id.to_string(),
-                        content: text.clone(),
+                        content,
                         is_error: *is_error,
                     }],
                 });
@@ -982,6 +1323,551 @@ fn sanitize_tool_arguments(raw: &str) -> String {
         Ok(value) if value.is_object() => raw.to_string(),
         _ => "{}".to_string(),
     }
+}
+
+/// Ngưỡng của policy đã resolve; chính sách thô (chưa resolve số) rơi về mặc
+/// định autonomous cùng profile.
+fn policy_thresholds(policy: &ContextPolicy) -> Thresholds {
+    Thresholds {
+        prepare: policy.prepare.unwrap_or(AUTONOMOUS_PREPARE_TOKENS),
+        compact: policy.compact.unwrap_or(AUTONOMOUS_COMPACT_TOKENS),
+        hard: policy.hard.unwrap_or(AUTONOMOUS_HARD_TOKENS),
+    }
+}
+
+/// Byte của các phần message đã render (để reset ước lượng theo projected
+/// bytes sau nén, M4 P1.2).
+#[must_use]
+pub fn projected_messages_bytes(messages: &[Message]) -> u64 {
+    let mut total = 0u64;
+    for message in messages {
+        for part in &message.parts {
+            total = total.saturating_add(match part {
+                Part::Text(text) | Part::Reasoning { text, .. } => text.len() as u64,
+                Part::ToolCall {
+                    name,
+                    arguments_json,
+                    ..
+                } => (name.len() + arguments_json.len()) as u64,
+                Part::ToolResult { content, .. } => content.len() as u64,
+                Part::Image { .. } => 0,
+            });
+        }
+    }
+    total
+}
+
+/// Đích nhắm một dòng của một tool result đã che, suy từ arguments của lời
+/// gọi: path cho read/edit, lệnh cho run_*, pattern cho grep/glob.
+fn masked_target(tool: &str, arguments: &str) -> String {
+    let Ok(args) = serde_json::from_str::<serde_json::Value>(arguments) else {
+        return String::new();
+    };
+    let field = |key: &str| args.get(key).and_then(serde_json::Value::as_str);
+    let target = match tool {
+        "read_file" => {
+            let path = field("path").unwrap_or_default();
+            match (args.get("start_line"), args.get("max_lines")) {
+                (Some(start), Some(count)) => {
+                    let start = start.as_u64().unwrap_or(1);
+                    let count = count.as_u64().unwrap_or(0);
+                    format!(
+                        "{path}:{}-{}",
+                        start,
+                        start.saturating_add(count).saturating_sub(1)
+                    )
+                }
+                (Some(start), None) => format!("{path}:{}", start.as_u64().unwrap_or(1)),
+                _ => path.to_string(),
+            }
+        }
+        "read_many" => args
+            .get("paths")
+            .and_then(serde_json::Value::as_array)
+            .map(|paths| {
+                paths
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default(),
+        "grep" => {
+            let pattern = field("pattern").unwrap_or_default();
+            match field("path") {
+                Some(path) if !path.is_empty() => format!("`{pattern}` in {path}"),
+                _ => format!("`{pattern}`"),
+            }
+        }
+        "glob" => field("pattern").unwrap_or_default().to_string(),
+        "run_command" | "run_tests" | "run_probe" | "candidate_select" => field("command")
+            .or_else(|| field("cmd"))
+            .unwrap_or_default()
+            .to_string(),
+        "edit" | "write_file" | "list_dir" => field("path").unwrap_or_default().to_string(),
+        "spawn_agent" => field("prompt")
+            .map(|prompt| format!("subagent: {prompt}"))
+            .unwrap_or_else(|| "subagent".to_string()),
+        _ => field("path").unwrap_or_default().to_string(),
+    };
+    one_line(&target, 120)
+}
+
+fn one_line(text: &str, max_chars: usize) -> String {
+    let flattened: String = text
+        .chars()
+        .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+        .collect();
+    let trimmed = flattened.trim();
+    if trimmed.chars().count() <= max_chars {
+        return trimmed.to_string();
+    }
+    let mut out: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+fn comma_num(value: usize) -> String {
+    let digits = value.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Dòng tóm tắt một dòng (≤ ~300 ký tự) thay cho tool result đã che (M4
+/// P1.2): nêu tool, đích, exit code khi có, số byte đã lược và đường lấy lại
+/// (`ref=<hash>` + `read_artifact` khi có CAS ref; nếu không thì re-read /
+/// re-run). Với lệnh chạy, phần thân giữ dòng trạng thái (`exit code: N`)
+/// và 5 dòng cuối; với `spawn_agent`, giữ 400 ký tự đầu (verdict đứng đầu).
+#[must_use]
+pub fn summarize_tool_result(
+    tool: &str,
+    arguments: &str,
+    text: &str,
+    is_error: bool,
+    content_ref: Option<&ContentRef>,
+) -> String {
+    let target = masked_target(tool, arguments);
+    let exit = crate::verification::parse_exit_code(text);
+    let exit_part = match exit {
+        Some(code) => format!(" exit {code}"),
+        None if is_error => " error".to_string(),
+        None => String::new(),
+    };
+    let target_part = if target.is_empty() {
+        String::new()
+    } else if matches!(tool, "run_command" | "run_tests" | "run_probe") {
+        format!(" `{target}`")
+    } else {
+        format!(" {target}")
+    };
+    let body = if matches!(
+        tool,
+        "run_command" | "run_tests" | "run_probe" | "candidate_select"
+    ) {
+        let lines: Vec<&str> = text.lines().collect();
+        if lines.is_empty() {
+            String::new()
+        } else {
+            let status = lines
+                .iter()
+                .find(|line| line.trim_start().starts_with("exit code:"))
+                .copied()
+                .unwrap_or(lines[0])
+                .trim()
+                .to_string();
+            let tail_start = lines.len().saturating_sub(5);
+            let tail = lines[tail_start..].join("\n");
+            if tail.starts_with(&status) || tail.starts_with(status.trim()) {
+                tail
+            } else if tail.is_empty() {
+                status
+            } else {
+                format!("{status}\n{tail}")
+            }
+        }
+    } else if tool == "spawn_agent" {
+        text.chars().take(400).collect()
+    } else {
+        String::new()
+    };
+    let omitted = text.len().saturating_sub(body.len());
+    let recovery = match content_ref {
+        Some(reference) if matches!(tool, "read_file" | "read_many") => {
+            format!("re-read the range or read_artifact ref={reference}")
+        }
+        Some(reference) => format!("full output: read_artifact ref={reference}"),
+        None => match tool {
+            "read_file" | "read_many" => "re-read the range".to_string(),
+            "grep" | "glob" | "list_dir" | "lsp" | "search_symbol" => {
+                "re-run with path/context to narrow".to_string()
+            }
+            "run_command" | "run_tests" | "run_probe" | "candidate_select" => {
+                "re-run the command".to_string()
+            }
+            _ => "re-run the tool".to_string(),
+        },
+    };
+    let line = format!(
+        "[masked: {tool}{target_part}{exit_part}; {} B omitted; {recovery}]",
+        comma_num(omitted)
+    );
+    if body.is_empty() {
+        line
+    } else {
+        format!("{line}\n{body}")
+    }
+}
+
+/// Tập seq các tool result được giữ nguyên văn (M4 P1.2, quyết định overlap):
+/// `keep_recent` kết quả cuối, mọi kết quả sau lần sửa thành công cuối, kết
+/// quả mới nhất cho mỗi read path, kết quả xanh của verification cuối, kết
+/// quả lỗi cuối, result của `todo_write` mới nhất và của `request_review`
+/// mới nhất. Note và task đầu phiên không bao giờ bị che (chúng không phải
+/// tool result).
+fn protected_result_seqs(
+    items: &[(u64, Item)],
+    keep_recent: u64,
+) -> std::collections::BTreeSet<u64> {
+    use std::collections::{BTreeSet, HashMap};
+    let mut protected: BTreeSet<u64> = BTreeSet::new();
+    let mut call_args: HashMap<String, (String, String)> = HashMap::new();
+    let mut results: Vec<(u64, String, String, bool)> = Vec::new();
+    for (seq, item) in items {
+        match item {
+            Item::AssistantMessage { tool_calls, .. } => {
+                for call in tool_calls {
+                    call_args.insert(
+                        call.tool_call_id.to_string(),
+                        (call.tool.clone(), call.arguments.clone()),
+                    );
+                }
+            }
+            Item::ToolResult {
+                tool_call_id,
+                tool,
+                is_error,
+                ..
+            } => results.push((*seq, tool_call_id.to_string(), tool.clone(), *is_error)),
+            _ => {}
+        }
+    }
+    for (seq, _, _, _) in results
+        .iter()
+        .rev()
+        .take(usize::try_from(keep_recent).unwrap_or(usize::MAX))
+    {
+        protected.insert(*seq);
+    }
+    if let Some(last_edit) = session_edited_paths(items)
+        .iter()
+        .map(|(_, seq)| *seq)
+        .max()
+    {
+        for (seq, _, _, _) in &results {
+            if *seq > last_edit {
+                protected.insert(*seq);
+            }
+        }
+    }
+    // Kết quả mới nhất cho mỗi read path: các lần đọc cũ hơn của cùng một
+    // path đã bị thay thế.
+    let mut newest_per_path: HashMap<String, u64> = HashMap::new();
+    for (seq, call_id, tool, _) in &results {
+        let Some((_, arguments)) = call_args.get(call_id) else {
+            continue;
+        };
+        let Ok(args) = serde_json::from_str::<serde_json::Value>(arguments) else {
+            continue;
+        };
+        let field = |key: &str| args.get(key).and_then(serde_json::Value::as_str);
+        let keys: Vec<String> = match tool.as_str() {
+            "read_file" | "list_dir" => field("path")
+                .map(|path| path.to_string())
+                .into_iter()
+                .collect(),
+            "read_many" => args
+                .get("paths")
+                .and_then(serde_json::Value::as_array)
+                .map(|paths| {
+                    paths
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            "grep" => field("path")
+                .map(|path| format!("grep:{path}"))
+                .into_iter()
+                .collect(),
+            "glob" => field("pattern")
+                .map(|pattern| format!("glob:{pattern}"))
+                .into_iter()
+                .collect(),
+            _ => Vec::new(),
+        };
+        for key in keys {
+            newest_per_path.insert(key, *seq);
+        }
+    }
+    protected.extend(newest_per_path.into_values());
+    if let Some(green_seq) = session_verification_entries(items)
+        .iter()
+        .filter(|entry| entry.is_green())
+        .map(|entry| entry.seq)
+        .max()
+    {
+        protected.insert(green_seq);
+    }
+    if let Some((seq, _, _, _)) = results.iter().rev().find(|(_, _, _, is_error)| *is_error) {
+        protected.insert(*seq);
+    }
+    for wanted in ["todo_write", "request_review"] {
+        let latest_call = items.iter().rev().find_map(|(_, item)| {
+            let Item::AssistantMessage { tool_calls, .. } = item else {
+                return None;
+            };
+            tool_calls
+                .iter()
+                .rev()
+                .find(|call| call.tool == wanted)
+                .map(|call| call.tool_call_id.to_string())
+        });
+        if let Some(call_id) = latest_call
+            && let Some((seq, _, _, _)) = results.iter().find(|(_, id, _, _)| *id == call_id)
+        {
+            protected.insert(*seq);
+        }
+    }
+    protected
+}
+
+/// Các lượt đứng trước hai lượt gần nhất trong `items` (reasoning của chúng
+/// bị che ở L2).
+fn turns_before_last_two(items: &[(u64, Item)]) -> std::collections::BTreeSet<TurnId> {
+    let mut turns: Vec<TurnId> = Vec::new();
+    for (_, item) in items {
+        if turns.last() != Some(item.turn_id()) {
+            turns.push(item.turn_id().clone());
+        }
+    }
+    let keep_from = turns.len().saturating_sub(2);
+    turns[..keep_from].iter().cloned().collect()
+}
+
+/// Byte ước lượng của phần nhìn thấy được (sau compaction, gồm pinned task).
+fn visible_item_bytes(
+    workspace: &Workspace,
+    items: &[(u64, Item)],
+    compaction: Option<&CompactionRecord>,
+) -> u64 {
+    let pinned_task_seq = pinned_task_item(items).map(|(seq, _)| seq);
+    items
+        .iter()
+        .filter(|(seq, item)| {
+            !matches!(item, Item::Compaction { .. })
+                && (!compaction.is_some_and(|record| *seq <= record.covers_until_seq)
+                    || Some(*seq) == pinned_task_seq)
+        })
+        .map(|(_, item)| item.context_bytes_with_workspace(workspace))
+        .sum()
+}
+
+/// Bản chiếu của [`build_messages`] cho profile autonomous (M4 P1.2):
+/// L1 che các tool result cũ ngoài tập bảo vệ, L2 thêm reasoning cũ, L3 rơi
+/// cả cặp cũ nhất cho tới khi vừa ngân sách cứng. Profile interactive trả
+/// về [`build_messages`] nguyên vẹn từng byte.
+///
+/// Tính lại mức/tập che theo tranche: chỉ khi bắt đầu lượt mới, khi đã đạt
+/// `prepare` và phần nhìn thấy tăng ít nhất `mask_tranche_bytes` so với
+/// tranche gần nhất, hoặc khi bị buộc qua `hard`. Trong một tranche, tập đã
+/// che không bao giờ thu hẹp (không gỡ che giữa chừng). Cuối history thêm
+/// khối pinned (CT-7: đứng đầu tiên của hậu tố ephemeral) kèm dòng marker
+/// số lượng đã che khi có.
+pub fn build_messages_projected(
+    workspace: &Workspace,
+    items: &[(u64, Item)],
+    compaction: Option<&CompactionRecord>,
+    policy: &ContextPolicy,
+    state: &mut ProjectionState,
+    estimated_tokens: u64,
+    current_turn: &TurnId,
+) -> Vec<Message> {
+    use std::collections::{BTreeSet, HashMap};
+    if policy.profile != ContextProfile::Autonomous {
+        return build_messages(workspace, items, compaction);
+    }
+    let thresholds = policy_thresholds(policy);
+    let approx_bytes = visible_item_bytes(workspace, items, compaction);
+    let new_turn = state.turn_id.as_ref() != Some(current_turn);
+    let tranche_due = estimated_tokens >= thresholds.prepare
+        && approx_bytes.saturating_sub(state.tranche_bytes) >= policy.mask_tranche_bytes.max(1);
+    let first_crossing = state.level == ProjectionLevel::Full
+        && state.masked_seqs.is_empty()
+        && estimated_tokens >= thresholds.prepare;
+    let forced_l3 = state.level == ProjectionLevel::L3 && state.turn_id.is_none();
+    let recompute = new_turn
+        || tranche_due
+        || first_crossing
+        || forced_l3
+        || (estimated_tokens >= thresholds.hard && state.level != ProjectionLevel::L3);
+    if recompute {
+        let desired = if estimated_tokens >= thresholds.hard {
+            ProjectionLevel::L3
+        } else if estimated_tokens >= thresholds.compact {
+            ProjectionLevel::L2
+        } else if estimated_tokens >= thresholds.prepare {
+            ProjectionLevel::L1
+        } else {
+            ProjectionLevel::Full
+        };
+        state.level = state.level.max(desired);
+        state.turn_id = Some(current_turn.clone());
+        state.tranche_bytes = approx_bytes;
+        if state.level != ProjectionLevel::Full
+            && (desired != ProjectionLevel::Full || state.level == ProjectionLevel::L3)
+        {
+            let protected = protected_result_seqs(items, policy.keep_recent_results);
+            let covers = compaction.map_or(0, |record| record.covers_until_seq);
+            for (seq, item) in items {
+                let Item::ToolResult { text, .. } = item else {
+                    continue;
+                };
+                if *seq <= covers || protected.contains(seq) || state.masked_seqs.contains(seq) {
+                    continue;
+                }
+                if text.len() >= MIN_MASK_BYTES {
+                    state.masked_seqs.insert(*seq);
+                }
+            }
+            state.masked_bytes = state
+                .masked_seqs
+                .iter()
+                .filter_map(|seq| items.iter().find(|(candidate, _)| candidate == seq))
+                .map(|(_, item)| item.context_bytes_with_workspace(workspace))
+                .sum();
+            if state.level == ProjectionLevel::L3 {
+                // Rơi cả cặp cũ nhất trước (assistant không có text + mọi
+                // result của nó đều không được bảo vệ), cho tới khi ước lượng
+                // token của request vừa ngân sách cứng.
+                let mut current_tokens = estimated_tokens;
+                let result_seqs: HashMap<String, u64> = items
+                    .iter()
+                    .filter_map(|(seq, item)| match item {
+                        Item::ToolResult { tool_call_id, .. } => {
+                            Some((tool_call_id.to_string(), *seq))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                for (seq, item) in items {
+                    if current_tokens <= thresholds.hard {
+                        break;
+                    }
+                    let Item::AssistantMessage {
+                        text: assistant_text,
+                        tool_calls,
+                        ..
+                    } = item
+                    else {
+                        continue;
+                    };
+                    if !assistant_text.is_empty() || tool_calls.is_empty() {
+                        continue;
+                    }
+                    let pair_results: Vec<u64> = tool_calls
+                        .iter()
+                        .filter_map(|call| {
+                            result_seqs
+                                .get(call.tool_call_id.to_string().as_str())
+                                .copied()
+                        })
+                        .collect();
+                    if pair_results.len() != tool_calls.len()
+                        || pair_results
+                            .iter()
+                            .any(|result_seq| protected.contains(result_seq))
+                    {
+                        continue;
+                    }
+                    let pair_bytes = item.context_bytes_with_workspace(workspace)
+                        + pair_results
+                            .iter()
+                            .filter_map(|result_seq| {
+                                items
+                                    .iter()
+                                    .find(|(candidate, _)| candidate == result_seq)
+                                    .map(|(_, result_item)| {
+                                        result_item.context_bytes_with_workspace(workspace)
+                                    })
+                            })
+                            .sum::<u64>();
+                    state.dropped_seqs.insert(*seq);
+                    state.dropped_seqs.extend(pair_results);
+                    current_tokens = current_tokens.saturating_sub(estimate_tokens(pair_bytes));
+                }
+            }
+        }
+    }
+
+    let call_arguments: HashMap<String, String> = items
+        .iter()
+        .flat_map(|(_, item)| match item {
+            Item::AssistantMessage { tool_calls, .. } => tool_calls
+                .iter()
+                .map(|call| (call.tool_call_id.to_string(), call.arguments.clone()))
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        })
+        .collect();
+    let reasoning_masked_turns = if state.level.rank() >= ProjectionLevel::L2.rank() {
+        turns_before_last_two(items)
+    } else {
+        BTreeSet::new()
+    };
+    let projection = RenderProjection {
+        masked_seqs: &state.masked_seqs,
+        dropped_seqs: &state.dropped_seqs,
+        reasoning_masked_turns,
+        call_arguments,
+    };
+    let mut messages = render_messages(workspace, items, compaction, Some(&projection));
+
+    // Hậu tố ephemeral CT-7: pinned state trước (budget/final-step do loop
+    // thêm sau). Chỉ render khi có nội dung để phiên nhỏ giữ nguyên vẹn.
+    let pinned = pinned_state(items);
+    let dropped_results = items
+        .iter()
+        .filter(|(seq, item)| {
+            state.dropped_seqs.contains(seq) && matches!(item, Item::ToolResult { .. })
+        })
+        .count();
+    let masked_count = state.masked_seqs.len() + dropped_results;
+    let mut suffix = pinned.render_capped(PINNED_RENDER_MAX_CHARS_AUTONOMOUS);
+    if !state.masked_seqs.is_empty() || !state.dropped_seqs.is_empty() {
+        if !suffix.is_empty() {
+            suffix.push('\n');
+        }
+        suffix.push_str(&format!(
+            "Context: ~{}k est. tokens / compact at {}k; {} older tool results masked (monotonic); artifacts via read_artifact.",
+            estimated_tokens / 1_000,
+            thresholds.compact / 1_000,
+            masked_count
+        ));
+    }
+    if !suffix.is_empty() {
+        messages.push(Message {
+            role: Role::User,
+            parts: vec![Part::Text(suffix)],
+        });
+    }
+    messages
 }
 
 fn render_file(
@@ -1059,12 +1945,57 @@ pub fn build_system_extra(segments: &SystemExtraSegments<'_>) -> String {
 /// on every request — deterministic, so identical across steps while
 /// nothing changed. Without a compaction record nothing is appended, so
 /// short sessions keep the exact previous prompt (and its cache prefix).
+/// Đây là đường interactive (và wrapper `Full`): byte-identical với hôm nay.
 #[must_use]
 pub fn build_system(
     workspace: &Workspace,
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     extra: &str,
+) -> String {
+    build_system_inner(workspace, items, compaction, extra, true)
+}
+
+/// Như [`build_system`] nhưng pinned state chỉ nằm trong system khi
+/// `include_pinned` (M4 P1.2/CT-7): autonomous đặt `false` để pinned chuyển
+/// xuống hậu tố ephemeral cuối request (xem `build_messages_projected`),
+/// giữ nguyên tiền tố cache; interactive giữ `true` như hôm nay.
+#[must_use]
+pub fn build_system_with_pinned(
+    workspace: &Workspace,
+    items: &[(u64, Item)],
+    compaction: Option<&CompactionRecord>,
+    extra: &str,
+    include_pinned: bool,
+) -> String {
+    build_system_inner(workspace, items, compaction, extra, include_pinned)
+}
+
+/// System theo profile đã resolve: autonomous không pin trong system,
+/// interactive giữ nguyên hành vi cũ.
+#[must_use]
+pub fn build_system_projected(
+    workspace: &Workspace,
+    items: &[(u64, Item)],
+    compaction: Option<&CompactionRecord>,
+    extra: &str,
+    policy: &ContextPolicy,
+) -> String {
+    build_system_inner(
+        workspace,
+        items,
+        compaction,
+        extra,
+        policy.profile != ContextProfile::Autonomous,
+    )
+}
+
+fn build_system_inner(
+    workspace: &Workspace,
+    items: &[(u64, Item)],
+    compaction: Option<&CompactionRecord>,
+    extra: &str,
+    include_pinned: bool,
 ) -> String {
     let mut system = crate::prompt::compose_system(workspace);
     if !extra.is_empty() {
@@ -1074,13 +2005,130 @@ pub fn build_system(
     if let Some(record) = compaction {
         system.push_str("\n\n## Tóm tắt hội thoại trước\n\n");
         system.push_str(&record.summary);
-        let pinned = pinned_state(items).render();
-        if !pinned.is_empty() {
-            system.push_str("\n\n");
-            system.push_str(&pinned);
+        if include_pinned {
+            let pinned = pinned_state(items).render();
+            if !pinned.is_empty() {
+                system.push_str("\n\n");
+                system.push_str(&pinned);
+            }
         }
     }
     system
+}
+
+/// Các heading bắt buộc của một bản tóm tắt vẻn vẹn (M4 P1.2; thứ tự cố
+/// định, khớp `summary_instruction`).
+pub const SUMMARY_HEADINGS: [&str; 8] = [
+    "## Objective",
+    "## Spec checklist",
+    "## Decisions and constraints",
+    "## Changed files",
+    "## Verification ledger",
+    "## Open hypotheses",
+    "## Blockers",
+    "## Next steps",
+];
+
+/// Chỉ thị tóm tắt gửi như user message cuối cùng của summary request dùng
+/// lại tiền tố chính (M4 P1.2/A1 §3.5): system và history giữ nguyên của
+/// request chính, chỉ thêm message này. Bao gồm sửa đổi của master plan:
+/// giữ nguyên verdict review, các finding ID đang mở và checklist nguyên văn.
+#[must_use]
+pub fn summary_instruction() -> String {
+    "Summarise the conversation above so a later continuation can resume this task \
+     without re-reading it. Do not continue the task, do not solve anything, and \
+     never invent a result.\n\n\
+     Return exactly these headings, in this order:\n\n\
+     ## Objective\n\
+     The original task, keeping verbatim quotes from the user.\n\n\
+     ## Spec checklist\n\
+     One line per requirement: `- [x] item - evidence: <exact asserting command and exit code>` \
+     for proven items, `- [ ] item - evidence: none` otherwise. Mark print-only probes \
+     UNASSERTED. Copy the latest checklist rows verbatim.\n\n\
+     ## Decisions and constraints\n\
+     Decisions made and constraints that still bind, briefly.\n\n\
+     ## Changed files\n\
+     Every file edited in the session, committed or not, one per line.\n\n\
+     ## Verification ledger\n\
+     Every command run with its exit code and PASS/FAIL/MASKED; copy failing test \
+     names and error strings exactly. A pipe through tail/head without pipefail is \
+     MASKED, not PASS.\n\n\
+     ## Open hypotheses\n\
+     Interpretations still in doubt, each with the probe that would decide it.\n\n\
+     ## Blockers\n\
+     Exact error strings, copied verbatim.\n\n\
+     ## Next steps\n\
+     Concrete remaining steps; the first item is the very next action.\n\n\
+     Rules: copy paths, commands, test names and error strings exactly; never invent \
+     a passing check, file or test; a probe that only prints is not evidence; do not \
+     mention the summary process. Preserve any `REVIEW rev=<n> verdict=<...>` marker, \
+     its verdict and every open finding ID (`F1`, `F2`, ...) verbatim."
+        .to_string()
+}
+
+/// Summary request tái dùng đúng tiền tố của request chính (M4 P1.2): cùng
+/// `system`, cùng `messages` ở đầu, cộng một user message cuối chứa
+/// `summary_instruction()`. `tools` rỗng và `ToolChoice::None` như đường cũ
+/// (các test compaction hiện hữu dựa vào đó để phân biệt summary call).
+#[must_use]
+pub fn summary_request_on_prefix(
+    call_id: CallId,
+    model: ModelRef,
+    system: String,
+    messages: Vec<Message>,
+    instruction: &str,
+    background: bool,
+) -> ModelRequest {
+    let mut messages = messages;
+    messages.push(Message {
+        role: Role::User,
+        parts: vec![Part::Text(instruction.to_string())],
+    });
+    ModelRequest {
+        call_id,
+        model,
+        system,
+        messages,
+        tools: Vec::new(),
+        tool_choice: ToolChoice::None,
+        max_output_tokens: None,
+        temperature: None,
+        reasoning_effort: None,
+        stop: Vec::new(),
+        background,
+    }
+}
+
+/// Bản tóm tắt hợp lệ khi không rỗng và chứa mọi heading bắt buộc theo đúng
+/// thứ tự (M4 P1.2).
+#[must_use]
+pub fn summary_has_required_headings(summary: &str) -> bool {
+    if summary.trim().is_empty() {
+        return false;
+    }
+    let mut cursor = 0usize;
+    for heading in SUMMARY_HEADINGS {
+        match summary[cursor..].find(heading) {
+            Some(offset) => cursor += offset + heading.len(),
+            None => return false,
+        }
+    }
+    true
+}
+
+/// Ngưỡng tối thiểu để luật tiến triển áp dụng: dưới ngưỡng này một bản
+/// tóm tắt đúng heading luôn dài hơn nguồn nén của nó nên luật sẽ vô hiệu
+/// hoá mọi lần nén lịch sử ngắn (shortcut: chỉ áp ở lịch sử đủ lớn).
+const MIN_PROGRESS_BYTES: u64 = 8_192;
+
+/// Tiến triển tối thiểu của compaction (M4 P1.2): sau nén không được vượt
+/// quá 85% kích thước trước nén, trừ lịch sử quá nhỏ để đo lường có nghĩa.
+#[must_use]
+pub fn summary_progress_ok(summary_len: u64, tail_bytes: u64, before_bytes: u64) -> bool {
+    if before_bytes < MIN_PROGRESS_BYTES {
+        return true;
+    }
+    tail_bytes.saturating_add(summary_len) * 100 <= before_bytes * 85
 }
 
 /// Structured English summary prompt for the summary model (Brief K).
@@ -1129,13 +2177,16 @@ pub fn summary_request(
                  Exact commands run, their exit codes, and the names of failing \
                  tests. A masked pipe (e.g. `| tail`) is not a passing check: \
                  say so instead of reporting PASS.\n\n\
+                 ## Open hypotheses\n\
+                 Interpretations still in doubt, each with the probe that would \
+                 decide it.\n\n\
                  ## Blockers\n\
                  Exact error strings blocking progress, copied verbatim.\n\n\
                  ## Next steps\n\
                  Concrete remaining steps; the first item is the very next action.\n\n\
                  Rules: copy paths, commands, test names and error strings \
                  exactly; never invent results (no passing check, file or test \
-                 that the history does not show); do not continue the task."
+                 that the history does not show); do not continue the task. Preserve any REVIEW marker, its verdict and every open finding ID verbatim, and copy the latest checklist rows verbatim."
             .to_string(),
         messages: vec![Message {
             role: Role::User,
@@ -1622,7 +2673,7 @@ mod spec_tests {
             ctx_result(5, "B", &"x".repeat(1_000)),
             ctx_assistant(6, "done", &[]),
         ];
-        let plan = plan_compaction(&items, 0).expect("plan");
+        let plan = plan_compaction(&items, 0, None, u64::MAX).expect("plan");
         assert_eq!(plan.covers_until_seq, 3, "phải lùi về trước assistant(B)");
         assert!(
             plan.source_items.iter().all(|(seq, _)| *seq <= 3),
@@ -1699,5 +2750,724 @@ mod spec_tests {
             "{transcript}"
         );
         assert!(transcript.contains("SUY LUẬN"), "{transcript}");
+    }
+
+    fn ctx_user_t(seq: u64, turn: &str, text: &str) -> (u64, Item) {
+        (
+            seq,
+            Item::UserMessage {
+                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                turn_id: TurnId::new(turn.to_string()),
+                content: vec![ContentBlock::Text {
+                    text: text.to_string(),
+                }],
+                system: false,
+            },
+        )
+    }
+
+    fn ctx_call_t(
+        seq: u64,
+        turn: &str,
+        id: &str,
+        tool: &str,
+        arguments: &str,
+        result_text: &str,
+    ) -> Vec<(u64, Item)> {
+        vec![
+            (
+                seq,
+                Item::AssistantMessage {
+                    item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                    turn_id: TurnId::new(turn.to_string()),
+                    text: String::new(),
+                    reasoning: None,
+                    tool_calls: vec![crate::session::item::PersistedToolCall {
+                        tool_call_id: windagent_protocol::v3::ToolCallId::from(id),
+                        tool: tool.to_string(),
+                        arguments: arguments.to_string(),
+                    }],
+                },
+            ),
+            (
+                seq + 1,
+                Item::ToolResult {
+                    item_id: windagent_protocol::v3::ItemId::new(format!("item-{}", seq + 1)),
+                    turn_id: TurnId::new(turn.to_string()),
+                    tool_call_id: windagent_protocol::v3::ToolCallId::from(id),
+                    tool: tool.to_string(),
+                    text: result_text.to_string(),
+                    is_error: false,
+                    content_ref: None,
+                    citations: None,
+                },
+            ),
+        ]
+    }
+
+    fn ctx_result_t(seq: u64, turn: &str, id: &str, tool: &str, text: &str) -> (u64, Item) {
+        (
+            seq,
+            Item::ToolResult {
+                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                turn_id: TurnId::new(turn.to_string()),
+                tool_call_id: windagent_protocol::v3::ToolCallId::from(id),
+                tool: tool.to_string(),
+                text: text.to_string(),
+                is_error: false,
+                content_ref: None,
+                citations: None,
+            },
+        )
+    }
+
+    fn ctx_workspace() -> (tempfile::TempDir, std::sync::Arc<Workspace>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(&repo).expect("repo dir");
+        let profile = windagent_store::ProfileRoot::new(dir.path().join("profile"));
+        let registry = windagent_workspace::registry::WorkspaceRegistry::new(profile);
+        let workspace = registry.open(&repo).expect("open workspace");
+        (dir, workspace)
+    }
+
+    #[test]
+    fn plan_compaction_is_incremental_after_a_previous_record() {
+        let mut items = vec![ctx_user_t(1, "turn-1", "task")];
+        items.extend(ctx_call_t(2, "turn-1", "A", "read_file", "{}", "a"));
+        items.push(ctx_assistant(4, "mid", &[]));
+        items.push(ctx_user_t(5, "turn-1", "more"));
+        items.extend(ctx_call_t(6, "turn-2", "B", "read_file", "{}", "b"));
+        items.extend(ctx_call_t(8, "turn-2", "C", "read_file", "{}", "c"));
+        items.extend(ctx_call_t(10, "turn-3", "D", "read_file", "{}", "d"));
+        items.push(ctx_assistant(12, "end", &[]));
+        // ctx_call_t chiếm 2 seq mỗi cặp: các seq thực tế là 1..12 liên tục
+        // với turn-3 bắt đầu ở seq 10.
+        let previous = CompactionRecord {
+            summary: "prev".to_string(),
+            covers_until_seq: 5,
+            tokens_before: 100,
+            tokens_after: 10,
+        };
+        let plan = plan_compaction(&items, 0, Some(&previous), u64::MAX).expect("plan");
+        assert!(
+            plan.source_items.iter().all(|(seq, _)| *seq > 5),
+            "nguồn không được chứa seq đã phủ: {:?}",
+            plan.source_items
+                .iter()
+                .map(|(seq, _)| *seq)
+                .collect::<Vec<_>>()
+        );
+        assert!(plan.covers_until_seq > 5, "covers phải vượt bản trước");
+        assert!(!plan.source_items.is_empty());
+        assert!(
+            plan.source_items
+                .iter()
+                .all(|(seq, _)| *seq <= plan.covers_until_seq),
+            "nguồn phải nằm trong covers"
+        );
+    }
+
+    #[test]
+    fn plan_compaction_tail_is_capped_and_pair_aligned() {
+        let mut items = vec![ctx_user_t(1, "turn-1", "task")];
+        let mut seq = 2u64;
+        for index in 0..6 {
+            let id = format!("p{index}");
+            items.extend(ctx_call_t(
+                seq,
+                "turn-1",
+                &id,
+                "read_file",
+                "{}",
+                &"x".repeat(7_000),
+            ));
+            seq += 2;
+        }
+        items.push(ctx_user_t(14, "turn-2", "continue"));
+        let mut seq = 15u64;
+        for index in 6..9 {
+            let id = format!("p{index}");
+            items.extend(ctx_call_t(
+                seq,
+                "turn-2",
+                &id,
+                "read_file",
+                "{}",
+                &"x".repeat(7_000),
+            ));
+            seq += 2;
+        }
+        items.push((
+            21,
+            Item::AssistantMessage {
+                item_id: windagent_protocol::v3::ItemId::new("item-21"),
+                turn_id: TurnId::new("turn-2".to_string()),
+                text: "done".to_string(),
+                reasoning: None,
+                tool_calls: Vec::new(),
+            },
+        ));
+        let plan = plan_compaction(&items, 0, None, 5_000).expect("plan");
+        assert_eq!(plan.covers_until_seq, 13, "cap phải tiến cut tới 13");
+        assert!(
+            plan.source_items.iter().all(|(seq, _)| *seq < 14),
+            "user message mới nhất (14) phải nằm ở đuôi verbatim"
+        );
+        let tail_tokens: u64 = items
+            .iter()
+            .filter(|(seq, _)| *seq > plan.covers_until_seq)
+            .map(|(_, item)| estimate_tokens(item.context_bytes()))
+            .sum();
+        assert!(
+            tail_tokens <= 5_000 + estimate_tokens(7_000),
+            "đuôi verbatim phải vừa cap cộng một cặp: {tail_tokens}"
+        );
+        // Pair-aligned: mọi result ở đuôi đều có call cũng ở đuôi.
+        let mut call_seq = std::collections::HashMap::new();
+        for (seq, item) in &items {
+            if let Item::AssistantMessage { tool_calls, .. } = item {
+                for call in tool_calls {
+                    call_seq.insert(call.tool_call_id.to_string(), *seq);
+                }
+            }
+        }
+        for (seq, item) in &items {
+            if *seq > plan.covers_until_seq
+                && let Item::ToolResult { tool_call_id, .. } = item
+            {
+                let call = call_seq[tool_call_id.to_string().as_str()];
+                assert!(
+                    call > plan.covers_until_seq,
+                    "result seq {seq} bị cắt khỏi call seq {call}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pinned_tail_renders_without_a_compaction() {
+        let (_dir, workspace) = ctx_workspace();
+        let review_text = "REVIEW rev=2 verdict=fix-first findings=1 dropped=0 pre_existing=1 timeout=false raw=.windagent/review/rev-2.md\nF1 severity=critical path=src/a.rs line=10 confidence=90 spec=\"must parse\" claim=\"it drops HTAB\"";
+        let mut items = vec![ctx_user_t(1, "turn-1", "Fix the parser bug")];
+        items.extend(ctx_call_t(
+            2,
+            "turn-1",
+            "t1",
+            "todo_write",
+            "{\"items\":[{\"text\":\"parse rows\",\"status\":\"in_progress\",\"probe\":\"pytest -q\",\"expected\":\"green\"}]}",
+            "ok",
+        ));
+        items.extend(ctx_call_t(
+            4,
+            "turn-1",
+            "s1",
+            "scratchpad_write",
+            "{\"text\":\"Hypothesis: HTAB is preserved\"}",
+            "saved",
+        ));
+        items.extend(ctx_call_t(
+            6,
+            "turn-1",
+            "r1",
+            "run_command",
+            "{\"command\":\"cargo test\"}",
+            "exit code: 0; 1s; 2 byte\nok",
+        ));
+        items.push((
+            8,
+            Item::AssistantMessage {
+                item_id: windagent_protocol::v3::ItemId::new("item-8"),
+                turn_id: TurnId::new("turn-1".to_string()),
+                text: String::new(),
+                reasoning: None,
+                tool_calls: vec![crate::session::item::PersistedToolCall {
+                    tool_call_id: windagent_protocol::v3::ToolCallId::from("rev1"),
+                    tool: "request_review".to_string(),
+                    arguments: "{}".to_string(),
+                }],
+            },
+        ));
+        items.push(ctx_result_t(
+            9,
+            "turn-1",
+            "rev1",
+            "request_review",
+            review_text,
+        ));
+
+        let pinned = pinned_state(&items);
+        let rendered = pinned.render();
+        assert!(rendered.contains("Fix the parser bug"), "{rendered}");
+        assert!(rendered.contains("parse rows"), "{rendered}");
+        assert!(rendered.contains("probe: `pytest -q`"), "{rendered}");
+        assert!(
+            rendered.contains("Hypothesis: HTAB is preserved"),
+            "{rendered}"
+        );
+        assert!(rendered.contains("verdict=fix-first"), "{rendered}");
+        assert!(rendered.contains("F1"), "{rendered}");
+        assert!(rendered.contains("src/a.rs:10"), "{rendered}");
+        assert_eq!(
+            pinned.scratchpad.as_deref(),
+            Some("Hypothesis: HTAB is preserved")
+        );
+        assert!(pinned.last_review.is_some(), "last_review phải suy được");
+
+        // Không có compaction record nào: đuôi pinned vẫn render ở message cuối.
+        let policy = ContextPolicy::from_settings(None, SessionMode::Autonomous, 1_048_576);
+        let mut state = ProjectionState::default();
+        let messages = build_messages_projected(
+            &workspace,
+            &items,
+            None,
+            &policy,
+            &mut state,
+            1_000,
+            &TurnId::new("turn-1".to_string()),
+        );
+        let last = messages.last().expect("last message");
+        let last_text = match &last.parts[0] {
+            Part::Text(text) => text.clone(),
+            other => panic!("unexpected last part: {other:?}"),
+        };
+        assert!(last_text.contains("## Pinned state"), "{last_text}");
+        assert!(last_text.contains("parse rows"), "{last_text}");
+    }
+
+    #[test]
+    fn pinned_tail_is_deterministic_and_capped() {
+        let long_task = format!("HEAD{}TAIL", "x".repeat(9_000));
+        let mut items = vec![ctx_user_t(1, "turn-1", &long_task)];
+        let rows: Vec<String> = (0..30)
+            .map(|index| {
+                format!(
+                    "{{\"text\":\"row {index} {}\",\"status\":\"completed\"}}",
+                    "y".repeat(150)
+                )
+            })
+            .collect();
+        let todo_args = format!("{{\"items\":[{}]}}", rows.join(","));
+        items.extend(ctx_call_t(
+            2,
+            "turn-1",
+            "t1",
+            "todo_write",
+            &todo_args,
+            "ok",
+        ));
+        items.extend(ctx_call_t(
+            4,
+            "turn-1",
+            "s1",
+            "scratchpad_write",
+            &format!("{{\"text\":\"{}\"}}", "z".repeat(2_000)),
+            "saved",
+        ));
+
+        let first = pinned_state(&items);
+        let second = pinned_state(&items);
+        assert_eq!(first.render(), second.render(), "render phải xác định");
+        assert_eq!(
+            first.render_capped(PINNED_RENDER_MAX_CHARS_AUTONOMOUS),
+            second.render_capped(PINNED_RENDER_MAX_CHARS_AUTONOMOUS)
+        );
+        assert!(
+            first
+                .render_capped(PINNED_RENDER_MAX_CHARS_AUTONOMOUS)
+                .chars()
+                .count()
+                <= PINNED_RENDER_MAX_CHARS_AUTONOMOUS,
+            "xuất phát autonomous phải vừa 12k"
+        );
+        assert!(first.render().chars().count() <= PINNED_RENDER_MAX_CHARS);
+        let tiny = first.render_capped(500);
+        assert!(tiny.chars().count() <= 500, "{}", tiny.chars().count());
+        assert!(tiny.contains("[pinned truncated:"), "{tiny}");
+        assert!(tiny.contains("full state in history"), "{tiny}");
+    }
+}
+
+#[cfg(test)]
+mod projection_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    fn test_workspace() -> (tempfile::TempDir, std::sync::Arc<Workspace>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(&repo).expect("repo dir");
+        let profile = windagent_store::ProfileRoot::new(dir.path().join("profile"));
+        let registry = windagent_workspace::registry::WorkspaceRegistry::new(profile);
+        let workspace = registry.open(&repo).expect("open workspace");
+        (dir, workspace)
+    }
+
+    fn policy() -> ContextPolicy {
+        ContextPolicy::from_settings(None, SessionMode::Autonomous, 1_048_576)
+    }
+
+    fn p_user(seq: u64, text: &str) -> (u64, Item) {
+        (
+            seq,
+            Item::UserMessage {
+                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                turn_id: TurnId::new("turn-1".to_string()),
+                content: vec![ContentBlock::Text {
+                    text: text.to_string(),
+                }],
+                system: false,
+            },
+        )
+    }
+
+    fn p_pair(
+        seq: u64,
+        id: &str,
+        tool: &str,
+        arguments: &str,
+        result_text: &str,
+    ) -> Vec<(u64, Item)> {
+        vec![
+            (
+                seq,
+                Item::AssistantMessage {
+                    item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                    turn_id: TurnId::new("turn-1".to_string()),
+                    text: String::new(),
+                    reasoning: None,
+                    tool_calls: vec![crate::session::item::PersistedToolCall {
+                        tool_call_id: windagent_protocol::v3::ToolCallId::from(id),
+                        tool: tool.to_string(),
+                        arguments: arguments.to_string(),
+                    }],
+                },
+            ),
+            (
+                seq + 1,
+                Item::ToolResult {
+                    item_id: windagent_protocol::v3::ItemId::new(format!("item-{}", seq + 1)),
+                    turn_id: TurnId::new("turn-1".to_string()),
+                    tool_call_id: windagent_protocol::v3::ToolCallId::from(id),
+                    tool: tool.to_string(),
+                    text: result_text.to_string(),
+                    is_error: false,
+                    content_ref: None,
+                    citations: None,
+                },
+            ),
+        ]
+    }
+
+    fn rendered_text(messages: &[Message]) -> String {
+        let mut out = String::new();
+        for message in messages {
+            for part in &message.parts {
+                match part {
+                    Part::Text(text) | Part::Reasoning { text, .. } => {
+                        out.push_str(text);
+                        out.push('\n');
+                    }
+                    Part::ToolResult { content, .. } => {
+                        out.push_str(content);
+                        out.push('\n');
+                    }
+                    Part::ToolCall {
+                        name,
+                        arguments_json,
+                        ..
+                    } => {
+                        out.push_str(name);
+                        out.push_str(arguments_json);
+                        out.push('\n');
+                    }
+                    Part::Image { .. } => {}
+                }
+            }
+        }
+        out
+    }
+
+    fn turn() -> TurnId {
+        TurnId::new("turn-1".to_string())
+    }
+
+    #[test]
+    fn keeps_recent_and_post_edit_results_verbatim() {
+        let (_dir, workspace) = test_workspace();
+        let mut items = vec![p_user(1, "task")];
+        items.extend(p_pair(
+            2,
+            "r1",
+            "read_file",
+            "{\"path\":\"a.txt\"}",
+            &format!("OLD1_MARK {}", "x".repeat(2_000)),
+        ));
+        items.extend(p_pair(
+            4,
+            "e1",
+            "edit",
+            "{\"path\":\"src/a.rs\"}",
+            &format!("edited {}", "e".repeat(600)),
+        ));
+        items.extend(p_pair(
+            6,
+            "c1",
+            "run_command",
+            "{\"command\":\"cargo test\"}",
+            &format!(
+                "exit code: 0; 1s; 1 byte\nPOST_EDIT_MARK {}",
+                "p".repeat(1_000)
+            ),
+        ));
+        let mut seq = 8u64;
+        for index in 1..=10 {
+            items.extend(p_pair(
+                seq,
+                &format!("R{index}"),
+                "read_file",
+                "{\"path\":\"a.txt\"}",
+                &format!("RECENT_{index}_MARK {}", "r".repeat(1_000)),
+            ));
+            seq += 2;
+        }
+
+        let mut state = ProjectionState::default();
+        // 100k: qua prepare (90k) nhưng dưới compact (130k) → L1.
+        let messages = build_messages_projected(
+            &workspace,
+            &items,
+            None,
+            &policy(),
+            &mut state,
+            100_000,
+            &turn(),
+        );
+        let text = rendered_text(&messages);
+        assert!(!text.contains("OLD1_MARK"), "kết quả cũ phải bị che");
+        assert!(
+            text.contains("[masked: read_file a.txt;"),
+            "dòng che phải nêu tool + đích:\n{text}"
+        );
+        assert!(
+            text.contains("POST_EDIT_MARK"),
+            "mọi kết quả sau lần sửa cuối phải nguyên văn"
+        );
+        for index in 3..=10 {
+            assert!(
+                text.contains(&format!("RECENT_{index}_MARK")),
+                "8 kết quả gần nhất phải nguyên văn (thiếu R{index})"
+            );
+        }
+        assert_eq!(state.level, ProjectionLevel::L1);
+        assert!(state.masked_seqs.contains(&3), "seq 3 (OLD1) phải đã che");
+    }
+
+    fn tranche_items(count: usize) -> Vec<(u64, Item)> {
+        let mut items = vec![p_user(1, "task")];
+        let mut seq = 2u64;
+        for index in 1..=count {
+            items.extend(p_pair(
+                seq,
+                &format!("c{index}"),
+                "read_file",
+                "{\"path\":\"a.txt\"}",
+                &format!("M{index:02}_MARK {}", "x".repeat(8_000)),
+            ));
+            seq += 2;
+        }
+        items
+    }
+
+    #[test]
+    fn masks_only_after_a_tranche_and_never_unmasks_within_a_turn() {
+        let (_dir, workspace) = test_workspace();
+        let policy = policy();
+        let mut state = ProjectionState::default();
+        let items = tranche_items(12);
+
+        // Dưới prepare: chưa che gì.
+        let messages = build_messages_projected(
+            &workspace,
+            &items,
+            None,
+            &policy,
+            &mut state,
+            80_000,
+            &turn(),
+        );
+        let text = rendered_text(&messages);
+        assert!(text.contains("M01_MARK"), "dưới prepare phải nguyên văn");
+        assert!(!text.contains("[masked:"), "{text}");
+
+        // Qua prepare + đủ lớn hơn tranche 64 KiB: tính lại, che các cũ.
+        let messages = build_messages_projected(
+            &workspace,
+            &items,
+            None,
+            &policy,
+            &mut state,
+            95_000,
+            &turn(),
+        );
+        let text = rendered_text(&messages);
+        assert!(!text.contains("M01_MARK"), "M01 phải bị che sau tranche");
+        assert!(text.contains("[masked: read_file"), "{text}");
+        let masked_after_b = state.masked_seqs.clone();
+        assert!(masked_after_b.contains(&3), "kết quả M01 (seq 3) đã che");
+
+        // Thêm một kết quả nữa (8 KiB < tranche): chưa tính lại trong lượt,
+        // M05 vẫn nguyên văn dù nay nằm ngoài 8 kết quả gần nhất, và M01
+        // không bao giờ được gỡ che.
+        let items13 = tranche_items(13);
+        let messages = build_messages_projected(
+            &workspace,
+            &items13,
+            None,
+            &policy,
+            &mut state,
+            96_000,
+            &turn(),
+        );
+        let text = rendered_text(&messages);
+        assert!(!text.contains("M01_MARK"), "không được gỡ che trong lượt");
+        assert!(
+            text.contains("M05_MARK"),
+            "chưa đủ tranche thì chưa che thêm kết quả mới cũ"
+        );
+        assert_eq!(state.masked_seqs, masked_after_b, "tập che không đổi");
+
+        // Thêm tiếp cho đủ ít nhất 64 KiB mới: tính lại tranche, M05 bị che,
+        // tập che chỉ lớn lên (đơn điệu).
+        let items21 = tranche_items(21);
+        let messages = build_messages_projected(
+            &workspace,
+            &items21,
+            None,
+            &policy,
+            &mut state,
+            100_000,
+            &turn(),
+        );
+        let text = rendered_text(&messages);
+        assert!(!text.contains("M01_MARK"));
+        assert!(!text.contains("M05_MARK"), "đủ tranche phải che cả M05");
+        assert!(
+            masked_after_b.is_subset(&state.masked_seqs),
+            "tập đã che phải đơn điệu tăng"
+        );
+    }
+
+    #[test]
+    fn summary_keeps_exit_code_target_and_ref() {
+        let hash = "a".repeat(64);
+        let content_ref = ContentRef::new(&hash);
+        let long_output = format!(
+            "exit code: 1; 0.5s; 9000 byte\n{}\nFAILED tests/test_x.py::test_parse",
+            "x".repeat(9_000)
+        );
+        let summary = summarize_tool_result(
+            "run_command",
+            "{\"command\":\"pytest tests/test_x.py -q\"}",
+            &long_output,
+            false,
+            Some(&content_ref),
+        );
+        assert!(summary.starts_with("[masked:"), "{summary}");
+        assert!(summary.contains("exit 1"), "{summary}");
+        assert!(summary.contains("pytest tests/test_x.py -q"), "{summary}");
+        assert!(summary.contains(&format!("ref={hash}")), "{summary}");
+        assert!(summary.contains("read_artifact"), "{summary}");
+        assert!(
+            summary.contains("FAILED tests/test_x.py::test_parse"),
+            "5 dòng cuối phải còn:\n{summary}"
+        );
+
+        let read_summary = summarize_tool_result(
+            "read_file",
+            "{\"path\":\"src/x.rs\",\"start_line\":120,\"max_lines\":50}",
+            &format!("content {}", "y".repeat(5_000)),
+            false,
+            Some(&content_ref),
+        );
+        assert!(
+            read_summary.contains("read_file src/x.rs:120-169"),
+            "{read_summary}"
+        );
+        assert!(read_summary.contains("read_artifact"), "{read_summary}");
+        assert!(
+            read_summary.contains(&format!("ref={hash}")),
+            "{read_summary}"
+        );
+    }
+
+    #[test]
+    fn drop_pairs_never_orphans_a_call_or_result() {
+        let (_dir, workspace) = test_workspace();
+        let mut items = vec![p_user(1, "task")];
+        let mut seq = 2u64;
+        for index in 1..=12 {
+            items.extend(p_pair(
+                seq,
+                &format!("c{index}"),
+                "read_file",
+                "{\"path\":\"a.txt\"}",
+                &format!("PAIR{index:02}_MARK {}", "x".repeat(20_000)),
+            ));
+            seq += 2;
+        }
+        items.push((
+            seq,
+            Item::AssistantMessage {
+                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                turn_id: turn(),
+                text: "done".to_string(),
+                reasoning: None,
+                tool_calls: Vec::new(),
+            },
+        ));
+
+        let mut state = ProjectionState::default();
+        // 200k ≥ hard 150k → L3, rơi cặp cũ nhất ngoài tập bảo vệ.
+        let messages = build_messages_projected(
+            &workspace,
+            &items,
+            None,
+            &policy(),
+            &mut state,
+            200_000,
+            &turn(),
+        );
+        assert_eq!(state.level, ProjectionLevel::L3);
+        assert!(
+            !state.dropped_seqs.is_empty(),
+            "L3 phải rơi ít nhất một cặp"
+        );
+        let text = rendered_text(&messages);
+        assert!(!text.contains("PAIR01_MARK"), "cặp cũ nhất phải bị rơi");
+        assert!(
+            text.contains("PAIR12_MARK"),
+            "kết quả gần nhất phải còn nguyên văn"
+        );
+
+        let mut call_ids: BTreeSet<String> = BTreeSet::new();
+        let mut result_ids: BTreeSet<String> = BTreeSet::new();
+        for message in &messages {
+            for part in &message.parts {
+                match part {
+                    Part::ToolCall { id, .. } => {
+                        call_ids.insert(id.clone());
+                    }
+                    Part::ToolResult { tool_call_id, .. } => {
+                        result_ids.insert(tool_call_id.clone());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(
+            call_ids, result_ids,
+            "không lời gọi hay kết quả nào được mồ côi: calls={call_ids:?} results={result_ids:?}"
+        );
     }
 }

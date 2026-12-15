@@ -371,10 +371,10 @@ impl Session {
                     is_reviewer,
                 ),
             });
-            let system =
-                context::build_system(self.workspace(), &items, compaction.as_ref(), &extra);
-            let mut messages =
-                context::build_messages(self.workspace(), &items, compaction.as_ref());
+            // M4 P1.2: tiền tố qua session để autonomous chiếu lịch sử và đặt
+            // pinned ở hậu tố ephemeral; interactive giữ nguyên từng byte.
+            let (system, mut messages) =
+                self.main_request_prefix(&items, compaction.as_ref(), &extra, turn_id)?;
             // Brief I: ephemeral suffixes built per request, never persisted,
             // so history and the prompt-cache prefix stay unchanged.
             let mut ephemeral: Vec<Message> = Vec::new();
