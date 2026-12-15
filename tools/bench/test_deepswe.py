@@ -10,7 +10,9 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ab_context  # noqa: E402
 import deepswe  # noqa: E402
+import deepswe_report as report  # noqa: E402
 
 PATH_LINE = ("export PATH=/usr/local/sbin:/usr/local/bin:/root/.local/bin:"
              "/root/.cargo/bin:/root/go/bin:/usr/local/go/bin:$PATH\n")
@@ -631,6 +633,152 @@ class PreserveAttemptTest(unittest.TestCase):
             (run / "agent-out" / "session.jsonl").write_text(session_line(1) + "\n", encoding="utf-8")
             usage = deepswe.all_attempts_usage(run)
             self.assertEqual((usage["input"], usage["calls"], usage["output"]), (16, 3, 3))
+
+
+def _call_line(**payload) -> str:
+    return json.dumps({"type": "model_call_finished", "payload": payload})
+
+
+class TokenAggregationTest(unittest.TestCase):
+    """P1.5: cache/TTFB aggregation, item-kind bytes, A/B refusal."""
+
+    def _write(self, path: Path, lines: list[str]) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return path
+
+    def test_cache_and_ttfb_shares(self):
+        with tempfile.TemporaryDirectory() as td:
+            lines = [
+                _call_line(input_tokens=1000, cache_read_tokens=800, output_tokens=10,
+                           first_byte_ms=200, started=0, ended=1200, masked_results=2),
+                _call_line(input_tokens=3000, cache_read_tokens=600, output_tokens=10,
+                           first_byte_ms=300, started=2000, ended=5000),
+                # No first_byte_ms: duration still counts, numerator does not.
+                _call_line(input_tokens=1000, cache_read_tokens=1000, output_tokens=10,
+                           started=6000, ended=7000),
+            ]
+            path = self._write(Path(td) / "session.jsonl", lines)
+            usage = deepswe.token_usage(path)
+            self.assertEqual((usage["input"], usage["cached"], usage["calls"]), (5000, 2400, 3))
+            self.assertEqual(usage["max_ctx"], 3000)
+            self.assertEqual(usage["first_byte_ms"], 500)
+            self.assertEqual(usage["model_time_ms"], 5200)
+            self.assertEqual(usage["ttfb_ms"], 500)
+            self.assertAlmostEqual(deepswe.cache_share(usage), 2400 / 5000)
+            self.assertAlmostEqual(deepswe.ttfb_share(usage), 500 / 5200)
+
+            stats = report.parse_session(path)
+            self.assertEqual(stats["masked_results"], 2)
+            self.assertTrue(stats["masked_logged"])
+            self.assertAlmostEqual(report.cache_share(stats), 2400 / 5000)
+            self.assertAlmostEqual(report.ttfb_share(stats), 500 / 5200)
+
+            # all_attempts_usage sums the new fields across attempts too.
+            run = Path(td) / "run"
+            self._write(run / "agent-out" / "session.jsonl", lines[:1])
+            self._write(run / "agent-out.attempt1" / "session.jsonl", lines[1:2])
+            total = deepswe.all_attempts_usage(run)
+            self.assertEqual((total["cached"], total["max_ctx"]), (1400, 3000))
+            self.assertEqual(total["ttfb_ms"], 500)
+            self.assertAlmostEqual(deepswe.cache_share(total), 1400 / 4000)
+
+    def test_tool_result_share_by_item_kind(self):
+        lines = [
+            json.dumps({"type": "item_completed", "payload": {
+                "kind": "tool_result",
+                "item": {"kind": "tool_result", "text": "x" * 800}}}),
+            json.dumps({"type": "item_completed", "payload": {
+                "kind": "assistant_message",
+                "item": {"kind": "assistant_message", "text": "a" * 100,
+                         "tool_calls": [{"tool": "grep", "arguments": "{}"}]}}}),
+            json.dumps({"type": "item_completed", "payload": {
+                "kind": "user_message",
+                "item": {"kind": "user_message",
+                         "content": [{"type": "text", "text": "u" * 200}]}}}),
+            # Old logs without the full item fall back to text_preview.
+            json.dumps({"type": "item_completed", "payload": {
+                "kind": "note", "text_preview": "n" * 94}}),
+            json.dumps({"type": "compaction_started", "payload": {"tokens_before": 130000}}),
+            _call_line(input_tokens=10, started=0, ended=10, stop_reason="error",
+                       error="Provider trả lỗi: provider error 400: "
+                             "maximum context length exceeded"),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            path = self._write(Path(td) / "session.jsonl", lines)
+            stats = report.parse_session(path)
+            self.assertEqual(stats["item_bytes"]["tool_result"], 800)
+            self.assertEqual(stats["item_bytes"]["assistant_message"], 106)
+            self.assertEqual(stats["item_bytes"]["user_message"], 200)
+            self.assertEqual(stats["item_bytes"]["note"], 94)
+            self.assertAlmostEqual(report.tool_result_share(stats), 800 / 1200)
+            self.assertEqual(stats["compactions"], 1)
+            self.assertEqual(stats["overflow_errors"], 1)
+
+            run = Path(td) / "task-a"
+            self._write(run / "agent-out" / "session.jsonl", lines)
+            (run / "result.json").write_text("{}", encoding="utf-8")
+            text = report.build_report(Path(td), first=None)
+            self.assertIn("## Context metrics (A1 §3.12, final attempt)", text)
+            self.assertIn("tool-result share of item bytes | 66.7%", text)
+            self.assertIn("context-overflow model errors | 1", text)
+
+    def _make_side(self, root: Path, tasks: dict) -> Path:
+        for tid, model in tasks.items():
+            provider, _, model_id = (model or "").partition("/")
+            lines = []
+            if model:
+                lines.append(json.dumps({"type": "session_created", "payload": {
+                    "model_ref": {"provider_id": provider, "model_id": model_id}}}))
+            lines.append(_call_line(input_tokens=100, cache_read_tokens=50,
+                                    started=0, ended=1000, first_byte_ms=100,
+                                    provider_id=provider or None,
+                                    model_id=model_id or None))
+            self._write(root / tid / "agent-out" / "session.jsonl", lines)
+        return root
+
+    def test_ab_refuses_mismatched_runs(self):
+        import io
+        from contextlib import redirect_stderr
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            model = "meta/muse-ember-1.1"
+            off = self._make_side(base / "off", {"task-a": model, "task-b": model})
+
+            # Different task sets.
+            on_short = self._make_side(base / "on-short", {"task-a": model})
+            with self.assertRaises(ab_context.MismatchError):
+                ab_context.compare(off, on_short)
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(ab_context.main(["--off", str(off), "--on", str(on_short)]), 2)
+
+            # Same tasks, different model.
+            on_other = self._make_side(base / "on-other", {"task-a": "other/model-9",
+                                                           "task-b": "other/model-9"})
+            with self.assertRaises(ab_context.MismatchError):
+                ab_context.compare(off, on_other)
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(ab_context.main(["--off", str(off), "--on", str(on_other)]), 2)
+            self.assertIn("refusing to compare", err.getvalue())
+
+            # No model anywhere: also refused.
+            on_blank = self._make_side(base / "on-blank", {"task-a": None, "task-b": None})
+            with self.assertRaises(ab_context.MismatchError):
+                ab_context.compare(off, on_blank)
+
+    def test_ab_prints_delta_table_for_matched_runs(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            model = "meta/muse-ember-1.1"
+            off = self._make_side(base / "off", {"task-a": model})
+            on = self._make_side(base / "on", {"task-a": model})
+            text = ab_context.compare(off, on)
+            self.assertIn("model: `meta/muse-ember-1.1`", text)
+            self.assertIn("avg input tokens/call", text)
+            self.assertIn("prompt-cache share", text)
+            self.assertIn("TTFB share of model time", text)
+            self.assertIn("tool-result share of item bytes", text)
 
 
 class RmtreeTest(unittest.TestCase):

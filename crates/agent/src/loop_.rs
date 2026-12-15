@@ -49,6 +49,11 @@ pub struct ModelCallReport {
     pub started: i64,
     pub ended: i64,
     pub first_byte_ms: Option<u64>,
+    /// Ước lượng token của request đã gửi tại call này (M4 P1.5, chỉ
+    /// trong bộ nhớ: không đổi store schema).
+    pub context_tokens: u64,
+    /// Số tool result đang bị projection che tại call này (M4 P1.5).
+    pub masked_results: u64,
 }
 
 enum LoopEnd {
@@ -726,6 +731,14 @@ impl Session {
         G: ModelGateway + Send + Sync + 'static,
     {
         let started = windagent_store::now_ms();
+        // M4 P1.5: chụp kích thước request + số result đã che của call này
+        // trước khi stream (projection state đã được cập nhật lúc dựng
+        // messages ở drive_turn).
+        let context_tokens = self.estimated_request_tokens().unwrap_or(0);
+        let masked_results = self
+            .projection_state()
+            .map(|state| u64::try_from(state.masked_seqs.len()).unwrap_or(u64::MAX))
+            .unwrap_or(0);
         let mut first_byte_ms = None;
         let mut effective_model = model.clone();
         let assistant_item_id = new_item_id();
@@ -872,6 +885,8 @@ impl Session {
                                 started,
                                 ended: windagent_store::now_ms(),
                                 first_byte_ms,
+                                context_tokens,
+                                masked_results,
                             },
                             turn_id,
                         )
@@ -993,6 +1008,8 @@ impl Session {
             started,
             ended: windagent_store::now_ms(),
             first_byte_ms,
+            context_tokens,
+            masked_results,
         };
         self.persist_model_call_finished(call_id, &effective_model, protocol, &report, turn_id)
             .await?;

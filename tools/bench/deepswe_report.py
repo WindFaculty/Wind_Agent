@@ -77,10 +77,92 @@ def _num(value):
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+# Same needles as the agent's is_context_overflow (loop_.rs): a provider
+# 400/413 whose body says the context is too long. Session errors carry the
+# gateway Display text ("provider error 400: <body>").
+OVERFLOW_NEEDLES = ("context length", "context_length", "context window",
+                    "maximum context", "max context", "too long",
+                    "too many tokens", "maximum tokens", "max_tokens",
+                    "max tokens")
+
+
+def is_overflow_error(payload: dict) -> bool:
+    err = payload.get("error")
+    if not isinstance(err, str):
+        return False
+    status = payload.get("status") or payload.get("status_code")
+    if status not in (400, 413) and " 400" not in err and " 413" not in err and "400:" not in err and "413:" not in err:
+        return False
+    low = err.lower()
+    return any(needle in low for needle in OVERFLOW_NEEDLES)
+
+
+def cache_share(stats: dict):
+    """cached / input tokens; None when no input was logged."""
+    return stats["cached"] / stats["input"] if stats.get("input") else None
+
+
+def ttfb_share(stats: dict):
+    """Paired first-byte time / model-call duration; None without durations."""
+    return stats["ttfb_ms"] / stats["model_time_ms"] if stats.get("model_time_ms") else None
+
+
+def tool_result_share(stats: dict):
+    """tool_result item bytes / all item bytes; None when no items logged."""
+    total = sum(stats.get("item_bytes", {}).values())
+    return stats["item_bytes"].get("tool_result", 0) / total if total else None
+
+
+def _utf8_len(text) -> int:
+    return len(text.encode("utf-8")) if isinstance(text, str) else 0
+
+
+def _item_kind_bytes(payload: dict):
+    """(kind, context bytes) of one item_completed payload, mirroring
+    Item::context_bytes; logs without the full item fall back to the
+    text_preview length."""
+    item = payload.get("item") if isinstance(payload.get("item"), dict) else None
+    src = item if item is not None else payload
+    kind = payload.get("kind") or src.get("kind") or "unknown"
+    kind = str(kind)
+    total = 0
+    if item is not None:
+        if kind == "user_message":
+            for block in src.get("content") or []:
+                if isinstance(block, dict):
+                    total += _utf8_len(block.get("text")) or _utf8_len(block.get("path"))
+        elif kind == "assistant_message":
+            total += _utf8_len(src.get("text"))
+            reasoning = src.get("reasoning")
+            if isinstance(reasoning, dict):
+                total += _utf8_len(reasoning.get("text"))
+            elif isinstance(reasoning, str):
+                total += _utf8_len(reasoning)
+            for call in src.get("tool_calls") or []:
+                if isinstance(call, dict):
+                    total += _utf8_len(call.get("tool")) + _utf8_len(call.get("arguments"))
+        elif kind in ("tool_result", "note"):
+            total += _utf8_len(src.get("text"))
+        elif kind == "error":
+            total += _utf8_len(src.get("message"))
+        elif kind == "compaction":
+            total += _utf8_len(src.get("summary"))
+        else:
+            total += (_utf8_len(src.get("text")) + _utf8_len(src.get("message"))
+                      + _utf8_len(src.get("summary")))
+    if not total:
+        total = (_utf8_len(src.get("text_preview")) or _utf8_len(src.get("text"))
+                 or _utf8_len(src.get("message")) or _utf8_len(src.get("summary")))
+    return kind, total
+
+
 def parse_session(path: Path) -> dict:
     stats = {"input": 0, "cached": 0, "output": 0, "reasoning": 0, "calls": 0,
              "max_ctx": 0, "first_byte_ms": [], "model_time_ms": 0.0,
-             "slow_model_time_ms": 0.0, "tools": collections.Counter()}
+             "ttfb_ms": 0.0, "compactions": 0, "masked_results": 0,
+             "masked_logged": False, "overflow_errors": 0,
+             "slow_model_time_ms": 0.0, "tools": collections.Counter(),
+             "item_bytes": collections.Counter()}
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except Exception:
@@ -108,8 +190,21 @@ def parse_session(path: Path) -> dict:
             if started is not None and ended is not None and ended >= started:
                 dur = ended - started
                 stats["model_time_ms"] += dur
+                if fb is not None:
+                    stats["ttfb_ms"] += fb
                 if dur > 30_000:
                     stats["slow_model_time_ms"] += dur
+            masked = _num(payload.get("masked_results"))
+            if masked is not None:
+                stats["masked_logged"] = True
+                stats["masked_results"] = max(stats["masked_results"], int(masked))
+            if is_overflow_error(payload):
+                stats["overflow_errors"] += 1
+        elif rec.get("type") == "compaction_started":
+            stats["compactions"] += 1
+        elif rec.get("type") == "item_completed":
+            kind, nbytes = _item_kind_bytes(payload)
+            stats["item_bytes"][kind] += nbytes
         elif rec.get("type") == "tool_call":
             tool = payload.get("tool") or payload.get("title") or "(unknown)"
             stats["tools"][str(tool)] += 1
@@ -117,14 +212,18 @@ def parse_session(path: Path) -> dict:
 
 
 def _merge_into(dst, src):
-    for key in ("input", "cached", "output", "reasoning", "calls", "max_ctx",
-                "model_time_ms", "slow_model_time_ms"):
-        if key == "max_ctx":
-            dst[key] = max(dst[key], src[key])
-        else:
-            dst[key] += src[key]
+    for key in ("input", "cached", "output", "reasoning", "calls",
+                "model_time_ms", "ttfb_ms", "compactions", "overflow_errors",
+                "slow_model_time_ms"):
+        dst[key] += src.get(key, 0)
+    # Peaks, not sums: max input per call, and masked_results is a per-call
+    # snapshot of the projection state, so its peak is the session value.
+    for key in ("max_ctx", "masked_results"):
+        dst[key] = max(dst.get(key, 0), src.get(key, 0))
+    dst["masked_logged"] = bool(dst.get("masked_logged") or src.get("masked_logged"))
     dst["first_byte_ms"].extend(src["first_byte_ms"])
     dst["tools"].update(src["tools"])
+    dst["item_bytes"].update(src.get("item_bytes", {}))
 
 
 def empty_stats():
@@ -241,7 +340,9 @@ def build_report(runs_dir, first=50) -> str:
             final.update(input=int(usage.get("input") or 0),
                          output=int(usage.get("output") or 0),
                          reasoning=int(usage.get("reasoning") or 0),
-                         calls=int(usage.get("calls") or 0), cached=0, max_ctx=0)
+                         calls=int(usage.get("calls") or 0),
+                         cached=int(usage.get("cached") or 0),
+                         max_ctx=int(usage.get("max_ctx") or 0))
         attempts = empty_stats()
         for session in sorted(run_dir.glob("agent-out*/session.jsonl")):
             _merge_into(attempts, parse_session(session))
@@ -318,12 +419,29 @@ def build_report(runs_dir, first=50) -> str:
     lines += token_table("Final attempt (`agent-out/session.jsonl`):", final_totals)
     lines += [""] + token_table("All attempts (`agent-out*/session.jsonl`):", all_totals)
 
+    def _share_text(value):
+        return f"{100.0 * value:.1f}%" if value is not None else "-"
+
+    avg_input = (final_totals["input"] / final_totals["calls"]
+                 if final_totals["calls"] else None)
+    lines += ["", "## Context metrics (A1 §3.12, final attempt)", "",
+              "| metric | value | target |", "|---|---|---|",
+              f"| avg input tokens/call | {_fmt(avg_input)} | ≤ 55,000 |",
+              f"| prompt-cache share (cached/input) | {_share_text(cache_share(final_totals))} | ≥ 95% |",
+              f"| TTFB share of model time | {_share_text(ttfb_share(final_totals))} | ≤ 20% |",
+              f"| peak context (max input/call) | {_fmt(final_totals['max_ctx'] or None)} | ≤ 160,000 |",
+              f"| tool-result share of item bytes | {_share_text(tool_result_share(final_totals))} | ≤ 55% |",
+              f"| compaction events (compaction_started) | {_fmt(final_totals['compactions'])} | ≥ 1 on tasks > 120k |",
+              f"| masked results (peak, if logged) | {_fmt(final_totals['masked_results'] if final_totals['masked_logged'] else None)} | — |",
+              f"| context-overflow model errors | {_fmt(final_totals['overflow_errors'])} | 0 |"]
+
     fb = final_totals["first_byte_ms"]
     share = (_pct(final_totals["slow_model_time_ms"], final_totals["model_time_ms"])
              if final_totals["model_time_ms"] else "-")
     lines += ["", "## Model-call latency (final attempt)", "",
               f"- first_byte_ms p50/p90: {_fmt(percentile(fb, 50), 0)} / {_fmt(percentile(fb, 90), 0)}"
               f" (n={len(fb)})",
+              f"- TTFB share of model time: {_share_text(ttfb_share(final_totals))}",
               f"- share of model time in calls >30s: {share}", ""]
 
     lines += ["## Tool calls (final attempt)", "",
