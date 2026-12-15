@@ -41,6 +41,7 @@ fn tc_m1_016_tree_grep_and_commit_meet_their_budgets() {
             case_insensitive: false,
             max_results: 50,
             include_secret: false,
+            path_prefix: None,
         },
     )
     .expect("grep");

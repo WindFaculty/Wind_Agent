@@ -457,31 +457,21 @@ impl Tool for GrepTool {
                 },
                 _ => None,
             };
+            // Phạm vi `path` đi vào ngay trong `search::grep` (trước khi đếm
+            // về phía `max_results`); lọc lại ở đây nữa chỉ khiến kết quả
+            // trong thư mục con bị cắt mất (bug đã xác nhận).
             let options = GrepOptions {
                 pattern: &params.pattern,
                 glob: params.glob.as_deref(),
                 case_insensitive: params.ignore_case.unwrap_or(false),
                 max_results: limit,
                 include_secret: false,
+                path_prefix: prefix.as_deref(),
             };
-            let (matches, truncated) = match search::grep(ctx.workspace.as_ref(), &options) {
+            let (filtered, truncated) = match search::grep(ctx.workspace.as_ref(), &options) {
                 Ok(result) => (result.matches, result.truncated),
                 Err(error) => return ToolOutcome::error(error.to_string()),
             };
-            let filtered: Vec<_> = matches
-                .into_iter()
-                .filter(|item| {
-                    let Some(prefix) = &prefix else {
-                        return true;
-                    };
-                    item.path.eq_ignore_ascii_case(prefix)
-                        || item.path.to_lowercase().starts_with(&format!(
-                            "{}/",
-                            prefix.trim_end_matches('/').to_lowercase()
-                        ))
-                })
-                .take(limit)
-                .collect();
             let mut output = if params.context_lines.unwrap_or(0) > 0 {
                 render_with_context(ctx, &filtered, params.context_lines.unwrap_or(0) as usize)
             } else {

@@ -7,7 +7,10 @@
 //! Không có initramfs đã vá thì root bị từ chối rõ ràng thay vì âm thầm
 //! chạy bằng UID thường.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
 use nvx::host::agent::compatibility;
 use nvx::host::runtime::{
@@ -79,17 +82,54 @@ fn digest_from_sums(root: &Path, rel: &str) -> VmResult<String> {
     Err(VmError::invalid(format!("{rel} không có trong SHA256SUMS")))
 }
 
+/// Cache digest theo tiến trình: (đường dẫn chuẩn hoá, dung lượng, thời điểm
+/// sửa). `build_runtime` chạy ở mọi lần `exec` nên không đọc lại + băm lại
+/// initramfs ~9 MB mỗi lần; tệp đổi nội dung (đổi dung lượng hoặc mtime) thì
+/// khóa đổi và digest được tính lại.
+type DigestKey = (PathBuf, u64, SystemTime);
+type DigestCache = HashMap<DigestKey, String>;
+
+static DIGESTS: OnceLock<Mutex<DigestCache>> = OnceLock::new();
+
+fn digest_cache() -> &'static Mutex<DigestCache> {
+    DIGESTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 /// Digest tính trực tiếp từ tệp (dùng cho initramfs-root tự đóng gói lại,
-/// vốn không nằm trong SHA256SUMS gốc của gói).
+/// vốn không nằm trong SHA256SUMS gốc của gói), có memo hoá theo
+/// (đường dẫn, dung lượng, mtime).
 fn digest_of_file(path: &Path) -> VmResult<String> {
+    let metadata = std::fs::metadata(path)?;
+    let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let key = (
+        canonical,
+        metadata.len(),
+        metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+    );
+    {
+        let cache = digest_cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(digest) = cache.get(&key) {
+            return Ok(digest.clone());
+        }
+    }
     let bytes = std::fs::read(path)?;
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
-    Ok(hasher
+    let digest: String = hasher
         .finalize()
         .iter()
         .map(|b| format!("{b:02x}"))
-        .collect())
+        .collect();
+    let mut cache = digest_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Chỉ giữ khóa mới nhất cho mỗi đường dẫn để cache không phình khi tệp
+    // bị thay nhiều lần trong một tiến trình dài.
+    cache.retain(|(cached_path, _, _), _| cached_path != &key.0);
+    cache.insert(key, digest.clone());
+    Ok(digest)
 }
 
 /// Chọn initramfs theo chế độ root. Trả (đường dẫn tương đối trong gói, dùng-đã-vá).
@@ -198,5 +238,39 @@ mod tests {
             ..VmSpec::default()
         };
         assert!(build_runtime(&root, &spec, false).is_err());
+    }
+
+    fn temp_probe_file(name: &str, bytes: &[u8]) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("wa-digest-test-{}-{name}", std::process::id()));
+        std::fs::write(&path, bytes).expect("ghi tệp probe");
+        path
+    }
+
+    #[test]
+    fn digest_cung_tep_tra_cung_va_cache_giu_mot_muc() {
+        let path = temp_probe_file("same.bin", b"noi dung thu nhat");
+        let first = digest_of_file(&path).expect("digest 1");
+        let second = digest_of_file(&path).expect("digest 2");
+        assert_eq!(first, second);
+        // Lần hai phải trúng cache: đúng một khóa cho đường dẫn này.
+        let canonical = std::fs::canonicalize(&path).expect("canonical");
+        let cache = digest_cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let entries = cache.keys().filter(|(p, _, _)| p == &canonical).count();
+        assert_eq!(entries, 1, "cache phải giữ đúng một mục cho tệp");
+        drop(cache);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn digest_doi_khi_ghi_lai_khac_dung_luong() {
+        let path = temp_probe_file("changed.bin", b"abc");
+        let before = digest_of_file(&path).expect("digest truoc");
+        std::fs::write(&path, b"abc-def-ghi-dai-hon").expect("ghi lai");
+        let after = digest_of_file(&path).expect("digest sau");
+        assert_ne!(before, after);
+        let _ = std::fs::remove_file(&path);
     }
 }
