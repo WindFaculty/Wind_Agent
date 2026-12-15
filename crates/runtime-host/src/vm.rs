@@ -11,7 +11,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
 use tokio::sync::Mutex;
@@ -47,6 +48,104 @@ pub struct VmService {
     /// tệp của nhau qua đồng bộ. Hệ quả đã ghi tài liệu: lệnh trong một VM
     /// chạy tuần tự.
     exec_locks: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    /// Trạng thái đồng bộ nhanh theo phiên (fast path P3.1): mốc revision
+    /// host đã đẩy, số exec kể từ lần đồng bộ toàn phần gần nhất.
+    sync_states: Mutex<HashMap<String, SyncState>>,
+    scan_seq: AtomicU64,
+}
+
+/// Cấu hình fast path đồng bộ VM qua env (bench đặt mặc định):
+/// `WINDAGENT_VM_SYNC_FASTPATH` (1), `WINDAGENT_VM_SYNC_FULL_EVERY` (20),
+/// `WINDAGENT_VM_SYNC_FULL_SECS` (600). Giá trị 0 cho hai mốc cuối = tắt
+/// điều kiện đó.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyncConfig {
+    pub fast_path: bool,
+    pub full_every: u32,
+    pub full_secs: u64,
+}
+
+impl SyncConfig {
+    fn from_env() -> Self {
+        let fast_path = std::env::var("WINDAGENT_VM_SYNC_FASTPATH")
+            .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+            .unwrap_or(true);
+        let parse = |name: &str, default: u64| {
+            std::env::var(name)
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .unwrap_or(default)
+        };
+        Self {
+            fast_path,
+            full_every: u32::try_from(parse("WINDAGENT_VM_SYNC_FULL_EVERY", 20))
+                .unwrap_or(u32::MAX),
+            full_secs: parse("WINDAGENT_VM_SYNC_FULL_SECS", 600),
+        }
+    }
+}
+
+/// Trạng thái đồng bộ của một phiên. `host_rev` là revision workspace lần
+/// cuối host và guest đã khớp nhau (vừa đẩy xuống hoặc vừa nhập lên);
+/// `u64::MAX` = chưa từng khớp nên lần exec đầu luôn đẩy.
+#[derive(Debug, Clone, Copy)]
+pub struct SyncState {
+    pub host_rev: u64,
+    pub execs: u32,
+    pub last_full: Instant,
+    /// Exec trước timeout/hủy/bị từ chối hoặc còn xung đột chưa giải
+    /// quyết: lần đồng bộ kế tiếp bắt buộc toàn phần.
+    pub force_full: bool,
+}
+
+impl SyncState {
+    fn fresh() -> Self {
+        Self {
+            host_rev: u64::MAX,
+            execs: 0,
+            last_full: Instant::now(),
+            force_full: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncDecision {
+    Fast,
+    Full,
+}
+
+/// Quyết định đồng bộ toàn phần hay đường nhanh cho một exec (thuần hàm):
+/// toàn phần khi fast path tắt, exec trước lỗi nặng
+/// (timeout/hủy/bị từ chối), còn xung đột manifest, đã đủ N exec kể từ
+/// lần toàn phần gần nhất, hoặc quá lâu kể từ lần toàn phần gần nhất.
+/// Đầu/cuối lượt luôn toàn phần ở tầng gọi (xem `sync_turn_start`/
+/// `sync_turn_end`) nên quyết định này chỉ nằm giữa hai mốc đó.
+fn decide_sync(
+    state: &SyncState,
+    now: Instant,
+    cfg: &SyncConfig,
+    prev_bad: bool,
+    has_conflicts: bool,
+) -> SyncDecision {
+    if !cfg.fast_path || prev_bad || state.force_full || has_conflicts {
+        return SyncDecision::Full;
+    }
+    if cfg.full_every > 0 && state.execs >= cfg.full_every {
+        return SyncDecision::Full;
+    }
+    if cfg.full_secs > 0
+        && now.duration_since(state.last_full) >= Duration::from_secs(cfg.full_secs)
+    {
+        return SyncDecision::Full;
+    }
+    SyncDecision::Fast
+}
+
+/// Đường nhanh không bao giờ bỏ bước đẩy host→guest khi workspace đã đổi
+/// kể từ lần khớp gần nhất.
+fn needs_push(state: &SyncState, host_revision: u64, decision: SyncDecision) -> bool {
+    decision == SyncDecision::Full || state.host_rev != host_revision
 }
 
 impl VmService {
@@ -58,6 +157,8 @@ impl VmService {
             quota_tasks: Mutex::new(HashMap::new()),
             notices: Arc::new(Mutex::new(HashMap::new())),
             exec_locks: Arc::new(Mutex::new(HashMap::new())),
+            sync_states: Mutex::new(HashMap::new()),
+            scan_seq: AtomicU64::new(0),
         }
     }
 
@@ -203,6 +304,30 @@ impl VmService {
             .clone()
     }
 
+    async fn sync_state_snapshot(&self, session_id: &str) -> SyncState {
+        self.sync_states
+            .lock()
+            .await
+            .get(session_id)
+            .copied()
+            .unwrap_or_else(SyncState::fresh)
+    }
+
+    async fn store_sync_state(&self, session_id: &str, state: SyncState) {
+        self.sync_states
+            .lock()
+            .await
+            .insert(session_id.to_string(), state);
+    }
+
+    fn next_scan_id(&self) -> String {
+        format!(
+            "scan{}-{}",
+            std::process::id(),
+            self.scan_seq.fetch_add(1, Ordering::Relaxed)
+        )
+    }
+
     /// Lưu lease gateway cho phiên, thu hồi lease cũ tường minh (M4).
     /// Token của guest vẫn đi qua gateway của host (TokenEntry gắn
     /// session/model thật) nên mọi cuộc gọi model từ guest đều bị tính
@@ -277,11 +402,39 @@ impl VmService {
         let _guard = lock.lock().await;
         let manager = Arc::clone(&self.manager);
         let ws_root = ws_root.to_path_buf();
-        let result =
-            tokio::task::spawn_blocking(move || merge_and_push_sync(&manager, &sid, &ws_root))
-                .await;
-        if let Err(e) = result {
-            eprintln!("windagent-runtime-host: đồng bộ đầu lượt vào VM lỗi: {e:?}");
+        let sid_for_sync = sid.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            merge_and_push_sync(&manager, &sid_for_sync, &ws_root)
+        })
+        .await;
+        match result {
+            Ok(Ok(())) => {
+                // Đầu lượt luôn toàn phần: mốc khớp theo revision hiện tại
+                // và đếm lại exec từ đây (fast path chỉ nằm giữa các lượt).
+                let host_rev = state
+                    .workspace(&actor.workspace_id)
+                    .map(|ws| ws.workspace.revision());
+                let mut sync = self.sync_state_snapshot(&sid).await;
+                if let Some(rev) = host_rev {
+                    sync.host_rev = rev;
+                }
+                sync.execs = 0;
+                sync.last_full = Instant::now();
+                sync.force_full = false;
+                self.store_sync_state(&sid, sync).await;
+            }
+            Ok(Err(e)) => {
+                eprintln!("windagent-runtime-host: đồng bộ đầu lượt vào VM lỗi: {e}");
+                let mut sync = self.sync_state_snapshot(&sid).await;
+                sync.force_full = true;
+                self.store_sync_state(&sid, sync).await;
+            }
+            Err(e) => {
+                eprintln!("windagent-runtime-host: đồng bộ đầu lượt vào VM lỗi: {e:?}");
+                let mut sync = self.sync_state_snapshot(&sid).await;
+                sync.force_full = true;
+                self.store_sync_state(&sid, sync).await;
+            }
         }
     }
 
@@ -295,12 +448,27 @@ impl VmService {
         let lock = self.vm_lock(&sid).await;
         let _guard = lock.lock().await;
         let manager = Arc::clone(&self.manager);
+        let sid2 = sid.clone();
         let result = tokio::task::spawn_blocking(move || {
             manager.sync_guest_to_work(&sid).map_err(|e| e.to_string())
         })
         .await;
-        if let Err(e) = result {
-            eprintln!("windagent-runtime-host: đồng bộ cuối lượt từ VM lỗi: {e:?}");
+        match result {
+            // Cuối lượt luôn toàn phần (guest → work): đếm exec lại từ đầu;
+            // host_rev giữ nguyên vì revision chưa đổi (chưa import).
+            Ok(Ok(_)) => {
+                let mut sync = self.sync_state_snapshot(&sid2).await;
+                sync.execs = 0;
+                sync.last_full = Instant::now();
+                sync.force_full = false;
+                self.store_sync_state(&sid2, sync).await;
+            }
+            other => {
+                eprintln!("windagent-runtime-host: đồng bộ cuối lượt từ VM lỗi: {other:?}");
+                let mut sync = self.sync_state_snapshot(&sid2).await;
+                sync.force_full = true;
+                self.store_sync_state(&sid2, sync).await;
+            }
         }
     }
 
@@ -344,6 +512,7 @@ impl VmService {
         self.notices.lock().await.remove(session_id);
         // P4: gỡ cả mục khóa exec để map không rò rỉ theo thời gian.
         self.exec_locks.lock().await.remove(session_id);
+        self.sync_states.lock().await.remove(session_id);
         if let Some(lease) = self.leases.lock().await.remove(session_id) {
             lease.release().await;
         }
@@ -504,7 +673,6 @@ impl VmService {
     ) -> Result<ImportReport, String> {
         let manager = Arc::clone(&self.manager);
         let sid = session_id.to_string();
-        let sid_for_mark = sid.clone();
         let sid_typed = windagent_protocol::v3::SessionId::from(sid.as_str());
         let ws_root = workspace.root().to_path_buf();
         let ws_clone = Arc::clone(workspace);
@@ -532,6 +700,66 @@ impl VmService {
         .map_err(|e| {
             format!("import_plan/build_draft: tác vụ dựng changeset nhập VM bị hủy: {e}")
         })??;
+        self.finish_import(session_id, workspace, request, built)
+            .await
+    }
+
+    /// Như `import_locked` nhưng chỉ nhập các đường dẫn scan liệt kê
+    /// (`import_plan_for`): envelope đã chép đúng các tệp đó về `work\`
+    /// trong cùng exec nên không cần `sync_guest_to_work` nữa. Bên gọi đã
+    /// giữ khóa VM.
+    async fn import_locked_paths(
+        &self,
+        session_id: &str,
+        workspace: &Arc<windagent_workspace::Workspace>,
+        request: Option<&VmExecRequest>,
+        changes: &windagent_vm::manifest::GuestChanges,
+    ) -> Result<ImportReport, String> {
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let sid_typed = windagent_protocol::v3::SessionId::from(sid.as_str());
+        let ws_root = workspace.root().to_path_buf();
+        let ws_clone = Arc::clone(workspace);
+        let changes = changes.clone();
+        let built = tokio::task::spawn_blocking(move || -> Result<ImportBuild, String> {
+            let paths = manager
+                .paths(&sid)
+                .map_err(|e| format!("import_plan_for: {e}"))?;
+            let plan = manager
+                .import_plan_for(&sid, &ws_root, &changes)
+                .map_err(|e| format!("import_plan_for: {e}"))?;
+            let work_dir = paths.work_dir();
+            let mut built = build_import_draft(
+                &ws_clone,
+                sid_typed,
+                &work_dir,
+                &plan.to_copy,
+                &plan.to_delete,
+                plan.conflicts,
+            )
+            .map_err(|e| format!("build_draft: {e}"))?;
+            built.reasons.extend(plan.conflict_reasons);
+            Ok(built)
+        })
+        .await
+        .map_err(|e| {
+            format!("import_plan_for/build_draft: tác vụ dựng changeset nhập VM bị hủy: {e}")
+        })??;
+        self.finish_import(session_id, workspace, request, built)
+            .await
+    }
+
+    /// Commit changeset đã dựng (nếu có op nào áp được), đánh dấu manifest
+    /// và ghi xung đột — phần đuôi dùng chung của nhập toàn phần và nhập
+    /// theo scan.
+    async fn finish_import(
+        &self,
+        session_id: &str,
+        workspace: &Arc<windagent_workspace::Workspace>,
+        request: Option<&VmExecRequest>,
+        built: ImportBuild,
+    ) -> Result<ImportReport, String> {
+        let sid_for_mark = session_id.to_string();
         let ImportBuild {
             draft,
             copied,
@@ -797,11 +1025,45 @@ impl VmExec for VmSessionExec {
             self.service
                 .ensure_running(&self.session_id, self.workspace.root(), &self.spec)
                 .await?;
-            // H2: đồng bộ hai chiều quanh MỖI exec để guest thấy sửa đổi mới
-            // nhất từ công cụ tệp và host thấy thay đổi của guest ngay trong lượt.
-            self.service
-                .sync_before_exec(&self.session_id, self.workspace.root())
-                .await?;
+            // Fast path (P3.1): chỉ đồng bộ hai chiều quanh exec khi host
+            // đã đổi (revision lệch mốc đã khớp), quyết định bắt buộc toàn
+            // phần, hoặc chưa từng khớp. Lệnh không đổi gì trên host và
+            // guest chạy đúng một exec kèm scan envelope; lệch revision
+            // vẫn đẩy đầy đủ như H2.
+            let cfg = SyncConfig::from_env();
+            let mut sync = self.service.sync_state_snapshot(&self.session_id).await;
+            let host_rev_at_start = self.workspace.revision();
+            let has_conflicts = if cfg.fast_path {
+                let manager = Arc::clone(&self.service.manager);
+                let sid = self.session_id.clone();
+                tokio::task::spawn_blocking(move || manager.manifest_conflicts(&sid))
+                    .await
+                    .map(|conflicts| !conflicts.is_empty())
+                    .unwrap_or(true)
+            } else {
+                false
+            };
+            let decision = decide_sync(&sync, Instant::now(), &cfg, false, has_conflicts);
+            let push = needs_push(&sync, host_rev_at_start, decision)
+                || !cfg.fast_path
+                || decision == SyncDecision::Full;
+            if push {
+                self.service
+                    .sync_before_exec(&self.session_id, self.workspace.root())
+                    .await?;
+                sync.host_rev = self.workspace.revision();
+                sync.execs = 0;
+                sync.last_full = Instant::now();
+                sync.force_full = false;
+                self.service.store_sync_state(&self.session_id, sync).await;
+            }
+            // Chỉ quét khi không vừa đẩy (listing trong guest chưa gồm các
+            // tệp vừa đẩy) và quyết định là Fast.
+            let scan_id = if cfg.fast_path && decision == SyncDecision::Fast && !push {
+                Some(self.service.next_scan_id())
+            } else {
+                None
+            };
             let manager = Arc::clone(&self.service.manager);
             let sid = self.session_id.clone();
             let cwd_guest = self.guest_cwd(&request.cwd_host);
@@ -809,23 +1071,117 @@ impl VmExec for VmSessionExec {
             let timeout = request.timeout;
             // R2-4: sync_after chạy trên MỌI nhánh sau khi exec đã bắt đầu
             // (kể cả lỗi/cancel) để thay đổi guest không bị kẹt tới lượt sau.
+            let scan_for_exec = scan_id.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let cancel2 = cancel.clone();
-                manager.exec(&sid, &command, &cwd_guest, timeout, &|| {
-                    cancel2.is_cancelled()
-                })
+                let cancelled = || cancel2.is_cancelled();
+                match &scan_for_exec {
+                    Some(id) => {
+                        manager.exec_with_scan(&sid, &command, &cwd_guest, timeout, &cancelled, id)
+                    }
+                    None => manager.exec(&sid, &command, &cwd_guest, timeout, &cancelled),
+                }
             })
             .await
             .map_err(|e| format!("tác vụ exec VM bị hủy: {e}"))
             .and_then(|r| r.map_err(|e| e.to_string()));
-            let imported = match self.service.sync_after_exec(&self.session_id).await {
-                Ok(()) => {
-                    self.service
-                        .import_locked(&self.session_id, &self.workspace, Some(&request))
-                        .await
-                }
-                Err(error) => Err(error),
+            let bad_outcome = match &result {
+                Ok(outcome) => outcome.timed_out || outcome.cancelled || outcome.rejected,
+                Err(_) => true,
             };
+            // Nhập sau exec: đường nhanh chỉ khi scan complete; timeout/
+            // hủy/bị từ chối/lỗi exec hoặc thiếu danh sách đều về đường
+            // toàn phần ngay trong exec này (không chờ lượt sau).
+            let mut did_full_post = false;
+            let imported = if bad_outcome {
+                did_full_post = true;
+                match self.service.sync_after_exec(&self.session_id).await {
+                    Ok(()) => {
+                        self.service
+                            .import_locked(&self.session_id, &self.workspace, Some(&request))
+                            .await
+                    }
+                    Err(error) => Err(error),
+                }
+            } else if let Some(scan_id) = scan_id.clone() {
+                let manager = Arc::clone(&self.service.manager);
+                let sid = self.session_id.clone();
+                let changes = tokio::task::spawn_blocking(move || {
+                    let paths = manager.paths(&sid).ok()?;
+                    Some(windagent_vm::manifest::read_guest_changes(
+                        &paths.work_dir(),
+                        &scan_id,
+                    ))
+                })
+                .await
+                .ok()
+                .flatten();
+                match changes {
+                    Some(changes) if changes.complete && changes.is_empty() => Ok(ImportReport {
+                        copied: 0,
+                        deleted: 0,
+                        conflicts: Vec::new(),
+                        reasons: Default::default(),
+                    }),
+                    Some(changes) if changes.complete => {
+                        self.service
+                            .import_locked_paths(
+                                &self.session_id,
+                                &self.workspace,
+                                Some(&request),
+                                &changes,
+                            )
+                            .await
+                    }
+                    _ => {
+                        did_full_post = true;
+                        match self.service.sync_after_exec(&self.session_id).await {
+                            Ok(()) => {
+                                self.service
+                                    .import_locked(
+                                        &self.session_id,
+                                        &self.workspace,
+                                        Some(&request),
+                                    )
+                                    .await
+                            }
+                            Err(error) => Err(error),
+                        }
+                    }
+                }
+            } else {
+                did_full_post = true;
+                match self.service.sync_after_exec(&self.session_id).await {
+                    Ok(()) => {
+                        self.service
+                            .import_locked(&self.session_id, &self.workspace, Some(&request))
+                            .await
+                    }
+                    Err(error) => Err(error),
+                }
+            };
+            // Cập nhật mốc đồng bộ: nhập thành công làm host/guest khớp ở
+            // revision hiện tại (commit nhập cũng bump revision); còn
+            // xung đột hoặc lỗi nhập thì ép toàn phần ở exec kế tiếp.
+            match &imported {
+                Ok(report) => {
+                    if did_full_post {
+                        sync.execs = 0;
+                        sync.last_full = Instant::now();
+                    } else {
+                        sync.execs = sync.execs.saturating_add(1);
+                    }
+                    sync.force_full = !report.conflicts.is_empty();
+                    sync.host_rev = self.workspace.revision();
+                }
+                Err(_) => {
+                    sync.force_full = true;
+                }
+            }
+            if bad_outcome {
+                sync.force_full = true;
+            }
+            self.service.store_sync_state(&self.session_id, sync).await;
             let sync_note = match imported {
                 Ok(report) => report.sync_note(),
                 Err(error) => {
@@ -1374,6 +1730,171 @@ mod tests {
         assert!(!safe_relative_path("target/x"));
         assert!(safe_relative_path("src/a.rs"));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn full_sync_after_n_execs_or_timeout() {
+        let now = Instant::now();
+        let cfg = SyncConfig {
+            fast_path: true,
+            full_every: 20,
+            full_secs: 600,
+        };
+        let fresh = SyncState {
+            host_rev: 3,
+            execs: 0,
+            last_full: now,
+            force_full: false,
+        };
+        assert_eq!(
+            decide_sync(&fresh, now, &cfg, false, false),
+            SyncDecision::Fast
+        );
+        // Đủ N exec kể từ lần toàn phần gần nhất → Full.
+        let aged = SyncState { execs: 20, ..fresh };
+        assert_eq!(
+            decide_sync(&aged, now, &cfg, false, false),
+            SyncDecision::Full
+        );
+        // Quá thời hạn kể từ lần toàn phần gần nhất → Full.
+        assert_eq!(
+            decide_sync(&fresh, now + Duration::from_secs(601), &cfg, false, false),
+            SyncDecision::Full
+        );
+        // Exec trước timeout/hủy/bị từ chối → Full.
+        assert_eq!(
+            decide_sync(&fresh, now, &cfg, true, false),
+            SyncDecision::Full
+        );
+        // Còn xung đột manifest → Full.
+        assert_eq!(
+            decide_sync(&fresh, now, &cfg, false, true),
+            SyncDecision::Full
+        );
+        // Tắt fast path qua cấu hình → luôn Full như trước.
+        let off = SyncConfig {
+            fast_path: false,
+            ..cfg
+        };
+        assert_eq!(
+            decide_sync(&fresh, now, &off, false, false),
+            SyncDecision::Full
+        );
+    }
+
+    #[test]
+    fn dirty_host_revision_pushes_before_exec() {
+        let state = SyncState {
+            host_rev: 7,
+            execs: 1,
+            last_full: Instant::now(),
+            force_full: false,
+        };
+        assert!(
+            !needs_push(&state, 7, SyncDecision::Fast),
+            "host không đổi → không đẩy"
+        );
+        assert!(
+            needs_push(&state, 8, SyncDecision::Fast),
+            "revision lệch mốc đã khớp → phải đẩy trước exec"
+        );
+        assert!(
+            needs_push(&state, 7, SyncDecision::Full),
+            "quyết định toàn phần luôn đẩy"
+        );
+    }
+
+    #[tokio::test]
+    async fn fast_path_skips_sync_when_guest_unchanged() {
+        // Guest không đổi gì (scan complete rỗng): không changeset, không
+        // ghi đè workspace dù work\ còn thay đổi chưa được liệt kê — đó là
+        // việc của lần đồng bộ toàn phần kế tiếp.
+        let tmp = tempfile::tempdir().expect("tmp");
+        let ws = tmp.path().join("ws");
+        std::fs::create_dir(&ws).expect("mkdir");
+        let service = VmService::new(VmRoot::new(tmp.path().to_owned()));
+        let paths = service.manager.paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let work = paths.work_dir();
+        std::fs::write(ws.join("a.txt"), "old").expect("write");
+        service.manager.stage_manifest("s1", &ws).expect("stage");
+        let workspace = open_test_workspace(&ws, &tmp.path().join("profile"));
+        std::fs::write(work.join("a.txt"), "guest-unlisted").expect("write guest");
+
+        let decision = decide_sync(
+            &SyncState {
+                host_rev: workspace.revision(),
+                execs: 0,
+                last_full: Instant::now(),
+                force_full: false,
+            },
+            Instant::now(),
+            &SyncConfig {
+                fast_path: true,
+                full_every: 20,
+                full_secs: 600,
+            },
+            false,
+            false,
+        );
+        assert_eq!(decision, SyncDecision::Fast);
+
+        let empty = windagent_vm::manifest::GuestChanges {
+            changed: Vec::new(),
+            deleted: Vec::new(),
+            complete: true,
+        };
+        let report = service
+            .import_locked_paths("s1", &workspace, None, &empty)
+            .await
+            .expect("import paths");
+        assert_eq!((report.copied, report.deleted), (0, 0));
+        assert!(report.sync_note().is_none(), "không đổi gì thì không note");
+        assert_eq!(
+            std::fs::read(ws.join("a.txt")).expect("read"),
+            b"old",
+            "đường nhanh không được nhập thay đổi không liệt kê"
+        );
+        assert!(workspace.changesets().is_empty(), "không tạo changeset");
+    }
+
+    #[tokio::test]
+    async fn import_locked_paths_imports_only_scanned_paths() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let ws = tmp.path().join("ws");
+        std::fs::create_dir(&ws).expect("mkdir");
+        let service = VmService::new(VmRoot::new(tmp.path().to_owned()));
+        let paths = service.manager.paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let work = paths.work_dir();
+        for name in ["listed.txt", "unlisted.txt"] {
+            std::fs::write(ws.join(name), "old").expect("write");
+            std::fs::write(work.join(name), "old").expect("write work");
+        }
+        service.manager.stage_manifest("s1", &ws).expect("stage");
+        let workspace = open_test_workspace(&ws, &tmp.path().join("profile"));
+        std::fs::write(work.join("listed.txt"), "guest-listed").expect("write guest");
+        std::fs::write(work.join("unlisted.txt"), "guest-unlisted").expect("write guest");
+
+        let changes = windagent_vm::manifest::GuestChanges {
+            changed: vec!["listed.txt".to_string()],
+            deleted: Vec::new(),
+            complete: true,
+        };
+        let report = service
+            .import_locked_paths("s1", &workspace, None, &changes)
+            .await
+            .expect("import paths");
+        assert_eq!((report.copied, report.deleted), (1, 0));
+        assert_eq!(
+            std::fs::read(ws.join("listed.txt")).expect("read"),
+            b"guest-listed"
+        );
+        assert_eq!(
+            std::fs::read(ws.join("unlisted.txt")).expect("read"),
+            b"old",
+            "tệp guest đổi nhưng không được scan liệt kê thì chưa nhập"
+        );
     }
 
     fn open_test_workspace(ws: &Path, profile_dir: &Path) -> Arc<windagent_workspace::Workspace> {

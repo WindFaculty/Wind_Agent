@@ -628,7 +628,11 @@ impl Workspace {
     }
 
     /// Registers a committed or externally recorded ChangeSet for review.
+    /// Đây là điểm ghi duy nhất của cả commit thành công lẫn thay đổi bên
+    /// ngoài (snapshot), nên revision bump tại đây đúng một lần cho cả hai
+    /// đường; commit thất bại không bao giờ tới đây.
     pub fn record_changeset(&self, changeset: &ChangeSet) {
+        self.bump_revision();
         let files = changeset
             .ops
             .iter()

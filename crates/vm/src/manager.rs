@@ -519,6 +519,45 @@ impl VmManager {
         timeout: Duration,
         cancelled: &dyn Fn() -> bool,
     ) -> VmResult<ExecOutcome> {
+        self.exec_impl(session_id, command, cwd_guest, timeout, cancelled, None)
+    }
+
+    /// Như [`Self::exec`] nhưng bọc lệnh trong scan envelope: sau khi lệnh
+    /// chạy (trong subshell để `exit` của người dùng không cắt scan), liệt
+    /// kê `/tmp/work`, so với listing của exec trước để suy ra changed/
+    /// deleted, chép đúng các tệp changed về share `/work` và ghi
+    /// `<scan_id>.changed`/`.deleted` vào `/work/.windagent-cache/exec/`
+    /// cho host đọc. Mã thoát trả về là của người dùng (`exit "$rc"` cuối
+    /// envelope). Timeout/hủy giữa chừng không ghi danh sách → host coi
+    /// như scan không complete và đồng bộ toàn phần.
+    pub fn exec_with_scan(
+        &self,
+        session_id: &str,
+        command: &str,
+        cwd_guest: &str,
+        timeout: Duration,
+        cancelled: &dyn Fn() -> bool,
+        scan_id: &str,
+    ) -> VmResult<ExecOutcome> {
+        self.exec_impl(
+            session_id,
+            command,
+            cwd_guest,
+            timeout,
+            cancelled,
+            Some(scan_id),
+        )
+    }
+
+    fn exec_impl(
+        &self,
+        session_id: &str,
+        command: &str,
+        cwd_guest: &str,
+        timeout: Duration,
+        cancelled: &dyn Fn() -> bool,
+        scan_id: Option<&str>,
+    ) -> VmResult<ExecOutcome> {
         let paths = self.paths(session_id)?;
         if !paths.saved_vm_json().is_file() {
             return Err(VmError::NotFound(paths.saved_vm_json()));
@@ -531,8 +570,12 @@ impl VmManager {
         let attached = vm::attach(&saved, &runtime, deadline)?;
         let mut agent = Agent::new(attached.connection);
         agent.ping(deadline)?;
+        let command = match scan_id {
+            Some(id) => scan_envelope(command, id),
+            None => command.to_string(),
+        };
         let script = if cwd_guest.is_empty() || cwd_guest == "/" {
-            command.to_string()
+            command
         } else {
             format!("cd {} || exit 126; {}", shell_quote(cwd_guest), command)
         };
@@ -902,6 +945,61 @@ mv -f "$tmp/start" "$stamp""#
     format!("bash -eo pipefail -c {}", shell_quote(&script))
 }
 
+/// Liệt kê cây guest cho scan envelope: bỏ thư mục build/cache và `.git`
+/// đúng như import phía host loại trừ (`.windagent*` gồm cả cache tràn).
+/// `%P\t%s\t%T@` = đường dẫn tương đối, kích thước, mtime — `comm` trên
+/// hai listing đã sắp xếp cho ra changed/deleted; host băm lại từng đường
+/// dẫn được liệt kê nên mtime chạm nhẹ chỉ tốn một lần kiểm tra.
+const SCAN_FIND: &str = r"find /tmp/work -mindepth 1 \( -name target -o -name node_modules -o -name .windagent -o -name .windagent-cache -o -name .git \) -prune -o -type f -printf '%P\t%s\t%T@\n'";
+
+/// Bọc lệnh người dùng trong scan envelope (xem `exec_with_scan`). Chỉ khi
+/// chép thay đổi về `/work` thành công mới ghi hai tệp danh sách — host
+/// phân biệt "lệnh không đổi gì" với "scan chạy dở" bằng việc thiếu tệp.
+fn scan_envelope(command: &str, scan_id: &str) -> String {
+    let stem = crate::manifest::sanitize_scan_id(scan_id);
+    let stem = if stem.is_empty() {
+        "scan"
+    } else {
+        stem.as_str()
+    };
+    format!(
+        r#"export LC_ALL=C
+scan=/tmp/.windagent-scan
+mkdir -p "$scan" {GUEST_WORK_TARGET}/.windagent-cache/exec
+listing="$scan/listing"
+(
+{command}
+)
+rc=$?
+{SCAN_FIND} | sort > "$scan/now"
+if [ -f "$listing" ]; then
+  comm -23 "$listing" "$scan/now" | cut -f1 > "$scan/deleted" || true
+  comm -13 "$listing" "$scan/now" | cut -f1 > "$scan/changed" || true
+else
+  cut -f1 "$scan/now" > "$scan/changed"
+  : > "$scan/deleted"
+fi
+cp "$scan/now" "$listing"
+while IFS= read -r p; do [ -n "$p" ] && rm -f -- "{GUEST_WORK_TARGET}/$p"; done < "$scan/deleted"
+scan_ok=1
+if [ -s "$scan/changed" ]; then
+  (cd {GUEST_SANDBOX_WORKDIR} && tar -cf - --no-recursion -T "$scan/changed") | tar -xf - -C {GUEST_WORK_TARGET} --no-same-owner || scan_ok=0
+fi
+if [ "$scan_ok" = 1 ]; then
+  cp "$scan/changed" "{GUEST_WORK_TARGET}/.windagent-cache/exec/{stem}.changed" && cp "$scan/deleted" "{GUEST_WORK_TARGET}/.windagent-cache/exec/{stem}.deleted"
+fi
+exit "$rc"
+"#
+    )
+}
+
+/// Toàn bộ envelope quét thay đổi cho một `scan_id` (lệnh mẫu `true`);
+/// `exec_with_scan` dùng [`scan_envelope`] với lệnh thật.
+#[must_use]
+pub fn change_scan_script(id: &str) -> String {
+    scan_envelope("true", id)
+}
+
 fn sync_guest_to_work_script() -> String {
     let fallback = incremental_sync_script(GUEST_SANDBOX_WORKDIR, GUEST_WORK_TARGET, true);
     format!(
@@ -921,8 +1019,10 @@ fn sync_work_to_guest_script() -> String {
 fn prepare_workdir_script() -> String {
     format!(
         "rm -f /tmp/.windagent-sync-up /tmp/.windagent-sync-down && {} && \
-         if [ -f /tmp/.windagent-sync-up ]; then touch -r /tmp/.windagent-sync-up /tmp/.windagent-sync-down; fi",
-        sync_work_to_guest_script()
+         if [ -f /tmp/.windagent-sync-up ]; then touch -r /tmp/.windagent-sync-up /tmp/.windagent-sync-down; fi; \
+         mkdir -p /tmp/.windagent-scan && ({} | sort > /tmp/.windagent-scan/listing) || true",
+        sync_work_to_guest_script(),
+        SCAN_FIND
     )
 }
 
