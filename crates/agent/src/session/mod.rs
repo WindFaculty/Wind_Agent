@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Shared};
 use windagent_gateway::{
-    CredentialSource, DecisionClient, Gateway, GatewayError, ModelGateway, ToolSpec,
+    CredentialSource, DecisionClient, Gateway, GatewayError, Message, ModelGateway, ToolSpec,
 };
 use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_protocol::v3::{
@@ -44,7 +44,9 @@ use windagent_workspace::registry::Workspace;
 use windagent_workspace::{ChangeSet, WorkspaceError};
 
 use crate::checkpoint::CheckpointService;
-use crate::context::{CompactionRecord, ContextPolicy, TokenState, apply_rewound};
+use crate::context::{
+    CompactionRecord, ContextPolicy, ProjectionLevel, ProjectionState, TokenState, apply_rewound,
+};
 use crate::hooks::{NoopToolHookRunner, ToolHookRunner};
 use crate::permission::PermissionBroker;
 use crate::plan::{ProposedPlanRecord, SpecRecord};
@@ -414,6 +416,9 @@ pub struct Session {
     /// Settings ngữ cảnh thô từ host (`HostSettings.context`) để resolve lại
     /// khi mode/cửa sổ đổi; `None` = mặc định theo mode + env.
     context_settings: Mutex<Option<ContextSettings>>,
+    /// Trạng thái chiếu lịch sử (M4 P1.2): tập đã che/rơi đơn điệu theo
+    /// tranche của phiên; chỉ áp khi profile đã resolve là Autonomous.
+    projection: Mutex<ProjectionState>,
     max_steps: AtomicUsize,
     command_timeout_s: AtomicU64,
     stream_retry_budget_ms: AtomicU64,
@@ -510,6 +515,7 @@ impl Session {
             context_window: AtomicU64::new(context_window),
             context_policy: Mutex::new(context_policy),
             context_settings: Mutex::new(context_settings),
+            projection: Mutex::new(ProjectionState::default()),
             max_steps: AtomicUsize::new(params.max_steps.unwrap_or(DEFAULT_MAX_STEPS)),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
             stream_retry_budget_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BUDGET.as_millis() as u64),
@@ -765,6 +771,7 @@ impl Session {
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
             context_policy: Mutex::new(context_policy),
             context_settings: Mutex::new(None),
+            projection: Mutex::new(ProjectionState::default()),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
             stream_retry_budget_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BUDGET.as_millis() as u64),
@@ -1353,6 +1360,167 @@ impl Session {
         if let Ok(mut slot) = self.context_policy.lock() {
             *slot = resolved;
         }
+    }
+
+    /// Trạng thái chiếu hiện tại của phiên (M4 P1.2).
+    pub fn projection_state(&self) -> Result<ProjectionState, SessionError> {
+        Ok(self.lock(&self.projection)?.clone())
+    }
+
+    /// Buộc chiếu L3 ở lần dựng request kế tiếp (M4 P1.2): dùng khi tóm tắt
+    /// thất bại để request vẫn vừa ngân sách cứng mà không cần loop sửa.
+    pub(crate) fn force_projection_l3(&self) {
+        if let Ok(mut state) = self.projection.lock() {
+            state.level = ProjectionLevel::L3;
+            state.turn_id = None;
+            state.tranche_bytes = 0;
+        }
+    }
+
+    /// Đặt lại trạng thái chiếu sau một lần nén thành công (M4 P1.2): mức
+    /// về L1, tập đã che của tiền tố đã phủ bị bỏ (các item đó không còn
+    /// trong phần nhìn thấy), turn_id trống để lần dựng kế tiếp tính lại.
+    fn reset_projection_after_compaction(&self) {
+        if let Ok(mut state) = self.projection.lock() {
+            *state = ProjectionState {
+                level: ProjectionLevel::L1,
+                ..ProjectionState::default()
+            };
+        }
+    }
+
+    /// Messages đã chiếu cho request chính (M4 P1.2): profile interactive
+    /// trả về đúng `build_messages` hôm nay; autonomous áp tranche/masking
+    /// và hậu tố pinned. Trạng thái được giữ trong phiên qua các bước.
+    pub(crate) fn projected_messages(
+        &self,
+        items: &[(u64, Item)],
+        compaction: Option<&CompactionRecord>,
+        turn_id: &TurnId,
+    ) -> Result<Vec<Message>, SessionError> {
+        let policy = self.context_policy()?;
+        let estimated = self.estimated_request_tokens()?;
+        let mut state = self.lock(&self.projection)?;
+        Ok(crate::context::build_messages_projected(
+            self.workspace(),
+            items,
+            compaction,
+            &policy,
+            &mut state,
+            estimated,
+            turn_id,
+        ))
+    }
+
+    /// Đoạn extra của system prompt, dựng đúng như loop trước đây (memory →
+    /// skills catalog → mode instructions) để summary prefix dùng lại được
+    /// hệt như request chính.
+    fn system_extra(&self) -> Result<String, SessionError> {
+        let memory_segment = if self.memory_enabled() {
+            crate::memory::build_prompt_memory_segment(self.workspace())
+        } else {
+            None
+        };
+        let skills_catalog = self.skills_catalog()?.text;
+        let session_mode = self.mode()?;
+        let is_reviewer = session_mode == SessionMode::Plan
+            && matches!(self.kind(), Ok(windagent_store::SessionKind::Subagent))
+            && matches!(self.parent_session_id(), Ok(Some(_)));
+        Ok(crate::context::build_system_extra(
+            &crate::context::SystemExtraSegments {
+                memory: memory_segment.as_deref(),
+                skills_catalog: skills_catalog.as_deref(),
+                mode_instructions: crate::prompt::mode_instructions(
+                    session_mode,
+                    self.vm_exec().is_some(),
+                    is_reviewer,
+                ),
+            },
+        ))
+    }
+
+    /// Tiền tố request chính (system + messages đã chiếu) dùng chung cho
+    /// loop và cho summary request (M4 P1.2): summary gửi lại đúng tiền tố
+    /// này để tận dụng prompt cache.
+    pub(crate) fn main_request_prefix(
+        &self,
+        items: &[(u64, Item)],
+        compaction: Option<&CompactionRecord>,
+        extra: &str,
+        turn_id: &TurnId,
+    ) -> Result<(String, Vec<Message>), SessionError> {
+        let policy = self.context_policy()?;
+        let system = crate::context::build_system_projected(
+            self.workspace(),
+            items,
+            compaction,
+            extra,
+            &policy,
+        );
+        let messages = self.projected_messages(items, compaction, turn_id)?;
+        Ok((system, messages))
+    }
+
+    /// Một lần tóm tắt cho `plan` (M4 P1.2): autonomous gửi lại tiền tố
+    /// chính kèm validation heading + tiến triển tối thiểu; interactive giữ
+    /// đường transcript cũ nguyên vẹn (không validation).
+    async fn run_summary<G>(
+        &self,
+        gateway: &G,
+        plan: &crate::context::CompactionPlan,
+        items: &[(u64, Item)],
+        previous: Option<&CompactionRecord>,
+        turn_id: &TurnId,
+        cancel: &CancellationToken,
+    ) -> Result<String, SessionError>
+    where
+        G: ModelGateway + ?Sized,
+    {
+        let model = self.summary_model()?;
+        let policy = self.context_policy()?;
+        if policy.profile != crate::context::ContextProfile::Autonomous {
+            let previous_summary = previous.map(|record| record.summary.as_str());
+            return summary_with_overflow_retry(
+                gateway,
+                model,
+                previous_summary,
+                &plan.source_items,
+                self.is_background(),
+                cancel,
+            )
+            .await
+            .map_err(|error| SessionError::Internal(error.to_string()));
+        }
+        let extra = self.system_extra()?;
+        let (system, messages) = self.main_request_prefix(items, previous, &extra, turn_id)?;
+        let item_bytes = |item: &Item| item.context_bytes_with_workspace(self.workspace());
+        let tail_bytes: u64 = items
+            .iter()
+            .filter(|(seq, item)| {
+                *seq > plan.covers_until_seq && !matches!(item, Item::Compaction { .. })
+            })
+            .map(|(_, item)| item_bytes(item))
+            .sum();
+        let source_bytes: u64 = plan
+            .source_items
+            .iter()
+            .map(|(_, item)| item_bytes(item))
+            .sum();
+        let before_bytes = source_bytes
+            .saturating_add(tail_bytes)
+            .saturating_add(previous.map_or(0, |record| record.summary.len() as u64));
+        summary_with_validation_retry(
+            gateway,
+            model,
+            system,
+            messages,
+            self.is_background(),
+            cancel,
+            before_bytes,
+            tail_bytes,
+        )
+        .await
+        .map_err(|error| SessionError::Internal(error.to_string()))
     }
 
     pub fn max_steps(&self) -> usize {
@@ -2875,7 +3043,7 @@ impl Session {
         let context_bytes = if matches!(item, Item::Error { .. }) {
             0
         } else {
-            item.context_bytes()
+            item.context_bytes_with_workspace(self.workspace())
         };
         let _guard = self.emit_lock.lock().await;
         let seq = self
@@ -2940,7 +3108,7 @@ impl Session {
             content: content.clone(),
             system,
         };
-        let bytes = item.context_bytes();
+        let bytes = item.context_bytes_with_workspace(self.workspace());
         let _guard = self.emit_lock.lock().await;
         let seq = self
             .append_locked(
@@ -3096,31 +3264,36 @@ impl Session {
             let inner = self.inner()?;
             (
                 inner.items.clone(),
-                inner
-                    .compaction
-                    .as_ref()
-                    .map(|record| record.summary.clone()),
+                inner.compaction.clone(),
                 inner.last_rewind_seq,
                 self.last_seq(),
                 self.estimated_tokens()?,
             )
         };
-        let Some(plan) = crate::context::plan_compaction(&items, estimated) else {
+        let tail_cap = self.context_policy()?.tail_verbatim_tokens;
+        let Some(plan) =
+            crate::context::plan_compaction(&items, estimated, previous.as_ref(), tail_cap)
+        else {
             return Ok(None);
         };
-        let summary = match summary_with_overflow_retry(
-            gateway.as_ref(),
-            self.summary_model()?,
-            previous.as_deref(),
-            &plan.source_items,
-            self.is_background(),
-            &cancel,
-        )
-        .await
+        let summary_turn = items
+            .last()
+            .map(|(_, item)| item.turn_id().clone())
+            .unwrap_or_else(|| TurnId::from("prepare"));
+        let summary = match self
+            .run_summary(
+                gateway.as_ref(),
+                &plan,
+                &items,
+                previous.as_ref(),
+                &summary_turn,
+                &cancel,
+            )
+            .await
         {
             Ok(summary) => summary,
             Err(_) if cancel.is_cancelled() => return Ok(None),
-            Err(error) => return Err(SessionError::Internal(error.to_string())),
+            Err(error) => return Err(error),
         };
         let prepared = PreparedSummary {
             summary,
@@ -3164,21 +3337,41 @@ impl Session {
         let (summary, covers_until_seq) = match prepared {
             Some(prepared) => (prepared.summary, prepared.covers_until_seq),
             None => {
-                let Some(plan) = crate::context::plan_compaction(&items, tokens_before) else {
+                let previous = self.compaction()?;
+                let tail_cap = self.context_policy()?.tail_verbatim_tokens;
+                let Some(plan) = crate::context::plan_compaction(
+                    &items,
+                    tokens_before,
+                    previous.as_ref(),
+                    tail_cap,
+                ) else {
                     return Ok(None);
                 };
                 self.emit_compaction_started(turn_id, tokens_before).await?;
-                let previous = self.compaction()?.map(|record| record.summary);
-                let summary = summary_with_overflow_retry(
-                    gateway.as_ref(),
-                    self.summary_model()?,
-                    previous.as_deref(),
-                    &plan.source_items,
-                    self.is_background(),
-                    &cancel,
-                )
-                .await
-                .map_err(|error| SessionError::Internal(error.to_string()))?;
+                let summary = match self
+                    .run_summary(
+                        gateway.as_ref(),
+                        &plan,
+                        &items,
+                        previous.as_ref(),
+                        turn_id,
+                        &cancel,
+                    )
+                    .await
+                {
+                    Ok(summary) => summary,
+                    Err(error) => {
+                        // Mọi lần nén thất bại (kể cả bị validation từ chối)
+                        // ở autonomous đều buộc chiếu L3 cho request kế
+                        // tiếp để vẫn vừa ngân sách cứng (M4 P1.2).
+                        if self.context_policy().is_ok_and(|policy| {
+                            policy.profile == crate::context::ContextProfile::Autonomous
+                        }) {
+                            self.force_projection_l3();
+                        }
+                        return Err(error);
+                    }
+                };
                 (summary, plan.covers_until_seq)
             }
         };
@@ -3506,6 +3699,87 @@ where
         }
     }
     unreachable!("the last attempt always returns")
+}
+
+/// Summary dùng lại tiền tố chính kèm validation (M4 P1.2, chỉ autonomous):
+/// bản tóm tắt phải có đủ heading theo thứ tự và đạt tiến triển tối thiểu
+/// (sau nén ≤ 85% trước nén); vi phạm thì thử lại đúng một lần với chỉ thị
+/// siết chặt hơn rồi mới từ chối. Provider báo quá dài thì rút message cũ
+/// nhất 25% mỗi lần, tối đa 4 lần như đường cũ.
+#[allow(clippy::too_many_arguments)]
+async fn summary_with_validation_retry<G>(
+    gateway: &G,
+    model: ModelRef,
+    system: String,
+    messages: Vec<Message>,
+    background: bool,
+    cancel: &CancellationToken,
+    before_bytes: u64,
+    tail_bytes: u64,
+) -> Result<String, GatewayError>
+where
+    G: ModelGateway + ?Sized,
+{
+    let base_instruction = crate::context::summary_instruction();
+    let mut instruction = base_instruction.clone();
+    let mut current_messages = messages;
+    let mut validation_retried = false;
+    let mut overflow_attempts = 0usize;
+    loop {
+        let request = crate::context::summary_request_on_prefix(
+            new_call_id(),
+            model.clone(),
+            system.clone(),
+            current_messages.clone(),
+            &instruction,
+            background,
+        );
+        match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
+            Ok(summary) => {
+                let headings_ok = crate::context::summary_has_required_headings(&summary);
+                let progress_ok = crate::context::summary_progress_ok(
+                    summary.len() as u64,
+                    tail_bytes,
+                    before_bytes,
+                );
+                if headings_ok && progress_ok {
+                    return Ok(summary);
+                }
+                if validation_retried {
+                    return Err(GatewayError::Client {
+                        status: 422,
+                        body: format!(
+                            "summary rejected after retry: headings_ok={headings_ok} progress_ok={progress_ok}"
+                        ),
+                    });
+                }
+                validation_retried = true;
+                let reason = if !headings_ok {
+                    "it missed required headings or they are out of order"
+                } else {
+                    "it is not at least 15% smaller than the history it replaces"
+                };
+                instruction = format!(
+                    "{base_instruction}\n\nYour previous summary was rejected: {reason}. \
+                     Return ONLY the eight headings in order with short lines. \
+                     Aggressively drop detail that can be recovered from the files; \
+                     keep the summary under 85% of the size of the history it replaces."
+                );
+            }
+            Err(error)
+                if crate::loop_::is_context_overflow(&error)
+                    && overflow_attempts < 3
+                    && !current_messages.is_empty() =>
+            {
+                overflow_attempts += 1;
+                let drop_count = (current_messages.len() / 4)
+                    .max(1)
+                    .min(current_messages.len());
+                current_messages.drain(..drop_count);
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 fn new_session_id() -> SessionId {
@@ -4189,6 +4463,9 @@ pub(crate) async fn persist_compaction(
             },
         ));
     }
+    // Nén xong đặt lại chiếu về L1 (M4 P1.2) rồi ước lượng lại theo byte
+    // đã chiếu của request kế tiếp chứ không phải byte thô của cả lịch sử.
+    session.reset_projection_after_compaction();
     let bytes = context_bytes_for_compaction(session, &summary, covers_until_seq)?;
     session.reset_token_estimate(bytes)?;
     drop(_guard);
@@ -4234,7 +4511,40 @@ fn context_bytes_for_compaction(
     let inner = session.inner()?;
     // Measured fixed overhead (system extras + tool specs) when available,
     // base system prompt otherwise; the summary is added separately.
-    let mut bytes = session.fixed_overhead_bytes() + summary.len() as u64;
+    let overhead = session.fixed_overhead_bytes();
+    let policy = session.context_policy().unwrap_or_default();
+    if policy.profile == crate::context::ContextProfile::Autonomous {
+        // Autonomous (M4 P1.2): ước lượng theo byte của request đã chiếu
+        // (đuôi verbatim + hậu tố pinned) thay vì byte thô của đuôi.
+        let record = CompactionRecord {
+            summary: summary.to_string(),
+            covers_until_seq,
+            tokens_before: 0,
+            tokens_after: 0,
+        };
+        let turn_id = inner
+            .items
+            .last()
+            .map(|(_, item)| item.turn_id().clone())
+            .unwrap_or_else(|| TurnId::from("compaction"));
+        let mut state = ProjectionState {
+            level: ProjectionLevel::L1,
+            ..ProjectionState::default()
+        };
+        let messages = crate::context::build_messages_projected(
+            session.workspace(),
+            &inner.items,
+            Some(&record),
+            &policy,
+            &mut state,
+            0,
+            &turn_id,
+        );
+        return Ok(overhead
+            .saturating_add(summary.len() as u64)
+            .saturating_add(crate::context::projected_messages_bytes(&messages)));
+    }
+    let mut bytes = overhead + summary.len() as u64;
     for (seq, item) in &inner.items {
         if *seq > covers_until_seq && !matches!(item, Item::Compaction { .. }) {
             bytes = bytes.saturating_add(item.context_bytes());
@@ -4534,6 +4844,7 @@ mod tests {
     struct FlakySummaryGateway {
         calls: std::sync::atomic::AtomicUsize,
         fail: std::sync::atomic::AtomicBool,
+        text: String,
     }
 
     impl ModelGateway for FlakySummaryGateway {
@@ -4551,9 +4862,7 @@ mod tests {
                 futures_util::stream::iter(vec![Err(GatewayError::Server { status: 500 })])
             } else {
                 futures_util::stream::iter(vec![
-                    Ok(windagent_gateway::ModelEvent::TextDelta(
-                        "prepared again".to_string(),
-                    )),
+                    Ok(windagent_gateway::ModelEvent::TextDelta(self.text.clone())),
                     Ok(windagent_gateway::ModelEvent::Finish {
                         reason: windagent_gateway::FinishReason::Stop,
                     }),
@@ -4595,6 +4904,7 @@ mod tests {
         let gateway = Arc::new(FlakySummaryGateway {
             calls: std::sync::atomic::AtomicUsize::new(0),
             fail: std::sync::atomic::AtomicBool::new(true),
+            text: "prepared again".to_string(),
         });
         session.spawn_prepare(gateway.clone(), CancellationToken::new());
         // The failed prepare runs, ends, and clears its slot.
@@ -4716,6 +5026,13 @@ mod tests {
         let gateway = Arc::new(FlakySummaryGateway {
             calls: std::sync::atomic::AtomicUsize::new(0),
             fail: std::sync::atomic::AtomicBool::new(false),
+            // Autonomous (M4 P1.2): summary phải đủ heading để qua validation
+            // ngay lần đầu (test này đếm đúng 1 summary call).
+            text: "## Objective\nđọc tệp\n## Spec checklist\n- [ ] đọc tệp\n\
+                   ## Decisions and constraints\nkhông có\n## Changed files\nkhông có\n\
+                   ## Verification ledger\nkhông có\n## Open hypotheses\nkhông có\n\
+                   ## Blockers\nkhông có\n## Next steps\ntiếp tục"
+                .to_string(),
         });
         let record = session
             .compact_after_tool_batch(gateway.clone(), &turn_id, CancellationToken::new())

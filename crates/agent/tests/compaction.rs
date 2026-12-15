@@ -187,7 +187,14 @@ async fn working_budget_compacts_at_the_autonomous_threshold() {
     let mut first = tool_calls(&[("read_file", json!({"path": "note.txt"}))]);
     first.insert(0, ok(usage(140_000, 10)));
     gateway.push(first);
-    gateway.push(text_reply("MỤC TIÊU: đọc tệp\nVIỆC CÒN LẠI: trả lời"));
+    // Autonomous summary phải đủ heading theo thứ tự (M4 P1.2 validation);
+    // cụm "MỤC TIÊU: đọc tệp" giữ nguyên để assertion bên dưới còn ý nghĩa.
+    gateway.push(text_reply(
+        "## Objective\nMỤC TIÊU: đọc tệp\n## Spec checklist\n- [ ] đọc tệp\n\
+         ## Decisions and constraints\nkhông có\n## Changed files\nnote.txt\n\
+         ## Verification ledger\nkhông có\n## Open hypotheses\nkhông có\n\
+         ## Blockers\nkhông có\n## Next steps\ntrả lời",
+    ));
     gateway.push(text_reply("đã xong"));
 
     let turn = session.prompt(text("đọc tệp"), None).await.expect("prompt");
@@ -404,4 +411,199 @@ async fn session_compact_endpoint_returns_a_record() {
         .await
         .expect("compact");
     assert!(compaction.is_some());
+}
+
+/// Bản tóm tắt hợp lệ đúng heading (M4 P1.2) cho các script gateway bên dưới.
+fn headed_summary(objective_line: &str) -> String {
+    format!(
+        "## Objective\n{objective_line}\n## Spec checklist\n- [ ] việc\n\
+         ## Decisions and constraints\nkhông có\n## Changed files\nkhông có\n\
+         ## Verification ledger\nkhông có\n## Open hypotheses\nkhông có\n\
+         ## Blockers\nkhông có\n## Next steps\nlàm tiếp"
+    )
+}
+
+#[tokio::test]
+async fn summary_request_reuses_the_main_prefix() {
+    let fixture = fixture(&[("note.txt", "hello\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    seed_history(&session, &gateway).await;
+    let items = session.items().expect("items");
+
+    let policy = context::ContextPolicy::from_settings(None, SessionMode::Autonomous, 1_048_576);
+    let system_main =
+        context::build_system_projected(&fixture.workspace, &items, None, "", &policy);
+    let mut state = context::ProjectionState::default();
+    let messages_main = context::build_messages_projected(
+        &fixture.workspace,
+        &items,
+        None,
+        &policy,
+        &mut state,
+        1_000,
+        &items.last().expect("last").1.turn_id().clone(),
+    );
+    let request = context::summary_request_on_prefix(
+        windagent_protocol::v3::CallId::new("summary-1".to_string()),
+        model_ref("mock-1"),
+        system_main.clone(),
+        messages_main.clone(),
+        &context::summary_instruction(),
+        false,
+    );
+    assert_eq!(
+        request.system, system_main,
+        "system phải dùng lại nguyên vẹn"
+    );
+    assert_eq!(
+        request.messages.len(),
+        messages_main.len() + 1,
+        "chỉ thêm đúng một user message chỉ thị ở cuối"
+    );
+    assert_eq!(
+        &request.messages[..messages_main.len()],
+        &messages_main[..],
+        "messages[..n] của summary phải byte-equal với request chính"
+    );
+    let instruction = &request.messages[messages_main.len()];
+    assert!(
+        instruction.parts.iter().any(|part| matches!(
+            part,
+            windagent_gateway::Part::Text(text) if *text == context::summary_instruction()
+        )),
+        "message cuối phải là summary_instruction: {instruction:?}"
+    );
+    assert!(
+        context::summary_instruction().contains("## Open hypotheses"),
+        "chỉ thị phải có heading Open hypotheses"
+    );
+    assert!(request.tools.is_empty());
+    assert_eq!(request.tool_choice, windagent_gateway::ToolChoice::None);
+}
+
+#[tokio::test]
+async fn inflated_summary_is_rejected_and_retried() {
+    let big = "x".repeat(30_000);
+    let fixture = fixture(&[("big.txt", &big)]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    session.set_context_window(1_048_576);
+    session
+        .set_mode(SessionMode::Autonomous, ModeSource::User)
+        .await
+        .expect("autonomous");
+
+    let gateway = ScriptedGateway::new();
+    gateway.push(tool_calls(&[("read_file", json!({"path": "big.txt"}))]));
+    gateway.push(tool_calls(&[("read_file", json!({"path": "big.txt"}))]));
+    gateway.push(text_reply("đã đọc"));
+    let turn = session
+        .prompt(text("đọc tệp lớn"), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run");
+    assert_eq!(outcome.state, TurnState::Completed);
+
+    let valid = headed_summary("đọc tệp lớn");
+    let inflated = format!("{valid}\n{}", "x".repeat(60_000));
+    assert!(
+        context::summary_has_required_headings(&inflated),
+        "bản phồng phải đủ heading để chỉ bị từ chối vì tiến triển"
+    );
+    let calls_before = gateway.call_count();
+    gateway.push(text_reply(&inflated));
+    gateway.push(text_reply(&valid));
+    let compaction = session
+        .compact_now(Arc::new(gateway.clone()))
+        .await
+        .expect("compact")
+        .expect("record after retry");
+    assert_eq!(compaction.summary, valid, "bản bị từ chối không được lưu");
+    let summary_calls = gateway.requests()[calls_before..]
+        .iter()
+        .filter(|request| matches!(request.tool_choice, windagent_gateway::ToolChoice::None))
+        .count();
+    assert_eq!(summary_calls, 2, "phồng thì thử lại đúng một lần");
+}
+
+#[tokio::test]
+async fn failed_summary_continues_with_hard_projection() {
+    let big = "x".repeat(20_000);
+    let fixture = fixture(&[("big.txt", &big)]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    session.set_context_window(1_048_576);
+    session
+        .set_mode(SessionMode::Autonomous, ModeSource::User)
+        .await
+        .expect("autonomous");
+
+    // Seed 9 lần đọc lớn để có kết quả cũ ngoài tập bảo vệ 8 kết quả gần nhất.
+    let gateway = ScriptedGateway::new();
+    for _ in 0..9 {
+        gateway.push(tool_calls(&[("read_file", json!({"path": "big.txt"}))]));
+    }
+    gateway.push(text_reply("seed xong"));
+    let turn = session
+        .prompt(text("đọc nhiều"), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("seed run");
+    assert_eq!(outcome.state, TurnState::Completed);
+
+    // Lượt kế: usage 140k đẩy qua ngưỡng compact 130k; mọi lần thử tóm tắt
+    // đều overflow → lượt đi tiếp với chiếu L3 thay vì chết.
+    let mut first = tool_calls(&[("read_file", json!({"path": "big.txt"}))]);
+    first.insert(0, ok(usage(140_000, 10)));
+    gateway.push(first);
+    for _ in 0..4 {
+        gateway.push(overflow_error());
+    }
+    gateway.push(text_reply("xong dù nén thất bại"));
+    let turn = session
+        .prompt(text("đọc tiếp"), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run");
+    assert_eq!(
+        outcome.state,
+        TurnState::Completed,
+        "tóm tắt thất bại không được làm chết lượt: {outcome:?}"
+    );
+    assert!(
+        session.compaction().expect("compaction").is_none(),
+        "không được lưu compaction record khi mọi lần thử đều hỏng"
+    );
+    let projection = session.projection_state().expect("projection");
+    assert_eq!(
+        projection.level,
+        context::ProjectionLevel::L3,
+        "thất bại phải buộc chiếu cứng L3"
+    );
+    let requests = gateway.requests();
+    let last_main = requests.last().expect("last request");
+    assert!(
+        request_text(last_main).contains("[masked:"),
+        "request sau thất bại phải chứa kết quả đã che:\n{}",
+        request_text(last_main)
+            .chars()
+            .take(2_000)
+            .collect::<String>()
+    );
+    let summary_calls = requests
+        .iter()
+        .filter(|request| matches!(request.tool_choice, windagent_gateway::ToolChoice::None))
+        .count();
+    assert!(
+        (1..=4).contains(&summary_calls),
+        "số lần thử tóm tắt có giới hạn, được {summary_calls}"
+    );
 }
