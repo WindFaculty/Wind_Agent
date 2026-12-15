@@ -884,8 +884,85 @@ def ensure_template(gib: int = 6) -> Path:
     return tpl
 
 
+def _pid_alive(pid: int) -> bool:
+    """True if a process with this pid is running. Never signals it: on
+    Windows os.kill(pid, 0) would terminate the process."""
+    if pid <= 0:
+        return False
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return False
+        return code.value == 259  # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(handle)
+
+
+def claim_task(run_dir: Path) -> bool:
+    """Claim a task for this process so two queues never run it at once.
+    Returns False when another live process holds the claim."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    claim = run_dir / ".claim"
+    for _ in range(2):
+        try:
+            fd = os.open(claim, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                owner = int(claim.read_text(encoding="utf-8").strip() or "0")
+            except (OSError, ValueError):
+                owner = 0
+            if owner == os.getpid() or _pid_alive(owner):
+                return owner == os.getpid()
+            try:
+                claim.unlink()  # stale claim of a dead process
+            except FileNotFoundError:
+                pass
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+        return True
+    return False
+
+
+def release_task(run_dir: Path) -> None:
+    claim = run_dir / ".claim"
+    try:
+        if int(claim.read_text(encoding="utf-8").strip() or "0") == os.getpid():
+            claim.unlink()
+    except (OSError, ValueError):
+        pass
+
+
 def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout: int,
              skip_eval: bool, keep_vm: bool, eval_only: bool = False) -> dict:
+    """Claimed wrapper around _run_task: a task held by another live queue
+    process is skipped (resolved None, claimed_by set) instead of rerun."""
+    run_dir = RUNS / task_id
+    if not claim_task(run_dir):
+        log(f"skip {task_id}: claimed by another queue process")
+        return {"task_id": task_id, "resolved": None, "claimed_by_other": True}
+    try:
+        return _run_task(task_id, agent_timeout, setup_timeout, eval_timeout,
+                         skip_eval, keep_vm, eval_only)
+    finally:
+        release_task(run_dir)
+
+
+def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout: int,
+              skip_eval: bool, keep_vm: bool, eval_only: bool = False) -> dict:
     # HOME/PAUSE holds new tasks (a running queue reloads this driver per
     # task) while tasks already running finish; delete it to resume.
     while (HOME / "PAUSE").exists():

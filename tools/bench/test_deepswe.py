@@ -1,6 +1,7 @@
 """Unit tests for tools/bench/deepswe.py (no harness/VM, temp dirs only)."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -544,3 +545,31 @@ class RmtreeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClaimTaskTest(unittest.TestCase):
+    def test_claim_is_exclusive_and_released(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            run_dir = Path(d) / "task"
+            self.assertTrue(deepswe.claim_task(run_dir))
+            self.assertTrue(deepswe.claim_task(run_dir))  # same process: still ours
+            deepswe.release_task(run_dir)
+            self.assertFalse((run_dir / ".claim").exists())
+
+    def test_live_foreign_claim_blocks_and_dead_claim_is_taken(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            run_dir = Path(d) / "task"
+            run_dir.mkdir()
+            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+            try:
+                (run_dir / ".claim").write_text(str(proc.pid), encoding="utf-8")
+                self.assertTrue(deepswe._pid_alive(proc.pid))
+                self.assertFalse(deepswe.claim_task(run_dir))
+            finally:
+                proc.kill()
+                proc.wait()
+            self.assertFalse(deepswe._pid_alive(proc.pid))
+            self.assertTrue(deepswe.claim_task(run_dir))
+            self.assertEqual((run_dir / ".claim").read_text(encoding="utf-8"), str(os.getpid()))
