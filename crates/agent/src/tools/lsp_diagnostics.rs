@@ -92,15 +92,65 @@ pub(super) async fn prepare(ctx: &ToolContext, change: &ChangeSet) -> Option<Pen
     })
 }
 
-pub(super) async fn after_commit(ctx: &ToolContext, pending: Option<Pending>) -> Vec<String> {
+/// New LSP errors the proposed (not yet committed) ChangeSet would introduce,
+/// computed by querying the service with each op's `new_bytes` text against
+/// the before-image captured by [`prepare`]. Empty when no LSP is attached,
+/// diagnostics are not attached, or a file has no proposed text (delete /
+/// pure rename destination).
+pub(super) async fn check_proposed(
+    ctx: &ToolContext,
+    pending: &Pending,
+    change: &ChangeSet,
+) -> Vec<String> {
+    if !pending.attach {
+        return Vec::new();
+    }
+    let service = &pending.service;
+    let results = join_all(pending.files.iter().filter(|file| !file.removed).map(
+        |file| async move {
+            let Some(before) = &file.before else {
+                return Vec::new();
+            };
+            let Some(text) = proposed_text(change, &file.path.display) else {
+                return Vec::new();
+            };
+            match diagnostics_for_text(ctx, service.as_ref(), file, text).await {
+                Some(after) => new_errors(&file.path.display, before, after),
+                None => Vec::new(),
+            }
+        },
+    ));
+    tokio::select! {
+        () = ctx.cancel.cancelled() => Vec::new(),
+        results = results => results.into_iter().flatten().collect(),
+    }
+}
+
+fn proposed_text(change: &ChangeSet, display: &str) -> Option<String> {
+    let op = change.ops.iter().find(|op| {
+        op.to
+            .as_deref()
+            .is_some_and(|to| path_string(to) == display)
+            || path_string(&op.path) == display
+    })?;
+    let bytes = op.new_bytes.as_ref()?;
+    Some(String::from_utf8_lossy(bytes).into_owned())
+}
+
+pub(super) async fn after_commit(
+    ctx: &ToolContext,
+    pending: Option<Pending>,
+    proposed: Option<Vec<String>>,
+) -> Vec<String> {
     let Some(Pending {
         service,
         files,
         attach,
     }) = pending
     else {
-        return Vec::new();
+        return proposed.unwrap_or_default();
     };
+    let proposed_known = proposed.is_some();
     let results = join_all(files.iter().map(|file| {
         let service = &service;
         async move {
@@ -123,6 +173,11 @@ pub(super) async fn after_commit(ctx: &ToolContext, pending: Option<Pending>) ->
                 .await;
                 return Vec::new();
             }
+            if proposed_known {
+                // Diagnostics already ran on the proposed text (identical to
+                // the committed text); do not query the server twice.
+                return Vec::new();
+            }
             let after = diagnostics(ctx, service.as_ref(), file).await;
             match (&file.before, after) {
                 (Some(before), Some(after)) => new_errors(&file.path.display, before, after),
@@ -130,10 +185,11 @@ pub(super) async fn after_commit(ctx: &ToolContext, pending: Option<Pending>) ->
             }
         }
     }));
-    tokio::select! {
+    let collected: Vec<String> = tokio::select! {
         () = ctx.cancel.cancelled() => Vec::new(),
         results = results => results.into_iter().flatten().collect(),
-    }
+    };
+    proposed.unwrap_or(collected)
 }
 
 fn budget(language: LspLanguage) -> Duration {
@@ -149,8 +205,17 @@ async fn diagnostics(
     service: &dyn LspService,
     file: &File,
 ) -> Option<Vec<Diagnostic>> {
+    let text = source(ctx, file).await?;
+    diagnostics_for_text(ctx, service, file, text).await
+}
+
+async fn diagnostics_for_text(
+    ctx: &ToolContext,
+    service: &dyn LspService,
+    file: &File,
+    text: String,
+) -> Option<Vec<Diagnostic>> {
     tokio::time::timeout(budget(file.language), async {
-        let text = source(ctx, file).await?;
         service
             .diagnostics(&ctx.workspace, &file.path.absolute, text)
             .await
