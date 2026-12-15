@@ -489,6 +489,8 @@ class BaseEnvTest(unittest.TestCase):
             self.assertEqual(env["DEEP_PAUSE_ON_PROVIDER_WAIT"], "1")
             self.assertEqual(env["DEEP_TURN_RETRIES"], "6")
             self.assertIn("WINDAGENT_GATEWAY_FIRST_BYTE_TIMEOUT_SECS=120", env["DEEP_HOST_ENV"])
+            self.assertIn("WINDAGENT_FINISH_GATE=1", env["DEEP_HOST_ENV"])
+            self.assertIn("WINDAGENT_TURN_DEADLINE_SECS=", env["DEEP_HOST_ENV"])
             with mock.patch.dict(os.environ, {"DEEP_WALL_CAP_SECS": "42", "DEEP_TURN_RETRIES": "2"}):
                 env = deepswe.base_env("t", "agent", p, p, p, 1800, 3600, 1800)
             self.assertEqual(env["DEEP_WALL_CAP_SECS"], "42")

@@ -626,7 +626,10 @@ def base_env(task_id: str, phase: str, ws: Path, out_dir: Path, vm_data: Path,
             "DEEP_HOST_ENV",
             "WINDAGENT_GATEWAY_FIRST_BYTE_TIMEOUT_SECS=120;"
             "WINDAGENT_GATEWAY_RETRY_BUDGET_SECS=600;"
-            "WINDAGENT_AGENT_STREAM_RETRY_BUDGET_SECS=900"),
+            "WINDAGENT_AGENT_STREAM_RETRY_BUDGET_SECS=900;"
+            # Autonomous run: verification gate + budget block (agent crate).
+            "WINDAGENT_FINISH_GATE=1;"
+            f"WINDAGENT_TURN_DEADLINE_SECS={agent_s}"),
     }
 
 
