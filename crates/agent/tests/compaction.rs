@@ -64,7 +64,7 @@ async fn prepared_summary_is_reused_when_it_still_covers_a_prefix() {
         .filter(|(seq, _)| *seq > compaction.covers_until_seq)
         .count();
     assert!(after_covers < items.len(), "nothing was covered");
-    let system = context::build_system(&fixture.workspace, Some(&compaction), "");
+    let system = context::build_system(&fixture.workspace, &items, Some(&compaction), "");
     assert!(system.contains("MỤC TIÊU: đọc tệp"), "{system}");
     let messages = context::build_messages(&fixture.workspace, &items, Some(&compaction));
     let expected: usize = items
@@ -79,7 +79,17 @@ async fn prepared_summary_is_reused_when_it_still_covers_a_prefix() {
             ) || matches!(item, windagent_agent::Item::AssistantMessage { text, .. } if !text.is_empty())
         })
         .count();
-    assert_eq!(messages.len(), expected);
+    // Brief K: the pinned first user message is kept even though the
+    // compaction record covers it, so it adds one message at the front.
+    assert_eq!(messages.len(), expected + 1, "{messages:?}");
+    assert!(
+        messages[0]
+            .parts
+            .iter()
+            .any(|part| matches!(part, windagent_gateway::Part::Text(text) if text == "đọc tệp")),
+        "first message must be the pinned task: {:?}",
+        messages[0]
+    );
 
     assert!(
         sink.updates()
@@ -295,7 +305,7 @@ async fn post_compaction_estimate_includes_system_and_tools_overhead() {
         .filter(|(_, item)| !matches!(item, windagent_agent::Item::Compaction { .. }))
         .map(|(_, item)| item.context_bytes())
         .sum();
-    let system_bytes = context::build_system(&fixture.workspace, None, "").len() as u64;
+    let system_bytes = context::build_system(&fixture.workspace, &items, None, "").len() as u64;
     let tools_bytes: u64 = session
         .tool_specs()
         .expect("specs")
