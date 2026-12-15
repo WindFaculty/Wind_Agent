@@ -303,7 +303,7 @@ pub fn grep(
     Ok(result)
 }
 
-fn truncate_preview(line: &str) -> String {
+pub fn truncate_preview(line: &str) -> String {
     const MAX: usize = 300;
     if line.chars().count() <= MAX {
         return line.to_string();
