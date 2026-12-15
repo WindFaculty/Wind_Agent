@@ -397,6 +397,58 @@ fn summary_prompt_has_the_structured_headings() {
     );
 }
 
+#[test]
+fn last_review_survives_compaction() {
+    let fixture = fixture(&[]);
+    let review_text = "REVIEW rev=3 verdict=fix-first findings=1 dropped=0 pre_existing=0 timeout=false raw=.windagent/review/rev-3.md\nF1 severity=Critical path=src/a.rs line=42 confidence=8 spec=\"must reject trailing commas\" claim=\"drops the empty input case silently\"";
+    let items = vec![
+        user_item(1, "turn-1", TASK, false),
+        call_item(
+            2,
+            "turn-1",
+            "rev1",
+            "request_review",
+            json!({"focus": "empty input"}).to_string(),
+        ),
+        result_item(3, "turn-1", "rev1", "request_review", review_text, false),
+        text_item(4, "turn-1", "review recorded, fixing next"),
+    ];
+
+    let pinned = context::pinned_state(&items);
+    let marker = pinned.last_review.as_ref().expect("last_review");
+    assert_eq!(marker.rev, 3);
+    assert_eq!(
+        marker.verdict,
+        windagent_agent::review::ReviewVerdict::FixFirst
+    );
+    assert_eq!(marker.findings.len(), 1);
+    assert_eq!(marker.findings[0].id, "F1");
+    assert_eq!(marker.raw.as_deref(), Some(".windagent/review/rev-3.md"));
+    let rendered = pinned.render();
+    assert!(
+        rendered.contains("rev=3 verdict=fix-first findings=1"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("F1 [Critical] src/a.rs:42 (8%): drops the empty input case silently"),
+        "{rendered}"
+    );
+
+    // Compaction phủ đúng seq của review result: dòng review vẫn hiện trong
+    // pinned block của system prompt.
+    let record = compaction(3);
+    let system = context::build_system(&fixture.workspace, &items, Some(&record), "");
+    assert!(
+        system.contains("### Review findings"),
+        "review section phai song sot sau compaction:\n{system}"
+    );
+    assert!(system.contains("rev=3 verdict=fix-first"), "{system}");
+    assert!(
+        system.contains("- raw: .windagent/review/rev-3.md"),
+        "{system}"
+    );
+}
+
 fn prompt_blocks(text: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text {
         text: text.to_string(),
