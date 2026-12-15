@@ -157,6 +157,22 @@ def _resolve_zip_top(src: Path, repo_name: str, base_commit: str) -> Path | None
     return dirs[0] if len(dirs) == 1 else None
 
 
+def _dockerfile_excludes(task: dict) -> list[str]:
+    """Patterns the Dockerfile appends to .git/info/exclude via echo/printf."""
+    if "dir" not in task:
+        return []
+    df = task["dir"] / "environment" / "Dockerfile"
+    if not df.is_file():
+        return []
+    text = df.read_text(encoding="utf-8").replace("\\\n", " ")
+    out: list[str] = []
+    for _, body in re.findall(r"(?:echo|printf)\s+(['\"])(.*?)\1\s*>>\s*\S*\.git/info/exclude", text):
+        for pattern in body.replace("\\n", "\n").splitlines():
+            if pattern.strip() and pattern.strip() not in out:
+                out.append(pattern.strip())
+    return out
+
+
 def prepare_snapshot(task: dict, target: Path) -> Path:
     src = RUNS / task["id"] / "src"
     top = _resolve_zip_top(src, task["repo_name"], task["base_commit"])
@@ -186,6 +202,11 @@ def prepare_snapshot(task: dict, target: Path) -> Path:
     (target / ".git" / "info").mkdir(parents=True, exist_ok=True)
     with open(target / ".git" / "info" / "exclude", "a", encoding="utf-8", newline="\n") as f:
         f.write("/.windagent/\n/.windagent-cache/\n/.windagent-synced\n")
+        # The image's own excludes (files its setup generates, e.g. dateutil's
+        # zoneinfo tarball): setup appends them in the guest, but the VM work
+        # tree is rebuilt from the host copy, so the host must carry them too.
+        for pattern in _dockerfile_excludes(task):
+            f.write(pattern + "\n")
     git(target, "add", "-A")
     git(target, "commit", "-q", "-m", "base snapshot")
     git(target, "tag", BASE_TAG)
@@ -364,7 +385,9 @@ def _dockerfile_steps(task: dict) -> list[str]:
             # Keep the rest of the RUN (e.g. the out-of-tree CTRF reporter
             # install): drop only the top-level `&&` segments of the
             # porcelain check, plus a then-dangling trailing `cd`.
-            parts = [p for p in _split_top_and(cmd) if "porcelain" not in p]
+            # ...but keep one that feeds untracked files into the excludes.
+            parts = [p for p in _split_top_and(cmd)
+                     if "porcelain" not in p or "info/exclude" in p]
             while parts and re.fullmatch(r"cd\s+\S+", parts[-1]):
                 parts.pop()
             if not parts:

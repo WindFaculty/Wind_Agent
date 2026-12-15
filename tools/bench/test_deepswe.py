@@ -96,6 +96,16 @@ class TaskEnvTest(unittest.TestCase):
             self.assertIn(deepswe.TASK_ENV_FILE, deepswe.agent_prompt(task))
 
 
+class DockerfileExcludesTest(unittest.TestCase):
+    def test_echo_and_printf_excludes_are_collected(self):
+        df = ("FROM x\nRUN echo 'a/b.tar.gz' >> .git/info/exclude\n"
+              "RUN echo \"lock.yaml\" >> /app/.git/info/exclude && true\n"
+              "RUN printf 'x\\ny\\n' >> .git/info/exclude\n")
+        with tempfile.TemporaryDirectory() as td:
+            task = fake_task(Path(td), df)
+            self.assertEqual(deepswe._dockerfile_excludes(task), ["a/b.tar.gz", "lock.yaml", "x", "y"])
+
+
 class TmpEnvTest(unittest.TestCase):
     def test_env_caches_under_tmp_move_to_var_tmp(self):
         df = "FROM x\nENV GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomodcache W=/tmp/work/x\n"
