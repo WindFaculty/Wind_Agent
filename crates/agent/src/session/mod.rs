@@ -72,6 +72,30 @@ pub const DEFAULT_STREAM_RETRY_BASE: Duration = Duration::from_secs(10);
 pub const DEFAULT_STREAM_RETRY_CAP: Duration = Duration::from_secs(300);
 /// Resume note required by DES-G3-035.
 pub const RESUME_NOTE: &str = "Lượt trước bị gián đoạn; kiểm tra trạng thái tệp trước khi tiếp tục";
+/// Env var enabling the autonomous finish gate + budget block for sessions
+/// created/loaded while it is set (Brief I); `1`/`true`/`yes`/`on` count.
+/// In-process callers use [`Session::set_finish_gate`] instead.
+pub const FINISH_GATE_ENV: &str = "WINDAGENT_FINISH_GATE";
+/// Env var with the per-turn wall-clock budget in seconds for sessions
+/// created/loaded while it is set (Brief I); shown as minutes left in the
+/// budget block. In-process callers use [`Session::set_turn_deadline_secs`].
+pub const TURN_DEADLINE_ENV: &str = "WINDAGENT_TURN_DEADLINE_SECS";
+
+fn finish_gate_from_env() -> bool {
+    std::env::var(FINISH_GATE_ENV).is_ok_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+fn turn_deadline_from_env() -> u64 {
+    std::env::var(TURN_DEADLINE_ENV)
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(0)
+}
 
 /// Result of a per-action policy evaluation (web_fetch hops, ACP fs calls).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -330,6 +354,11 @@ pub struct Session {
     stream_retry_base_ms: AtomicU64,
     stream_retry_cap_ms: AtomicU64,
     memory_enabled: AtomicBool,
+    /// Autonomous finish gate + budget block (Brief I); off for interactive
+    /// sessions. Set via [`Session::set_finish_gate`] or `WINDAGENT_FINISH_GATE`.
+    finish_gate: AtomicBool,
+    /// Per-turn wall-clock budget in seconds (Brief I); 0 = no deadline.
+    turn_deadline_secs: AtomicU64,
     /// Background-run options (DES-G5-306); `None` for interactive sessions.
     background: Mutex<Option<crate::permission::BackgroundOptions>>,
     /// First background `NeedsApproval` verdict of the current turn.
@@ -414,6 +443,8 @@ impl Session {
             stream_retry_base_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BASE.as_millis() as u64),
             stream_retry_cap_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_CAP.as_millis() as u64),
             memory_enabled: AtomicBool::new(true),
+            finish_gate: AtomicBool::new(finish_gate_from_env()),
+            turn_deadline_secs: AtomicU64::new(turn_deadline_from_env()),
             background: Mutex::new(None),
             background_pending: Mutex::new(None),
             usage_input_total: AtomicU64::new(0),
@@ -660,6 +691,8 @@ impl Session {
             stream_retry_base_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BASE.as_millis() as u64),
             stream_retry_cap_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_CAP.as_millis() as u64),
             memory_enabled: AtomicBool::new(true),
+            finish_gate: AtomicBool::new(finish_gate_from_env()),
+            turn_deadline_secs: AtomicU64::new(turn_deadline_from_env()),
             background: Mutex::new(None),
             background_pending: Mutex::new(None),
             usage_input_total: AtomicU64::new(0),
@@ -1216,6 +1249,31 @@ impl Session {
         if max_steps > 0 {
             self.max_steps.store(max_steps, Ordering::SeqCst);
         }
+    }
+
+    /// Autonomous finish gate + budget block (Brief I). Off by default;
+    /// benchmark/autonomous harnesses enable it via [`Self::set_finish_gate`]
+    /// or the `WINDAGENT_FINISH_GATE` env var at session create/load.
+    #[must_use]
+    pub fn finish_gate(&self) -> bool {
+        self.finish_gate.load(Ordering::SeqCst)
+    }
+
+    pub fn set_finish_gate(&self, on: bool) {
+        self.finish_gate.store(on, Ordering::SeqCst);
+    }
+
+    /// Per-turn wall-clock budget (Brief I); `None` means no deadline.
+    /// Set via [`Self::set_turn_deadline_secs`] or `WINDAGENT_TURN_DEADLINE_SECS`.
+    #[must_use]
+    pub fn turn_deadline_secs(&self) -> Option<u64> {
+        let secs = self.turn_deadline_secs.load(Ordering::SeqCst);
+        (secs > 0).then_some(secs)
+    }
+
+    pub fn set_turn_deadline_secs(&self, secs: Option<u64>) {
+        self.turn_deadline_secs
+            .store(secs.unwrap_or(0), Ordering::SeqCst);
     }
 
     /// Default timeout for `run_command` calls that omit `timeout_s`
@@ -2529,7 +2587,7 @@ impl Session {
         // DES-G5-109: `Stop` fires on normal or error turn completion (not cancel/interrupt).
         if matches!(state, TurnState::Completed | TurnState::Failed) {
             let runner = self.tool_hook_runner();
-            let _ = runner
+            let outcome = runner
                 .on_stop(
                     crate::hooks::StopHookInput {
                         session_id: self.id(),
@@ -2540,6 +2598,12 @@ impl Session {
                     &CancellationToken::new(),
                 )
                 .await;
+            // Brief I: keep hook context as a Note; it never blocks completion.
+            if let Some(ctx) = outcome.additional_context
+                && !ctx.trim().is_empty()
+            {
+                let _ = self.record_hook_context(turn_id, ctx).await;
+            }
         }
         // DES-G5-203: if a spec task launched for this turn is still `running`
         // when the turn ends, reset it to `pending` and emit `SpecUpdated`.

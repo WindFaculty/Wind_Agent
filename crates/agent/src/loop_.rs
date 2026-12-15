@@ -9,7 +9,8 @@ use futures_util::StreamExt;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::{
-    FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest, ToolChoice, Usage,
+    FinishReason, GatewayError, Message, ModelEvent, ModelGateway, ModelRequest, Part, Role,
+    ToolChoice, Usage,
 };
 use windagent_policy::{Decision, action_hash, evaluate};
 use windagent_protocol::v3::{
@@ -221,6 +222,10 @@ impl Session {
     {
         let mut step = 1usize;
         let mut empty_or_truncated_streak = 0usize;
+        // Brief I: stale set the finish gate already fired for in this turn;
+        // a second final answer for the same set always completes.
+        let mut finish_gate_fired_for: Option<Vec<String>> = None;
+        let turn_started = tokio::time::Instant::now();
         let mut pinned_model: Option<windagent_protocol::v3::ModelRef> = None;
         let mut pinned_protocol: Option<windagent_protocol::v3::Protocol> = None;
         self.reset_turn_plan(turn_id);
@@ -297,6 +302,10 @@ impl Session {
                     self.max_steps()
                 )));
             }
+            // Brief I graceful cap: the last allowed step goes out without
+            // tools and completes with the model's text instead of failing.
+            let max_steps = self.max_steps();
+            let is_last_step = max_steps > 0 && step >= max_steps;
             let tokens = self.estimated_tokens()?;
             let thresholds = self.thresholds();
             if tokens >= thresholds.prepare && tokens < thresholds.compact {
@@ -349,11 +358,45 @@ impl Session {
             let extra = context::build_system_extra(&context::SystemExtraSegments {
                 memory: memory_segment.as_deref(), // F7 plugs persistent memory summary here.
                 skills_catalog: skills_catalog.as_deref(),
-                mode_instructions: crate::prompt::mode_instructions(self.mode()?),
+                mode_instructions: crate::prompt::mode_instructions(
+                    self.mode()?,
+                    self.vm_exec().is_some(),
+                ),
             });
             let system = context::build_system(self.workspace(), compaction.as_ref(), &extra);
-            let messages = context::build_messages(self.workspace(), &items, compaction.as_ref());
-            let tools = self.tool_specs()?;
+            let mut messages =
+                context::build_messages(self.workspace(), &items, compaction.as_ref());
+            // Brief I: ephemeral suffixes built per request, never persisted,
+            // so history and the prompt-cache prefix stay unchanged.
+            let mut ephemeral: Vec<Message> = Vec::new();
+            if self.finish_gate() {
+                let stale_count = crate::verification::stale_paths(&items, turn_id).len();
+                let minutes_left = self
+                    .turn_deadline_secs()
+                    .map(|secs| secs.saturating_sub(turn_started.elapsed().as_secs()) / 60);
+                if let Some(block) =
+                    crate::verification::budget_block(step, max_steps, stale_count, minutes_left)
+                {
+                    ephemeral.push(Message {
+                        role: Role::User,
+                        parts: vec![Part::Text(block)],
+                    });
+                }
+            }
+            if is_last_step {
+                ephemeral.push(Message {
+                    role: Role::User,
+                    parts: vec![Part::Text(
+                        crate::verification::FINAL_STEP_MESSAGE.to_string(),
+                    )],
+                });
+            }
+            messages.extend(ephemeral.clone());
+            let tools = if is_last_step {
+                Vec::new()
+            } else {
+                self.tool_specs()?
+            };
             // Measure the fixed request overhead (system without the
             // compaction summary, plus serialized tool specs) so
             // post-compaction estimates include it; estimates add the
@@ -437,7 +480,11 @@ impl Session {
                 system,
                 messages,
                 tools,
-                tool_choice: ToolChoice::Auto,
+                tool_choice: if is_last_step {
+                    ToolChoice::None
+                } else {
+                    ToolChoice::Auto
+                },
                 max_output_tokens: None,
                 temperature: None,
                 reasoning_effort: None,
@@ -512,6 +559,7 @@ impl Session {
                                         &fresh_items,
                                         fresh_compaction.as_ref(),
                                     );
+                                    base_request.messages.extend(ephemeral.clone());
                                     let fixed_system =
                                         context::build_system(self.workspace(), None, &extra);
                                     self.record_request_overhead(
@@ -604,6 +652,29 @@ impl Session {
             }
             if end.tool_calls.is_empty() {
                 if !end.text_empty && !end.truncated {
+                    // Brief I finish gate: edits without a passing check
+                    // after them (or a masked last check) bounce the final
+                    // answer back once per exact stale set.
+                    if self.finish_gate() && max_steps.saturating_sub(step) >= 3 {
+                        let analysis = crate::verification::analyze_turn(&self.items()?, turn_id);
+                        if analysis.has_edits
+                            && (!analysis.stale.is_empty() || analysis.last_masked)
+                            && finish_gate_fired_for.as_deref() != Some(analysis.stale.as_slice())
+                        {
+                            finish_gate_fired_for = Some(analysis.stale.clone());
+                            self.complete_item(Item::Note {
+                                item_id: new_item_id(),
+                                turn_id: turn_id.clone(),
+                                text: crate::verification::gate_note_text(
+                                    &analysis.stale,
+                                    analysis.last_masked,
+                                ),
+                            })
+                            .await?;
+                            step += 1;
+                            continue;
+                        }
+                    }
                     if let Some(plan) = self.take_turn_plan(turn_id) {
                         self.record_plan_proposed(plan, Some(turn_id)).await?;
                     }
@@ -621,6 +692,14 @@ impl Session {
                 continue;
             }
             empty_or_truncated_streak = 0;
+            // Brief I graceful cap: tool calls from the last step are ignored
+            // and the turn completes with the reply text instead of failing.
+            if is_last_step {
+                if let Some(plan) = self.take_turn_plan(turn_id) {
+                    self.record_plan_proposed(plan, Some(turn_id)).await?;
+                }
+                return Ok(LoopEnd::Completed);
+            }
             match self
                 .execute_tool_calls(turn_id, &end.tool_calls, cancel)
                 .await?
