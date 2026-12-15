@@ -5,6 +5,7 @@
 //! async; policy is evaluated by the agent loop before a tool runs.
 
 pub mod activate_skill;
+pub mod artifact;
 pub mod browser;
 mod edit_tools;
 mod exec_tool;
@@ -12,6 +13,7 @@ mod file_tools;
 mod lsp;
 mod lsp_diagnostics;
 mod memory;
+pub mod scratchpad;
 mod spawn_agent;
 mod todo;
 mod web_fetch;
@@ -402,6 +404,11 @@ impl ToolRegistry {
         }
         registry.register(Arc::new(spawn_agent::SpawnAgent));
         registry.register(Arc::new(todo::TodoWrite));
+        // P1.4: registered normally for now; ToolProfile filtering (P2.1)
+        // will gate `scratchpad_write` to Autonomous (read_artifact stays
+        // useful interactively).
+        registry.register(Arc::new(artifact::ReadArtifact));
+        registry.register(Arc::new(scratchpad::ScratchpadWrite));
         registry.register_m3a_tools();
         registry
     }
