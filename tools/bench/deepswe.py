@@ -394,6 +394,11 @@ def _dockerfile_steps(task: dict) -> list[str]:
                 continue
             cmd = " && ".join(parts)
         cmd = cmd.replace("cd /app", "cd /tmp/work").replace("/app/", "/tmp/work/")
+        if "repo.mongodb.org" in cmd:
+            # The guest's Ubuntu (26.04) is newer than any MongoDB 7.0 apt
+            # suite; use the 22.04 one the image's base could resolve (eicrud).
+            cmd = cmd.replace("$(lsb_release -cs)", "jammy").replace(
+                '$(. /etc/os-release && echo "$ID")', "ubuntu")
         cmd = re.sub(r"\b(pip3? install)\b(?! --break-system-packages)",
                      r"\1 --break-system-packages", cmd)
         steps.append(cmd)
