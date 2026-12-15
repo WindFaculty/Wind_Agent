@@ -20,6 +20,8 @@ pub mod scratchpad;
 pub mod search_symbol;
 mod spawn_agent;
 pub mod submit;
+pub mod test_report;
+pub mod test_tool;
 mod todo;
 mod web_fetch;
 mod web_search;
@@ -511,6 +513,11 @@ impl ToolRegistry {
         registry.register(Arc::new(edit_tools::EditTool));
         registry.register(Arc::new(edit_tools::WriteFile));
         registry.register(Arc::new(exec_tool::RunCommand));
+        // P3.3: run_tests đăng ký mặc định, tắt bằng WINDAGENT_TEST_TOOL=0;
+        // ToolProfile lọc quyền theo hồ sơ (Autonomous/Interactive).
+        if test_tool::enabled_from_env() {
+            registry.register(Arc::new(test_tool::RunTests));
+        }
         if !web_tools_disabled {
             registry.register(Arc::new(web_fetch::WebFetch::new()));
             registry.register(Arc::new(web_search::WebSearch::new()));
