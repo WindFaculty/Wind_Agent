@@ -13,9 +13,10 @@
 //! Ledger kiểm chứng (CT-4) hiện suy thuần từ items đã persist trong
 //! `verification.rs` và chỉ join các lời gọi `run_command`; việc nối
 //! `run_tests` (nguồn `RunTests`) thuộc P4.3 — xem báo cáo phase.
-//! `baseline: true` trừ lỗi pristine: VM dùng `/opt/windagent/pristine`
-//! của snapshot (P3.6) khi có mặt, host báo "baseline unavailable" tường
-//! minh cho tới khi P3.4 thêm `PristineTree` (git worktree fallback).
+//! `baseline: true` trừ lỗi pristine qua abstraction `PristineTree`
+//! của P3.4: VM dùng `/opt/windagent/pristine` của snapshot (P3.6) khi
+//! có mặt, host dùng detached worktree tại commit gốc; vắng cây thì
+//! báo "baseline unavailable" tường minh thay vì đoán.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -43,10 +44,10 @@ pub const DEFAULT_MAX_FAILURES: usize = 10;
 const MAX_FAILURES_CAP: usize = 50;
 /// Trần số tệp test được chọn ở `scope: touched`.
 const TOUCHED_CAP: usize = 20;
-/// Thư mục pristine trong guest do snapshot tạo (P3.6).
-const GUEST_PRISTINE_DIR: &str = "/opt/windagent/pristine";
-/// Marker dòng xác nhận pristine tồn tại trong guest.
-const PRISTINE_MARKER: &str = "__windagent_pristine_present__";
+/// Thư mục pristine trong guest và marker kiểm tra (định nghĩa chung ở
+/// `probe_tool`, P3.4; alias chỉ cho các test fake VM trong module này).
+#[cfg(test)]
+use crate::tools::probe_tool::{GUEST_PRISTINE_DIR, PRISTINE_MARKER};
 
 /// Runner tường minh model truyền; `auto` suy từ repo.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -217,9 +218,14 @@ impl Tool for RunTests {
                             "baseline: unavailable — {reason} Failures below are the current tree's, NOT baseline-subtracted."
                         ));
                     }
-                    PristineState::Present => {
-                        let pristine_command =
-                            format!("cd {GUEST_PRISTINE_DIR} && {}", selection.command);
+                    PristineState::Present(tree) => {
+                        let pristine_command = crate::tools::probe_tool::wrap_for_tree(
+                            crate::tools::probe_tool::session_shell(ctx),
+                            &tree.display_path(),
+                            &crate::tools::probe_tool::current_tree_display(ctx),
+                            &[],
+                            &selection.command,
+                        );
                         match run_synthesized(ctx, &pristine_command, timeout_s, selection.runner)
                             .await
                         {
@@ -230,7 +236,8 @@ impl Tool for RunTests {
                                 );
                                 let subtracted = run.report.failures.len() - new.len();
                                 baseline_note = Some(format!(
-                                    "baseline: subtracted {subtracted} pre-existing failure(s) from pristine ({GUEST_PRISTINE_DIR}); {} new failure(s) below.",
+                                    "baseline: subtracted {subtracted} pre-existing failure(s) from pristine ({}); {} new failure(s) below.",
+                                    tree.display_path(),
                                     new.len()
                                 ));
                                 failures_to_show = new.clone();
@@ -543,33 +550,23 @@ fn missing_binary_hint(runner: Runner, text: &str) -> Option<String> {
 }
 
 enum PristineState {
-    Present,
+    Present(crate::tools::probe_tool::PristineTree),
     Absent(String),
     Cancelled(ToolOutcome),
 }
 
-/// Cây pristine có sẵn không: VM thì thư mục do snapshot tạo (P3.6),
-/// host thì chưa có abstraction cho tới P3.4 — báo tường minh, không đoán.
+/// Cây pristine qua abstraction dùng chung của P3.4 (`probe_tool`):
+/// VM là thư mục snapshot tạo (P3.6), host là detached worktree tại
+/// commit gốc. Vắng cây thì lý do tường minh, không đoán đường dẫn.
 async fn pristine_state(ctx: &ToolContext) -> PristineState {
-    if ctx.vm.is_none() {
-        return PristineState::Absent(
-            "no pristine checkout is available in host sessions yet (P3.4 PristineTree adds the git-worktree fallback); VM sessions use /opt/windagent/pristine when the setup snapshot created it."
-                .to_string(),
-        );
-    }
-    let probe = format!("test -d {GUEST_PRISTINE_DIR} && echo {PRISTINE_MARKER}");
-    let delegated = RunCommand
-        .execute(ctx, json!({"command": probe, "timeout_s": 30}))
-        .await;
-    if delegated.cancelled {
-        return PristineState::Cancelled(delegated);
-    }
-    if delegated.text.contains(PRISTINE_MARKER) {
-        PristineState::Present
-    } else {
-        PristineState::Absent(format!(
-            "{GUEST_PRISTINE_DIR} does not exist in this VM (the setup snapshot did not create a pristine checkout)."
-        ))
+    match crate::tools::probe_tool::ensure_pristine(ctx).await {
+        Ok(tree) => PristineState::Present(tree),
+        Err(crate::tools::probe_tool::EnsurePristineError::Cancelled(outcome)) => {
+            PristineState::Cancelled(outcome)
+        }
+        Err(crate::tools::probe_tool::EnsurePristineError::Absent(reason)) => {
+            PristineState::Absent(reason)
+        }
     }
 }
 
@@ -939,7 +936,7 @@ mod tests {
                         String::new()
                     },
                 )
-            } else if command.starts_with(&format!("cd {GUEST_PRISTINE_DIR}")) {
+            } else if command.contains(GUEST_PRISTINE_DIR) {
                 (self.pristine.0, self.pristine.1.clone())
             } else {
                 (self.current.0, self.current.1.clone())
@@ -1346,7 +1343,8 @@ mod tests {
         assert!(
             recorded
                 .iter()
-                .any(|command| command.starts_with(&format!("cd {GUEST_PRISTINE_DIR}"))),
+                .any(|command| command.contains(GUEST_PRISTINE_DIR)
+                    && command.contains("python -m pytest")),
             "{recorded:?}"
         );
     }
@@ -1355,15 +1353,17 @@ mod tests {
     async fn baseline_without_pristine_is_explicit_not_guessed() {
         let (dir, workspace) = test_workspace(&[("pyproject.toml", "[project]\n")]);
         let session = test_session(Arc::clone(&workspace), dir.path().join("session.jsonl")).await;
-        // Host không VM: P3.3 chưa có PristineTree (P3.4) nên phải báo
-        // unavailable tường minh thay vì đoán đường dẫn.
+        // Host không VM và không phải git checkout: PristineTree (P3.4)
+        // phải báo unavailable tường minh thay vì đoán đường dẫn.
         let ctx = tool_context(Arc::clone(&session), Arc::clone(&workspace), None);
         match pristine_state(&ctx).await {
             PristineState::Absent(reason) => {
-                assert!(reason.contains("P3.4"), "{reason}");
+                // Workspace tạm không phải git checkout: host fallback
+                // của P3.4 báo rõ lý do + hành động, không bịa đường dẫn.
                 assert!(reason.contains("no pristine checkout"), "{reason}");
+                assert!(reason.contains("git"), "{reason}");
             }
-            _ => panic!("host không có pristine trong P3.3"),
+            _ => panic!("host không có pristine khi workspace không phải git"),
         }
     }
 
