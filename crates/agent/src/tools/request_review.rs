@@ -6,10 +6,11 @@
 //! kẹp) do host dựng trong `spawn_inner` và thay `task` thành văn bản
 //! reviewer — cha không chọn hay sửa được phần reviewer nhìn thấy.
 //!
-//! Kết quả trả về là marker tối thiểu (CT-5): verdict suy từ dòng
-//! `VERDICT:` của output thô, timeout/host-error không bao giờ thành
-//! `ready`. Output thô được lưu ở `.windagent/review/rev-<n>.md`; parse
-//! finding đầy đủ và lọc false-positive thuộc P5.2.
+//! Kết quả trả về là marker gọn (CT-5, ≤4 KiB): output thô được parse
+//! theo skeleton rồi validate 13 rule host (`review::parse` +
+//! `review::validate` — đường dẫn/spec/confidence/dedupe/cap/override);
+//! cha chỉ thấy marker, output thô lưu ở `.windagent/review/rev-<n>.md`.
+//! Timeout/host-error không bao giờ thành `ready`.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -20,7 +21,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use windagent_protocol::v3::{SessionMode, ToolKind};
 
-use crate::review::{ReviewMarker, ReviewVerdict, parse_verdict_line};
+use crate::review::packet::{DiffData, collect_review_input};
+use crate::review::parse::parse_review;
+use crate::review::validate::{ValidateCtx, validate_review};
+use crate::review::{MAX_MARKER_BYTES, ReviewMarker, ReviewVerdict};
 use crate::session::Item;
 use crate::subagent::{
     AgentTarget, Isolation, ReviewSpawn, SpawnLimits, SpawnOutcome, SpawnRequest, SubagentService,
@@ -92,15 +96,41 @@ fn write_raw_artifact(dir: &Path, rev: u32, text: &str) -> Option<String> {
     Some(format!(".windagent/review/{name}"))
 }
 
-/// Chạy một lần review qua service và map về kết quả tool: lỗi host/timeout
-/// là kết quả lỗi kèm partial text, hủy là cancelled, còn lại là marker tối
-/// thiểu. Tách khỏi `execute` để test bằng fake service không cần dựng
-/// Session — request vẫn chứa `Arc<Session>` cha như đường thật.
+/// Cắt text lỗi (marker + partial text của reviewer) xuống trần marker
+/// bằng cách giữ đầu và cuối (cuối chứa dòng timeout nếu có), trên biên ký
+/// tự UTF-8. Text ngắn đi qua nguyên vẹn như trước.
+fn fit_to_marker_cap(text: String) -> String {
+    if text.len() <= MAX_MARKER_BYTES {
+        return text;
+    }
+    const SEP: &str = "\n[... reviewer output truncated ...]\n";
+    let avail = MAX_MARKER_BYTES.saturating_sub(SEP.len());
+    let mut head_end = avail / 2;
+    while head_end > 0 && !text.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+    let mut tail_start = text.len().saturating_sub(avail - head_end);
+    while tail_start < text.len() && !text.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+    format!("{}{SEP}{}", &text[..head_end], &text[tail_start..])
+}
+
+/// Chạy một lần review qua service và map về kết quả tool: parse output thô
+/// theo skeleton, validate 13 rule host, dựng marker gọn (≤4 KiB); lỗi
+/// host/timeout là kết quả lỗi kèm partial text đã cắt, hủy là cancelled.
+/// Tách khỏi `execute` để test bằng fake service không cần dựng Session —
+/// request vẫn chứa `Arc<Session>` cha như đường thật. `requirements` và
+/// `changed_files` suy từ items của phiên cha (qua `collect_review_input`
+/// ở `execute`, diff rỗng thì rơi về đường đã sửa trong phiên).
 async fn run_review(
     service: Arc<dyn SubagentService>,
     request: SpawnRequest,
     artifact_dir: &Path,
     rev: u32,
+    requirements: &str,
+    changed_files: &[String],
+    workspace_root: &Path,
 ) -> ToolOutcome {
     let outcome: SpawnOutcome = match service.spawn(request).await {
         Ok(outcome) => outcome,
@@ -117,24 +147,34 @@ async fn run_review(
     }
     let raw = write_raw_artifact(artifact_dir, rev, &outcome.text);
     let timeout = outcome.text.contains(TIMEOUT_TEXT);
+    let parsed = parse_review(&outcome.text);
+    let validated = validate_review(
+        &parsed,
+        &ValidateCtx {
+            workspace_root,
+            requirements,
+            changed_files,
+        },
+    );
     let verdict = if timeout || outcome.is_error {
         ReviewVerdict::Invalid
     } else {
-        parse_verdict_line(&outcome.text).unwrap_or(ReviewVerdict::Invalid)
+        validated.verdict
     };
     let marker = ReviewMarker {
         rev,
         verdict,
-        findings: Vec::new(),
-        dropped: 0,
-        pre_existing: 0,
+        findings: validated.findings,
+        dropped: validated.dropped,
+        pre_existing: validated.pre_existing,
         timeout,
         raw,
     };
     let line = marker.render_line();
     if outcome.is_error {
-        // Timeout/lỗi: partial text đi kèm marker invalid, không bao giờ ready.
-        ToolOutcome::error(format!("{line}\n{}", outcome.text))
+        // Timeout/lỗi: partial text đi kèm marker invalid (đã cắt ≤4 KiB),
+        // không bao giờ ready.
+        ToolOutcome::error(fit_to_marker_cap(format!("{line}\n{}", outcome.text)))
             .with_untrusted(outcome.untrusted_source)
     } else {
         ToolOutcome::ok(line).with_untrusted(outcome.untrusted_source)
@@ -146,7 +186,7 @@ impl Tool for RequestReview {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "request_review".to_string(),
-            description: "Request an independent review of the changes made in this session. The host builds the review packet itself (requirements, checklist, verification ledger, changed files, capped BASE..HEAD diff); you cannot choose or edit what the reviewer sees. The reviewer is a fresh read-only child agent (Plan mode, read-only tools, capped steps and wall clock): it cannot run commands or edit files, so it judges the diff and the recorded test evidence. Returns a compact REVIEW marker (rev, verdict, timeout, raw artifact path); the full reviewer output is saved at the raw= path, not returned inline. Fix Critical and Important findings before finishing, then re-run your probes; use `since` (e.g. rev-3) for a scoped re-review of the fixes after a previous review. `focus` is one optional line naming the spec sentence or risk you care most about. A timeout is an error result, never a ready verdict.".to_string(),
+            description: "Request an independent review of the changes made in this session. The host builds the review packet itself (requirements, checklist, verification ledger, changed files, capped BASE..HEAD diff); you cannot choose or edit what the reviewer sees. The reviewer is a fresh read-only child agent (Plan mode, read-only tools, capped steps and wall clock): it cannot run commands or edit files, so it judges the diff and the recorded test evidence. Returns a compact REVIEW marker (rev, verdict, validated findings, dropped/pre_existing counts, timeout, raw artifact path); the host parses the reviewer's structured findings and drops any that cite no spec sentence, point at a missing/out-of-range file:line, lack a counterexample or fix, have confidence below 5, duplicate another, or exceed the cap of 6 - read the raw= file if you need the reviewer's full reasoning, blind cases and declined-to-judge list. Fix Critical and Important findings before finishing, then re-run your probes; use `since` (e.g. rev-3) for a scoped re-review of the fixes after a previous review. `focus` is one optional line naming the spec sentence or risk you care most about. A timeout is an error result, never a ready verdict.".to_string(),
             parameters: params_schema::<RequestReviewParams>(),
             kind: ToolKind::Agent,
             default_policy: DefaultPolicy::Auto,
@@ -202,11 +242,15 @@ impl Tool for RequestReview {
             };
             let focus = clean_focus(params.focus);
             let since = clean_since(params.since);
-            let rev = ctx
-                .session
-                .items()
-                .map(|items| next_rev(&items))
-                .unwrap_or(1);
+            let items = ctx.session.items().unwrap_or_default();
+            let rev = next_rev(&items);
+            // Requirements + changed set cho validate host: cùng nguồn với
+            // packet mà host dựng ở spawn (diff rỗng → rơi về files đã sửa
+            // trong phiên). Items đọc hỏng thì cả hai rỗng — finding không
+            // trích được spec sẽ bị validate loại thay vì đoán.
+            let review_input =
+                collect_review_input(&items, DiffData::default(), &focus, since.as_deref());
+            let workspace_root = ctx.workspace.root().to_path_buf();
             let request = SpawnRequest {
                 target: AgentTarget::Internal,
                 // Host thay task bằng văn bản reviewer + packet khi review
@@ -222,8 +266,17 @@ impl Tool for RequestReview {
                 tool_call_id: ctx.tool_call_id.clone(),
                 cancel: ctx.cancel.clone(),
             };
-            let artifact_dir = ctx.workspace.root().join(".windagent").join("review");
-            run_review(service, request, &artifact_dir, rev).await
+            let artifact_dir = workspace_root.join(".windagent").join("review");
+            run_review(
+                service,
+                request,
+                &artifact_dir,
+                rev,
+                &review_input.spec,
+                &review_input.changed_files,
+                &workspace_root,
+            )
+            .await
         })
     }
 }
@@ -446,6 +499,120 @@ mod tests {
             "{}",
             outcome.text
         );
+    }
+
+    #[tokio::test]
+    async fn result_is_compact_and_raw_artifact_written() {
+        let (dir, workspace) = test_workspace();
+        let root = workspace.root().to_path_buf();
+        for (rel, body) in [
+            ("src/a.rs", "one\ntwo\nthree\n"),
+            ("src/b.rs", "one\ntwo\n"),
+        ] {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+            std::fs::write(&path, body).expect("write fixture");
+        }
+        let session = test_session(
+            Arc::clone(&workspace),
+            dir.path().join("session.jsonl"),
+            Some(SessionMode::Autonomous),
+        )
+        .await;
+        let requirements = "WHEN the widget is configured THEN it must render with the \
+                            default theme and raise WidgetError on an invalid name.";
+        let padding = "PADDING ".repeat(7_000);
+        let long_claim = "Configured widget renders the wrong theme. ".repeat(12);
+        let reply = format!(
+            "## Blind cases\n{padding}\n## Findings\n\
+             F1 severity=Critical\n\
+             spec=\"it must render with the default theme\"\n\
+             location=src/a.rs:2\n\
+             claim={long_claim}\n\
+             counterexample=configured widget -> wrong theme=dark, expected theme=default\n\
+             fix=Use the default theme when nothing is configured.\n\
+             confidence=9\n\
+             false-positive=Dark is not a configured default here.\n\
+             F2 severity=Important\n\
+             spec=\"raise WidgetError on an invalid name\"\n\
+             location=src/b.rs:1\n\
+             claim=An invalid name is accepted silently instead of raising WidgetError.\n\
+             counterexample=name=\"???\" -> wrong accepted, expected WidgetError\n\
+             fix=Validate the name and raise WidgetError.\n\
+             confidence=7\n\
+             false-positive=Validation is not delegated to the caller.\n\
+             ## Declined to judge\n- Legacy migration - out of scope.\n\
+             VERDICT: fix-first\n"
+        );
+        assert!(reply.len() > 50 * 1024, "raw khoảng {}", reply.len());
+        let captured = Arc::new(Mutex::new(None));
+        let fake = Arc::new(FakeService {
+            captured,
+            reply,
+            reply_is_error: false,
+        });
+        let service: Arc<dyn SubagentService> = fake;
+        let artifact_dir = root.join(".windagent").join("review");
+        let changed = vec!["src/a.rs".to_string(), "src/b.rs".to_string()];
+        let request = SpawnRequest {
+            target: AgentTarget::Internal,
+            task: String::new(),
+            model_ref: None,
+            mode: Some(SessionMode::Plan),
+            isolation: Isolation::Shared,
+            limits: SpawnLimits::review_from_env(),
+            review: Some(ReviewSpawn {
+                focus: String::new(),
+                since: None,
+            }),
+            parent: Arc::clone(&session),
+            parent_turn_id: TurnId::new("turn-1"),
+            tool_call_id: ToolCallId::from("call-1"),
+            cancel: CancellationToken::new(),
+        };
+        let outcome = run_review(
+            service,
+            request,
+            &artifact_dir,
+            1,
+            requirements,
+            &changed,
+            &root,
+        )
+        .await;
+
+        assert!(!outcome.is_error, "{}", outcome.text);
+        assert!(
+            outcome.text.len() <= MAX_MARKER_BYTES,
+            "marker {} byte vượt trần: {}",
+            outcome.text.len(),
+            outcome.text
+        );
+        assert!(
+            outcome.text.contains("verdict=fix-first") && outcome.text.contains("findings=2"),
+            "{}",
+            outcome.text
+        );
+        assert!(
+            outcome.text.contains("raw=.windagent/review/rev-1.md"),
+            "{}",
+            outcome.text
+        );
+        assert!(
+            !outcome.text.contains("PADDING"),
+            "padding thô không được vào marker: {}",
+            outcome.text
+        );
+
+        // Raw artifact đầy đủ dưới .windagent/review với .gitignore `*`.
+        let raw_path = artifact_dir.join("rev-1.md");
+        let raw = std::fs::read_to_string(&raw_path).expect("raw artifact written");
+        assert!(raw.len() > 50 * 1024, "raw {} byte", raw.len());
+        assert!(raw.contains("PADDING"), "raw giữ nguyên output reviewer");
+        assert!(raw.contains("VERDICT: fix-first"), "{raw}");
+        let gitignore =
+            std::fs::read_to_string(artifact_dir.join(".gitignore")).expect("scoped gitignore");
+        assert_eq!(gitignore, "*\n");
     }
 
     #[tokio::test]

@@ -1,10 +1,17 @@
 //! Kiểu marker review (M4 CT-5): verdict, phát hiện và dòng marker mà
 //! `request_review` trả cho phiên cha. Định nghĩa kiểu ở P0.1; packet/prompt
-//! ở P5.1 (`packet`, `prompt`); parse rubric đầy đủ và marker findings thuộc
-//! P5.2 — P5.1 chỉ parse tối thiểu dòng `VERDICT:` (xem [`parse_verdict_line`]).
+//! ở P5.1 (`packet`, `prompt`); parse rubric và validate host 13 rule ở P5.2
+//! (`parse`, `validate` — parse output thô thành finding rồi lọc trước khi
+//! dựng marker).
 
 pub mod packet;
+pub mod parse;
 pub mod prompt;
+pub mod validate;
+
+/// Trần byte của toàn bộ marker (dòng REVIEW + các dòng F) — kết quả tool
+/// `request_review` không vượt quá (M4 P5.2 acceptance ≤4 KiB).
+pub const MAX_MARKER_BYTES: usize = 4096;
 
 use serde::{Deserialize, Serialize};
 
@@ -50,32 +57,59 @@ pub struct ReviewMarker {
 impl ReviewMarker {
     /// Dòng chốt của marker kèm các dòng finding (M4 CT-5). `raw` nằm cùng
     /// dòng chốt để parser tối thiểu ở `context::parse_review_marker` (P1.2)
-    /// đọc được không cần đổi định dạng.
+    /// đọc được không cần đổi định dạng. spec cắt 120 ký tự, claim 160 ký tự
+    /// (§3.2.5); toàn marker không vượt [`MAX_MARKER_BYTES`] — finding không
+    /// còn ngân sách thì dừng và header đếm đúng số dòng đã render.
     #[must_use]
     pub fn render_line(&self) -> String {
-        let mut out = format!(
-            "REVIEW rev={} verdict={} findings={} dropped={} pre_existing={} timeout={}",
-            self.rev,
-            verdict_label(self.verdict),
-            self.findings.len(),
-            self.dropped,
-            self.pre_existing,
-            self.timeout,
-        );
-        if let Some(raw) = self.raw.as_deref().filter(|raw| !raw.is_empty()) {
-            out.push_str(&format!(" raw={raw}"));
+        fn take_chars(text: &str, max_chars: usize) -> String {
+            text.chars().take(max_chars).collect()
         }
+        fn sanitise(text: &str) -> String {
+            text.replace('"', "'")
+                .replace(['\n', '\r'], " ")
+                .trim()
+                .to_string()
+        }
+        let raw_suffix = match self.raw.as_deref().filter(|raw| !raw.is_empty()) {
+            Some(raw) => format!(" raw={raw}"),
+            None => String::new(),
+        };
+        let header = |count: usize| {
+            format!(
+                "REVIEW rev={} verdict={} findings={count} dropped={} pre_existing={} timeout={}{raw_suffix}",
+                self.rev,
+                verdict_label(self.verdict),
+                self.dropped,
+                self.pre_existing,
+                self.timeout,
+            )
+        };
+        let mut used = header(self.findings.len()).len();
+        let mut lines: Vec<String> = Vec::new();
         for finding in &self.findings {
-            out.push_str(&format!(
+            if finding.id.is_empty() || finding.path.is_empty() {
+                continue;
+            }
+            let line = format!(
                 "\nF{} severity={} path={} line={} confidence={} spec=\"{}\" claim=\"{}\"",
                 finding.id,
                 finding.severity,
                 finding.path,
                 finding.line,
                 finding.confidence,
-                finding.spec,
-                finding.claim,
-            ));
+                sanitise(&take_chars(finding.spec.trim(), 120)),
+                sanitise(&take_chars(finding.claim.trim(), 160)),
+            );
+            if used + line.len() > MAX_MARKER_BYTES {
+                break;
+            }
+            used += line.len();
+            lines.push(line);
+        }
+        let mut out = header(lines.len());
+        for line in lines {
+            out.push_str(&line);
         }
         out
     }
@@ -92,31 +126,13 @@ pub fn verdict_label(verdict: ReviewVerdict) -> &'static str {
     }
 }
 
-/// Parse tối thiểu ở P5.1: verdict từ dòng `VERDICT:` cuối cùng trong output
-/// thô của reviewer (`VERDICT: ready` / `VERDICT: fix-first`, không phân biệt
-/// hoa thường ở từ đầu). Không có dòng này hoặc giá trị lạ thì `None` — caller
-/// map về `invalid`, không bao giờ đoán `ready`. Parser finding đầy đủ thuộc
-/// P5.2.
+/// Verdict trong output thô của reviewer, dùng chung với parser đầy đủ ở
+/// [`parse::verdict_of`] (P5.2): chịu drift hoa thường/bold/dòng trống,
+/// nhưng thiếu dòng verdict, giá trị mơ hồ/lạ, hoặc hai verdict mâu thuẫn
+/// đều là `None` — caller map về `invalid`, không bao giờ đoán `ready`.
 #[must_use]
 pub fn parse_verdict_line(text: &str) -> Option<ReviewVerdict> {
-    let line = text
-        .lines()
-        .rev()
-        .find(|line| line.trim_start().starts_with("VERDICT:"))?;
-    let value = line.trim_start()["VERDICT:".len()..]
-        .trim()
-        .to_ascii_lowercase();
-    if let Some(rest) = value.strip_prefix("ready") {
-        // `ready` phải là một từ trọn vẹn, không phải tiền tố của từ khác.
-        if rest.is_empty() || !rest.starts_with(|c: char| c.is_ascii_alphanumeric()) {
-            return Some(ReviewVerdict::Ready);
-        }
-        None
-    } else if value.starts_with("fix-first") || value.starts_with("fix first") {
-        Some(ReviewVerdict::FixFirst)
-    } else {
-        None
-    }
+    parse::verdict_of(text)
 }
 
 #[cfg(test)]
