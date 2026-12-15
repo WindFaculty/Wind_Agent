@@ -495,6 +495,12 @@ def setup_script_v2(task: dict) -> str:
     # ...and in its own shell: a `set -eu` inside one RUN must not leak.
     lines.append("".join(s + "\n" if s.startswith("export ") else f"(\ncd /tmp/work\n{s}\n)\n"
                          for s in steps))
+    if py and re.search(r"pip3? install\b[^&;|\n]*\s-e\s+\.", joined):
+        # The snapshot has no git tags, so a VCS-derived version (setuptools_scm)
+        # comes out as 0.x; a later dependency (dateutil's freezegun needs
+        # python-dateutil>=2.7) then replaced the editable repo with the PyPI
+        # release, and the tests imported site-packages, not the repo.
+        lines.append("(cd /tmp/work && pip install --no-deps -e .)\n")
     if py:
         lines.append(_PYTHON_VENV_SCRIPTS)
     env = _task_env(task)

@@ -141,6 +141,11 @@ class PytestPinTest(unittest.TestCase):
             task["language"] = "typescript"
             self.assertIn("uv venv /opt/py", deepswe.setup_script_v2(task))
 
+    def test_editable_repo_is_reinstalled_after_its_dependents(self):
+        script = self._script("pip3 install -e . && pip3 install -r requirements-dev.txt")
+        self.assertGreater(script.index("pip install --no-deps -e ."), script.index("requirements-dev.txt"))
+        self.assertNotIn("--no-deps -e .", self._script("pip3 install -r r.txt"))
+
     def test_tasks_requiring_pytest_9_are_not_constrained(self):
         self.assertNotIn("PIP_CONSTRAINT", self._script("pip install 'pytest>=9.0.0'"))
 
