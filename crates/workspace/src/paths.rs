@@ -8,6 +8,7 @@
 
 use std::ffi::OsString;
 use std::fmt;
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use windagent_protocol::v3::WorkspaceId;
@@ -382,6 +383,105 @@ pub fn is_secret_file(path: &Path) -> bool {
         });
     }
     false
+}
+
+/// Validates the parent chain of `target` below `root` without creating
+/// anything: a missing suffix is accepted (it will be created at commit time,
+/// `mkdir -p` style), but an existing component that is a symlink/reparse
+/// point or not a directory is refused, as is a target outside `root`.
+pub(crate) fn validate_parent_chain(
+    root: &Path,
+    target: &Path,
+) -> Result<(), crate::WorkspaceError> {
+    prepare_parent_chain(root, target, false)
+}
+
+/// Like [`validate_parent_chain`], but also creates the missing parent
+/// directories one component at a time, re-checking each existing (or just
+/// created) component instead of blindly following a raced-in symlink.
+pub(crate) fn ensure_parent_dirs(root: &Path, target: &Path) -> Result<(), crate::WorkspaceError> {
+    prepare_parent_chain(root, target, true)
+}
+
+fn prepare_parent_chain(
+    root: &Path,
+    target: &Path,
+    create: bool,
+) -> Result<(), crate::WorkspaceError> {
+    let relative =
+        relative_under(root, target).ok_or_else(|| crate::WorkspaceError::OutsideWorkspace {
+            path: path_string(target),
+        })?;
+    let Some(parent) = relative.parent() else {
+        return Err(crate::WorkspaceError::InvalidParams(format!(
+            "path has no parent: {}",
+            target.display()
+        )));
+    };
+    let mut current = root.to_path_buf();
+    for component in parent.components() {
+        let Component::Normal(name) = component else {
+            return Err(crate::WorkspaceError::InvalidParams(format!(
+                "invalid parent directory in path: {}",
+                target.display()
+            )));
+        };
+        current.push(name);
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) => check_parent_component(&current, &metadata)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if create {
+                    match fs::create_dir(&current) {
+                        Ok(()) => {}
+                        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                            let metadata = fs::symlink_metadata(&current).map_err(|error| {
+                                crate::WorkspaceError::io(
+                                    "stat parent directory",
+                                    current.clone(),
+                                    error,
+                                )
+                            })?;
+                            check_parent_component(&current, &metadata)?;
+                        }
+                        Err(error) => {
+                            return Err(crate::WorkspaceError::io(
+                                "create parent directory",
+                                current.clone(),
+                                error,
+                            ));
+                        }
+                    }
+                }
+            }
+            Err(error) => {
+                return Err(crate::WorkspaceError::io(
+                    "stat parent directory",
+                    current.clone(),
+                    error,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_parent_component(
+    path: &Path,
+    metadata: &fs::Metadata,
+) -> Result<(), crate::WorkspaceError> {
+    if metadata.file_type().is_symlink() || windagent_platform::fs::is_reparse_point(path) {
+        return Err(crate::WorkspaceError::InvalidParams(format!(
+            "parent component is a symlink or reparse point: {}",
+            path.display()
+        )));
+    }
+    if !metadata.is_dir() {
+        return Err(crate::WorkspaceError::InvalidParams(format!(
+            "parent component is not a directory: {}",
+            path.display()
+        )));
+    }
+    Ok(())
 }
 
 /// Validates a path stored in a ChangeSet or journal: relative, normal, no ADS

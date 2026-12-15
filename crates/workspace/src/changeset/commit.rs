@@ -23,7 +23,7 @@ use crate::changeset::journal::{
 };
 use crate::changeset::{ChangeSet, ChangeSetHunk, OpKind};
 use crate::error::WorkspaceError;
-use crate::paths::{path_string, validate_relative};
+use crate::paths::{ensure_parent_dirs, path_string, validate_parent_chain, validate_relative};
 use crate::read::read_file_with_version;
 use crate::registry::Workspace;
 use crate::review::{FileReview, HunkReview, ReviewState, StoredChangeSet, op_display_path};
@@ -177,8 +177,9 @@ impl Workspace {
         })
     }
 
-    /// Validates every op and writes temps plus pre-images. Nothing in the
-    /// workspace is modified here.
+    /// Validates every op, then creates any missing destination parent
+    /// directories and writes temps plus pre-images. Targets themselves are
+    /// not modified here.
     fn prepare(
         &self,
         ops: &[crate::changeset::ChangeSetOp],
@@ -215,7 +216,7 @@ impl Workspace {
                             op.path.display()
                         )));
                     }
-                    require_parent(&target)?;
+                    validate_parent_chain(self.root(), &target)?;
                     let new_bytes = op.new_bytes.clone().ok_or_else(|| {
                         WorkspaceError::InvalidParams("create op has no content".to_string())
                     })?;
@@ -252,7 +253,7 @@ impl Workspace {
                                     to.display()
                                 )));
                             }
-                            require_parent(&destination)?;
+                            validate_parent_chain(self.root(), &destination)?;
                             Some(destination)
                         }
                         None => None,
@@ -304,7 +305,7 @@ impl Workspace {
                             to.display()
                         )));
                     }
-                    require_parent(&destination)?;
+                    validate_parent_chain(self.root(), &destination)?;
                     let hash = sha256_hex(&bytes);
                     steps.push(PreparedStep {
                         kind: StepKind::Rename,
@@ -321,6 +322,19 @@ impl Workspace {
             }
         }
 
+        // Validation passed; only now create missing destination parents
+        // (`mkdir -p`, components re-checked one by one) and then temps and
+        // pre-images. A compiled-but-not-committed ChangeSet creates nothing.
+        for step in &steps {
+            let destination = match step.kind {
+                StepKind::Create => Some(&step.path),
+                StepKind::Rename | StepKind::UpdateMove => step.to.as_ref(),
+                StepKind::Update | StepKind::Delete => None,
+            };
+            if let Some(destination) = destination {
+                ensure_parent_dirs(self.root(), &self.root().join(destination))?;
+            }
+        }
         // Validation passed; only now create temps and store pre-images.
         for step in &steps {
             if let Some(bytes) = &step.new_bytes
@@ -370,6 +384,15 @@ impl Workspace {
                 .map(|to| self.root().join(to))
                 .ok_or_else(|| WorkspaceError::Internal("move step has no destination".to_string()))
         };
+        // A destination parent created during prepare may have been removed
+        // since; re-ensuring is a cheap stat walk when it still exists.
+        match step.kind {
+            StepKind::Create => ensure_parent_dirs(self.root(), &target)?,
+            StepKind::Rename | StepKind::UpdateMove => {
+                ensure_parent_dirs(self.root(), &destination()?)?;
+            }
+            StepKind::Update | StepKind::Delete => {}
+        }
         let outcome = match step.kind {
             StepKind::Create => {
                 let temp = temp()?;
@@ -720,22 +743,6 @@ fn check_base(
     }
 }
 
-fn require_parent(target: &Path) -> Result<(), WorkspaceError> {
-    let Some(parent) = target.parent() else {
-        return Err(WorkspaceError::InvalidParams(format!(
-            "path has no parent: {}",
-            target.display()
-        )));
-    };
-    if !parent.is_dir() {
-        return Err(WorkspaceError::InvalidParams(format!(
-            "parent directory does not exist: {}",
-            parent.display()
-        )));
-    }
-    Ok(())
-}
-
 fn temp_path(target: &Path, id: &str) -> PathBuf {
     let name = target
         .file_name()
@@ -796,5 +803,84 @@ fn remove_temps(steps: &[PreparedStep]) {
         if let Some(temp) = &step.temp_abs {
             let _ = fs::remove_file(temp);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::Arc;
+
+    use tempfile::TempDir;
+    use windagent_store::paths::ProfileRoot;
+
+    use super::*;
+    use crate::WorkspaceError;
+    use crate::changeset::ChangeSetDraft;
+    use crate::registry::WorkspaceRegistry;
+
+    /// Builds a temp workspace the same way `tests/common` does.
+    fn fixture() -> (TempDir, Arc<Workspace>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let root = dir.path().join("ws");
+        fs::create_dir_all(&root).expect("workspace root");
+        let profile = ProfileRoot::new(dir.path().join("profile"));
+        let registry = WorkspaceRegistry::new(profile);
+        let workspace = registry.open(&root).expect("open workspace");
+        (dir, workspace)
+    }
+
+    #[tokio::test]
+    async fn create_in_missing_parent_dirs_creates_file_at_commit() {
+        let (_dir, workspace) = fixture();
+        let target = workspace.root().join("nested/deep/types.ts");
+        assert!(
+            !target.parent().unwrap().exists(),
+            "parent dirs must not exist before the op"
+        );
+
+        let changeset = ChangeSetDraft::new(workspace.clone())
+            .create("nested/deep/types.ts", "export {};\n")
+            .expect("compile accepts a missing parent chain")
+            .build()
+            .expect("build changeset");
+        assert!(
+            !target.parent().unwrap().exists(),
+            "compiling alone must not create directories"
+        );
+
+        workspace.commit(changeset).await.expect("commit");
+        assert_eq!(
+            fs::read_to_string(&target).expect("created file exists"),
+            "export {};\n"
+        );
+    }
+
+    #[test]
+    fn create_with_file_as_parent_component_is_an_error() {
+        let (_dir, workspace) = fixture();
+        fs::write(workspace.root().join("blocker"), "not a directory").expect("write blocker");
+
+        let result = ChangeSetDraft::new(workspace.clone()).create("blocker/types.ts", "x\n");
+        let error = result.expect_err("a file as parent component must be refused");
+        assert!(
+            matches!(error, WorkspaceError::InvalidParams(_)),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("not a directory"), "{error}");
+        assert!(!workspace.root().join("blocker/types.ts").exists());
+    }
+
+    #[test]
+    fn create_with_escaping_path_is_rejected() {
+        let (dir, workspace) = fixture();
+
+        let result = ChangeSetDraft::new(workspace.clone()).create("../evil/types.ts", "x\n");
+        let error = result.expect_err("an escaping path must be rejected");
+        assert!(
+            matches!(error, WorkspaceError::OutsideWorkspace { .. }),
+            "{error:?}"
+        );
+        assert!(!dir.path().join("evil/types.ts").exists());
     }
 }

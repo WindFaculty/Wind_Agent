@@ -122,7 +122,7 @@ impl ChangeSetDraft {
                 "create target already exists: {path}"
             )));
         }
-        validate_parent(&resolved.absolute)?;
+        paths::validate_parent_chain(self.workspace.root(), &resolved.absolute)?;
         let bytes = text.into_bytes();
         let hunks = diff_hunks(
             &resolved.display,
@@ -211,7 +211,7 @@ impl ChangeSetDraft {
                     "move destination already exists: {move_to}"
                 )));
             }
-            validate_parent(&target.absolute)?;
+            paths::validate_parent_chain(self.workspace.root(), &target.absolute)?;
             op.to = Some(target.relative);
             op.kind = OpKind::Update;
         }
@@ -260,7 +260,7 @@ impl ChangeSetDraft {
                 "rename destination already exists: {to}"
             )));
         }
-        validate_parent(&target.absolute)?;
+        paths::validate_parent_chain(self.workspace.root(), &target.absolute)?;
         let hash = sha256_hex(&bytes);
         self.ops.push(ChangeSetOp {
             kind: OpKind::Rename,
@@ -357,7 +357,7 @@ impl ChangeSetDraft {
                                 "move destination already exists: {move_to}"
                             )));
                         }
-                        validate_parent(&target.absolute)?;
+                        paths::validate_parent_chain(self.workspace.root(), &target.absolute)?;
                         op.to = Some(target.relative);
                     }
                     self.ops.push(op);
@@ -387,22 +387,6 @@ impl ChangeSetDraft {
         validate_relative(&resolved.relative)?;
         Ok(resolved)
     }
-}
-
-fn validate_parent(path: &Path) -> Result<(), WorkspaceError> {
-    let Some(parent) = path.parent() else {
-        return Err(WorkspaceError::InvalidParams(format!(
-            "path has no parent: {}",
-            path.display()
-        )));
-    };
-    if !parent.is_dir() {
-        return Err(WorkspaceError::InvalidParams(format!(
-            "parent directory does not exist: {}",
-            parent.display()
-        )));
-    }
-    Ok(())
 }
 
 fn check_base(
