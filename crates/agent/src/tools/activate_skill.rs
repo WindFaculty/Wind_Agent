@@ -8,10 +8,10 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use windagent_protocol::v3::{SessionUpdate, ToolKind};
+use windagent_protocol::v3::{SessionUpdate, SkillSource, ToolKind};
 
 use crate::skills::{
-    MAX_PREVIEW_TEXT_BYTES, MAX_SUPPORTING_FILES, SKILL_CHUNK_BYTES, SKILL_FILE_NAME,
+    MAX_PREVIEW_TEXT_BYTES, MAX_SUPPORTING_FILES, SKILL_CHUNK_BYTES, SKILL_FILE_NAME, chunk_utf8,
     list_supporting_files, normalize_display_path, parse_skill_markdown, resolve_skill_file,
 };
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
@@ -69,7 +69,60 @@ impl Tool for ActivateSkill {
                 ));
             };
             let offset = params.offset.unwrap_or(0);
-            let untrusted_source = format!("skill:{}", skill.name);
+
+            // Bundled skills have no disk root: serve the embedded const body
+            // (no supporting-file list, no `path` reads).
+            if skill.source == SkillSource::Bundled {
+                if params.path.is_some() {
+                    return ToolOutcome::error(format!(
+                        "Bundled skill '{}' has no supporting files.",
+                        skill.name
+                    ));
+                }
+                let Some(raw) = crate::bundled_skills::bundled_skill_markdown(&skill.name) else {
+                    return ToolOutcome::error(format!(
+                        "Skill '{skill_name}' is not available (not found, disabled, shadowed, or invalid)."
+                    ));
+                };
+                let parsed = match parse_skill_markdown(raw, Some(&skill.name)) {
+                    Ok(parsed) => parsed,
+                    Err(error) => {
+                        return ToolOutcome::error(format!(
+                            "Skill '{}' is invalid: {error}",
+                            skill.name
+                        ));
+                    }
+                };
+                let (body_chunk, next_offset) =
+                    match chunk_utf8(&parsed.body, offset, SKILL_CHUNK_BYTES) {
+                        Ok(parts) => parts,
+                        Err(error) => return ToolOutcome::error(error),
+                    };
+                if offset == 0 {
+                    ctx.emit(SessionUpdate::SkillActivated {
+                        skill_name: skill.name.clone(),
+                        source: skill.source,
+                        path: skill.path.clone(),
+                    })
+                    .await;
+                }
+                let mut payload = json!({
+                    "name": skill.name,
+                    "root": "",
+                    "body": body_chunk,
+                    "files": [],
+                    "truncated": false,
+                });
+                if let Some(next) = next_offset {
+                    payload["next_offset"] = json!(next);
+                }
+                return with_skill_trust(
+                    ToolOutcome::ok(payload.to_string())
+                        .with_inline_limit(ACTIVATE_SKILL_INLINE_LIMIT),
+                    skill.source,
+                    &skill.name,
+                );
+            }
 
             if let Some(rel_path) = params.path {
                 let target = match resolve_skill_file(&skill.root, &rel_path) {
@@ -118,9 +171,12 @@ impl Tool for ActivateSkill {
                 if let Some(next) = next_offset {
                     payload["next_offset"] = json!(next);
                 }
-                return ToolOutcome::ok(payload.to_string())
-                    .with_untrusted(untrusted_source)
-                    .with_inline_limit(ACTIVATE_SKILL_INLINE_LIMIT);
+                return with_skill_trust(
+                    ToolOutcome::ok(payload.to_string())
+                        .with_inline_limit(ACTIVATE_SKILL_INLINE_LIMIT),
+                    skill.source,
+                    &skill.name,
+                );
             }
 
             let skill_md_path = match resolve_skill_file(&skill.root, SKILL_FILE_NAME) {
@@ -213,10 +269,24 @@ impl Tool for ActivateSkill {
             if let Some(next) = next_offset {
                 payload["next_offset"] = json!(next);
             }
-            ToolOutcome::ok(payload.to_string())
-                .with_untrusted(untrusted_source)
-                .with_inline_limit(ACTIVATE_SKILL_INLINE_LIMIT)
+            with_skill_trust(
+                ToolOutcome::ok(payload.to_string()).with_inline_limit(ACTIVATE_SKILL_INLINE_LIMIT),
+                skill.source,
+                &skill.name,
+            )
         })
+    }
+}
+
+/// Trust tier: workspace skills are repo-supplied (the real injection
+/// surface), so their text stays wrapped as `<untrusted>`; bundled and
+/// profile skills are returned unwrapped as instructions to follow.
+fn with_skill_trust(outcome: ToolOutcome, source: SkillSource, name: &str) -> ToolOutcome {
+    match source {
+        SkillSource::WorkspaceAgents | SkillSource::WorkspaceClaude => {
+            outcome.with_untrusted(format!("skill:{name}"))
+        }
+        SkillSource::Bundled | SkillSource::Profile => outcome.without_untrusted(),
     }
 }
 

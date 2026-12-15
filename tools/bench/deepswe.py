@@ -566,6 +566,9 @@ def agent_prompt(task: dict) -> str:
         "leave scratch test files in the repo. Before finishing, run the tests "
         "relevant to the change and `git status` to check that only intended "
         "files changed.\n"
+        "Before acting, call activate_skill for repo-orientation and then "
+        "spec-to-checklist. Before the final commit, call activate_skill for "
+        "verification-before-completion.\n"
         + (f"The task's environment variables (from its original container image) are in "
            f"{TASK_ENV_FILE}; source it before build/test commands, e.g. "
            f"`. {TASK_ENV_FILE} && <command>`.\n" if _task_env(task) else "")
