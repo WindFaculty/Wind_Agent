@@ -122,6 +122,12 @@ class PytestPinTest(unittest.TestCase):
         self.assertIn(f"PIP_UPLOADED_PRIOR_TO={deepswe.DEPS_CUTOFF}", script)
         self.assertLess(script.index("PIP_UPLOADED_PRIOR_TO"), script.index("r.txt"))
 
+    def test_mislabeled_pip_task_gets_the_python_venv(self):
+        with tempfile.TemporaryDirectory() as td:
+            task = fake_task(Path(td), "FROM x\nRUN python -m pip install -r requirements.txt\n")
+            task["language"] = "typescript"
+            self.assertIn("uv venv /opt/py", deepswe.setup_script_v2(task))
+
     def test_tasks_requiring_pytest_9_are_not_constrained(self):
         self.assertNotIn("PIP_CONSTRAINT", self._script("pip install 'pytest>=9.0.0'"))
 

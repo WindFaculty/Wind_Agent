@@ -428,12 +428,17 @@ def setup_script_v2(task: dict) -> str:
     elif lang == "rust":
         pkgs += " cargo rustc"
     steps = _dockerfile_steps(task)
+    # Python by what the steps do, not only the label (httpx is tagged
+    # typescript but pip-installs its requirements).
     # Non-node tasks may still use node tooling (e.g. boa's junit-to-ctrf).
     uses_node = re.search(r"(^|[\s;&|(])(node|npm|npx|pnpm|corepack|bunx?)\s", "\n".join(steps))
+    py = lang == "python" or (
+        lang not in ("go", "rust") and not uses_node
+        and bool(re.search(r"\bpip3? install|python3? -m pip ", "\n".join(steps))))
     if lang in ("typescript", "javascript", "node") or uses_node:
         pkgs += " nodejs npm"
     lines = [_GUEST_ENV, _APT, f"apt-get install -y -qq {pkgs}\n", _DEPS_AS_OF]
-    if lang == "python":
+    if py:
         lines.append(_PYTHON_VENV)
         lines.append(_PIP_AS_OF)
         if not re.search(r"pytest\s*(>=|==|~=)\s*9", "\n".join(steps)):
@@ -454,7 +459,7 @@ def setup_script_v2(task: dict) -> str:
     # (e.g. into /opt/jest-ctrf) must not leak into the next.
     lines.append("".join(s + "\n" if s.startswith("export ") else f"cd /tmp/work\n{s}\n"
                          for s in steps))
-    if lang == "python":
+    if py:
         lines.append(_PYTHON_VENV_SCRIPTS)
     env = _task_env(task)
     if env:
