@@ -676,3 +676,41 @@ fn extra_segments_smoke_order_memory_then_skills_then_mode() {
     });
     assert_eq!(extra, "MEMORY_SEG\n\nSKILLS_SEG\n\nMODE_SEG");
 }
+
+/// M4 P2.1: phiên Autonomous tự nhận allowlist Autonomous (suy từ mode);
+/// công cụ ngoài allowlist không được quảng bá và cũng không gọi được.
+#[tokio::test]
+async fn autonomous_session_derives_its_tool_profile_from_mode() {
+    let fixture = fixture(&[]);
+    let (session, _sink) = new_session_with_mode(&fixture, "mock-1", None).await;
+    let names = |session: &Session| -> Vec<String> {
+        session
+            .tool_specs()
+            .expect("specs")
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect()
+    };
+    let normal = names(&session);
+    assert!(normal.iter().any(|name| name == "write_plan"), "{normal:?}");
+    session
+        .set_mode(SessionMode::Autonomous, ModeSource::User)
+        .await
+        .expect("autonomous");
+    let autonomous = names(&session);
+    assert!(
+        autonomous.iter().any(|name| name == "read_file"),
+        "{autonomous:?}"
+    );
+    assert!(
+        autonomous.iter().any(|name| name == "todo_write"),
+        "{autonomous:?}"
+    );
+    for hidden in ["write_plan", "memory", "web_fetch", "web_search"] {
+        assert!(
+            !autonomous.iter().any(|name| name == hidden),
+            "{hidden}: {autonomous:?}"
+        );
+        assert!(session.tool(hidden).expect("tool").is_none(), "{hidden}");
+    }
+}

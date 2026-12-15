@@ -484,7 +484,9 @@ async fn summary_request_reuses_the_main_prefix() {
 
 #[tokio::test]
 async fn inflated_summary_is_rejected_and_retried() {
-    let big = "x".repeat(30_000);
+    // Nhiều dòng ngắn: read_file (P2.3) cắt dòng quá dài, nên một dòng 30k
+    // ký tự không còn tạo đủ lịch sử để luật tiến triển được áp dụng.
+    let big = format!("{}\n", "x".repeat(99)).repeat(300);
     let fixture = fixture(&[("big.txt", &big)]);
     let (session, _sink) = new_session(&fixture, "mock-1").await;
     session.set_context_window(1_048_576);

@@ -2397,11 +2397,20 @@ impl Session {
     }
 
     pub fn tool_specs(&self) -> Result<Vec<ToolSpec>, SessionError> {
-        Ok(self.lock(&self.tools)?.specs())
+        let mode = self.mode()?;
+        let tools = self.lock(&self.tools)?;
+        Ok(tools.specs_for(tools.effective_profile(mode)))
     }
 
+    /// Công cụ theo tên; ngoài hồ sơ hiệu lực của phiên thì coi như không
+    /// tồn tại (model không gọi được công cụ không được quảng bá).
     pub fn tool(&self, name: &str) -> Result<Option<Arc<dyn Tool>>, SessionError> {
-        Ok(self.lock(&self.tools)?.get(name))
+        let mode = self.mode()?;
+        let tools = self.lock(&self.tools)?;
+        if !tools.effective_profile(mode).allows(name) {
+            return Ok(None);
+        }
+        Ok(tools.get(name))
     }
 
     pub fn items(&self) -> Result<Vec<(u64, Item)>, SessionError> {

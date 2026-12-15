@@ -619,9 +619,27 @@ impl ToolRegistry {
     /// mode gate vẫn chặn lúc thực thi.
     #[must_use]
     pub fn specs(&self) -> Vec<ToolSpec> {
+        self.specs_for(self.profile)
+    }
+
+    /// Hồ sơ hiệu lực cho một phiên ở `mode`: hồ sơ đã đặt trên registry
+    /// (hoặc override môi trường) thắng; registry còn `Interactive` thì suy
+    /// từ mode (M4 CT-1), để phiên Autonomous tự nhận allowlist của nó.
+    #[must_use]
+    pub fn effective_profile(&self, mode: SessionMode) -> ToolProfile {
+        if self.profile == ToolProfile::Interactive && ToolProfile::from_env().is_none() {
+            ToolProfile::from_mode(mode, false)
+        } else {
+            self.profile
+        }
+    }
+
+    /// Như [`Self::specs`] nhưng với hồ sơ cho trước.
+    #[must_use]
+    pub fn specs_for(&self, profile: ToolProfile) -> Vec<ToolSpec> {
         self.tools
             .values()
-            .filter(|tool| self.profile.allows(&tool.manifest().name))
+            .filter(|tool| profile.allows(&tool.manifest().name))
             .map(|tool| {
                 let manifest = tool.manifest();
                 ToolSpec {
