@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 pub struct VmExecRequest {
     pub turn_id: windagent_protocol::v3::TurnId,
     pub tool_call_id: windagent_protocol::v3::ToolCallId,
-    /// Chuỗi lệnh shell (chạy bằng `bash -c` trong guest).
+    /// Chuỗi lệnh shell (chạy bằng `/bin/sh -c` trong guest).
     pub command: String,
     /// Thư mục làm việc phía host (trong workspace); bản cài đặt tự ánh xạ
     /// sang đường dẫn guest tương ứng.

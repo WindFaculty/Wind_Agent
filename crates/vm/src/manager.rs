@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use nvx::host::agent::{Agent, AgentErrorKind, Environment, ExecEvent, Workload};
@@ -45,6 +46,17 @@ pub const MAX_COLLECT_BYTES: usize = 50 * 1024 * 1024;
 const BOOT_READY_TIMEOUT: Duration = Duration::from_secs(180);
 const EXEC_SLICE: Duration = Duration::from_millis(250);
 
+/// Ngưỡng tràn script của exec: nvx giới hạn mỗi phần tử argv ở 4096 byte
+/// (không ký tự NUL), nên script dài hơn ngưỡng an toàn này không inline
+/// qua `-c` mà tràn ra tệp trong share `/work` (xem [`exec_argv`]).
+const EXEC_INLINE_LIMIT_BYTES: usize = 3072;
+
+/// Thư mục tương đối trong share `work\` chứa script exec tràn. Thư mục
+/// `.windagent-cache` bị loại khỏi đồng bộ hai chiều (rsync lẫn tar dự
+/// phòng) và khỏi import về workspace nên script tràn không bao giờ lọt
+/// vào `/tmp/work` hay workspace host.
+const EXEC_SPILL_DIR: &str = ".windagent-cache/exec";
+
 /// Biến môi trường đè lên mặc định của guest cho mọi lệnh exec. Mặc định
 /// của guest agent là `TERM=linux` (console kernel) và không có locale:
 /// công cụ coi đó là console không hỗ trợ Unicode (`is-unicode-supported`
@@ -56,6 +68,62 @@ fn exec_environment() -> Vec<(String, String)> {
         .into_iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect()
+}
+
+/// Script có cần tràn ra tệp không: độ dài theo byte vượt ngưỡng inline.
+#[must_use]
+fn exec_needs_spill(script: &str) -> bool {
+    script.len() > EXEC_INLINE_LIMIT_BYTES
+}
+
+/// Dựng argv cho một exec: script ngắn giữ nguyên đường inline
+/// `/bin/sh -c <script>`; script tràn (`spill` là tên tệp) chạy bằng
+/// `/bin/sh <đường dẫn trong /work>` — `/work` là share sống gắn ở boot
+/// nên tệp host ghi vào thấy ngay trong guest, không cần đồng bộ.
+#[must_use]
+fn exec_argv(script: &str, spill: Option<&str>) -> Vec<String> {
+    match spill {
+        Some(name) => vec![
+            "/bin/sh".to_string(),
+            format!("{GUEST_WORK_TARGET}/{EXEC_SPILL_DIR}/{name}"),
+        ],
+        None => vec!["/bin/sh".to_string(), "-c".to_string(), script.to_string()],
+    }
+}
+
+/// Tên tệp tràn duy nhất: bộ đếm tiến trình + PID (đủ để các exec song
+/// song và các tiến trình host khác nhau không đụng tên).
+fn unique_exec_name() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("exec-{}-{n}.sh", std::process::id())
+}
+
+/// Tệp script tràn của một exec; xóa tệp khi drop để mọi đường thoát của
+/// `VmManager::exec` (thành công, lỗi, timeout, hủy) đều dọn tệp.
+struct SpillGuard {
+    host_path: PathBuf,
+}
+
+impl SpillGuard {
+    /// Tạo thư mục tràn trong `work_dir` và ghi script đúng nguyên văn
+    /// (giữ LF), đóng tệp trước khi exec nên guest đọc đủ nội dung.
+    fn write(work_dir: &Path, name: &str, script: &str) -> VmResult<Self> {
+        let dir = work_dir.join(EXEC_SPILL_DIR);
+        std::fs::create_dir_all(&dir)?;
+        let host_path = dir.join(name);
+        if let Err(e) = std::fs::write(&host_path, script.as_bytes()) {
+            let _ = std::fs::remove_file(&host_path);
+            return Err(e.into());
+        }
+        Ok(Self { host_path })
+    }
+}
+
+impl Drop for SpillGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.host_path);
+    }
 }
 
 /// Kết quả một lần exec trong guest.
@@ -426,10 +494,11 @@ impl VmManager {
         self.status(session_id)
     }
 
-    /// Chạy một lệnh trong guest qua `/bin/sh -c`. `cwd_guest` trống = thư
-    /// mục làm việc của workload. Giới hạn và ngữ nghĩa: xem ADR-G6-001
-    /// (exec đang stream bị hủy khi host chết; job nền chạy dưới `setsid`
-    /// thì sống tiếp — đó là hành vi đã đo ở P4).
+    /// Chạy một lệnh trong guest qua `/bin/sh -c` (script dài hơn
+    /// `EXEC_INLINE_LIMIT_BYTES` tràn ra tệp trong `/work` và chạy bằng
+    /// `/bin/sh <tệp>`). `cwd_guest` trống = thư mục làm việc của workload.
+    /// Giới hạn và ngữ nghĩa: xem ADR-G6-001 (exec đang stream bị hủy khi
+    /// host chết; job nền chạy dưới `setsid` thì sống tiếp — hành vi đã đo ở P4).
     pub fn exec(
         &self,
         session_id: &str,
@@ -455,7 +524,16 @@ impl VmManager {
         } else {
             format!("cd {} || exit 126; {}", shell_quote(cwd_guest), command)
         };
-        let mut workload = Workload::new(["/bin/sh", "-c", script.as_str()]);
+        // Script dài hơn ngưỡng inline của nvx thì tràn ra tệp trong share
+        // `/work` (gồm cả tiền tố `cd` ở trên) và chạy từ tệp đó; guard giữ
+        // tệp sống tới cuối hàm và xóa ở mọi đường thoát (success/lỗi/
+        // timeout/hủy đều qua drop khi return).
+        let spill_name = exec_needs_spill(&script).then(unique_exec_name);
+        let _spill_guard = spill_name
+            .as_deref()
+            .map(|name| SpillGuard::write(&paths.work_dir(), name, &script))
+            .transpose()?;
+        let mut workload = Workload::new(exec_argv(&script, spill_name.as_deref()));
         workload.environment = Environment::Layered(exec_environment());
         let mut execn = agent.exec(&workload, deadline)?;
         let mut out: Vec<u8> = Vec::new();
@@ -1006,5 +1084,60 @@ mod tests {
         );
         assert!(!up.contains("--delete"), "{up}");
         assert!(prepare_workdir_script().contains("--exclude=/target/"));
+    }
+
+    #[test]
+    fn exec_argv_ngan_giu_inline_dai_chay_tu_tep_trong_work() {
+        assert_eq!(
+            exec_argv("echo hi", None),
+            vec![
+                "/bin/sh".to_string(),
+                "-c".to_string(),
+                "echo hi".to_string()
+            ]
+        );
+        let long = "x".repeat(EXEC_INLINE_LIMIT_BYTES + 1);
+        assert_eq!(
+            exec_argv(&long, Some("exec-7-0.sh")),
+            vec![
+                "/bin/sh".to_string(),
+                format!("{GUEST_WORK_TARGET}/.windagent-cache/exec/exec-7-0.sh")
+            ]
+        );
+    }
+
+    #[test]
+    fn exec_needs_spill_dung_nguong_byte() {
+        let at = "a".repeat(EXEC_INLINE_LIMIT_BYTES);
+        assert!(!exec_needs_spill(&at), "đúng ngưỡng vẫn inline");
+        let over = "a".repeat(EXEC_INLINE_LIMIT_BYTES + 1);
+        assert!(exec_needs_spill(&over), "vượt một byte phải tràn");
+        // Đếm theo byte, không theo ký tự: 'é' là 2 byte UTF-8.
+        assert!(exec_needs_spill(&"é".repeat(EXEC_INLINE_LIMIT_BYTES)));
+    }
+
+    #[test]
+    fn unique_exec_name_khac_nhau_lien_tiep() {
+        assert_ne!(unique_exec_name(), unique_exec_name());
+    }
+
+    #[test]
+    fn spill_guard_xoa_tep_khi_drop_va_giu_nguyen_noi_dung() {
+        let base =
+            std::env::temp_dir().join(format!("windagent-vm-spill-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("tạo thư mục thử");
+        let host_path = {
+            let guard =
+                SpillGuard::write(&base, "exec-x.sh", "echo hi\ncd /tmp\n").expect("ghi spill");
+            assert!(guard.host_path.is_file());
+            assert_eq!(
+                std::fs::read_to_string(&guard.host_path).expect("đọc lại spill"),
+                "echo hi\ncd /tmp\n"
+            );
+            guard.host_path.clone()
+        };
+        assert!(!host_path.exists(), "drop phải xóa tệp spill");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
