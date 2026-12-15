@@ -11,6 +11,11 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
+use windagent_agent::review::packet::{
+    DiffData, FileDiff, collect_review_input, diff_cap_from_env, render_packet,
+};
+use windagent_agent::review::prompt::render_reviewer_task;
+use windagent_agent::subagent::ReviewSpawn;
 use windagent_agent::tools::ToolProfile;
 use windagent_agent::{
     AgentTarget, ExternalContext, ExternalLoopback, Isolation, RunSpec, RunStatus, Session, Shell,
@@ -42,6 +47,29 @@ const MERGE_TITLE: &str = "Agent con";
 /// không nhận giới hạn reviewer.
 fn plan_child_settings(mode: Option<SessionMode>, requested: SpawnLimits) -> Option<SpawnLimits> {
     (mode == Some(SessionMode::Plan)).then(|| requested.clamped_for_plan())
+}
+
+/// Limits của reviewer con `request_review` (M4 P5.1/L3): điền mặc định 20
+/// bước/420 giây, kẹp trần 40/900, ép hồ sơ `Review` — host kẹp lại lần cuối
+/// kể cả khi caller đưa giá trị thô.
+fn review_limits(requested: SpawnLimits) -> SpawnLimits {
+    requested.clamped_for_review()
+}
+
+/// Deadline tường của một lần chạy con nội bộ: review dùng trần L3, con
+/// plan dùng khoảng CT-8 cho spawn tay, con thường chỉ dùng timeout tường
+/// minh khi caller đặt. `None` = không giới hạn thời gian như cũ.
+fn child_deadline(
+    mode: Option<SessionMode>,
+    review: bool,
+    requested: SpawnLimits,
+) -> Option<Duration> {
+    let limits = if review {
+        review_limits(requested)
+    } else {
+        plan_child_settings(mode, requested).unwrap_or(requested)
+    };
+    limits.timeout_s.map(Duration::from_secs)
 }
 
 /// Dựng registry cho phiên con từ registry của cha: ở độ sâu tối đa gỡ
@@ -101,6 +129,18 @@ impl HostSubagents {
         {
             return Err(
                 "`mode: \"plan\"` chỉ dùng được với agent nội bộ `internal`, không dùng được với agent ngoài."
+                    .to_string(),
+            );
+        }
+        // Review luôn là child Internal/Plan/Shared do host dựng packet;
+        // từ chối sớm thay vì âm thầm chạy task thô của caller.
+        if request.review.is_some()
+            && (request.target != AgentTarget::Internal
+                || request.mode != Some(SessionMode::Plan)
+                || request.isolation != Isolation::Shared)
+        {
+            return Err(
+                "`request_review` chỉ chạy được với child nội bộ mode \"plan\" isolation \"shared\"."
                     .to_string(),
             );
         }
@@ -192,11 +232,18 @@ impl HostSubagents {
             depth,
             parent.lsp_service().is_some(),
         );
-        if let Some(limits) = plan_child_settings(request.mode, request.limits) {
-            // Reviewer con: trần bước theo limits (mặc định 25) và tắt finish
-            // gate (kể cả khi `WINDAGENT_FINISH_GATE` bật cho phiên cha);
-            // phiên cha không đổi. `timeout_s` cùng được helper kẹp; việc
-            // đọc lại để dựng wrapper chờ timeout thuộc P5.1.
+        let effective_limits = if request.review.is_some() {
+            // Reviewer `request_review`: trần L3 (mặc định 20/420, tối đa
+            // 40/900); registry Review qua nhánh Plan của child_registry.
+            Some(review_limits(request.limits))
+        } else {
+            plan_child_settings(request.mode, request.limits)
+        };
+        if let Some(limits) = effective_limits {
+            // Reviewer/plan con: trần bước theo limits (spawn tay plan mặc
+            // định 25) và tắt finish gate (kể cả khi `WINDAGENT_FINISH_GATE`
+            // bật cho phiên cha); phiên cha không đổi. `timeout_s` thành
+            // deadline cạnh nhánh cancel trong run_internal.
             if let Some(steps) = limits.max_steps {
                 actor.session.set_max_steps(steps);
             }
@@ -219,9 +266,20 @@ impl HostSubagents {
             .await
             .map_err(|error| error.to_string())?;
 
+        // Review: host thu thập packet từ phiên cha + diff workspace và thay
+        // task thô bằng văn bản reviewer; đường thường giữ task như cũ.
+        let task_text = match &request.review {
+            Some(review) => {
+                collect_review_task(&parent, &run_workspace, parent.vm_exec().is_some(), review)
+                    .await
+            }
+            None => request.task.clone(),
+        };
+        let deadline = child_deadline(request.mode, request.review.is_some(), request.limits);
+
         let outcome = match &request.target {
             AgentTarget::Internal => {
-                self.run_internal(&state, &actor, &request, &parent_turn)
+                self.run_internal(&state, &actor, &request, &task_text, deadline, &parent_turn)
                     .await
             }
             AgentTarget::External(name) => {
@@ -325,18 +383,21 @@ impl HostSubagents {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn run_internal(
         &self,
         state: &Arc<HostState>,
         actor: &Arc<SessionActor>,
         request: &SpawnRequest,
+        task_text: &str,
+        deadline: Option<Duration>,
         parent_turn: &TurnId,
     ) -> Result<ChildResult, String> {
         let turn = actor
             .session
             .prompt_with_parent(
                 vec![windagent_protocol::v3::ContentBlock::Text {
-                    text: request.task.clone(),
+                    text: task_text.to_string(),
                 }],
                 request.model_ref.clone(),
                 Some(parent_turn.clone()),
@@ -347,14 +408,43 @@ impl HostSubagents {
         let outcome: TurnOutcome = {
             let drive = actor.session.run_turn(&turn, Arc::clone(&state.gateway));
             tokio::pin!(drive);
-            tokio::select! {
-                result = &mut drive => result.map_err(|error| error.to_string())?,
-                () = request.cancel.cancelled() => {
+            // Deadline tường cạnh nhánh cancel: hết hạn thì hủy lượt con,
+            // chờ drive tối đa 5 giây như nhánh cancel, rồi trả lỗi kèm
+            // partial text — timeout không bao giờ thành verdict ready.
+            match wait_with_deadline(drive.as_mut(), &request.cancel, deadline).await {
+                DeadlineWait::Done(result) => result.map_err(|error| error.to_string())?,
+                DeadlineWait::Cancelled => {
                     let _ = actor.session.cancel(Some(&turn)).await;
-                    if tokio::time::timeout(Duration::from_secs(5), drive).await.is_err() {
+                    if tokio::time::timeout(Duration::from_secs(5), &mut drive)
+                        .await
+                        .is_err()
+                    {
                         state.supervisor.stop_session(actor.session.id().as_str());
                     }
                     return Ok(ChildResult::cancelled());
+                }
+                DeadlineWait::TimedOut => {
+                    let _ = actor.session.cancel(Some(&turn)).await;
+                    if tokio::time::timeout(Duration::from_secs(5), &mut drive)
+                        .await
+                        .is_err()
+                    {
+                        state.supervisor.stop_session(actor.session.id().as_str());
+                    }
+                    let _ = actor.session.flush().await;
+                    actor.index_now().await;
+                    let secs = deadline.map_or(0, |duration| duration.as_secs());
+                    let partial = final_text(actor);
+                    let text = if partial.trim().is_empty() || partial.starts_with("(agent con") {
+                        format!("review timed out after {secs} s; no verdict")
+                    } else {
+                        format!("{partial}\nreview timed out after {secs} s; no verdict")
+                    };
+                    return Ok(ChildResult {
+                        final_text: text,
+                        status: "failed".to_string(),
+                        cancelled: false,
+                    });
                 }
             }
         };
@@ -611,6 +701,155 @@ impl ChildResult {
             cancelled: true,
         }
     }
+}
+
+enum DeadlineWait<T> {
+    Done(T),
+    Cancelled,
+    TimedOut,
+}
+
+/// Chờ drive của child với deadline tường cạnh nhánh cancel. Hết deadline
+/// trả `TimedOut` nhưng không drop drive: caller vẫn hủy lượt con và chờ
+/// drive thêm tối đa 5 giây như nhánh cancel cũ. `deadline: None` chờ vô
+/// hạn như trước (chỉ còn nhánh cancel).
+async fn wait_with_deadline<F: std::future::Future>(
+    mut drive: std::pin::Pin<&mut F>,
+    cancel: &CancellationToken,
+    deadline: Option<Duration>,
+) -> DeadlineWait<F::Output> {
+    let mut sleep = Box::pin(async move {
+        match deadline {
+            Some(duration) => tokio::time::sleep(duration).await,
+            None => std::future::pending::<()>().await,
+        }
+    });
+    tokio::select! {
+        result = &mut drive => DeadlineWait::Done(result),
+        () = cancel.cancelled() => DeadlineWait::Cancelled,
+        () = &mut sleep => DeadlineWait::TimedOut,
+    }
+}
+
+/// Dựng văn bản reviewer cho một lần `request_review`: thu items của phiên
+/// cha, lấy diff workspace bằng git (blocking ngắn, chạy ở spawn_blocking),
+/// render packet rồi bọc khung reviewer. Mọi suy giảm đều ghi vào packet
+/// thay vì làm hỏng review.
+async fn collect_review_task(
+    parent: &Arc<Session>,
+    workspace: &Arc<Workspace>,
+    vm_session: bool,
+    review: &ReviewSpawn,
+) -> String {
+    let items = parent.items().unwrap_or_default();
+    let root = workspace.display_root().to_path_buf();
+    let diff = tokio::task::spawn_blocking(move || workspace_diff(&root))
+        .await
+        .unwrap_or_else(|_| DiffData {
+            base: "HEAD".to_string(),
+            note: Some(
+                "git diff unavailable (host worker failed); the reviewer must read the \
+                 changed files directly."
+                    .to_string(),
+            ),
+            ..DiffData::default()
+        });
+    let mut input = collect_review_input(&items, diff, &review.focus, review.since.as_deref());
+    if vm_session {
+        let vm_note = "VM session: diff taken from the host mirror; guest-only edits \
+                       may be missing - read files directly.";
+        input.note = Some(match input.note {
+            Some(note) => format!("{note} {vm_note}"),
+            None => vm_note.to_string(),
+        });
+    }
+    let packet = render_packet(&input, diff_cap_from_env());
+    render_reviewer_task(&review.focus, review.since.as_deref(), &packet)
+}
+
+fn git_output(root: &Path, args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Diff `BASE..HEAD` của workspace cho packet: base là `swe-base` khi ref
+/// tồn tại (đường bench), không thì `HEAD`; `--stat` giữ nguyên, diff tách
+/// theo tệp, untracked chỉ lấy tên. Không phải git repo/không có commit thì
+/// suy giảm thành rỗng kèm note, không lỗi.
+fn workspace_diff(root: &Path) -> DiffData {
+    let base = if git_output(root, &["rev-parse", "--verify", "swe-base^{commit}"]).is_some() {
+        "swe-base".to_string()
+    } else if git_output(root, &["rev-parse", "--verify", "HEAD^{commit}"]).is_some() {
+        "HEAD".to_string()
+    } else {
+        return DiffData {
+            base: "HEAD".to_string(),
+            note: Some(
+                "git diff unavailable (not a git repository or no HEAD commit); the \
+                 reviewer must read the changed files directly."
+                    .to_string(),
+            ),
+            ..DiffData::default()
+        };
+    };
+    // shortcut: output diff đầy đủ nằm trong bộ nhớ (patch bench chỉ vài MB);
+    // nâng cấp khi repo/diff lớn xuất hiện, packet đã kẹp đầu+cuối ở tầng render.
+    let stat = git_output(root, &["diff", "--stat", "--no-color", &base]).unwrap_or_default();
+    let full = git_output(root, &["diff", "--no-color", &base]).unwrap_or_default();
+    let files = split_diff_files(&full);
+    let untracked = git_output(root, &["status", "--porcelain"])
+        .map(|status| {
+            status
+                .lines()
+                .filter_map(|line| line.strip_prefix("?? "))
+                .map(|path| path.trim().trim_matches('"').to_string())
+                .filter(|path| !path.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    DiffData {
+        base,
+        stat,
+        files,
+        untracked,
+        note: None,
+    }
+}
+
+/// Tách output `git diff` thành từng tệp theo header `diff --git a/x b/y`;
+/// tên tệp lấy từ phía `b/` (đường dẫn đích), nội dung giữ nguyên từng dòng.
+fn split_diff_files(diff: &str) -> Vec<FileDiff> {
+    let mut files: Vec<FileDiff> = Vec::new();
+    for line in diff.lines() {
+        if let Some(header) = line.strip_prefix("diff --git ") {
+            let path = header
+                .rsplit_once(" b/")
+                .map(|(_, path)| path.trim().to_string())
+                .or_else(|| {
+                    header
+                        .split_whitespace()
+                        .nth(1)
+                        .map(|path| path.trim_start_matches("a/").trim().to_string())
+                })
+                .unwrap_or_default();
+            files.push(FileDiff {
+                path,
+                text: String::new(),
+            });
+        }
+        if let Some(current) = files.last_mut() {
+            current.text.push_str(line);
+            current.text.push('\n');
+        }
+    }
+    files
 }
 
 fn agent_label(target: &AgentTarget) -> String {
@@ -1321,5 +1560,149 @@ mod tests {
         assert!(deep_child.get("edit").is_some());
         let shallow_child = child_registry(ToolRegistry::m1(), None, 0, true);
         assert!(shallow_child.get("spawn_agent").is_some());
+    }
+
+    #[test]
+    fn review_registry_is_exactly_read_only_tools() {
+        use windagent_agent::tools::REVIEW_TOOL_NAMES;
+
+        let mut expected: Vec<String> = REVIEW_TOOL_NAMES
+            .iter()
+            .map(|name| name.to_string())
+            .collect();
+        expected.sort();
+
+        // Không LSP gắn kèm: đúng 6 công cụ lõi của hồ sơ Review.
+        let without_lsp = child_registry(ToolRegistry::m1(), Some(SessionMode::Plan), 0, false);
+        let mut names = without_lsp.names();
+        names.sort();
+        assert_eq!(names, expected, "reviewer thuần phải đúng tập Review");
+
+        // Có LSP gắn kèm: thêm đúng `lsp`, không thêm gì khác (tối đa 7).
+        let mut expected_lsp = expected.clone();
+        expected_lsp.push("lsp".to_string());
+        expected_lsp.sort();
+        let with_lsp = child_registry(ToolRegistry::m1(), Some(SessionMode::Plan), 0, true);
+        let mut names = with_lsp.names();
+        names.sort();
+        assert_eq!(names, expected_lsp);
+        assert_eq!(with_lsp.profile(), ToolProfile::Review);
+        assert!(with_lsp.get("request_review").is_none());
+    }
+
+    #[test]
+    fn review_limits_default_and_override() {
+        // Mặc định L3: 20 bước / 420 giây, hồ sơ Review.
+        assert_eq!(
+            review_limits(SpawnLimits::default()),
+            SpawnLimits {
+                max_steps: Some(20),
+                timeout_s: Some(420),
+                profile: Some(ToolProfile::Review),
+            }
+        );
+        // Giá trị tường minh trong trần được giữ; hồ sơ luôn bị ép Review.
+        let kept = review_limits(SpawnLimits {
+            max_steps: Some(7),
+            timeout_s: Some(61),
+            profile: None,
+        });
+        assert_eq!(kept.max_steps, Some(7));
+        assert_eq!(kept.timeout_s, Some(61));
+        assert_eq!(kept.profile, Some(ToolProfile::Review));
+        // Ngoài trần 40/900 bị kẹp.
+        let clamped = review_limits(SpawnLimits {
+            max_steps: Some(999),
+            timeout_s: Some(99_999),
+            profile: Some(ToolProfile::Interactive),
+        });
+        assert_eq!(clamped.max_steps, Some(40));
+        assert_eq!(clamped.timeout_s, Some(900));
+
+        // Deadline suy ra cùng limits: review 420 giây mặc định; con thường
+        // không đặt timeout thì không deadline.
+        assert_eq!(
+            child_deadline(Some(SessionMode::Plan), true, SpawnLimits::default()),
+            Some(Duration::from_secs(420))
+        );
+        assert_eq!(child_deadline(None, false, SpawnLimits::default()), None);
+        // Con thường mang timeout tường minh thì deadline theo đúng giá trị đó.
+        assert_eq!(
+            child_deadline(
+                None,
+                false,
+                SpawnLimits {
+                    max_steps: None,
+                    timeout_s: Some(90),
+                    profile: None,
+                }
+            ),
+            Some(Duration::from_secs(90))
+        );
+    }
+
+    #[tokio::test]
+    async fn run_with_deadline_cancels_a_stuck_future() {
+        // Future không bao giờ xong bị dừng đúng ở deadline.
+        let never = std::future::pending::<i32>();
+        tokio::pin!(never);
+        let wait = wait_with_deadline(
+            never.as_mut(),
+            &CancellationToken::new(),
+            Some(Duration::from_millis(20)),
+        )
+        .await;
+        assert!(
+            matches!(wait, DeadlineWait::TimedOut),
+            "future treo phải hết hạn ở deadline"
+        );
+
+        // Future xong trước deadline trả giá trị của nó.
+        let ready = std::future::ready(7);
+        tokio::pin!(ready);
+        let wait = wait_with_deadline(
+            ready.as_mut(),
+            &CancellationToken::new(),
+            Some(Duration::from_secs(5)),
+        )
+        .await;
+        assert!(
+            matches!(wait, DeadlineWait::Done(7)),
+            "future đã xong phải trả Done"
+        );
+
+        // Token hủy (không deadline) vẫn thắng future treo.
+        let never = std::future::pending::<i32>();
+        tokio::pin!(never);
+        let token = CancellationToken::new();
+        token.cancel();
+        let wait = wait_with_deadline(never.as_mut(), &token, None).await;
+        assert!(
+            matches!(wait, DeadlineWait::Cancelled),
+            "cancel phải thắng khi chưa có kết quả"
+        );
+    }
+
+    #[test]
+    fn workspace_diff_degrades_without_git_repo_and_splits_files() {
+        // Thư mục tạm không phải git repo: suy giảm thành rỗng kèm note.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let diff = workspace_diff(dir.path());
+        assert!(diff.files.is_empty(), "{diff:?}");
+        assert!(
+            diff.note
+                .as_deref()
+                .is_some_and(|note| note.contains("git diff unavailable")),
+            "{:?}",
+            diff.note
+        );
+
+        // Tách theo header `diff --git a/<path> b/<path>`.
+        let text = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/src/b.rs b/src/b.rs\nnew file\n";
+        let files = split_diff_files(text);
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].path, "src/a.rs");
+        assert!(files[0].text.contains("+new"), "{}", files[0].text);
+        assert_eq!(files[1].path, "src/b.rs");
     }
 }
