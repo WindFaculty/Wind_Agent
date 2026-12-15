@@ -224,7 +224,11 @@ _GUEST_LOCALHOST = (
     "grep -qE '^hosts:.*files' /etc/nsswitch.conf 2>/dev/null"
     " || { sed -i '/^hosts:/d' /etc/nsswitch.conf 2>/dev/null; echo 'hosts: files dns' >> /etc/nsswitch.conf; }\n"
 )
-_GUEST_ENV = f"export PATH={_GUEST_PATH}\nexport HOME=/root\n" + _GUEST_LOCALHOST
+# The guest agent's default environment is the kernel console's (TERM=linux,
+# no locale); is-unicode-supported then answers false and clack's snapshots
+# render ASCII. A container run without a TTY has no TERM and a UTF-8 locale.
+_GUEST_LOCALE = "export LANG=C.UTF-8\nunset TERM\n"
+_GUEST_ENV = f"export PATH={_GUEST_PATH}\nexport HOME=/root\n" + _GUEST_LOCALE + _GUEST_LOCALHOST
 
 _APT = (
     "export DEBIAN_FRONTEND=noninteractive\n"
@@ -455,6 +459,23 @@ def _toolchain_gate(task: dict) -> str:
     )
 
 
+# The task images (mars-base) ship Node 24; the guest distro's is 22, and
+# tests gated on the Node major (arktype's regex modifiers, >= 24) then never
+# register and count as failed. The official build goes to /usr/local and is
+# linked into /usr/bin too: the agent's commands run with the guest's default
+# PATH, which has no /usr/local/bin.
+_NODE_24 = (
+    "_n=$(curl -fsSL https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt"
+    " | grep -o 'node-v24[0-9.]*-linux-x64.tar.xz' | head -n1)\n"
+    "if [ -n \"$_n\" ]; then\n"
+    "  for i in 1 2 3; do curl -fsSL \"https://nodejs.org/dist/latest-v24.x/$_n\" -o /tmp/node24.tar.xz && break; sleep 5; done\n"
+    "  tar -xJf /tmp/node24.tar.xz -C /usr/local --strip-components=1 && rm -f /tmp/node24.tar.xz\n"
+    "  for b in node npm npx corepack; do ln -sf /usr/local/bin/$b /usr/bin/$b; done\n"
+    "fi\n"
+    "node --version\n"
+)
+
+
 def setup_script_v2(task: dict) -> str:
     lang = task["language"].lower()
     pkgs = "git curl ca-certificates build-essential python3 python3-pip python3-venv rsync unzip xz-utils"
@@ -473,6 +494,8 @@ def setup_script_v2(task: dict) -> str:
     if lang in ("typescript", "javascript", "node") or uses_node:
         pkgs += " nodejs npm"
     lines = [_GUEST_ENV, _APT, f"apt-get install -y -qq {pkgs}\n", _DEPS_AS_OF]
+    if "nodejs" in pkgs:
+        lines.append(_NODE_24)
     if py:
         lines.append(_PYTHON_VENV)
         lines.append(_PIP_AS_OF)

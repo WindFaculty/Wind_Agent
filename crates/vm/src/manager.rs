@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use nvx::host::agent::{Agent, AgentErrorKind, ExecEvent, Workload};
+use nvx::host::agent::{Agent, AgentErrorKind, Environment, ExecEvent, Workload};
 use nvx::host::config::{
     Boot, ConsoleAttachment, LayeredRoot, RootConfig, UpperConfig, VmConfig as NvxVmConfig,
 };
@@ -44,6 +44,19 @@ use crate::winproc::{ProcHandle, QuotaDecision, dir_size_bytes, disk_free_bytes,
 pub const MAX_COLLECT_BYTES: usize = 50 * 1024 * 1024;
 const BOOT_READY_TIMEOUT: Duration = Duration::from_secs(180);
 const EXEC_SLICE: Duration = Duration::from_millis(250);
+
+/// Biến môi trường đè lên mặc định của guest cho mọi lệnh exec. Mặc định
+/// của guest agent là `TERM=linux` (console kernel) và không có locale:
+/// công cụ coi đó là console không hỗ trợ Unicode (`is-unicode-supported`
+/// trả false, snapshot test của clack ra ASCII). Lệnh exec không có TTY, nên
+/// `TERM=dumb` (không màu, Unicode vẫn bật) và locale UTF-8 khớp với một
+/// container chạy không TTY.
+fn exec_environment() -> Vec<(String, String)> {
+    [("TERM", "dumb"), ("LANG", "C.UTF-8")]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
 
 /// Kết quả một lần exec trong guest.
 #[derive(Debug, Clone)]
@@ -442,7 +455,8 @@ impl VmManager {
         } else {
             format!("cd {} || exit 126; {}", shell_quote(cwd_guest), command)
         };
-        let workload = Workload::new(["/bin/sh", "-c", script.as_str()]);
+        let mut workload = Workload::new(["/bin/sh", "-c", script.as_str()]);
+        workload.environment = Environment::Layered(exec_environment());
         let mut execn = agent.exec(&workload, deadline)?;
         let mut out: Vec<u8> = Vec::new();
         let mut err_out: Vec<u8> = Vec::new();
@@ -932,6 +946,14 @@ pub fn shell_quote(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exec_khong_dung_term_linux_va_co_locale_utf8() {
+        let env = exec_environment();
+        let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert_eq!(get("TERM"), Some("dumb"));
+        assert_eq!(get("LANG"), Some("C.UTF-8"));
+    }
 
     #[test]
     fn shell_quote_chuan() {
