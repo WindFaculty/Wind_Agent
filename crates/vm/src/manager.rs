@@ -57,6 +57,14 @@ const EXEC_INLINE_LIMIT_BYTES: usize = 3072;
 /// vào `/tmp/work` hay workspace host.
 const EXEC_SPILL_DIR: &str = ".windagent-cache/exec";
 
+/// PATH cho lệnh exec: thứ tự chuẩn của shell Linux (`/usr/local/bin` đứng
+/// trước `/usr/bin`) cộng các thư mục toolchain thường gặp. PATH mặc định của
+/// guest agent đặt `/usr/bin` trước, nên công cụ cài vào `/usr/local/bin`
+/// (wrapper venv, Node tải về) bị bản hệ thống che: benchmark ghi nhận
+/// `python3` trỏ vào Python 3.14 hệ thống thay cho venv của repo.
+const GUEST_EXEC_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\
+/usr/local/go/bin:/root/go/bin:/usr/local/cargo/bin:/root/.cargo/bin:/root/.local/bin";
+
 /// Biến môi trường đè lên mặc định của guest cho mọi lệnh exec. Mặc định
 /// của guest agent là `TERM=linux` (console kernel) và không có locale:
 /// công cụ coi đó là console không hỗ trợ Unicode (`is-unicode-supported`
@@ -64,10 +72,14 @@ const EXEC_SPILL_DIR: &str = ".windagent-cache/exec";
 /// `TERM=dumb` (không màu, Unicode vẫn bật) và locale UTF-8 khớp với một
 /// container chạy không TTY.
 fn exec_environment() -> Vec<(String, String)> {
-    [("TERM", "dumb"), ("LANG", "C.UTF-8")]
-        .into_iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect()
+    [
+        ("TERM", "dumb"),
+        ("LANG", "C.UTF-8"),
+        ("PATH", GUEST_EXEC_PATH),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect()
 }
 
 /// Script có cần tràn ra tệp không: độ dài theo byte vượt ngưỡng inline.
@@ -1031,6 +1043,10 @@ mod tests {
         let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(get("TERM"), Some("dumb"));
         assert_eq!(get("LANG"), Some("C.UTF-8"));
+        let path = get("PATH").expect("PATH");
+        let local = path.find("/usr/local/bin:").expect("/usr/local/bin");
+        let usr = path.find(":/usr/bin:").expect("/usr/bin");
+        assert!(local < usr, "{path}");
     }
 
     #[test]
