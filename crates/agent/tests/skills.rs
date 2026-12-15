@@ -773,6 +773,49 @@ fn every_bundled_skill_parses_and_matches_its_folder_name() {
 }
 
 #[test]
+fn requesting_review_skill_v2_describes_marker_and_rulings() {
+    // P5.2: requesting-review v2 phải mô tả đúng giao thức request_review —
+    // khi nào gọi, marker nghĩa là gì, và ngữ pháp REVIEW RULING (CT-5) —
+    // thay cho cách dispatch thủ công cũ qua spawn_agent.
+    let raw = BUNDLED_SKILLS
+        .iter()
+        .find(|(name, _)| *name == "requesting-review")
+        .map(|(_, raw)| *raw)
+        .expect("bundled requesting-review skill");
+    let parsed = parse_skill_markdown(raw, Some("requesting-review"))
+        .expect("requesting-review v2 must parse");
+    assert!(
+        parsed.frontmatter.description.starts_with("Use when"),
+        "{}",
+        parsed.frontmatter.description
+    );
+    let body = &parsed.body;
+    for needle in [
+        "`request_review`",
+        "REVIEW rev=",
+        "verdict=ready",
+        "verdict=fix-first",
+        "verdict=invalid",
+        "pre_existing=",
+        "raw=",
+        "REVIEW RULING F1: false-positive because \"<verbatim spec quote>\"",
+        "REVIEW RULING F2: fixed-by `<command>`",
+        "REVIEW RULING F3: deferred: <reason>",
+        "REVIEW SKIPPED: <reason>",
+        "at least 20 characters",
+    ] {
+        assert!(
+            body.contains(needle),
+            "skill body missing {needle:?}:\n{body}"
+        );
+    }
+    assert!(
+        !body.contains("spawn_agent"),
+        "v2 must not dispatch reviewers by hand:\n{body}"
+    );
+}
+
+#[test]
 fn catalog_at_128k_lists_all_bundled_skills_first_within_budget() {
     let fixture = fixture(&[]);
     let ws = fixture.workspace.display_root();
