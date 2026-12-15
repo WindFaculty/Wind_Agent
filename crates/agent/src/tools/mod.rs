@@ -38,7 +38,8 @@ use tokio_util::sync::CancellationToken;
 use windagent_gateway::ToolSpec;
 use windagent_policy::{Action, CanonicalPath, PathFacts, is_protected_path, is_secret_path};
 use windagent_protocol::v3::{
-    ContentRef, PermissionCategory, SearchCitation, ToolCallId, ToolKind, TurnId, VersionToken,
+    ContentRef, PermissionCategory, SearchCitation, SessionMode, ToolCallId, ToolKind, TurnId,
+    VersionToken,
 };
 use windagent_workspace::error::WorkspaceError;
 use windagent_workspace::paths::{OutsideApproval, PathError, ResolvedPath};
@@ -55,6 +56,99 @@ pub enum ToolProfile {
     Interactive,
     Autonomous,
     Review,
+}
+
+/// Biến môi trường ghi đè hồ sơ công cụ (chỉ dùng cho test/ablation, M4 CT-1);
+/// giá trị hợp lệ: `interactive`, `autonomous`, `review`. Khi không đặt, hồ sơ
+/// suy từ `SessionMode` qua [`ToolProfile::from_mode`].
+pub const TOOL_PROFILE_ENV: &str = "WINDAGENT_TOOL_PROFILE";
+
+/// Danh sách chính xác các công cụ của hồ sơ `Autonomous` (M4, bảng quyết định
+/// overlap). Một số tên chưa tồn tại (tool của các phase sau); allowlist theo
+/// tên nên công cụ chưa có được hiểu là vắng mặt trong registry.
+pub const AUTONOMOUS_TOOL_NAMES: &[&str] = &[
+    "read_file",
+    "read_many",
+    "list_dir",
+    "glob",
+    "grep",
+    "search_symbol",
+    "edit",
+    "apply_patch",
+    "write_file",
+    "run_command",
+    "run_tests",
+    "run_probe",
+    "read_artifact",
+    "repo_map",
+    "scratchpad_write",
+    "todo_write",
+    "activate_skill",
+    "spawn_agent",
+    "submit",
+    "request_review",
+    "candidate_select",
+];
+
+/// Danh sách lõi của hồ sơ `Review` (chỉ đọc). `lsp` được phép thêm khi một
+/// dịch vụ LSP gắn kèm phiên (tối đa 7 công cụ); [`ToolProfile::allows`] tính
+/// cả `lsp`, còn bước capability (đã gắn LSP hay chưa) quyết định ở nơi dựng
+/// registry.
+pub const REVIEW_TOOL_NAMES: &[&str] = &[
+    "read_file",
+    "read_many",
+    "list_dir",
+    "glob",
+    "grep",
+    "search_symbol",
+];
+
+impl ToolProfile {
+    /// Phân tích giá trị của [`TOOL_PROFILE_ENV`]; `None` khi không hợp lệ.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "interactive" => Some(Self::Interactive),
+            "autonomous" => Some(Self::Autonomous),
+            "review" => Some(Self::Review),
+            _ => None,
+        }
+    }
+
+    /// Ghi đè từ môi trường ([`TOOL_PROFILE_ENV`]); `None` khi không đặt hoặc
+    /// không hợp lệ. Override tường minh thắng suy từ mode (M4 CT-1).
+    #[must_use]
+    pub fn from_env() -> Option<Self> {
+        std::env::var(TOOL_PROFILE_ENV)
+            .ok()
+            .as_deref()
+            .and_then(Self::parse)
+    }
+
+    /// Suy hồ sơ từ mode của phiên (M4 CT-1): reviewer con (Plan mode + có cha)
+    /// dùng `Review`, `Autonomous` dùng `Autonomous`, còn lại là `Interactive`
+    /// (toàn bộ registry, lọc bởi mode gate như cũ).
+    #[must_use]
+    pub fn from_mode(mode: SessionMode, is_reviewer: bool) -> Self {
+        if is_reviewer {
+            Self::Review
+        } else if mode == SessionMode::Autonomous {
+            Self::Autonomous
+        } else {
+            Self::Interactive
+        }
+    }
+
+    /// Hồ sơ có đưa công cụ `name` ra cho model hay không. `Interactive` cho
+    /// phép mọi công cụ đã đăng ký; hai hồ sơ còn lại là allowlist theo tên.
+    #[must_use]
+    pub fn allows(&self, name: &str) -> bool {
+        match self {
+            Self::Interactive => true,
+            Self::Autonomous => AUTONOMOUS_TOOL_NAMES.contains(&name),
+            Self::Review => REVIEW_TOOL_NAMES.contains(&name) || name == "lsp",
+        }
+    }
 }
 
 /// Tóm tắt cấu trúc của một kết quả tool (M4 CT-6): đích nhắm, exit code và
@@ -374,6 +468,11 @@ pub struct ToolRegistry {
     /// Read once from [`DISABLE_WEB_TOOLS_ENV`] when built via
     /// [`ToolRegistry::m1`] so offline benchmarks never expose web/browser tools.
     web_tools_disabled: bool,
+    /// Hồ sơ công cụ của registry này (M4 P2.1): lưu trên registry và đọc lúc
+    /// [`Self::specs`] (request-time). Mặc định `Interactive` (toàn bộ registry
+    /// như cũ); phiên đích danh đặt qua [`Self::set_profile`] hoặc
+    /// [`Self::filtered`].
+    profile: ToolProfile,
 }
 
 impl ToolRegistry {
@@ -388,6 +487,7 @@ impl ToolRegistry {
         let mut registry = Self {
             tools: BTreeMap::new(),
             web_tools_disabled,
+            profile: ToolProfile::from_env().unwrap_or_default(),
         };
         registry.register(Arc::new(file_tools::ReadFile));
         registry.register(Arc::new(file_tools::ReadMany));
@@ -440,6 +540,39 @@ impl ToolRegistry {
         registry
     }
 
+    /// Hồ sơ công cụ hiện lưu trên registry này.
+    #[must_use]
+    pub fn profile(&self) -> ToolProfile {
+        self.profile
+    }
+
+    /// Đặt hồ sơ công cụ; [`Self::specs`] sẽ chỉ đưa ra các công cụ được hồ sơ
+    /// cho phép. Không gỡ công cụ khỏi registry.
+    pub fn set_profile(&mut self, profile: ToolProfile) {
+        self.profile = profile;
+    }
+
+    /// Giữ lại đúng các công cụ có tên trong `names`, gỡ mọi công cụ còn lại.
+    pub fn retain_only(&mut self, names: &[&str]) {
+        self.tools.retain(|name, _| names.contains(&name.as_str()));
+    }
+
+    /// Bản sao chỉ còn các công cụ mà `profile` cho phép, đồng thời lưu hồ sơ
+    /// đó lên registry. Công cụ chưa đăng ký được hiểu là vắng mặt.
+    #[must_use]
+    pub fn filtered(&self, profile: ToolProfile) -> Self {
+        let mut registry = self.clone();
+        registry.profile = profile;
+        registry.tools.retain(|name, _| profile.allows(name));
+        registry
+    }
+
+    /// Tên mọi công cụ đã đăng ký, theo thứ tự của `BTreeMap` (ổn định).
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        self.tools.keys().cloned().collect()
+    }
+
     pub fn register(&mut self, tool: Arc<dyn Tool>) {
         self.tools.insert(tool.manifest().name.clone(), tool);
     }
@@ -478,10 +611,15 @@ impl ToolRegistry {
         self.tools.get(name).cloned()
     }
 
+    /// Lọc theo hồ sơ tại request-time: chỉ công cụ đã đăng ký (capability
+    /// `web` chỉ khi registered) và được [`ToolProfile::allows`] cho phép mới
+    /// được gửi cho model. `Interactive` giữ nguyên toàn bộ registry như cũ,
+    /// mode gate vẫn chặn lúc thực thi.
     #[must_use]
     pub fn specs(&self) -> Vec<ToolSpec> {
         self.tools
             .values()
+            .filter(|tool| self.profile.allows(&tool.manifest().name))
             .map(|tool| {
                 let manifest = tool.manifest();
                 ToolSpec {
@@ -778,30 +916,31 @@ mod tests {
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     struct EnvGuard {
+        var: &'static str,
         previous: Option<OsString>,
     }
 
     impl EnvGuard {
-        fn set(value: &str) -> Self {
-            let previous = std::env::var_os(DISABLE_WEB_TOOLS_ENV);
+        fn set(var: &'static str, value: &str) -> Self {
+            let previous = std::env::var_os(var);
             // Serialized by `ENV_LOCK` across all env-mutating tests in this module.
-            unsafe { std::env::set_var(DISABLE_WEB_TOOLS_ENV, value) };
-            Self { previous }
+            unsafe { std::env::set_var(var, value) };
+            Self { var, previous }
         }
 
-        fn unset() -> Self {
-            let previous = std::env::var_os(DISABLE_WEB_TOOLS_ENV);
+        fn unset(var: &'static str) -> Self {
+            let previous = std::env::var_os(var);
             // Serialized by `ENV_LOCK` across all env-mutating tests in this module.
-            unsafe { std::env::remove_var(DISABLE_WEB_TOOLS_ENV) };
-            Self { previous }
+            unsafe { std::env::remove_var(var) };
+            Self { var, previous }
         }
     }
 
     impl Drop for EnvGuard {
         fn drop(&mut self) {
             match &self.previous {
-                Some(value) => unsafe { std::env::set_var(DISABLE_WEB_TOOLS_ENV, value) },
-                None => unsafe { std::env::remove_var(DISABLE_WEB_TOOLS_ENV) },
+                Some(value) => unsafe { std::env::set_var(self.var, value) },
+                None => unsafe { std::env::remove_var(self.var) },
             }
         }
     }
@@ -832,7 +971,7 @@ mod tests {
         let _lock = ENV_LOCK.lock().expect("env lock");
 
         {
-            let _unset = EnvGuard::unset();
+            let _unset = EnvGuard::unset(DISABLE_WEB_TOOLS_ENV);
             let mut enabled = ToolRegistry::m1();
             enabled.register_browser_tools();
             assert!(enabled.get("web_fetch").is_some());
@@ -844,7 +983,7 @@ mod tests {
         }
 
         let mut disabled = {
-            let _set = EnvGuard::set("1");
+            let _set = EnvGuard::set(DISABLE_WEB_TOOLS_ENV, "1");
             ToolRegistry::m1()
         };
         // Env var was unset on drop, yet the already-built registry remembers it was disabled.
@@ -861,7 +1000,7 @@ mod tests {
         assert!(disabled.get(browser::BROWSER_TASK_TOOL_NAME).is_none());
 
         // Setting to empty string still counts as set.
-        let _empty = EnvGuard::set("");
+        let _empty = EnvGuard::set(DISABLE_WEB_TOOLS_ENV, "");
         let mut disabled_empty = ToolRegistry::m1();
         disabled_empty.register_browser_tools();
         assert!(disabled_empty.get("web_fetch").is_none());
@@ -870,6 +1009,220 @@ mod tests {
             disabled_empty
                 .get(browser::BROWSER_TASK_TOOL_NAME)
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn profiles_have_exact_membership() {
+        use super::{AUTONOMOUS_TOOL_NAMES, REVIEW_TOOL_NAMES, ToolProfile};
+        use windagent_protocol::v3::SessionMode;
+
+        // Autonomous: đúng danh sách quyết định overlap (21 tên), kể cả các tên
+        // chưa tồn tại (`search_symbol`, `submit`, ...).
+        let expected_autonomous = [
+            "read_file",
+            "read_many",
+            "list_dir",
+            "glob",
+            "grep",
+            "search_symbol",
+            "edit",
+            "apply_patch",
+            "write_file",
+            "run_command",
+            "run_tests",
+            "run_probe",
+            "read_artifact",
+            "repo_map",
+            "scratchpad_write",
+            "todo_write",
+            "activate_skill",
+            "spawn_agent",
+            "submit",
+            "request_review",
+            "candidate_select",
+        ];
+        assert_eq!(AUTONOMOUS_TOOL_NAMES, expected_autonomous.as_slice());
+        for name in expected_autonomous {
+            assert!(
+                ToolProfile::Autonomous.allows(name),
+                "autonomous phải cho phép {name}"
+            );
+        }
+        for name in [
+            "web_fetch",
+            "web_search",
+            "memory",
+            "write_plan",
+            "lsp",
+            "lsp_rename",
+            "browser_open",
+            "mcp__server__tool",
+        ] {
+            assert!(
+                !ToolProfile::Autonomous.allows(name),
+                "autonomous phải từ chối {name}"
+            );
+        }
+
+        // Review: 6 công cụ đọc lõi + `lsp` có điều kiện (tối đa 7).
+        let expected_review = [
+            "read_file",
+            "read_many",
+            "list_dir",
+            "glob",
+            "grep",
+            "search_symbol",
+        ];
+        assert_eq!(REVIEW_TOOL_NAMES, expected_review.as_slice());
+        for name in expected_review {
+            assert!(
+                ToolProfile::Review.allows(name),
+                "review phải cho phép {name}"
+            );
+        }
+        assert!(
+            ToolProfile::Review.allows("lsp"),
+            "review cho phép lsp khi LSP gắn kèm"
+        );
+        for name in [
+            "edit",
+            "apply_patch",
+            "write_file",
+            "run_command",
+            "run_tests",
+            "todo_write",
+            "activate_skill",
+            "spawn_agent",
+            "submit",
+            "write_plan",
+            "memory",
+            "web_fetch",
+            "web_search",
+            "lsp_rename",
+        ] {
+            assert!(
+                !ToolProfile::Review.allows(name),
+                "review là read-only, phải từ chối {name}"
+            );
+        }
+
+        // Interactive: toàn bộ registry như cũ.
+        for name in [
+            "read_file",
+            "edit",
+            "run_command",
+            "write_plan",
+            "memory",
+            "lsp",
+            "web_fetch",
+            "spawn_agent",
+            "submit",
+            "mcp__server__tool",
+            "browser_open",
+        ] {
+            assert!(
+                ToolProfile::Interactive.allows(name),
+                "interactive phải cho phép {name}"
+            );
+        }
+
+        // Suy từ mode (M4 CT-1): reviewer con -> Review; Autonomous -> Autonomous;
+        // còn lại -> Interactive.
+        assert_eq!(
+            ToolProfile::from_mode(SessionMode::Plan, true),
+            ToolProfile::Review
+        );
+        assert_eq!(
+            ToolProfile::from_mode(SessionMode::Autonomous, false),
+            ToolProfile::Autonomous
+        );
+        for mode in [SessionMode::Normal, SessionMode::Plan, SessionMode::Spec] {
+            assert_eq!(
+                ToolProfile::from_mode(mode, false),
+                ToolProfile::Interactive,
+                "{mode:?} thường là Interactive"
+            );
+        }
+        assert_eq!(
+            ToolProfile::parse("Autonomous"),
+            Some(ToolProfile::Autonomous)
+        );
+        assert_eq!(ToolProfile::parse("review"), Some(ToolProfile::Review));
+        assert_eq!(ToolProfile::parse("bogus"), None);
+    }
+
+    #[test]
+    fn filtered_preserves_order() {
+        use super::{AUTONOMOUS_TOOL_NAMES, TOOL_PROFILE_ENV, ToolProfile};
+
+        let _lock = ENV_LOCK.lock().expect("env lock");
+        let _profile_env = EnvGuard::unset(TOOL_PROFILE_ENV);
+        let mut base = ToolRegistry::m1();
+        base.register_browser_tools();
+
+        // filtered(Autonomous): giữ đúng các công cụ hiện có thuộc allowlist,
+        // theo thứ tự BTreeMap; specs() khớp với tên đã giữ.
+        let autonomous = base.filtered(ToolProfile::Autonomous);
+        let expected: Vec<String> = base
+            .names()
+            .into_iter()
+            .filter(|name| AUTONOMOUS_TOOL_NAMES.contains(&name.as_str()))
+            .collect();
+        assert_eq!(autonomous.names(), expected);
+        assert_eq!(autonomous.profile(), ToolProfile::Autonomous);
+        let spec_names: Vec<String> = autonomous
+            .specs()
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect();
+        assert_eq!(spec_names, expected);
+        for hidden in ["web_fetch", "memory", "write_plan", "lsp"] {
+            assert!(
+                !expected.iter().any(|name| name == hidden),
+                "{hidden} không được vào hồ sơ autonomous"
+            );
+        }
+
+        // filtered(Interactive) là bản sao nguyên vẹn (hành vi cũ).
+        let interactive = base.filtered(ToolProfile::Interactive);
+        assert_eq!(interactive.names(), base.names());
+
+        // retain_only giữ đúng tên được liệt kê.
+        let mut retained = base.clone();
+        retained.retain_only(&["grep", "read_file"]);
+        assert_eq!(
+            retained.names(),
+            ["grep".to_string(), "read_file".to_string()]
+        );
+
+        // set_profile lọc ở specs() mà không gỡ công cụ khỏi registry.
+        let mut env_registry = ToolRegistry::m1();
+        env_registry.set_profile(ToolProfile::Review);
+        let review_specs: Vec<String> = env_registry
+            .specs()
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect();
+        assert!(review_specs.iter().all(|name| {
+            matches!(
+                name.as_str(),
+                "read_file" | "read_many" | "list_dir" | "glob" | "grep" | "lsp"
+            )
+        }));
+        assert!(env_registry.get("edit").is_some());
+
+        // Override môi trường (test-only) được m1() đọc một lần lúc dựng.
+        let from_env_registry = {
+            let _set = EnvGuard::set(TOOL_PROFILE_ENV, "autonomous");
+            ToolRegistry::m1()
+        };
+        assert_eq!(from_env_registry.profile(), ToolProfile::Autonomous);
+        assert!(
+            from_env_registry
+                .specs()
+                .iter()
+                .all(|spec| ToolProfile::Autonomous.allows(&spec.name))
         );
     }
 }
