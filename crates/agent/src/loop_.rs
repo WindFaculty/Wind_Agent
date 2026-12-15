@@ -303,8 +303,28 @@ impl Session {
                 self.spawn_prepare(gateway.clone(), cancel.child_token());
             }
             if tokens >= thresholds.compact {
-                self.compact_if_needed(gateway.clone(), turn_id, false, cancel.child_token())
-                    .await?;
+                // A failed compaction must not kill the turn: note it and
+                // continue uncompacted (the next step retries compaction).
+                match self
+                    .compact_if_needed(gateway.clone(), turn_id, false, cancel.child_token())
+                    .await
+                {
+                    Ok(_) => {}
+                    Err(error) => {
+                        if cancel.is_cancelled() {
+                            return Ok(LoopEnd::Cancelled);
+                        }
+                        self.complete_item(Item::Note {
+                            item_id: new_item_id(),
+                            turn_id: turn_id.clone(),
+                            text: format!(
+                                "Compaction failed (nén ngữ cảnh thất bại): {error}. \
+                                 Continuing uncompacted."
+                            ),
+                        })
+                        .await?;
+                    }
+                }
                 if cancel.is_cancelled() {
                     return Ok(LoopEnd::Cancelled);
                 }
@@ -334,6 +354,13 @@ impl Session {
             let system = context::build_system(self.workspace(), compaction.as_ref(), &extra);
             let messages = context::build_messages(self.workspace(), &items, compaction.as_ref());
             let tools = self.tool_specs()?;
+            // Measure the fixed request overhead (system without the
+            // compaction summary, plus serialized tool specs) so
+            // post-compaction estimates include it; estimates add the
+            // summary itself separately.
+            let tools_bytes = tool_specs_bytes(&tools);
+            let fixed_system = context::build_system(self.workspace(), None, &extra);
+            self.record_request_overhead(fixed_system.len() as u64 + tools_bytes);
 
             if model.is_auto() {
                 let auto_input = windagent_gateway::AutoResolveInput {
@@ -404,7 +431,7 @@ impl Session {
                     options.step_limit
                 )));
             }
-            let base_request = ModelRequest {
+            let mut base_request = ModelRequest {
                 call_id: CallId::new(String::new()),
                 model: model.clone(),
                 system,
@@ -421,6 +448,10 @@ impl Session {
             let (retry_base, retry_cap) = self.stream_retry_backoff();
             let step_retry_started = tokio::time::Instant::now();
             let mut failed_attempts = 0u32;
+            // Forced compactions spent recovering this step from a provider
+            // context-overflow rejection; separate from the transient
+            // retry budget above so overflow never starves it (or vice versa).
+            let mut forced_compactions = 0u32;
             let outcome = loop {
                 let call_id = new_call_id();
                 self.emit_model_call_started(&call_id, &model, protocol, turn_id)
@@ -441,6 +472,69 @@ impl Session {
                 {
                     Ok(outcome) => break outcome,
                     Err(failure) => {
+                        // Provider says the request itself is too large:
+                        // force-compact and retry the same step (at most 2
+                        // per step), without touching the transient budget.
+                        if is_context_overflow(&failure.error)
+                            && forced_compactions < 2
+                            && !cancel.is_cancelled()
+                        {
+                            if let Some(item_id) = failure.partial_item_id {
+                                self.emit_internal(
+                                    SessionUpdate::ItemCompleted {
+                                        item_id,
+                                        kind: crate::session::item::KIND_AGENT_MESSAGE.to_string(),
+                                    },
+                                    Some(turn_id),
+                                )
+                                .await?;
+                            }
+                            forced_compactions = forced_compactions.saturating_add(1);
+                            match self
+                                .compact_if_needed(
+                                    gateway.clone(),
+                                    turn_id,
+                                    true,
+                                    cancel.child_token(),
+                                )
+                                .await
+                            {
+                                Ok(_) => {
+                                    let fresh_compaction = self.compaction()?;
+                                    let fresh_items = self.items()?;
+                                    base_request.system = context::build_system(
+                                        self.workspace(),
+                                        fresh_compaction.as_ref(),
+                                        &extra,
+                                    );
+                                    base_request.messages = context::build_messages(
+                                        self.workspace(),
+                                        &fresh_items,
+                                        fresh_compaction.as_ref(),
+                                    );
+                                    let fixed_system =
+                                        context::build_system(self.workspace(), None, &extra);
+                                    self.record_request_overhead(
+                                        fixed_system.len() as u64 + tools_bytes,
+                                    );
+                                }
+                                Err(error) => {
+                                    self.complete_item(Item::Note {
+                                        item_id: new_item_id(),
+                                        turn_id: turn_id.clone(),
+                                        text: format!(
+                                            "Compaction failed (nén ngữ cảnh thất bại): {error}. \
+                                             Continuing uncompacted."
+                                        ),
+                                    })
+                                    .await?;
+                                }
+                            }
+                            if cancel.is_cancelled() {
+                                return Ok(LoopEnd::Cancelled);
+                            }
+                            continue;
+                        }
                         if let Some(budget) = retry_budget
                             && failure.error.is_transient()
                             && !cancel.is_cancelled()
@@ -1590,12 +1684,75 @@ fn safe(value: u64) -> SafeU64 {
     SafeU64::saturating(value)
 }
 
+/// True when the provider rejected the request as too large for the model
+/// context window: an HTTP 400 (or 413) client error whose body says the
+/// context/prompt is too long. This class is recoverable by compaction;
+/// every other client error is not.
+pub(crate) fn is_context_overflow(error: &GatewayError) -> bool {
+    let GatewayError::Client { status, body } = error else {
+        return false;
+    };
+    if *status != 400 && *status != 413 {
+        return false;
+    }
+    let body = body.to_ascii_lowercase();
+    [
+        "context length",
+        "context_length",
+        "context window",
+        "maximum context",
+        "max context",
+        "too long",
+        "too many tokens",
+        "maximum tokens",
+        "max_tokens",
+        "max tokens",
+    ]
+    .iter()
+    .any(|needle| body.contains(needle))
+}
+
+/// Serialized size of tool specs in bytes (name + description + JSON schema),
+/// used as part of the fixed request overhead.
+fn tool_specs_bytes(tools: &[windagent_gateway::ToolSpec]) -> u64 {
+    tools
+        .iter()
+        .map(|tool| {
+            let parameters = serde_json::to_string(&tool.parameters)
+                .map(|serialized| serialized.len())
+                .unwrap_or(0);
+            tool.name.len() + tool.description.len() + parameters
+        })
+        .sum::<usize>() as u64
+}
+
 /// Collects a summary from a model call, ignoring non-text events.
 pub(crate) async fn collect_summary<G>(
     gateway: &G,
     request: ModelRequest,
     cancel: &CancellationToken,
 ) -> Result<String, String>
+where
+    G: ModelGateway + ?Sized,
+{
+    collect_summary_typed(gateway, request, cancel)
+        .await
+        .map_err(|error| {
+            if matches!(error, GatewayError::Cancelled) {
+                "cancelled".to_string()
+            } else {
+                error.to_string()
+            }
+        })
+}
+
+/// Typed variant of [`collect_summary`] so callers can tell a
+/// context-overflow rejection (recoverable by shrinking) from other errors.
+pub(crate) async fn collect_summary_typed<G>(
+    gateway: &G,
+    request: ModelRequest,
+    cancel: &CancellationToken,
+) -> Result<String, GatewayError>
 where
     G: ModelGateway + ?Sized,
 {
@@ -1607,9 +1764,9 @@ where
                 None => break,
                 Some(Ok(ModelEvent::TextDelta(delta))) => text.push_str(&delta),
                 Some(Ok(_)) => {}
-                Some(Err(error)) => return Err(error.to_string()),
+                Some(Err(error)) => return Err(error),
             },
-            () = cancel.cancelled() => return Err("cancelled".to_string()),
+            () = cancel.cancelled() => return Err(GatewayError::Cancelled),
         }
     }
     Ok(text)
@@ -1832,4 +1989,45 @@ fn jitter_u64() -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^ (z >> 31)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn client(status: u16, body: &str) -> GatewayError {
+        GatewayError::Client {
+            status,
+            body: body.to_string(),
+        }
+    }
+
+    #[test]
+    fn context_overflow_matches_only_400_client_errors_about_length() {
+        assert!(is_context_overflow(&client(
+            400,
+            "This model's maximum context length is 128000 tokens"
+        )));
+        assert!(is_context_overflow(&client(
+            400,
+            "prompt is too long: 152345 tokens > 128000 maximum tokens"
+        )));
+        assert!(is_context_overflow(&client(
+            413,
+            "request exceeds max_tokens for this model"
+        )));
+        assert!(!is_context_overflow(&client(
+            400,
+            "invalid argument: empty messages"
+        )));
+        assert!(!is_context_overflow(&client(
+            500,
+            "context length exceeded"
+        )));
+        assert!(!is_context_overflow(&GatewayError::Server { status: 500 }));
+        assert!(!is_context_overflow(&GatewayError::RateLimited {
+            retry_after: Duration::from_secs(5)
+        }));
+        assert!(!is_context_overflow(&GatewayError::Timeout));
+    }
 }

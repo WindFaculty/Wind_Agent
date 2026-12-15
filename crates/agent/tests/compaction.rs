@@ -6,7 +6,17 @@ use common::*;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::context;
+use windagent_gateway::{GatewayError, ModelEvent};
 use windagent_protocol::v3::{ContentBlock, SessionUpdate, TurnState};
+
+fn overflow_error() -> Vec<Result<ModelEvent, GatewayError>> {
+    vec![Err(GatewayError::Client {
+        status: 400,
+        body: "This model's maximum context length is 128000 tokens; \\
+               prompt is too long"
+            .to_string(),
+    })]
+}
 
 fn text(content: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text {
@@ -135,6 +145,181 @@ async fn compaction_at_a_safe_point_continues_the_turn() {
         requests[2].system.contains("MỤC TIÊU: đọc tệp"),
         "{}",
         requests[2].system
+    );
+}
+
+#[tokio::test]
+async fn summary_context_overflow_shrinks_source_and_retries() {
+    let fixture = fixture(&[("note.txt", "hello\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    seed_history(&session, &gateway).await;
+
+    let calls_before = gateway.call_count();
+    gateway.push(overflow_error());
+    gateway.push(text_reply("TÓM TẮT SAU KHI RÚT GỌN"));
+    let prepared = session
+        .prepare_summary_now(Arc::new(gateway.clone()), CancellationToken::new())
+        .await
+        .expect("prepare")
+        .expect("prepared after shrink retry");
+    assert_eq!(prepared.summary, "TÓM TẮT SAU KHI RÚT GỌN");
+    assert_eq!(
+        gateway.call_count(),
+        calls_before + 2,
+        "overflow must shrink and retry exactly once here"
+    );
+    let requests = gateway.requests();
+    let first = request_text(&requests[calls_before]);
+    let second = request_text(&requests[calls_before + 1]);
+    assert!(
+        second.len() < first.len(),
+        "retried summary request must be smaller:\nfirst: {first}\nsecond: {second}"
+    );
+}
+
+#[tokio::test]
+async fn all_summary_attempts_fail_turn_continues_with_a_note() {
+    let fixture = fixture(&[("note.txt", "hello\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    seed_history(&session, &gateway).await;
+    seed_history(&session, &gateway).await;
+
+    // Next turn: a tool call reporting 120k input tokens crosses the compact
+    // threshold (128k window), so the following step must compact first.
+    let mut first = tool_calls(&[("read_file", json!({"path": "note.txt"}))]);
+    first.insert(0, ok(usage(120_000, 10)));
+    gateway.push(first);
+    gateway.push(overflow_error());
+    gateway.push(overflow_error());
+    gateway.push(text_reply("xong dù nén thất bại"));
+
+    let turn = session
+        .prompt(text("đọc tiếp"), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run");
+    assert_eq!(
+        outcome.state,
+        TurnState::Completed,
+        "compaction failure must not fail the turn: {outcome:?}"
+    );
+    assert!(
+        session.compaction().expect("compaction").is_none(),
+        "no compaction record may persist when every summary attempt fails"
+    );
+    let items = session.items().expect("items");
+    assert!(
+        items.iter().any(|(_, item)| matches!(
+            item,
+            windagent_agent::Item::Note { text, .. }
+                if text.contains("Compaction failed")
+        )),
+        "a Note must record the compaction failure: {items:?}"
+    );
+    // Summary attempts are bounded (at most 4) and small requests.
+    let summary_calls = gateway
+        .requests()
+        .iter()
+        .filter(|request| request.tools.is_empty())
+        .count();
+    assert!(
+        (1..=4).contains(&summary_calls),
+        "summary attempts must be bounded by 4, got {summary_calls}"
+    );
+}
+
+#[tokio::test]
+async fn main_call_context_overflow_forces_compaction_and_retries_the_step() {
+    let fixture = fixture(&[("note.txt", "hello\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    seed_history(&session, &gateway).await;
+
+    gateway.push(overflow_error());
+    gateway.push(text_reply("TÓM TẮT BẮT BUỘC"));
+    gateway.push(text_reply("hoàn thành sau nén"));
+
+    let turn = session
+        .prompt(text("tiếp tục"), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run");
+    assert_eq!(outcome.state, TurnState::Completed, "{outcome:?}");
+
+    let compaction = session
+        .compaction()
+        .expect("compaction")
+        .expect("forced compaction record");
+    assert_eq!(compaction.summary, "TÓM TẮT BẮT BUỘC");
+
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 5, "seed(2) + main + summary + retried main");
+    assert!(!requests[2].tools.is_empty(), "request 2 is the main call");
+    assert!(
+        requests[3].tools.is_empty(),
+        "request 3 is the summary call"
+    );
+    assert!(
+        requests[4].system.contains("TÓM TẮT BẮT BUỘC"),
+        "retried step must carry the forced summary: {}",
+        requests[4].system
+    );
+}
+
+#[tokio::test]
+async fn post_compaction_estimate_includes_system_and_tools_overhead() {
+    let fixture = fixture(&[("note.txt", "hello\n")]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    seed_history(&session, &gateway).await;
+
+    gateway.push(text_reply("TÓM TẮT NGẮN"));
+    let compaction = session
+        .compact_now(Arc::new(gateway.clone()))
+        .await
+        .expect("compact")
+        .expect("record");
+
+    let items = session.items().expect("items");
+    let tail_bytes: u64 = items
+        .iter()
+        .filter(|(seq, _)| *seq > compaction.covers_until_seq)
+        .filter(|(_, item)| !matches!(item, windagent_agent::Item::Compaction { .. }))
+        .map(|(_, item)| item.context_bytes())
+        .sum();
+    let system_bytes = context::build_system(&fixture.workspace, None, "").len() as u64;
+    let tools_bytes: u64 = session
+        .tool_specs()
+        .expect("specs")
+        .iter()
+        .map(|tool| {
+            (tool.name.len()
+                + tool.description.len()
+                + serde_json::to_string(&tool.parameters)
+                    .expect("parameters")
+                    .len()) as u64
+        })
+        .sum();
+    let minimum = context::estimate_tokens(
+        system_bytes + tools_bytes + compaction.summary.len() as u64 + tail_bytes,
+    );
+    assert!(
+        session.estimated_tokens().expect("estimate") >= minimum,
+        "post-compaction estimate must include system+tools overhead \
+         (system={system_bytes} tools={tools_bytes} summary={} tail={tail_bytes})",
+        compaction.summary.len()
+    );
+    assert!(
+        tools_bytes > 0,
+        "tool specs must contribute overhead in this scenario"
     );
 }
 
