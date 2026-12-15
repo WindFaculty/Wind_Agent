@@ -119,6 +119,84 @@ class TmpEnvTest(unittest.TestCase):
                                  "GOMODCACHE=/var/tmp/gomodcache W=/tmp/work/x"])
 
 
+class BenchEnvHonestyTest(unittest.TestCase):
+    """P3.5 (A3-5): bench environment honesty, pure-text assertions."""
+
+    def _script(self, dockerfile, language="python"):
+        with tempfile.TemporaryDirectory() as td:
+            task = fake_task(Path(td), dockerfile)
+            task["language"] = language
+            return deepswe.setup_script_v2(task)
+
+    def test_eval_script_sets_ulimit(self):
+        script = deepswe._eval_script()
+        self.assertIn("ulimit -n 65536", script)
+        # Raised before the verifier runs, and pagers can never block it.
+        self.assertLess(script.index("ulimit -n 65536"), script.index("bash /tests/test.sh"))
+        self.assertIn("export PAGER=cat MANPAGER=cat LESS=-R GIT_PAGER=cat", script)
+        self.assertIn("export GOCACHE=/var/tmp/gocache", script)
+        # A lower hard limit is reported in the eval diagnostics.
+        self.assertIn("open-files-limit: $(ulimit -n)", script)
+
+    def test_go_setup_warms_gocache(self):
+        script = self._script("FROM x\nRUN go mod download\nRUN go test ./...\n", "go")
+        self.assertIn("export GOCACHE=/var/tmp/gocache", script)
+        self.assertIn("timeout 900 go test -run '^$' ./... >/tmp/gocache-warm.log 2>&1) || true", script)
+        self.assertIn("tail -n 20 /tmp/gocache-warm.log", script)
+        # Warm-up runs after the download step, best-effort (never aborts).
+        self.assertLess(script.index("go mod download"), script.index("timeout 900 go test"))
+        self.assertLess(script.index("export GOCACHE=/var/tmp/gocache"),
+                        script.index("timeout 900 go test"))
+        self.assertNotIn("gocache-warm", self._script("FROM x\nRUN echo hi\n"))
+
+    def test_pnpm_404_retries_with_filter(self):
+        script = self._script("FROM x\nRUN pnpm i --frozen-lockfile\n", "typescript")
+        self.assertIn("_pnpm_install() {", script)
+        self.assertIn("ERR_PNPM_FETCH_404", script)
+        self.assertIn("SETUP_PNPM_EXCLUDED", script)
+        # Exactly one retry, excluding the 404 package; the only bare
+        # `pnpm i` invocations left are the helper's first try and its retry.
+        self.assertEqual(script.count('--filter "!$_pkg"'), 1)
+        self.assertEqual(script.count("pnpm i --frozen-lockfile"), 2)
+        # The step calls the helper with no duplicate helper-owned flags
+        # (pnpm rejects a repeated --frozen-lockfile).
+        self.assertIn("( cd /tmp/work; _pnpm_install )", script)
+        self.assertLess(script.index("_pnpm_install() {"),
+                        script.index("( cd /tmp/work; _pnpm_install )"))
+        # A `cd ... && pnpm install` step keeps its cd prefix segment and
+        # its other arguments; `--ignore-scripts` is helper-owned, dropped.
+        script2 = self._script("FROM x\nRUN cd /app && pnpm install --ignore-scripts --filter app\n", "typescript")
+        self.assertIn("cd /tmp/work && _pnpm_install --filter app", script2)
+        self.assertNotIn("_pnpm_install() {", self._script("FROM x\nRUN echo hi\n"))
+
+    def test_setup_step_failure_aborts(self):
+        # Default: reported, setup continues (guest image differs from the
+        # task image); DEEP_SETUP_FAIL_FAST=1 aborts on the failed step.
+        script = self._script("FROM x\nRUN false\nRUN echo after\n")
+        self.assertIn("( cd /tmp/work; false ) || { echo 'SETUP_STEP_FAILED: false'; }", script)
+        with mock.patch.dict(os.environ, {"DEEP_SETUP_FAIL_FAST": "1"}):
+            script = self._script("FROM x\nRUN false\nRUN echo after\n")
+        self.assertIn("'SETUP_STEP_FAILED: false'; exit 1; }", script)
+        self.assertLess(script.index("SETUP_STEP_FAILED: false"), script.index("echo after"))
+        # Allowlist: a lone `git config` and a self-guarded `|| true` step
+        # are tolerated; a compound step starting with git config is not.
+        tolerated = self._script(
+            "FROM x\nRUN git config user.email a@b.c\nRUN apt-get install -y -qq foo || true\n")
+        self.assertIn("( cd /tmp/work; git config user.email a@b.c ) || true", tolerated)
+        self.assertIn("( cd /tmp/work; apt-get install -y -qq foo || true ) || true", tolerated)
+        self.assertNotIn("SETUP_STEP_FAILED", tolerated)
+        self.assertTrue(deepswe._setup_step_tolerated("git config user.email a@b.c"))
+        self.assertFalse(deepswe._setup_step_tolerated("git config user.email a@b.c && make"))
+
+    def test_env_rewrite_keeps_work_paths(self):
+        df = ("FROM x\nENV GOCACHE=/tmp/gocache W=/tmp/work/x "
+              "BIN=/tmp/work/bin OTHER=/tmp/other\n")
+        with tempfile.TemporaryDirectory() as td:
+            steps = deepswe._dockerfile_steps(fake_task(Path(td), df))
+        self.assertEqual(steps, ["export GOCACHE=/var/tmp/gocache W=/tmp/work/x "
+                                 "BIN=/tmp/work/bin OTHER=/var/tmp/other"])
+
+
 class PytestPinTest(unittest.TestCase):
     def _script(self, run):
         with tempfile.TemporaryDirectory() as td:
