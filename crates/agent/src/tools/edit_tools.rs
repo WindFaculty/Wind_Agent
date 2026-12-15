@@ -34,7 +34,7 @@ impl Tool for ApplyPatch {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "apply_patch".to_string(),
-            description: "Apply one Codex patch envelope with Add/Update/Delete File and Move to sections. Use it for multi-hunk or multi-file edits. Read a file before updating it.".to_string(),
+            description: "Apply one Codex patch envelope (`*** Begin Patch` ... `*** End Patch`) with Add/Update/Delete File and Move to sections. Use it for multi-hunk or multi-file edits; use `edit` for one exact replacement. Read every file before updating it. A hunk that does not match the current file is rejected with the nearest matching lines; fix the hunk, do not force it. The result lists each file with `+added -removed` and the changed hunks, plus any new LSP errors. Never edit source through shell commands.".to_string(),
             parameters: params_schema::<ApplyPatchParams>(),
             kind: ToolKind::Edit,
             default_policy: DefaultPolicy::Auto,
@@ -123,7 +123,7 @@ impl Tool for EditTool {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "edit".to_string(),
-            description: "Replace an exact string in one file. Read the file first; the edit uses the version from that read and fails if the file changed.".to_string(),
+            description: "Replace an exact string in one file. Read the file first in this session: the edit applies to the version you read and fails if the file changed on disk. `old_string` must match exactly once unless `replace_all` is true. On zero matches the error shows the closest actual lines; on several it lists every matching line. Fix the anchor from that feedback instead of re-sending the same call. Do not use ellipses or placeholders (\"... existing code ...\") in `new_string`; the call is rejected. The result shows a numbered diff of the changed region, a warning above 30% removed lines, and any new LSP errors. Use `apply_patch` for several hunks or files; use `write_file` for a new file. Never edit source through shell `sed`/`python`.".to_string(),
             parameters: params_schema::<EditParams>(),
             kind: ToolKind::Edit,
             default_policy: DefaultPolicy::Auto,
@@ -205,7 +205,7 @@ impl Tool for WriteFile {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "write_file".to_string(),
-            description: "Create a new file. Overwriting an existing file requires reading it first in this session. In a VM session, absolute paths under /tmp (outside /tmp/work) or /var/tmp are scratch files inside the VM, never part of the change; use them for probes and reproduction scripts.".to_string(),
+            description: "Create a new file or replace an existing file's content. Overwriting an existing file requires reading it first in this session. Parent directories are created. For a small change to a large file use `edit` or `apply_patch` instead of rewriting it. In a VM session, absolute paths under /tmp (outside /tmp/work) or /var/tmp are scratch files inside the VM, never part of the change; use them for probes and reproduction scripts.".to_string(),
             parameters: params_schema::<WriteFileParams>(),
             kind: ToolKind::Edit,
             default_policy: DefaultPolicy::Auto,
@@ -419,5 +419,29 @@ fn commit_error(error: WorkspaceError) -> String {
             path.display()
         ),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tools::Tool;
+
+    #[test]
+    fn edit_descriptions_forbid_shell_editing_and_name_the_next_step() {
+        let edit = EditTool.manifest().description.clone();
+        assert!(edit.contains("Never edit source through shell"), "{edit}");
+        assert!(
+            edit.contains("read_file") || edit.contains("Read the file first"),
+            "{edit}"
+        );
+        let patch = ApplyPatch.manifest().description.clone();
+        assert!(patch.contains("Never edit source through shell"), "{patch}");
+        assert!(
+            patch.contains("use `edit` for one exact replacement"),
+            "{patch}"
+        );
+        let write = WriteFile.manifest().description.clone();
+        assert!(write.contains("instead of rewriting it"), "{write}");
     }
 }

@@ -72,9 +72,9 @@ impl Tool for RunCommand {
         MANIFEST.get_or_init(|| ToolManifest {
             name: "run_command".to_string(),
             description: if exec::default_shell() == Shell::Bash {
-                "Primary tool in Normal mode for workspace exploration, search, reading, Git, builds and tests. Defaults to Git Bash. Pass a direct command, e.g. rg -n TODO src | head -50. Each call starts fresh. Bash requires one-time approval to run outside restricted (job_only). Use read_file before editing and dedicated tools for edits. Output is capped. In a VM session this runs inside the session microVM with full guest access (bash only; pwsh/cmd are rejected) and needs no per-command approval. Paths under /tmp (outside /tmp/work) in the VM are scratch files, never part of the change.".to_string()
+                "Run a build, test, git or probe command in the workspace shell. Use it for work that must execute: `cargo test`, `pytest`, `go test`, `npm test`, `git status`/`git diff`, and reproduction scripts. Do NOT use it to read or search source when `read_file`, `grep`, `glob`, `list_dir` or `search_symbol` can answer. In a VM session every shell call pays a sync round-trip (measured ~10 s median overhead) while native tools run host-side (~0.2 s). It runs project tests and probes that native tools cannot execute, so execute the checks that matter here before finishing. Commands are non-interactive. Set `timeout_s` for long suites (1-1800; default from settings). The first line of the result is always `exit code: N`. Never pipe a test runner through `tail`/`head` without `set -o pipefail` or `PIPESTATUS`: a masked exit 0 is not a pass. Output is capped (head+tail); when truncated, narrow the command or redirect to a file and search it. Defaults to Git Bash; pass a direct command, do not wrap it in `bash -c`. Each call starts fresh. Bash requires one-time approval to run outside restricted (job_only). In a VM session this runs inside the session microVM as `/bin/sh` at `/tmp/work` (bash syntax; `pwsh`/`cmd` are rejected) with full guest access and needs no per-command approval. Paths under /tmp (outside /tmp/work) or /var/tmp in the VM are scratch files, never part of the change.".to_string()
             } else {
-                "Run a workspace command, build or test in Normal mode. Defaults to PowerShell. Git Bash is unavailable. Output is capped. Restricted by default. network: true requires approval. In a VM session this runs inside the session microVM with full guest access (bash only; pwsh/cmd are rejected) and needs no per-command approval. Paths under /tmp (outside /tmp/work) in the VM are scratch files, never part of the change.".to_string()
+                "Run a build, test, git or probe command in the workspace shell. Use it for work that must execute: `cargo test`, `pytest`, `go test`, `npm test`, `git status`/`git diff`, and reproduction scripts. Do NOT use it to read or search source when `read_file`, `grep`, `glob`, `list_dir` or `search_symbol` can answer. In a VM session every shell call pays a sync round-trip (measured ~10 s median overhead) while native tools run host-side (~0.2 s). It runs project tests and probes that native tools cannot execute, so execute the checks that matter here before finishing. Commands are non-interactive. Set `timeout_s` for long suites (1-1800; default from settings). The first line of the result is always `exit code: N`. Never pipe a test runner through `tail`/`head` without `set -o pipefail` or `PIPESTATUS`: a masked exit 0 is not a pass. Output is capped (head+tail); when truncated, narrow the command or redirect to a file and search it. Defaults to PowerShell; Git Bash is unavailable. Restricted by default; `network: true` requires approval. In a VM session this runs inside the session microVM as `/bin/sh` at `/tmp/work` (bash syntax; `pwsh`/`cmd` are rejected) with full guest access and needs no per-command approval. Paths under /tmp (outside /tmp/work) or /var/tmp in the VM are scratch files, never part of the change.".to_string()
             },
             parameters: params_schema::<RunCommandParams>(),
             kind: ToolKind::Exec,
@@ -604,5 +604,38 @@ mod pipeline_note_tests {
         assert!(masked_pipeline_note("set -o pipefail; pytest -q | tail -5").is_none());
         assert!(masked_pipeline_note("pytest -q; echo ${PIPESTATUS[0]}").is_none());
         assert!(masked_pipeline_note("pytest -q").is_none());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RunCommand;
+    use crate::tools::Tool;
+
+    #[test]
+    fn run_command_is_not_primary_exploration() {
+        let description = RunCommand.manifest().description.clone();
+        assert!(
+            !description.contains("Primary tool"),
+            "run_command vẫn tự xưng là công cụ chính: {description}"
+        );
+        assert!(
+            !description.contains("for workspace exploration"),
+            "run_command vẫn được quảng cáo cho khảo sát: {description}"
+        );
+        assert!(
+            description.contains("Do NOT use it to read or search"),
+            "run_command phải cấm đọc/tìm qua shell khi tool native trả lời được: {description}"
+        );
+        for native in ["read_file", "grep", "glob", "list_dir", "search_symbol"] {
+            assert!(
+                description.contains(native),
+                "thiếu {native}: {description}"
+            );
+        }
+        // Shell vẫn sở hữu việc phải thực thi: build/test/git/probe.
+        assert!(description.contains("must execute"), "{description}");
+        assert!(description.contains("exit code: N"), "{description}");
+        assert!(description.contains("pipefail"), "{description}");
     }
 }

@@ -11,8 +11,8 @@ pub const SYSTEM_PROMPT: &str = include_str!("system_vi.md");
 const BASH_INSTRUCTIONS: &str = "\
 ## Chế độ Normal · Git Bash
 
-- Ưu tiên `run_command` cho hầu hết công việc trong workspace. Shell mặc định là Git Bash. Viết lệnh trực tiếp, bỏ qua tham số `shell`, không bọc thêm `bash -c`.
-- Dùng `rg --files`, `rg -n` (`rg` if available, otherwise `git grep`/`grep -rn`), `ls`, `sed -n '1,80p' file`, `git status`, `git diff`, lệnh build và test. Gộp các bước đọc liên quan bằng pipeline hoặc `&&`, giới hạn đầu ra và kiểm tra exit code.
+- Ưu tiên tool host-side để khảo sát: `grep`/`search_symbol`, `read_file`, `glob`, `list_dir`. Chỉ dùng `run_command` cho build, test, git và probe cần thực thi; không dùng `grep`/`cat`/`find`/`sed` của shell để đọc mã khi tool native trả lời được.
+- Shell mặc định là Git Bash; viết lệnh trực tiếp, bỏ qua tham số `shell`, không bọc thêm `bash -c`. Khi buộc phải dùng shell: `rg --files`, `rg -n` (nếu có `rg`, không thì `git grep`/`grep -rn`), `sed -n '1,80p' file`, `git status`, `git diff`, lệnh build và test. Gộp các bước đọc liên quan bằng pipeline hoặc `&&`, giới hạn đầu ra và kiểm tra exit code.
 - Mỗi lần gọi bắt đầu lại ở gốc workspace trừ khi đặt `cwd`. Dùng đường dẫn tương đối với dấu / và đặt tên có khoảng trắng trong dấu nháy.
 - Mỗi lệnh Git Bash cần duyệt một lần để chạy ngoài restricted (job_only). Không cần đặt `network: true` để dùng Bash. Khi người dùng từ chối, không thử lại thao tác đó qua tool khác.
 - Khi thiếu tiện ích, dùng tool đọc/tìm phù hợp. Chỉ chọn `shell: \"pwsh\"` hoặc `shell: \"cmd\"` cho lệnh cần cú pháp Windows. Vẫn dùng tool chỉnh sửa để lưu thay đổi mã nguồn.";
@@ -20,14 +20,16 @@ const BASH_INSTRUCTIONS: &str = "\
 const WINDOWS_INSTRUCTIONS: &str = "\
 ## Chế độ Normal · PowerShell
 
-Máy này thiếu Git Bash. `run_command` mặc định dùng PowerShell. Dùng cú pháp PowerShell cho lệnh, build và test. Có thể dùng `grep`, `glob`, `list_dir` và `read_file` để khảo sát.";
+Máy này thiếu Git Bash. `run_command` mặc định dùng PowerShell. Dùng cú pháp PowerShell cho lệnh, build và test. Ưu tiên tool host-side để khảo sát mã (`grep`/`search_symbol`, `read_file`, `glob`, `list_dir`); chỉ dùng shell cho build, test, git và probe cần thực thi.";
 
 const VM_INSTRUCTIONS: &str = "\
 ## Chế độ Normal · Máy ảo Linux
 
 Phiên này chạy trong một máy ảo Linux. `run_command` chạy bằng `/bin/sh` trong guest tại kho mã ở `/tmp/work`; đường dẫn tương đối tính từ gốc kho dùng được với các tool tệp như cũ.
+- Khảo sát bằng tool host-side trước: `grep`/`search_symbol` để tìm, `read_file` để đọc (`start_line`/`max_lines`, `mode: \"outline\"` hoặc `mode: \"block\"` + `anchor_line`), `glob`/`list_dir` để điều hướng. Mỗi lệnh `run_command` tốn một vòng đồng bộ máy ảo (~10 giây) so với ~0.2 giây của tool host-side; chỉ dùng shell cho build, test, git và probe cần chạy.
+- Gộp các thao tác đọc/tìm độc lập vào một lượt; loop chạy song song tối đa 4 lời gọi đọc.
 - Tệp thử/probe ghi vào `/tmp` (ngoài `/tmp/work`) hoặc `/var/tmp` bằng `write_file`/`read_file`; chúng nằm ngoài kho và không bao giờ thuộc thay đổi.
-- Tìm mã bằng `rg` nếu có, không thì `git grep`/`grep -rn`. Đọc dòng `exit code:` của kết quả và tránh pipe che nó (hoặc thêm `set -o pipefail` ở đầu lệnh).
+- Luôn đọc dòng `exit code:` của `run_command`; không pipe qua `tail`/`head` mà không có `set -o pipefail` vì exit 0 của stage cuối che lỗi test.
 - Lệnh dài hơn ~3 KB vẫn chạy được bình thường (nội dung được lưu ra tệp script).";
 
 const PLAN_MODE_INSTRUCTIONS: &str = "\
@@ -175,5 +177,80 @@ mod tests {
         let plan = mode_instructions(SessionMode::Plan, false, false).expect("plan instructions");
         assert!(plan.contains("Plan mode"), "{plan}");
         assert!(plan.contains("write_plan"), "{plan}");
+    }
+
+    #[test]
+    fn vm_instructions_prefer_native_tools() {
+        let vm = VM_INSTRUCTIONS;
+        for needle in ["read_file", "grep", "search_symbol", "glob", "list_dir"] {
+            assert!(vm.contains(needle), "VM instructions thiếu {needle}: {vm}");
+        }
+        assert!(
+            !vm.contains("Tìm mã bằng `rg`"),
+            "VM instructions vẫn chỉ tới shell rg để tìm mã: {vm}"
+        );
+        assert!(
+            vm.contains("chỉ dùng shell cho build, test, git và probe"),
+            "VM instructions phải giới hạn shell vào build/test/git/probe: {vm}"
+        );
+        // Thông tin vận hành cũ vẫn còn: scratch ngoài kho + exit code thật.
+        assert!(vm.contains("/tmp/work"), "{vm}");
+        assert!(vm.contains("exit code:"), "{vm}");
+        assert!(vm.contains("pipefail"), "{vm}");
+    }
+
+    #[test]
+    fn bash_instructions_prefer_native_tools() {
+        for needle in ["read_file", "grep", "search_symbol", "glob", "list_dir"] {
+            assert!(
+                BASH_INSTRUCTIONS.contains(needle),
+                "Bash instructions thiếu {needle}: {BASH_INSTRUCTIONS}"
+            );
+            assert!(
+                WINDOWS_INSTRUCTIONS.contains(needle),
+                "Windows instructions thiếu {needle}: {WINDOWS_INSTRUCTIONS}"
+            );
+        }
+        assert!(
+            !BASH_INSTRUCTIONS.contains("Ưu tiên `run_command` cho hầu hết"),
+            "Bash instructions vẫn ưu tiên run_command cho khảo sát: {BASH_INSTRUCTIONS}"
+        );
+        assert!(
+            BASH_INSTRUCTIONS.contains("Chỉ dùng `run_command` cho build, test, git và probe"),
+            "Bash instructions phải giới hạn run_command vào việc cần thực thi: {BASH_INSTRUCTIONS}"
+        );
+        assert!(
+            WINDOWS_INSTRUCTIONS.contains("chỉ dùng shell cho build, test, git và probe"),
+            "Windows instructions phải giới hạn shell vào việc cần thực thi: {WINDOWS_INSTRUCTIONS}"
+        );
+    }
+
+    #[test]
+    fn repo_orientation_skill_folds_named_callers_baseline_and_code_map() {
+        let skill = crate::bundled_skills::bundled_skill_markdown("repo-orientation")
+            .expect("repo-orientation bundled");
+        // A4: caller được gọi tên bởi spec mới nhận hành vi mới; caller còn lại giữ nguyên.
+        assert!(
+            skill.contains("named-by-spec (gets the new behaviour)"),
+            "thiếu dòng named/unnamed caller: {skill}"
+        );
+        assert!(
+            skill.contains("unnamed (must keep raising/unchanged)"),
+            "{skill}"
+        );
+        // A4: baseline ghi tên test hỏng, không chỉ đếm số lượng.
+        assert!(
+            skill.contains("failing test NAMES of the pristine baseline"),
+            "thiếu baseline test names: {skill}"
+        );
+        assert!(
+            skill.contains("Code Map: file:line -- role -- reuse -- do not touch"),
+            "thiếu Code Map output: {skill}"
+        );
+        assert!(skill.contains("repo_map"), "thiếu bước repo_map: {skill}");
+        assert!(
+            skill.contains("search_symbol"),
+            "thiếu search_symbol: {skill}"
+        );
     }
 }

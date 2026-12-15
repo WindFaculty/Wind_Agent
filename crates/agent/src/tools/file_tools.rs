@@ -38,7 +38,7 @@ impl Tool for ReadFile {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "read_file".to_string(),
-            description: "Read a text file in the workspace. Returns the file text with its line range. Read a file before editing it. In a VM session, absolute paths under /tmp (outside /tmp/work) or /var/tmp are scratch files inside the VM, never part of the change; use them for probes and reproduction scripts.".to_string(),
+            description: "Read a text file in the workspace and return the requested lines plus the total line count. Prefer this over shell `cat`/`head`/`tail`/`sed`: it runs host-side and costs no VM round-trip. Read a file before editing it. `start_line` (1-based) + `max_lines` window a large file; when the result is truncated, read the next range instead of re-reading the whole file. `mode: \"outline\"` returns top-level declarations only (functions, classes, types, exports) with line numbers, for choosing a window in a file you have not read; `mode: \"block\"` with `anchor_line` returns the complete enclosing function/class of that line. Very long lines are clipped with a marker, never dropped silently. In a VM session, absolute paths under /tmp (outside /tmp/work) or /var/tmp are scratch files inside the VM, never part of the change; use them for probes and reproduction scripts.".to_string(),
             parameters: params_schema::<ReadFileParams>(),
             kind: ToolKind::Read,
             default_policy: DefaultPolicy::Auto,
@@ -195,9 +195,7 @@ impl Tool for ReadMany {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "read_many".to_string(),
-            description:
-                "Read up to 20 text files in one call. Returns each file under a path header."
-                    .to_string(),
+            description: "Read up to 20 text files in one call, each under a `== path ==` header. Use it to batch independent reads instead of one call per file. Total output is capped at 64 KiB: when the cap is hit, the result lists which files were not read and you must read those separately with `read_file`.".to_string(),
             parameters: params_schema::<ReadManyParams>(),
             kind: ToolKind::Read,
             default_policy: DefaultPolicy::Auto,
@@ -277,7 +275,7 @@ impl Tool for ListDir {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "list_dir".to_string(),
-            description: "List a directory in the workspace, respecting .gitignore, with an optional depth (<= 3).".to_string(),
+            description: "List a directory in the workspace, respecting .gitignore, with an optional depth (1-3, default 1). Files show their line count (counts stop after 500 entries) so you can choose what to read next. Use this instead of shell `ls`/`find`: it runs host-side and returns a stable sorted tree.".to_string(),
             parameters: params_schema::<ListDirParams>(),
             kind: ToolKind::Read,
             default_policy: DefaultPolicy::Auto,
@@ -357,7 +355,7 @@ impl Tool for GlobTool {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "glob".to_string(),
-            description: "Find workspace files by glob pattern when shell commands are unavailable or a structured result is needed.".to_string(),
+            description: "Find workspace files by glob pattern such as `src/**/*.rs`. Returns matching paths only, sorted. Use this instead of shell `find` or `rg --files`. Pass `path` to scope a long result to one directory.".to_string(),
             parameters: params_schema::<GlobParams>(),
             kind: ToolKind::Read,
             default_policy: DefaultPolicy::Auto,
@@ -436,7 +434,7 @@ impl Tool for GrepTool {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "grep".to_string(),
-            description: "Search file contents by regex with structured line context, including in read-only modes.".to_string(),
+            description: "Search file contents by regex and return `path:line: preview` rows. This is the fast path for finding code: it runs host-side, so in a VM session prefer it over shell `grep`/`rg`. `path` scopes the search to a directory or file; `max_results` counts matches inside that scope. `glob` filters by file pattern. Results are capped: a very broad search collapses to per-file counts, and a search with very few matches automatically adds surrounding context. Narrow with `path`, `glob` or a more specific pattern instead of re-running the same search.".to_string(),
             parameters: params_schema::<GrepParams>(),
             kind: ToolKind::Read,
             default_policy: DefaultPolicy::Auto,
@@ -562,4 +560,65 @@ fn render_with_context(
         }
     }
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tools::Tool;
+
+    fn descriptions() -> Vec<(&'static str, String)> {
+        vec![
+            ("read_file", ReadFile.manifest().description.clone()),
+            ("read_many", ReadMany.manifest().description.clone()),
+            ("list_dir", ListDir.manifest().description.clone()),
+            ("glob", GlobTool.manifest().description.clone()),
+            ("grep", GrepTool.manifest().description.clone()),
+        ]
+    }
+
+    #[test]
+    fn descriptions_do_not_steer_to_shell() {
+        for (name, description) in descriptions() {
+            assert!(
+                !description.contains("when shell commands are unavailable"),
+                "{name} vẫn là fallback khi shell unavailable: {description}"
+            );
+            assert!(
+                !description.contains("Primary tool"),
+                "{name} tự xưng là công cụ chính cho khảo sát: {description}"
+            );
+        }
+        let by_name: std::collections::BTreeMap<&str, String> =
+            descriptions().into_iter().collect();
+        // Mỗi tool native nói rõ khi nào dùng nó thay shell và bước tiếp theo là gì.
+        assert!(
+            by_name["read_file"].contains("Prefer this over shell"),
+            "{}",
+            by_name["read_file"]
+        );
+        assert!(by_name["read_file"].contains("start_line"));
+        assert!(by_name["read_file"].contains("before editing"));
+        assert!(
+            by_name["grep"].contains("prefer it over shell"),
+            "{}",
+            by_name["grep"]
+        );
+        assert!(by_name["grep"].contains("max_results"));
+        assert!(
+            by_name["glob"].contains("instead of shell"),
+            "{}",
+            by_name["glob"]
+        );
+        assert!(
+            by_name["list_dir"].contains("instead of shell"),
+            "{}",
+            by_name["list_dir"]
+        );
+        assert!(
+            by_name["read_many"].contains("batch independent reads"),
+            "{}",
+            by_name["read_many"]
+        );
+    }
 }
