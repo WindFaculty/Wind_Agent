@@ -386,13 +386,13 @@ def _dockerfile_steps(task: dict) -> list[str]:
             # install): drop only the top-level `&&` segments of the
             # porcelain check, plus a then-dangling trailing `cd`.
             # ...but keep one that feeds untracked files into the excludes.
-            parts = [p for p in _split_top_and(cmd)
+            parts = [(p, sep) for p, sep in _split_top(cmd, ("&&", ";"))
                      if "porcelain" not in p or "info/exclude" in p]
-            while parts and re.fullmatch(r"cd\s+\S+", parts[-1]):
+            while parts and re.fullmatch(r"cd\s+\S+", parts[-1][0]):
                 parts.pop()
             if not parts:
                 continue
-            cmd = " && ".join(parts)
+            cmd = " ".join(f"{p} {sep}" for p, sep in parts[:-1]) + (" " if len(parts) > 1 else "") + parts[-1][0]
         cmd = cmd.replace("cd /app", "cd /tmp/work").replace("/app/", "/tmp/work/")
         if "repo.mongodb.org" in cmd:
             # The guest's Ubuntu (26.04) is newer than any MongoDB 7.0 apt
@@ -407,6 +407,11 @@ def _dockerfile_steps(task: dict) -> list[str]:
 
 def _split_top_and(cmd: str) -> list[str]:
     """Split a shell command on `&&` outside quotes, parentheses and $(...)."""
+    return [p for p, _ in _split_top(cmd, ("&&",))]
+
+
+def _split_top(cmd: str, seps: tuple[str, ...]) -> list[tuple[str, str]]:
+    """(segment, separator after it) at top level: outside quotes, (...), {...}."""
     parts, buf, depth, quote, i = [], [], 0, "", 0
     while i < len(cmd):
         c = cmd[i]
@@ -415,18 +420,18 @@ def _split_top_and(cmd: str) -> list[str]:
                 quote = ""
         elif c in "'\"":
             quote = c
-        elif c == "(":
+        elif c in "({":
             depth += 1
-        elif c == ")":
+        elif c in ")}":
             depth = max(0, depth - 1)
-        elif depth == 0 and cmd.startswith("&&", i):
-            parts.append("".join(buf).strip())
-            buf, i = [], i + 2
+        elif depth == 0 and (sep := next((x for x in seps if cmd.startswith(x, i)), None)):
+            parts.append(("".join(buf).strip(), sep))
+            buf, i = [], i + len(sep)
             continue
         buf.append(c)
         i += 1
-    parts.append("".join(buf).strip())
-    return [p for p in parts if p]
+    parts.append(("".join(buf).strip(), ""))
+    return [(p, sep) for p, sep in parts if p]
 
 
 def _toolchain_gate(task: dict) -> str:
@@ -487,7 +492,8 @@ def setup_script_v2(task: dict) -> str:
         lines.append("go version\n")
     # Docker starts every RUN in WORKDIR (/app); a `cd` inside one step
     # (e.g. into /opt/jest-ctrf) must not leak into the next.
-    lines.append("".join(s + "\n" if s.startswith("export ") else f"cd /tmp/work\n{s}\n"
+    # ...and in its own shell: a `set -eu` inside one RUN must not leak.
+    lines.append("".join(s + "\n" if s.startswith("export ") else f"(\ncd /tmp/work\n{s}\n)\n"
                          for s in steps))
     if py:
         lines.append(_PYTHON_VENV_SCRIPTS)

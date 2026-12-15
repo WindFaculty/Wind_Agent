@@ -65,13 +65,16 @@ class DockerfileStepsTest(unittest.TestCase):
               " && cd /app && git status --porcelain | (! grep -q .)\n"
               "RUN cd /app && git status --porcelain > /tmp/porcelain.before \\\n"
               " && npm install -g j2c && diff /tmp/porcelain.before /tmp/porcelain.after\n"
-              "RUN git status --porcelain | tee /tmp/porcelain.txt && test ! -s /tmp/porcelain.txt\n")
+              "RUN git status --porcelain | tee /tmp/porcelain.txt && test ! -s /tmp/porcelain.txt\n"
+              "RUN test -z \"$(git status --porcelain)\" || { echo dirty; git status --porcelain; exit 1; }\n"
+              "RUN set -eu; go mod download all; git checkout -- go.sum; test -z \"$(git status --porcelain)\"\n")
         with tempfile.TemporaryDirectory() as td:
             steps = deepswe._dockerfile_steps(fake_task(Path(td), df))
         self.assertEqual(steps, [
             "mkdir -p /opt/r && cd /opt/r && npm install rep && "
             "node -e \"require('/opt/r/node_modules/rep')\"",
             "cd /tmp/work && npm install -g j2c",
+            "set -eu ; go mod download all ; git checkout -- go.sum",
         ])
 
 
