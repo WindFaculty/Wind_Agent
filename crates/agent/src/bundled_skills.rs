@@ -46,3 +46,28 @@ pub fn bundled_skill_markdown(name: &str) -> Option<&'static str> {
         .find(|(entry_name, _)| *entry_name == name)
         .map(|(_, raw)| *raw)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::bundled_skill_markdown;
+
+    #[test]
+    fn test_first_bugfix_has_probe_sections() {
+        let skill = bundled_skill_markdown("test-first-bugfix").expect("test-first-bugfix bundled");
+        for needle in [
+            "Before the first edit",
+            "After the fix",
+            "`run_probe` usage",
+            "Verdict matrix",
+            "RED_THEN_GREEN",
+            "NOT_RED_ON_PRISTINE",
+            "STILL_RED",
+            "UNEXPECTED_GREEN",
+        ] {
+            assert!(
+                skill.contains(needle),
+                "thiếu `{needle}` trong test-first-bugfix:\n{skill}"
+            );
+        }
+    }
+}
