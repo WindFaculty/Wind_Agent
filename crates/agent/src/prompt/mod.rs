@@ -38,6 +38,16 @@ Phiên đang ở **Plan mode**. Mọi công cụ sửa tệp mã nguồn, chạy
 - Ghi kế hoạch cuối cùng bằng công cụ `write_plan` với tham số `{ \"title\": \"...\", \"body\": \"...\" }` (định dạng Markdown rõ ràng, có danh sách bước thực hiện).
 - Chỉ trình bày kế hoạch để người dùng duyệt; không cố sửa mã nguồn trong chế độ này.";
 
+/// Reviewer là phiên con chỉ đọc do `spawn_agent` tạo trong Plan mode: registry
+/// của nó đã bị gỡ công cụ ghi kế hoạch (và memory) ở tầng host, nên hướng dẫn
+/// Plan-mode thường sẽ chỉ tới một công cụ không tồn tại. Văn bản này không
+/// gọi tên công cụ đó.
+const REVIEWER_INSTRUCTIONS: &str = "\
+## Vai trò: reviewer chỉ đọc
+
+Bạn là reviewer độc lập. Chỉ dùng công cụ đọc (`read_file`, `read_many`, `grep`, `glob`, `list_dir`). Không sửa tệp, không lập kế hoạch, không gọi công cụ ghi kế hoạch.
+Đối chiếu thay đổi với yêu cầu được giao: tìm lỗi sai hành vi, trường hợp biên bị bỏ sót, test hiện có có thể hỏng, phần làm vượt phạm vi. Trả lời ngắn gọn: danh sách phát hiện, mỗi mục gồm tệp:dòng, mức độ (blocker/major/minor), bằng chứng, cách sửa. Không có phát hiện nào thì nói rõ \"không có phát hiện\".";
+
 const SPEC_MODE_INSTRUCTIONS: &str = "\
 ## Chế độ hiện tại: Spec mode (chỉ đọc)
 
@@ -50,8 +60,16 @@ Phiên đang ở **Spec mode**. Mọi công cụ sửa tệp mã nguồn, chạy
 
 /// Mode-specific system prompt instructions injected into the `mode_instructions`
 /// segment of [`crate::context::build_system_extra`] (DES-G5-201).
+///
+/// `is_reviewer` chỉ đúng với phiên con chỉ đọc do `spawn_agent` tạo trong
+/// Plan mode (xem [`REVIEWER_INSTRUCTIONS`]); Plan mode thường giữ nguyên
+/// văn bản cũ.
 #[must_use]
-pub fn mode_instructions(mode: SessionMode, in_vm: bool) -> Option<&'static str> {
+pub fn mode_instructions(
+    mode: SessionMode,
+    in_vm: bool,
+    is_reviewer: bool,
+) -> Option<&'static str> {
     match mode {
         SessionMode::Normal => Some(if in_vm {
             VM_INSTRUCTIONS
@@ -60,7 +78,11 @@ pub fn mode_instructions(mode: SessionMode, in_vm: bool) -> Option<&'static str>
         } else {
             WINDOWS_INSTRUCTIONS
         }),
-        SessionMode::Plan => Some(PLAN_MODE_INSTRUCTIONS),
+        SessionMode::Plan => Some(if is_reviewer {
+            REVIEWER_INSTRUCTIONS
+        } else {
+            PLAN_MODE_INSTRUCTIONS
+        }),
         SessionMode::Spec => Some(SPEC_MODE_INSTRUCTIONS),
     }
 }
@@ -108,21 +130,50 @@ mod tests {
 
     #[test]
     fn vm_session_gets_vm_instructions_in_normal_mode_only() {
-        let vm = mode_instructions(SessionMode::Normal, true).expect("normal instructions");
+        let vm = mode_instructions(SessionMode::Normal, true, false).expect("normal instructions");
         assert!(vm.contains("/tmp/work"), "{vm}");
         assert!(vm.contains("/bin/sh"), "{vm}");
         assert!(vm.contains("exit code:"), "{vm}");
 
-        let host = mode_instructions(SessionMode::Normal, false).expect("normal instructions");
+        let host =
+            mode_instructions(SessionMode::Normal, false, false).expect("normal instructions");
         assert_ne!(host, vm);
 
         assert_eq!(
-            mode_instructions(SessionMode::Plan, true),
-            mode_instructions(SessionMode::Plan, false)
+            mode_instructions(SessionMode::Plan, true, false),
+            mode_instructions(SessionMode::Plan, false, false)
         );
         assert_eq!(
-            mode_instructions(SessionMode::Spec, true),
-            mode_instructions(SessionMode::Spec, false)
+            mode_instructions(SessionMode::Spec, true, false),
+            mode_instructions(SessionMode::Spec, false, false)
         );
+    }
+
+    #[test]
+    fn reviewer_child_gets_readonly_reviewer_instructions_without_write_plan() {
+        let reviewer =
+            mode_instructions(SessionMode::Plan, false, true).expect("reviewer instructions");
+        assert!(reviewer.contains("reviewer chỉ đọc"), "{reviewer}");
+        assert!(reviewer.contains("read_file"), "{reviewer}");
+        assert!(
+            !reviewer.contains("write_plan"),
+            "reviewer không có công cụ ghi kế hoạch nhưng hướng dẫn vẫn gọi tên nó: {reviewer}"
+        );
+        // Reviewer chỉ đổi Plan mode; Normal/Spec không đổi.
+        assert_eq!(
+            mode_instructions(SessionMode::Normal, false, true),
+            mode_instructions(SessionMode::Normal, false, false)
+        );
+        assert_eq!(
+            mode_instructions(SessionMode::Spec, false, true),
+            mode_instructions(SessionMode::Spec, false, false)
+        );
+    }
+
+    #[test]
+    fn normal_plan_mode_keeps_write_plan_instructions() {
+        let plan = mode_instructions(SessionMode::Plan, false, false).expect("plan instructions");
+        assert!(plan.contains("Plan mode"), "{plan}");
+        assert!(plan.contains("write_plan"), "{plan}");
     }
 }

@@ -15,7 +15,7 @@ use windagent_gateway::{
 use windagent_policy::{Decision, action_hash, evaluate};
 use windagent_protocol::v3::{
     CallId, ItemId, PermissionCategory, PermissionDecision, PermissionResolvedBy, SafeU64,
-    SessionUpdate, ToolKind, ToolStatus, TurnId, TurnState,
+    SessionMode, SessionUpdate, ToolKind, ToolStatus, TurnId, TurnState,
 };
 use windagent_workspace::paths::PathError;
 
@@ -355,12 +355,20 @@ impl Session {
                 None
             };
             let skills_catalog = self.skills_catalog()?.text;
+            let session_mode = self.mode()?;
+            // Reviewer: phiên con chỉ đọc của `spawn_agent` trong Plan mode
+            // (kind Subagent + có phiên cha). Nó không có công cụ ghi kế
+            // hoạch nên nhận hướng dẫn reviewer thay cho Plan mode thường.
+            let is_reviewer = session_mode == SessionMode::Plan
+                && matches!(self.kind(), Ok(windagent_store::SessionKind::Subagent))
+                && matches!(self.parent_session_id(), Ok(Some(_)));
             let extra = context::build_system_extra(&context::SystemExtraSegments {
                 memory: memory_segment.as_deref(), // F7 plugs persistent memory summary here.
                 skills_catalog: skills_catalog.as_deref(),
                 mode_instructions: crate::prompt::mode_instructions(
-                    self.mode()?,
+                    session_mode,
                     self.vm_exec().is_some(),
+                    is_reviewer,
                 ),
             });
             let system =

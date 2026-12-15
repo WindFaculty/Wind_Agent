@@ -85,12 +85,56 @@ fn write_windagent(out: &Path, result: &Value) {
     );
 }
 
-/// Copies the session `*.jsonl` and host logs into `DEEP_OUT` (best effort).
-fn copy_artifacts(profile_root: &Path, out: &Path) {
-    for entry in walk(&profile_root.join("sessions")) {
-        if entry.extension().is_some_and(|e| e == "jsonl") {
-            let _ = std::fs::copy(&entry, out.join("session.jsonl"));
-        }
+/// Chọn đích sao chép cho các tệp log phiên: tệp của phiên cha
+/// (`<session_id>.jsonl`) thành `session.jsonl`, mọi tệp khác thành
+/// `subagent-<stem>.jsonl` để log của sub-agent không ghi đè log cha.
+/// Không tìm thấy tệp cha thì tệp đầu tiên (theo thứ tự đã sắp) giữ hành vi
+/// cũ `session.jsonl`. Thuần theo danh sách đường dẫn để test được.
+fn session_artifact_targets(files: &[PathBuf], session_id: &str) -> Vec<(PathBuf, String)> {
+    let parent = files.iter().position(|path| {
+        path.file_stem()
+            .is_some_and(|stem| stem.to_string_lossy() == session_id)
+    });
+    files
+        .iter()
+        .enumerate()
+        .map(|(index, path)| {
+            let dest = if Some(index) == parent || (parent.is_none() && index == 0) {
+                "session.jsonl".to_string()
+            } else {
+                let stem = path
+                    .file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "unknown".to_string());
+                format!("subagent-{stem}.jsonl")
+            };
+            (path.clone(), dest)
+        })
+        .collect()
+}
+
+/// Copies the parent session `*.jsonl`, sub-agent logs and host logs into
+/// `DEEP_OUT` (best effort). The parent log is selected by `session_id`;
+/// sub-agent logs go to `subagent-<stem>.jsonl` instead of overwriting it.
+fn copy_artifacts(profile_root: &Path, out: &Path, session_id: &str) {
+    let mut files: Vec<PathBuf> = walk(&profile_root.join("sessions"))
+        .into_iter()
+        .filter(|entry| entry.extension().is_some_and(|e| e == "jsonl"))
+        .collect();
+    files.sort();
+    if !files.is_empty()
+        && !files.iter().any(|path| {
+            path.file_stem()
+                .is_some_and(|stem| stem.to_string_lossy() == session_id)
+        })
+    {
+        eprintln!(
+            "deepswe: không thấy log của phiên cha {session_id}.jsonl; \
+             dùng tệp log đầu tiên làm session.jsonl"
+        );
+    }
+    for (src, dest) in session_artifact_targets(&files, session_id) {
+        let _ = std::fs::copy(&src, out.join(dest));
     }
     for log in walk(&profile_root.join("logs")) {
         let _ = std::fs::copy(&log, out.join("host.log"));
@@ -682,7 +726,7 @@ fn deepswe_bench_one() {
                             break 'wait;
                         }
                         if last_copy.elapsed() >= Duration::from_secs(60) {
-                            copy_artifacts(profile.root(), &out);
+                            copy_artifacts(profile.root(), &out, &session_id);
                             last_copy = Instant::now();
                             let pw = provider_wait_from_disk(
                                 profile.root(),
@@ -759,7 +803,7 @@ fn deepswe_bench_one() {
                     let chunk = remaining.min(60);
                     std::thread::sleep(Duration::from_secs(chunk));
                     remaining -= chunk;
-                    copy_artifacts(profile.root(), &out);
+                    copy_artifacts(profile.root(), &out, &session_id);
                 }
                 // Reset for the next attempt (only reached when retrying).
                 state = Value::String("timeout".into());
@@ -949,7 +993,11 @@ fn deepswe_bench_one() {
             result["phases"]["panic_vm_kill"] = json!({ "ok": killed.is_ok() });
         }
     }
-    copy_artifacts(profile.root(), &out);
+    copy_artifacts(
+        profile.root(),
+        &out,
+        result["session_id"].as_str().unwrap_or(""),
+    );
     result["total_elapsed_secs"] = json!(started_all.elapsed().as_secs_f64());
     write_windagent(&out, &result);
     eprintln!("deepswe: {result}");
@@ -1095,4 +1143,61 @@ fn pause_and_retry_policy() {
     assert_eq!(provider_backoff_secs(3), 480);
     assert_eq!(provider_backoff_secs(4), 600);
     assert_eq!(provider_backoff_secs(9), 600);
+}
+
+#[test]
+fn session_artifact_targets_keep_parent_log() {
+    // Sub-agent đi qua trước/sau đều không được chiếm `session.jsonl`.
+    let files = vec![
+        PathBuf::from("sessions/child-a.jsonl"),
+        PathBuf::from("sessions/parent-1.jsonl"),
+        PathBuf::from("sessions/child-b.jsonl"),
+    ];
+    assert_eq!(
+        session_artifact_targets(&files, "parent-1"),
+        vec![
+            (files[0].clone(), "subagent-child-a.jsonl".to_string()),
+            (files[1].clone(), "session.jsonl".to_string()),
+            (files[2].clone(), "subagent-child-b.jsonl".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn session_artifact_targets_fall_back_to_first_file() {
+    let files = vec![
+        PathBuf::from("sessions/first.jsonl"),
+        PathBuf::from("sessions/second.jsonl"),
+    ];
+    assert_eq!(
+        session_artifact_targets(&files, "missing-parent"),
+        vec![
+            (files[0].clone(), "session.jsonl".to_string()),
+            (files[1].clone(), "subagent-second.jsonl".to_string()),
+        ]
+    );
+    assert!(session_artifact_targets(&[], "anything").is_empty());
+}
+
+#[test]
+fn copy_artifacts_puts_parent_log_in_session_jsonl() {
+    let base = std::env::temp_dir().join(format!("wa-bench-copy-artifacts-{}", std::process::id()));
+    let sessions = base.join("profile").join("sessions");
+    let out = base.join("out");
+    std::fs::create_dir_all(&sessions).expect("sessions dir");
+    std::fs::create_dir_all(&out).expect("out dir");
+    std::fs::write(sessions.join("parent-9.jsonl"), "PARENT\n").expect("write parent");
+    std::fs::write(sessions.join("child-9.jsonl"), "CHILD\n").expect("write child");
+
+    copy_artifacts(&base.join("profile"), &out, "parent-9");
+
+    assert_eq!(
+        std::fs::read_to_string(out.join("session.jsonl")).expect("session.jsonl"),
+        "PARENT\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(out.join("subagent-child-9.jsonl")).expect("subagent log"),
+        "CHILD\n"
+    );
+    let _ = std::fs::remove_dir_all(&base);
 }

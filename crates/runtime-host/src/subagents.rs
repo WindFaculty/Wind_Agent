@@ -33,7 +33,16 @@ use crate::state::HostState;
 /// Workspaces above these limits must use worktree isolation (DES-G3-034).
 pub const MAX_SHARED_FILES: usize = 20_000;
 pub const MAX_SHARED_BYTES: u64 = 500 * 1024 * 1024;
+/// Giới hạn bước cho reviewer con chỉ đọc (Plan-mode child): việc rà soát
+/// không cần hạn mức mặc định 200 bước, và finish gate (dành cho phiên tự
+/// trị có việc sửa tệp) không áp dụng cho nó.
+pub(crate) const REVIEWER_MAX_STEPS: usize = 40;
 const MERGE_TITLE: &str = "Agent con";
+
+/// Hạn mức bước của reviewer cho `mode` của phiên con, nếu là reviewer.
+fn reviewer_step_limit(mode: Option<SessionMode>) -> Option<usize> {
+    (mode == Some(SessionMode::Plan)).then_some(REVIEWER_MAX_STEPS)
+}
 
 pub struct HostSubagents {
     state: Weak<HostState>,
@@ -162,6 +171,12 @@ impl HostSubagents {
             // Reviewer không được ghi gì: gỡ write_plan/memory khỏi registry
             // (mode gate đã chặn edit/run_command/spawn_agent).
             registry = registry.without("write_plan").without("memory");
+        }
+        if let Some(limit) = reviewer_step_limit(request.mode) {
+            // Reviewer con: trần 40 bước và tắt finish gate (kể cả khi
+            // `WINDAGENT_FINISH_GATE` bật cho phiên cha); phiên cha không đổi.
+            actor.session.set_max_steps(limit);
+            actor.session.set_finish_gate(false);
         }
         let _ = actor.session.set_tools(registry);
         let child_id = actor.session.id().clone();
@@ -1171,4 +1186,26 @@ fn read_utf8(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
     String::from_utf8(bytes)
         .map_err(|_| format!("Tệp nhị phân không gộp được tự động: {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plan_mode_child_is_a_reviewer_with_capped_steps() {
+        assert_eq!(REVIEWER_MAX_STEPS, 40);
+        assert_eq!(
+            reviewer_step_limit(Some(SessionMode::Plan)),
+            Some(40),
+            "phiên con Plan mode phải nhận trần 40 bước"
+        );
+    }
+
+    #[test]
+    fn non_plan_children_keep_the_default_limit() {
+        assert_eq!(reviewer_step_limit(None), None);
+        assert_eq!(reviewer_step_limit(Some(SessionMode::Normal)), None);
+        assert_eq!(reviewer_step_limit(Some(SessionMode::Spec)), None);
+    }
 }

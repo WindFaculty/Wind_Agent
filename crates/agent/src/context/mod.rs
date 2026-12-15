@@ -512,11 +512,48 @@ pub fn plan_compaction(items: &[(u64, Item)], estimated_tokens: u64) -> Option<C
     let last_seq = items.last().map(|(seq, _)| *seq).unwrap_or(0);
     // Always cover at least the oldest item when compaction is needed.
     let cut = if cut < items[0].0 { items[0].0 } else { cut };
-    let cut = if cut >= last_seq {
+    let mut cut = if cut >= last_seq {
         last_seq.saturating_sub(1)
     } else {
         cut
     };
+    // Không cắt giữa một assistant mang tool call và tool result của nó:
+    // nếu không, lịch sử sau tóm tắt bắt đầu bằng tool result mồ côi mà
+    // API kiểu OpenAI từ chối (400). Lùi `cut` về trước assistant đó;
+    // lặp lại vì việc lùi có thể mở thêm một cặp khác.
+    {
+        use std::collections::HashMap;
+        let mut call_seq: HashMap<String, u64> = HashMap::new();
+        for (seq, item) in items {
+            if let Item::AssistantMessage { tool_calls, .. } = item {
+                for call in tool_calls {
+                    call_seq.insert(call.tool_call_id.to_string(), *seq);
+                }
+            }
+        }
+        loop {
+            let offender = items
+                .iter()
+                .filter(|(seq, _)| *seq > cut)
+                .filter_map(|(_, item)| match item {
+                    Item::ToolResult { tool_call_id, .. } => {
+                        call_seq.get(&tool_call_id.to_string()).copied()
+                    }
+                    _ => None,
+                })
+                .filter(|assistant_seq| *assistant_seq <= cut)
+                .min();
+            match offender {
+                Some(assistant_seq) => {
+                    cut = assistant_seq.saturating_sub(1);
+                    if cut == 0 {
+                        break;
+                    }
+                }
+                None => break,
+            }
+        }
+    }
     if cut == 0 || cut >= last_seq {
         return None;
     }
@@ -547,6 +584,23 @@ pub fn build_messages(
     // user message even when the summary covers its seq (once: when it is
     // past the cut it is included by the normal path below).
     let pinned_task_seq = pinned_task_item(items).map(|(seq, _)| seq);
+    // Phòng thủ tầng hai: tool result chỉ được render khi lời gọi của nó
+    // cũng còn trong danh sách đã render. `plan_compaction` không được cắt
+    // giữa cặp call/result, nhưng compaction cũ/lỗi khác có thể đã cắt;
+    // result mồ côi sẽ bị API từ chối (role tool không có tool_calls khớp).
+    let mut rendered_call_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for (seq, item) in items {
+        if compaction
+            .is_some_and(|record| *seq <= record.covers_until_seq && Some(*seq) != pinned_task_seq)
+        {
+            continue;
+        }
+        if let Item::AssistantMessage { tool_calls, .. } = item {
+            for call in tool_calls {
+                rendered_call_ids.insert(call.tool_call_id.to_string());
+            }
+        }
+    }
     let mut messages = Vec::new();
     for (seq, item) in items {
         if compaction
@@ -608,6 +662,10 @@ pub fn build_messages(
                 is_error,
                 ..
             } => {
+                // Bỏ result mồ côi (lời gọi không còn trong phần đã render).
+                if !rendered_call_ids.contains(tool_call_id.to_string().as_str()) {
+                    continue;
+                }
                 messages.push(Message {
                     role: Role::Tool,
                     parts: vec![Part::ToolResult {
@@ -1037,6 +1095,124 @@ mod spec_tests {
             transcript.contains("đã lược bớt"),
             "marker line must separate head and tail: {transcript}"
         );
+    }
+
+    fn ctx_user(seq: u64, text: &str) -> (u64, Item) {
+        (
+            seq,
+            Item::UserMessage {
+                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                turn_id: TurnId::new("turn-1".to_string()),
+                content: vec![ContentBlock::Text {
+                    text: text.to_string(),
+                }],
+                system: false,
+            },
+        )
+    }
+
+    fn ctx_assistant(seq: u64, text: &str, calls: &[&str]) -> (u64, Item) {
+        (
+            seq,
+            Item::AssistantMessage {
+                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                turn_id: TurnId::new("turn-1".to_string()),
+                text: text.to_string(),
+                reasoning: None,
+                tool_calls: calls
+                    .iter()
+                    .map(|id| crate::session::item::PersistedToolCall {
+                        tool_call_id: windagent_protocol::v3::ToolCallId::from(*id),
+                        tool: "read_file".to_string(),
+                        arguments: "{}".to_string(),
+                    })
+                    .collect(),
+            },
+        )
+    }
+
+    fn ctx_result(seq: u64, call_id: &str, text: &str) -> (u64, Item) {
+        (
+            seq,
+            Item::ToolResult {
+                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                turn_id: TurnId::new("turn-1".to_string()),
+                tool_call_id: windagent_protocol::v3::ToolCallId::from(call_id),
+                tool: "read_file".to_string(),
+                text: text.to_string(),
+                is_error: false,
+                content_ref: None,
+                citations: None,
+            },
+        )
+    }
+
+    #[test]
+    fn compaction_never_splits_assistant_call_from_its_result() {
+        // Ranh giới token 30% rơi đúng ngay sau assistant(B) (seq 4) vì
+        // result B (seq 5) rất dài: không có bản sửa, `cut` sẽ là 4 và
+        // phần đuôi bắt đầu bằng result B mồ côi.
+        let items = vec![
+            ctx_user(1, "u"),
+            ctx_assistant(2, "", &["A"]),
+            ctx_result(3, "A", "a"),
+            ctx_assistant(4, "", &["B"]),
+            ctx_result(5, "B", &"x".repeat(1_000)),
+            ctx_assistant(6, "done", &[]),
+        ];
+        let plan = plan_compaction(&items, 0).expect("plan");
+        assert_eq!(plan.covers_until_seq, 3, "phải lùi về trước assistant(B)");
+        assert!(
+            plan.source_items.iter().all(|(seq, _)| *seq <= 3),
+            "nguồn tóm tắt không được chứa assistant(B): {:?}",
+            plan.source_items
+                .iter()
+                .map(|(seq, _)| *seq)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn build_messages_drops_orphan_tool_results() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(&repo).expect("repo dir");
+        let profile = windagent_store::ProfileRoot::new(dir.path().join("profile"));
+        let registry = windagent_workspace::registry::WorkspaceRegistry::new(profile);
+        let workspace = registry.open(&repo).expect("open workspace");
+
+        let items = vec![
+            ctx_user(1, "task"),
+            ctx_assistant(2, "", &["A"]),
+            ctx_result(3, "A", "ok-a"),
+            ctx_result(4, "missing", "orphan"),
+            ctx_assistant(5, "done", &[]),
+        ];
+        let has_result = |messages: &[Message], content: &str| {
+            messages.iter().any(|message| {
+                message
+                    .parts
+                    .iter()
+                    .any(|part| matches!(part, Part::ToolResult { content: c, .. } if c == content))
+            })
+        };
+
+        // Không compaction: result của "missing" bị bỏ, result A còn nguyên.
+        let messages = build_messages(&workspace, &items, None);
+        assert!(has_result(&messages, "ok-a"), "{messages:?}");
+        assert!(!has_result(&messages, "orphan"), "{messages:?}");
+
+        // Compaction phủ tới seq 2 (qua mất assistant A): cả hai result đều
+        // thành mồ côi và phải bị bỏ.
+        let record = CompactionRecord {
+            summary: "sum".to_string(),
+            covers_until_seq: 2,
+            tokens_before: 10,
+            tokens_after: 1,
+        };
+        let compacted = build_messages(&workspace, &items, Some(&record));
+        assert!(!has_result(&compacted, "ok-a"), "{compacted:?}");
+        assert!(!has_result(&compacted, "orphan"), "{compacted:?}");
     }
 
     #[test]

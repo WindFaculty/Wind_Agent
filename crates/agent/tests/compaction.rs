@@ -77,6 +77,11 @@ async fn prepared_summary_is_reused_when_it_still_covers_a_prefix() {
                     | windagent_agent::Item::Note { .. }
                     | windagent_agent::Item::ToolResult { .. }
             ) || matches!(item, windagent_agent::Item::AssistantMessage { text, .. } if !text.is_empty())
+                // P0 bug 3: compaction không còn cắt giữa assistant mang
+                // tool call và tool result của nó, nên assistant chỉ chứa
+                // tool call cũng được render (trước đây nó bị phủ mất và
+                // tool result thành mồ côi).
+                || matches!(item, windagent_agent::Item::AssistantMessage { tool_calls, .. } if !tool_calls.is_empty())
         })
         .count();
     // Brief K: the pinned first user message is kept even though the
