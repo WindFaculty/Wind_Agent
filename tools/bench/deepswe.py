@@ -749,8 +749,19 @@ def _setup_snapshot_dir(run_dir: Path) -> Path | None:
     return run_dir / "setup-snapshot"
 
 
+def _num_or_none(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def token_usage(session_jsonl: Path) -> dict:
-    tot = {"input": 0, "output": 0, "reasoning": 0, "calls": 0, "rate_limited": 0}
+    """Aggregate a session.jsonl. Beyond the token totals, cache reads,
+    peak context (max input_tokens per call), first-byte latency and call
+    durations (P1.5): ``first_byte_ms`` sums every logged first-byte time,
+    ``ttfb_ms`` only those paired with a valid started/ended duration, so
+    ``ttfb_share`` stays a same-calls ratio."""
+    tot = {"input": 0, "cached": 0, "output": 0, "reasoning": 0, "calls": 0,
+           "rate_limited": 0, "max_ctx": 0, "first_byte_ms": 0.0,
+           "model_time_ms": 0.0, "ttfb_ms": 0.0}
     net_attempts = []
     if not session_jsonl.exists():
         return {**tot, "net_attempts": net_attempts}
@@ -762,10 +773,21 @@ def token_usage(session_jsonl: Path) -> dict:
             continue
         p = rec.get("payload") or {}
         if rec.get("type") == "model_call_finished":
-            tot["input"] += int(p.get("input_tokens") or 0)
+            inp = int(p.get("input_tokens") or 0)
+            tot["input"] += inp
+            tot["cached"] += int(p.get("cache_read_tokens") or 0)
             tot["output"] += int(p.get("output_tokens") or 0)
             tot["reasoning"] += int(p.get("reasoning_tokens") or 0)
             tot["calls"] += 1
+            tot["max_ctx"] = max(tot["max_ctx"], inp)
+            fb = _num_or_none(p.get("first_byte_ms"))
+            if fb is not None:
+                tot["first_byte_ms"] += fb
+            started, ended = _num_or_none(p.get("started")), _num_or_none(p.get("ended"))
+            if started is not None and ended is not None and ended >= started:
+                tot["model_time_ms"] += ended - started
+                if fb is not None:
+                    tot["ttfb_ms"] += fb
         s = json.dumps(rec)
         if "429" in s and ("rate" in s.lower() or "limit" in s.lower()):
             tot["rate_limited"] += 1
@@ -778,13 +800,29 @@ def token_usage(session_jsonl: Path) -> dict:
     return tot
 
 
+def cache_share(usage: dict) -> float | None:
+    """cached / input tokens, or None when no input was logged."""
+    inp = usage.get("input") or 0
+    return (usage.get("cached") or 0) / inp if inp else None
+
+
+def ttfb_share(usage: dict) -> float | None:
+    """Paired first-byte time / model-call duration, or None."""
+    dur = usage.get("model_time_ms") or 0
+    return (usage.get("ttfb_ms") or 0) / dur if dur else None
+
+
 def all_attempts_usage(run_dir: Path) -> dict:
     """token_usage summed over agent-out*/session.jsonl (current + preserved)."""
-    tot = {"input": 0, "output": 0, "reasoning": 0, "calls": 0, "rate_limited": 0, "net_attempts": []}
+    tot = {"input": 0, "cached": 0, "output": 0, "reasoning": 0, "calls": 0,
+           "rate_limited": 0, "max_ctx": 0, "first_byte_ms": 0.0,
+           "model_time_ms": 0.0, "ttfb_ms": 0.0, "net_attempts": []}
     for session in sorted(run_dir.glob("agent-out*/session.jsonl")):
         u = token_usage(session)
-        for k in ("input", "output", "reasoning", "calls", "rate_limited"):
+        for k in ("input", "cached", "output", "reasoning", "calls", "rate_limited",
+                  "first_byte_ms", "model_time_ms", "ttfb_ms"):
             tot[k] += u[k]
+        tot["max_ctx"] = max(tot["max_ctx"], u["max_ctx"])
         tot["net_attempts"] += u["net_attempts"]
     return tot
 
