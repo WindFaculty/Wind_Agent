@@ -298,6 +298,12 @@ impl Tool for RunCommand {
                              Chạy lại đúng lệnh này với `network: true` (sẽ hỏi người dùng) để dùng backend job_only.\n",
                         );
                     }
+                    if shell == Shell::Bash
+                        && result.status == (RunStatus::Exited { code: 0 })
+                        && let Some(note) = masked_pipeline_note(&command_line)
+                    {
+                        output.push_str(note);
+                    }
                     if result.status == RunStatus::TimedOut {
                         return ToolOutcome::error(format!(
                             "Lệnh vượt quá thời gian cho phép và đã bị dừng.\n{output}"
@@ -310,6 +316,48 @@ impl Tool for RunCommand {
             }
         })
     }
+}
+
+/// Ghi chú khi lệnh thoát 0 nhưng có pipeline không bật `pipefail`: exit code
+/// là của lệnh cuối (`tail`, `head`, `grep`...), lỗi của lệnh trước `|` (ví dụ
+/// test runner) bị che. Đã gặp trong benchmark: `npm test | tail` báo 0 trên
+/// một test hỏng và agent commit luôn.
+const MASKED_PIPELINE_NOTE: &str = "\nGhi chú: lệnh có pipeline nên exit code 0 là của lệnh cuối cùng; \
+lỗi của lệnh đứng trước `|` (ví dụ test runner) bị che. Muốn biết kết quả thật, chạy lại không qua pipe \
+hoặc thêm `set -o pipefail;` ở đầu lệnh.\n";
+
+fn masked_pipeline_note(command: &str) -> Option<&'static str> {
+    if command.contains("pipefail") || command.contains("PIPESTATUS") {
+        return None;
+    }
+    has_unquoted_pipe(command).then_some(MASKED_PIPELINE_NOTE)
+}
+
+/// Có `|` đơn (không phải `||`, `|&` vẫn tính) nằm ngoài nháy đơn/kép không.
+fn has_unquoted_pipe(command: &str) -> bool {
+    let bytes = command.as_bytes();
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+        } else if b == b'\\' && !single {
+            escaped = true;
+        } else if b == b'\'' && !double {
+            single = !single;
+        } else if b == b'"' && !single {
+            double = !double;
+        } else if b == b'|' && !single && !double {
+            if bytes.get(i + 1) == Some(&b'|') {
+                i += 2;
+                continue;
+            }
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 struct CasSink {
@@ -359,7 +407,7 @@ async fn execute_in_vm(
             windagent_store::AuditKind::Command,
             serde_json::json!({
                 "command": command_line,
-                "shell": "bash",
+                "shell": "sh",
                 "cwd": cwd_display,
                 "exit_code": exit_code,
                 "duration_ms": outcome
@@ -404,7 +452,7 @@ async fn execute_in_vm(
         None => "exit code: (không rõ)".to_string(),
     };
     let mut output = format!(
-        "{status_line}; {:.1}s; {total_bytes} byte\nshell: bash\nsandbox: vm\n",
+        "{status_line}; {:.1}s; {total_bytes} byte\nshell: sh\nsandbox: vm\n",
         outcome.duration.as_secs_f64()
     );
     if outcome.truncated {
@@ -420,6 +468,11 @@ async fn execute_in_vm(
         .as_ref()
         .map_or(0, |note| note.len() + 512);
     output = crate::tools::head_tail(&output, (16 * 1024usize).saturating_sub(reserve));
+    if outcome.exit_code == Some(0)
+        && let Some(note) = masked_pipeline_note(&command_line)
+    {
+        output.push_str(note);
+    }
     if let Some(note) = outcome.sync_note {
         output.push('\n');
         output.push_str(&note);
@@ -533,4 +586,23 @@ fn network_blocked(result: &exec::CommandResult) -> bool {
     text.contains("sec_e_no_credentials")
         || text.contains("0x8009030e")
         || (text.contains("schannel") && text.contains("credential"))
+}
+
+#[cfg(test)]
+mod pipeline_note_tests {
+    use super::{has_unquoted_pipe, masked_pipeline_note};
+
+    #[test]
+    fn nhan_ra_pipe_che_exit_code() {
+        assert!(has_unquoted_pipe("npm test 2>&1 | tail -20"));
+        assert!(has_unquoted_pipe("cargo test |& tail"));
+        assert!(!has_unquoted_pipe("make || echo failed"));
+        assert!(!has_unquoted_pipe("grep -E 'a|b' file.txt"));
+        assert!(!has_unquoted_pipe("grep -E \"a|b\" file.txt"));
+        assert!(!has_unquoted_pipe("echo a\\|b"));
+        assert!(masked_pipeline_note("pytest -q | tail -5").is_some());
+        assert!(masked_pipeline_note("set -o pipefail; pytest -q | tail -5").is_none());
+        assert!(masked_pipeline_note("pytest -q; echo ${PIPESTATUS[0]}").is_none());
+        assert!(masked_pipeline_note("pytest -q").is_none());
+    }
 }

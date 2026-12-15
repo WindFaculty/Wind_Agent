@@ -487,7 +487,12 @@ impl Tool for GrepTool {
             } else {
                 let mut text = String::new();
                 for item in &filtered {
-                    text.push_str(&format!("{}:{}: {}\n", item.path, item.line, item.preview));
+                    text.push_str(&format!(
+                        "{}:{}: {}\n",
+                        item.path,
+                        item.line,
+                        clip_preview(&item.preview)
+                    ));
                 }
                 text
             };
@@ -499,6 +504,21 @@ impl Tool for GrepTool {
             }
             ToolOutcome::ok(output)
         })
+    }
+}
+
+/// Dòng khớp dài (tệp minified, dữ liệu một dòng) bị cắt để một kết quả
+/// không chiếm hết trần 16 KiB của tool.
+const GREP_PREVIEW_MAX_CHARS: usize = 300;
+
+fn clip_preview(preview: &str) -> std::borrow::Cow<'_, str> {
+    match preview.char_indices().nth(GREP_PREVIEW_MAX_CHARS) {
+        Some((cut, _)) => std::borrow::Cow::Owned(format!(
+            "{}… [dòng dài {} ký tự, đã cắt]",
+            &preview[..cut],
+            preview.chars().count()
+        )),
+        None => std::borrow::Cow::Borrowed(preview),
     }
 }
 
