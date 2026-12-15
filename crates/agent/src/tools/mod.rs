@@ -13,6 +13,7 @@ mod file_tools;
 mod lsp;
 mod lsp_diagnostics;
 mod memory;
+pub mod request_review;
 pub mod scratchpad;
 pub mod search_symbol;
 mod spawn_agent;
@@ -511,6 +512,7 @@ impl ToolRegistry {
             registry.register(Arc::new(web_search::WebSearch::new()));
         }
         registry.register(Arc::new(spawn_agent::SpawnAgent));
+        registry.register(Arc::new(request_review::RequestReview));
         registry.register(Arc::new(submit::Submit));
         registry.register(Arc::new(todo::TodoWrite));
         // P1.4: registered normally for now; ToolProfile filtering (P2.1)

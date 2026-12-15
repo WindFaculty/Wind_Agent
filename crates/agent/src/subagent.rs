@@ -16,7 +16,7 @@ use crate::tools::ToolProfile;
 
 /// Giới hạn một lần spawn (M4 CT-8): số bước, thời gian chờ và hồ sơ công cụ
 /// cho phiên con; `None` nghĩa là dùng mặc định của đường gọi (P2.5 nối
-/// plumbing; timeout wrapper ở `run_internal` thuộc P5.1).
+/// plumbing; việc ép deadline theo `timeout_s` ở `run_internal` thuộc P5.1).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SpawnLimits {
     pub max_steps: Option<usize>,
@@ -135,6 +135,16 @@ impl AgentTarget {
     }
 }
 
+/// Ý định review của một lần spawn từ tool `request_review` (M4 P5.1): host
+/// thu thập packet từ phiên cha (spec, checklist, ledger, diff) và dựng user
+/// message của reviewer thay cho `task` thô; `focus`/`since` là tham số của
+/// tool (focus tối đa một dòng đã lọc ở tool), cha không sửa được packet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewSpawn {
+    pub focus: String,
+    pub since: Option<String>,
+}
+
 /// One `spawn_agent` request handed to the host service.
 pub struct SpawnRequest {
     pub target: AgentTarget,
@@ -145,9 +155,13 @@ pub struct SpawnRequest {
     pub mode: Option<SessionMode>,
     pub isolation: Isolation,
     /// Giới hạn con (M4 CT-8/P2.5): `max_steps` được host áp ngay khi dựng
-    /// con; `timeout_s` do host kẹp theo đường gọi (timeout wrapper thuộc
-    /// P5.1).
+    /// con; `timeout_s` được host kẹp theo đường gọi rồi ép thành deadline
+    /// cạnh nhánh cancel trong `run_internal` (P5.1).
     pub limits: SpawnLimits,
+    /// `Some` khi spawn xuất phát từ `request_review` (P5.1): con luôn là
+    /// Internal/Plan/Shared, limits kẹp theo trần review L3, và host thay
+    /// `task` bằng văn bản reviewer kèm packet. `None` cho mọi spawn tay.
+    pub review: Option<ReviewSpawn>,
     pub parent: Arc<Session>,
     pub parent_turn_id: TurnId,
     pub tool_call_id: ToolCallId,

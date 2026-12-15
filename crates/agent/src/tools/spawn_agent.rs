@@ -211,6 +211,7 @@ impl Tool for SpawnAgent {
                     },
                     isolation,
                     limits: limits_for(params.mode, params.max_steps, params.timeout_s),
+                    review: None,
                     parent: ctx.session.clone(),
                     parent_turn_id: ctx.turn_id.clone(),
                     tool_call_id: ctx.tool_call_id.clone(),
