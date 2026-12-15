@@ -455,6 +455,8 @@ pub struct PinnedChecklistItem {
     pub done: bool,
     /// Chuẩn hoá bởi `workflow::parse_checklist` (hàng thiếu id nhận R<n>).
     pub id: String,
+    /// Loại yêu cầu của hàng (M4 P4.2), khi model ghi; render kèm id.
+    pub kind: Option<crate::workflow::RowKind>,
     /// Lệnh probe asserting của hàng, khi model ghi (alias `verify` cũ).
     pub probe: Option<String>,
     /// Kết quả kỳ vọng của hàng, khi model ghi.
@@ -589,14 +591,23 @@ fn render_pinned(state: &PinnedState, task: Option<&str>) -> String {
                 "completed" => "[x]",
                 "in_progress" => "[~]",
                 "blocked" => "[!]",
+                "cancelled" => "[-]",
                 _ => "[ ]",
             };
-            out.push_str(&format!("- {mark} {}\n", item.text));
+            out.push_str(&format!("- {mark} {}", item.text));
+            // Hàng rich (có kind) hiện thêm id + kind dạng `(R3, falsy)`;
+            // hàng legacy không kind giữ nguyên dòng cũ từng byte.
+            if let Some(kind) = item.kind {
+                out.push_str(&format!(" ({}, {})", item.id, kind.label()));
+            } else if item.probe.is_some() || item.expected.is_some() {
+                out.push_str(&format!(" ({})", item.id));
+            }
+            out.push('\n');
             if let Some(probe) = &item.probe {
                 out.push_str(&format!("  probe: `{probe}`\n"));
-                if let Some(expected) = &item.expected {
-                    out.push_str(&format!("  expected: {expected}\n"));
-                }
+            }
+            if let Some(expected) = &item.expected {
+                out.push_str(&format!("  expected: {expected}\n"));
             }
         }
     }
@@ -724,6 +735,7 @@ fn pinned_checklist(items: &[(u64, Item)]) -> Option<Vec<PinnedChecklistItem>> {
                     status: row.status.label().to_string(),
                     done,
                     id: row.id,
+                    kind: row.kind,
                     probe: row.probe,
                     expected: row.expected,
                 }
