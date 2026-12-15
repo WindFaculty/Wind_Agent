@@ -1,5 +1,6 @@
 //! Call scheduling: provider resolution, credentials, retries before the first
-//! byte, failover, the `provider::model` circuit breaker, USD budgets and usage
+//! byte, failover (including mid-stream when no text/tool delta has been
+//! emitted yet), the `provider::model` circuit breaker, USD budgets and usage
 //! accounting (DES-G4-023..025).
 
 use std::collections::{HashMap, HashSet};
@@ -898,7 +899,9 @@ impl Gateway {
     }
 
     /// Starts one model call and returns its event stream. Retries and failover
-    /// happen inside the returned stream, never after the first event.
+    /// happen inside the returned stream; a candidate switch after the first
+    /// byte is only allowed while nothing but metadata/usage/reasoning has
+    /// been emitted (see `CallContext::can_failover_after_error`).
     pub fn stream(
         &self,
         req: ModelRequest,
@@ -1103,6 +1106,7 @@ impl Inner {
             sender: &sender,
             usage: UsageAccumulator::default(),
             first_byte_ms: None,
+            emitted_text_tool_or_finish: false,
             started: Instant::now(),
             budget_started: monotonic_now(),
         };
@@ -1264,9 +1268,9 @@ impl Inner {
                 if first_error_value {
                     first_error = Some(error.clone());
                 }
-                let can_failover = context.first_byte_ms.is_none()
-                    && !context.cancel.is_cancelled()
-                    && error.is_retryable_before_first_byte();
+                // Lỗi transient được chuyển candidate kể cả sau byte đầu tiên,
+                // miễn là chưa emit text/tool-call delta (xem CallContext).
+                let can_failover = context.can_failover_after_error(&error);
                 if !can_failover {
                     return (Err(error), candidate.reference.clone());
                 }
@@ -1389,6 +1393,9 @@ impl Inner {
             let mut emit = |event: ModelEvent| {
                 if context.first_byte_ms.is_none() {
                     context.first_byte_ms = Some(elapsed_ms(context.started.elapsed()));
+                }
+                if event_blocks_failover(&event) {
+                    context.emitted_text_tool_or_finish = true;
                 }
                 context.usage.observe(&event);
                 let _ = context.sender.send(Ok(event));
@@ -2209,8 +2216,35 @@ struct CallContext<'a> {
     sender: &'a mpsc::UnboundedSender<Result<ModelEvent, GatewayError>>,
     usage: UsageAccumulator,
     first_byte_ms: Option<u64>,
+    /// TextDelta khác rỗng, tool-call delta, hoặc Finish đã được emit.
+    /// Các event này đã tới caller nên không rút lại được khi chuyển candidate.
+    emitted_text_tool_or_finish: bool,
     started: Instant,
     budget_started: tokio::time::Instant,
+}
+
+impl CallContext<'_> {
+    /// Chuyển candidate sau lỗi transient kể cả khi byte đầu tiên đã tới,
+    /// nhưng chỉ khi mới emit metadata/usage/reasoning. Agent loop chỉ thực
+    /// thi tool sau khi stream kết thúc, song text đã stream thẳng ra UI và
+    /// tool-call delta đã được forward nên không thể discard an toàn.
+    fn can_failover_after_error(&self, error: &GatewayError) -> bool {
+        !self.emitted_text_tool_or_finish && !self.cancel.is_cancelled() && error.is_transient()
+    }
+}
+
+/// Event chặn failover giữa stream: text/tool-call đã forward tới caller (và
+/// Finish, tức nội dung coi như đã chốt) không thể bị thay bằng bản restart.
+fn event_blocks_failover(event: &ModelEvent) -> bool {
+    match event {
+        ModelEvent::TextDelta(text) => !text.is_empty(),
+        ModelEvent::ToolCallStart { .. } | ModelEvent::ToolCallArgsDelta { .. } => true,
+        ModelEvent::Finish { .. } => true,
+        ModelEvent::Rerouted { .. }
+        | ModelEvent::Started { .. }
+        | ModelEvent::ReasoningDelta { .. }
+        | ModelEvent::Usage(_) => false,
+    }
 }
 
 #[derive(Default)]
@@ -2633,6 +2667,50 @@ mod tests {
             &GatewayError::Overloaded { retry_after: None }
         ));
         assert!(!is_ollama_loading(&provider, &GatewayError::Timeout));
+    }
+
+    #[test]
+    fn only_text_tool_call_and_finish_block_mid_stream_failover() {
+        let reference = ModelRef {
+            provider_id: ProviderId::from("p"),
+            model_id: ModelId::from("m"),
+        };
+        for allowed in [
+            ModelEvent::Rerouted {
+                from: reference.clone(),
+                to: reference.clone(),
+                cause: RerouteCause::Failover,
+            },
+            ModelEvent::Started {
+                provider_request_id: Some("r".to_string()),
+                model_actual: Some("m".to_string()),
+            },
+            ModelEvent::ReasoningDelta {
+                text: "think".to_string(),
+                signature: None,
+            },
+            ModelEvent::Usage(Usage::default()),
+            ModelEvent::TextDelta(String::new()),
+        ] {
+            assert!(!event_blocks_failover(&allowed), "{allowed:?}");
+        }
+        for blocked in [
+            ModelEvent::TextDelta("hi".to_string()),
+            ModelEvent::ToolCallStart {
+                index: 0,
+                id: "c".to_string(),
+                name: "read_file".to_string(),
+            },
+            ModelEvent::ToolCallArgsDelta {
+                index: 0,
+                delta: "{}".to_string(),
+            },
+            ModelEvent::Finish {
+                reason: crate::types::FinishReason::Stop,
+            },
+        ] {
+            assert!(event_blocks_failover(&blocked), "{blocked:?}");
+        }
     }
 
     #[test]

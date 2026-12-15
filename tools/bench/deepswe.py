@@ -493,7 +493,10 @@ def setup_script_v2(task: dict) -> str:
         and bool(re.search(r"\bpip3? install|python3? -m pip ", "\n".join(steps))))
     if lang in ("typescript", "javascript", "node") or uses_node:
         pkgs += " nodejs npm"
-    lines = [_GUEST_ENV, _APT, f"apt-get install -y -qq {pkgs}\n", _DEPS_AS_OF]
+    # ripgrep separately and best-effort: the agent prompt recommends `rg`,
+    # but an unavailable package must not fail guest setup.
+    lines = [_GUEST_ENV, _APT, f"apt-get install -y -qq {pkgs}\n",
+             "apt-get install -y -qq ripgrep || true\n", _DEPS_AS_OF]
     if "nodejs" in pkgs:
         lines.append(_NODE_24)
     if py:
@@ -609,10 +612,11 @@ def base_env(task_id: str, phase: str, ws: Path, out_dir: Path, vm_data: Path,
         # Each overridable from the driver's own env var of the same name.
         "DEEP_IMPORT_TIMEOUT_SECS": os.environ.get("DEEP_IMPORT_TIMEOUT_SECS", "900"),
         "DEEP_PAUSE_ON_PROVIDER_WAIT": os.environ.get("DEEP_PAUSE_ON_PROVIDER_WAIT", "1"),
-        "DEEP_WALL_CAP_SECS": os.environ.get("DEEP_WALL_CAP_SECS", str(2 * agent_s)),
+        "DEEP_WALL_CAP_SECS": os.environ.get("DEEP_WALL_CAP_SECS", str(4 * agent_s)),
         "DEEP_TURN_RETRIES": os.environ.get("DEEP_TURN_RETRIES", "6"),
-        # e.g. openrouter/meta/muse-ember-1.1:free; empty = no fallback.
-        "DEEP_FALLBACK_MODEL": os.environ.get("DEEP_FALLBACK_MODEL", ""),
+        # Overridable; empty string means no fallback.
+        "DEEP_FALLBACK_MODEL": os.environ.get(
+            "DEEP_FALLBACK_MODEL", "openrouter/meta/muse-ember-1.1:free"),
         "DEEP_HOST_ENV": os.environ.get(
             "DEEP_HOST_ENV",
             "WINDAGENT_GATEWAY_FIRST_BYTE_TIMEOUT_SECS=120;"
@@ -706,6 +710,30 @@ def _agent_never_ran_reason(agent_result: dict | None, usage: dict | None, patch
     if agent.get("aborted_after_setup"):
         return "agent never ran: aborted_after_setup"
     return "agent never ran: no turn" if not agent.get("turn") else "agent never ran: usage.calls == 0"
+
+
+_SCRATCH_PREFIXES = ("scratch", "probe", "tmp", "repro", "debug_")
+
+
+def _is_scratch_path(rel: str) -> bool:
+    """True for scratch-like repo-relative paths: any component under a
+    `.scratch/` dir or starting with scratch/probe/tmp/repro/debug_."""
+    parts = [p.lower() for p in rel.replace("\\", "/").split("/") if p not in ("", ".")]
+    if ".scratch" in parts:
+        return True
+    return any(part.startswith(_SCRATCH_PREFIXES) for part in parts)
+
+
+def _host_patch(ws: Path) -> str:
+    """Host fallback patch: `git diff BASE_TAG` over tracked files (committed
+    and modified alike) plus untracked files that are neither ignored nor
+    scratch-like. Untracked kept files get intent-to-add only, so ignored
+    and scratch junk never enters the patch (unlike the old `add -A`)."""
+    untracked = git(ws, "ls-files", "--others", "--exclude-standard", "-z").stdout
+    keep = [p for p in untracked.split("\0") if p and not _is_scratch_path(p)]
+    if keep:
+        git(ws, "add", "-N", "--", *keep, check=False)
+    return git(ws, "diff", "--binary", BASE_TAG).stdout
 
 
 def _select_patch(host_patch: str, agent_out: Path, agent_result: dict) -> tuple[str, str, int, int]:
@@ -906,8 +934,7 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
         result_rec.setdefault("patch_bytes_guest", 0)
         result_rec.setdefault("patch_bytes_host", len(patch.encode("utf-8")))
     else:
-        git(agent_ws, "add", "-A", check=False)
-        host_patch = git(agent_ws, "diff", "--cached", BASE_TAG).stdout
+        host_patch = _host_patch(agent_ws)
         patch, source, guest_bytes, host_bytes = _select_patch(
             host_patch, agent_out, agent_result if isinstance(agent_result, dict) else {})
         result_rec["patch_source"] = source
