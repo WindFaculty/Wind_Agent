@@ -419,6 +419,14 @@ pub struct Session {
     /// Trạng thái chiếu lịch sử (M4 P1.2): tập đã che/rơi đơn điệu theo
     /// tranche của phiên; chỉ áp khi profile đã resolve là Autonomous.
     projection: Mutex<ProjectionState>,
+    /// Ảnh chụp system prompt của lượt hiện tại (M4 P1.3): đọc đúng một lần
+    /// ở đầu lượt, dùng lại mọi step; vô hiệu hoá ở lượt mới/resume, đổi
+    /// mode/model/settings ngữ cảnh.
+    turn_snapshot: Mutex<Option<crate::prompt::PromptSnapshot>>,
+    /// Repo map của snapshot lượt hiện tại, mirror của
+    /// `turn_snapshot.repo_map` để tool/loops đọc nhanh mà không cần clone cả
+    /// snapshot. Tool `repo_map` tính lại tươi và không đụng vào đây.
+    turn_repo_map: Mutex<Option<String>>,
     max_steps: AtomicUsize,
     command_timeout_s: AtomicU64,
     stream_retry_budget_ms: AtomicU64,
@@ -516,6 +524,8 @@ impl Session {
             context_policy: Mutex::new(context_policy),
             context_settings: Mutex::new(context_settings),
             projection: Mutex::new(ProjectionState::default()),
+            turn_snapshot: Mutex::new(None),
+            turn_repo_map: Mutex::new(None),
             max_steps: AtomicUsize::new(params.max_steps.unwrap_or(DEFAULT_MAX_STEPS)),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
             stream_retry_budget_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BUDGET.as_millis() as u64),
@@ -772,6 +782,8 @@ impl Session {
             context_policy: Mutex::new(context_policy),
             context_settings: Mutex::new(None),
             projection: Mutex::new(ProjectionState::default()),
+            turn_snapshot: Mutex::new(None),
+            turn_repo_map: Mutex::new(None),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
             stream_retry_budget_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BUDGET.as_millis() as u64),
@@ -1360,6 +1372,40 @@ impl Session {
         if let Ok(mut slot) = self.context_policy.lock() {
             *slot = resolved;
         }
+        // Policy quyết repo_map_tokens/system_budget_bytes trong snapshot:
+        // đổi policy (mode/cửa sổ/settings) là đổi snapshot.
+        self.invalidate_prompt_snapshot();
+    }
+
+    /// Vô hiệu hoá ảnh chụp system prompt của lượt (M4 P1.3): lượt kế tiếp
+    /// (hoặc model/mode mới) chụp lại từ workspace/memory/skills hiện tại.
+    pub(crate) fn invalidate_prompt_snapshot(&self) {
+        if let Ok(mut slot) = self.turn_snapshot.lock() {
+            *slot = None;
+        }
+        self.invalidate_repo_map();
+    }
+
+    /// Vô hiệu hoá repo map của lượt (M4 P1.3): chỉ gọi ở ranh giới lượt/
+    /// mode/model cùng với [`Self::invalidate_prompt_snapshot`]; không gọi
+    /// giữa lượt vì đoạn system phải ổn định trong lượt.
+    pub(crate) fn invalidate_repo_map(&self) {
+        // Thứ tự khoá luôn snapshot trước repo_map (như đường lưu snapshot)
+        // và không giữ cả hai cùng lúc ở đây.
+        if let Ok(mut slot) = self.turn_snapshot.lock()
+            && let Some(snapshot) = slot.as_mut()
+        {
+            snapshot.repo_map = None;
+        }
+        if let Ok(mut slot) = self.turn_repo_map.lock() {
+            *slot = None;
+        }
+    }
+
+    /// Repo map đã chụp cho lượt hiện tại (`None` ngoài Autonomous hoặc khi
+    /// chưa chụp). Tool `repo_map` không dùng hàm này: nó tính lại tươi.
+    pub(crate) fn repo_map_for_turn(&self) -> Option<String> {
+        self.turn_repo_map.lock().ok().and_then(|slot| slot.clone())
     }
 
     /// Trạng thái chiếu hiện tại của phiên (M4 P1.2).
@@ -1412,50 +1458,192 @@ impl Session {
         ))
     }
 
-    /// Đoạn extra của system prompt, dựng đúng như loop trước đây (memory →
-    /// skills catalog → mode instructions) để summary prefix dùng lại được
-    /// hệt như request chính.
-    fn system_extra(&self) -> Result<String, SessionError> {
+    /// Đường dẫn đã đọc/đã sửa suy từ các tool call đã lưu, làm marker
+    /// `[R]`/`[E]` cho repo map (M4 P1.3). Chuẩn hoá `/` và bỏ `./`; thứ tự
+    /// theo lần xuất hiện đầu, không trùng.
+    pub(crate) fn repo_map_marker_paths(items: &[(u64, Item)]) -> (Vec<String>, Vec<String>) {
+        fn push_path(target: &mut Vec<String>, raw: &str) {
+            let path = raw.trim().trim_start_matches("./").replace('\\', "/");
+            if !path.is_empty() && path != "." && !target.iter().any(|seen| seen == &path) {
+                target.push(path);
+            }
+        }
+        let mut read = Vec::new();
+        let mut edited = Vec::new();
+        for (_, item) in items {
+            let Item::AssistantMessage { tool_calls, .. } = item else {
+                continue;
+            };
+            for call in tool_calls {
+                let Ok(args) = serde_json::from_str::<serde_json::Value>(&call.arguments) else {
+                    continue;
+                };
+                match call.tool.as_str() {
+                    "read_file" => {
+                        if let Some(path) = args.get("path").and_then(serde_json::Value::as_str) {
+                            push_path(&mut read, path);
+                        }
+                    }
+                    "read_many" => {
+                        if let Some(paths) = args.get("paths").and_then(serde_json::Value::as_array)
+                        {
+                            for path in paths.iter().filter_map(serde_json::Value::as_str) {
+                                push_path(&mut read, path);
+                            }
+                        }
+                    }
+                    "edit" | "write_file" => {
+                        if let Some(path) = args.get("path").and_then(serde_json::Value::as_str) {
+                            push_path(&mut edited, path);
+                        }
+                    }
+                    "apply_patch" => {
+                        if let Some(patch) = args.get("patch").and_then(serde_json::Value::as_str) {
+                            for line in patch.lines() {
+                                for header in
+                                    ["*** Add File: ", "*** Update File: ", "*** Delete File: "]
+                                {
+                                    if let Some(rest) = line.strip_prefix(header) {
+                                        push_path(&mut edited, rest.trim());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        (read, edited)
+    }
+
+    /// Chụp snapshot system prompt cho lượt (M4 P1.3): đọc workspace
+    /// instructions, memory, skills catalog một lần; repo map chỉ khi policy
+    /// đã resolve là Autonomous và `repo_map_tokens > 0` (interactive giữ
+    /// nguyên byte cũ). Lỗi dựng repo map thì bỏ đoạn (đường cũ), không hỏng lượt.
+    fn capture_prompt_snapshot(
+        &self,
+        turn_id: &TurnId,
+        items: &[(u64, Item)],
+        mode: SessionMode,
+        model_id: String,
+    ) -> Result<crate::prompt::PromptSnapshot, SessionError> {
+        let policy = self.context_policy()?;
         let memory_segment = if self.memory_enabled() {
             crate::memory::build_prompt_memory_segment(self.workspace())
         } else {
             None
         };
         let skills_catalog = self.skills_catalog()?.text;
-        let session_mode = self.mode()?;
-        let is_reviewer = session_mode == SessionMode::Plan
+        let is_reviewer = mode == SessionMode::Plan
             && matches!(self.kind(), Ok(windagent_store::SessionKind::Subagent))
             && matches!(self.parent_session_id(), Ok(Some(_)));
-        Ok(crate::context::build_system_extra(
-            &crate::context::SystemExtraSegments {
-                memory: memory_segment.as_deref(),
-                skills_catalog: skills_catalog.as_deref(),
-                mode_instructions: crate::prompt::mode_instructions(
-                    session_mode,
-                    self.vm_exec().is_some(),
-                    is_reviewer,
-                ),
-            },
-        ))
+        let repo_map = if policy.profile == crate::context::ContextProfile::Autonomous
+            && policy.repo_map_tokens > 0
+        {
+            let query = crate::context::pinned_state(items).task.unwrap_or_default();
+            let (already_read, edited) = Self::repo_map_marker_paths(items);
+            windagent_workspace::build_repo_map(
+                self.workspace(),
+                &windagent_workspace::RepoMapOptions {
+                    query: &query,
+                    budget_tokens: policy.repo_map_tokens,
+                    path_prefix: None,
+                    already_read: &already_read,
+                    edited: &edited,
+                },
+            )
+            .ok()
+            .map(|map| map.text)
+        } else {
+            None
+        };
+        Ok(crate::prompt::PromptSnapshot {
+            turn_id: Some(turn_id.clone()),
+            mode,
+            model_id,
+            workspace_instructions: crate::prompt::workspace_instructions(self.workspace()),
+            memory_segment,
+            skills_catalog,
+            mode_instructions: crate::prompt::mode_instructions(
+                mode,
+                self.vm_exec().is_some(),
+                is_reviewer,
+            )
+            .map(str::to_string),
+            repo_map,
+            system_budget_bytes: policy.system_budget_bytes,
+        })
+    }
+
+    /// Snapshot của lượt, chụp lại khi chưa có hoặc lệch `turn_id`/mode/model
+    /// (M4 P1.3). Trong lượt, mọi caller (loop từng step và summary request)
+    /// dùng lại đúng một snapshot nên tiền tố không đổi byte; sửa
+    /// `AGENTS.md`/memory giữa lượt chỉ hiện từ lượt kế.
+    pub(crate) fn prompt_snapshot_for_turn(
+        &self,
+        turn_id: &TurnId,
+        items: &[(u64, Item)],
+    ) -> Result<crate::prompt::PromptSnapshot, SessionError> {
+        let mode = self.mode()?;
+        let model_id = self.model_ref()?.model_id.as_str().to_string();
+        let matches_key = |snapshot: &crate::prompt::PromptSnapshot| {
+            snapshot.turn_id.as_ref() == Some(turn_id)
+                && snapshot.mode == mode
+                && snapshot.model_id == model_id
+        };
+        let cached = {
+            if let Ok(slot) = self.turn_snapshot.lock() {
+                slot.as_ref()
+                    .filter(|snapshot| matches_key(snapshot))
+                    .cloned()
+            } else {
+                None
+            }
+        };
+        if let Some(snapshot) = cached {
+            // Tự chữa mirror `turn_repo_map` nếu nó bị xoá lẻ ở ranh giới
+            // lượt trong khi snapshot vẫn còn dùng được.
+            if self.repo_map_for_turn().is_none()
+                && let Some(repo_map) = snapshot.repo_map.clone()
+                && let Ok(mut mirror) = self.turn_repo_map.lock()
+            {
+                *mirror = Some(repo_map);
+            }
+            return Ok(snapshot);
+        }
+        let captured = self.capture_prompt_snapshot(turn_id, items, mode, model_id.clone())?;
+        let mut slot = self.lock(&self.turn_snapshot)?;
+        // Một capture song song (prepare nền) có thể đã chốt snapshot cùng
+        // khoá: giữ cái đầu tiên để tiền tố không nhảy giữa lượt.
+        if let Some(existing) = slot.as_ref()
+            && matches_key(existing)
+        {
+            return Ok(existing.clone());
+        }
+        *slot = Some(captured.clone());
+        if let Ok(mut repo_map) = self.turn_repo_map.lock() {
+            *repo_map = captured.repo_map.clone();
+        }
+        Ok(captured)
     }
 
     /// Tiền tố request chính (system + messages đã chiếu) dùng chung cho
-    /// loop và cho summary request (M4 P1.2): summary gửi lại đúng tiền tố
-    /// này để tận dụng prompt cache.
+    /// loop và cho summary request (M4 P1.2/P1.3): system lấy từ snapshot của
+    /// lượt để summary gửi lại đúng tiền tố chính và tận dụng prompt cache.
     pub(crate) fn main_request_prefix(
         &self,
         items: &[(u64, Item)],
         compaction: Option<&CompactionRecord>,
-        extra: &str,
         turn_id: &TurnId,
     ) -> Result<(String, Vec<Message>), SessionError> {
         let policy = self.context_policy()?;
-        let system = crate::context::build_system_projected(
-            self.workspace(),
+        let snapshot = self.prompt_snapshot_for_turn(turn_id, items)?;
+        let system = crate::context::build_system_snapshot(
+            &snapshot,
             items,
             compaction,
-            extra,
-            &policy,
+            policy.profile != crate::context::ContextProfile::Autonomous,
         );
         let messages = self.projected_messages(items, compaction, turn_id)?;
         Ok((system, messages))
@@ -1491,8 +1679,7 @@ impl Session {
             .await
             .map_err(|error| SessionError::Internal(error.to_string()));
         }
-        let extra = self.system_extra()?;
-        let (system, messages) = self.main_request_prefix(items, previous, &extra, turn_id)?;
+        let (system, messages) = self.main_request_prefix(items, previous, turn_id)?;
         let item_bytes = |item: &Item| item.context_bytes_with_workspace(self.workspace());
         let tail_bytes: u64 = items
             .iter()
@@ -2581,6 +2768,8 @@ impl Session {
         };
         let recorded_model = model.clone();
         let turn_id = new_turn_id();
+        // M4 P1.3: lượt mới chụp snapshot (kèm repo map) lại từ đầu.
+        self.invalidate_prompt_snapshot();
         let cancel = CancellationToken::new();
         {
             let mut active = self.lock(&self.active)?;
@@ -2665,6 +2854,8 @@ impl Session {
         let note_text = continuation_note_text(&parent, parent_record.as_ref(), &self.items()?);
         let model = self.model_ref()?;
         let turn_id = new_turn_id();
+        // M4 P1.3: resume là lượt mới, snapshot/repo map chụp lại.
+        self.invalidate_prompt_snapshot();
         let cancel = CancellationToken::new();
         {
             let mut active = self.lock(&self.active)?;
@@ -3560,6 +3751,8 @@ impl Session {
     /// Applies `model_changed`; the next model call reads this value.
     pub async fn set_model(&self, model_ref: ModelRef) -> Result<(), SessionError> {
         *self.lock(&self.current_model)? = model_ref.clone();
+        // M4 P1.3: model đổi thì model adaptation trong snapshot phải đổi theo.
+        self.invalidate_prompt_snapshot();
         if let Ok(mut prepared) = self.prepared.lock() {
             *prepared = None;
         }

@@ -13,6 +13,7 @@ mod file_tools;
 mod lsp;
 mod lsp_diagnostics;
 mod memory;
+pub mod repo_map;
 pub mod request_review;
 pub mod scratchpad;
 pub mod search_symbol;
@@ -156,8 +157,9 @@ impl ToolProfile {
 }
 
 /// Công cụ chỉ có nghĩa trong phiên Autonomous (kết thúc bằng `submit`,
-/// ghi chú ghim, chọn ứng viên): phiên tương tác không quảng bá chúng.
-pub const AUTONOMOUS_ONLY_TOOL_NAMES: &[&str] = &["submit", "scratchpad_write", "candidate_select"];
+/// ghi chú ghim, chọn ứng viên, bản đồ repo): phiên tương tác không quảng bá chúng.
+pub const AUTONOMOUS_ONLY_TOOL_NAMES: &[&str] =
+    &["submit", "scratchpad_write", "candidate_select", "repo_map"];
 
 /// Tóm tắt cấu trúc của một kết quả tool (M4 CT-6): đích nhắm, exit code và
 /// dung lượng bị lược, kèm ref nội dung đầy đủ khi đã spill ra CAS.
@@ -503,6 +505,7 @@ impl ToolRegistry {
         registry.register(Arc::new(file_tools::GlobTool));
         registry.register(Arc::new(file_tools::GrepTool));
         registry.register(Arc::new(search_symbol::SearchSymbol));
+        registry.register(Arc::new(repo_map::RepoMapTool));
         registry.register(Arc::new(edit_tools::ApplyPatch));
         registry.register(Arc::new(edit_tools::EditTool));
         registry.register(Arc::new(edit_tools::WriteFile));

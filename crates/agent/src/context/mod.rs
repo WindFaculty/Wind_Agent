@@ -1926,22 +1926,27 @@ fn render_file(
 /// 1. `memory` — persistent user/workspace memory summary (filled by F7)
 /// 2. `skills_catalog` — enabled skills catalog within token budget (filled by F4)
 /// 3. `mode_instructions` — plan/spec mode instructions (filled by F3)
+/// 4. `repo_map` — ranked signature repo map (M4 P1.3; autonomous-only: the
+///    caller leaves it `None` outside `ContextProfile::Autonomous`, and
+///    `repo_map_tokens = 0` there, so interactive output stays identical)
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SystemExtraSegments<'a> {
     pub memory: Option<&'a str>,
     pub skills_catalog: Option<&'a str>,
     pub mode_instructions: Option<&'a str>,
+    pub repo_map: Option<&'a str>,
 }
 
 /// Builds the `extra` string passed to [`build_system`] from ordered segments:
-/// memory, then skills catalog, then mode instructions. Empty or whitespace-only
-/// segments are omitted.
+/// memory, then skills catalog, then mode instructions, then repo map. Empty
+/// or whitespace-only segments are omitted.
 #[must_use]
 pub fn build_system_extra(segments: &SystemExtraSegments<'_>) -> String {
     let parts: Vec<&str> = [
         segments.memory,
         segments.skills_catalog,
         segments.mode_instructions,
+        segments.repo_map,
     ]
     .into_iter()
     .flatten()
@@ -2014,6 +2019,33 @@ fn build_system_inner(
         system.push_str("\n\n");
         system.push_str(extra);
     }
+    append_compaction_summary(&mut system, items, compaction, include_pinned);
+    system
+}
+
+/// System prompt từ [`crate::prompt::PromptSnapshot`] của lượt (M4 P1.3):
+/// phần snapshot (kèm ngân sách `system_budget_bytes` và footer lược đoạn)
+/// được ghép bởi `PromptSnapshot::compose`; compaction summary và pinned
+/// (khi `include_pinned`) nối sau như đường cũ. Snapshot không đổi trong
+/// lượt nên tiền tố giữ nguyên byte qua mọi step.
+#[must_use]
+pub fn build_system_snapshot(
+    snapshot: &crate::prompt::PromptSnapshot,
+    items: &[(u64, Item)],
+    compaction: Option<&CompactionRecord>,
+    include_pinned: bool,
+) -> String {
+    let mut system = snapshot.compose();
+    append_compaction_summary(&mut system, items, compaction, include_pinned);
+    system
+}
+
+fn append_compaction_summary(
+    system: &mut String,
+    items: &[(u64, Item)],
+    compaction: Option<&CompactionRecord>,
+    include_pinned: bool,
+) {
     if let Some(record) = compaction {
         system.push_str("\n\n## Tóm tắt hội thoại trước\n\n");
         system.push_str(&record.summary);
@@ -2025,7 +2057,6 @@ fn build_system_inner(
             }
         }
     }
-    system
 }
 
 /// Các heading bắt buộc của một bản tóm tắt vẻn vẹn (M4 P1.2; thứ tự cố
@@ -2561,19 +2592,71 @@ mod spec_tests {
             memory: Some("## Memory\nUser prefers Rust."),
             skills_catalog: Some("## Skills\n- rust-style"),
             mode_instructions: Some("## Plan Mode\nUse write_plan."),
+            repo_map: Some("## Repository map\nsrc/lib.rs"),
         });
         let mem_idx = full.find("## Memory").expect("memory segment");
         let skill_idx = full.find("## Skills").expect("skills segment");
         let mode_idx = full.find("## Plan Mode").expect("mode segment");
+        let map_idx = full.find("## Repository map").expect("repo map segment");
         assert!(mem_idx < skill_idx, "memory must precede skills: {full}");
         assert!(skill_idx < mode_idx, "skills must precede mode: {full}");
+        assert!(mode_idx < map_idx, "mode must precede repo map: {full}");
 
         let mode_only = build_system_extra(&SystemExtraSegments {
             memory: Some("   "),
             skills_catalog: None,
             mode_instructions: Some("## Plan Mode"),
+            repo_map: None,
         });
         assert_eq!(mode_only, "## Plan Mode");
+    }
+
+    #[test]
+    fn system_budget_omits_a_segment_with_a_named_footer() {
+        // Ngân sách chỉ lớn hơn core một chút: các đoạn bỏ được (repo_map,
+        // skills_catalog, memory) phải bị lược theo thứ tự ưu tiên, mỗi đoạn
+        // để lại footer nêu tên; mode instructions được bảo vệ.
+        let snapshot = crate::prompt::PromptSnapshot {
+            turn_id: None,
+            mode: SessionMode::Autonomous,
+            model_id: "mock-1".to_string(),
+            workspace_instructions: None,
+            memory_segment: Some("MEMORY_SEGMENT_TEXT".to_string()),
+            skills_catalog: Some("SKILLS_SEGMENT_TEXT".to_string()),
+            mode_instructions: Some("MODE_SEGMENT_TEXT".to_string()),
+            repo_map: Some("REPO_MAP_SEGMENT_TEXT".to_string()),
+            system_budget_bytes: Some(crate::prompt::SYSTEM_PROMPT.len() as u64 + 10),
+        };
+        let composed = snapshot.compose();
+        assert!(
+            composed.contains("[system segment omitted: repo_map ("),
+            "repo_map footer must be named: {composed}"
+        );
+        assert!(
+            composed.contains("[system segment omitted: skills_catalog ("),
+            "skills_catalog footer must be named: {composed}"
+        );
+        assert!(
+            composed.contains(
+                " B over budget); raise context.system_budget_bytes or shorten AGENTS.md]"
+            ),
+            "footer must say how to fix the budget: {composed}"
+        );
+        assert!(
+            !composed.contains("REPO_MAP_SEGMENT_TEXT"),
+            "omitted repo map text must be gone: {composed}"
+        );
+        assert!(
+            !composed.contains("SKILLS_SEGMENT_TEXT"),
+            "omitted skills text must be gone: {composed}"
+        );
+        assert!(
+            composed.contains("MODE_SEGMENT_TEXT"),
+            "mode instructions are protected from the budget: {composed}"
+        );
+        // build_system_snapshot dùng đúng compose này (không đọc lại workspace).
+        let via_context = build_system_snapshot(&snapshot, &[], None, false);
+        assert_eq!(via_context, composed);
     }
 
     fn transcript_of(items: Vec<(u64, Item)>) -> String {

@@ -673,6 +673,7 @@ fn extra_segments_smoke_order_memory_then_skills_then_mode() {
         memory: Some("MEMORY_SEG"),
         skills_catalog: Some("SKILLS_SEG"),
         mode_instructions: Some("MODE_SEG"),
+        repo_map: None,
     });
     assert_eq!(extra, "MEMORY_SEG\n\nSKILLS_SEG\n\nMODE_SEG");
 }
