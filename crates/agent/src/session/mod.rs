@@ -13,7 +13,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Shared};
-use windagent_gateway::{CredentialSource, DecisionClient, Gateway, ModelGateway, ToolSpec};
+use windagent_gateway::{
+    CredentialSource, DecisionClient, Gateway, GatewayError, ModelGateway, ToolSpec,
+};
 use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_protocol::v3::{
     BrowserSettings, CallId, ChangeSetFileChange, ChangeSource, CheckpointKind, ContentBlock,
@@ -59,9 +61,13 @@ use tokio_util::sync::CancellationToken;
 pub const SNAPSHOT_PAGE_LIMIT: usize = 500;
 /// Default maximum model steps per turn.
 pub const DEFAULT_MAX_STEPS: usize = 200;
-/// Default exponential backoff base for opt-in agent stream retries (10 s).
+/// Default per-step retry budget for transient agent stream errors (600 s).
+/// An explicit `set_stream_retry_budget` (params/settings/env) still wins;
+/// `Duration::ZERO` restores fail-immediately behavior.
+pub const DEFAULT_STREAM_RETRY_BUDGET: Duration = Duration::from_secs(600);
+/// Default exponential backoff base for agent stream retries (10 s).
 pub const DEFAULT_STREAM_RETRY_BASE: Duration = Duration::from_secs(10);
-/// Default exponential backoff cap for opt-in agent stream retries (300 s).
+/// Default exponential backoff cap for agent stream retries (300 s).
 pub const DEFAULT_STREAM_RETRY_CAP: Duration = Duration::from_secs(300);
 /// Resume note required by DES-G3-035.
 pub const RESUME_NOTE: &str = "Lượt trước bị gián đoạn; kiểm tra trạng thái tệp trước khi tiếp tục";
@@ -283,7 +289,13 @@ pub struct Session {
     versions: Mutex<HashMap<String, VersionToken>>,
     permissions: Arc<PermissionBroker>,
     prepared: Mutex<Option<PreparedSummary>>,
-    prepare_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    prepare_task: Mutex<Option<(u64, tokio::task::JoinHandle<()>)>>,
+    prepare_task_seq: AtomicU64,
+    /// Measured fixed request overhead in bytes: system prompt without the
+    /// compaction summary, plus serialized tool specs. Recorded by the loop
+    /// each step; added to post-compaction/reload token estimates, which
+    /// otherwise undercount the real request size.
+    request_overhead_bytes: AtomicU64,
     rules: Mutex<Rules>,
     tools: Mutex<ToolRegistry>,
     tool_hook_runner: Mutex<Option<Arc<dyn ToolHookRunner>>>,
@@ -363,6 +375,8 @@ impl Session {
             permissions: Arc::new(PermissionBroker::new()),
             prepared: Mutex::new(None),
             prepare_task: Mutex::new(None),
+            prepare_task_seq: AtomicU64::new(0),
+            request_overhead_bytes: AtomicU64::new(0),
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
             tool_hook_runner: Mutex::new(None),
@@ -395,7 +409,7 @@ impl Session {
             ),
             max_steps: AtomicUsize::new(params.max_steps.unwrap_or(DEFAULT_MAX_STEPS)),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
-            stream_retry_budget_ms: AtomicU64::new(0),
+            stream_retry_budget_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BUDGET.as_millis() as u64),
             stream_retry_base_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BASE.as_millis() as u64),
             stream_retry_cap_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_CAP.as_millis() as u64),
             memory_enabled: AtomicBool::new(true),
@@ -582,7 +596,13 @@ impl Session {
                 _ => {}
             }
         }
-        let token_state = token_state_for(&inner.items, inner.compaction.as_ref());
+        // No request has been measured yet in a loaded session; fall back to
+        // the base system prompt as the fixed overhead.
+        let token_state = token_state_for(
+            &inner.items,
+            inner.compaction.as_ref(),
+            SYSTEM_PROMPT.len() as u64,
+        );
         let writer = BatchWriter::open(&params.log_path)?;
         let session = Arc::new(Self {
             id: session_id,
@@ -605,6 +625,8 @@ impl Session {
             permissions: Arc::new(PermissionBroker::new()),
             prepared: Mutex::new(None),
             prepare_task: Mutex::new(None),
+            prepare_task_seq: AtomicU64::new(0),
+            request_overhead_bytes: AtomicU64::new(0),
             rules: Mutex::new(Rules::default()),
             tools: Mutex::new(ToolRegistry::m1()),
             tool_hook_runner: Mutex::new(None),
@@ -633,7 +655,7 @@ impl Session {
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
             max_steps: AtomicUsize::new(DEFAULT_MAX_STEPS),
             command_timeout_s: AtomicU64::new(crate::exec::DEFAULT_TIMEOUT.as_secs()),
-            stream_retry_budget_ms: AtomicU64::new(0),
+            stream_retry_budget_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BUDGET.as_millis() as u64),
             stream_retry_base_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_BASE.as_millis() as u64),
             stream_retry_cap_ms: AtomicU64::new(DEFAULT_STREAM_RETRY_CAP.as_millis() as u64),
             memory_enabled: AtomicBool::new(true),
@@ -1206,15 +1228,16 @@ impl Session {
             .store(seconds.clamp(1, 1800), Ordering::SeqCst);
     }
 
-    /// Opt-in per-step retry budget for transient model stream errors.
-    /// `None` (zero) preserves legacy fail-immediately behavior.
+    /// Per-step retry budget for transient model stream errors. Defaults to
+    /// 600 s; an explicit setting wins and zero (`None`) restores the legacy
+    /// fail-immediately behavior.
     #[must_use]
     pub fn stream_retry_budget(&self) -> Option<Duration> {
         let ms = self.stream_retry_budget_ms.load(Ordering::SeqCst);
         (ms > 0).then(|| Duration::from_millis(ms))
     }
 
-    /// Configures the opt-in per-step stream retry budget (`Duration::ZERO`
+    /// Configures the per-step stream retry budget (`Duration::ZERO`
     /// restores legacy fail-immediately behavior).
     pub fn set_stream_retry_budget(&self, budget: Duration) {
         let ms = if budget.is_zero() {
@@ -1225,7 +1248,7 @@ impl Session {
         self.stream_retry_budget_ms.store(ms, Ordering::SeqCst);
     }
 
-    /// Exponential backoff `(base, cap)` for opt-in stream retries.
+    /// Exponential backoff `(base, cap)` for stream retries.
     #[must_use]
     pub fn stream_retry_backoff(&self) -> (Duration, Duration) {
         let base = Duration::from_millis(self.stream_retry_base_ms.load(Ordering::SeqCst));
@@ -1644,7 +1667,7 @@ impl Session {
             )
             .await?;
         if let Some(cutoff) = cutoff_seq {
-            if let Some(task) = self.lock(&self.prepare_task)?.take() {
+            if let Some((_, task)) = self.lock(&self.prepare_task)?.take() {
                 task.abort();
             }
             let token_state = {
@@ -1653,7 +1676,11 @@ impl Session {
                 apply_rewound(&mut inner.items, &mut inner.compaction, cutoff);
                 inner.last_rewind_seq = Some(seq);
                 self.store_prepared(None);
-                token_state_for(&inner.items, inner.compaction.as_ref())
+                token_state_for(
+                    &inner.items,
+                    inner.compaction.as_ref(),
+                    self.fixed_overhead_bytes(),
+                )
             };
             if let Ok(mut tokens) = self.tokens.lock() {
                 *tokens = token_state;
@@ -2077,6 +2104,30 @@ impl Session {
     pub(crate) fn reset_token_estimate(&self, bytes: u64) -> Result<(), SessionError> {
         *self.lock(&self.tokens)? = TokenState::from_bytes(bytes);
         Ok(())
+    }
+
+    /// Records the measured fixed request overhead (system prompt without
+    /// the compaction summary, plus serialized tool specs) from the request
+    /// the loop just built. Post-compaction/reload estimates add it so the
+    /// threshold check sees the real request size.
+    pub(crate) fn record_request_overhead(&self, bytes: u64) {
+        self.request_overhead_bytes.store(bytes, Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub(crate) fn request_overhead_bytes(&self) -> u64 {
+        self.request_overhead_bytes.load(Ordering::SeqCst)
+    }
+
+    /// Measured overhead, or the base system prompt before the first request
+    /// built in this session has been measured.
+    pub(crate) fn fixed_overhead_bytes(&self) -> u64 {
+        let measured = self.request_overhead_bytes();
+        if measured > 0 {
+            measured
+        } else {
+            SYSTEM_PROMPT.len() as u64
+        }
     }
 
     pub fn remember_version(&self, display: &str, version: &windagent_protocol::v3::VersionToken) {
@@ -2847,18 +2898,19 @@ impl Session {
         let Some(plan) = crate::context::plan_compaction(&items, estimated) else {
             return Ok(None);
         };
-        let request = crate::context::summary_request(
-            new_call_id(),
+        let summary = match summary_with_overflow_retry(
+            gateway.as_ref(),
             self.summary_model()?,
             previous.as_deref(),
             &plan.source_items,
             self.is_background(),
-        );
-        let summary = match crate::loop_::collect_summary(gateway.as_ref(), request, &cancel).await
+            &cancel,
+        )
+        .await
         {
             Ok(summary) => summary,
             Err(_) if cancel.is_cancelled() => return Ok(None),
-            Err(error) => return Err(SessionError::Internal(error)),
+            Err(error) => return Err(SessionError::Internal(error.to_string())),
         };
         let prepared = PreparedSummary {
             summary,
@@ -2907,24 +2959,27 @@ impl Session {
                 };
                 self.emit_compaction_started(turn_id, tokens_before).await?;
                 let previous = self.compaction()?.map(|record| record.summary);
-                let request = crate::context::summary_request(
-                    new_call_id(),
+                let summary = summary_with_overflow_retry(
+                    gateway.as_ref(),
                     self.summary_model()?,
                     previous.as_deref(),
                     &plan.source_items,
                     self.is_background(),
-                );
-                let summary = crate::loop_::collect_summary(gateway.as_ref(), request, &cancel)
-                    .await
-                    .map_err(SessionError::Internal)?;
+                    &cancel,
+                )
+                .await
+                .map_err(|error| SessionError::Internal(error.to_string()))?;
                 (summary, plan.covers_until_seq)
             }
         };
         if prepared_reused {
             self.emit_compaction_started(turn_id, tokens_before).await?;
         }
-        let mut bytes =
-            crate::prompt::compose_system(&self.workspace).len() as u64 + summary.len() as u64;
+        // Fixed overhead (system extras + tool specs) on top of the summary:
+        // the measured value recorded by the loop, base prompt before that.
+        let mut bytes = self
+            .fixed_overhead_bytes()
+            .saturating_add(summary.len() as u64);
         for (seq, item) in &items {
             if *seq > covers_until_seq && !matches!(item, Item::Compaction { .. }) {
                 bytes = bytes.saturating_add(item.context_bytes());
@@ -3146,15 +3201,74 @@ impl Session {
             Ok(task) => task,
             Err(_) => return,
         };
-        if task.is_some() {
-            return;
+        // A finished handle (summary consumed or failed) must not block the
+        // next cycle: treat it as absent and clear the slot.
+        match &*task {
+            Some((_, handle)) if !handle.is_finished() => return,
+            Some(_) => *task = None,
+            None => {}
         }
+        let generation = self.prepare_task_seq.fetch_add(1, Ordering::SeqCst) + 1;
         let session = Arc::clone(self);
         let handle = tokio::spawn(async move {
             let _ = session.prepare_summary_now(gateway, cancel).await;
+            // Clear the slot when the work ends (only our own generation, so
+            // a rewind-abort + respawn is never clobbered).
+            session.clear_prepare_task(generation);
         });
-        *task = Some(handle);
+        *task = Some((generation, handle));
     }
+
+    fn clear_prepare_task(&self, generation: u64) {
+        if let Ok(mut slot) = self.prepare_task.lock()
+            && slot
+                .as_ref()
+                .is_some_and(|(task_gen, _)| *task_gen == generation)
+        {
+            *slot = None;
+        }
+    }
+}
+
+/// Collects a summary, shrinking the source transcript when the provider
+/// rejects it as too long: drop the oldest 25% of the remaining source
+/// items (at least one) and retry, at most 4 attempts in total. Any other
+/// error returns immediately.
+async fn summary_with_overflow_retry<G>(
+    gateway: &G,
+    model: ModelRef,
+    previous: Option<&str>,
+    source_items: &[(u64, Item)],
+    background: bool,
+    cancel: &CancellationToken,
+) -> Result<String, GatewayError>
+where
+    G: ModelGateway + ?Sized,
+{
+    const MAX_ATTEMPTS: usize = 4;
+    let mut source: Vec<(u64, Item)> = source_items.to_vec();
+    for attempt in 0..MAX_ATTEMPTS {
+        let request = crate::context::summary_request(
+            new_call_id(),
+            model.clone(),
+            previous,
+            &source,
+            background,
+        );
+        match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
+            Ok(summary) => return Ok(summary),
+            Err(error)
+                if attempt + 1 < MAX_ATTEMPTS
+                    && !source.is_empty()
+                    && crate::loop_::is_context_overflow(&error) =>
+            {
+                let drop_count = (source.len() / 4).max(1).min(source.len());
+                source.drain(..drop_count);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!("the last attempt always returns")
 }
 
 fn new_session_id() -> SessionId {
@@ -3850,10 +3964,16 @@ pub(crate) async fn persist_compaction(
     })
 }
 
-fn token_state_for(items: &[(u64, Item)], compaction: Option<&CompactionRecord>) -> TokenState {
+fn token_state_for(
+    items: &[(u64, Item)],
+    compaction: Option<&CompactionRecord>,
+    overhead_bytes: u64,
+) -> TokenState {
     match compaction {
         Some(compaction) => {
-            let mut state = TokenState::from_bytes(compaction.summary.len() as u64);
+            let mut state = TokenState::from_bytes(
+                overhead_bytes.saturating_add(compaction.summary.len() as u64),
+            );
             for (seq, item) in items {
                 if *seq > compaction.covers_until_seq && !matches!(item, Item::Compaction { .. }) {
                     state.add_bytes(item.context_bytes());
@@ -3861,6 +3981,10 @@ fn token_state_for(items: &[(u64, Item)], compaction: Option<&CompactionRecord>)
             }
             state
         }
+        // No compaction: keep the estimate item-bytes only. `estimated_tokens`
+        // doubles as the history-size input to `plan_compaction`, so folding
+        // the fixed overhead in here would shrink the summarized prefix
+        // (it already enters via provider usage and post-compaction resets).
         None => TokenState::from_items(items),
     }
 }
@@ -3871,7 +3995,9 @@ fn context_bytes_for_compaction(
     covers_until_seq: u64,
 ) -> Result<u64, SessionError> {
     let inner = session.inner()?;
-    let mut bytes = SYSTEM_PROMPT.len() as u64 + summary.len() as u64;
+    // Measured fixed overhead (system extras + tool specs) when available,
+    // base system prompt otherwise; the summary is added separately.
+    let mut bytes = session.fixed_overhead_bytes() + summary.len() as u64;
     for (seq, item) in &inner.items {
         if *seq > covers_until_seq && !matches!(item, Item::Compaction { .. }) {
             bytes = bytes.saturating_add(item.context_bytes());
@@ -4151,7 +4277,7 @@ mod tests {
             create_test_session(workspace, dir.path().join("rewind.jsonl"), None).await;
         let task = tokio::spawn(std::future::pending::<()>());
         let abort = task.abort_handle();
-        *session.prepare_task.lock().expect("prepare task") = Some(task);
+        *session.prepare_task.lock().expect("prepare task") = Some((1, task));
 
         session
             .record_rewound("cp-1", RewindScope::Conversation, Some(1), None)
@@ -4165,6 +4291,105 @@ mod tests {
         })
         .await
         .expect("in-flight prepare must stop");
+    }
+
+    struct FlakySummaryGateway {
+        calls: std::sync::atomic::AtomicUsize,
+        fail: std::sync::atomic::AtomicBool,
+    }
+
+    impl ModelGateway for FlakySummaryGateway {
+        fn stream(
+            &self,
+            _req: windagent_gateway::ModelRequest,
+            _cancel: CancellationToken,
+        ) -> impl futures_util::Stream<
+            Item = Result<windagent_gateway::ModelEvent, GatewayError>,
+        > + Send
+        + 'static {
+            use std::sync::atomic::Ordering;
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            if self.fail.load(Ordering::SeqCst) {
+                futures_util::stream::iter(vec![Err(GatewayError::Server { status: 500 })])
+            } else {
+                futures_util::stream::iter(vec![
+                    Ok(windagent_gateway::ModelEvent::TextDelta(
+                        "prepared again".to_string(),
+                    )),
+                    Ok(windagent_gateway::ModelEvent::Finish {
+                        reason: windagent_gateway::FinishReason::Stop,
+                    }),
+                ])
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn spawn_prepare_rearms_after_a_failed_prepare() {
+        use std::sync::atomic::Ordering;
+        let (dir, workspace) = test_workspace();
+        let (session, _) =
+            create_test_session(workspace, dir.path().join("prepare.jsonl"), None).await;
+        {
+            let mut inner = session.inner().expect("inner");
+            inner.items.push((
+                1,
+                Item::UserMessage {
+                    item_id: new_item_id(),
+                    turn_id: TurnId::from("turn-1"),
+                    content: vec![ContentBlock::Text {
+                        text: "oldest marker".to_string(),
+                    }],
+                    system: false,
+                },
+            ));
+            inner.items.push((
+                2,
+                Item::AssistantMessage {
+                    item_id: new_item_id(),
+                    turn_id: TurnId::from("turn-1"),
+                    text: "newest marker".to_string(),
+                    reasoning: None,
+                    tool_calls: Vec::new(),
+                },
+            ));
+        }
+        let gateway = Arc::new(FlakySummaryGateway {
+            calls: std::sync::atomic::AtomicUsize::new(0),
+            fail: std::sync::atomic::AtomicBool::new(true),
+        });
+        session.spawn_prepare(gateway.clone(), CancellationToken::new());
+        // The failed prepare runs, ends, and clears its slot.
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let cleared = session.prepare_task.lock().expect("prepare task").is_none();
+                if cleared && gateway.calls.load(Ordering::SeqCst) > 0 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("failed prepare must finish and clear the slot");
+        assert!(session.prepared_summary().is_none());
+
+        // The next spawn must not be blocked by the finished handle.
+        gateway.fail.store(false, Ordering::SeqCst);
+        session.spawn_prepare(gateway.clone(), CancellationToken::new());
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if session.prepared_summary().is_some() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("second prepare must run after the first finished");
+        assert_eq!(
+            session.prepared_summary().expect("prepared").summary,
+            "prepared again"
+        );
     }
 
     #[tokio::test]

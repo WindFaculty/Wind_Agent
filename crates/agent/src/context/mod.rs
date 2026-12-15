@@ -16,7 +16,19 @@ pub const MAX_COMPACT_TOKENS: u64 = 475_000;
 /// Hard upper bound for the prepare threshold.
 pub const MAX_PREPARE_TOKENS: u64 = 400_000;
 const COMPACT_RESERVE: u64 = 6_000;
+/// Larger reserve for small windows, whose fixed system/tool overhead is a
+/// bigger share of the window and leaves less room before the hard limit.
+const COMPACT_RESERVE_SMALL_WINDOW: u64 = 16_000;
+const SMALL_WINDOW_MAX: u64 = 131_072;
 const COMPACT_GAP: u64 = 50_000;
+
+fn compact_reserve(window: u64) -> u64 {
+    if window <= SMALL_WINDOW_MAX {
+        COMPACT_RESERVE_SMALL_WINDOW
+    } else {
+        COMPACT_RESERVE
+    }
+}
 
 /// Compaction thresholds for one context window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +40,7 @@ pub struct Thresholds {
 impl Thresholds {
     #[must_use]
     pub fn for_window(window: u64) -> Self {
-        let compact = MAX_COMPACT_TOKENS.min(window.saturating_sub(COMPACT_RESERVE));
+        let compact = MAX_COMPACT_TOKENS.min(window.saturating_sub(compact_reserve(window)));
         let prepare = MAX_PREPARE_TOKENS.min(compact.saturating_sub(COMPACT_GAP));
         Self { compact, prepare }
     }
@@ -513,7 +525,9 @@ fn render_transcript_item(item: &Item, out: &mut String) {
             out.push_str(text);
             if let Some(reasoning) = reasoning {
                 out.push_str("\nSUY LUẬN: ");
-                out.push_str(&reasoning.text);
+                // Reasoning is bulk; cap it so it cannot crowd out the
+                // tool results that actually carry outcomes.
+                out.push_str(&truncate(&reasoning.text, 500));
             }
             for call in tool_calls {
                 out.push_str(&format!("\nGỌI CÔNG CỤ {}: {}", call.tool, call.arguments));
@@ -530,7 +544,7 @@ fn render_transcript_item(item: &Item, out: &mut String) {
                 "KẾT QUẢ {} ({}): {}\n",
                 tool,
                 if *is_error { "lỗi" } else { "ok" },
-                truncate(text, 4_000)
+                head_tail_bytes(text, 1_500, 2_500)
             ));
         }
         Item::Note { text, .. } => {
@@ -545,15 +559,36 @@ fn render_transcript_item(item: &Item, out: &mut String) {
     }
 }
 
-fn truncate(text: &str, max: usize) -> String {
-    if text.len() <= max {
+fn truncate(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
         return text.to_string();
     }
-    let mut end = max;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
+    let mut out: String = text.chars().take(max_chars).collect();
+    out.push('…');
+    out
+}
+
+/// Keeps the first `head` and last `tail` bytes of a long tool result, with a
+/// marker line between them: test failures live at the tail, so a head-only
+/// cut would summarise away exactly the part that matters.
+fn head_tail_bytes(text: &str, head: usize, tail: usize) -> String {
+    if text.len() <= head.saturating_add(tail) {
+        return text.to_string();
     }
-    format!("{}…", &text[..end])
+    let mut head_end = head;
+    while head_end > 0 && !text.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+    let mut tail_start = text.len().saturating_sub(tail);
+    while tail_start < text.len() && !text.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+    format!(
+        "{}\n[... đã lược bớt {} byte ...]\n{}",
+        &text[..head_end],
+        text.len() - head_end - (text.len() - tail_start),
+        &text[tail_start..]
+    )
 }
 
 #[cfg(test)]
@@ -562,11 +597,27 @@ mod spec_tests {
 
     #[test]
     fn thresholds_match_the_spec_examples() {
+        // Windows up to 128K reserve 16_000 tokens (was 6_000) so the fixed
+        // system/tool overhead cannot push a request over the hard limit.
         assert_eq!(
             Thresholds::for_window(128_000),
             Thresholds {
-                compact: 122_000,
-                prepare: 72_000
+                compact: 112_000,
+                prepare: 62_000
+            }
+        );
+        assert_eq!(
+            Thresholds::for_window(131_072),
+            Thresholds {
+                compact: 115_072,
+                prepare: 65_072
+            }
+        );
+        assert_eq!(
+            Thresholds::for_window(131_073),
+            Thresholds {
+                compact: 125_073,
+                prepare: 75_073
             }
         );
         assert_eq!(
@@ -614,5 +665,75 @@ mod spec_tests {
             mode_instructions: Some("## Plan Mode"),
         });
         assert_eq!(mode_only, "## Plan Mode");
+    }
+
+    fn transcript_of(items: Vec<(u64, Item)>) -> String {
+        let request = summary_request(
+            CallId::new("call-1".to_string()),
+            ModelRef {
+                provider_id: windagent_protocol::v3::ProviderId::from("mock"),
+                model_id: windagent_protocol::v3::ModelId::from("mock-1"),
+            },
+            None,
+            &items,
+            false,
+        );
+        match &request.messages[0].parts[0] {
+            Part::Text(text) => text.clone(),
+            other => panic!("unexpected transcript part: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn transcript_keeps_head_and_tail_of_a_long_tool_result() {
+        let mut text = String::from("HEAD_MARKER ");
+        text.push_str(&"x".repeat(5_000));
+        text.push_str(" TAIL_FAILURE_MARKER");
+        let transcript = transcript_of(vec![(
+            1,
+            Item::ToolResult {
+                item_id: windagent_protocol::v3::ItemId::new("item-1".to_string()),
+                turn_id: TurnId::new("turn-1".to_string()),
+                tool_call_id: windagent_protocol::v3::ToolCallId::from("call-1"),
+                tool: "run_command".to_string(),
+                text,
+                is_error: true,
+                content_ref: None,
+                citations: None,
+            },
+        )]);
+        assert!(transcript.contains("HEAD_MARKER"), "{transcript}");
+        assert!(
+            transcript.contains("TAIL_FAILURE_MARKER"),
+            "tail (where failures are) must survive: {transcript}"
+        );
+        assert!(
+            transcript.contains("đã lược bớt"),
+            "marker line must separate head and tail: {transcript}"
+        );
+    }
+
+    #[test]
+    fn transcript_caps_reasoning_at_500_chars() {
+        let mut reasoning = "r".repeat(600);
+        reasoning.push_str("REASONING_TAIL_MARKER");
+        let transcript = transcript_of(vec![(
+            1,
+            Item::AssistantMessage {
+                item_id: windagent_protocol::v3::ItemId::new("item-1".to_string()),
+                turn_id: TurnId::new("turn-1".to_string()),
+                text: "answer".to_string(),
+                reasoning: Some(crate::session::item::ReasoningData {
+                    text: reasoning,
+                    signature: None,
+                }),
+                tool_calls: Vec::new(),
+            },
+        )]);
+        assert!(
+            !transcript.contains("REASONING_TAIL_MARKER"),
+            "{transcript}"
+        );
+        assert!(transcript.contains("SUY LUẬN"), "{transcript}");
     }
 }
