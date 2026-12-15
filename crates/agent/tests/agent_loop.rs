@@ -1422,3 +1422,72 @@ async fn stream_retry_skips_non_transient_errors_and_honors_budget_and_cancel() 
         started.elapsed()
     );
 }
+
+#[tokio::test]
+async fn system_prompt_is_stable_within_a_turn_after_agents_md_changes() {
+    // M4 P1.3: snapshot chụp một lần ở đầu lượt; sửa AGENTS.md giữa lượt (qua
+    // write_file) không đổi system cho tới lượt kế, khi đó snapshot chụp lại.
+    let fixture = fixture(&[
+        ("AGENTS.md", "ORIGINAL_AGENTS_SENTINEL\n"),
+        ("src/lib.rs", "pub fn x() {}\n"),
+    ]);
+    let (session, _sink) = new_session(&fixture, "mock-1").await;
+    let gateway = ScriptedGateway::new();
+    // Đọc trước để ghi đè được phép (write_file đòi version đã nhớ), rồi ghi
+    // AGENTS.md mới ngay giữa lượt.
+    gateway.push(tool_calls(&[("read_file", json!({"path": "AGENTS.md"}))]));
+    gateway.push(tool_calls(&[(
+        "write_file",
+        json!({"path": "AGENTS.md", "content": "CHANGED_AGENTS_SENTINEL\n"}),
+    )]));
+    gateway.push(text_reply("done one"));
+    gateway.push(text_reply("done two"));
+
+    let turn = session
+        .prompt(prompt_text(&session), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 3, "read step + write step + final step");
+    for pair in requests.windows(2) {
+        assert_eq!(
+            pair[0].system, pair[1].system,
+            "system must be byte-identical within the turn"
+        );
+    }
+    for (index, request) in requests.iter().enumerate() {
+        assert!(
+            request.system.contains("ORIGINAL_AGENTS_SENTINEL"),
+            "request {index} must keep the turn snapshot:\n{}",
+            request.system
+        );
+        assert!(
+            !request.system.contains("CHANGED_AGENTS_SENTINEL"),
+            "request {index} must not re-read AGENTS.md mid-turn:\n{}",
+            request.system
+        );
+    }
+
+    let turn2 = session
+        .prompt(prompt_text(&session), None)
+        .await
+        .expect("prompt 2");
+    let outcome2 = session
+        .run_turn(&turn2, Arc::new(gateway.clone()))
+        .await
+        .expect("run turn 2");
+    assert_eq!(outcome2.state, TurnState::Completed);
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 4);
+    assert!(
+        requests[3].system.contains("CHANGED_AGENTS_SENTINEL"),
+        "next turn must recapture the changed AGENTS.md:\n{}",
+        requests[3].system
+    );
+}

@@ -3,7 +3,7 @@
 use std::fs;
 use std::sync::OnceLock;
 
-use windagent_protocol::v3::SessionMode;
+use windagent_protocol::v3::{SessionMode, TurnId};
 use windagent_workspace::registry::Workspace;
 
 /// Vietnamese system prompt, loaded at compile time.
@@ -172,6 +172,149 @@ pub fn compose_system(workspace: &Workspace) -> String {
         system.push_str(&instructions);
     }
     system
+}
+
+/// Khối autonomous của system prompt (M4 P1.3 hook): văn bản do P4.1 khởi tạo
+/// trong [`AUTONOMOUS_INSTRUCTIONS`], P4.4 chốt bản cuối. Chỉ mode Autonomous
+/// có khối này; snapshot chụp một lần mỗi lượt qua hook này.
+#[must_use]
+pub fn autonomous_instructions(mode: SessionMode) -> Option<&'static str> {
+    (mode == SessionMode::Autonomous).then_some(AUTONOMOUS_INSTRUCTIONS)
+}
+
+/// Khối model adaptation cho `muse-ember` (M4 P1.3, A1 §3.7), luôn đứng cuối
+/// cùng của system prompt trong phiên autonomous.
+pub const MODEL_ADAPTATION_MUSE_EMBER: &str = "\
+# Model adaptation (muse-ember)
+- Named surface only: implement exactly the entry points, transports and exports
+  the spec names. An unsupported path must keep raising exactly as before; never
+  add a fallback that makes it succeed.
+- Oracle independence: derive each probe's expected value from the spec sentence
+  or a sibling path in the same file BEFORE running it. If the expectation equals
+  what your code currently prints, mark it TAUTOLOGY-RISK and re-derive it.
+- Value matrix: for anything that can be 0, false, empty or absent, probe it with
+  an explicit default present. For whitespace-sensitive text, assert the exact
+  repr for SP, HTAB and mixed runs. For errors, assert the exact type, sub-errors
+  and word-order variants of spec phrases.
+- A probe that only prints, or whose oracle was copied from your implementation,
+  is not evidence.";
+
+/// Model adaptation theo model id (A1 §3.7): chỉ model có id chứa `muse-ember`
+/// (không phân biệt hoa thường) mới nhận khối này.
+#[must_use]
+pub fn model_adaptation(model_id: &str) -> Option<&'static str> {
+    model_id
+        .to_ascii_lowercase()
+        .contains("muse-ember")
+        .then_some(MODEL_ADAPTATION_MUSE_EMBER)
+}
+
+/// Ảnh chụp system prompt của một lượt (M4 P1.3, A1 §3.7): mọi đoạn volatile
+/// (hướng dẫn workspace, memory, skills catalog, repo map) được đọc đúng một
+/// lần ở đầu lượt và dùng lại cho mọi step, để tiền tố prompt cache không
+/// đổi trong lượt. Vô hiệu hoá khi lượt mới/resume, mode đổi, model đổi
+/// (xem `Session::invalidate_prompt_snapshot`); session cũng tự chụp lại khi
+/// `turn_id`/mode/model lệch với snapshot hiện có.
+///
+/// Thứ tự đoạn cố định: core + hướng dẫn workspace → memory → skills catalog
+/// → mode instructions (khối autonomous của P4.1 nằm trong đoạn này ở mode
+/// Autonomous, xem [`autonomous_instructions`]) → repo map → model adaptation.
+/// Giữ thứ tự memory→skills→mode như hôm nay để prompt interactive
+/// byte-identical; repo map và model adaptation chỉ dành cho Autonomous
+/// (M4 L5), kể cả khi snapshot vô tình chứa chúng.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptSnapshot {
+    /// Lượt snapshot thuộc về; `None` cho snapshot dựng tay (test).
+    pub turn_id: Option<TurnId>,
+    pub mode: SessionMode,
+    pub model_id: String,
+    /// Nội dung `AGENTS.md`/`CLAUDE.md` ở gốc workspace lúc chụp.
+    pub workspace_instructions: Option<String>,
+    pub memory_segment: Option<String>,
+    pub skills_catalog: Option<String>,
+    /// Output của [`mode_instructions`] lúc chụp.
+    pub mode_instructions: Option<String>,
+    /// Repo map xếp hạng của lượt (chỉ Autonomous mới được hiện).
+    pub repo_map: Option<String>,
+    /// Ngân sách byte của toàn bộ system; `None` = không giới hạn (interactive).
+    pub system_budget_bytes: Option<u64>,
+}
+
+impl PromptSnapshot {
+    fn core_text(&self) -> String {
+        let mut system = String::with_capacity(SYSTEM_PROMPT.len() + 1024);
+        system.push_str(SYSTEM_PROMPT);
+        if let Some(instructions) = self.workspace_instructions.as_deref() {
+            system.push_str("\n\n## Hướng dẫn riêng của workspace\n\n");
+            system.push_str(instructions);
+        }
+        system
+    }
+
+    /// Ghép các đoạn thành system prompt, áp ngân sách khi có: đoạn ưu tiên
+    /// thấp nhất bị bỏ trước theo thứ tự repo_map → skills_catalog → memory,
+    /// mỗi đoạn bị bỏ để lại một footer nêu tên và số byte vượt ngân sách
+    /// (A1 §3.7). Core, mode instructions và model adaptation không bao giờ bị
+    /// bỏ; nếu riêng chúng vượt ngân sách thì đầu ra vẫn vượt (không cắt chữ
+    /// hệ thống một cách âm thầm).
+    #[must_use]
+    pub fn compose(&self) -> String {
+        let autonomous = autonomous_instructions(self.mode).is_some();
+        let mut segments: Vec<(&'static str, String)> = vec![("core", self.core_text())];
+        let mut push_segment = |name: &'static str, value: Option<&str>| {
+            if let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) {
+                segments.push((name, value.to_string()));
+            }
+        };
+        push_segment("memory", self.memory_segment.as_deref());
+        push_segment("skills_catalog", self.skills_catalog.as_deref());
+        push_segment("mode_instructions", self.mode_instructions.as_deref());
+        if autonomous {
+            push_segment("repo_map", self.repo_map.as_deref());
+            push_segment("model_adaptation", model_adaptation(&self.model_id));
+        }
+
+        let mut footers: Vec<String> = Vec::new();
+        if let Some(budget) = self.system_budget_bytes {
+            // Đoạn bỏ được xếp theo độ ưu tiên thấp → cao; adaptation được giữ
+            // vì nó là hướng dẫn hành vi cho model yếu, repo map lấy lại được
+            // bằng tool `repo_map`.
+            const DROPPABLE: [&str; 3] = ["repo_map", "skills_catalog", "memory"];
+            loop {
+                let joined_len = segments.iter().map(|(_, text)| text.len()).sum::<usize>()
+                    + 2 * segments.len().saturating_sub(1);
+                let footers_len: usize = footers.iter().map(|footer| footer.len() + 2).sum();
+                let total = joined_len + footers_len;
+                if total <= budget as usize {
+                    break;
+                }
+                let Some(name) = DROPPABLE
+                    .iter()
+                    .copied()
+                    .find(|name| segments.iter().any(|(segment, _)| segment == name))
+                else {
+                    break;
+                };
+                let over = total - budget as usize;
+                footers.push(format!(
+                    "[system segment omitted: {name} ({over} B over budget); \
+                     raise context.system_budget_bytes or shorten AGENTS.md]"
+                ));
+                segments.retain(|(segment, _)| *segment != name);
+            }
+        }
+
+        let mut system = segments
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        for footer in &footers {
+            system.push_str("\n\n");
+            system.push_str(footer);
+        }
+        system
+    }
 }
 
 #[cfg(test)]
@@ -345,5 +488,135 @@ mod tests {
         let normal_host =
             mode_instructions(SessionMode::Normal, false, false).expect("normal host");
         assert!(!normal_host.contains("ORIENT"), "{normal_host}");
+    }
+
+    fn snapshot_for(mode: SessionMode, model_id: &str, in_vm: bool) -> PromptSnapshot {
+        PromptSnapshot {
+            turn_id: None,
+            mode,
+            model_id: model_id.to_string(),
+            workspace_instructions: Some("WS_INSTRUCTIONS_SENTINEL\n".to_string()),
+            memory_segment: Some("## Memory\nMEM_SEG".to_string()),
+            skills_catalog: Some("## Skills\nSKILLS_SEG".to_string()),
+            mode_instructions: mode_instructions(mode, in_vm, false).map(str::to_string),
+            repo_map: Some("## Repository map\nMAP_SEG".to_string()),
+            system_budget_bytes: None,
+        }
+    }
+
+    #[test]
+    fn muse_ember_adaptation_is_last_and_model_scoped() {
+        let snapshot = snapshot_for(SessionMode::Autonomous, "meta/muse-ember-1.1", false);
+        let composed = snapshot.compose();
+        let adaptation = model_adaptation("meta/muse-ember-1.1").expect("muse adaptation");
+        assert_eq!(
+            composed.matches("# Model adaptation (muse-ember)").count(),
+            1,
+            "adaptation must appear exactly once: {composed}"
+        );
+        assert!(
+            composed.ends_with(adaptation.trim()),
+            "adaptation must be last: ...{}",
+            &composed[composed.len().saturating_sub(200)..]
+        );
+        let map_idx = composed.find("MAP_SEG").expect("repo map segment");
+        let adaptation_idx = composed
+            .find("# Model adaptation (muse-ember)")
+            .expect("adaptation segment");
+        assert!(
+            map_idx < adaptation_idx,
+            "repo map before adaptation: {composed}"
+        );
+
+        // Model khác: không có adaptation.
+        let other = snapshot_for(SessionMode::Autonomous, "mock-1", false);
+        assert!(
+            !other.compose().contains("# Model adaptation"),
+            "adaptation is model-scoped: {}",
+            other.compose()
+        );
+        assert_eq!(model_adaptation("mock-1"), None);
+        assert_eq!(
+            model_adaptation("META/MUSE-EMBER-1.1"),
+            Some(MODEL_ADAPTATION_MUSE_EMBER)
+        );
+    }
+
+    #[test]
+    fn interactive_prompt_is_unchanged() {
+        use windagent_store::ProfileRoot;
+        use windagent_workspace::registry::WorkspaceRegistry;
+
+        // Workspace thật với AGENTS.md để đối chiếu đường cũ (compose_system +
+        // build_system_extra) với snapshot, kể cả khi model là muse-ember.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(&root).expect("repo root");
+        std::fs::write(root.join("AGENTS.md"), "WS_INSTRUCTIONS_SENTINEL\n").expect("write");
+        let profile = ProfileRoot::new(dir.path().join("profile"));
+        let workspace = WorkspaceRegistry::new(profile)
+            .open(&root)
+            .expect("open workspace");
+
+        for mode in [SessionMode::Normal, SessionMode::Plan, SessionMode::Spec] {
+            let mode_text = mode_instructions(mode, false, false);
+            let extra = crate::context::build_system_extra(&crate::context::SystemExtraSegments {
+                memory: Some("## Memory\nMEM_SEG"),
+                skills_catalog: Some("## Skills\nSKILLS_SEG"),
+                mode_instructions: mode_text,
+                repo_map: None,
+            });
+            let legacy_core = compose_system(workspace.as_ref());
+            let expected = if extra.is_empty() {
+                legacy_core
+            } else {
+                format!("{legacy_core}\n\n{extra}")
+            };
+
+            let mut snapshot = snapshot_for(mode, "meta/muse-ember-1.1", false);
+            snapshot.mode_instructions = mode_text.map(str::to_string);
+            let composed = snapshot.compose();
+            assert_eq!(
+                composed, expected,
+                "interactive {mode:?} prompt must stay byte-identical"
+            );
+            assert!(
+                !composed.contains("# Model adaptation"),
+                "interactive muse-ember prompt keeps no adaptation block: {mode:?}"
+            );
+            assert!(
+                !composed.contains("MAP_SEG"),
+                "repo map segment is autonomous-only: {mode:?}"
+            );
+            assert_eq!(autonomous_instructions(mode), None, "{mode:?}");
+        }
+        assert_eq!(
+            autonomous_instructions(SessionMode::Autonomous),
+            Some(AUTONOMOUS_INSTRUCTIONS)
+        );
+    }
+
+    #[test]
+    fn autonomous_block_is_profile_scoped() {
+        let autonomous = snapshot_for(SessionMode::Autonomous, "mock-1", false);
+        assert!(
+            autonomous
+                .compose()
+                .contains("## Chế độ hiện tại: Autonomous task mode"),
+            "autonomous snapshot carries the workflow block"
+        );
+        assert!(
+            autonomous.compose().contains("MAP_SEG"),
+            "autonomous snapshot carries the repo map segment"
+        );
+        for mode in [SessionMode::Normal, SessionMode::Plan, SessionMode::Spec] {
+            let snapshot = snapshot_for(mode, "mock-1", false);
+            let composed = snapshot.compose();
+            assert!(
+                !composed.contains("ORIENT"),
+                "{mode:?} must not carry the autonomous workflow: {composed}"
+            );
+            assert!(!composed.contains("MAP_SEG"), "{mode:?}: {composed}");
+        }
     }
 }

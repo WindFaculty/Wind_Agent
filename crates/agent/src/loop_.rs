@@ -15,7 +15,7 @@ use windagent_gateway::{
 use windagent_policy::{Decision, action_hash, evaluate};
 use windagent_protocol::v3::{
     CallId, ItemId, PermissionCategory, PermissionDecision, PermissionResolvedBy, SafeU64,
-    SessionMode, SessionUpdate, ToolKind, ToolStatus, TurnId, TurnState,
+    SessionUpdate, ToolKind, ToolStatus, TurnId, TurnState,
 };
 use windagent_workspace::paths::PathError;
 
@@ -349,32 +349,16 @@ impl Session {
             };
             let compaction = self.compaction()?;
             let items = self.items()?;
-            let memory_segment = if self.memory_enabled() {
-                crate::memory::build_prompt_memory_segment(self.workspace())
-            } else {
-                None
-            };
-            let skills_catalog = self.skills_catalog()?.text;
-            let session_mode = self.mode()?;
-            // Reviewer: phiên con chỉ đọc của `spawn_agent` trong Plan mode
-            // (kind Subagent + có phiên cha). Nó không có công cụ ghi kế
-            // hoạch nên nhận hướng dẫn reviewer thay cho Plan mode thường.
-            let is_reviewer = session_mode == SessionMode::Plan
-                && matches!(self.kind(), Ok(windagent_store::SessionKind::Subagent))
-                && matches!(self.parent_session_id(), Ok(Some(_)));
-            let extra = context::build_system_extra(&context::SystemExtraSegments {
-                memory: memory_segment.as_deref(), // F7 plugs persistent memory summary here.
-                skills_catalog: skills_catalog.as_deref(),
-                mode_instructions: crate::prompt::mode_instructions(
-                    session_mode,
-                    self.vm_exec().is_some(),
-                    is_reviewer,
-                ),
-            });
+            // M4 P1.3: snapshot system prompt của lượt (workspace instructions,
+            // memory, skills catalog, repo map, model adaptation) chụp đúng
+            // một lần và dùng lại mọi step; sửa AGENTS.md/memory giữa lượt
+            // không đổi tiền tố cho tới lượt kế. Capture tính reviewer mode
+            // (phiên con chỉ đọc của `spawn_agent` trong Plan mode) như cũ.
+            let snapshot = self.prompt_snapshot_for_turn(turn_id, &items)?;
             // M4 P1.2: tiền tố qua session để autonomous chiếu lịch sử và đặt
             // pinned ở hậu tố ephemeral; interactive giữ nguyên từng byte.
             let (system, mut messages) =
-                self.main_request_prefix(&items, compaction.as_ref(), &extra, turn_id)?;
+                self.main_request_prefix(&items, compaction.as_ref(), turn_id)?;
             // Brief I: ephemeral suffixes built per request, never persisted,
             // so history and the prompt-cache prefix stay unchanged.
             let mut ephemeral: Vec<Message> = Vec::new();
@@ -411,7 +395,7 @@ impl Session {
             // post-compaction estimates include it; estimates add the
             // summary itself separately.
             let tools_bytes = tool_specs_bytes(&tools);
-            let fixed_system = context::build_system(self.workspace(), &items, None, &extra);
+            let fixed_system = snapshot.compose();
             self.record_request_overhead(fixed_system.len() as u64 + tools_bytes);
 
             if model.is_auto() {
@@ -558,11 +542,11 @@ impl Session {
                                 Ok(_) => {
                                     let fresh_compaction = self.compaction()?;
                                     let fresh_items = self.items()?;
-                                    base_request.system = context::build_system(
-                                        self.workspace(),
+                                    base_request.system = context::build_system_snapshot(
+                                        &snapshot,
                                         &fresh_items,
                                         fresh_compaction.as_ref(),
-                                        &extra,
+                                        true,
                                     );
                                     base_request.messages = context::build_messages(
                                         self.workspace(),
@@ -570,12 +554,7 @@ impl Session {
                                         fresh_compaction.as_ref(),
                                     );
                                     base_request.messages.extend(ephemeral.clone());
-                                    let fixed_system = context::build_system(
-                                        self.workspace(),
-                                        &fresh_items,
-                                        None,
-                                        &extra,
-                                    );
+                                    let fixed_system = snapshot.compose();
                                     self.record_request_overhead(
                                         fixed_system.len() as u64 + tools_bytes,
                                     );
