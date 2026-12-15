@@ -6772,7 +6772,8 @@
       "enum": [
         "workspace_agents",
         "workspace_claude",
-        "profile"
+        "profile",
+        "bundled"
       ],
       "type": "string"
     },

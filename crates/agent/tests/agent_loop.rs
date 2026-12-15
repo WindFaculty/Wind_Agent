@@ -1281,13 +1281,18 @@ async fn stream_retry_recovers_after_mid_stream_timeout_and_discards_partial_his
 }
 
 #[tokio::test]
-async fn stream_retry_budget_defaults_to_600_seconds() {
+async fn stream_retry_budget_is_opt_in() {
     let fixture = fixture(&[]);
     let (session, _sink) = new_session(&fixture, "mock-1").await;
     assert_eq!(
         session.stream_retry_budget(),
-        Some(Duration::from_secs(600)),
-        "default retry budget must be 600 s (explicit settings still win)"
+        None,
+        "interactive sessions fail fast unless the host opts in"
+    );
+    session.set_stream_retry_budget(Duration::from_secs(600));
+    assert_eq!(
+        session.stream_retry_budget(),
+        Some(Duration::from_secs(600))
     );
 
     // A loaded session gets the same default.
@@ -1301,14 +1306,6 @@ async fn stream_retry_budget_defaults_to_600_seconds() {
     })
     .await
     .expect("load");
-    assert_eq!(
-        loaded.stream_retry_budget(),
-        Some(Duration::from_secs(600)),
-        "loaded sessions must default to a 600 s retry budget"
-    );
-
-    // An explicit zero restores fail-immediately behavior.
-    loaded.set_stream_retry_budget(Duration::ZERO);
     assert_eq!(loaded.stream_retry_budget(), None);
 }
 
@@ -1316,7 +1313,6 @@ async fn stream_retry_budget_defaults_to_600_seconds() {
 async fn stream_retry_budget_zero_fails_turn_on_mid_stream_timeout_legacy() {
     let fixture = fixture(&[]);
     let (session, _sink) = new_session(&fixture, "mock-1").await;
-    // Explicit zero: the default is now 600 s, so opt out explicitly.
     session.set_stream_retry_budget(Duration::ZERO);
     let counter = Arc::new(CountingTool::new("count_once"));
     session.register_tool(counter.clone()).expect("register");

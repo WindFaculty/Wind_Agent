@@ -603,11 +603,20 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
     for (method, params, array_field) in list_cases {
         let ok = host.request(id, method, params.clone());
         id += 1;
-        assert_eq!(
-            ok["result"][*array_field],
-            json!([]),
-            "{method} should return empty {array_field}: {ok}"
-        );
+        if *method == "skills/list" {
+            // A fresh profile lists only the skills bundled with WindAgent.
+            let skills = ok["result"][*array_field].as_array().expect("skills array");
+            assert!(
+                skills.iter().all(|s| s["source"] == "bundled"),
+                "{method} should list only bundled skills: {ok}"
+            );
+        } else {
+            assert_eq!(
+                ok["result"][*array_field],
+                json!([]),
+                "{method} should return empty {array_field}: {ok}"
+            );
+        }
 
         let mut bad_params = params.clone();
         bad_params

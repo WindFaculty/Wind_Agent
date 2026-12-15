@@ -61,10 +61,11 @@ use tokio_util::sync::CancellationToken;
 pub const SNAPSHOT_PAGE_LIMIT: usize = 500;
 /// Default maximum model steps per turn.
 pub const DEFAULT_MAX_STEPS: usize = 200;
-/// Default per-step retry budget for transient agent stream errors (600 s).
-/// An explicit `set_stream_retry_budget` (params/settings/env) still wins;
-/// `Duration::ZERO` restores fail-immediately behavior.
-pub const DEFAULT_STREAM_RETRY_BUDGET: Duration = Duration::from_secs(600);
+/// Default per-step retry budget for transient agent stream errors: zero, so
+/// an interactive turn fails immediately and the user decides. Hosts opt in
+/// with `set_stream_retry_budget` (runtime-host reads
+/// `WINDAGENT_AGENT_STREAM_RETRY_BUDGET_SECS`; the benchmark sets 900 s).
+pub const DEFAULT_STREAM_RETRY_BUDGET: Duration = Duration::ZERO;
 /// Default exponential backoff base for agent stream retries (10 s).
 pub const DEFAULT_STREAM_RETRY_BASE: Duration = Duration::from_secs(10);
 /// Default exponential backoff cap for agent stream retries (300 s).

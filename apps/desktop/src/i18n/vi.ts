@@ -1093,6 +1093,7 @@ export const vi = {
       workspace_agents: "Workspace (.agents)",
       workspace_claude: "Workspace (.claude)",
       profile: "Kho riêng",
+      bundled: "Có sẵn trong WindAgent",
     },
     empty: "Chưa có skill nào.",
     loadFailed: "Không tải được danh sách skill.",

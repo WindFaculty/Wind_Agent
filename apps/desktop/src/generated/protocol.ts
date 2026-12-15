@@ -432,7 +432,7 @@ export type SandboxMode = "restricted" | "job_only";
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SkillSource".
  */
-export type SkillSource = "workspace_agents" | "workspace_claude" | "profile";
+export type SkillSource = "workspace_agents" | "workspace_claude" | "profile" | "bundled";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SearchBackend".

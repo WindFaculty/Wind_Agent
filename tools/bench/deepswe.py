@@ -605,7 +605,9 @@ def base_env(task_id: str, phase: str, ws: Path, out_dir: Path, vm_data: Path,
         "DEEP_EVAL_TIMEOUT_SECS": str(eval_s),
         "DEEP_VM_DATA_ROOT": str(vm_data),
         "DEEP_VM_RUNTIME_ROOT": RUNTIME_ROOT,
-        "DEEP_VM_CPUS": "2",
+        # Eval gets 4 vCPUs: verifier hooks with fixed timeouts (jest beforeAll
+        # 30 s booting Nest+Mongo, cold builds) timed out on 2 vCPUs.
+        "DEEP_VM_CPUS": "4" if phase == "eval" else "2",
         "DEEP_VM_RAM_MIB": "4096",
         "DEEP_VM_SCRATCH_GIB": "6",
         "DEEP_VM_NETWORK": "default",

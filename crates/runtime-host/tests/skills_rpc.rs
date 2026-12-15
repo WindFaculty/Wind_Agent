@@ -553,7 +553,13 @@ fn rpc_two_phase_git_install_confirm_enables_and_reports_skill_exists() {
             .exists()
     );
     let before_list = host.request("skills/list", json!({ "workspace_id": workspace_id }));
-    assert_eq!(before_list["result"]["skills"], json!([]));
+    // Only the bundled skills are listed before the install is confirmed.
+    let before_skills = before_list["result"]["skills"].as_array().expect("skills");
+    assert!(
+        before_skills.iter().all(|s| s["source"] == "bundled"),
+        "{before_list}"
+    );
+    assert!(!before_skills.iter().any(|s| s["name"] == "sub-skill"));
 
     // Phase 2: skills/confirm_install copies, enables in HostSettings.skills, emits skills/changed.
     let confirmed = host.request(

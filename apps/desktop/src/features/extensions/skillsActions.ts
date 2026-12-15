@@ -14,6 +14,7 @@ export const SKILL_SOURCE_ORDER: SkillSource[] = [
   "workspace_agents",
   "workspace_claude",
   "profile",
+  "bundled",
 ];
 
 const INVALID_PREFIX = "[invalid] ";
