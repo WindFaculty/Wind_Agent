@@ -14,6 +14,7 @@ mod lsp;
 mod lsp_diagnostics;
 mod memory;
 pub mod scratchpad;
+pub mod search_symbol;
 mod spawn_agent;
 mod todo;
 mod web_fetch;
@@ -494,6 +495,7 @@ impl ToolRegistry {
         registry.register(Arc::new(file_tools::ListDir));
         registry.register(Arc::new(file_tools::GlobTool));
         registry.register(Arc::new(file_tools::GrepTool));
+        registry.register(Arc::new(search_symbol::SearchSymbol));
         registry.register(Arc::new(edit_tools::ApplyPatch));
         registry.register(Arc::new(edit_tools::EditTool));
         registry.register(Arc::new(edit_tools::WriteFile));
@@ -1207,7 +1209,7 @@ mod tests {
         assert!(review_specs.iter().all(|name| {
             matches!(
                 name.as_str(),
-                "read_file" | "read_many" | "list_dir" | "glob" | "grep" | "lsp"
+                "read_file" | "read_many" | "list_dir" | "glob" | "grep" | "search_symbol" | "lsp"
             )
         }));
         assert!(env_registry.get("edit").is_some());

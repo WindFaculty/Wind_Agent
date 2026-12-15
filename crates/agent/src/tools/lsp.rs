@@ -188,7 +188,7 @@ async fn query(ctx: &ToolContext, args: Value) -> Result<String, String> {
     Ok(render_rows(rows))
 }
 
-fn workspace_languages(root: &Path) -> Vec<LspLanguage> {
+pub(super) fn workspace_languages(root: &Path) -> Vec<LspLanguage> {
     // Prefer project markers, with a bounded list of recognized languages for
     // unmarked workspaces. A path always lets the caller select explicitly.
     let mut languages = Vec::new();
@@ -483,12 +483,12 @@ fn position_offset(text: &str, position: Position) -> Result<usize, String> {
     Err("LSP character is outside the line or splits a UTF-16 surrogate pair".into())
 }
 
-fn resolve(ctx: &ToolContext, path: &str) -> Result<ResolvedPath, String> {
+pub(super) fn resolve(ctx: &ToolContext, path: &str) -> Result<ResolvedPath, String> {
     windagent_workspace::paths::resolve(&ctx.workspace, path, None)
         .map_err(|error| error.to_string())
 }
 
-fn read_document(ctx: &ToolContext, path: &ResolvedPath) -> Result<TextRead, String> {
+pub(super) fn read_document(ctx: &ToolContext, path: &ResolvedPath) -> Result<TextRead, String> {
     match read::read_text(&ctx.workspace, path).map_err(|error| error.to_string())? {
         ReadResult::Text(file) => Ok(file),
         ReadResult::Binary(_) => Err(format!("{} is a binary file", path.display)),
@@ -507,7 +507,12 @@ fn hover_text(value: &Value) -> String {
     }
 }
 
-fn collect_rows(value: &Value, default_path: Option<&str>, rows: &mut Vec<String>, limit: usize) {
+pub(super) fn collect_rows(
+    value: &Value,
+    default_path: Option<&str>,
+    rows: &mut Vec<String>,
+    limit: usize,
+) {
     if rows.len() >= limit {
         return;
     }
@@ -557,7 +562,7 @@ pub(super) fn diagnostic_line(path: &str, diagnostic: &Diagnostic) -> String {
     )
 }
 
-fn render_rows(rows: Vec<String>) -> String {
+pub(super) fn render_rows(rows: Vec<String>) -> String {
     if rows.is_empty() {
         "No results".into()
     } else {

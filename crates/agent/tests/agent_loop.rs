@@ -189,7 +189,7 @@ async fn vm_paths_reach_policy_and_file_tools_and_sync_note_reaches_model() {
     );
     let text = request_text(&gateway.requests()[1]);
     for expected in [
-        "a.txt:1: after",
+        "> 1: after",
         "== b.txt ==\ntwo",
         "or a scratch path under /tmp (outside /tmp/work) or /var/tmp with write_file/read_file",
         "[windagent] VM sync: conflict: a.txt",
@@ -317,7 +317,7 @@ async fn vm_scratch_files_bypass_workspace_and_reject_invalid_paths() {
     for expected in [
         "- /tmp/probe.py (scratch VM, không thuộc thay đổi): 14 byte",
         "line1\nline2\nline3",
-        "[đã cắt: tổng 3 dòng, dùng start_line để đọc tiếp]",
+        "[đã cắt: hiển thị dòng 2-2/3; đọc tiếp bằng start_line=3]",
         "work a",
         "write the whole scratch file again with write_file",
         "or a scratch path under /tmp (outside /tmp/work) or /var/tmp with write_file/read_file",
