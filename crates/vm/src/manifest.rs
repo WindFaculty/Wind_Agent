@@ -364,6 +364,100 @@ pub fn diff_trees(
     out
 }
 
+/// Thay đổi phía guest do scan envelope báo lại sau một exec: danh sách
+/// đường dẫn tương đối (`/`-phân cách) có nội dung/mtime đổi hoặc bị xóa kể
+/// từ exec trước. `complete=false` nghĩa là scan không chạy trọn (thiếu tệp
+/// danh sách, exec timeout/hủy…) và host phải quét toàn cây như trước.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GuestChanges {
+    pub changed: Vec<String>,
+    pub deleted: Vec<String>,
+    pub complete: bool,
+}
+
+impl GuestChanges {
+    #[must_use]
+    pub fn unknown() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.changed.is_empty() && self.deleted.is_empty()
+    }
+}
+
+/// Chuẩn hóa id một lần scan thành stem tên tệp an toàn (chỉ [A-Za-z0-9._-],
+/// không `..`, không dấu dẫn/đuôi). Guest dùng stem này trong tên tệp
+/// `<stem>.changed`/`.deleted` trong share `/work`, host đọc lại đúng stem —
+/// một hàm chung cho cả hai phía để không lệch nhau.
+#[must_use]
+pub fn sanitize_scan_id(id: &str) -> String {
+    let mut out: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    while out.contains("..") {
+        out = out.replace("..", "-");
+    }
+    let out = out
+        .trim_start_matches(['-', '.'])
+        .trim_end_matches(['-', '.'])
+        .to_string();
+    let mut out = out;
+    out.truncate(64);
+    out.trim_end_matches(['-', '.']).to_string()
+}
+
+fn safe_guest_path(path: &str) -> bool {
+    safe_rel_path(path) && !path.contains(['\\', ':']) && !excluded_from_import(path)
+}
+
+/// Đọc `<id>.changed`/`<id>.deleted` guest đã ghi vào
+/// `work_dir/.windagent-cache/exec/` và loại mọi đường dẫn không an toàn
+/// (traversal, tuyệt đối, thư mục loại trừ) — guest là biên không tin cậy,
+/// danh sách chỉ là gợi ý để host kiểm tra lại từng đường dẫn. Thiếu một
+/// trong hai tệp → `unknown()` (không complete). Đọc thành công thì xóa hai
+/// tệp để thư mục tràn không phình theo thời gian.
+#[must_use]
+pub fn read_guest_changes(work_dir: &Path, id: &str) -> GuestChanges {
+    let stem = sanitize_scan_id(id);
+    if stem.is_empty() {
+        return GuestChanges::unknown();
+    }
+    let dir = work_dir.join(".windagent-cache").join("exec");
+    let read_list = |suffix: &str| -> Option<Vec<String>> {
+        let text = std::fs::read_to_string(dir.join(format!("{stem}.{suffix}"))).ok()?;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for line in text.lines() {
+            let path = line.trim_end_matches('\r');
+            if safe_guest_path(path) && seen.insert(path.to_string()) {
+                out.push(path.to_string());
+            }
+        }
+        Some(out)
+    };
+    match (read_list("changed"), read_list("deleted")) {
+        (Some(changed), Some(deleted)) => {
+            let _ = std::fs::remove_file(dir.join(format!("{stem}.changed")));
+            let _ = std::fs::remove_file(dir.join(format!("{stem}.deleted")));
+            GuestChanges {
+                changed,
+                deleted,
+                complete: true,
+            }
+        }
+        _ => GuestChanges::unknown(),
+    }
+}
+
 fn safe_rel_path(path: &str) -> bool {
     !path.is_empty()
         && !Path::new(path).is_absolute()
@@ -468,6 +562,21 @@ impl VmManager {
     /// mà host không đổi so với cơ sở; cả hai cùng đổi khác nhau (kể cả một
     /// phía xóa khi phía kia sửa) → xung đột, không ghi.
     pub fn import_plan(&self, session_id: &str, workspace_root: &Path) -> VmResult<ImportPlan> {
+        self.import_plan_for(session_id, workspace_root, &GuestChanges::unknown())
+    }
+
+    /// Như [`Self::import_plan`] nhưng khi `changes.complete`, chỉ kiểm tra
+    /// (băm/ký tên) đúng các đường dẫn scan liệt kê ở cả hai phía thay vì
+    /// quét toàn cây `work\`; các thay đổi không được liệt kê bị bỏ qua cho
+    /// tới lần đồng bộ toàn phần kế tiếp. Kiểm tra ba chiều cho từng đường
+    /// dẫn vẫn giữ nguyên — scan chỉ thu hẹp tập ứng viên, không tin nội
+    /// dung guest tự khai.
+    pub fn import_plan_for(
+        &self,
+        session_id: &str,
+        workspace_root: &Path,
+        changes: &GuestChanges,
+    ) -> VmResult<ImportPlan> {
         let paths = self.paths(session_id)?;
         let manifest = self.import_manifest(&paths)?;
         let base = &manifest.base;
@@ -489,14 +598,45 @@ impl VmManager {
             .canonicalize()
             .map_err(|e| VmError::invalid(format!("{}: {e}", workspace_root.display())))?;
         let mut plan = ImportPlan::default();
-        let work_now = scan_tree(&work, Some(base), Some(&mut plan.conflict_reasons));
-        if let Some(reason) = plan.conflict_reasons.remove("") {
-            return Err(VmError::invalid(format!("{}: {reason}", work.display())));
-        }
+        let (work_now, candidates): (BTreeMap<String, FileSig>, Vec<String>) = if changes.complete {
+            let mut now = BTreeMap::new();
+            let mut listed: Vec<String> = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for path in changes.changed.iter().chain(&changes.deleted) {
+                if excluded_from_import(path) || !seen.insert(path.clone()) {
+                    continue;
+                }
+                listed.push(path.clone());
+                // Đường dẫn vừa bị sửa vừa "bị xóa" trong listing (dòng
+                // cũ/mới khác size/mtime) vẫn nằm ở đây: còn tệp trên đĩa
+                // thì nó là thay đổi, vắng mặt thì là xóa — vòng kiểm tra
+                // ba chiều bên dưới quyết định theo `work_now`.
+                match import_sig(&work, path) {
+                    Ok(Some(sig)) => {
+                        now.insert(path.clone(), sig);
+                    }
+                    Ok(None) => {}
+                    Err(reason) => {
+                        plan.conflict_reasons.insert(path.clone(), reason);
+                    }
+                }
+            }
+            listed.sort();
+            (now, listed)
+        } else {
+            let now = scan_tree(&work, Some(base), Some(&mut plan.conflict_reasons));
+            if let Some(reason) = plan.conflict_reasons.remove("") {
+                return Err(VmError::invalid(format!("{}: {reason}", work.display())));
+            }
+            let candidates = diff_trees(base, &now)
+                .into_iter()
+                .map(|change| change.path)
+                .collect();
+            (now, candidates)
+        };
         // Chỉ kiểm tra phía host cho tệp guest đã đổi. Không suy ra xóa
         // từ việc không đọc được một tệp hoặc thư mục cha.
-        for change in diff_trees(base, &work_now) {
-            let path = change.path;
+        for path in candidates {
             if excluded_from_import(&path)
                 || plan.conflict_reasons.contains_key(&path)
                 || path
@@ -822,6 +962,105 @@ mod tests {
             "mtime đổi sau copy không được thành thay đổi: {changes:?}"
         );
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn guest_change_lists_parse_and_reject_path_traversal() {
+        let (_manager, _paths, tmp) = setup();
+        let work = tmp.join("work");
+        let dir = work.join(".windagent-cache/exec");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(
+            dir.join("scan1.changed"),
+            "ok.rs\n../evil\n/abs/path\na/../b\na//b\ntarget/x\n.git/config\na\\b\nC:/win\ngood.rs\n\nok.rs\n",
+        )
+        .expect("write changed");
+        std::fs::write(dir.join("scan1.deleted"), "gone.rs\n../x\n").expect("write deleted");
+
+        let changes = read_guest_changes(&work, "scan1");
+        assert!(changes.complete, "{changes:?}");
+        assert_eq!(changes.changed, ["ok.rs", "good.rs"]);
+        assert_eq!(changes.deleted, ["gone.rs"]);
+        assert!(
+            !dir.join("scan1.changed").exists(),
+            "đọc xong phải dọn tệp scan"
+        );
+
+        // Thiếu một tệp → không complete, host quét toàn cây.
+        std::fs::write(dir.join("scan2.changed"), "ok.rs\n").expect("write");
+        let changes = read_guest_changes(&work, "scan2");
+        assert!(!changes.complete && changes.is_empty(), "{changes:?}");
+
+        // Id chứa traversal bị chuẩn hóa thành stem an toàn, không đọc ra ngoài.
+        let changes = read_guest_changes(&work, "../../etc/passwd");
+        assert!(!changes.complete, "{changes:?}");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn import_plan_for_only_checks_listed_paths() {
+        let (manager, paths, tmp) = setup();
+        let ws = tmp.join("ws");
+        for name in ["a.rs", "b.rs", "c.rs"] {
+            write(&ws.join(name), "v1");
+            write(&paths.work_dir().join(name), "v1");
+        }
+        manager.stage_manifest("s1", &ws).expect("stage");
+        // Guest đổi cả a lẫn b và xóa c trong work; scan chỉ liệt kê a.
+        write(&paths.work_dir().join("a.rs"), "a-guest");
+        write(&paths.work_dir().join("b.rs"), "b-guest");
+        std::fs::remove_file(paths.work_dir().join("c.rs")).expect("guest xóa c");
+
+        let listed = GuestChanges {
+            changed: vec!["a.rs".to_string()],
+            deleted: Vec::new(),
+            complete: true,
+        };
+        let plan = manager.import_plan_for("s1", &ws, &listed).expect("plan");
+        assert_eq!(plan.to_copy, ["a.rs"], "chỉ đường dẫn được liệt kê");
+        assert!(plan.to_delete.is_empty(), "{plan:?}");
+        assert!(plan.conflicts.is_empty(), "{plan:?}");
+
+        // Không complete → quét toàn cây như import_plan cũ.
+        let plan = manager
+            .import_plan_for("s1", &ws, &GuestChanges::unknown())
+            .expect("plan");
+        assert_eq!(plan.to_copy, ["a.rs", "b.rs"]);
+        assert_eq!(plan.to_delete, ["c.rs"]);
+
+        // Đường dẫn liệt kê đã bị xóa thật → to_delete qua đường fast path.
+        let listed = GuestChanges {
+            changed: Vec::new(),
+            deleted: vec!["c.rs".to_string()],
+            complete: true,
+        };
+        let plan = manager.import_plan_for("s1", &ws, &listed).expect("plan");
+        assert_eq!(plan.to_delete, ["c.rs"]);
+        assert!(plan.to_copy.is_empty(), "{plan:?}");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn scan_script_excludes_build_dirs_and_git() {
+        let script = crate::manager::change_scan_script("scan1");
+        for excluded in ["-name target", "-name node_modules", "-name .git"] {
+            assert!(script.contains(excluded), "{excluded}: {script}");
+        }
+        assert!(script.contains("-prune"), "{script}");
+        assert!(script.contains("-type f"), "{script}");
+        assert!(
+            script.contains("/work/.windagent-cache/exec/scan1.changed"),
+            "{script}"
+        );
+        assert!(
+            script.contains("comm -23"),
+            "xóa suy từ listing cũ: {script}"
+        );
+        assert!(
+            script.contains("comm -13"),
+            "thêm/sửa suy từ listing mới: {script}"
+        );
+        let _ = std::env::temp_dir();
     }
 
     #[test]
