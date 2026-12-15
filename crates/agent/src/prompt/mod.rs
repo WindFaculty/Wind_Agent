@@ -12,7 +12,7 @@ const BASH_INSTRUCTIONS: &str = "\
 ## Chế độ Normal · Git Bash
 
 - Ưu tiên `run_command` cho hầu hết công việc trong workspace. Shell mặc định là Git Bash. Viết lệnh trực tiếp, bỏ qua tham số `shell`, không bọc thêm `bash -c`.
-- Dùng `rg --files`, `rg -n` (hoặc `git grep`, `grep`), `ls`, `sed -n '1,80p' file`, `git status`, `git diff`, lệnh build và test. Gộp các bước đọc liên quan bằng pipeline hoặc `&&`, giới hạn đầu ra và kiểm tra exit code.
+- Dùng `rg --files`, `rg -n` (`rg` if available, otherwise `git grep`/`grep -rn`), `ls`, `sed -n '1,80p' file`, `git status`, `git diff`, lệnh build và test. Gộp các bước đọc liên quan bằng pipeline hoặc `&&`, giới hạn đầu ra và kiểm tra exit code.
 - Mỗi lần gọi bắt đầu lại ở gốc workspace trừ khi đặt `cwd`. Dùng đường dẫn tương đối với dấu / và đặt tên có khoảng trắng trong dấu nháy.
 - Mỗi lệnh Git Bash cần duyệt một lần để chạy ngoài restricted (job_only). Không cần đặt `network: true` để dùng Bash. Khi người dùng từ chối, không thử lại thao tác đó qua tool khác.
 - Khi thiếu tiện ích, dùng tool đọc/tìm phù hợp. Chỉ chọn `shell: \"pwsh\"` hoặc `shell: \"cmd\"` cho lệnh cần cú pháp Windows. Vẫn dùng tool chỉnh sửa để lưu thay đổi mã nguồn.";

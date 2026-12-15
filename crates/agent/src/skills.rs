@@ -51,7 +51,7 @@ pub struct ParsedSkillMarkdown {
     pub body: String,
 }
 
-/// One valid discovered skill from any of the three sources (DES-G5-103).
+/// One valid discovered skill from any source (DES-G5-103).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillEntry {
     pub name: String,
@@ -74,11 +74,11 @@ pub struct InvalidSkill {
     pub error: String,
 }
 
-/// Full result of scanning all three skill sources for a workspace + profile.
+/// Full result of scanning all skill sources for a workspace + profile.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SkillDiscovery {
-    /// Valid skills in precedence order (`WorkspaceAgents`, `WorkspaceClaude`, `Profile`),
-    /// sorted ascending by name within each source.
+    /// Valid skills in precedence order (`WorkspaceAgents`, `WorkspaceClaude`, `Profile`,
+    /// then `Bundled`), sorted ascending by name within each source.
     pub entries: Vec<SkillEntry>,
     /// Invalid skills encountered during discovery (reported in `skills/list`, never loaded).
     pub invalid: Vec<InvalidSkill>,
@@ -376,10 +376,11 @@ pub fn render_skill_markdown(name: &str, description: &str, body: &str) -> Strin
     out
 }
 
-/// Discovers skills from the three sources in precedence order:
+/// Discovers skills from the sources in precedence order:
 /// 1. `<workspace>/.agents/skills/*/SKILL.md` (`WorkspaceAgents`)
 /// 2. `<workspace>/.claude/skills/*/SKILL.md` (`WorkspaceClaude`)
 /// 3. `<profile>/skills/installed/*` and `<profile>/skills/authored/*` (`Profile`)
+/// 4. Bundled skills embedded in the binary (`Bundled`, lowest precedence)
 ///
 /// Uses a direct host-side directory walk (never the workspace gitignore walker)
 /// and never reads global Claude Code or Codex directories (ADR-G5-002).
@@ -423,6 +424,39 @@ pub fn discover_skills(
         &mut seen_valid_names,
         &mut discovery,
     );
+
+    // Bundled skills last (lowest precedence): a workspace/profile skill with
+    // the same name shadows the bundled one via `seen_valid_names`.
+    // `root` stays empty: bundled bodies are served from consts, never disk.
+    for (folder_name, raw) in crate::bundled_skills::BUNDLED_SKILLS {
+        let display_path = format!("bundled/{folder_name}/{SKILL_FILE_NAME}");
+        match parse_skill_markdown(raw, Some(folder_name)) {
+            Ok(parsed) => {
+                let shadowed = !seen_valid_names.insert(parsed.frontmatter.name.clone());
+                let enabled = is_skill_enabled(
+                    &parsed.frontmatter.name,
+                    SkillSource::Bundled,
+                    workspace_id,
+                    settings,
+                );
+                discovery.entries.push(SkillEntry {
+                    name: parsed.frontmatter.name,
+                    description: parsed.frontmatter.description,
+                    source: SkillSource::Bundled,
+                    root: PathBuf::new(),
+                    path: display_path,
+                    enabled,
+                    shadowed,
+                });
+            }
+            Err(error) => discovery.invalid.push(InvalidSkill {
+                name: (*folder_name).to_string(),
+                source: SkillSource::Bundled,
+                path: display_path,
+                error,
+            }),
+        }
+    }
 
     discovery
 }
@@ -636,8 +670,10 @@ pub fn catalog_budget_tokens(context_window: u64) -> u64 {
 /// Builds the system-prompt skills catalog from enabled skills within
 /// [`catalog_budget_tokens`].
 ///
-/// Entries are ordered by source precedence then name and added whole; the first
-/// entry that would exceed the budget stops inclusion and the catalog reports
+/// Bundled skills come first (stable partition of discovery order), then the
+/// rest in source-precedence/name order. Entries are added whole; an entry
+/// that would exceed the budget is skipped (`continue`, not `break`) so one
+/// long description cannot starve later entries, and the catalog reports
 /// how many enabled skills were omitted (DES-G5-103, NFR-M3A-004).
 #[must_use]
 pub fn build_skills_catalog(discovery: &SkillDiscovery, context_window: u64) -> CatalogBuildResult {
@@ -654,17 +690,38 @@ pub fn build_skills_catalog(discovery: &SkillDiscovery, context_window: u64) -> 
     }
 
     let header = "## Agent Skills\n\n\
-                  Use `activate_skill` with `name` to load full instructions for a skill when relevant.";
+                  Skills: before acting, call activate_skill for every skill whose description matches. \
+                  Order: repo-orientation, then spec-to-checklist before writing code; \
+                  systematic-debugging / test-first-bugfix before a fix; scope-discipline throughout; \
+                  requesting-review then verification-before-completion before the final commit or final reply; \
+                  time-and-budget at the start of long autonomous work and after a resumed turn.";
     let total = enabled.len();
+    // Bundled first (stable partition), then the rest in discovery order.
+    let mut ordered: Vec<&SkillEntry> = Vec::with_capacity(total);
+    ordered.extend(
+        enabled
+            .iter()
+            .copied()
+            .filter(|entry| entry.source == SkillSource::Bundled),
+    );
+    ordered.extend(
+        enabled
+            .iter()
+            .copied()
+            .filter(|entry| entry.source != SkillSource::Bundled),
+    );
     let mut body = String::from(header);
     let mut included = 0usize;
+    let mut skipped = 0usize;
 
-    for (idx, skill) in enabled.iter().enumerate() {
+    for (idx, skill) in ordered.iter().enumerate() {
         let clean_desc = sanitize_single_line(&skill.description);
         let line = format!("\n- **{}**: {clean_desc}", skill.name);
         let remaining_after = total - (idx + 1);
-        let footer_bytes = if remaining_after > 0 {
-            omission_footer(remaining_after).len()
+        // Reserve room for the omission footer at its eventual size: entries
+        // still to come could all be skipped on top of those already skipped.
+        let footer_bytes = if remaining_after + skipped > 0 {
+            omission_footer(remaining_after + skipped).len()
         } else {
             0
         };
@@ -673,7 +730,8 @@ pub fn build_skills_catalog(discovery: &SkillDiscovery, context_window: u64) -> 
             body.push_str(&line);
             included += 1;
         } else {
-            break;
+            // Skip this entry and keep trying later (shorter) ones.
+            skipped += 1;
         }
     }
 

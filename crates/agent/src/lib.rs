@@ -8,6 +8,7 @@
 //! command runner (DES-G3-032).
 
 pub mod browser_agent;
+pub mod bundled_skills;
 pub mod checkpoint;
 pub mod context;
 pub mod exec;
