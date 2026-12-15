@@ -180,22 +180,22 @@ pub fn resolve_acp_mode_id(
     let key = agent_key.to_ascii_lowercase();
     let table: &[&str] = if key.contains("opencode") {
         match mode {
-            SessionMode::Normal => &["build", "default"],
+            SessionMode::Normal | SessionMode::Autonomous => &["build", "default"],
             SessionMode::Plan | SessionMode::Spec => &["plan"],
         }
     } else if key.contains("claude") {
         match mode {
-            SessionMode::Normal => &["default", "acceptedits"],
+            SessionMode::Normal | SessionMode::Autonomous => &["default", "acceptedits"],
             SessionMode::Plan | SessionMode::Spec => &["plan"],
         }
     } else if key.contains("codex") {
         match mode {
-            SessionMode::Normal => &["agent"],
+            SessionMode::Normal | SessionMode::Autonomous => &["agent"],
             SessionMode::Plan | SessionMode::Spec => &["read-only", "plan"],
         }
     } else {
         match mode {
-            SessionMode::Normal => &["default", "build", "agent"],
+            SessionMode::Normal | SessionMode::Autonomous => &["default", "build", "agent"],
             SessionMode::Plan => &["plan"],
             SessionMode::Spec => &["spec", "plan"],
         }

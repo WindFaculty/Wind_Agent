@@ -186,7 +186,7 @@ test("planning and checkpoint controls use labeled native keyboard controls", ()
   expect(pane).toMatch(/<button[^>]*type="button"[^>]*role="tab"[^>]*aria-label="Checkpoint"/);
   const radios = renderToStaticMarkup(<RadioGroup label={vi.planning.modeLabel} options={vi.planning.modes}
     value="plan" onChange={() => {}} />);
-  expect(radios.match(/type="radio"/g)).toHaveLength(3);
+  expect(radios.match(/type="radio"/g)).toHaveLength(4);
   expect(radios).toContain(vi.planning.modeLabel);
   const proposed = renderToStaticMarkup(<ProposedPlans plans={[plan("p1")]} executed={new Set()} disabled={false}
     onExecute={() => {}} onOpen={() => {}} />);

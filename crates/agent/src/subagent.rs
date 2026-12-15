@@ -12,6 +12,17 @@ use tokio_util::sync::CancellationToken;
 use windagent_protocol::v3::{ModelRef, SessionId, SessionMode, ToolCallId, TurnId};
 
 use crate::session::Session;
+use crate::tools::ToolProfile;
+
+/// Giới hạn một lần spawn (M4 CT-8): số bước, thời gian chờ và hồ sơ công cụ
+/// cho phiên con; `None` nghĩa là dùng mặc định của đường gọi. Type-only ở
+/// P0.1, plumbing thuộc P2.5/P5.1.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SpawnLimits {
+    pub max_steps: Option<usize>,
+    pub timeout_s: Option<u64>,
+    pub profile: Option<ToolProfile>,
+}
 
 /// `isolation` of a `spawn_agent` call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

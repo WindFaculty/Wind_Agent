@@ -30,6 +30,7 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::ToolSpec;
@@ -42,6 +43,29 @@ use windagent_workspace::paths::{OutsideApproval, PathError, ResolvedPath};
 use windagent_workspace::registry::Workspace;
 
 use crate::session::Session;
+
+/// Hồ sơ công cụ của một phiên (M4 CT-1): suy từ `SessionMode`, riêng phiên
+/// con reviewer dùng `Review`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolProfile {
+    #[default]
+    Interactive,
+    Autonomous,
+    Review,
+}
+
+/// Tóm tắt cấu trúc của một kết quả tool (M4 CT-6): đích nhắm, exit code và
+/// dung lượng bị lược, kèm ref nội dung đầy đủ khi đã spill ra CAS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ToolSummary {
+    pub target: String,
+    pub exit_code: Option<i64>,
+    pub total_bytes: u64,
+    pub omitted_bytes: u64,
+    pub artifact: Option<ContentRef>,
+}
 
 /// Static default policy of a tool before per-argument facts are considered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +104,9 @@ pub struct ToolOutcome {
     /// Skip `<untrusted>` wrapping for host-owned confirmations such as
     /// `write_plan` (DES-G5-014).
     pub skip_untrusted: bool,
+    /// Tóm tắt cấu trúc (M4 CT-6); `None` cho tới khi tool/tầng ghi kết quả
+    /// điền (P3.2), không suy đoán ở đây.
+    pub summary: Option<ToolSummary>,
 }
 
 impl ToolOutcome {
@@ -95,6 +122,7 @@ impl ToolOutcome {
             citations: None,
             inline_limit: None,
             skip_untrusted: false,
+            summary: None,
         }
     }
 
@@ -110,6 +138,7 @@ impl ToolOutcome {
             citations: None,
             inline_limit: None,
             skip_untrusted: false,
+            summary: None,
         }
     }
 
@@ -125,6 +154,7 @@ impl ToolOutcome {
             citations: None,
             inline_limit: None,
             skip_untrusted: false,
+            summary: None,
         }
     }
 
@@ -767,6 +797,27 @@ mod tests {
                 None => unsafe { std::env::remove_var(DISABLE_WEB_TOOLS_ENV) },
             }
         }
+    }
+
+    #[test]
+    fn tool_summary_serializes() {
+        use super::ToolSummary;
+        use windagent_protocol::v3::ContentRef;
+
+        let summary = ToolSummary {
+            target: "src/lib.rs".to_string(),
+            exit_code: Some(0),
+            total_bytes: 12_345,
+            omitted_bytes: 345,
+            artifact: Some(ContentRef::from("abc123")),
+        };
+        let encoded = serde_json::to_value(&summary).expect("serialize summary");
+        assert_eq!(encoded["target"], "src/lib.rs");
+        assert_eq!(encoded["exit_code"], 0);
+        assert_eq!(encoded["total_bytes"], 12_345);
+        assert_eq!(encoded["omitted_bytes"], 345);
+        let decoded: ToolSummary = serde_json::from_value(encoded).expect("deserialize summary");
+        assert_eq!(decoded, summary);
     }
 
     #[test]
