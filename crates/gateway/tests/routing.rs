@@ -205,7 +205,7 @@ async fn capability_filter_skips_models_without_tools_or_context() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_failure_after_the_first_byte_never_fails_over() {
+async fn a_failure_after_emitted_text_never_fails_over() {
     let a = start_mock().await;
     let b = start_mock().await;
     let f = start_mock().await;
@@ -228,8 +228,78 @@ async fn a_failure_after_the_first_byte_never_fails_over() {
         !events
             .iter()
             .any(|event| matches!(event, ModelEvent::Rerouted { .. })),
-        "no reroute after the first byte: {events:?}"
+        "no reroute after emitted text: {events:?}"
     );
+    assert_eq!(b.mock.request_count(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn failure_after_only_started_and_reasoning_reroutes_and_completes() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let f = start_mock().await;
+    let mut catalog = catalog(&a.base_url, &b.base_url, &f.base_url);
+    catalog["providers"][0]["base_url"] = json!(format!("{}/chat/reasoning-stall", a.base_url));
+    let fixture = build(
+        catalog,
+        Some(routing(vec![model_ref("backup", "backup-model")])),
+        Vec::new(),
+        Duration::from_millis(100),
+    );
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), false),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert!(error.is_none(), "{error:?} events={events:?}");
+    assert_eq!(common::reasoning_of(&events), "think ");
+    assert_eq!(text_of(&events), "tok0 tok1 tok2 tok3 tok4 ");
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ModelEvent::Rerouted { from, to, cause }
+                if from == &model_ref("paid", "paid-model")
+                    && to == &model_ref("backup", "backup-model")
+                    && *cause == RerouteCause::Failover
+        )),
+        "mid-stream reroute after reasoning only: {events:?}"
+    );
+    assert_eq!(a.mock.request_count(), 1);
+    assert_eq!(b.mock.request_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn failure_after_a_tool_call_delta_never_fails_over() {
+    let a = start_mock().await;
+    let b = start_mock().await;
+    let f = start_mock().await;
+    let mut catalog = catalog(&a.base_url, &b.base_url, &f.base_url);
+    catalog["providers"][0]["base_url"] = json!(format!("{}/chat/tools-stall", a.base_url));
+    let fixture = build(
+        catalog,
+        Some(routing(vec![model_ref("backup", "backup-model")])),
+        Vec::new(),
+        Duration::from_millis(100),
+    );
+    let (events, error) = collect(fixture.gateway.stream(
+        request(model_ref("paid", "paid-model"), true),
+        CancellationToken::new(),
+    ))
+    .await;
+    assert_eq!(error, Some(GatewayError::Timeout));
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, ModelEvent::ToolCallStart { .. })),
+        "tool call must have been forwarded: {events:?}"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ModelEvent::Rerouted { .. })),
+        "no reroute after a tool-call delta: {events:?}"
+    );
+    assert_eq!(a.mock.request_count(), 1);
     assert_eq!(b.mock.request_count(), 0);
 }
 

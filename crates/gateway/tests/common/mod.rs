@@ -118,6 +118,8 @@ async fn chat(
         "reasoning" => chat_reasoning(),
         "double-finish" => chat_double_finish(),
         "stall" => chat_stall(),
+        "reasoning-stall" => chat_reasoning_stall(),
+        "tools-stall" => chat_tools_stall(),
         "stall-first" => {
             if count == 0 {
                 chat_stall_before_first_byte()
@@ -272,9 +274,31 @@ fn chat_double_finish() -> Response {
 }
 
 fn chat_stall() -> Response {
-    let first = sse(&json!({
+    stall_after(sse(&json!({
         "choices": [{"index": 0, "delta": {"content": "first "}, "finish_reason": null}]
-    }));
+    })))
+}
+
+fn chat_reasoning_stall() -> Response {
+    stall_after(sse(&json!({
+        "id": "chatcmpl-mock",
+        "model": "test-model",
+        "choices": [{"index": 0, "delta": {"reasoning": "think "}, "finish_reason": null}]
+    })))
+}
+
+fn chat_tools_stall() -> Response {
+    stall_after(sse(&json!({
+        "id": "chatcmpl-mock",
+        "model": "test-model",
+        "choices": [{"index": 0, "delta": {"tool_calls": [{
+            "index": 0, "id": "call_abc", "type": "function",
+            "function": {"name": "read_file", "arguments": "{\"path\":"}
+        }]}, "finish_reason": null}]
+    })))
+}
+
+fn stall_after(first: String) -> Response {
     let (tx, mut rx) = mpsc::channel::<Result<Bytes, Infallible>>(1);
     tokio::spawn(async move {
         let _ = tx.send(Ok(Bytes::from(first))).await;

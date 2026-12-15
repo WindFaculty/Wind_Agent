@@ -407,13 +407,84 @@ class PatchSelectTest(unittest.TestCase):
             self.assertEqual((source, gb), ("host", 0))
 
 
+class HostPatchTest(unittest.TestCase):
+    def test_scratch_path_classification(self):
+        for path in ("scratch.txt", "src/probe_a.py", "a/.scratch/b.py", ".scratch/x",
+                     "tmp/out.py", "repro.py", "src/debug_main.py", "src\\tmp_x.py"):
+            self.assertTrue(deepswe._is_scratch_path(path), path)
+        for path in ("src/feature.py", "new_feature.py", "src/attempt.py", ".windagent/x"):
+            self.assertFalse(deepswe._is_scratch_path(path), path)
+
+    def test_host_patch_tracked_committed_and_untracked_non_scratch_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            deepswe.git(ws, "init", "-q")
+            deepswe.git(ws, "config", "user.email", "swe@localhost")
+            deepswe.git(ws, "config", "user.name", "swe")
+            deepswe.git(ws, "config", "core.autocrlf", "false")
+            (ws / ".gitignore").write_text("ignored.txt\nbuild/\n", encoding="utf-8")
+            (ws / "tracked.txt").write_text("base\n", encoding="utf-8")
+            deepswe.git(ws, "add", "-A")
+            deepswe.git(ws, "commit", "-q", "-m", "base")
+            deepswe.git(ws, "tag", deepswe.BASE_TAG)
+            # Committed after the tag, and an uncommitted tracked modification.
+            (ws / "committed.txt").write_text("committed-file\n", encoding="utf-8")
+            deepswe.git(ws, "add", "committed.txt")
+            deepswe.git(ws, "commit", "-q", "-m", "agent wip")
+            (ws / "tracked.txt").write_text("base\nmodified-line\n", encoding="utf-8")
+            # Intended new untracked files.
+            (ws / "new_feature.py").write_text("feature = 1\n", encoding="utf-8")
+            (ws / "sub").mkdir()
+            (ws / "sub" / "real.py").write_text("real = 2\n", encoding="utf-8")
+            # Scratch-like and ignored leftovers that must stay out.
+            for name in ("scratch_notes.txt", "probe_test.py", "tmp_out.txt",
+                         "repro.py", "debug_x.py"):
+                (ws / name).write_text(f"junk {name}\n", encoding="utf-8")
+            (ws / ".scratch").mkdir()
+            (ws / ".scratch" / "thing.py").write_text("junk scratchdir\n", encoding="utf-8")
+            (ws / "sub" / "tmp_leftover.py").write_text("junk sub-tmp\n", encoding="utf-8")
+            (ws / "ignored.txt").write_text("junk ignored\n", encoding="utf-8")
+            (ws / "build").mkdir()
+            (ws / "build" / "out.txt").write_text("junk build\n", encoding="utf-8")
+
+            patch = deepswe._host_patch(ws)
+
+            self.assertIn("modified-line", patch)
+            self.assertIn("committed.txt", patch)
+            self.assertIn("new_feature.py", patch)
+            self.assertIn("sub/real.py", patch)
+            for excluded in ("scratch_notes.txt", "probe_test.py", "tmp_out.txt",
+                             "repro.py", "debug_x.py", ".scratch/thing.py",
+                             "tmp_leftover.py", "ignored.txt", "build/out.txt",
+                             "junk scratchdir", "junk ignored"):
+                self.assertNotIn(excluded, patch)
+
+
+class RipgrepSetupTest(unittest.TestCase):
+    def _script(self, language):
+        with tempfile.TemporaryDirectory() as td:
+            task = fake_task(Path(td))
+            task["language"] = language
+            return deepswe.setup_script_v2(task)
+
+    def test_setup_v2_installs_ripgrep_best_effort_for_every_language(self):
+        for language in ("python", "go", "rust", "typescript"):
+            script = self._script(language)
+            self.assertIn("apt-get install -y -qq ripgrep || true\n", script, language)
+            # Best-effort line runs after the main apt install, not inside it.
+            self.assertLess(script.index("apt-get install -y -qq git"),
+                            script.index("apt-get install -y -qq ripgrep || true"))
+
+
 class BaseEnvTest(unittest.TestCase):
     def test_defaults_and_overrides(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td)
             with mock.patch.dict(os.environ, {}, clear=True):
                 env = deepswe.base_env("t", "agent", p, p, p, 1800, 3600, 1800)
-            self.assertEqual(env["DEEP_WALL_CAP_SECS"], "7200")
+            self.assertEqual(env["DEEP_WALL_CAP_SECS"], "14400")
+            self.assertEqual(env["DEEP_FALLBACK_MODEL"],
+                             "openrouter/meta/muse-ember-1.1:free")
             self.assertEqual(env["DEEP_IMPORT_TIMEOUT_SECS"], "900")
             self.assertEqual(env["DEEP_PAUSE_ON_PROVIDER_WAIT"], "1")
             self.assertEqual(env["DEEP_TURN_RETRIES"], "6")
@@ -422,6 +493,14 @@ class BaseEnvTest(unittest.TestCase):
                 env = deepswe.base_env("t", "agent", p, p, p, 1800, 3600, 1800)
             self.assertEqual(env["DEEP_WALL_CAP_SECS"], "42")
             self.assertEqual(env["DEEP_TURN_RETRIES"], "2")
+            # An explicit empty string still means "no fallback".
+            with mock.patch.dict(os.environ, {"DEEP_FALLBACK_MODEL": ""}):
+                env = deepswe.base_env("t", "agent", p, p, p, 1800, 3600, 1800)
+            self.assertEqual(env["DEEP_FALLBACK_MODEL"], "")
+            with mock.patch.dict(os.environ,
+                                   {"DEEP_FALLBACK_MODEL": "openrouter/other:free"}):
+                env = deepswe.base_env("t", "agent", p, p, p, 1800, 3600, 1800)
+            self.assertEqual(env["DEEP_FALLBACK_MODEL"], "openrouter/other:free")
 
 
 def session_line(n: int) -> str:
