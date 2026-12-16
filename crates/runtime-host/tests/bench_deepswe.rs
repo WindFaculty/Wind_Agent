@@ -179,6 +179,39 @@ fn pause_enabled(value: Option<&str>) -> bool {
     value.is_none_or(|v| v.trim() != "0")
 }
 
+/// Params của `session/new` cho bench (P4.5): phiên bench luôn là
+/// autonomous (`SessionMode::Autonomous`, serialized `autonomous`) để
+/// workflow gate chạy; mọi field còn lại giữ nguyên như cũ. Thuần theo
+/// giá trị để test không cần network/VM.
+#[allow(clippy::too_many_arguments)]
+fn session_new_params(
+    workspace_id: &str,
+    provider: &str,
+    model_id: &str,
+    cpus: u64,
+    ram_mib: u64,
+    scratch_gib: u64,
+    network: &str,
+    runtime_root: &Path,
+    data_root: &Path,
+) -> Value {
+    json!({
+        "workspace_id": workspace_id,
+        "model_ref": { "provider_id": provider, "model_id": model_id },
+        "mode": "autonomous",
+        "execution": "vm",
+        "vm": {
+            "processors": cpus,
+            "ram_mib": ram_mib,
+            "scratch_gib": scratch_gib,
+            "root_workload": true,
+            "network": network,
+            "runtime_root": runtime_root.to_string_lossy(),
+            "data_root": data_root.to_string_lossy(),
+        },
+    })
+}
+
 // ---------------------------------------------------------------------------
 // P3.6: setup-once VM snapshot — pure meta/hash/disk decisions (no VM).
 // Snapshot dir layout: meta.json (written last; presence = complete),
@@ -644,20 +677,17 @@ fn deepswe_bench_one() {
         let workspace_id = host.open_workspace(Path::new(&workspace));
         let created = host.request(
             "session/new",
-            json!({
-                "workspace_id": workspace_id,
-                "model_ref": { "provider_id": provider, "model_id": model_id },
-                "execution": "vm",
-                "vm": {
-                    "processors": cpus,
-                    "ram_mib": ram_mib,
-                    "scratch_gib": scratch_gib,
-                    "root_workload": true,
-                    "network": network,
-                    "runtime_root": runtime_root.to_string_lossy(),
-                    "data_root": data_root.to_string_lossy(),
-                },
-            }),
+            session_new_params(
+                &workspace_id,
+                provider,
+                model_id,
+                cpus,
+                ram_mib,
+                scratch_gib,
+                &network,
+                &runtime_root,
+                &data_root,
+            ),
         );
         assert!(
             created.get("error").is_none(),
@@ -1829,4 +1859,35 @@ fn snapshot_config_and_hash_helpers() {
     assert!(script.contains("/opt/windagent/pristine"), "{script}");
     assert!(script.contains("/opt/windagent/base-commit"), "{script}");
     assert!(script.contains("swe-base"), "{script}");
+}
+
+#[test]
+fn session_new_params_request_autonomous_mode() {
+    use windagent_protocol::v3::{SessionExecution, SessionMode, SessionNewParams};
+
+    let payload = session_new_params(
+        "ws-1",
+        "meta",
+        "muse-ember-1.1",
+        2,
+        4096,
+        6,
+        "default",
+        Path::new("D:/nvx"),
+        Path::new("D:/vm-data"),
+    );
+    assert_eq!(payload["mode"], "autonomous");
+    // Params parse được thành đúng kiểu protocol v3 và các field còn lại
+    // giữ nguyên (execution vm, model, vm settings).
+    let parsed: SessionNewParams =
+        serde_json::from_value(payload).expect("session/new params as protocol v3");
+    assert_eq!(parsed.mode, Some(SessionMode::Autonomous));
+    assert_eq!(parsed.execution, Some(SessionExecution::Vm));
+    assert_eq!(parsed.model_ref.provider_id.as_str(), "meta");
+    assert_eq!(parsed.model_ref.model_id.as_str(), "muse-ember-1.1");
+    let vm = parsed.vm.expect("vm settings");
+    assert_eq!(vm.processors.get(), 2);
+    assert_eq!(vm.ram_mib.get(), 4096);
+    assert_eq!(vm.scratch_gib.get(), 6);
+    assert!(vm.root_workload);
 }
