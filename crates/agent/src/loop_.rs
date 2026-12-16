@@ -559,7 +559,7 @@ impl Session {
                     ToolChoice::Auto
                 },
                 max_output_tokens: None,
-                temperature: None,
+                temperature: self.temperature(),
                 reasoning_effort: None,
                 stop: Vec::new(),
                 background: self.is_background(),

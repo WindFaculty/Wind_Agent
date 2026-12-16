@@ -19,6 +19,9 @@
 //!   DEEP_TURN_RETRIES        provider-error turn retries (default 6)
 //!   DEEP_IMPORT_TIMEOUT_SECS vm/import timeout (default 900)
 //!   DEEP_HOST_ENV            extra host process env, format K=V;K=V
+//!                            (P5.4 passes WINDAGENT_TEMPERATURE=<t> and the
+//!                            per-candidate WINDAGENT_TURN_DEADLINE_SECS here;
+//!                            the host reads the temperature at session/new)
 //!   DEEP_SETUP_FILE          guest setup shell script (run in /tmp/work before prompt)
 //!   DEEP_SETUP_TIMEOUT_SECS  setup exec timeout (default 1800)
 //!   DEEP_EVAL_FILE           guest eval shell script (run after prompt/setup)

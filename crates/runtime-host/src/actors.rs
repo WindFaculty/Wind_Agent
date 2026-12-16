@@ -32,6 +32,41 @@ use windagent_workspace::{RestoredChangeSet, RestoredFile, Workspace, WorkspaceE
 
 use crate::state::{HostState, context_window_of, protocol_of};
 
+/// `WINDAGENT_TEMPERATURE` (P5.4): mẫu nhiệt sampling cho phiên tạo qua
+/// đường này; unset/không hợp lệ = `None` (mặc định của provider, hành vi
+/// hiện tại của phiên tương tác).
+const TEMPERATURE_ENV: &str = "WINDAGENT_TEMPERATURE";
+
+fn parse_temperature(raw: &str) -> Option<f32> {
+    let value: f32 = raw.trim().parse().ok()?;
+    (value.is_finite() && (0.0..=2.0).contains(&value)).then_some(value)
+}
+
+fn temperature_from_env() -> Option<f32> {
+    let raw = std::env::var(TEMPERATURE_ENV).ok()?;
+    match parse_temperature(&raw) {
+        Some(value) => Some(value),
+        None => {
+            eprintln!(
+                "windagent-runtime-host: ignoring invalid {TEMPERATURE_ENV}={raw:?} (expected 0..=2)"
+            );
+            None
+        }
+    }
+}
+
+/// Nhiệt độ của phiên sắp tạo: giá trị env, trừ con sub-agent mode Plan
+/// (reviewer/`spawn_agent(mode:"plan")`) bị ép 0.0 — chỉ khi env opt-in có
+/// mặt, để phiên tương tác giữ nguyên hành vi cũ khi env unset.
+fn temperature_for(kind: SessionKind, mode: Option<SessionMode>) -> Option<f32> {
+    let env_temp = temperature_from_env()?;
+    if kind == SessionKind::Subagent && mode == Some(SessionMode::Plan) {
+        Some(0.0)
+    } else {
+        Some(env_temp)
+    }
+}
+
 fn change_source_of(source: windagent_workspace::EventSource) -> Option<ChangeSource> {
     match source {
         windagent_workspace::EventSource::Agent => Some(ChangeSource::Agent),
@@ -481,6 +516,9 @@ impl SessionActor {
                 .map_err(|error| error.code())?;
         }
         session.set_command_timeout_s(settings.command_timeout_s.get());
+        if let Some(temperature) = temperature_for(kind, mode) {
+            session.set_temperature(Some(temperature));
+        }
         if let Some(budget) = state.agent_stream_retry_budget {
             session.set_stream_retry_budget(budget);
         }
@@ -808,4 +846,22 @@ pub async fn commit_user_changeset(
         .await
         .map_err(|error| error.error_code())?;
     Ok(committed.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_temperature;
+
+    #[test]
+    fn temperature_parse_validates_range() {
+        assert_eq!(parse_temperature("0"), Some(0.0));
+        assert_eq!(parse_temperature("0.7"), Some(0.7));
+        assert_eq!(parse_temperature(" 2 "), Some(2.0));
+        assert_eq!(parse_temperature("2.5"), None);
+        assert_eq!(parse_temperature("-1"), None);
+        assert_eq!(parse_temperature("NaN"), None);
+        assert_eq!(parse_temperature("inf"), None);
+        assert_eq!(parse_temperature(""), None);
+        assert_eq!(parse_temperature("hot"), None);
+    }
 }

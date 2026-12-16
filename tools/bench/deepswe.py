@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import shutil
@@ -815,11 +816,18 @@ def ttfb_share(usage: dict) -> float | None:
 
 
 def all_attempts_usage(run_dir: Path) -> dict:
-    """token_usage summed over agent-out*/session.jsonl (current + preserved)."""
+    """token_usage summed over every session log of the run: current +
+    preserved attempts (``agent-out*``), P5.4 candidate dirs
+    (``candidate-*/agent-out*``), and review-child logs
+    (``subagent-*.jsonl`` next to each parent ``session.jsonl``)."""
     tot = {"input": 0, "cached": 0, "output": 0, "reasoning": 0, "calls": 0,
            "rate_limited": 0, "max_ctx": 0, "first_byte_ms": 0.0,
            "model_time_ms": 0.0, "ttfb_ms": 0.0, "net_attempts": []}
-    for session in sorted(run_dir.glob("agent-out*/session.jsonl")):
+    sessions = sorted(set(run_dir.glob("agent-out*/session.jsonl"))
+                      | set(run_dir.glob("agent-out*/subagent-*.jsonl"))
+                      | set(run_dir.glob("candidate-*/agent-out*/session.jsonl"))
+                      | set(run_dir.glob("candidate-*/agent-out*/subagent-*.jsonl")))
+    for session in sessions:
         u = token_usage(session)
         for k in ("input", "cached", "output", "reasoning", "calls", "rate_limited",
                   "first_byte_ms", "model_time_ms", "ttfb_ms"):
@@ -1305,10 +1313,225 @@ def release_task(run_dir: Path) -> None:
         pass
 
 
+# --- P5.4: candidate generation (K runs/task, variants, temperatures, budget) ---
+#
+# K candidates (default 2, max 3) run as K harness processes, each with its
+# own workspace copy, prompt variant, temperature, out/ws/VM dirs under
+# <run>/candidate-<i>/. When the P3.6 setup snapshot is enabled every
+# candidate reuses it (DEEP_SETUP_SNAPSHOT_DIR) instead of repeating setup.
+# Sequential by default (DEEP_CANDIDATES_PARALLEL=1 for a thread pool).
+# Budget: `--budget-min` minutes total per task minus the selection reserve
+# (SELECT_RESERVE_SECS, env DEEPSWE_SELECT_TIMEOUT_SECS, default 900 s):
+# parallel candidates each get the whole window, sequential candidates split
+# it. K=1 never enters this block: _run_task keeps the legacy single-run
+# path (agent_timeout, legacy dirs/env) byte for byte. Selection
+# staging/ranking is P5.5: until it lands, candidate 0's patch is graded and
+# result_rec["selection"] stays a pending hook naming every candidate patch.
+
+SELECT_RESERVE_SECS = 900
+CANDIDATE_VARIANTS = ("baseline", "localise-first", "adversarial")
+CANDIDATE_TEMPERATURES = (0.0, 0.7, 1.0)
+_VARIANT_TEXTS = {
+    "baseline": "",
+    "localise-first": (
+        "Before your first edit, write into todo_write a location table: one row per "
+        "file:symbol you will touch, with the intended behaviour derived from the spec "
+        "sentence, and the 5 hidden-test cases you would write from the spec alone "
+        "(input -> exact expected output). Keep every later edit inside that table; "
+        "if you touch a file not in it, add the row and its case first."
+    ),
+    "adversarial": (
+        "After your probes are green, write one hostile case per spec sentence before "
+        "finishing: the other whitespace kind, the falsy value combined with an "
+        "explicit default, the same value through the other binding namespace, the "
+        "unsupported sibling that must keep raising, the same feature through the "
+        "other mode or transport. Each hostile case must be red on the pristine "
+        "tree and green now, or you have found a bug."
+    ),
+}
+# Mirrors base_env: agent sessions run 2 vCPUs, eval 4.
+_AGENT_VM_CPUS = 2
+# Disk guard: refuse to start candidates unless the run drive holds every
+# remaining candidate's scratch plus this headroom for the shared pool
+# (other tasks, eval) (20 GiB). The D: drive is shared with other work.
+_DISK_HEADROOM_BYTES = 20 * 1024 ** 3
+
+
+def _select_reserve_secs() -> int:
+    raw = (os.environ.get("DEEPSWE_SELECT_TIMEOUT_SECS") or "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return SELECT_RESERVE_SECS
+    return value if value > 0 else SELECT_RESERVE_SECS
+
+
+def _parse_int_env(raw: str | None, default: int) -> int:
+    try:
+        return int((raw or "").strip())
+    except ValueError:
+        return default
+
+
+def candidate_variant(index: int) -> tuple[str, str]:
+    """(name, appended prompt text) for candidate `index`, cycling over
+    CANDIDATE_VARIANTS (env DEEPSWE_CANDIDATE_VARIANTS overrides the names;
+    unknown names append no text). Baseline (index 0) appends nothing, so its
+    prompt is byte-identical to the single-run prompt."""
+    raw = os.environ.get("DEEPSWE_CANDIDATE_VARIANTS") or ""
+    names = [n.strip() for n in raw.split(",") if n.strip()] or list(CANDIDATE_VARIANTS)
+    name = names[index % len(names)]
+    return name, _VARIANT_TEXTS.get(name, "")
+
+
+def candidate_temperature(index: int) -> float:
+    """Sampling temperature for candidate `index`, cycling over
+    CANDIDATE_TEMPERATURES (env DEEPSWE_CANDIDATE_TEMPERATURES overrides,
+    comma-separated; values outside 0..=2 are dropped)."""
+    raw = os.environ.get("DEEPSWE_CANDIDATE_TEMPERATURES") or ""
+    temps = []
+    for part in raw.split(","):
+        try:
+            value = float(part.strip())
+        except ValueError:
+            continue
+        if 0.0 <= value <= 2.0:
+            temps.append(value)
+    table = temps or list(CANDIDATE_TEMPERATURES)
+    return table[index % len(table)]
+
+
+def budget_split(budget_min: int, k: int, parallel: bool,
+                 reserve_secs: int | None = None) -> int:
+    """Per-candidate agent seconds for a total budget of `budget_min`
+    minutes. K=1 reserves nothing (the caller uses --agent-timeout there);
+    K>1 reserves the selection window first: parallel candidates each get
+    `budget*60 - reserve`, sequential candidates split it. Vectors (A5 §4):
+    90 min, K=2 -> 4500 s parallel, 2250 s sequential."""
+    if k < 1:
+        raise ValueError(f"candidates must be >= 1, got {k}")
+    total = budget_min * 60
+    if k == 1:
+        return total
+    window = total - (SELECT_RESERVE_SECS if reserve_secs is None else reserve_secs)
+    if window <= 0:
+        raise ValueError(
+            f"budget {budget_min} min leaves no candidate window after the "
+            f"selection reserve ({reserve_secs if reserve_secs is not None else SELECT_RESERVE_SECS} s)")
+    return window if parallel else window // k
+
+
+def resolve_candidate_plan(candidates: int | None = None,
+                           budget_min: int | None = None) -> dict:
+    """Effective (K, budget, parallel, per-candidate secs) from CLI/env.
+    Defaults: K=$DEEP_CANDIDATES or 2, budget=$DEEP_BUDGET_MIN or 120 min,
+    sequential unless DEEP_CANDIDATES_PARALLEL=1. K=3 requires budget >=
+    120 min here; the host-capacity side (disk/CPU) is checked separately in
+    _ensure_candidate_capacity before any harness run."""
+    if candidates is None:
+        candidates = _parse_int_env(os.environ.get("DEEP_CANDIDATES"), 2)
+    if not 1 <= candidates <= 3:
+        raise ValueError(f"--candidates must be 1..3, got {candidates}")
+    if budget_min is None:
+        budget_min = _parse_int_env(os.environ.get("DEEP_BUDGET_MIN"), 120)
+    if budget_min <= 0:
+        raise ValueError(f"--budget-min must be positive, got {budget_min}")
+    if candidates == 3 and budget_min < 120:
+        raise ValueError("--candidates 3 requires --budget-min >= 120")
+    parallel = os.environ.get("DEEP_CANDIDATES_PARALLEL") == "1" and candidates > 1
+    reserve = _select_reserve_secs()
+    return {"k": candidates, "budget_min": budget_min, "parallel": parallel,
+            "reserve_secs": reserve,
+            "per_candidate_secs": budget_split(budget_min, candidates, parallel, reserve)}
+
+
+def _free_bytes(path: Path) -> int:
+    return shutil.disk_usage(path).free
+
+
+def _disk_needed_bytes(k: int, scratch_gib_value: int) -> int:
+    return k * scratch_gib_value * 1024 ** 3 + _DISK_HEADROOM_BYTES
+
+
+def _ensure_disk_headroom(run_dir: Path, k: int, scratch_gib_value: int) -> None:
+    """Refuse (RuntimeError) when free space on the run drive cannot hold
+    `k` more candidates' scratch + the 20 GiB headroom. Checked before the
+    first candidate and again before each later one starts."""
+    needed = _disk_needed_bytes(k, scratch_gib_value)
+    free = _free_bytes(run_dir)
+    if free < needed:
+        raise RuntimeError(
+            f"disk guard: refusing candidate(s): {free / 1024 ** 3:.1f} GiB free on "
+            f"{run_dir} < {needed / 1024 ** 3:.1f} GiB needed "
+            f"({k} x {scratch_gib_value} GiB scratch + {_DISK_HEADROOM_BYTES // 1024 ** 3} GiB headroom)")
+
+
+def _check_cpu_capacity(k: int) -> bool:
+    """Warn (A5 guard) when K agent VMs would oversubscribe host CPUs;
+    returns whether capacity suffices (hard requirement only for K=3)."""
+    cpus = os.cpu_count() or 1
+    ok = k * _AGENT_VM_CPUS <= cpus
+    if not ok:
+        log(f"CPU guard: {k} candidates x {_AGENT_VM_CPUS} vCPUs > {cpus} host CPUs "
+            "(candidates will contend; K=3 requires enough CPUs)")
+    return ok
+
+
+def _ensure_candidate_capacity(plan: dict, run_dir: Path, scratch_gib_value: int) -> None:
+    _ensure_disk_headroom(run_dir, plan["k"], scratch_gib_value)
+    if plan["k"] == 3 and not _check_cpu_capacity(plan["k"]):
+        raise RuntimeError(
+            "K=3 refused: host-capacity check failed "
+            f"({plan['k']} x {_AGENT_VM_CPUS} vCPUs > {os.cpu_count() or 1} host CPUs)")
+
+
+def _candidate_dirs(run_dir: Path, index: int) -> dict[str, Path]:
+    """All per-candidate paths (A5 §3.4.1/§4): distinct out/ws/VM dirs plus
+    prompt, harness log and collected patch under <run>/candidate-<i>/."""
+    base = run_dir / f"candidate-{index}"
+    return {"dir": base, "ws": base / "agent-ws", "out": base / "agent-out",
+            "vm": base / "vm-agent", "prompt": base / "prompt.txt",
+            "log": base / "agent.stdout.log", "patch": base / "model.patch"}
+
+
+def _candidate_env(task_id: str, dirs: dict[str, Path], setup_timeout: int,
+                   agent_secs: int, eval_timeout: int, snapshot_dir: Path | None,
+                   setup_path: Path, temperature: float, scratch_gib_value: int) -> dict:
+    """Harness env for one candidate: base_env with this candidate's dirs and
+    agent window (DEEP_TIMEOUT_SECS + WINDAGENT_TURN_DEADLINE_SECS follow
+    from `agent_secs`), the shared setup snapshot when enabled, and
+    WINDAGENT_TEMPERATURE appended to DEEP_HOST_ENV for the host to read at
+    session/new."""
+    env = base_env(task_id, "agent", dirs["ws"], dirs["out"], dirs["vm"],
+                   setup_timeout, agent_secs, eval_timeout)
+    apply_scratch(env, scratch_gib_value)
+    if snapshot_dir is not None:
+        env["DEEP_SETUP_SNAPSHOT_DIR"] = str(snapshot_dir)
+    env["DEEP_SETUP_FILE"] = str(setup_path)
+    env["DEEP_PROMPT_FILE"] = str(dirs["prompt"])
+    env["DEEP_IMPORT"] = "1"
+    env["DEEP_HOST_ENV"] += f";WINDAGENT_TEMPERATURE={temperature:g}"
+    return env
+
+
+def selection_env(run_dir: Path, records: list[dict]) -> dict:
+    """P5.5 hook: env handed to the eval harness once candidates exist.
+    DEEP_SELECT_DIRS names the candidate dirs holding each candidate's
+    model.patch (P5.5 staging replaces this with its select/cN bundle dirs);
+    DEEP_SELECT_TIMEOUT_SECS is the reserved selection window."""
+    return {
+        "DEEP_SELECT_DIRS": os.pathsep.join(r["dir"] for r in records),
+        "DEEP_SELECT_TIMEOUT_SECS": str(_select_reserve_secs()),
+    }
+
+
 def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout: int,
-             skip_eval: bool, keep_vm: bool, eval_only: bool = False) -> dict:
+             skip_eval: bool, keep_vm: bool, eval_only: bool = False,
+             candidates: int | None = None, budget_min: int | None = None) -> dict:
     """Claimed wrapper around _run_task: a task held by another live queue
-    process is skipped (resolved None, claimed_by set) instead of rerun."""
+    process is skipped (resolved None, claimed_by set) instead of rerun.
+    `candidates`/`budget_min` (P5.4) default from DEEP_CANDIDATES/$DEEP_BUDGET_MIN
+    or 2/120 inside _run_task; the queue passes neither and gets the defaults."""
     run_dir = RUNS / task_id
     # HOME/skip-tasks.txt (one id per line) keeps a second queue from rerunning
     # tasks another queue already finished; eval-only runs are not affected.
@@ -1323,13 +1546,14 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
         return {"task_id": task_id, "resolved": None, "claimed_by_other": True}
     try:
         return _run_task(task_id, agent_timeout, setup_timeout, eval_timeout,
-                         skip_eval, keep_vm, eval_only)
+                         skip_eval, keep_vm, eval_only, candidates, budget_min)
     finally:
         release_task(run_dir)
 
 
 def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout: int,
-              skip_eval: bool, keep_vm: bool, eval_only: bool = False) -> dict:
+              skip_eval: bool, keep_vm: bool, eval_only: bool = False,
+              candidates: int | None = None, budget_min: int | None = None) -> dict:
     # HOME/PAUSE holds new tasks (a running queue reloads this driver per
     # task) while tasks already running finish; delete it to resume.
     while (HOME / "PAUSE").exists():
@@ -1351,6 +1575,18 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
     setup_path.write_text(setup_script_v2(task), encoding="utf-8", newline="\n")
     prompt_path = run_dir / "prompt.txt"
     prompt_path.write_text(agent_prompt(task), encoding="utf-8", newline="\n")
+
+    # --- P5.4: resolve the candidate plan before paying for the prepare
+    # phase; eval-only reuses the previous run, so it never re-plans. K=1
+    # keeps today's single-run behaviour (agent_timeout, no reserve/guards).
+    plan = None
+    if not eval_only:
+        plan = resolve_candidate_plan(candidates, budget_min)
+        if plan["k"] > 1:
+            _ensure_candidate_capacity(plan, run_dir, scratch_gib(task))
+            log(f"candidates={plan['k']} budget_min={plan['budget_min']} "
+                f"parallel={plan['parallel']} per_candidate={plan['per_candidate_secs']}s "
+                f"select_reserve={plan['reserve_secs']}s")
 
     # --- prepare phase (P3.6): setup once into a snapshot reused by the
     # agent and eval phases; absent entirely unless snapshot mode is on ---
@@ -1388,25 +1624,102 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
                 rmtree(run_dir / "vm-prepare")
 
     # --- agent phase ---
-    if not eval_only:
-        result_rec["attempt"] = _preserve_previous_attempt(run_dir)
-    agent_out = run_dir / "agent-out"
-    env = base_env(task_id, "agent", agent_ws, agent_out, run_dir / "vm-agent",
-                   setup_timeout, agent_timeout, eval_timeout)
-    apply_scratch(env, scratch_gib(task))
-    if snapshot_dir is not None:
-        env["DEEP_SETUP_SNAPSHOT_DIR"] = str(snapshot_dir)
-    env["DEEP_SETUP_FILE"] = str(setup_path)
-    env["DEEP_PROMPT_FILE"] = str(prompt_path)
-    env["DEEP_IMPORT"] = "1"
-    if eval_only:
-        agent_result = result_rec.get("agent", {})
-        usage = result_rec.get("usage") or token_usage(agent_out / "session.jsonl")
-        log(f"eval-only: reusing agent patch from previous run (turn={agent_result.get('turn')})")
-    else:
-        agent_result = run_harness(env, run_dir / "agent.stdout.log")
+    candidate_records: list[dict] = []
+    candidate_patches: list[str] = []
+    if plan is not None and plan["k"] > 1:
+        # P5.4 candidate loop: K independent harness runs (thread pool only
+        # when DEEP_CANDIDATES_PARALLEL=1). Each candidate boots from the
+        # P3.6 setup snapshot via DEEP_SETUP_SNAPSHOT_DIR when enabled.
+        # Top-level result fields mirror candidate 0 until the P5.5 selector
+        # replaces that fallback choice.
+        def _run_candidate(index: int) -> tuple[dict, Path, dict, dict, str]:
+            dirs = _candidate_dirs(run_dir, index)
+            _ensure_disk_headroom(run_dir, plan["k"] - index, scratch_gib(task))
+            attempt = _preserve_previous_attempt(dirs["dir"])
+            cand_ws = prepare_snapshot(task, dirs["ws"])
+            name, variant_text = candidate_variant(index)
+            dirs["prompt"].parent.mkdir(parents=True, exist_ok=True)
+            dirs["prompt"].write_text(
+                agent_prompt(task) + (f"\n\n{variant_text}" if variant_text else ""),
+                encoding="utf-8", newline="\n")
+            temperature = candidate_temperature(index)
+            env = _candidate_env(task_id, dirs, setup_timeout, plan["per_candidate_secs"],
+                                 eval_timeout, snapshot_dir, setup_path, temperature,
+                                 scratch_gib(task))
+            log(f"candidate {index}: variant={name} temperature={temperature:g} "
+                f"timeout={plan['per_candidate_secs']}s out={dirs['out']}")
+            result_i = run_harness(env, dirs["log"])
+            res = result_i if isinstance(result_i, dict) else {}
+            usage_i = token_usage(dirs["out"] / "session.jsonl")
+            patch_i, source_i, guest_i, host_i = _select_patch(
+                _host_patch(cand_ws), dirs["out"], res)
+            dirs["patch"].write_text(patch_i, encoding="utf-8", newline="\n")
+            if not keep_vm:
+                rmtree(dirs["vm"])
+            record = {
+                "index": index, "variant": name, "temperature": temperature,
+                "timeout_secs": plan["per_candidate_secs"], "attempt": attempt,
+                "dir": str(dirs["dir"]), "ws": str(dirs["ws"]), "out": str(dirs["out"]),
+                "vm_dir": str(dirs["vm"]), "prompt": str(dirs["prompt"]),
+                "patch_path": str(dirs["patch"]),
+                "patch_bytes": len(patch_i.encode("utf-8")),
+                "patch_bytes_guest": guest_i, "patch_bytes_host": host_i,
+                "patch_source": source_i, "turn": res.get("turn"),
+                "agent_elapsed_secs": res.get("agent_elapsed_secs"),
+                "active_secs": res.get("active_secs"),
+                "provider_wait_secs": res.get("provider_wait_secs"),
+                "usage": usage_i,
+            }
+            return record, cand_ws, res, usage_i, patch_i
+
+        if plan["parallel"]:
+            with ThreadPoolExecutor(max_workers=plan["k"]) as pool:
+                done = list(pool.map(_run_candidate, range(plan["k"])))
+        else:
+            done = [_run_candidate(i) for i in range(plan["k"])]
+        candidate_records = [d[0] for d in done]
+        candidate_patches = [d[4] for d in done]
+        agent_ws = done[0][1]
+        agent_out = _candidate_dirs(run_dir, 0)["out"]
+        agent_result = done[0][2]
+        usage = done[0][3]
+        patch = candidate_patches[0]
         result_rec["agent"] = agent_result
-        usage = token_usage(agent_out / "session.jsonl")
+        result_rec["attempt"] = candidate_records[0]["attempt"]
+        result_rec["candidates"] = candidate_records
+        result_rec["budget"] = {
+            "budget_min": plan["budget_min"], "k": plan["k"],
+            "parallel": plan["parallel"],
+            "per_candidate_secs": plan["per_candidate_secs"],
+            "select_reserve_secs": plan["reserve_secs"]}
+        # P5.5 hook: staging/ranking fills this in; chosen=0 is the fallback
+        # until it lands (candidate 0's patch is the one graded below).
+        result_rec["selection"] = {
+            "status": "pending", "chosen": 0, "fallback": True,
+            "candidate_patches": [r["patch_path"] for r in candidate_records],
+            "candidate_dirs": [r["dir"] for r in candidate_records],
+            "select_reserve_secs": plan["reserve_secs"]}
+    else:
+        # Legacy single run (K=1 / eval-only): unchanged dirs, env and names.
+        if not eval_only:
+            result_rec["attempt"] = _preserve_previous_attempt(run_dir)
+        agent_out = run_dir / "agent-out"
+        env = base_env(task_id, "agent", agent_ws, agent_out, run_dir / "vm-agent",
+                       setup_timeout, agent_timeout, eval_timeout)
+        apply_scratch(env, scratch_gib(task))
+        if snapshot_dir is not None:
+            env["DEEP_SETUP_SNAPSHOT_DIR"] = str(snapshot_dir)
+        env["DEEP_SETUP_FILE"] = str(setup_path)
+        env["DEEP_PROMPT_FILE"] = str(prompt_path)
+        env["DEEP_IMPORT"] = "1"
+        if eval_only:
+            agent_result = result_rec.get("agent", {})
+            usage = result_rec.get("usage") or token_usage(agent_out / "session.jsonl")
+            log(f"eval-only: reusing agent patch from previous run (turn={agent_result.get('turn')})")
+        else:
+            agent_result = run_harness(env, run_dir / "agent.stdout.log")
+            result_rec["agent"] = agent_result
+            usage = token_usage(agent_out / "session.jsonl")
     result_rec["usage"] = usage
     result_rec["usage_all_attempts"] = all_attempts_usage(run_dir)
     result_rec["workflow"] = workflow_usage(agent_out / "session.jsonl")
@@ -1423,6 +1736,13 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
         result_rec.setdefault("patch_source", "host")
         result_rec.setdefault("patch_bytes_guest", 0)
         result_rec.setdefault("patch_bytes_host", len(patch.encode("utf-8")))
+    elif candidate_records:
+        # Patch already collected per candidate above; candidate 0 fronts the
+        # legacy fields until P5.5 selection picks the graded patch.
+        rec0 = candidate_records[0]
+        result_rec["patch_source"] = rec0["patch_source"]
+        result_rec["patch_bytes_guest"] = rec0["patch_bytes_guest"]
+        result_rec["patch_bytes_host"] = rec0["patch_bytes_host"]
     else:
         host_patch = _host_patch(agent_ws)
         patch, source, guest_bytes, host_bytes = _select_patch(
@@ -1468,6 +1788,10 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
             env2["DEEP_SETUP_SNAPSHOT_DIR"] = str(snapshot_dir)
         env2["DEEP_SETUP_FILE"] = str(setup_path)
         env2["DEEP_EVAL_FILE"] = str(eval_path)
+        if candidate_records:
+            # P5.5 selector hook (candidate dirs + reserve); the harness
+            # ignores these until P5.5 stages its select bundle.
+            env2.update(selection_env(run_dir, candidate_records))
         # A previous attempt's eval.out must never be graded as this one's.
         (eval_out / "eval.out").unlink(missing_ok=True)
         eval_result = run_harness(env2, run_dir / "eval.stdout.log")
@@ -1522,7 +1846,14 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("tasks", nargs="*", help="task ids (default: --first N alphabetical)")
     ap.add_argument("--first", type=int, default=0, help="run the first N tasks alphabetically")
-    ap.add_argument("--agent-timeout", type=int, default=7200)
+    ap.add_argument("--agent-timeout", type=int, default=7200,
+                    help="single-run agent timeout in seconds (used when --candidates 1)")
+    ap.add_argument("--candidates", type=int, default=None,
+                    help="agent candidates per task, 1..3 (default: $DEEP_CANDIDATES or 2; "
+                         "3 requires --budget-min >= 120 and host capacity)")
+    ap.add_argument("--budget-min", type=int, default=None,
+                    help="total per-task budget in minutes for K>1 "
+                         "(default: $DEEP_BUDGET_MIN or 120; selection reserve excluded)")
     ap.add_argument("--setup-timeout", type=int, default=1800)
     ap.add_argument("--eval-timeout", type=int, default=1800)
     ap.add_argument("--skip-eval", action="store_true")
@@ -1537,13 +1868,18 @@ def main() -> int:
         ids = args.tasks
     if not ids:
         ap.error("give task ids or --first N")
+    try:
+        resolve_candidate_plan(args.candidates, args.budget_min)
+    except ValueError as e:
+        ap.error(str(e))
     for tid in ids:
         if already_done(tid) and not args.force:
             log(f"skip {tid}: result.json exists (use --force to rerun)")
             continue
         try:
             rec = run_task(tid, args.agent_timeout, args.setup_timeout, args.eval_timeout,
-                           args.skip_eval, args.keep_vm, eval_only=args.eval_only)
+                           args.skip_eval, args.keep_vm, eval_only=args.eval_only,
+                           candidates=args.candidates, budget_min=args.budget_min)
             log(f"RESULT {tid}: resolved={rec.get('resolved')} reward={(rec.get('reward') or {}).get('reward') if isinstance(rec.get('reward'), dict) else rec.get('reward')}")
         except Exception as e:
             log(f"ERROR {tid}: {e}")
