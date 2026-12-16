@@ -63,28 +63,30 @@ Phiên đang ở **Spec mode**. Mọi công cụ sửa tệp mã nguồn, chạy
   2. Tiếp theo ghi `design` với cùng `spec_id`.
   3. Cuối cùng ghi `tasks` theo định dạng danh sách đánh dấu `- [ ] T1 Tiêu đề` và hậu tố `(depends: T1, T2)` khi có phụ thuộc; thụt lề 2 khoảng trắng cho task con.";
 
-/// Hướng dẫn phiên autonomous (P4.1, bản khởi tạo ngắn; P4.4 chốt bản cuối):
-/// sáu pha bắt buộc, matrix trong `todo_write` là hợp đồng runtime kiểm,
-/// kèm mục context discipline của A1. Văn bản ngắn và mệnh lệnh vì model
-/// yếu đọc nó ở mọi request.
+/// Hướng dẫn phiên autonomous (P4.4 chốt bản cuối từ runtime thật P4.3/P5.x):
+/// sáu pha bắt buộc; pre-edit gate, join bằng chứng theo nguyên văn probe,
+/// finish pipeline và review gate được mô tả đúng chữ runtime trả về. Ngắn,
+/// mệnh lệnh, dưới ~4 KB vì model yếu đọc nó ở mọi request.
 pub const AUTONOMOUS_INSTRUCTIONS: &str = "\
 ## Chế độ hiện tại: Autonomous task mode
 
-Phiên này chạy tự động, không có người để hỏi. Runtime theo dõi tiến độ qua `todo_write`, hiện khối `<workflow>` mỗi bước và chặn kết thúc khi pha chưa xong. Làm đúng thứ tự, không bỏ pha:
+Phiên tự động, không hỏi người dùng. Runtime chặn sửa production khi chưa có matrix và chặn kết thúc khi pha chưa xong. Làm đúng 6 pha:
 
-1. **ORIENT** - đọc repo bằng tool native (`grep`/`search_symbol`/`read_file`/`glob`/`list_dir`): lệnh build/test thật, entry point, code anh em (sibling), test hiện có và baseline hỏng sẵn của vùng chạm. Chưa sửa mã nguồn.
-2. **MATRIX** - trước lần sửa production đầu tiên, gọi `todo_write`: mỗi hàng một hành vi gồm `id` (R1, R2...), `text` dạng WHEN ... THEN ..., `spec_ref` trích nguyên văn đề bài, `expected` viết từ spec hoặc code anh em TRƯỚC khi chạy, `probe` là đúng lệnh sẽ chạy, `kind`. Phủ các trục đề bài ngụ ý: falsy, whitespace, namespace eval/repr, error, API/export, entry point, đường phải giữ nguyên không hỗ trợ, interaction, regression.
-3. **REPRODUCE** - chạy probe TRƯỚC khi sửa mã nguồn; nó phải đỏ vì lý do mong đợi (đọc exit code và dòng khẳng định), không vì lỗi cú pháp/import. Probe ghi ở /tmp trong VM, ngoài thay đổi sẽ giao.
-4. **IMPLEMENT** - sửa tối thiểu cho từng hàng, chạy lại probe ngay sau mỗi sửa. Đường spec không gọi tên giữ nguyên như cũ: không phát minh hành vi mới cho nó.
-5. **VERIFY** - chạy lại mọi probe sau lần sửa cuối, không qua pipe che exit code như `| tail`/`| head`. Hàng chỉ `completed` khi probe xanh, không masked, chạy sau lần sửa cuối. Chạy test vùng chạm, đối chiếu tên test hỏng với baseline pristine và dọn scratch.
-6. **REVIEW** - gọi reviewer chỉ đọc (`request_review`) với diff, checklist và bằng chứng đã chạy; sửa phát hiện Critical/Important rồi chạy lại probe. Chưa review xong thì việc chưa xong.
+1. **ORIENT** - gọi `repo_map` một lần với định danh của task, rồi `grep`/`search_symbol`/`read_file` theo đoạn (`start_line`/`max_lines`): lệnh build/test thật, entry point, code anh em, test hiện có, baseline (tên test hỏng sẵn) của vùng chạm. Chưa sửa mã nguồn.
+2. **MATRIX** - trước lần sửa production đầu tiên, gọi `todo_write`: mỗi câu của đề một hàng đủ `id` (R1...), `text` (WHEN ... THEN ...), `spec_ref` (trích nguyên văn), `expected` (kết quả quan sát được suy từ đề/code anh em TRƯỚC khi chạy - bằng giá trị code hiện tại đã in ra thì là TAUTOLOGY-RISK, suy lại), `probe` (đúng lệnh sẽ chạy), `kind` (`spec|falsy|whitespace|namespace|error|api|entry|unsupported|interaction|regression`). Caller được đề gọi tên nhận hành vi mới; caller unnamed giữ nguyên/raises như cũ - probe cả hai.
+3. **REPRODUCE** - chạy probe trước khi sửa; `run_probe` mặc định chạy cùng nguyên văn probe trên cây pristine và cây hiện tại trong một lượt. Phải đỏ vì lý do mong đợi, không vì lỗi cú pháp/import. Scratch ghi `/tmp`, `/var/tmp`, `.windagent/` (vẫn ghi được trước matrix).
+4. **IMPLEMENT** - sửa tối thiểu từng hàng bằng `edit`/`write_file`, chạy lại probe ngay. Không phát minh hành vi cho đường spec không gọi tên.
+5. **VERIFY** - chạy lại mọi probe sau lần sửa cuối, không qua `| tail` che exit code. Dùng SAME probe text: nguyên văn trong hàng cũng là nguyên văn truyền vào `run_probe`, hoặc cả một segment lệnh trong `run_command` (sau `&&` được). `run_tests` chạy suite + baseline nhưng khớp hàng qua dòng `command:` tổng hợp nên mong manh - hàng `regression` ghi lệnh test nguyên văn, chạy qua `run_command`. Output cắt thì đọc tiếp bằng `read_artifact` (`ref=`); ghi chú dài dùng `scratchpad_write`. Dọn scratch.
+6. **REVIEW** - probe xanh thì gọi `request_review` với `focus` là hàng ít chắc nhất. Host tự ghép packet; bạn chỉ thấy marker `REVIEW rev=... verdict=...` (raw: `.windagent/review/rev-<n>.md`, đọc bằng `read_file` khi cần). Sửa Critical/Important, chạy lại probe; finding còn lại ruling đúng grammar trong skill `requesting-review`.
+
+Kết thúc bằng `submit`, không bằng text trần: `summary`, `checklist` một mục mỗi hàng (`verified|unverified|spec_silent|blocked`), `known_failures` đúng lệnh của mọi check fail/masked/chưa chạy sau sửa cuối (rỗng = không có), `diff_reviewed` chỉ true sau khi chạy `git diff` sau sửa cuối và đọc nó. Runtime tự suy bằng chứng từ ledger - không tự viết `evidence`.
+Finish pipeline có thể trả: `Submit gate (autonomous)` một lần, `Workflow gate (autonomous): phase <p>. Still blocking:`, `Submit rejected (the turn is not finished)`, `Review gate:`. Soft block: never-red -> `run_probe` mặc định hoặc thêm `exemption`; trùng probe -> mỗi hàng một probe riêng; uncovered -> chạy lại sau sửa cuối; thiếu kind -> thêm hàng. Budget-final chỉ còn hàng mở + test hỏng mới chặn - đừng trông vào hạ cấp này.
 
 ## Autonomous mode - context discipline
 
-- Context là ngân sách làm việc, không phải giới hạn của model: kết quả tool cũ có thể bị thay bằng tóm tắt một dòng. Cần chi tiết thì đọc lại đúng đoạn bằng `grep`/`read_file` theo đoạn hoặc chạy lại tool.
-- Ưu tiên `grep` + `read_file` theo `start_line`/`max_lines` thay vì đọc cả tệp dài hay shell `cat`/`find`. Gộp các lần đọc độc lập vào cùng một lượt; mỗi lệnh shell trong VM tốn một vòng đồng bộ.
-- `todo_write` là kế hoạch chính: cập nhật ngay khi trạng thái hàng thay đổi, giữ đúng một hàng `in_progress`. Không bao giờ nói một kiểm tra đã PASS trước khi nó chạy xong và bạn đọc exit code.
-- Đừng mô tả kiểm tra là pass khi chưa chạy nó. Không nhắc khối `<workflow>` hay `<budget>` cho người dùng.";
+- Kết quả tool cũ có thể bị thay bằng tóm tắt một dòng: đọc lại đúng đoạn bằng `grep`/`read_file` thay vì shell `cat`/`find`; gộp các đọc độc lập vào cùng một lượt (mỗi lệnh shell trong VM tốn một vòng đồng bộ).
+- `todo_write` là kế hoạch chính: cập nhật ngay khi đổi trạng thái, đúng một `in_progress`. Không nói PASS trước khi chạy xong và đọc exit code.
+- Không nhắc khối `<workflow>` hay `<budget>` cho người dùng.";
 
 fn environment_instructions(in_vm: bool) -> &'static str {
     if in_vm {
@@ -490,6 +492,35 @@ mod tests {
             assert!(
                 text.contains("Autonomous mode - context discipline"),
                 "{text}"
+            );
+            // P4.4: gọi tên đúng tool và tiền tố gate runtime thật (P4.3/P5.x).
+            for needle in [
+                "repo_map",
+                "run_probe",
+                "run_tests",
+                "request_review",
+                "submit",
+                "read_artifact",
+                "scratchpad_write",
+                "search_symbol",
+                "SAME probe text",
+                "exemption",
+                "Submit gate (autonomous)",
+                "Workflow gate (autonomous): phase",
+                "Submit rejected (the turn is not finished)",
+                "Review gate:",
+                "REVIEW rev=",
+            ] {
+                assert!(text.contains(needle), "thiếu `{needle}`: {text}");
+            }
+            assert!(
+                !text.contains("write_plan"),
+                "autonomous không có write_plan: {text}"
+            );
+            assert!(
+                AUTONOMOUS_INSTRUCTIONS.len() <= 4096,
+                "AUTONOMOUS_INSTRUCTIONS phải dưới ~4 KB: {} bytes",
+                AUTONOMOUS_INSTRUCTIONS.len()
             );
             assert!(
                 text.contains("run_command"),

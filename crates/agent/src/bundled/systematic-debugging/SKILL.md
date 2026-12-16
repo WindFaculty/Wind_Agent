@@ -21,7 +21,15 @@ Find a working sibling in the same codebase and read it completely. List every d
 
 ## Phase 3 - One hypothesis
 
-State: "X is the cause because Y." Test with the smallest possible change or probe, one variable at a time. Did not work? Form a NEW hypothesis; do not stack fixes.
+State: "X is the cause because Y." Test with the smallest possible change or probe, one variable at a time. Did not work? Form a NEW hypothesis; do not stack fixes. Keep a tried-hypotheses ledger: hypothesis -> probe -> result; never re-run a disproven variation without a new reason.
+
+Worked ledger (same probe text as the checklist row, watched red first):
+
+```text
+H1: falsy 0 falls back to the default in parse_config
+probe: run_probe {"probe":"python3 /tmp/probe-r1.py","expect":"red"} -> RED on pristine/current, assertion shows default returned
+result: confirmed at the fallback site; fix there only, then run_probe default -> RED_THEN_GREEN
+```
 
 ## Phase 4 - Fix and counts
 
