@@ -773,6 +773,67 @@ fn every_bundled_skill_parses_and_matches_its_folder_name() {
 }
 
 #[test]
+fn bundled_skills_still_parse() {
+    // P4.4 acceptance: cả 8 bundled skill (gồm 5 file P4.4 viết lại) vẫn parse,
+    // khớp tên folder, description nói rõ khi dùng, body không rỗng.
+    assert_eq!(BUNDLED_SKILLS.len(), 8);
+    for &(folder, raw) in BUNDLED_SKILLS {
+        let parsed = parse_skill_markdown(raw, Some(folder))
+            .unwrap_or_else(|error| panic!("bundled skill {folder} must parse: {error}"));
+        assert_eq!(parsed.frontmatter.name, folder);
+        assert!(
+            !parsed.body.trim().is_empty(),
+            "bundled {folder} body is empty"
+        );
+        assert!(
+            parsed.frontmatter.description.starts_with("Use when")
+                || parsed.frontmatter.description.starts_with("Use at")
+                || parsed.frontmatter.description.starts_with("Use throughout"),
+            "bundled {folder} description must say when to use it: {}",
+            parsed.frontmatter.description
+        );
+    }
+}
+
+#[test]
+fn spec_to_checklist_and_scope_discipline_agree_on_unnamed_callers() {
+    // P4.4 acceptance (A4 §3.7 reconciliation): cả hai skill cùng nói
+    //   named-by-spec nhận hành vi mới, unnamed giữ nguyên/raises.
+    let body_of = |folder: &str| {
+        let raw = BUNDLED_SKILLS
+            .iter()
+            .find(|(name, _)| *name == folder)
+            .map(|(_, raw)| *raw)
+            .unwrap_or_else(|| panic!("bundled {folder}"));
+        parse_skill_markdown(raw, Some(folder))
+            .expect("bundled skill must parse")
+            .body
+    };
+    let spec = body_of("spec-to-checklist");
+    let scope = body_of("scope-discipline");
+    for (label, body) in [("spec-to-checklist", &spec), ("scope-discipline", &scope)] {
+        assert!(
+            body.contains("unnamed"),
+            "{label} phải nói về caller unnamed:\n{body}"
+        );
+        assert!(
+            body.contains("named"),
+            "{label} phải nói về caller named:\n{body}"
+        );
+    }
+    // spec-to-checklist không được ra lệnh "update every caller" trần trụi:
+    // cụm đó chỉ được xuất hiện trên dòng có kèm điều kiện named.
+    for line in spec.lines() {
+        if line.contains("update every caller") {
+            assert!(
+                line.contains("named"),
+                "dòng 'update every caller' thiếu điều kiện named: {line}"
+            );
+        }
+    }
+}
+
+#[test]
 fn requesting_review_skill_v2_describes_marker_and_rulings() {
     // P5.2: requesting-review v2 phải mô tả đúng giao thức request_review —
     // khi nào gọi, marker nghĩa là gì, và ngữ pháp REVIEW RULING (CT-5) —
