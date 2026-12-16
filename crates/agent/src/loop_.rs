@@ -32,6 +32,9 @@ const INLINE_TOOL_LIMIT: usize = 16 * 1024;
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CONSECUTIVE_EMPTY_NUDGES: usize = 3;
 const CONTINUE_NUDGE_TEXT: &str = "Your last reply was empty or cut off. Continue the task: call a tool or give your final answer.";
+/// M4 P4.3 (A2 §3.8 qua P2.5): bare-text final answer đầu tiên ở Autonomous
+/// được nhắc đúng một lần để gọi `submit`; sau đó finish gate thường áp dụng.
+const SUBMIT_NUDGE_TEXT: &str = "Submit gate (autonomous): finish with the `submit` tool instead of a bare-text reply. Call submit with `summary`, one `checklist` entry per todo_write row, `known_failures` (exact commands of failing/masked/unrun checks after your last edit; empty claims none) and `diff_reviewed` (true only after you ran `git diff` post-edit and read it). A rejection names every problem and does not finish the turn; fix it and submit again.";
 
 /// Marker in the turn error when a background run's per-run turn cap stops
 /// the loop (DES-G5-309); the host executor maps it to the run stop reason.
@@ -104,6 +107,16 @@ struct CallRuntime {
     call: PersistedToolCall,
     tool: Option<Arc<dyn crate::tools::Tool>>,
     args: Result<Value, String>,
+}
+
+/// Ngữ cảnh submit gate tại một step (M4 P4.3): drive_turn chụp từ state
+/// finish pipeline của lượt để `execute_one` kiểm tra submit qua cùng pipeline.
+struct SubmitGateContext {
+    budget_final: bool,
+    budget_low: bool,
+    bounces: BTreeMap<String, u8>,
+    review_bounces: u8,
+    review_fired_key: Option<String>,
 }
 
 struct ToolRunResult {
@@ -230,6 +243,23 @@ impl Session {
         // Brief I: stale set the finish gate already fired for in this turn;
         // a second final answer for the same set always completes.
         let mut finish_gate_fired_for: Option<Vec<String>> = None;
+        // M4 P4.3: trạng thái finish pipeline autonomous (một pipeline duy
+        // nhất cho bare text và submit, trần theo khóa CT-9) + repetition
+        // guard của lượt. Chỉ Autonomous mới dùng; đường legacy giữ nguyên.
+        let autonomous = matches!(
+            self.mode(),
+            Ok(windagent_protocol::v3::SessionMode::Autonomous)
+        );
+        let mut finish_gate_state = crate::workflow::FinishGateState::default();
+        let mut review_fired_key: Option<String> = None;
+        let mut submit_nudged = false;
+        let mut hard_bounce_total: u8 = 0;
+        let mut soft_bounce_total: u8 = 0;
+        let mut repeat_guard = crate::repeat_guard::RepeatGuard::from_env();
+        // Đã thử nén ngay sau đợt tool gần nhất (P4.3): đầu step kế tiếp bỏ
+        // qua lượt nén lặp lại với cùng ngưỡng để không nén hai lần khi lần
+        // thử sau đợt tool thất bại (luồng cũ chỉ thử một lần ở đầu step).
+        let mut post_batch_compact_tried = false;
         let turn_started = tokio::time::Instant::now();
         let mut pinned_model: Option<windagent_protocol::v3::ModelRef> = None;
         let mut pinned_protocol: Option<windagent_protocol::v3::Protocol> = None;
@@ -316,9 +346,11 @@ impl Session {
             if tokens >= thresholds.prepare && tokens < thresholds.compact {
                 self.spawn_prepare(gateway.clone(), cancel.child_token());
             }
-            if tokens >= thresholds.compact {
+            if tokens >= thresholds.compact && !(autonomous && post_batch_compact_tried) {
                 // A failed compaction must not kill the turn: note it and
                 // continue uncompacted (the next step retries compaction).
+                // Autonomous đã thử ngay sau đợt tool thì bỏ qua lượt lặp ở
+                // đây (P4.3) — cờ được tiêu thụ ngay bên dưới.
                 match self
                     .compact_if_needed(gateway.clone(), turn_id, false, cancel.child_token())
                     .await
@@ -343,6 +375,7 @@ impl Session {
                     return Ok(LoopEnd::Cancelled);
                 }
             }
+            post_batch_compact_tried = false;
 
             let mut model = match &pinned_model {
                 Some(model) => model.clone(),
@@ -366,15 +399,47 @@ impl Session {
                 self.main_request_prefix(&items, compaction.as_ref(), turn_id)?;
             // Brief I: ephemeral suffixes built per request, never persisted,
             // so history and the prompt-cache prefix stay unchanged.
+            // M4 P4.3/CT-7: thứ tự hậu tố ephemeral cố định — pinned (đã nằm
+            // cuối `messages` từ `main_request_prefix` ở autonomous) →
+            // `<workflow>` → budget block → final-step message.
             let mut ephemeral: Vec<Message> = Vec::new();
-            if self.finish_gate() {
+            if autonomous {
+                let task_prompt = latest_user_prompt(&items);
+                let workflow = crate::workflow::workflow_state(
+                    &items,
+                    (!task_prompt.trim().is_empty()).then_some(task_prompt.as_str()),
+                );
+                ephemeral.push(Message {
+                    role: Role::User,
+                    parts: vec![Part::Text(workflow.render_block())],
+                });
+            }
+            if self.verification_gate() {
                 let stale_count = crate::verification::stale_paths(&items, turn_id).len();
                 let minutes_left = self
                     .turn_deadline_secs()
                     .map(|secs| secs.saturating_sub(turn_started.elapsed().as_secs()) / 60);
-                if let Some(block) =
+                let block = if autonomous {
+                    let masked_count = self
+                        .projection_state()
+                        .map(|state| state.masked_seqs.len())
+                        .unwrap_or(0);
+                    crate::verification::budget_block_full(&crate::verification::BudgetBlockInput {
+                        step,
+                        max_steps,
+                        stale_count,
+                        minutes_left,
+                        context_tokens: Some(tokens),
+                        compact_tokens: Some(thresholds.compact),
+                        masked_count,
+                        hard_bounces: hard_bounce_total,
+                        soft_bounces: soft_bounce_total,
+                    })
+                } else {
+                    // Đường interactive giữ nguyên từng byte của budget cũ.
                     crate::verification::budget_block(step, max_steps, stale_count, minutes_left)
-                {
+                };
+                if let Some(block) = block {
                     ephemeral.push(Message {
                         role: Role::User,
                         parts: vec![Part::Text(block)],
@@ -650,10 +715,150 @@ impl Session {
             }
             if end.tool_calls.is_empty() {
                 if !end.text_empty && !end.truncated {
+                    // M4 P4.3: finish pipeline autonomous — MỘT pipeline cho
+                    // bare text và submit (submit chặn ở `execute_one`):
+                    // submit nudge (một lần) → hard workflow → soft workflow
+                    // → review; mọi đường bounce đều có trần theo khóa
+                    // (hard 2, soft 1, review 2 tổng) và budget-final hạ cấp
+                    // xuống note rồi hoàn tất. Đường legacy bên dưới giữ
+                    // nguyên từng byte cho phiên không phải autonomous.
+                    if autonomous && max_steps.saturating_sub(step) >= 3 {
+                        let items_now = self.items()?;
+                        let task_prompt = latest_user_prompt(&items_now);
+                        let workflow = crate::workflow::workflow_state(
+                            &items_now,
+                            (!task_prompt.trim().is_empty()).then_some(task_prompt.as_str()),
+                        );
+                        let minutes_left = self
+                            .turn_deadline_secs()
+                            .map(|secs| secs.saturating_sub(turn_started.elapsed().as_secs()) / 60);
+                        let phase = crate::verification::budget_phase(step, max_steps);
+                        let budget_final = phase == Some(crate::verification::BudgetPhase::Final)
+                            || minutes_left.is_some_and(|mins| mins < 5);
+                        let budget_low = crate::verification::is_budget_low(minutes_left, phase);
+                        // Pipeline chỉ chốt khi đã có việc cần chốt trong
+                        // phiên (matrix hoặc production edit): lượt chỉ-đọc
+                        // autonomous không có gì để submit/review nên hoàn
+                        // tất như cũ, không bị bounce vì matrix chưa có.
+                        if !workflow.rows.is_empty() || workflow.first_edit_seq.is_some() {
+                            if crate::tools::submit::submit_nudge_due(
+                                self.submit_required(),
+                                submit_nudged,
+                            ) {
+                                submit_nudged = true;
+                                self.complete_item(Item::Note {
+                                    item_id: new_item_id(),
+                                    turn_id: turn_id.clone(),
+                                    text: SUBMIT_NUDGE_TEXT.to_string(),
+                                })
+                                .await?;
+                                step += 1;
+                                continue;
+                            }
+                            let blocks = workflow.finish_blocks(budget_final);
+                            let fired = blocks.iter().find(|block| {
+                                let cap = if block.hard {
+                                    crate::workflow::MAX_HARD_BOUNCES
+                                } else {
+                                    crate::workflow::MAX_SOFT_BOUNCES
+                                };
+                                finish_gate_state
+                                    .bounces
+                                    .get(&block.key)
+                                    .copied()
+                                    .unwrap_or(0)
+                                    < cap
+                            });
+                            if let Some(block) = fired {
+                                let (key, hard) = (block.key.clone(), block.hard);
+                                let note = workflow.finish_note(std::slice::from_ref(block));
+                                *finish_gate_state.bounces.entry(key).or_default() += 1;
+                                if hard {
+                                    hard_bounce_total = hard_bounce_total.saturating_add(1);
+                                } else {
+                                    soft_bounce_total = soft_bounce_total.saturating_add(1);
+                                }
+                                self.complete_item(Item::Note {
+                                    item_id: new_item_id(),
+                                    turn_id: turn_id.clone(),
+                                    text: note,
+                                })
+                                .await?;
+                                step += 1;
+                                continue;
+                            }
+                            // Rulings nằm trong final text chưa persist lúc gate
+                            // chạy ở các phase trước; items đã chứa assistant
+                            // message của lần trả lời này nên đọc từ đó.
+                            let final_text = last_assistant_text(&items_now, turn_id);
+                            let review_state = crate::verification::analyze_review_with_text(
+                                &items_now,
+                                turn_id,
+                                &final_text,
+                            );
+                            if let Some(note) = crate::verification::review_gate_block(
+                                &review_state,
+                                budget_low,
+                                review_fired_key.as_deref(),
+                                finish_gate_state.review_bounces,
+                            ) {
+                                review_fired_key = Some(review_state.key(budget_low));
+                                finish_gate_state.review_bounces =
+                                    finish_gate_state.review_bounces.saturating_add(1);
+                                self.complete_item(Item::Note {
+                                    item_id: new_item_id(),
+                                    turn_id: turn_id.clone(),
+                                    text: note,
+                                })
+                                .await?;
+                                step += 1;
+                                continue;
+                            }
+                            if budget_final {
+                                // Hạ cấp budget-final: chỉ hàng mở và test hỏng
+                                // mới còn chặn (đã tính ở `blocks`); mọi thứ bị
+                                // bỏ qua được ghi một note rồi hoàn tất.
+                                let kept: std::collections::BTreeSet<&str> =
+                                    blocks.iter().map(|block| block.key.as_str()).collect();
+                                let skipped: Vec<crate::workflow::FinishBlock> = workflow
+                                    .finish_blocks(false)
+                                    .into_iter()
+                                    .filter(|block| !kept.contains(block.key.as_str()))
+                                    .collect();
+                                let review_open = crate::verification::review_gate_note(
+                                    &review_state,
+                                    budget_low,
+                                )
+                                .is_some();
+                                if !skipped.is_empty() || review_open {
+                                    let mut text = String::from(
+                                        "Workflow gate (autonomous, budget-final downgrade): \
+                                     the following checks are skipped because the budget \
+                                     is final:\n",
+                                    );
+                                    if !skipped.is_empty() {
+                                        text.push_str(&workflow.finish_note(&skipped));
+                                    }
+                                    if review_open {
+                                        text.push_str(
+                                            "- Review gate not satisfied (budget-final).\n",
+                                        );
+                                    }
+                                    text.push_str("Do not describe skipped checks as passing.");
+                                    self.complete_item(Item::Note {
+                                        item_id: new_item_id(),
+                                        turn_id: turn_id.clone(),
+                                        text,
+                                    })
+                                    .await?;
+                                }
+                            }
+                        }
+                    }
                     // Brief I finish gate: edits without a passing check
                     // after them (or a masked last check) bounce the final
                     // answer back once per exact stale set.
-                    if self.finish_gate() && max_steps.saturating_sub(step) >= 3 {
+                    else if self.finish_gate() && max_steps.saturating_sub(step) >= 3 {
                         let analysis = crate::verification::analyze_turn(&self.items()?, turn_id);
                         if analysis.has_edits
                             && (!analysis.stale.is_empty() || analysis.last_masked)
@@ -698,8 +903,29 @@ impl Session {
                 }
                 return Ok(LoopEnd::Completed);
             }
+            let gate_ctx = {
+                let minutes_left = self
+                    .turn_deadline_secs()
+                    .map(|secs| secs.saturating_sub(turn_started.elapsed().as_secs()) / 60);
+                let phase = crate::verification::budget_phase(step, max_steps);
+                SubmitGateContext {
+                    budget_final: phase == Some(crate::verification::BudgetPhase::Final)
+                        || minutes_left.is_some_and(|mins| mins < 5),
+                    budget_low: crate::verification::is_budget_low(minutes_left, phase),
+                    bounces: finish_gate_state.bounces.clone(),
+                    review_bounces: finish_gate_state.review_bounces,
+                    review_fired_key: review_fired_key.clone(),
+                }
+            };
             match self
-                .execute_tool_calls(turn_id, &end.tool_calls, cancel)
+                .execute_tool_calls(
+                    turn_id,
+                    &end.tool_calls,
+                    cancel,
+                    &mut repeat_guard,
+                    autonomous,
+                    &gate_ctx,
+                )
                 .await?
             {
                 ToolBatchEnd::Continue => {
@@ -708,6 +934,40 @@ impl Session {
                             self.record_hook_context(turn_id, stop_reason).await?;
                         }
                         return Ok(LoopEnd::HookStopped);
+                    }
+                    // M4 P1.1/P4.3: kiểm tra ngưỡng nén ngay sau đợt tool,
+                    // trước model call kế tiếp; hỏng thì note và đi tiếp
+                    // không nén như đường cũ ở đầu step. Chỉ Autonomous
+                    // (L5): interactive giữ đúng nhịp nén cũ ở đầu step.
+                    if autonomous {
+                        post_batch_compact_tried = true;
+                        match self
+                            .compact_after_tool_batch(
+                                gateway.clone(),
+                                turn_id,
+                                cancel.child_token(),
+                            )
+                            .await
+                        {
+                            Ok(_) => {}
+                            Err(error) => {
+                                if cancel.is_cancelled() {
+                                    return Ok(LoopEnd::Cancelled);
+                                }
+                                self.complete_item(Item::Note {
+                                    item_id: new_item_id(),
+                                    turn_id: turn_id.clone(),
+                                    text: format!(
+                                        "Compaction failed (nén ngữ cảnh thất bại): {error}. \
+                                     Continuing uncompacted."
+                                    ),
+                                })
+                                .await?;
+                            }
+                        }
+                    }
+                    if cancel.is_cancelled() {
+                        return Ok(LoopEnd::Cancelled);
                     }
                 }
                 ToolBatchEnd::Cancelled => return Ok(LoopEnd::Cancelled),
@@ -1023,11 +1283,67 @@ impl Session {
         }))
     }
 
+    /// Kiểm tra `submit` qua MỘT finish pipeline dùng chung với bare text
+    /// (M4 P4.3/L4): trả rejection text khi còn blocker chưa hết trần, `None`
+    /// khi submit được thực thi tiếp (validation riêng của tool — diff,
+    /// known_failures — vẫn chạy ở `tools::submit`). Rulings đọc từ
+    /// `summary` vì đó là text cuối lúc submit. Không tiêu tốn bounce cap.
+    fn autonomous_submit_rejection(
+        &self,
+        turn_id: &TurnId,
+        args: &Value,
+        gate_ctx: &SubmitGateContext,
+    ) -> Result<Option<String>, SessionError> {
+        let items = self.items()?;
+        let task_prompt = latest_user_prompt(&items);
+        let workflow = crate::workflow::workflow_state(
+            &items,
+            (!task_prompt.trim().is_empty()).then_some(task_prompt.as_str()),
+        );
+        // Chưa có matrix lẫn production edit: để validation riêng của tool
+        // submit từ chối (checklist không khớp) thay vì chặn ở pipeline.
+        if workflow.rows.is_empty() && workflow.first_edit_seq.is_none() {
+            return Ok(None);
+        }
+        for block in workflow.finish_blocks(gate_ctx.budget_final) {
+            let cap = if block.hard {
+                crate::workflow::MAX_HARD_BOUNCES
+            } else {
+                crate::workflow::MAX_SOFT_BOUNCES
+            };
+            if gate_ctx.bounces.get(&block.key).copied().unwrap_or(0) < cap {
+                return Ok(Some(format!(
+                    "Submit rejected (the turn is not finished). Fix this, then call submit again:\n{}",
+                    workflow.finish_note(std::slice::from_ref(&block))
+                )));
+            }
+        }
+        let summary = args
+            .get("summary")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let review_state = crate::verification::analyze_review_with_text(&items, turn_id, summary);
+        if let Some(note) = crate::verification::review_gate_block(
+            &review_state,
+            gate_ctx.budget_low,
+            gate_ctx.review_fired_key.as_deref(),
+            gate_ctx.review_bounces,
+        ) {
+            return Ok(Some(format!(
+                "Submit rejected (the turn is not finished). Fix this, then call submit again:\n{note}"
+            )));
+        }
+        Ok(None)
+    }
+
     async fn execute_tool_calls(
         self: &Arc<Self>,
         turn_id: &TurnId,
         calls: &[(PersistedToolCall, Option<String>)],
         cancel: &CancellationToken,
+        repeat_guard: &mut crate::repeat_guard::RepeatGuard,
+        autonomous: bool,
+        gate_ctx: &SubmitGateContext,
     ) -> Result<ToolBatchEnd, SessionError> {
         let mut runtimes = Vec::with_capacity(calls.len());
         for (call, raw_memory_args) in calls {
@@ -1082,22 +1398,68 @@ impl Session {
                 self.request_hook_stop(turn_id, reason);
                 return Ok(ToolBatchEnd::Continue);
             }
-            let (end, parallel) = tool_group_end(&runtimes, index);
-            let results = if parallel {
-                let futures = runtimes[index..end]
-                    .iter()
-                    .map(|runtime| self.execute_one(turn_id, runtime, cancel));
-                futures_util::future::join_all(futures).await
-            } else {
-                vec![self.execute_one(turn_id, &runtimes[index], cancel).await]
-            };
-            for result in results {
+            let (end, _parallel) = tool_group_end(&runtimes, index);
+            // M4 P4.3: repetition guard (chỉ Autonomous, L5) quan sát theo
+            // thứ tự model ngay trước khi nhóm chạy; lời gọi bị block trả
+            // error tool result thay vì thực thi, warn để lại Note sau đó.
+            let decisions: Vec<crate::repeat_guard::RepeatDecision> = runtimes[index..end]
+                .iter()
+                .map(|runtime| {
+                    if autonomous && runtime.tool.is_some() {
+                        match &runtime.args {
+                            Ok(args) => repeat_guard.observe(&runtime.call.tool, args),
+                            Err(_) => crate::repeat_guard::RepeatDecision::Allow,
+                        }
+                    } else {
+                        crate::repeat_guard::RepeatDecision::Allow
+                    }
+                })
+                .collect();
+            type BoxedResult<'a> =
+                futures_util::future::BoxFuture<'a, Result<ToolRunResult, SessionError>>;
+            let mut futures: Vec<BoxedResult<'_>> = Vec::with_capacity(end - index);
+            for (runtime, decision) in runtimes[index..end].iter().zip(&decisions) {
+                if decision.is_block() {
+                    let blocked = ToolRunResult {
+                        call: runtime.call.clone(),
+                        tool_name: runtime.call.tool.clone(),
+                        outcome: ToolOutcome::error(decision.message()),
+                    };
+                    futures.push(Box::pin(async { Ok(blocked) }));
+                } else {
+                    futures.push(Box::pin(
+                        self.execute_one(turn_id, runtime, cancel, gate_ctx),
+                    ));
+                }
+            }
+            let results = futures_util::future::join_all(futures).await;
+            let mut edit_succeeded = false;
+            for (result, decision) in results.into_iter().zip(&decisions) {
                 let result = result?;
                 if result.outcome.cancelled {
                     self.emit_tool_cancelled(turn_id, &result.call).await?;
                     return Ok(ToolBatchEnd::Cancelled);
                 }
+                if matches!(
+                    result.tool_name.as_str(),
+                    "edit" | "write_file" | "apply_patch"
+                ) && !result.outcome.is_error
+                {
+                    edit_succeeded = true;
+                }
                 self.append_tool_result(turn_id, &result).await?;
+                if matches!(decision, crate::repeat_guard::RepeatDecision::Warn { .. }) {
+                    self.complete_item(Item::Note {
+                        item_id: new_item_id(),
+                        turn_id: turn_id.clone(),
+                        text: decision.message(),
+                    })
+                    .await?;
+                }
+            }
+            // Reset-on-edit: sửa thành công mở đường mới cho guard (P2.5).
+            if edit_succeeded {
+                repeat_guard.reset();
             }
             index = end;
         }
@@ -1128,6 +1490,7 @@ impl Session {
         turn_id: &TurnId,
         runtime: &CallRuntime,
         cancel: &CancellationToken,
+        gate_ctx: &SubmitGateContext,
     ) -> Result<ToolRunResult, SessionError> {
         let args = match &runtime.args {
             Ok(args) => args,
@@ -1193,6 +1556,29 @@ impl Session {
         ) {
             release_spawn_claim(self, &runtime.call.tool, args);
             return Ok(tool_result(runtime, ToolOutcome::error(reason)));
+        }
+        // M4 P4.3 gates (chỉ Autonomous, ngay sau mode gate): pre-edit chặn
+        // production edit khi chưa có matrix; submit đi qua cùng finish
+        // pipeline như bare text (rejection là tool result, không tốn
+        // bounce cap — trần lượt vẫn bảo đảm kết thúc).
+        if session_mode == windagent_protocol::v3::SessionMode::Autonomous {
+            if crate::workflow::is_production_edit(&runtime.call.tool, args) {
+                let items_now = self.items()?;
+                let task_prompt = latest_user_prompt(&items_now);
+                let workflow = crate::workflow::workflow_state(
+                    &items_now,
+                    (!task_prompt.trim().is_empty()).then_some(task_prompt.as_str()),
+                );
+                if let Some(message) = workflow.edit_gate() {
+                    return Ok(tool_result(runtime, ToolOutcome::error(message)));
+                }
+            }
+            if runtime.call.tool == "submit"
+                && let Some(rejection) =
+                    self.autonomous_submit_rejection(turn_id, args, gate_ctx)?
+            {
+                return Ok(tool_result(runtime, ToolOutcome::error(rejection)));
+            }
         }
         let configured_hook = self.configured_tool_hook_runner();
         // A configured hook can write even when the tool itself is read-only.
@@ -1881,6 +2267,23 @@ fn turn_user_prompt(items: &[(u64, Item)], turn_id: &TurnId) -> Option<String> {
         }
         _ => None,
     })
+}
+
+/// Text của assistant message gần nhất của lượt (final text vừa persist sau
+/// model call, chứa rulings review khi có) cho review gate lúc finish.
+fn last_assistant_text(items: &[(u64, Item)], turn_id: &TurnId) -> String {
+    items
+        .iter()
+        .rev()
+        .find_map(|(_, item)| match item {
+            Item::AssistantMessage {
+                turn_id: item_turn,
+                text,
+                ..
+            } if item_turn == turn_id => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 fn latest_user_prompt(items: &[(u64, Item)]) -> String {

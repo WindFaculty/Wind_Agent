@@ -63,15 +63,15 @@ fn pair(seq: u64, id: &str, tool: &str, args: &str, result: &str) -> Vec<(u64, I
     ]
 }
 
-/// Messages trước hậu tố pinned (message text bắt đầu bằng "## Pinned state").
+/// Messages trước hậu tố ephemeral (pinned ở "## Pinned state", rồi
+/// `<workflow>` theo CT-7 từ M4 P4.3).
 fn history_messages(request_messages: &[Message]) -> Vec<Message> {
     request_messages
         .iter()
         .filter(|message| {
-            !message
-                .parts
-                .iter()
-                .any(|part| matches!(part, Part::Text(text) if text.starts_with("## Pinned state")))
+            !message.parts.iter().any(|part| {
+                matches!(part, Part::Text(text) if text.starts_with("## Pinned state") || text.starts_with("<workflow"))
+            })
         })
         .cloned()
         .collect()
@@ -132,8 +132,8 @@ async fn request_prefix_is_stable_between_tranches() {
             other => panic!("unexpected last part: {other:?}"),
         };
         assert!(
-            last_text.starts_with("## Pinned state"),
-            "pinned tail phải là message cuối: {last_text}"
+            last_text.starts_with("<workflow"),
+            "CT-7: workflow đứng sau pinned ở hậu tố ephemeral: {last_text}"
         );
     }
 

@@ -219,6 +219,255 @@ impl ReviewState {
     }
 }
 
+/// Một blocker của finish gate autonomous (M4 P4.3): `key` ổn định theo tập
+/// blocker (CT-9) để đếm bounce theo khóa; `hard` quyết trần bounce
+/// ([`MAX_HARD_BOUNCES`] hay [`MAX_SOFT_BOUNCES`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FinishBlock {
+    pub key: String,
+    pub text: String,
+    pub hard: bool,
+}
+
+/// Arguments của lần gọi `todo_write` THÀNH CÔNG gần nhất (M4 P4.3): lần gọi
+/// mà tool result của nó là lỗi đã bị P4.2 chặn cứng, không được tính là
+/// matrix hiện tại. Result chưa có (đang chạy dở) coi như không phải lỗi.
+#[must_use]
+pub fn latest_successful_todo_arguments(items: &[(u64, Item)]) -> Option<String> {
+    let mut error_by_call: BTreeMap<String, bool> = BTreeMap::new();
+    for (_, item) in items {
+        if let Item::ToolResult {
+            tool_call_id,
+            is_error,
+            ..
+        } = item
+        {
+            error_by_call.insert(tool_call_id.to_string(), *is_error);
+        }
+    }
+    for (_, item) in items.iter().rev() {
+        let Item::AssistantMessage { tool_calls, .. } = item else {
+            continue;
+        };
+        for call in tool_calls.iter().rev() {
+            if call.tool != "todo_write" {
+                continue;
+            }
+            if error_by_call
+                .get(&call.tool_call_id.to_string())
+                .copied()
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            return Some(call.arguments.clone());
+        }
+    }
+    None
+}
+
+/// Các tên test hỏng đọc từ output của một lần chạy (M4 P4.3): dòng
+/// `FAILED`/`ERROR` của pytest, `--- FAIL:` của go test, dòng
+/// `<name> ... FAILED` của cargo test, và `FAIL <file>`/`✕` của jest/vitest.
+/// Thứ tự xuất hiện được giữ, khử trùng, tối đa 50 tên.
+#[must_use]
+pub fn parse_failed_tests(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let push = |name: &str, out: &mut Vec<String>| {
+        let name = name
+            .trim()
+            .trim_matches(|c| matches!(c, '-' | '*' | '`' | '"' | '\''));
+        if !name.is_empty()
+            && name.len() <= 300
+            && !out.contains(&name.to_string())
+            && out.len() < 50
+        {
+            out.push(name.to_string());
+        }
+    };
+    for raw_line in text.lines() {
+        let trimmed = raw_line.trim();
+        // go test: `--- FAIL: Name` (kiểm tra trước khi lột bullet `-`).
+        if let Some(rest) = trimmed
+            .strip_prefix("--- FAIL:")
+            .or_else(|| trimmed.strip_prefix("--- FAIL "))
+        {
+            push(rest.split_whitespace().next().unwrap_or(""), &mut out);
+            continue;
+        }
+        let line = trimmed.trim_start_matches(['-', '*', ' ']);
+        for prefix in ["FAILED ", "ERROR "] {
+            if let Some(rest) = line.strip_prefix(prefix) {
+                push(rest.split_whitespace().next().unwrap_or(""), &mut out);
+                continue;
+            }
+        }
+        if let Some(rest) = line.strip_prefix("FAIL:") {
+            push(rest.split_whitespace().next().unwrap_or(""), &mut out);
+            continue;
+        }
+        if line.starts_with("test ")
+            && line.ends_with("FAILED")
+            && !line.starts_with("test result")
+            && let Some(name) = line[5..].split(" ...").next()
+        {
+            push(name, &mut out);
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("FAIL ") {
+            let token = rest.split_whitespace().next().unwrap_or("");
+            if token.contains('/') || token.contains('.') {
+                push(token, &mut out);
+                continue;
+            }
+        }
+        for mark in ['✕', '×', '✗'] {
+            if let Some(rest) = line.strip_prefix(mark) {
+                push(rest.split(" (").next().unwrap_or(""), &mut out);
+            }
+        }
+    }
+    out
+}
+
+/// Test hỏng mới so với baseline: tên hỏng ở lần chạy quyết định sau lần sửa
+/// cuối mà không từng hỏng ở lần chạy quyết định trước lần sửa đầu. Một lệnh
+/// chạy lại xanh sau đó xóa tên khỏi danh sách (theo lệnh quyết định gần nhất).
+fn new_failing_tests(
+    items: &[(u64, Item)],
+    entries: &[VerificationEntry],
+    first_edit_seq: Option<u64>,
+    last_edit_seq: Option<u64>,
+) -> Vec<String> {
+    let mut text_by_seq: BTreeMap<u64, &str> = BTreeMap::new();
+    for (seq, item) in items {
+        if let Item::ToolResult { text, .. } = item {
+            text_by_seq.insert(*seq, text.as_str());
+        }
+    }
+    let baseline_before = first_edit_seq.unwrap_or(u64::MAX);
+    let current_after = last_edit_seq.unwrap_or(0);
+    let mut baseline: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut current: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for entry in entries {
+        if entry.masked {
+            continue;
+        }
+        let Some(exit) = entry.exit_code else {
+            continue;
+        };
+        let failed = if exit == 0 {
+            Vec::new()
+        } else {
+            text_by_seq
+                .get(&entry.seq)
+                .map_or_else(Vec::new, |text| parse_failed_tests(text))
+        };
+        if entry.seq < baseline_before {
+            baseline.insert(&entry.command, failed.clone());
+        }
+        if entry.seq > current_after {
+            current.insert(&entry.command, failed);
+        }
+    }
+    let baseline_names: BTreeSet<&str> = baseline
+        .values()
+        .flat_map(|names| names.iter().map(String::as_str))
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    for names in current.values() {
+        for name in names {
+            if !baseline_names.contains(name.as_str()) && !out.contains(name) {
+                out.push(name.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Join marker review mới nhất của cả phiên vào [`ReviewState`] (M4 P4.3):
+/// `ready` trước lần sửa cuối là `Stale`, verdict hỏng/timeout là
+/// `MissingVerdict`. Gate theo lượt (kèm rulings trong final text) dùng
+/// `verification::analyze_review_with_text`; đây là trạng thái cho pha.
+fn review_state_from_items(items: &[(u64, Item)], last_edit_seq: Option<u64>) -> ReviewState {
+    let Some((seq, text)) = items.iter().rev().find_map(|(seq, item)| {
+        let Item::ToolResult { tool, text, .. } = item else {
+            return None;
+        };
+        (tool == "request_review").then(|| (*seq, text.clone()))
+    }) else {
+        return ReviewState::None;
+    };
+    let Some(marker) = crate::context::parse_review_marker(&text) else {
+        return ReviewState::MissingVerdict { seq };
+    };
+    if marker.timeout {
+        return ReviewState::MissingVerdict { seq };
+    }
+    match marker.verdict {
+        crate::review::ReviewVerdict::Ready => {
+            if last_edit_seq.is_none_or(|edit| seq > edit) {
+                ReviewState::Ready { seq }
+            } else {
+                ReviewState::Stale { seq }
+            }
+        }
+        crate::review::ReviewVerdict::FixFirst => ReviewState::FixFirst { seq },
+        crate::review::ReviewVerdict::Invalid | crate::review::ReviewVerdict::None => {
+            ReviewState::MissingVerdict { seq }
+        }
+    }
+}
+
+/// Đường dẫn mà một lời gọi edit nhắm tới (rỗng với tool không phải edit).
+#[must_use]
+pub fn production_edit_paths(tool: &str, args: &Value) -> Vec<String> {
+    match tool {
+        "edit" | "write_file" | "lsp_rename" => args
+            .get("path")
+            .and_then(Value::as_str)
+            .map(|path| vec![path.to_string()])
+            .unwrap_or_default(),
+        "apply_patch" => args
+            .get("patch")
+            .and_then(Value::as_str)
+            .map(|patch| {
+                crate::tools::patch_targets(patch)
+                    .into_iter()
+                    .map(|(path, _)| path)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+fn edit_target_exempt(path: &str) -> bool {
+    let normalized = path.trim().replace('\\', "/");
+    let normalized = normalized.strip_prefix("./").unwrap_or(&normalized);
+    if normalized == ".windagent" || normalized.starts_with(".windagent/") {
+        return true;
+    }
+    if crate::tools::vm_scratch_path(path).is_some() {
+        return true;
+    }
+    // Scratch host theo đúng nghĩa đen của brief: /tmp, /var/tmp (ngoài
+    // /tmp/work là cây làm việc của VM, vẫn là production).
+    (normalized.starts_with("/tmp/") && !normalized.starts_with("/tmp/work/"))
+        || normalized.starts_with("/var/tmp/")
+}
+
+/// Lời gọi này có phải production edit bị pre-edit gate quản không: tool
+/// edit (`edit|write_file|apply_patch|lsp_rename`) nhắm tới ít nhất một
+/// đường dẫn ngoài scratch (`/tmp`, `/var/tmp`, `.windagent/`). `write_plan`
+/// và mọi tool khác không bao giờ bị chặn ở đây.
+#[must_use]
+pub fn is_production_edit(tool: &str, args: &Value) -> bool {
+    production_edit_paths(tool, args)
+        .iter()
+        .any(|path| !edit_target_exempt(path))
+}
+
 /// Pha của task autonomous (A4 §3.4), suy từ [`WorkflowState`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskPhase {
@@ -1171,6 +1420,211 @@ fn kind_is_invalid(row: &ChecklistRow, task: Option<&str>, anchors: &[String]) -
 }
 
 impl WorkflowState {
+    /// Matrix đã có chưa: ít nhất một hàng mang đủ `expected` và `probe`
+    /// (định nghĩa pha `Matrix` ở A4 §3.4).
+    #[must_use]
+    pub fn matrix_ready(&self) -> bool {
+        self.rows.iter().any(|row| {
+            row.expected
+                .as_deref()
+                .is_some_and(|v| !v.trim().is_empty())
+                && row.probe.as_deref().is_some_and(|v| !v.trim().is_empty())
+        })
+    }
+
+    /// Pre-edit gate text (M4 P4.3): `Some` khi chưa có matrix hợp lệ.
+    #[must_use]
+    pub fn edit_gate(&self) -> Option<String> {
+        if self.matrix_ready() {
+            return None;
+        }
+        Some(
+            "Workflow gate: no checklist matrix yet. Before the first production edit, \
+             call `todo_write` with at least one row carrying `id`, `text` \
+             (WHEN <trigger> THEN <observable outcome>), `spec_ref` (the spec sentence \
+             quoted verbatim), `expected` (the exact observable result derived from the \
+             spec), `probe` (the exact asserting command) and `kind`. Cover every spec \
+             sentence and the implied axes (falsy values, whitespace variants, \
+             eval/repr namespaces, error identity, API/export form, entry points, paths \
+             that must stay unsupported). Scratch files under `/tmp`, `/var/tmp` or \
+             `.windagent/` are still writable."
+                .to_string(),
+        )
+    }
+
+    fn sorted_key(prefix: &str, ids: &[String]) -> String {
+        let mut sorted: Vec<&str> = ids.iter().map(String::as_str).collect();
+        sorted.sort_unstable();
+        sorted.dedup();
+        format!("{prefix}:{}", sorted.join(","))
+    }
+
+    fn row_probe_text(&self, id: &str) -> String {
+        self.rows
+            .iter()
+            .find(|row| row.id == id)
+            .and_then(|row| row.probe.as_deref())
+            .map(|probe| truncate_chars(probe, 160))
+            .unwrap_or_else(|| "<no probe>".to_string())
+    }
+
+    /// Các blocker finish gate của workflow (M4 P4.3, thứ tự MASTER: hard
+    /// rồi soft; review gate tách riêng ở loop qua `verification`).
+    /// `budget_final` hạ cấp xuống chỉ hàng mở (gồm chưa có matrix) và test
+    /// hỏng mới (bảng quyết định overlap).
+    #[must_use]
+    pub fn finish_blocks(&self, budget_final: bool) -> Vec<FinishBlock> {
+        let mut blocks: Vec<FinishBlock> = Vec::new();
+        if self.rows.is_empty() && self.first_edit_seq.is_some() {
+            blocks.push(FinishBlock {
+                key: "no-matrix".to_string(),
+                text: "No checklist matrix: edits exist but no successful `todo_write` \
+                       rows. Call `todo_write` covering every spec sentence (each row: \
+                       id, text, spec_ref, expected, probe, kind), run every probe, \
+                       then finish again."
+                    .to_string(),
+                hard: true,
+            });
+        }
+        if !self.open_rows.is_empty() {
+            let entries: Vec<String> = self
+                .open_rows
+                .iter()
+                .map(|id| {
+                    let status = self
+                        .rows
+                        .iter()
+                        .find(|row| &row.id == id)
+                        .map_or("pending", |row| row.status.label());
+                    format!("{id} ({status})")
+                })
+                .collect();
+            blocks.push(FinishBlock {
+                key: Self::sorted_key("open", &self.open_rows),
+                text: format!(
+                    "Open rows: {}. Run each probe green and unmasked, then mark the \
+                     row `completed` (or `blocked` with a `reason`, or `cancelled`).",
+                    entries.join(", ")
+                ),
+                hard: true,
+            });
+        }
+        if !budget_final {
+            if !self.uncovered_rows.is_empty() {
+                let entries: Vec<String> = self
+                    .uncovered_rows
+                    .iter()
+                    .map(|id| format!("{} (probe `{}`)", id, self.row_probe_text(id)))
+                    .collect();
+                blocks.push(FinishBlock {
+                    key: Self::sorted_key("uncovered", &self.uncovered_rows),
+                    text: format!(
+                        "Completed rows with no green probe after the last edit: {}. \
+                         Run each probe unmasked after your last edit and read its \
+                         exit code, or set the row back to `in_progress`.",
+                        entries.join(", ")
+                    ),
+                    hard: true,
+                });
+            }
+            if !self.duplicate_probes.is_empty() {
+                let probes: Vec<String> = self
+                    .duplicate_probes
+                    .iter()
+                    .map(|probe| truncate_chars(probe, 160))
+                    .collect();
+                blocks.push(FinishBlock {
+                    key: Self::sorted_key("duplicate-probes", &self.duplicate_probes),
+                    text: format!(
+                        "Duplicate probes: {}. Give each row its own asserting probe \
+                         (each row must be able to fail on its own), or merge the rows \
+                         in `todo_write`.",
+                        probes.join(", ")
+                    ),
+                    hard: true,
+                });
+            }
+        }
+        if !self.new_failing_tests.is_empty() {
+            blocks.push(FinishBlock {
+                key: Self::sorted_key("new-failing", &self.new_failing_tests),
+                text: format!(
+                    "New failing tests vs the pristine baseline: {}. Fix them, or \
+                     list the exact failing command in `known_failures` on submit \
+                     with the reason it is pre-existing/out of scope.",
+                    self.new_failing_tests.join(", ")
+                ),
+                hard: true,
+            });
+        }
+        if budget_final {
+            return blocks;
+        }
+        if !self.missing_kinds.is_empty() {
+            let labels: Vec<&str> = self.missing_kinds.iter().map(|kind| kind.label()).collect();
+            blocks.push(FinishBlock {
+                key: format!("missing-kinds:{}", labels.join(",")),
+                text: format!(
+                    "Missing row kinds implied by the spec: {}. Add a row with that \
+                     `kind`, its own `probe` and `expected`, for each missing kind.",
+                    labels.join(", ")
+                ),
+                hard: false,
+            });
+        }
+        if !self.never_red_rows.is_empty() {
+            let entries: Vec<String> = self
+                .never_red_rows
+                .iter()
+                .map(|id| format!("{} (probe `{}`)", id, self.row_probe_text(id)))
+                .collect();
+            blocks.push(FinishBlock {
+                key: Self::sorted_key("never-red", &self.never_red_rows),
+                text: format!(
+                    "Rows never seen to fail: {}. Run the probe against the original \
+                     behaviour first (it must go red for the expected reason), split \
+                     or strengthen the probe, or add an `exemption` explaining why a \
+                     red run is impossible.",
+                    entries.join(", ")
+                ),
+                hard: false,
+            });
+        }
+        if !self.invalid_rows.is_empty() {
+            blocks.push(FinishBlock {
+                key: Self::sorted_key("invalid", &self.invalid_rows),
+                text: format!(
+                    "Rows whose kind-specific content is invalid: {}. Fix each row \
+                     per its kind rule in `todo_write` (spec_ref quoted verbatim, \
+                     probe containing a spec identifier for api/entry, error form in \
+                     `expected` for error, falsy/whitespace/eval tokens where the \
+                     kind requires them, a test command for regression).",
+                    self.invalid_rows.join(", ")
+                ),
+                hard: false,
+            });
+        }
+        blocks
+    }
+
+    /// Note của finish gate từ các blocker (mỗi hàng chưa phủ bị nêu đúng
+    /// một lần): header nêu pha, từng blocker một dòng, hành động kế tiếp rõ.
+    #[must_use]
+    pub fn finish_note(&self, blocks: &[FinishBlock]) -> String {
+        let mut note = format!(
+            "Workflow gate (autonomous): phase {}. Still blocking:\n",
+            self.phase().label()
+        );
+        for block in blocks {
+            note.push_str(&format!("- {}\n", block.text));
+        }
+        note.push_str(
+            "Fix every blocker above, re-run the affected probes unmasked, then \
+             finish again. Do not describe a check as passing before it ran.",
+        );
+        note
+    }
+
     /// Pha hiện tại theo đúng bảng A4 §3.4. Hàng `blocked`/`cancelled` là
     /// hàng đóng cho pha (blocked cần `reason` — chặn cứng thuộc P4.2).
     #[must_use]
@@ -1366,23 +1820,15 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
     }
 }
 
-/// Suy [`WorkflowState`] từ items: hàng của lần `todo_write` gần nhất (parse
-/// hỏng thì không có hàng — degrade như pinned state), join với ledger
-/// `run_command` của cả phiên và các lần sửa. Review/baseline join thuộc
-/// P4.3 nên `review`/`new_failing_tests` để mặc định ở P4.1.
+/// Suy [`WorkflowState`] từ items: hàng của lần `todo_write` thành công gần
+/// nhất (parse hỏng thì không có hàng — degrade như pinned state), join với
+/// ledger `run_command` của cả phiên, các lần sửa, test hỏng mới so với
+/// baseline trước lần sửa đầu và marker review mới nhất (M4 P4.3).
 #[must_use]
 pub fn workflow_state(items: &[(u64, Item)], task: Option<&str>) -> WorkflowState {
-    let latest_arguments = items.iter().rev().find_map(|(_, item)| {
-        let Item::AssistantMessage { tool_calls, .. } = item else {
-            return None;
-        };
-        tool_calls
-            .iter()
-            .rev()
-            .find(|call| call.tool == "todo_write")
-            .map(|call| call.arguments.as_str())
-    });
+    let latest_arguments = latest_successful_todo_arguments(items);
     let rows = latest_arguments
+        .as_deref()
         .and_then(parse_checklist)
         .unwrap_or_default();
     let entries = session_verification_entries(items);
@@ -1455,6 +1901,8 @@ pub fn workflow_state(items: &[(u64, Item)], task: Option<&str>) -> WorkflowStat
         .collect();
 
     WorkflowState {
+        new_failing_tests: new_failing_tests(items, &entries, first_edit_seq, last_edit_seq),
+        review: review_state_from_items(items, last_edit_seq),
         rows,
         evidence,
         missing_kinds,
@@ -1463,8 +1911,6 @@ pub fn workflow_state(items: &[(u64, Item)], task: Option<&str>) -> WorkflowStat
         uncovered_rows,
         never_red_rows,
         duplicate_probes,
-        new_failing_tests: Vec::new(),
-        review: ReviewState::None,
         first_edit_seq,
         last_edit_seq,
     }
@@ -1840,5 +2286,241 @@ mod tests {
         let state = workflow_state(&items, Some(task));
         assert_eq!(state.uncovered_rows, vec!["R1".to_string()]);
         assert_eq!(state.phase(), TaskPhase::Implement);
+    }
+
+    // --- M4 P4.3: edit gate, finish blocks, failed-test parsing ----------
+
+    #[test]
+    fn latest_successful_todo_ignores_error_result() {
+        let items = vec![
+            (
+                1,
+                call(
+                    "good",
+                    "todo_write",
+                    json!({"items": [{"id": "R1", "text": "good row", "status": "pending"}]}),
+                ),
+            ),
+            (2, result("good", "todo_write", "ok", false)),
+            (
+                3,
+                call(
+                    "bad",
+                    "todo_write",
+                    json!({"items": [{"id": "R9", "text": "rejected row", "status": "pending"}]}),
+                ),
+            ),
+            (4, result("bad", "todo_write", "rejected", true)),
+        ];
+        let state = workflow_state(&items, Some("good row"));
+        assert_eq!(state.rows.len(), 1);
+        assert_eq!(state.rows[0].id, "R1", "errored todo_write must not count");
+    }
+
+    #[test]
+    fn edit_gate_blocks_until_matrix_ready() {
+        let mut state = WorkflowState::default();
+        let gate = state.edit_gate().expect("no rows blocks edits");
+        assert!(gate.contains("todo_write"), "{gate}");
+        assert!(gate.contains("matrix"), "{gate}");
+        state.rows = vec![row("R1", TodoStatus::Pending)];
+        state.rows[0].probe = None;
+        assert!(
+            state.edit_gate().is_some(),
+            "row without probe is no matrix"
+        );
+        state.rows[0].probe = Some("cargo test".to_string());
+        assert_eq!(state.edit_gate(), None);
+        // Phân loại production edit: scratch/.windagent/write_plan luôn được.
+        assert!(is_production_edit(
+            "write_file",
+            &json!({"path": "src/a.rs"})
+        ));
+        assert!(!is_production_edit(
+            "write_file",
+            &json!({"path": ".windagent/probe.py"})
+        ));
+        assert!(!is_production_edit(
+            "write_file",
+            &json!({"path": "/tmp/probe.py"})
+        ));
+        assert!(!is_production_edit(
+            "write_file",
+            &json!({"path": "/var/tmp/probe.py"})
+        ));
+        assert!(!is_production_edit("write_plan", &json!({"body": "x"})));
+        assert!(is_production_edit(
+            "apply_patch",
+            &json!({"patch": "*** Update File: src/a.rs\n@@\n-x\n+y\n"})
+        ));
+    }
+
+    #[test]
+    fn gate_note_names_uncovered_rows_once() {
+        let state = WorkflowState {
+            rows: vec![
+                row("R1", TodoStatus::Completed),
+                row("R2", TodoStatus::Completed),
+                row("R3", TodoStatus::Pending),
+            ],
+            uncovered_rows: vec!["R1".to_string(), "R2".to_string()],
+            open_rows: vec!["R3".to_string()],
+            ..WorkflowState::default()
+        };
+        let blocks = state.finish_blocks(false);
+        let note = state.finish_note(&blocks);
+        assert_eq!(note.matches("R1 (probe").count(), 1, "{note}");
+        assert_eq!(note.matches("R2 (probe").count(), 1, "{note}");
+        // Hard trước soft; budget-final chỉ giữ hàng mở + test hỏng mới.
+        assert!(blocks[0].hard);
+        let downgraded = state.finish_blocks(true);
+        assert!(
+            downgraded
+                .iter()
+                .all(|block| block.key.starts_with("open:")),
+            "{downgraded:?}"
+        );
+    }
+
+    #[test]
+    fn parse_failed_tests_covers_five_runners() {
+        let text = "FAILED tests/test_x.py::test_a - AssertionError\n\
+                    ERROR tests/test_x.py::test_b\n\
+                    --- FAIL: TestThing (0.00s)\n\
+                    test pkg::case ... FAILED\n\
+                    FAIL src/widget.spec.ts\n\
+                    ✕ renders the default theme (12 ms)\n\
+                    3 failed, 1 passed in 0.2s";
+        let names = parse_failed_tests(text);
+        assert!(
+            names.contains(&"tests/test_x.py::test_a".to_string()),
+            "{names:?}"
+        );
+        assert!(
+            names.contains(&"tests/test_x.py::test_b".to_string()),
+            "{names:?}"
+        );
+        assert!(names.contains(&"TestThing".to_string()), "{names:?}");
+        assert!(names.contains(&"pkg::case".to_string()), "{names:?}");
+        assert!(
+            names.contains(&"src/widget.spec.ts".to_string()),
+            "{names:?}"
+        );
+        assert!(
+            names.contains(&"renders the default theme".to_string()),
+            "{names:?}"
+        );
+        assert_eq!(parse_failed_tests("all green"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn new_failing_test_is_baseline_subtracted() {
+        let task = "cargo test passes after the fix";
+        let mut items = vec![
+            (
+                1,
+                call(
+                    "base",
+                    "run_command",
+                    json!({"command": "cargo test --lib"}),
+                ),
+            ),
+            (
+                2,
+                result(
+                    "base",
+                    "run_command",
+                    "exit code: 1\ntest old::case ... FAILED",
+                    false,
+                ),
+            ),
+            (
+                3,
+                call(
+                    "edit1",
+                    "edit",
+                    json!({"path": "src/a.rs", "old": "a", "new": "b"}),
+                ),
+            ),
+            (4, result("edit1", "edit", "ok", false)),
+            (
+                5,
+                call(
+                    "after",
+                    "run_command",
+                    json!({"command": "cargo test --lib"}),
+                ),
+            ),
+            (
+                6,
+                result(
+                    "after",
+                    "run_command",
+                    "exit code: 1\ntest old::case ... FAILED\n\
+                     test new::case ... FAILED",
+                    false,
+                ),
+            ),
+        ];
+        let state = workflow_state(&items, Some(task));
+        assert_eq!(state.new_failing_tests, vec!["new::case".to_string()]);
+        let blocks = state.finish_blocks(false);
+        assert!(
+            blocks.iter().any(|block| block.hard
+                && block.key.starts_with("new-failing:")
+                && block.text.contains("new::case")),
+            "{blocks:?}"
+        );
+        // Chạy lại xanh cùng lệnh thì test mới không còn hỏng.
+        items.push((
+            7,
+            call(
+                "green",
+                "run_command",
+                json!({"command": "cargo test --lib"}),
+            ),
+        ));
+        items.push((8, result("green", "run_command", "exit code: 0\nok", false)));
+        assert!(
+            workflow_state(&items, Some(task))
+                .new_failing_tests
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn review_state_join_maps_marker_classes() {
+        let marker = |verdict: &str| {
+            format!(
+                "REVIEW rev=2 verdict={verdict} findings=0 dropped=0 pre_existing=0 timeout=false"
+            )
+        };
+        let review_items = |text: &str| {
+            vec![
+                (1, call("edit1", "edit", json!({"path": "src/a.rs"}))),
+                (2, result("edit1", "edit", "ok", false)),
+                (3, call("rev1", "request_review", json!({}))),
+                (4, result("rev1", "request_review", text, false)),
+            ]
+        };
+        // Ready sau lần sửa cuối (seq 4 > 2) là Ready thật.
+        assert_eq!(
+            review_state_from_items(&review_items(&marker("ready")), Some(2)),
+            ReviewState::Ready { seq: 4 }
+        );
+        // Ready trước lần sửa sau đó là Stale.
+        assert_eq!(
+            review_state_from_items(&review_items(&marker("ready")), Some(9)),
+            ReviewState::Stale { seq: 4 }
+        );
+        assert_eq!(
+            review_state_from_items(&review_items(&marker("fix-first")), Some(2)),
+            ReviewState::FixFirst { seq: 4 }
+        );
+        assert_eq!(
+            review_state_from_items(&review_items("no marker here"), Some(2)),
+            ReviewState::MissingVerdict { seq: 4 }
+        );
+        assert_eq!(review_state_from_items(&[], Some(2)), ReviewState::None);
     }
 }

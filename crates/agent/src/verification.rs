@@ -29,8 +29,16 @@ use crate::session::Item;
 // ở đây vì nó được dựng từ ledger của module này.
 pub use crate::context::{PinnedState, pinned_state};
 
-/// Command text stored on a ledger entry is capped at this many chars.
+/// Command text is truncated to this many chars **when rendering** (M4
+/// P4.3/CT-4): ledger storage keeps the full command so probe matching and
+/// `fixed-by` rulings compare character-for-character.
 pub const MAX_COMMAND_CHARS: usize = 200;
+
+/// Render form of a stored command: truncated to [`MAX_COMMAND_CHARS`] chars.
+#[must_use]
+pub fn render_command(command: &str) -> String {
+    truncate_chars(command, MAX_COMMAND_CHARS)
+}
 
 /// Pipeline last stages whose exit code hides earlier stages (see module doc).
 const MASKING_LAST_STAGE: [&str; 8] =
@@ -59,8 +67,8 @@ pub enum VerificationSource {
 pub struct VerificationEntry {
     /// Sequence of the tool-result item.
     pub seq: u64,
-    /// Command as issued, capped at [`MAX_COMMAND_CHARS`] chars (P4.3 bỏ cap
-    /// lưu trữ, chỉ cap khi render).
+    /// Command as issued, full text (P4.3: cap [`MAX_COMMAND_CHARS`] chỉ áp
+    /// khi render qua [`render_command`]).
     pub command: String,
     /// Exit code parsed from the result, `None` on timeout / unknown.
     pub exit_code: Option<i64>,
@@ -225,11 +233,12 @@ fn entries_for(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> Vec<Verificat
                 continue;
             };
             let command = call_command(&call.arguments);
+            let masked = is_masked_command(&command);
             entries.push(VerificationEntry {
                 seq: outcome.seq,
-                command: truncate_chars(&command, MAX_COMMAND_CHARS),
+                command,
                 exit_code: parse_exit_code(&outcome.text),
-                masked: is_masked_command(&command),
+                masked,
                 source: VerificationSource::RunCommand,
                 artifact: None,
             });
@@ -1029,7 +1038,64 @@ pub fn budget_phase(step: usize, max_steps: usize) -> Option<BudgetPhase> {
     None
 }
 
+/// Đầu vào của [`budget_block_full`] (M4 P4.3/bảng quyết định overlap: một
+/// renderer duy nhất với context estimate/threshold, masked count và số
+/// bounce đã dùng). Trường `None`/mặc định vắng mặt ở đường interactive cũ.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BudgetBlockInput {
+    pub step: usize,
+    pub max_steps: usize,
+    pub stale_count: usize,
+    pub minutes_left: Option<u64>,
+    /// Ước lượng token của request hiện tại; `None` = không hiện dòng context.
+    pub context_tokens: Option<u64>,
+    /// Ngưỡng compact để đối chiếu (`Context: ~Xk / compact at Yk`).
+    pub compact_tokens: Option<u64>,
+    /// Số tool result đang bị chiếu che (projection) của lượt.
+    pub masked_count: usize,
+    /// Tổng bounce hard/soft mà finish gate đã dùng trong lượt.
+    pub hard_bounces: u8,
+    pub soft_bounces: u8,
+}
+
 /// Ephemeral budget block for one request, `None` during the first half.
+/// Autonomous dùng bản đầy đủ (context pressure + bounce counts); khi không
+/// có trường phụ, output giữ nguyên từng byte của đường cũ.
+#[must_use]
+pub fn budget_block_full(input: &BudgetBlockInput) -> Option<String> {
+    let phase = budget_phase(input.step, input.max_steps)?;
+    let deadline = input
+        .minutes_left
+        .map_or_else(String::new, |mins| format!(" About {mins} min left."));
+    let pressure = match input.context_tokens {
+        Some(tokens) => {
+            let compact = input.compact_tokens.unwrap_or(0);
+            format!(
+                " Context: ~{}k est. tokens (compact at {}k), {} masked result(s); \
+                 bounces: hard {}, soft {}.",
+                (tokens + 500) / 1_000,
+                (compact + 500) / 1_000,
+                input.masked_count,
+                input.hard_bounces,
+                input.soft_bounces,
+            )
+        }
+        None => String::new(),
+    };
+    Some(format!(
+        "<budget>Step {step}/{max_steps}. Phase: {phase}. {guidance} \
+         Stale: {stale_count} edited files without a passing check after them.{pressure} \
+         {deadline} Do not mention this block.</budget>",
+        step = input.step,
+        max_steps = input.max_steps,
+        phase = phase.label(),
+        guidance = phase.guidance(),
+        stale_count = input.stale_count,
+    ))
+}
+
+/// Ephemeral budget block for one request, `None` during the first half.
+/// Đường cũ (interactive/`finish_gate`): không có trường context pressure.
 #[must_use]
 pub fn budget_block(
     step: usize,
@@ -1037,15 +1103,13 @@ pub fn budget_block(
     stale_count: usize,
     minutes_left: Option<u64>,
 ) -> Option<String> {
-    let phase = budget_phase(step, max_steps)?;
-    let deadline = minutes_left.map_or_else(String::new, |mins| format!(" About {mins} min left."));
-    Some(format!(
-        "<budget>Step {step}/{max_steps}. Phase: {phase}. {guidance} \
-         Stale: {stale_count} edited files without a passing check after them. \
-         {deadline} Do not mention this block.</budget>",
-        phase = phase.label(),
-        guidance = phase.guidance(),
-    ))
+    budget_block_full(&BudgetBlockInput {
+        step,
+        max_steps,
+        stale_count,
+        minutes_left,
+        ..BudgetBlockInput::default()
+    })
 }
 
 /// Ephemeral final message sent with the last allowed step.
@@ -1668,5 +1732,62 @@ mod tests {
             Some("out of time".to_string())
         );
         assert_eq!(review_skipped_reason("nothing here"), None);
+    }
+
+    // --- M4 P4.3: budget block đầy đủ + ledger lệnh đầy đủ -----------------
+
+    #[test]
+    fn budget_block_includes_context_pressure() {
+        let block = budget_block_full(&BudgetBlockInput {
+            step: 60,
+            max_steps: 100,
+            stale_count: 1,
+            minutes_left: Some(20),
+            context_tokens: Some(121_400),
+            compact_tokens: Some(130_000),
+            masked_count: 3,
+            hard_bounces: 2,
+            soft_bounces: 1,
+        })
+        .expect("block at step 60");
+        assert!(block.contains("Context: ~121k est. tokens"), "{block}");
+        assert!(block.contains("compact at 130k"), "{block}");
+        assert!(block.contains("3 masked result(s)"), "{block}");
+        assert!(block.contains("bounces: hard 2, soft 1"), "{block}");
+        assert!(block.contains("Stale: 1 edited files"), "{block}");
+        // Đường cũ không có trường phụ: giữ nguyên byte cũ.
+        let legacy = budget_block(60, 100, 1, Some(20)).expect("legacy block");
+        assert!(!legacy.contains("Context:"), "{legacy}");
+        assert!(
+            legacy.starts_with("<budget>Step 60/100. Phase: IMPLEMENT."),
+            "{legacy}"
+        );
+    }
+
+    #[test]
+    fn ledger_keeps_full_command_and_render_truncates() {
+        let long = format!("cargo test --lib {}", "x".repeat(300));
+        let items = vec![
+            (
+                1,
+                call("c1", "run_command", serde_json::json!({"command": long})),
+            ),
+            (
+                2,
+                result("c1", "run_command", "exit code: 0; 1.0s; 1 byte\nok", false),
+            ),
+        ];
+        let entries = verification_entries(&items, &turn());
+        assert_eq!(entries.len(), 1);
+        assert_eq!(
+            entries[0].command.chars().count(),
+            long.chars().count(),
+            "storage must keep the full command"
+        );
+        assert_eq!(
+            render_command(&entries[0].command).chars().count(),
+            MAX_COMMAND_CHARS,
+            "render truncates to the display cap"
+        );
     }
 }

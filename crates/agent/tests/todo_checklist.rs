@@ -56,7 +56,12 @@ async fn run_todo(
 ) -> (String, bool) {
     let gateway = ScriptedGateway::new();
     gateway.push(one_call("todo-1", "todo_write", json!({"items": items})));
-    gateway.push(text_reply("done"));
+    // Từ P4.3, todo được chấp nhận (còn hàng mở) thì bare text đi qua submit
+    // nudge + các trần bounce của finish pipeline trước khi hoàn tất; thừa
+    // cũng không sao vì turn kết thúc sớm hơn.
+    for _ in 0..8 {
+        gateway.push(text_reply("done"));
+    }
 
     let turn = session.prompt(prompt(task), None).await.expect("prompt");
     let outcome = session

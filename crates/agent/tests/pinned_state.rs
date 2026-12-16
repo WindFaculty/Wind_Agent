@@ -346,7 +346,14 @@ fn caps_task_checks_and_rendered_block() {
     assert!(task.ends_with("TAIL"), "tail must survive the cap");
     assert_eq!(pinned.last_checks.len(), 8, "last 8 checks across turns");
     assert_eq!(pinned.last_checks[0].command, "cargo test-2");
-    assert_eq!(pinned.last_checks[7].command.chars().count(), 200);
+    // M4 P4.3/CT-4: storage giữ lệnh đầy đủ; trần 200 ký tự chỉ áp khi render.
+    assert_eq!(pinned.last_checks[7].command.chars().count(), 300);
+    assert_eq!(
+        windagent_agent::verification::render_command(&pinned.last_checks[7].command)
+            .chars()
+            .count(),
+        200
+    );
     assert!(
         pinned.render().chars().count() <= 6_000,
         "rendered block must stay within the cap"
