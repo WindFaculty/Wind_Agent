@@ -438,6 +438,9 @@ pub struct Session {
     finish_gate: AtomicBool,
     /// Per-turn wall-clock budget in seconds (Brief I); 0 = no deadline.
     turn_deadline_secs: AtomicU64,
+    /// Mẫu nhiệt cho model call (P5.4); `None` = mặc định của provider
+    /// (hành vi hiện tại). Host đặt từ `WINDAGENT_TEMPERATURE`.
+    temperature: Mutex<Option<f32>>,
     /// Background-run options (DES-G5-306); `None` for interactive sessions.
     background: Mutex<Option<crate::permission::BackgroundOptions>>,
     /// First background `NeedsApproval` verdict of the current turn.
@@ -534,6 +537,7 @@ impl Session {
             memory_enabled: AtomicBool::new(true),
             finish_gate: AtomicBool::new(finish_gate_from_env()),
             turn_deadline_secs: AtomicU64::new(turn_deadline_from_env()),
+            temperature: Mutex::new(None),
             background: Mutex::new(None),
             background_pending: Mutex::new(None),
             usage_input_total: AtomicU64::new(0),
@@ -792,6 +796,7 @@ impl Session {
             memory_enabled: AtomicBool::new(true),
             finish_gate: AtomicBool::new(finish_gate_from_env()),
             turn_deadline_secs: AtomicU64::new(turn_deadline_from_env()),
+            temperature: Mutex::new(None),
             background: Mutex::new(None),
             background_pending: Mutex::new(None),
             usage_input_total: AtomicU64::new(0),
@@ -1762,6 +1767,23 @@ impl Session {
     pub fn set_turn_deadline_secs(&self, secs: Option<u64>) {
         self.turn_deadline_secs
             .store(secs.unwrap_or(0), Ordering::SeqCst);
+    }
+
+    /// Mẫu nhiệt cho model call (P5.4); `None` = mặc định của provider,
+    /// hành vi hiện tại. Host đặt qua [`Self::set_temperature`] từ
+    /// `WINDAGENT_TEMPERATURE`; giá trị ngoài `0..=2` bị bỏ qua cả ở đây
+    /// (giữ giá trị cũ) lẫn ở host (ghi log rồi bỏ qua).
+    #[must_use]
+    pub fn temperature(&self) -> Option<f32> {
+        self.temperature.lock().ok().and_then(|slot| *slot)
+    }
+
+    pub fn set_temperature(&self, temperature: Option<f32>) {
+        let valid =
+            temperature.is_none_or(|value| value.is_finite() && (0.0..=2.0).contains(&value));
+        if valid && let Ok(mut slot) = self.temperature.lock() {
+            *slot = temperature;
+        }
     }
 
     /// Default timeout for `run_command` calls that omit `timeout_s`
@@ -5574,5 +5596,28 @@ mod tests {
             assert_eq!(items[0].update, expected);
             loaded.close().await.expect("close");
         }
+    }
+
+    #[tokio::test]
+    async fn temperature_round_trip() {
+        let (dir, workspace) = test_workspace();
+        let (session, _) =
+            create_test_session(workspace, dir.path().join("temperature.jsonl"), None).await;
+        // Mặc định `None` = hành vi cũ (model request không gửi temperature).
+        assert_eq!(session.temperature(), None);
+        session.set_temperature(Some(0.7));
+        assert_eq!(session.temperature(), Some(0.7));
+        // Ngoài khoảng 0..=2 (kể cả NaN/vô cực) bị bỏ qua, giữ giá trị cũ.
+        for invalid in [Some(2.5), Some(-0.1), Some(f32::NAN), Some(f32::INFINITY)] {
+            session.set_temperature(invalid);
+            assert_eq!(session.temperature(), Some(0.7), "invalid {invalid:?}");
+        }
+        session.set_temperature(Some(0.0));
+        assert_eq!(session.temperature(), Some(0.0));
+        session.set_temperature(Some(2.0));
+        assert_eq!(session.temperature(), Some(2.0));
+        session.set_temperature(None);
+        assert_eq!(session.temperature(), None);
+        session.close().await.expect("close");
     }
 }

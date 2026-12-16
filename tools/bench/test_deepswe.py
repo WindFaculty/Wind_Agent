@@ -936,6 +936,252 @@ class TokenAggregationTest(unittest.TestCase):
             self.assertIn("tool-result share of item bytes", text)
 
 
+class CandidateVariantTest(unittest.TestCase):
+    """P5.4: prompt variants cycle by index and append; baseline appends nothing."""
+
+    def test_variants_cycle_and_append(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = deepswe.agent_prompt(fake_task(Path(td)))
+        with mock.patch.dict(os.environ, {}, clear=True):
+            name0, text0 = deepswe.candidate_variant(0)
+            name1, text1 = deepswe.candidate_variant(1)
+            name2, text2 = deepswe.candidate_variant(2)
+            self.assertEqual((name0, text0), ("baseline", ""))
+            self.assertEqual(name1, "localise-first")
+            self.assertIn("location table", text1)
+            self.assertEqual(name2, "adversarial")
+            self.assertIn("hostile case", text2)
+            # Cycle: index 3 wraps to baseline, whose prompt is the base prompt.
+            self.assertEqual(deepswe.candidate_variant(3), (name0, text0))
+            self.assertEqual(base + text0, base)
+            self.assertIn(text1, base + "\n\n" + text1)
+            self.assertEqual([deepswe.candidate_temperature(i) for i in range(4)],
+                             [0.0, 0.7, 1.0, 0.0])
+        # Env overrides: temperatures outside 0..=2 are dropped, names cycle.
+        with mock.patch.dict(os.environ,
+                             {"DEEPSWE_CANDIDATE_TEMPERATURES": "0.2,9,1.5",
+                              "DEEPSWE_CANDIDATE_VARIANTS": "baseline,adversarial"}):
+            self.assertEqual([deepswe.candidate_temperature(i) for i in range(3)],
+                             [0.2, 1.5, 0.2])
+            self.assertEqual(deepswe.candidate_variant(1)[0], "adversarial")
+            self.assertEqual(deepswe.candidate_variant(2)[0], "baseline")
+
+
+class BudgetSplitTest(unittest.TestCase):
+    """P5.4: A5 vectors — 90 min K=2: 4500 s parallel / 2250 s sequential."""
+
+    def test_parallel_and_sequential_splits(self):
+        self.assertEqual(deepswe.budget_split(90, 2, True), 4500)
+        self.assertEqual(deepswe.budget_split(90, 2, False), 2250)
+        self.assertEqual(deepswe.budget_split(120, 2, True), 6300)
+        self.assertEqual(deepswe.budget_split(120, 2, False), 3150)
+        self.assertEqual(deepswe.budget_split(120, 3, True), 6300)
+        self.assertEqual(deepswe.budget_split(120, 3, False), 2100)
+        # K=1 reserves nothing for selection.
+        self.assertEqual(deepswe.budget_split(120, 1, False), 7200)
+        with self.assertRaises(ValueError):
+            deepswe.budget_split(10, 2, False)  # reserve eats the whole budget
+
+    def test_plan_resolution_and_env(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            plan = deepswe.resolve_candidate_plan(None, 90)
+            self.assertEqual((plan["k"], plan["parallel"], plan["per_candidate_secs"]),
+                             (2, False, 2250))
+            self.assertEqual(plan["reserve_secs"], deepswe.SELECT_RESERVE_SECS)
+        with mock.patch.dict(os.environ,
+                             {"DEEP_CANDIDATES": "3", "DEEP_CANDIDATES_PARALLEL": "1",
+                              "DEEPSWE_SELECT_TIMEOUT_SECS": "300"}):
+            plan = deepswe.resolve_candidate_plan(None, 120)
+            self.assertEqual((plan["k"], plan["parallel"], plan["per_candidate_secs"]),
+                             (3, True, 6900))
+        with self.assertRaises(ValueError):
+            deepswe.resolve_candidate_plan(3, 90)  # K=3 needs >= 120 min
+        with self.assertRaises(ValueError):
+            deepswe.resolve_candidate_plan(4, 120)  # max 3
+
+
+class CandidateEnvTest(unittest.TestCase):
+    """P5.4: per-candidate dirs/settings are distinct; deadline+temperature ride along."""
+
+    def test_distinct_dirs_and_model_settings(self):
+        run = Path("runs") / "some-task"
+        dirs = [deepswe._candidate_dirs(run, i) for i in range(2)]
+        with mock.patch.dict(os.environ, {}, clear=True):
+            envs = [deepswe._candidate_env(
+                "some-task", d, 1800, 2250, 1800, None, Path("setup.sh"),
+                deepswe.candidate_temperature(i), 6) for i, d in enumerate(dirs)]
+        for key in ("DEEP_WS", "DEEP_OUT", "DEEP_VM_DATA_ROOT"):
+            self.assertNotEqual(envs[0][key], envs[1][key], key)
+            self.assertTrue(envs[0][key].startswith(str(run / "candidate-0")), key)
+        self.assertEqual(envs[0]["DEEP_MODEL"], deepswe.MODEL)
+        self.assertEqual(envs[1]["DEEP_MODEL"], deepswe.MODEL)
+        for env in envs:
+            self.assertEqual(env["DEEP_TIMEOUT_SECS"], "2250")
+            self.assertIn("WINDAGENT_TURN_DEADLINE_SECS=2250", env["DEEP_HOST_ENV"])
+        self.assertTrue(envs[0]["DEEP_HOST_ENV"].endswith("WINDAGENT_TEMPERATURE=0"))
+        self.assertTrue(envs[1]["DEEP_HOST_ENV"].endswith("WINDAGENT_TEMPERATURE=0.7"))
+        self.assertNotEqual(envs[0]["DEEP_PROMPT_FILE"], envs[1]["DEEP_PROMPT_FILE"])
+
+
+class DiskGuardTest(unittest.TestCase):
+    """P5.4: no headroom (K x scratch + 20 GiB) refuses before any harness run."""
+
+    def test_refuses_when_no_headroom(self):
+        from collections import namedtuple
+        usage = namedtuple("usage", ["total", "used", "free"])(10 ** 12, 0, 0)
+        with tempfile.TemporaryDirectory() as td:
+            run = Path(td)
+            with mock.patch.object(deepswe.shutil, "disk_usage", return_value=usage):
+                with self.assertRaises(RuntimeError) as cm:
+                    deepswe._ensure_disk_headroom(run, 2, 6)
+                self.assertIn("disk guard", str(cm.exception))
+
+                task = fake_task(Path(td))
+                harness = mock.Mock(return_value={})
+                with mock.patch.object(deepswe, "RUNS", Path(td) / "runs"), \
+                        mock.patch.object(deepswe, "HOME", Path(td)), \
+                        mock.patch.object(deepswe, "load_task", return_value=task), \
+                        mock.patch.object(deepswe, "ensure_template", return_value=Path(td) / "tpl"), \
+                        mock.patch.object(deepswe, "prepare_snapshot",
+                                          side_effect=lambda t, target: target), \
+                        mock.patch.object(deepswe, "run_harness", harness), \
+                        mock.patch.dict(os.environ, {}, clear=True):
+                    with self.assertRaises(RuntimeError):
+                        deepswe._run_task("some-task", 7200, 1800, 1800, False, False,
+                                          candidates=2, budget_min=90)
+                harness.assert_not_called()
+
+
+class RunTaskCandidatesTest(unittest.TestCase):
+    """P5.4: two candidates run with distinct everything, then the P5.5
+    selection env is handed to eval; K=1 reproduces the legacy single run."""
+
+    def _run(self, td: Path, candidates: int, budget_min: int, agent_timeout=7200,
+             extra_env: dict | None = None):
+        from collections import namedtuple
+        task = fake_task(td)
+        tests = task["dir"] / "tests"
+        tests.mkdir()
+        (tests / "test.sh").write_text("true\n", encoding="utf-8")
+        envs = []
+
+        def fake_harness(env, log_path):
+            envs.append(dict(env))
+            out = Path(env["DEEP_OUT"])
+            out.mkdir(parents=True, exist_ok=True)
+            if "DEEP_EVAL_FILE" in env:
+                reward = {"reward": 0, "f2p_passed": 1, "f2p_total": 1,
+                          "p2p_passed": 0, "p2p_total": 0}
+                (out / "eval.out").write_text(
+                    "__REWARD_JSON_BEGIN__\n" + json.dumps(reward) +
+                    "\n__REWARD_JSON_END__\n", encoding="utf-8")
+                return {"phases": {"eval": {"elapsed_secs": 10.0}}}
+            (out / "session.jsonl").write_text(session_line(10) + "\n", encoding="utf-8")
+            (out / "subagent-child.jsonl").write_text(session_line(5) + "\n", encoding="utf-8")
+            return {"turn": {"state": "completed"}, "agent_elapsed_secs": 3.0,
+                    "phases": {"guest_patch": {"exit": 1}}}
+
+        def fake_prepare(_task, target):
+            target.mkdir(parents=True, exist_ok=True)
+            (target / "f.txt").write_text("x\n", encoding="utf-8")
+            return target
+
+        free = namedtuple("usage", ["total", "used", "free"])(10 ** 15, 0, 10 ** 15)
+        runs = td / "runs"
+        with mock.patch.object(deepswe, "RUNS", runs), \
+                mock.patch.object(deepswe, "RESULTS", runs / "results.jsonl"), \
+                mock.patch.object(deepswe, "HOME", td), \
+                mock.patch.object(deepswe, "load_task", return_value=task), \
+                mock.patch.object(deepswe, "ensure_template",
+                                  return_value=td / "tpl"), \
+                mock.patch.object(deepswe, "prepare_snapshot",
+                                  side_effect=fake_prepare), \
+                mock.patch.object(deepswe, "run_harness",
+                                  side_effect=fake_harness), \
+                mock.patch.object(deepswe, "_host_patch",
+                                  side_effect=lambda ws: "patch-1\n" if "candidate-1" in str(ws) else "patch-0\n"), \
+                mock.patch.object(deepswe.shutil, "disk_usage", return_value=free), \
+                mock.patch.dict(os.environ, extra_env or {}, clear=True):
+            rec = deepswe._run_task("some-task", agent_timeout, 1800, 1800, False, False,
+                                    candidates=candidates, budget_min=budget_min)
+        run_dir = runs / "some-task"
+        agent_envs = [e for e in envs if "DEEP_EVAL_FILE" not in e]
+        snapshot = {
+            "base_prompt": deepswe.agent_prompt(task),
+            "prompts": [Path(e["DEEP_PROMPT_FILE"]).read_text(encoding="utf-8")
+                        for e in agent_envs],
+            "model_patch": (run_dir / "model.patch").read_text(encoding="utf-8"),
+            "patch_files_exist": [Path(c["patch_path"]).exists()
+                                  for c in rec.get("candidates", [])],
+        }
+        return rec, envs, run_dir, task, snapshot
+
+    def test_two_candidates_then_selection_env(self):
+        with tempfile.TemporaryDirectory() as td:
+            rec, envs, run_dir, task, snap = self._run(Path(td), candidates=2, budget_min=90)
+        agent_envs = [e for e in envs if "DEEP_EVAL_FILE" not in e]
+        eval_envs = [e for e in envs if "DEEP_EVAL_FILE" in e]
+        self.assertEqual(len(agent_envs), 2)
+        self.assertEqual(len(eval_envs), 1)
+        for key in ("DEEP_WS", "DEEP_OUT", "DEEP_VM_DATA_ROOT", "DEEP_PROMPT_FILE"):
+            self.assertEqual(len({e[key] for e in agent_envs}), 2, key)
+        for env in agent_envs:  # sequential 90 min: (5400 - 900) / 2
+            self.assertEqual(env["DEEP_TIMEOUT_SECS"], "2250")
+            self.assertIn("WINDAGENT_TURN_DEADLINE_SECS=2250", env["DEEP_HOST_ENV"])
+        self.assertTrue(agent_envs[0]["DEEP_HOST_ENV"].endswith("WINDAGENT_TEMPERATURE=0"))
+        self.assertTrue(agent_envs[1]["DEEP_HOST_ENV"].endswith("WINDAGENT_TEMPERATURE=0.7"))
+        self.assertEqual(snap["prompts"][0], snap["base_prompt"])
+        self.assertIn("location table", snap["prompts"][1])
+
+        # Every candidate patch is collected; candidate 0 fronts the legacy
+        # fields (and the graded patch) until P5.5 selection lands.
+        self.assertEqual([c["variant"] for c in rec["candidates"]],
+                         ["baseline", "localise-first"])
+        self.assertEqual([c["temperature"] for c in rec["candidates"]], [0.0, 0.7])
+        self.assertEqual([c["patch_bytes"] for c in rec["candidates"]], [8, 8])
+        self.assertEqual(snap["patch_files_exist"], [True, True])
+        self.assertEqual(rec["selection"]["candidate_patches"],
+                         [c["patch_path"] for c in rec["candidates"]])
+        self.assertEqual(rec["budget"]["per_candidate_secs"], 2250)
+        self.assertEqual(snap["model_patch"], "patch-0\n")
+        # usage_all_attempts sums parent + review-child logs of both candidates.
+        self.assertEqual(rec["usage_all_attempts"]["input"], 2 * (10 + 5))
+
+        # P5.5 hook: eval harness receives candidate dirs + the reserve.
+        sel_dirs = eval_envs[0]["DEEP_SELECT_DIRS"].split(os.pathsep)
+        self.assertEqual(sel_dirs, [str(run_dir / "candidate-0"), str(run_dir / "candidate-1")])
+        self.assertEqual(eval_envs[0]["DEEP_SELECT_TIMEOUT_SECS"], "900")
+
+    def test_parallel_candidates_get_full_window(self):
+        with tempfile.TemporaryDirectory() as td:
+            rec, envs, _run_dir, _task, _snap = self._run(
+                Path(td), candidates=2, budget_min=90,
+                extra_env={"DEEP_CANDIDATES_PARALLEL": "1"})
+        agent_envs = [e for e in envs if "DEEP_EVAL_FILE" not in e]
+        self.assertEqual(len(agent_envs), 2)
+        for env in agent_envs:  # parallel: each gets budget*60 - reserve = 4500 s
+            self.assertEqual(env["DEEP_TIMEOUT_SECS"], "4500")
+            self.assertIn("WINDAGENT_TURN_DEADLINE_SECS=4500", env["DEEP_HOST_ENV"])
+        self.assertTrue(rec["budget"]["parallel"])
+        self.assertEqual(rec["budget"]["per_candidate_secs"], 4500)
+
+    def test_k1_reproduces_legacy_single_run(self):
+        with tempfile.TemporaryDirectory() as td:
+            rec, envs, run_dir, _task, _snap = self._run(Path(td), candidates=1, budget_min=120)
+        agent_envs = [e for e in envs if "DEEP_EVAL_FILE" not in e]
+        eval_envs = [e for e in envs if "DEEP_EVAL_FILE" in e]
+        self.assertEqual(len(agent_envs), 1)
+        env = agent_envs[0]
+        self.assertEqual(env["DEEP_OUT"], str(run_dir / "agent-out"))
+        self.assertEqual(env["DEEP_WS"], str(run_dir / "agent-ws"))
+        self.assertEqual(env["DEEP_VM_DATA_ROOT"], str(run_dir / "vm-agent"))
+        self.assertEqual(env["DEEP_TIMEOUT_SECS"], "7200")  # --agent-timeout, no reserve
+        self.assertNotIn("WINDAGENT_TEMPERATURE", env["DEEP_HOST_ENV"])
+        self.assertNotIn("DEEP_SELECT_DIRS", eval_envs[0])
+        for key in ("candidates", "selection", "budget"):
+            self.assertNotIn(key, rec)
+
+
 class RmtreeTest(unittest.TestCase):
     def test_rmtree_failure_is_non_fatal(self):
         with tempfile.TemporaryDirectory() as td:
