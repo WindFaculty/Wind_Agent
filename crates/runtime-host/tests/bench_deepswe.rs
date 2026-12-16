@@ -195,6 +195,21 @@ fn pause_enabled(value: Option<&str>) -> bool {
     value.is_none_or(|v| v.trim() != "0")
 }
 
+/// Stall watchdog (smoke run 2026-12-16): a session whose log stopped
+/// growing for `stall_secs` while its turn is still open is wedged - two
+/// real-VM runs sat idle ~45 min with no session event until the active
+/// deadline. `0` disables the watchdog.
+fn session_stalled(idle: Duration, stall_secs: u64) -> bool {
+    stall_secs > 0 && idle >= Duration::from_secs(stall_secs)
+}
+
+/// Byte length of the live session log, `0` when it is not there yet.
+fn session_log_len(profile_root: &Path, session_id: &str) -> u64 {
+    find_session_jsonl(profile_root, session_id)
+        .and_then(|path| std::fs::metadata(path).ok())
+        .map_or(0, |meta| meta.len())
+}
+
 /// Params của `session/new` cho bench (P4.5): phiên bench luôn là
 /// autonomous (`SessionMode::Autonomous`, serialized `autonomous`) để
 /// workflow gate chạy; mọi field còn lại giữ nguyên như cũ. Thuần theo
@@ -1401,6 +1416,9 @@ fn deepswe_bench_one() {
     let pause_on = pause_enabled(std::env::var("DEEP_PAUSE_ON_PROVIDER_WAIT").ok().as_deref());
     let wall_cap_secs = parse_secs("DEEP_WALL_CAP_SECS", timeout.saturating_mul(2));
     let turn_retries_max = parse_secs("DEEP_TURN_RETRIES", 6);
+    // Above the gateway retry budgets (600 s / 900 s) and any single
+    // run_command, so only a wedged session trips it.
+    let stall_secs = parse_secs("DEEP_STALL_SECS", 1200);
     let host_env = parse_deep_host_env(std::env::var("DEEP_HOST_ENV").ok().as_deref());
     let select_timeout_secs = parse_secs("DEEP_SELECT_TIMEOUT_SECS", 900);
     let analyze_selection = std::env::var_os("DEEP_ANALYZE_SELECTION")
@@ -2028,6 +2046,8 @@ fn deepswe_bench_one() {
                 };
                 let turn_id = host.prompt(&session_id, &text);
                 let mut last_copy = Instant::now();
+                let mut last_log_len = session_log_len(profile.root(), &session_id);
+                let mut last_activity = Instant::now();
                 // Wait in ~15 s slices so the active-time clock can re-read
                 // provider waits from the live session log and extend the
                 // deadline (never past the wall cap); artifacts are copied
@@ -2049,6 +2069,19 @@ fn deepswe_bench_one() {
                         } else {
                             "active_limit"
                         });
+                        break 'wait;
+                    }
+                    let log_len = session_log_len(profile.root(), &session_id);
+                    if log_len != last_log_len {
+                        last_log_len = log_len;
+                        last_activity = now;
+                    }
+                    if session_stalled(last_activity.elapsed(), stall_secs) {
+                        eprintln!(
+                            "deepswe: session log idle for {stall_secs}s with the turn still open; \
+                             cancelling it as stalled"
+                        );
+                        timeout_reason = Some("stalled");
                         break 'wait;
                     }
                     let slice = Duration::from_secs(15).min(deadline - now);
@@ -2084,6 +2117,7 @@ fn deepswe_bench_one() {
                     let update = &message["params"]["update"];
                     if update["type"] == "permission_requested" {
                         permissions += 1;
+                        last_activity = Instant::now();
                         let _ = host.request_with_timeout(
                             "permission/respond",
                             json!({
@@ -2431,6 +2465,24 @@ fn approx(got: f64, expected: f64) {
         (got - expected).abs() < 0.001,
         "got {got}, expected {expected}"
     );
+}
+
+#[test]
+fn session_stall_watchdog_threshold() {
+    assert!(!session_stalled(Duration::from_secs(1199), 1200));
+    assert!(session_stalled(Duration::from_secs(1200), 1200));
+    // 0 disables the watchdog.
+    assert!(!session_stalled(Duration::from_secs(86_400), 0));
+}
+
+#[test]
+fn session_log_len_reads_the_live_log() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    assert_eq!(session_log_len(dir.path(), "s1"), 0);
+    let sessions = dir.path().join("sessions").join("2026");
+    std::fs::create_dir_all(&sessions).expect("sessions dir");
+    std::fs::write(sessions.join("s1.jsonl"), b"{}\n{}\n").expect("log");
+    assert_eq!(session_log_len(dir.path(), "s1"), 6);
 }
 
 #[test]
