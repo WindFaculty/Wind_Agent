@@ -755,6 +755,38 @@ def _setup_snapshot_dir(run_dir: Path) -> Path | None:
     return run_dir / "setup-snapshot"
 
 
+def _dir_bytes(path: Path) -> int:
+    total = 0
+    for root, _dirs, files in os.walk(_long(path)):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def _cleanup_setup_snapshot(run_dir: Path, result_rec: dict, keep_vm: bool) -> None:
+    """Remove <run>/setup-snapshot once grading is done (~6 GiB per task).
+
+    Runs only after an eval with eval_status "valid": a skipped, never-ran
+    or invalid eval keeps the snapshot so a retry or --eval-only rerun can
+    still reuse it. --keep-vm or DEEP_KEEP_SETUP_SNAPSHOT=1 keeps it too.
+    The outcome is recorded under result_rec["setup_snapshot"]."""
+    snap = run_dir / "setup-snapshot"
+    if not snap.exists() or result_rec.get("eval_status") != "valid":
+        return
+    info = result_rec.setdefault("setup_snapshot", {"dir": str(snap)})
+    if keep_vm or os.environ.get("DEEP_KEEP_SETUP_SNAPSHOT") == "1":
+        info["removed"] = False
+        return
+    size = _dir_bytes(snap)
+    rmtree(snap)
+    info["removed"] = not snap.exists()
+    info["freed_bytes"] = size if info["removed"] else 0
+    log(f"setup snapshot removed={info['removed']} freed={size / 2**30:.1f} GiB: {snap}")
+
+
 def _num_or_none(value) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
@@ -2194,6 +2226,7 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
         if not keep_vm:
             rmtree(run_dir / "vm-eval")
 
+    _cleanup_setup_snapshot(run_dir, result_rec, keep_vm)
     (run_dir / "result.json").write_text(json.dumps(result_rec, indent=1, ensure_ascii=False), encoding="utf-8")
     if not eval_only:
         RUNS.mkdir(parents=True, exist_ok=True)

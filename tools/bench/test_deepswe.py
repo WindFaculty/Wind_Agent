@@ -1432,6 +1432,56 @@ class RmtreeTest(unittest.TestCase):
             self.assertTrue(victim.exists())
 
 
+class SetupSnapshotCleanupTests(unittest.TestCase):
+    def _snap(self, run_dir):
+        snap = run_dir / "setup-snapshot"
+        (snap / "work" / "deep").mkdir(parents=True)
+        (snap / "meta.json").write_text("{}", encoding="utf-8")
+        (snap / "scratch.ext4").write_bytes(b"x" * 1000)
+        (snap / "work" / "deep" / "f.txt").write_text("abc", encoding="utf-8")
+        return snap
+
+    def test_removed_after_valid_eval(self):
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            snap = self._snap(run_dir)
+            rec = {"eval_status": "valid", "setup_snapshot": {"dir": str(snap), "prepared": True}}
+            with mock.patch.dict(os.environ, {}, clear=True):
+                deepswe._cleanup_setup_snapshot(run_dir, rec, keep_vm=False)
+            self.assertFalse(snap.exists())
+        self.assertTrue(rec["setup_snapshot"]["removed"])
+        self.assertTrue(rec["setup_snapshot"]["prepared"])
+        self.assertEqual(rec["setup_snapshot"]["freed_bytes"], 1000 + 2 + 3)
+
+    def test_kept_when_eval_not_valid(self):
+        for status in ("invalid", "skipped", None):
+            with tempfile.TemporaryDirectory() as td:
+                run_dir = Path(td)
+                snap = self._snap(run_dir)
+                rec = {} if status is None else {"eval_status": status}
+                with mock.patch.dict(os.environ, {}, clear=True):
+                    deepswe._cleanup_setup_snapshot(run_dir, rec, keep_vm=False)
+                self.assertTrue((snap / "meta.json").exists(), status)
+                self.assertNotIn("setup_snapshot", rec)
+
+    def test_kept_with_keep_vm_or_env(self):
+        for keep_vm, env in ((True, {}), (False, {"DEEP_KEEP_SETUP_SNAPSHOT": "1"})):
+            with tempfile.TemporaryDirectory() as td:
+                run_dir = Path(td)
+                snap = self._snap(run_dir)
+                rec = {"eval_status": "valid"}
+                with mock.patch.dict(os.environ, env, clear=True):
+                    deepswe._cleanup_setup_snapshot(run_dir, rec, keep_vm=keep_vm)
+                self.assertTrue((snap / "meta.json").exists())
+                self.assertFalse(rec["setup_snapshot"]["removed"])
+
+    def test_no_snapshot_is_a_no_op(self):
+        with tempfile.TemporaryDirectory() as td:
+            rec = {"eval_status": "valid"}
+            deepswe._cleanup_setup_snapshot(Path(td), rec, keep_vm=False)
+        self.assertNotIn("setup_snapshot", rec)
+
+
 if __name__ == "__main__":
     unittest.main()
 
