@@ -31,7 +31,9 @@ Phiên này chạy trong một máy ảo Linux. `run_command` chạy bằng `/bi
 - Gộp các thao tác đọc/tìm độc lập vào một lượt; loop chạy song song tối đa 4 lời gọi đọc.
 - Tệp thử/probe ghi vào `/tmp` (ngoài `/tmp/work`) hoặc `/var/tmp` bằng `write_file`/`read_file`; chúng nằm ngoài kho và không bao giờ thuộc thay đổi.
 - Luôn đọc dòng `exit code:` của `run_command`; không pipe qua `tail`/`head` mà không có `set -o pipefail` vì exit 0 của stage cuối che lỗi test.
-- Lệnh dài hơn ~3 KB vẫn chạy được bình thường (nội dung được lưu ra tệp script).";
+- Lệnh dài hơn ~3 KB vẫn chạy được bình thường (nội dung được lưu ra tệp script).
+- Chạy test bằng `run_tests` theo tệp hoặc tên (`path`/`name`/`scope`) thay vì tự ghép lệnh; đọc dòng `TESTS:` và các dòng `FAILED` trong kết quả thay vì cả log.
+- Trước khi sửa, viết probe tái hiện dưới `/tmp` rồi chạy `run_probe` để thấy nó đỏ trên cây pristine; sau khi sửa chạy lại `run_probe` (kỳ vọng mặc định) để thấy đỏ trên pristine và xanh trên cây hiện tại trước khi kết luận.";
 
 const PLAN_MODE_INSTRUCTIONS: &str = "\
 ## Chế độ hiện tại: Plan mode (chỉ đọc)
@@ -388,6 +390,30 @@ mod tests {
         assert!(vm.contains("/tmp/work"), "{vm}");
         assert!(vm.contains("exit code:"), "{vm}");
         assert!(vm.contains("pipefail"), "{vm}");
+    }
+
+    #[test]
+    fn vm_instructions_name_run_tests_and_run_probe() {
+        let vm = VM_INSTRUCTIONS;
+        assert!(
+            vm.contains("`run_tests`"),
+            "VM instructions phải gọi tên run_tests: {vm}"
+        );
+        assert!(
+            vm.contains("`run_probe`"),
+            "VM instructions phải gọi tên run_probe: {vm}"
+        );
+        assert!(
+            vm.contains("pristine"),
+            "VM instructions phải nói probe đỏ trên cây pristine: {vm}"
+        );
+        // Chỉ VM có hai dòng này; hướng dẫn host giữ nguyên như cũ.
+        let host =
+            mode_instructions(SessionMode::Normal, false, false).expect("normal host instructions");
+        assert!(
+            !host.contains("`run_probe`"),
+            "host instructions không được lẫn dòng VM run_probe: {host}"
+        );
     }
 
     #[test]
