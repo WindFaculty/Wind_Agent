@@ -80,8 +80,12 @@ pub fn request_body(provider: &Provider, request: &ModelRequest) -> Value {
     if provider.include_usage {
         body.insert("stream_options".into(), json!({"include_usage": true}));
     }
-    if request.tools.is_empty() {
-        if request.tool_choice != ToolChoice::Auto {
+    // `none` is sent as "no tools offered" instead of `tool_choice: "none"`:
+    // some OpenAI-compatible upstreams (api.meta.ai) accept only "auto" and
+    // reject the request with 400, which broke compaction and the last-step
+    // call. Without `tools` the model cannot call one either way.
+    if request.tools.is_empty() || request.tool_choice == ToolChoice::None {
+        if !matches!(request.tool_choice, ToolChoice::Auto | ToolChoice::None) {
             body.insert("tool_choice".into(), tool_choice(&request.tool_choice));
         }
     } else {
