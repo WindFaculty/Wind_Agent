@@ -77,6 +77,40 @@ def _num(value):
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+def workflow_of(rec):
+    """The workflow metrics dict from result.json (P4.5), or None for old runs."""
+    wf = rec.get("workflow") if isinstance(rec, dict) else None
+    return wf if isinstance(wf, dict) else None
+
+
+def _wf_int(wf, key):
+    value = _num(wf.get(key)) if isinstance(wf, dict) else None
+    return int(value) if value is not None else None
+
+
+def _wf_counts(wf, key):
+    """`kinds`/`review_verdicts` dict rendered `k:v, …` (sorted, |-safe)."""
+    counts = wf.get(key) if isinstance(wf, dict) else None
+    if not isinstance(counts, dict) or not counts:
+        return "-"
+    parts = []
+    for name in sorted(counts, key=str):
+        n = _num(counts[name])
+        if n is not None:
+            parts.append(f"{str(name).replace('|', '/')}:{int(n)}")
+    return ", ".join(parts) or "-"
+
+
+def _wf_bounces(wf):
+    total = _wf_int(wf, "gate_bounces")
+    if total is None:
+        return "-"
+    split = [_wf_int(wf, f"gate_bounces_{part}") for part in ("hard", "soft", "review")]
+    if all(v is None for v in split):
+        return _fmt(total)
+    return f"{total} (h{_fmt(split[0] or 0)}/s{_fmt(split[1] or 0)}/r{_fmt(split[2] or 0)})"
+
+
 # Same needles as the agent's is_context_overflow (loop_.rs): a provider
 # 400/413 whose body says the context is too long. Session errors carry the
 # gateway Display text ("provider error 400: <body>").
@@ -356,6 +390,7 @@ def build_report(runs_dir, first=50) -> str:
             "raw": queue_mod.has_raw_reward(rec),
             "patch_bytes": patch_bytes,
             "times": task_times(rec),
+            "workflow": workflow_of(rec),
             "final": final,
             "valid_with_patch": bool(rec) and queue_mod.is_valid_graded(rec)
                                 and bool(patch_bytes),
@@ -451,21 +486,62 @@ def build_report(runs_dir, first=50) -> str:
     if not final_totals["tools"]:
         lines.append("| - | 0 |")
 
+    # P4.5 workflow metrics: summed from result.json["workflow"] (final
+    # attempt per task); runs recorded before P4.5 have none and are skipped.
+    wf_rows = [r["workflow"] for r in rows if r["workflow"]]
+
+    def _wf_total(key):
+        return sum(_wf_int(wf, key) or 0 for wf in wf_rows)
+
+    def _wf_counter(key):
+        counter = collections.Counter()
+        for wf in wf_rows:
+            counts = wf.get(key)
+            if isinstance(counts, dict):
+                for name, n in counts.items():
+                    if _num(n) is not None:
+                        counter[str(name)] += int(n)
+        return counter
+
+    bounce_split = ", ".join(
+        f"{part} {_wf_total(f'gate_bounces_{part}')}" for part in ("hard", "soft", "review"))
+    lines += ["", "## Workflow metrics (autonomous, final attempt)", "",
+              "| metric | value |", "|---|---|",
+              f"| tasks with workflow metrics | {len(wf_rows)} |",
+              f"| rows (latest todo_write) | {_fmt(_wf_total('rows'))} |",
+              f"| completed rows covered | {_fmt(_wf_total('completed_covered'))} |",
+              f"| uncovered at end | {_fmt(_wf_total('uncovered_at_end'))} |",
+              f"| never-red completed rows | {_fmt(_wf_total('never_red'))} |",
+              f"| gate bounces | {_fmt(_wf_total('gate_bounces'))} ({bounce_split}) |",
+              f"| review runs | {_fmt(_wf_total('review_runs'))} |",
+              f"| review verdicts | {_wf_counts({'review_verdicts': _wf_counter('review_verdicts')}, 'review_verdicts')} |",
+              f"| row kinds | {_wf_counts({'kinds': _wf_counter('kinds')}, 'kinds')} |",
+              f"| phase at end | {_wf_counts({'phase_at_end': collections.Counter(str(wf.get('phase_at_end')) for wf in wf_rows if wf.get('phase_at_end'))}, 'phase_at_end')} |"]
+
     lines += ["", "## Per task", "",
               "| task | lang | status | reward | patch B | wall s | active s | provider_wait s"
-              " | input | cached | output | reasoning | calls | max ctx | cost $ |",
-              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+              " | input | cached | output | reasoning | calls | max ctx | cost $"
+              " | wf rows | covered | uncovered | never-red | kinds | gate bounces | reviews | phase |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for row in rows:
         reward = _fmt(row["reward"]) if row["reward"] is not None else ("raw" if row["raw"] else "-")
         final = row["final"]
         cost = cost_usd(final["input"], final["cached"], final["output"])
+        wf = row["workflow"]
+        reviews = _fmt(_wf_int(wf, "review_runs"))
+        if reviews != "-":
+            reviews = f"{reviews} ({_wf_counts(wf, 'review_verdicts')})"
+        phase = str(wf.get("phase_at_end")).replace("|", "/") if wf and wf.get("phase_at_end") else "-"
         lines.append(
             f"| {row['id']} | {row['language']} | {row['status']} | {reward}"
             f" | {_fmt(row['patch_bytes'])} | {_fmt(row['times']['wall'])}"
             f" | {_fmt(row['times']['active'])} | {_fmt(_num(row['times']['provider_wait']))}"
             f" | {_fmt(final['input'])} | {_fmt(final['cached'])} | {_fmt(final['output'])}"
             f" | {_fmt(final['reasoning'])} | {_fmt(final['calls'])}"
-            f" | {_fmt(final['max_ctx'] or None)} | {_fmt(cost, 2)} |")
+            f" | {_fmt(final['max_ctx'] or None)} | {_fmt(cost, 2)}"
+            f" | {_fmt(_wf_int(wf, 'rows'))} | {_fmt(_wf_int(wf, 'completed_covered'))}"
+            f" | {_fmt(_wf_int(wf, 'uncovered_at_end'))} | {_fmt(_wf_int(wf, 'never_red'))}"
+            f" | {_wf_counts(wf, 'kinds')} | {_wf_bounces(wf)} | {reviews} | {phase} |")
     lines.append("")
     return "\n".join(lines)
 

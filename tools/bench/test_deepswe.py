@@ -613,6 +613,161 @@ def session_line(n: int) -> str:
                        "payload": {"input_tokens": n, "output_tokens": 1, "reasoning_tokens": 0}})
 
 
+class WorkflowUsageTest(unittest.TestCase):
+    """P4.5: autonomous prompt, workflow_usage metrics, 2h timeout, report."""
+
+    def _call(self, cid, tool, args):
+        return {"kind": "assistant_message", "tool_calls": [
+            {"tool_call_id": cid, "tool": tool, "arguments": json.dumps(args)}]}
+
+    def _result(self, cid, tool, text, is_error=False):
+        return {"kind": "tool_result", "tool_call_id": cid, "tool": tool,
+                "text": text, "is_error": is_error}
+
+    def _note(self, text):
+        return {"kind": "note", "text": text}
+
+    def _write_items(self, path: Path, items):
+        lines = [json.dumps({"type": "item_completed", "seq": i + 1,
+                             "payload": {"kind": it["kind"], "item": it}})
+                 for i, it in enumerate(items)]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return path
+
+    def test_agent_prompt_names_autonomous_workflow(self):
+        with tempfile.TemporaryDirectory() as td:
+            prompt = deepswe.agent_prompt(fake_task(Path(td)))
+        self.assertIn("autonomous mode", prompt.lower())
+        self.assertIn("2 hours", prompt)
+        order = [prompt.index(tok) for tok in
+                 ("todo_write", "run_probe", "run_tests", "request_review", "submit")]
+        self.assertEqual(order, sorted(order), prompt)
+        for skill in ("repo-orientation", "spec-to-checklist", "test-first-bugfix",
+                      "verification-before-completion", "requesting-review"):
+            self.assertIn(skill, prompt)
+        self.assertIn("activate_skill", prompt)
+
+    def test_workflow_usage_counts_rows_and_bounces(self):
+        p1, p2 = "python3 -m pytest tests/test_a.py -q", "python3 /tmp/probe2.py"
+        items = [
+            # A rejected todo_write must not become the latest rows.
+            self._call("todo0", "todo_write", {"items": [
+                {"id": "R9", "status": "completed", "kind": "spec", "probe": "false"}]}),
+            self._result("todo0", "todo_write", "todo_write rejected", is_error=True),
+            self._call("todo1", "todo_write", {"items": [
+                {"id": "R1", "status": "completed", "kind": "spec", "probe": p1},
+                {"id": "R2", "status": "completed", "kind": "falsy", "probe": p2},
+                {"id": "R3", "status": "pending", "kind": "api",
+                 "probe": "python3 /tmp/probe3.py"}]}),
+            self._result("todo1", "todo_write", "Đã cập nhật 3 việc."),
+            # R2 green only before the edit -> uncovered at end, and never red.
+            self._call("run2", "run_tests", {"path": "tests"}),
+            self._result("run2", "run_tests",
+                         f"exit code: 0\ncommand: {p2}\nTESTS: 1 passed\n"),
+            # R1 red before the edit, green after it -> covered, not never-red.
+            self._call("run1a", "run_command", {"command": p1}),
+            self._result("run1a", "run_command", "exit code: 1\nFAILED tests/test_a.py::test_a\n"),
+            self._call("edit1", "write_file", {"path": "src/a.py", "content": "x"}),
+            self._result("edit1", "write_file", "ok"),
+            self._call("run1b", "run_command", {"command": p1}),
+            self._result("run1b", "run_command", "exit code: 0\n1 passed\n"),
+            self._call("rev1", "request_review", {"focus": "R2"}),
+            self._result("rev1", "request_review",
+                         "REVIEW rev=1 verdict=ready findings=0 dropped=0 "
+                         "pre_existing=0 timeout=false raw=.windagent/review/rev-1.md\n"),
+            self._call("rev2", "request_review", {}),
+            self._result("rev2", "request_review",
+                         "REVIEW rev=2 verdict=fix-first findings=1 dropped=0 "
+                         "pre_existing=0 timeout=false raw=.windagent/review/rev-2.md\n"),
+            self._note("Workflow gate (autonomous): phase implement. Still blocking:\n"
+                       "- Open rows: R3 (pending). Run each probe green.\n"
+                       "Fix every blocker, then finish again."),
+            self._note("Review gate: autonomous mode requires one independent review "
+                       "this turn. Call `request_review`."),
+            self._call("sub1", "submit", {"summary": "s"}),
+            self._result("sub1", "submit",
+                         "Submit rejected (the turn is not finished). Fix this, then "
+                         "call submit again:\n"
+                         "Workflow gate (autonomous): phase verify. Still blocking:\n"
+                         "- Missing row kinds implied by the spec: api. Add a row.\n",
+                         is_error=True),
+            self._call("sub2", "submit", {"summary": "s"}),
+            self._result("sub2", "submit",
+                         "Submission accepted: 1 verified, 0 unverified, "
+                         "0 spec-silent, 0 blocked; known failures: none."),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            usage = deepswe.workflow_usage(self._write_items(Path(td) / "session.jsonl", items))
+            self.assertEqual(usage["rows"], 3)
+            self.assertEqual(usage["kinds"], {"spec": 1, "falsy": 1, "api": 1})
+            self.assertEqual(usage["completed_covered"], 1)
+            self.assertEqual(usage["uncovered_at_end"], 1)
+            self.assertEqual(usage["never_red"], 1)
+            self.assertEqual(usage["gate_bounces"], 3)
+            self.assertEqual((usage["gate_bounces_hard"], usage["gate_bounces_soft"],
+                              usage["gate_bounces_review"]), (1, 1, 1))
+            self.assertEqual(usage["review_runs"], 2)
+            self.assertEqual(usage["review_verdicts"], {"ready": 1, "fix-first": 1})
+            # Last gate *note* wins; the phase inside the submit rejection
+            # text and the accepted submit after it do not override it.
+            self.assertEqual(usage["phase_at_end"], "implement")
+
+            # No gate note but an accepted submit -> done; missing log -> zeros.
+            done = deepswe.workflow_usage(self._write_items(
+                Path(td) / "done.jsonl", items[:4] + items[-2:]))
+            self.assertEqual(done["phase_at_end"], "done")
+            missing = deepswe.workflow_usage(Path(td) / "nope.jsonl")
+            self.assertEqual((missing["rows"], missing["gate_bounces"],
+                              missing["phase_at_end"]), (0, 0, "unknown"))
+
+    def test_workflow_report_columns_render(self):
+        workflow = {"rows": 3, "completed_covered": 1, "uncovered_at_end": 1,
+                    "never_red": 1, "kinds": {"spec": 1, "falsy": 1, "api": 1},
+                    "gate_bounces": 3, "gate_bounces_hard": 1, "gate_bounces_soft": 1,
+                    "gate_bounces_review": 1, "review_runs": 2,
+                    "review_verdicts": {"ready": 1, "fix-first": 1},
+                    "phase_at_end": "implement"}
+        with tempfile.TemporaryDirectory() as td:
+            run = Path(td) / "task-a"
+            run.mkdir(parents=True)
+            (run / "result.json").write_text(json.dumps({"workflow": workflow}),
+                                              encoding="utf-8")
+            text = report.build_report(Path(td), first=None)
+        self.assertIn("## Workflow metrics (autonomous, final attempt)", text)
+        self.assertIn("| gate bounces | 3 (hard 1, soft 1, review 1) |", text)
+        self.assertIn("| wf rows | covered | uncovered | never-red | kinds |"
+                      " gate bounces | reviews | phase |", text)
+        self.assertIn("3 (h1/s1/r1)", text)
+        self.assertIn("2 (fix-first:1, ready:1)", text)
+        self.assertIn("spec:1", text)
+        self.assertIn("| implement |", text)
+
+    def test_agent_timeout_default_is_two_hours(self):
+        with tempfile.TemporaryDirectory() as td:
+            tasks = Path(td) / "tasks"
+            (tasks / "some-task").mkdir(parents=True)
+            with mock.patch.object(deepswe, "TASKS_ROOT", tasks), \
+                    mock.patch.object(deepswe, "already_done", return_value=False), \
+                    mock.patch.object(deepswe, "run_task", return_value={}) as run_task, \
+                    mock.patch.object(sys, "argv", ["deepswe.py", "--first", "1"]):
+                self.assertEqual(deepswe.main(), 0)
+            self.assertEqual(run_task.call_args.args[1], 7200)
+
+        import deepswe_queue
+        seen = {}
+
+        class FakeDriver:
+            def run_task(self, *args, **kwargs):
+                seen["args"] = args
+                return {"resolved": True}
+
+        with mock.patch.object(deepswe_queue, "_load_deepswe",
+                               return_value=FakeDriver()):
+            deepswe_queue.run_one(("some-task", "normal"))
+        self.assertEqual(seen["args"][1], 7200)
+
+
 class PreserveAttemptTest(unittest.TestCase):
     def test_preserve_and_all_attempts_usage(self):
         with tempfile.TemporaryDirectory() as td:

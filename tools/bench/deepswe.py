@@ -649,27 +649,29 @@ def agent_prompt(task: dict) -> str:
         "The repository in the workspace root is checked out at the commit where the issue "
         "above was reported. Fix it by changing the source code. Do not modify or add test "
         "files; hidden tests will check your change.\n"
-        "Your commands run inside a Linux VM guest (root, /tmp/work is the repo root) with the "
-        "language toolchain and the task dependencies already installed; command network "
-        "access is disabled. Use run_command to build and run tests, e.g. "
-        "`go test ./...`, `python3 -m pytest <file> -q`, or `npm test`.\n"
-        "You have about 60 minutes of working time: after a short exploration "
-        "(~10-15 min), start editing; implement incrementally and run the relevant "
-        "tests early. Commit work in progress regularly "
-        "(`git add -A && git commit -m wip`) and make a final commit when done. "
-        "File tools take paths relative to the repository root (`/tmp/work` in "
-        "commands); keep scratch/probe files out of the repository - write them "
-        "under `/tmp` with run_command or delete them before finishing, and never "
-        "leave scratch test files in the repo. Before finishing, run the tests "
-        "relevant to the change and `git status` to check that only intended "
-        "files changed.\n"
-        "Before acting, call activate_skill for repo-orientation and then "
-        "spec-to-checklist. Before the final commit, call activate_skill for "
-        "verification-before-completion.\n"
+        "You run in autonomous mode inside a Linux VM guest (root, /tmp/work is the repo "
+        "root) with the language toolchain and the task dependencies already installed; "
+        "command network access is disabled. You have about 2 hours: explore briefly, "
+        "then start editing.\n"
+        "Workflow (runtime-gated, do not skip a phase): matrix via todo_write (one row "
+        "per spec behaviour, each with id, expected and the exact probe command) -> "
+        "reproduce with run_probe (red on the pristine tree before editing) -> implement "
+        "-> verify with run_tests/run_probe (green, unmasked, after the last edit) -> "
+        "request_review -> submit. A row counts as completed only when its probe ran "
+        "green after the last edit; the turn finishes only when submit is accepted.\n"
+        "Before acting, call activate_skill for repo-orientation, spec-to-checklist and "
+        "test-first-bugfix. Before finishing, call activate_skill for "
+        "verification-before-completion and requesting-review.\n"
+        "Use run_command to build and run tests, e.g. "
+        "`go test ./...`, `python3 -m pytest <file> -q`, or `npm test`. Commit work in "
+        "progress regularly (`git add -A && git commit -m wip`) and make a final commit "
+        "when done. Keep scratch/probe files out of the repository (under `/tmp`) or "
+        "delete them before finishing. Before finishing, run the tests relevant to the "
+        "change and `git status` so only intended files changed.\n"
         + (f"The task's environment variables (from its original container image) are in "
            f"{TASK_ENV_FILE}; source it before build/test commands, e.g. "
            f"`. {TASK_ENV_FILE} && <command>`.\n" if _task_env(task) else "")
-        + "When you are done, reply with a one-paragraph summary of the change."
+        + "When you are done, call submit with a one-paragraph summary of the change."
     )
 
 
@@ -825,6 +827,203 @@ def all_attempts_usage(run_dir: Path) -> dict:
         tot["max_ctx"] = max(tot["max_ctx"], u["max_ctx"])
         tot["net_attempts"] += u["net_attempts"]
     return tot
+
+
+# Pipeline last stages whose exit code hides earlier stages (mirrors the
+# agent's MASKING_LAST_STAGE): a run through one is neither green nor red.
+_MASKING_LAST_STAGE = ("tail", "head", "grep", "less", "more", "cat", "sort", "tee")
+_HARD_BOUNCE_MARKERS = (
+    "No checklist matrix:", "Open rows:",
+    "Completed rows with no green probe after the last edit:",
+    "Duplicate probes:", "New failing tests vs the pristine baseline:",
+)
+_SOFT_BOUNCE_MARKERS = (
+    "Missing row kinds implied by the spec:", "Rows never seen to fail:",
+    "Rows whose kind-specific content is invalid:",
+)
+
+
+def workflow_usage(session_jsonl: Path) -> dict:
+    """Autonomous workflow metrics from one session.jsonl (the final attempt).
+
+    Deliberately simpler than the runtime's workflow_state: rows come from
+    the latest todo_write call whose result is not an error; a probe covers
+    a completed row when a matching run_command/run_tests/run_probe result
+    is green after the last successful edit (any edit, not per-file), and a
+    completed row is never-red when no matching run ever failed and it has
+    no exemption. Probe matching is a normalised substring check, masked
+    pipelines (last stage in _MASKING_LAST_STAGE, no pipefail/PIPESTATUS)
+    count as neither, and the budget-final downgrade note is not a bounce.
+    Gate bounces are Workflow-gate notes, Review-gate notes and rejected
+    submit results, split hard/soft/review by their block text (review
+    markers win; unmarked blocks default to hard). phase_at_end is the
+    phase of the last Workflow-gate note, else "done" after an accepted
+    submit, else "unknown".
+    """
+    usage = {"rows": 0, "completed_covered": 0, "uncovered_at_end": 0,
+             "never_red": 0, "kinds": {}, "gate_bounces": 0,
+             "gate_bounces_hard": 0, "gate_bounces_soft": 0,
+             "gate_bounces_review": 0, "review_runs": 0, "review_verdicts": {},
+             "phase_at_end": "unknown"}
+    if not session_jsonl.exists():
+        return usage
+    items = []
+    for line in session_jsonl.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        payload = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}
+        item = payload.get("item") if isinstance(payload.get("item"), dict) else None
+        if item is None:
+            item = payload if payload.get("kind") else (rec if rec.get("kind") else None)
+            if item is None:
+                continue
+        item = dict(item)
+        item.setdefault("kind", payload.get("kind"))
+        items.append(item)
+
+    def _args(raw) -> dict:
+        if isinstance(raw, dict):
+            return raw
+        if isinstance(raw, str):
+            try:
+                parsed = json.loads(raw)
+            except json.JSONDecodeError:
+                return {}
+            return parsed if isinstance(parsed, dict) else {}
+        return {}
+
+    calls, results, notes = {}, [], []
+    for order, item in enumerate(items):
+        if item.get("kind") == "assistant_message":
+            for call in item.get("tool_calls") or []:
+                if isinstance(call, dict):
+                    calls[str(call.get("tool_call_id") or "")] = (
+                        order, str(call.get("tool") or ""), _args(call.get("arguments")))
+        elif item.get("kind") == "tool_result":
+            results.append({"order": order, "id": str(item.get("tool_call_id") or ""),
+                            "tool": str(item.get("tool") or ""),
+                            "text": str(item.get("text") or ""),
+                            "is_error": bool(item.get("is_error"))})
+        elif item.get("kind") == "note":
+            notes.append((order, str(item.get("text") or item.get("text_preview") or "")))
+
+    latest_args = {}
+    result_by_id = {r["id"]: r for r in results if r["id"]}
+    for call_id, (_order, tool, args) in sorted(calls.items(), key=lambda kv: kv[1][0]):
+        res = result_by_id.get(call_id)
+        if tool == "todo_write" and res is not None and not res["is_error"]:
+            latest_args = args
+    rows = []
+    for i, entry in enumerate(latest_args.get("items") or []):
+        if not isinstance(entry, dict):
+            continue
+        status = str(entry.get("status")
+                     or ("completed" if entry.get("done") else "pending")).lower()
+        kind = str(entry.get("kind") or "").strip().lower()
+        rows.append({"id": str(entry.get("id") or f"R{i + 1}"), "status": status,
+                     "probe": str(entry.get("probe") or entry.get("verify") or "").strip(),
+                     "kind": kind,
+                     "exemption": bool(str(entry.get("exemption") or "").strip())})
+        if kind:
+            usage["kinds"][kind] = usage["kinds"].get(kind, 0) + 1
+    usage["rows"] = len(rows)
+
+    edit_tools = {"edit", "write_file", "apply_patch", "lsp_rename"}
+    last_edit = max((r["order"] for r in results
+                     if r["tool"] in edit_tools and not r["is_error"]), default=-1)
+
+    def _exit(text: str, label: str):
+        m = re.search(label + r":\s*(-?\d+)", text)
+        return int(m.group(1)) if m else None
+
+    def _masked(command: str) -> bool:
+        if "pipefail" in command or "PIPESTATUS" in command:
+            return False
+        stages = re.findall(r"\|\s*&?\s*([A-Za-z0-9_./-]+)", command)
+        stage = stages[-1].rsplit("/", 1)[-1] if stages else ""
+        return stage in _MASKING_LAST_STAGE
+
+    runs = []
+    for r in results:
+        if r["tool"] not in ("run_command", "run_tests", "run_probe"):
+            continue
+        call_args = calls.get(r["id"], (0, "", {}))[2]
+        if r["tool"] == "run_command":
+            command = str(call_args.get("command") or "")
+        elif r["tool"] == "run_probe":
+            command = str(call_args.get("probe") or "")
+        else:
+            command = next((ln.strip()[len("command:"):].strip()
+                            for ln in r["text"].splitlines()
+                            if ln.strip().startswith("command:")), "")
+        if not command or _masked(command):
+            continue
+        effective, current = _exit(r["text"], "exit code"), _exit(r["text"], "current exit")
+        pristine = _exit(r["text"], "pristine exit")
+        runs.append({"order": r["order"], "command": " ".join(command.split()),
+                     "green": effective == 0 and (current is None or current == 0),
+                     "red": (effective not in (None, 0) or current not in (None, 0)
+                             or pristine not in (None, 0))})
+
+    def _matches(run: dict, probe: str) -> bool:
+        probe = " ".join(probe.split())
+        return bool(probe) and probe in run["command"]
+
+    for row in rows:
+        if row["status"] != "completed":
+            continue
+        if any(run["green"] and run["order"] > last_edit and _matches(run, row["probe"])
+               for run in runs):
+            usage["completed_covered"] += 1
+        else:
+            usage["uncovered_at_end"] += 1
+        if not row["exemption"] and not any(
+                run["red"] and _matches(run, row["probe"]) for run in runs):
+            usage["never_red"] += 1
+
+    def _bounce_kind(text: str) -> str:
+        if "Review gate:" in text:
+            return "review"
+        if any(marker in text for marker in _HARD_BOUNCE_MARKERS):
+            return "hard"
+        if any(marker in text for marker in _SOFT_BOUNCE_MARKERS):
+            return "soft"
+        return "hard"  # unmarked submit/validation blocks still block finishing
+
+    def _bounce(text: str) -> None:
+        usage["gate_bounces"] += 1
+        usage[f"gate_bounces_{_bounce_kind(text)}"] += 1
+
+    for _order, text in notes:
+        stripped = text.lstrip()
+        if stripped.startswith("Workflow gate (autonomous):"):
+            _bounce(text)
+        elif stripped.startswith("Review gate:"):
+            _bounce(text)
+    for r in results:
+        if r["tool"] == "submit" and "Submit rejected (the turn is not finished)" in r["text"]:
+            _bounce(r["text"])
+        if r["tool"] == "request_review":
+            for m in re.finditer(r"(?m)^\s*REVIEW rev=\d+ verdict=([A-Za-z-]+)", r["text"]):
+                usage["review_runs"] += 1
+                verdict = m.group(1).lower()
+                usage["review_verdicts"][verdict] = usage["review_verdicts"].get(verdict, 0) + 1
+
+    phase = None
+    for _order, text in notes:
+        m = re.search(r"Workflow gate \(autonomous\): phase ([a-z]+)\.", text)
+        if m:
+            phase = m.group(1)
+    if phase:
+        usage["phase_at_end"] = phase
+    elif any(r["tool"] == "submit" and not r["is_error"]
+             and "Submission accepted" in r["text"] for r in results):
+        usage["phase_at_end"] = "done"
+    return usage
 
 
 def classify_eval(eval_out_text: str, reward: dict | None,
@@ -1210,6 +1409,7 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
         usage = token_usage(agent_out / "session.jsonl")
     result_rec["usage"] = usage
     result_rec["usage_all_attempts"] = all_attempts_usage(run_dir)
+    result_rec["workflow"] = workflow_usage(agent_out / "session.jsonl")
     if isinstance(agent_result, dict):
         for k in ("active_secs", "provider_wait_secs", "wall_secs", "timeout_reason"):
             if k in agent_result:
@@ -1322,7 +1522,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("tasks", nargs="*", help="task ids (default: --first N alphabetical)")
     ap.add_argument("--first", type=int, default=0, help="run the first N tasks alphabetically")
-    ap.add_argument("--agent-timeout", type=int, default=3600)
+    ap.add_argument("--agent-timeout", type=int, default=7200)
     ap.add_argument("--setup-timeout", type=int, default=1800)
     ap.add_argument("--eval-timeout", type=int, default=1800)
     ap.add_argument("--skip-eval", action="store_true")

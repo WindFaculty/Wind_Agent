@@ -610,7 +610,7 @@ def run_one(item):
     rec, exc = None, None
     try:
         rec = _load_deepswe().run_task(
-            tid, 3600, 1800, 1800, False, False,
+            tid, 7200, 1800, 1800, False, False,
             eval_only=(mode == "eval_only"),
         )
         log(f"DONE {tid} resolved={rec.get('resolved')} reward={rec.get('reward')} "
