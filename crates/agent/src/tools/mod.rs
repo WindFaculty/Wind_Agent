@@ -7,6 +7,7 @@
 pub mod activate_skill;
 pub mod artifact;
 pub mod browser;
+pub mod candidate_select;
 mod edit_tools;
 mod exec_tool;
 mod file_tools;
@@ -528,6 +529,9 @@ impl ToolRegistry {
         registry.register(Arc::new(spawn_agent::SpawnAgent));
         registry.register(Arc::new(request_review::RequestReview));
         registry.register(Arc::new(submit::Submit));
+        // P5.6: candidate_select chỉ hiện ở hồ sơ Autonomous
+        // (AUTONOMOUS_ONLY_TOOL_NAMES), thực thi lại từ chối phiên host.
+        registry.register(Arc::new(candidate_select::CandidateSelect));
         registry.register(Arc::new(todo::TodoWrite));
         // P1.4: registered normally for now; ToolProfile filtering (P2.1)
         // will gate `scratchpad_write` to Autonomous (read_artifact stays

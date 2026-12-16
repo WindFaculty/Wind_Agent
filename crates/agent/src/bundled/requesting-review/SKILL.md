@@ -28,6 +28,14 @@ The reviewer gets a packet built by the host, never your narrative.
 
 Do not paste the diff, tests or your summary into the task: the host attaches them. Anything you write is only a focus hint.
 
+## Forks before review
+
+When two candidate readings both survive your probes, compare them with
+`candidate_select` (see verification-before-completion) instead of asking the
+reviewer to guess. If `candidate_select` reports a tie, ask the reviewer for
+ONE discriminating probe (spec sentence -> command -> expected), run it on the
+tied candidates, and prefer the passer.
+
 ## The marker (what you get back)
 
 The tool result is a compact marker, not the reviewer's prose:

@@ -427,6 +427,17 @@ fn edits_for(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> Vec<(String, u6
             continue;
         }
         for call in tool_calls {
+            // `candidate_select` với `apply: true` đổi tệp không qua edit
+            // (P5.6): dòng `CANDIDATE_SELECT applied=<paths>` là edit, nên
+            // mọi lần chạy xanh trước đó thành stale.
+            if call.tool == "candidate_select" {
+                if let Some(outcome) = results.get(&call.tool_call_id.to_string()) {
+                    for path in candidate_applied_paths(&outcome.text) {
+                        edits.push((path, outcome.seq));
+                    }
+                }
+                continue;
+            }
             if !matches!(call.tool.as_str(), "edit" | "write_file" | "apply_patch") {
                 continue;
             }
@@ -443,6 +454,21 @@ fn edits_for(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> Vec<(String, u6
     }
     edits.sort_by_key(|(_, seq)| *seq);
     edits
+}
+
+/// Đường dẫn trong dòng `CANDIDATE_SELECT applied=a,b` của kết quả
+/// `candidate_select` (rỗng khi không apply).
+fn candidate_applied_paths(text: &str) -> Vec<String> {
+    text.lines()
+        .find_map(|line| line.trim().strip_prefix("CANDIDATE_SELECT applied="))
+        .map(|rest| {
+            rest.split(',')
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// (path, result seq) for every successful edit of the session, in seq order.
@@ -1860,6 +1886,64 @@ mod tests {
             legacy.starts_with("<budget>Step 60/100. Phase: IMPLEMENT."),
             "{legacy}"
         );
+    }
+
+    #[test]
+    fn candidate_select_apply_counts_as_edit() {
+        let items = vec![
+            (
+                1,
+                call(
+                    "c1",
+                    "run_command",
+                    serde_json::json!({"command": "cargo test"}),
+                ),
+            ),
+            (
+                2,
+                result("c1", "run_command", "exit code: 0; 1.0s; 1 byte\nok", false),
+            ),
+            (
+                3,
+                call(
+                    "s1",
+                    "candidate_select",
+                    serde_json::json!({"candidates": [], "apply": true}),
+                ),
+            ),
+            (
+                4,
+                result(
+                    "s1",
+                    "candidate_select",
+                    "<untrusted source=\"tool:candidate_select\">\nA ...\nCANDIDATE_SELECT winner=A\nCANDIDATE_SELECT applied=src/a.rs, src/b.rs\n</untrusted>",
+                    false,
+                ),
+            ),
+            (
+                5,
+                call(
+                    "s2",
+                    "candidate_select",
+                    serde_json::json!({"candidates": []}),
+                ),
+            ),
+            (
+                6,
+                result(
+                    "s2",
+                    "candidate_select",
+                    "CANDIDATE_SELECT winner=A\nCANDIDATE_SELECT applied=\n",
+                    false,
+                ),
+            ),
+        ];
+        assert_eq!(
+            session_edited_paths(&items),
+            vec![("src/a.rs".to_string(), 4), ("src/b.rs".to_string(), 4)]
+        );
+        // Lần chạy xanh trước apply thành stale.
+        assert_eq!(stale_paths(&items, &turn()), vec!["src/a.rs", "src/b.rs"]);
     }
 
     #[test]

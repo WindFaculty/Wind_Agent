@@ -38,6 +38,11 @@ writable before that. Rows are the contract, not prose.
 Display shape only (the JSON above is canonical):
 `R1 WHEN <trigger> THEN <outcome> | probe: <command> | expected: <exact value>`
 
+Row format pointer: these rows are also the probe registry `candidate_select`
+consumes when `probes` is omitted - it runs each row's `probe` on every
+candidate and once on the pristine ref, so write the probe as a command that
+can fail differently on the two readings.
+
 ## Worked example (copy the shape, not the values)
 
 Task sentence: "`parse_config(text, default=0)` returns `0` when the option value is `0`."

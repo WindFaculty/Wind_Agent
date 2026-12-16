@@ -60,6 +60,33 @@ the task text. `fixed-by` needs that exact command green after the review.
 `deferred` is accepted only for Minor findings or when less than 15 minutes
 remain. `REVIEW SKIPPED` is written once, only when budget is low.
 
+## Candidate selection (when two readings are defensible)
+
+If a checklist row has two defensible readings and more than half the budget
+remains, do not guess:
+
+1. Commit the current implementation as `candidate-a`
+   (`git add -A && git commit -m candidate-a`).
+2. Implement the other reading; commit it as `candidate-b`.
+3. Call `candidate_select` with both refs (`candidates: [{label, git_ref}]`).
+   Omit `probes` to reuse the probes on your latest `todo_write` rows, or pass
+   `probes: [{id, command}]` explicitly; add `regression` for the touched-area
+   test command. The tool (VM sessions only) refuses a dirty tracked tree,
+   runs every probe on every candidate and once on the pristine ref, ranks by
+   the selection rules, restores your original HEAD/branch afterwards, and
+   returns a compact table plus `CANDIDATE_SELECT winner=<label>` and the
+   fixed line `CANDIDATE_SELECT applied=<paths>` right after it.
+4. `apply: true` checks the winner's files into the working tree without
+   moving HEAD. That changes files without an `edit` call, so after apply,
+   re-run every row probe; earlier green runs are stale. The applied paths
+   are listed on the `CANDIDATE_SELECT applied=` line.
+5. Record the fork and the decision in the final summary.
+
+Never fork without a discriminating probe: two candidates that pass the same
+probes are not a choice, they are noise. A capped or inconclusive selection
+says `INCONCLUSIVE` - treat it as no evidence, not as a win for the first
+candidate.
+
 ## Submit (autonomous mode)
 
 Finish with the `submit` tool, not a bare-text reply. Bare text and `submit`

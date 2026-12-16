@@ -177,6 +177,43 @@ impl Default for CandidateEval {
     }
 }
 
+/// Adapter mỏng cho `candidate_select` trong agent (P5.6): một registry
+/// probe dùng chung cho mọi ứng viên (các hàng `todo_write` của phiên
+/// hiện tại, owner 0), nên mỗi ứng viên "sở hữu" cùng tập probe đó và
+/// ma trận chéo của nó chính là các lần chạy trên nó. Probe chưa chạy
+/// được điền `NotRun` thay vì bỏ sót để gate own-probe không bỏ qua nó.
+#[must_use]
+pub fn eval_from_shared_matrix(
+    index: usize,
+    rows: &[ProbeRow],
+    patch: PatchSize,
+    applies: bool,
+    pristine: &BTreeMap<String, ProbeOutcomeKind>,
+    runs: &BTreeMap<String, ProbeOutcomeKind>,
+    regression: RegressionResult,
+) -> CandidateEval {
+    let outcome = |source: &BTreeMap<String, ProbeOutcomeKind>, key: &str| {
+        ProbeOutcome::new(
+            key,
+            source.get(key).copied().unwrap_or(ProbeOutcomeKind::NotRun),
+        )
+    };
+    let cross: Vec<ProbeOutcome> = rows.iter().map(|row| outcome(runs, &row.key)).collect();
+    CandidateEval {
+        index,
+        patch,
+        applies,
+        build_ok: true,
+        rows: rows.to_vec(),
+        pristine: rows.iter().map(|row| outcome(pristine, &row.key)).collect(),
+        own: cross.clone(),
+        cross,
+        regression,
+        review_verdict: ReviewVerdict::None,
+        open_critical: 0,
+    }
+}
+
 impl CandidateEval {
     fn prune_reason(&self) -> Option<&'static str> {
         if self.patch.is_empty() {
@@ -793,5 +830,50 @@ mod tests {
         let empty = rank_candidates(&[]);
         assert_eq!(empty.chosen, None);
         assert!(!empty.tie);
+    }
+
+    #[test]
+    fn shared_matrix_adapter_fills_not_run_and_own_from_cross() {
+        use ProbeOutcomeKind::{Failed, Passed};
+        let rows = vec![
+            ProbeRow::new(0, "R1", "spec", "p1"),
+            ProbeRow::new(0, "R2", "spec", "p2"),
+        ];
+        let pristine = BTreeMap::from([("0:R1".to_string(), Failed)]);
+        let runs = BTreeMap::from([("0:R1".to_string(), Passed)]);
+        let eval = eval_from_shared_matrix(
+            2,
+            &rows,
+            PatchSize {
+                files: 1,
+                added: 3,
+                removed: 1,
+                bytes: 9,
+            },
+            true,
+            &pristine,
+            &runs,
+            RegressionResult::default(),
+        );
+        assert_eq!(eval.pristine[1].outcome, ProbeOutcomeKind::NotRun);
+        assert_eq!(eval.cross[0].outcome, Passed);
+        assert_eq!(eval.own, eval.cross);
+        // Ứng viên thắng probe survived duy nhất, ứng viên kia trượt nó.
+        let other = eval_from_shared_matrix(
+            3,
+            &rows,
+            PatchSize {
+                files: 1,
+                added: 3,
+                removed: 1,
+                bytes: 9,
+            },
+            true,
+            &pristine,
+            &BTreeMap::from([("0:R1".to_string(), Failed)]),
+            RegressionResult::default(),
+        );
+        let ranking = rank_candidates(&[other, eval]);
+        assert_eq!(ranking.chosen, Some(2));
     }
 }
