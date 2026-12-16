@@ -34,6 +34,12 @@
 //!   DEEP_SAVE_SETUP_SNAPSHOT snapshot dir to save post-setup scratch+work
 //!                            (and /opt/windagent/pristine) into after setup
 //!   DEEP_SNAPSHOT_ONLY       present = save snapshot, skip prompt and eval
+//!   DEEP_SELECT_DIRS         P5.5 selector bundles (pathsep-separated
+//!                            select/cN dirs staged by deepswe.py); unset
+//!                            or <2 dirs = no selection (K=1 path)
+//!   DEEP_SELECT_TIMEOUT_SECS selector total cap (default 900)
+//!   DEEP_ANALYZE_SELECTION   present = analysis run (rewards are still
+//!                            graded/recorded host-side, never in the VM)
 //!   DEEP_VM_DATA_ROOT        VM data root (sessions live under it)
 //!   DEEP_VM_RUNTIME_ROOT     nvx package root (root-workload variant)
 //!   DEEP_VM_CPUS / DEEP_VM_RAM_MIB / DEEP_VM_SCRATCH_GIB / DEEP_VM_NETWORK
@@ -41,9 +47,16 @@
 
 mod common;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+use windagent_agent::review::{ReviewVerdict, verdict_label};
+use windagent_agent::selection::{
+    CandidateEval, PatchSize, ProbeOutcome, ProbeOutcomeKind, ProbeRow, RegressionResult,
+    rank_candidates,
+};
 
 use common::{HostProcess, ProfileFixture};
 use serde_json::{Value, json};
@@ -434,6 +447,809 @@ fn parse_base_commit(stdout: &[u8]) -> Option<String> {
         .map(str::to_string)
 }
 
+// ---------------------------------------------------------------------------
+// P5.5: bench selector — the eval-VM select phase. Pure helpers (parsers,
+// classifiers, script builders) are unit-tested below without a VM;
+// `select_candidates` does the guest IO and calls the pure ranking engine
+// in windagent_agent::selection. Probe commands run ONLY in the guest,
+// per-probe cap 300 s, total cap DEEP_SELECT_TIMEOUT_SECS (default 900),
+// at most 40 probe commands; exceeding the total cap falls back to
+// candidate 0 (fallback=true, reason recorded). The hidden verifier is
+// never read here (see --analyze-selection, handled host-side).
+// ---------------------------------------------------------------------------
+
+const SELECT_PER_PROBE_TIMEOUT_SECS: u64 = 300;
+const SELECT_MAX_COMMANDS: usize = 40;
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+struct SelectRowMeta {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    probe: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    expected: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    status: String,
+    #[serde(default)]
+    masked: bool,
+    #[serde(default)]
+    unstageable: bool,
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+struct SelectReviewMeta {
+    #[serde(default)]
+    verdict: String,
+    #[serde(default)]
+    open_critical: usize,
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+struct SelectRegistryMeta {
+    #[serde(default)]
+    variant: Option<String>,
+    #[serde(default)]
+    temperature: Option<f64>,
+    #[serde(default)]
+    rows: Vec<SelectRowMeta>,
+    #[serde(default)]
+    review: Option<SelectReviewMeta>,
+}
+
+/// Một bundle ứng viên đã đọc phía host (`<run>/select/cN`).
+#[derive(Debug, Clone)]
+struct SelectBundle {
+    patch: Vec<u8>,
+    diffstat: PatchSize,
+    sha256: String,
+    variant: Option<String>,
+    temperature: Option<f64>,
+    rows: Vec<SelectRowMeta>,
+    review_verdict: ReviewVerdict,
+    open_critical: usize,
+    /// Đường guest tuyệt đối của mọi tệp probe đã stage (để dọn giữa
+    /// các lần chạy probe của các owner khác nhau).
+    staged_guest_paths: Vec<String>,
+}
+
+/// Danh sách thư mục bundle từ `DEEP_SELECT_DIRS` (pathsep của host).
+fn select_bundle_dirs(value: Option<&str>) -> Vec<PathBuf> {
+    let Some(value) = value.filter(|v| !v.trim().is_empty()) else {
+        return Vec::new();
+    };
+    std::env::split_paths(value)
+        .filter(|path| !path.as_os_str().is_empty())
+        .collect()
+}
+
+fn review_verdict_of(label: &str) -> ReviewVerdict {
+    match label.trim().to_ascii_lowercase().as_str() {
+        "ready" => ReviewVerdict::Ready,
+        "fix-first" | "fix_first" | "with-fixes" => ReviewVerdict::FixFirst,
+        "invalid" => ReviewVerdict::Invalid,
+        _ => ReviewVerdict::None,
+    }
+}
+
+/// Diffstat thuần từ text patch (cùng cách đếm với phía python).
+fn patch_diffstat(patch: &[u8]) -> PatchSize {
+    let text = String::from_utf8_lossy(patch);
+    let (mut files, mut added, mut removed) = (0usize, 0usize, 0usize);
+    for line in text.lines() {
+        if line.starts_with("diff --git ") {
+            files += 1;
+        } else if line.starts_with('+') && !line.starts_with("+++") {
+            added += 1;
+        } else if line.starts_with('-') && !line.starts_with("---") {
+            removed += 1;
+        }
+    }
+    PatchSize {
+        files,
+        added,
+        removed,
+        bytes: patch.len(),
+    }
+}
+
+fn load_select_bundles(dirs: &[PathBuf]) -> Vec<SelectBundle> {
+    dirs.iter()
+        .map(|dir| {
+            let patch = std::fs::read(dir.join("model.patch")).unwrap_or_default();
+            let meta: SelectRegistryMeta = std::fs::read(dir.join("registry.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default();
+            let mut staged_guest_paths = Vec::new();
+            for sub in ["tmp", "var/tmp"] {
+                for path in walk(&dir.join(sub)) {
+                    if let Ok(rel) = path.strip_prefix(dir) {
+                        staged_guest_paths.push(format!(
+                            "/{}",
+                            rel.components()
+                                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                                .collect::<Vec<_>>()
+                                .join("/")
+                        ));
+                    }
+                }
+            }
+            staged_guest_paths.sort();
+            let review = meta.review.clone().unwrap_or_default();
+            SelectBundle {
+                diffstat: patch_diffstat(&patch),
+                sha256: sha256_hex_bytes(&patch),
+                variant: meta.variant,
+                temperature: meta.temperature,
+                rows: meta.rows,
+                review_verdict: review_verdict_of(&review.verdict),
+                open_critical: review.open_critical,
+                staged_guest_paths,
+                patch,
+            }
+        })
+        .collect()
+}
+
+fn sh_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// Exit của probe nằm sau marker cuối cùng trong stdout của script bọc.
+fn parse_probe_exit(stdout: &[u8]) -> Option<i64> {
+    String::from_utf8_lossy(stdout)
+        .lines()
+        .rev()
+        .find_map(|line| line.trim().strip_prefix("__PROBE_EXIT__="))
+        .and_then(|value| value.trim().parse().ok())
+}
+
+/// Script chạy một probe trong guest: dọn tệp scratch đã stage của mọi
+/// owner, stage tệp của owner này, nạp env của task, đặt
+/// `PROBE_DIR=.bench-select/c<owner>`, đóng stdin, chạy probe trong
+/// subshell và in `__PROBE_EXIT__=<n>`.
+fn probe_run_script(owner: usize, probe: &str, staged_paths: &[String]) -> String {
+    let mut script = String::new();
+    if !staged_paths.is_empty() {
+        let quoted: Vec<String> = staged_paths.iter().map(|p| sh_quote(p)).collect();
+        script.push_str(&format!("rm -f {} 2>/dev/null;\n", quoted.join(" ")));
+    }
+    script.push_str(&format!(
+        "cp -a .bench-select/c{owner}/tmp/. /tmp/ 2>/dev/null;\n\
+         cp -a .bench-select/c{owner}/var/tmp/. /var/tmp/ 2>/dev/null;\n\
+         [ -f /etc/profile.d/deepswe-env.sh ] && . /etc/profile.d/deepswe-env.sh;\n\
+         export PROBE_DIR=.bench-select/c{owner};\n\
+         exec </dev/null;\n\
+         ({probe});\n\
+         echo \"__PROBE_EXIT__=$?\"\n"
+    ));
+    script
+}
+
+/// Pristine đỏ vì lỗi môi trường (không phải assertion): lệnh/thiếu
+/// tệp/module/cú pháp. Probe như vậy invalid, bị loại — không phải đỏ.
+fn pristine_wrong_reason(exit: Option<i64>, output: &str) -> bool {
+    if exit == Some(127) {
+        return true;
+    }
+    let lower = output.to_ascii_lowercase();
+    [
+        "command not found",
+        "no such file or directory",
+        "modulenotfounderror",
+        "importerror",
+        "syntaxerror",
+        "cannot find module",
+        "no module named",
+        "can't open file",
+        "file or directory not found",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+fn classify_probe_run(
+    marker: Option<i64>,
+    timed_out: bool,
+    rejected: bool,
+    pristine_wrong: bool,
+) -> ProbeOutcomeKind {
+    if timed_out || rejected || marker.is_none() {
+        return ProbeOutcomeKind::Invalid;
+    }
+    match marker {
+        Some(0) => ProbeOutcomeKind::Passed,
+        Some(_) if pristine_wrong => ProbeOutcomeKind::Invalid,
+        Some(_) => ProbeOutcomeKind::Failed,
+        None => ProbeOutcomeKind::Invalid, // unreachable: handled above
+    }
+}
+
+fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            for next in chars.by_ref() {
+                if next == 'm' {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Tên test hỏng suy từ output regression (pytest `FAILED …`, go
+/// `--- FAIL:`, jest/vitest `✕ …`). Thuần và suy giảm dần: dedup + sort.
+fn failure_names(output: &str) -> Vec<String> {
+    let cleaned = strip_ansi(output);
+    let mut names: BTreeSet<String> = BTreeSet::new();
+    for raw_line in cleaned.lines() {
+        let line = raw_line.trim();
+        let name = line
+            .strip_prefix("FAILED ")
+            .map(|rest| rest.split_whitespace().next().unwrap_or("").to_string())
+            .or_else(|| {
+                line.strip_prefix("--- FAIL:")
+                    .map(|rest| rest.split_whitespace().next().unwrap_or("").to_string())
+            })
+            .or_else(|| line.strip_prefix("✕ ").map(|rest| rest.trim().to_string()))
+            .or_else(|| line.strip_prefix("✖ ").map(|rest| rest.trim().to_string()));
+        if let Some(name) = name.filter(|name| !name.is_empty()) {
+            names.insert(name);
+            if names.len() >= 500 {
+                break;
+            }
+        }
+    }
+    names.into_iter().collect()
+}
+
+/// Tên hỏng của một lần chạy regression; lệnh hỏng mà không parse được
+/// tên nào vẫn là một hỏng mới (sentinel chung để trừ với pristine).
+fn regression_failure_names(marker: Option<i64>, output: &str) -> Vec<String> {
+    let mut names = failure_names(output);
+    if marker.is_some_and(|code| code != 0) && names.is_empty() {
+        names.push("<command-failed>".to_string());
+    }
+    names
+}
+
+struct ProbeJob {
+    key: String,
+    owner: usize,
+    kind: String,
+    probe: String,
+    skip_run: bool,
+}
+
+struct SelectRunner<'a> {
+    manager: &'a VmManager,
+    session_id: &'a str,
+    started: Instant,
+    total: Duration,
+    commands_run: usize,
+    time_capped: bool,
+    count_capped: bool,
+}
+
+struct ProbeRun {
+    kind: ProbeOutcomeKind,
+    marker: Option<i64>,
+    output: String,
+}
+
+impl SelectRunner<'_> {
+    /// Còn ngân sách chạy probe nữa không (`None` = đã chạm trần; trần
+    /// thời gian đặt `time_capped`, trần số lệnh đặt `count_capped`).
+    fn probe_timeout(&mut self) -> Option<Duration> {
+        if self.commands_run >= SELECT_MAX_COMMANDS {
+            self.count_capped = true;
+            return None;
+        }
+        let elapsed = self.started.elapsed();
+        if elapsed >= self.total {
+            self.time_capped = true;
+            return None;
+        }
+        let remaining = self.total - elapsed;
+        Some(Duration::from_secs(SELECT_PER_PROBE_TIMEOUT_SECS).min(remaining))
+    }
+
+    fn exec(&self, script: &str, timeout: Duration) -> Option<windagent_vm::ExecOutcome> {
+        self.manager
+            .exec(self.session_id, script, "/tmp/work", timeout, &|| false)
+            .ok()
+    }
+
+    fn run_probe(
+        &mut self,
+        owner: usize,
+        probe: &str,
+        staged: &[String],
+        pristine: bool,
+    ) -> Option<ProbeRun> {
+        let timeout = self.probe_timeout()?;
+        self.commands_run += 1;
+        let script = probe_run_script(owner, probe, staged);
+        let outcome = self.exec(&script, timeout)?;
+        let marker = parse_probe_exit(&outcome.stdout);
+        let output = format!(
+            "{}{}",
+            String::from_utf8_lossy(&outcome.stdout),
+            String::from_utf8_lossy(&outcome.stderr)
+        );
+        let wrong = pristine && pristine_wrong_reason(marker, &output);
+        Some(ProbeRun {
+            kind: classify_probe_run(marker, outcome.timed_out, outcome.rejected, wrong),
+            marker,
+            output,
+        })
+    }
+
+    fn reset_tree(&self, base: &str) -> bool {
+        let script = select_reset_script(base);
+        self.exec(&script, Duration::from_secs(300))
+            .is_some_and(|o| o.exit_code == Some(0))
+    }
+
+    fn switch_to_candidate(&self, base: &str, index: usize) -> bool {
+        if !self.reset_tree(base) {
+            return false;
+        }
+        let script = format!("git apply --whitespace=nowarn .bench-select/c{index}/model.patch");
+        self.exec(&script, Duration::from_secs(120))
+            .is_some_and(|o| o.exit_code == Some(0))
+    }
+}
+
+/// Tệp delta trạng thái sau setup (trước selector) so với base trong guest.
+const SELECT_SETUP_DELTA: &str = "/tmp/.bench-select-setup.delta";
+
+/// Ghi delta của cây làm việc hiện tại (sau setup, gồm tệp untracked không
+/// bị ignore) so với `base` bằng index tạm, để mọi lần reset của selector
+/// trả về đúng trạng thái sau setup chứ không phải base trần (setup như
+/// `npm install` có thể sửa tệp tracked; patch ứng viên diff so với cây
+/// sau setup).
+fn select_capture_script(base: &str) -> String {
+    format!(
+        "export GIT_INDEX_FILE=/tmp/.bench-select-index; rm -f \"$GIT_INDEX_FILE\"; \
+         git add -A >/dev/null 2>&1 && git diff --cached --binary {base} > {SELECT_SETUP_DELTA}"
+    )
+}
+
+/// Reset về base, dọn untracked (giữ thư mục bench), rồi áp lại delta sau
+/// setup. Exit khác 0 khi delta không áp được.
+fn select_reset_script(base: &str) -> String {
+    format!(
+        "git reset --hard {base} >/dev/null 2>&1; \
+         git clean -fd -e .bench-select -e .bench-tests -e .bench-artifacts >/dev/null 2>&1; \
+         if [ -s {SELECT_SETUP_DELTA} ]; then git apply --whitespace=nowarn {SELECT_SETUP_DELTA}; fi"
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn selection_json_value(
+    bundles: &[SelectBundle],
+    ranking: &windagent_agent::selection::Ranking,
+    chosen: usize,
+    fallback: bool,
+    reason: Option<&str>,
+    commands_run: usize,
+    capped: bool,
+    select_secs: f64,
+    total_timeout: u64,
+    analyze: bool,
+    artifact_error: bool,
+) -> Value {
+    let candidates: Vec<Value> = ranking
+        .candidates
+        .iter()
+        .enumerate()
+        .map(|(slot, summary)| {
+            let bundle = &bundles[slot];
+            json!({
+                "index": summary.index,
+                "variant": bundle.variant,
+                "temperature": bundle.temperature,
+                "patch_sha256": bundle.sha256,
+                "diffstat": {
+                    "files": summary.patch.files,
+                    "added": summary.patch.added,
+                    "removed": summary.patch.removed,
+                    "bytes": summary.patch.bytes,
+                },
+                "probes": {
+                    "own_total": summary.own_total,
+                    "pristine_red": summary.pristine_red,
+                    "own_failed": summary.own_failed,
+                    "cross_passed": summary.cross_passed,
+                    "cross_failed": summary.cross_failed,
+                    "agreement": summary.agreement,
+                },
+                "regression": {
+                    "ran": summary.regression_ran,
+                    "new_failures": summary.regression_new_failures,
+                    "new": summary.regression_new,
+                },
+                "review": {
+                    "verdict": verdict_label(summary.review_verdict),
+                    "open_critical": summary.open_critical,
+                },
+                "pruned": summary.pruned,
+                "prune_reason": summary.prune_reason,
+                "rank": summary.rank,
+            })
+        })
+        .collect();
+    let mut value = json!({
+        "chosen": chosen,
+        "fallback": fallback,
+        "reason": reason,
+        "tie": ranking.tie,
+        "budget": {
+            "select_secs": select_secs,
+            "timeout_secs": total_timeout,
+            "commands_run": commands_run,
+            "capped": capped,
+            "per_probe_timeout_secs": SELECT_PER_PROBE_TIMEOUT_SECS,
+            "max_commands": SELECT_MAX_COMMANDS,
+        },
+        "candidates": candidates,
+    });
+    if artifact_error {
+        value["artifact_error"] = json!(true);
+    }
+    if analyze {
+        // Chỉ khi --analyze-selection: rewards do host ghi sau (analysis),
+        // selector không bao giờ tự tạo trường này.
+        value["analysis_requested"] = json!(true);
+    }
+    value
+}
+
+/// Chạy selector trong guest: pristine filter → own gate runs →
+/// regression diff → cross matrix, tất cả dưới cap thời gian/tổng lệnh;
+/// xếp hạng bằng engine thuần, ghi patch thắng vào
+/// `.bench-artifacts/model.patch`, reset cây về base, và viết
+/// `selection.json` vào `out`. Chạm trần thời gian (hoặc không còn
+/// probe sống sót/applies được) thì fallback ứng viên 0.
+#[allow(clippy::too_many_arguments)]
+fn select_candidates(
+    manager: &VmManager,
+    session_id: &str,
+    bundles: &[SelectBundle],
+    out: &Path,
+    total_timeout_secs: u64,
+    analyze: bool,
+) -> Value {
+    let started = Instant::now();
+    let mut runner = SelectRunner {
+        manager,
+        session_id,
+        started,
+        total: Duration::from_secs(total_timeout_secs),
+        commands_run: 0,
+        time_capped: false,
+        count_capped: false,
+    };
+    let staged_all: Vec<String> = bundles
+        .iter()
+        .flat_map(|b| b.staged_guest_paths.iter().cloned())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+
+    let mut evals: Vec<CandidateEval> = bundles
+        .iter()
+        .enumerate()
+        .map(|(index, bundle)| {
+            let mut eval = CandidateEval {
+                index,
+                patch: bundle.diffstat,
+                review_verdict: bundle.review_verdict,
+                open_critical: bundle.open_critical,
+                ..CandidateEval::default()
+            };
+            eval.rows = bundle
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(pos, row)| {
+                    ProbeRow::new(
+                        index,
+                        if row.id.is_empty() {
+                            format!("R{}", pos + 1)
+                        } else {
+                            row.id.clone()
+                        },
+                        row.kind.clone(),
+                        row.probe.clone(),
+                    )
+                })
+                .collect();
+            eval
+        })
+        .collect();
+    let mut jobs: Vec<ProbeJob> = Vec::new();
+    for (owner, bundle) in bundles.iter().enumerate() {
+        for (pos, row) in bundle.rows.iter().enumerate() {
+            // Key phải khớp ProbeRow::new(owner, row_id) ở CandidateEval.
+            let row_id = if row.id.is_empty() {
+                format!("R{}", pos + 1)
+            } else {
+                row.id.clone()
+            };
+            jobs.push(ProbeJob {
+                key: format!("{owner}:{row_id}"),
+                owner,
+                kind: row.kind.clone(),
+                probe: row.probe.clone(),
+                skip_run: row.masked || row.unstageable || row.probe.trim().is_empty(),
+            });
+        }
+    }
+
+    let finish = |runner: &SelectRunner,
+                  evals: &[CandidateEval],
+                  chosen: usize,
+                  fallback: bool,
+                  reason: Option<&str>,
+                  artifact_error: bool|
+     -> Value {
+        let ranking = rank_candidates(evals);
+        selection_json_value(
+            bundles,
+            &ranking,
+            chosen,
+            fallback,
+            reason,
+            runner.commands_run,
+            runner.time_capped || runner.count_capped,
+            started.elapsed().as_secs_f64(),
+            total_timeout_secs,
+            analyze,
+            artifact_error,
+        )
+    };
+
+    let base = runner
+        .exec(
+            "base=$(git rev-parse --verify -q 'swe-base^{commit}' 2>/dev/null); \
+             if [ -z \"$base\" ]; then base=$(git rev-parse HEAD); fi; \
+             echo \"BASE_COMMIT=$base\"",
+            Duration::from_secs(60),
+        )
+        .and_then(|o| parse_base_commit(&o.stdout));
+    let Some(base) = base else {
+        let value = finish(&runner, &evals, 0, true, Some("base-unavailable"), false);
+        let _ = std::fs::write(
+            out.join("selection.json"),
+            serde_json::to_vec_pretty(&value).unwrap_or_default(),
+        );
+        eprintln!("deepswe: SELECT fallback reason=base-unavailable");
+        return value;
+    };
+    let _ = runner.exec(
+        "printf '%s\\n' '/.bench-select/' '/.bench-tests/' '/.bench-artifacts/' >> .git/info/exclude",
+        Duration::from_secs(60),
+    );
+    let captured = runner
+        .exec(&select_capture_script(&base), Duration::from_secs(300))
+        .is_some_and(|o| o.exit_code == Some(0));
+    if !captured {
+        let value = finish(
+            &runner,
+            &evals,
+            0,
+            true,
+            Some("setup-delta-unavailable"),
+            false,
+        );
+        let _ = std::fs::write(
+            out.join("selection.json"),
+            serde_json::to_vec_pretty(&value).unwrap_or_default(),
+        );
+        eprintln!("deepswe: SELECT fallback reason=setup-delta-unavailable");
+        return value;
+    }
+
+    // Kết quả theo (ứng viên chạy, key probe).
+    let mut pristine_map: BTreeMap<String, ProbeOutcomeKind> = BTreeMap::new();
+    let mut own_map: Vec<BTreeMap<String, ProbeOutcomeKind>> = vec![BTreeMap::new(); bundles.len()];
+    let mut cross_map: Vec<BTreeMap<String, ProbeOutcomeKind>> =
+        vec![BTreeMap::new(); bundles.len()];
+    let mut pristine_regression: BTreeSet<String> = BTreeSet::new();
+    let mut regression_names: Vec<BTreeSet<String>> = vec![BTreeSet::new(); bundles.len()];
+    let mut regression_ran_on: Vec<bool> = vec![false; bundles.len()];
+    let mut pristine_regression_ran = false;
+
+    runner.reset_tree(&base);
+    for job in &jobs {
+        if job.skip_run {
+            pristine_map.insert(job.key.clone(), ProbeOutcomeKind::Invalid);
+            continue;
+        }
+        let Some(run) = runner.run_probe(job.owner, &job.probe, &staged_all, true) else {
+            pristine_map.insert(job.key.clone(), ProbeOutcomeKind::NotRun);
+            continue;
+        };
+        if job.kind == "regression" && run.marker.is_some() {
+            pristine_regression_ran = true;
+            pristine_regression.extend(regression_failure_names(run.marker, &run.output));
+        }
+        pristine_map.insert(job.key.clone(), run.kind);
+    }
+    let surviving: Vec<&ProbeJob> = jobs
+        .iter()
+        .filter(|job| pristine_map.get(&job.key) == Some(&ProbeOutcomeKind::Failed))
+        .collect();
+
+    let record = |cand: usize,
+                  job: &ProbeJob,
+                  kind: ProbeOutcomeKind,
+                  own_map: &mut Vec<BTreeMap<String, ProbeOutcomeKind>>,
+                  cross_map: &mut Vec<BTreeMap<String, ProbeOutcomeKind>>| {
+        cross_map[cand].insert(job.key.clone(), kind);
+        if job.owner == cand {
+            own_map[cand].insert(job.key.clone(), kind);
+        }
+    };
+
+    if !surviving.is_empty() {
+        for (index, bundle) in bundles.iter().enumerate() {
+            if bundle.diffstat.is_empty() {
+                continue;
+            }
+            if !runner.switch_to_candidate(&base, index) {
+                evals[index].applies = false;
+                continue;
+            }
+            // Own surviving probes (không phải regression) của ứng viên này.
+            for job in surviving
+                .iter()
+                .filter(|job| job.owner == index && job.kind != "regression")
+            {
+                let Some(run) = runner.run_probe(index, &job.probe, &staged_all, false) else {
+                    continue;
+                };
+                record(index, job, run.kind, &mut own_map, &mut cross_map);
+            }
+            // Regression: mọi lệnh regression trên ứng viên này.
+            for job in jobs
+                .iter()
+                .filter(|job| job.kind == "regression" && !job.skip_run)
+            {
+                let Some(run) = runner.run_probe(job.owner, &job.probe, &staged_all, false) else {
+                    continue;
+                };
+                if run.marker.is_some() {
+                    regression_ran_on[index] = true;
+                    regression_names[index]
+                        .extend(regression_failure_names(run.marker, &run.output));
+                }
+                record(index, job, run.kind, &mut own_map, &mut cross_map);
+            }
+            if runner.time_capped || runner.count_capped {
+                break;
+            }
+        }
+        // Cross: probe sống sót trên ứng viên không phải owner,
+        // theo thứ tự probe × ứng viên để cap vẫn phủ đều.
+        for job in surviving.iter().filter(|job| job.kind != "regression") {
+            for cand in 0..bundles.len() {
+                if cand == job.owner || !evals[cand].applies || bundles[cand].diffstat.is_empty() {
+                    continue;
+                }
+                if runner.time_capped || runner.count_capped {
+                    break;
+                }
+                if !runner.switch_to_candidate(&base, cand) {
+                    evals[cand].applies = false;
+                    continue;
+                }
+                let Some(run) = runner.run_probe(job.owner, &job.probe, &staged_all, false) else {
+                    continue;
+                };
+                record(cand, job, run.kind, &mut own_map, &mut cross_map);
+            }
+            if runner.time_capped || runner.count_capped {
+                break;
+            }
+        }
+    }
+
+    for (index, eval) in evals.iter_mut().enumerate() {
+        eval.pristine = eval
+            .rows
+            .iter()
+            .map(|row| {
+                ProbeOutcome::new(
+                    row.key.clone(),
+                    pristine_map
+                        .get(&row.key)
+                        .copied()
+                        .unwrap_or(ProbeOutcomeKind::NotRun),
+                )
+            })
+            .collect();
+        eval.own = own_map[index]
+            .iter()
+            .map(|(key, kind)| ProbeOutcome::new(key.clone(), *kind))
+            .collect();
+        eval.cross = cross_map[index]
+            .iter()
+            .map(|(key, kind)| ProbeOutcome::new(key.clone(), *kind))
+            .collect();
+        eval.regression = RegressionResult {
+            ran: pristine_regression_ran && regression_ran_on[index],
+            pristine_failures: pristine_regression.iter().cloned().collect(),
+            candidate_failures: regression_names[index].iter().cloned().collect(),
+        };
+    }
+
+    let ranking = rank_candidates(&evals);
+    let (chosen, fallback, reason): (usize, bool, Option<&str>) = if runner.time_capped {
+        (0, true, Some("select-timeout"))
+    } else if surviving.is_empty() {
+        (0, true, Some("no-surviving-probes"))
+    } else {
+        match ranking.chosen {
+            Some(index) => (index, false, None),
+            None => (0, true, Some("no-candidate-applies")),
+        }
+    };
+    let capped = runner.time_capped || runner.count_capped;
+    let value = selection_json_value(
+        bundles,
+        &ranking,
+        chosen,
+        fallback,
+        reason,
+        runner.commands_run,
+        capped,
+        started.elapsed().as_secs_f64(),
+        total_timeout_secs,
+        analyze,
+        false,
+    );
+    // Trả cây về base và ghi patch thắng vào artifact của verifier.
+    // Trạng thái sau setup được khôi phục trước khi verifier áp patch thắng.
+    let artifact_script = format!(
+        "{} && mkdir -p .bench-artifacts && \
+         cp .bench-select/c{chosen}/model.patch .bench-artifacts/model.patch",
+        select_reset_script(&base)
+    );
+    let artifact_ok = runner
+        .exec(&artifact_script, Duration::from_secs(300))
+        .is_some_and(|o| o.exit_code == Some(0));
+    let value = if artifact_ok {
+        value
+    } else {
+        let mut value = value;
+        value["artifact_error"] = json!(true);
+        value
+    };
+    let _ = std::fs::write(
+        out.join("selection.json"),
+        serde_json::to_vec_pretty(&value).unwrap_or_default(),
+    );
+    eprintln!(
+        "deepswe: SELECT chosen={chosen} fallback={fallback} reason={reason:?} \
+         commands={} capped={}",
+        runner.commands_run, capped
+    );
+    value
+}
+
 fn parse_jsonl_lines(text: &str) -> Vec<Value> {
     text.lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
@@ -586,6 +1402,10 @@ fn deepswe_bench_one() {
     let wall_cap_secs = parse_secs("DEEP_WALL_CAP_SECS", timeout.saturating_mul(2));
     let turn_retries_max = parse_secs("DEEP_TURN_RETRIES", 6);
     let host_env = parse_deep_host_env(std::env::var("DEEP_HOST_ENV").ok().as_deref());
+    let select_timeout_secs = parse_secs("DEEP_SELECT_TIMEOUT_SECS", 900);
+    let analyze_selection = std::env::var_os("DEEP_ANALYZE_SELECTION")
+        .is_some_and(|value| !value.is_empty() && value != "0");
+    let select_dirs = select_bundle_dirs(std::env::var("DEEP_SELECT_DIRS").ok().as_deref());
     let snapshot_cfg = snapshot_config(
         std::env::var_os("DEEP_SETUP_SNAPSHOT_DIR"),
         std::env::var_os("DEEP_SAVE_SETUP_SNAPSHOT"),
@@ -809,7 +1629,7 @@ fn deepswe_bench_one() {
                 copy_tree(&dir.join(SNAPSHOT_WORK_DIR), &paths.work_dir());
                 // Phase eval đặt thêm thư mục staging vào eval workspace mà
                 // snapshot (lưu trước eval) không có: phủ đúng hai thư mục đó.
-                for extra in [".bench-tests", ".bench-artifacts"] {
+                for extra in [".bench-tests", ".bench-artifacts", ".bench-select"] {
                     let src = Path::new(&workspace).join(extra);
                     if src.is_dir() {
                         copy_tree(&src, &paths.work_dir().join(extra));
@@ -1437,6 +2257,29 @@ fn deepswe_bench_one() {
             write_windagent(&out, &result);
         }
 
+        // P5.5: selector trong guest trước verifier — chọn patch thắng
+        // vào .bench-artifacts/model.patch và ghi selection.json.
+        // K=1 (không DEEP_SELECT_DIRS) không bao giờ chạy bước này.
+        if !aborted && !snapshot_cfg.only && select_dirs.len() >= 2 {
+            let bundles = load_select_bundles(&select_dirs);
+            let selection = select_candidates(
+                &manager,
+                &session_id,
+                &bundles,
+                &out,
+                select_timeout_secs,
+                analyze_selection,
+            );
+            result["phases"]["select"] = json!({
+                "chosen": selection["chosen"],
+                "fallback": selection["fallback"],
+                "reason": selection["reason"],
+                "commands_run": selection["budget"]["commands_run"],
+                "capped": selection["budget"]["capped"],
+            });
+            write_windagent(&out, &result);
+        }
+
         if !aborted
             && !snapshot_cfg.only
             && let Some(script) = opt_file("DEEP_EVAL_FILE")
@@ -1893,4 +2736,192 @@ fn session_new_params_request_autonomous_mode() {
     assert_eq!(vm.ram_mib.get(), 4096);
     assert_eq!(vm.scratch_gib.get(), 6);
     assert!(vm.root_workload);
+}
+
+#[test]
+fn select_reset_restores_the_post_setup_tree() {
+    let capture = select_capture_script("abc123");
+    assert!(
+        capture.contains("GIT_INDEX_FILE=/tmp/.bench-select-index"),
+        "{capture}"
+    );
+    assert!(
+        capture.contains(&format!(
+            "git diff --cached --binary abc123 > {SELECT_SETUP_DELTA}"
+        )),
+        "{capture}"
+    );
+    let reset = select_reset_script("abc123");
+    assert!(reset.starts_with("git reset --hard abc123"), "{reset}");
+    assert!(
+        reset.contains(&format!(
+            "git apply --whitespace=nowarn {SELECT_SETUP_DELTA}"
+        )),
+        "{reset}"
+    );
+    assert!(
+        !reset.trim_end().ends_with("true"),
+        "apply failure must surface: {reset}"
+    );
+}
+
+#[test]
+fn select_helpers_parse_dirs_diffstat_and_probe_exit() {
+    assert!(select_bundle_dirs(None).is_empty());
+    assert!(select_bundle_dirs(Some("")).is_empty());
+    assert!(select_bundle_dirs(Some("  ")).is_empty());
+    let joined = std::env::join_paths([
+        PathBuf::from("run/select/c0"),
+        PathBuf::from("run/select/c1"),
+    ])
+    .expect("join paths");
+    assert_eq!(
+        select_bundle_dirs(joined.to_str()),
+        vec![
+            PathBuf::from("run/select/c0"),
+            PathBuf::from("run/select/c1")
+        ]
+    );
+
+    let patch = b"diff --git a/x b/x\n--- a/x\n+++ b/x\n+added\n-removed\n\
+                  diff --git a/y b/y\n+++ b/y\n+one\n";
+    let stat = patch_diffstat(patch);
+    assert_eq!((stat.files, stat.added, stat.removed), (2, 2, 1));
+    assert_eq!(stat.bytes, patch.len());
+
+    assert_eq!(parse_probe_exit(b"out\n__PROBE_EXIT__=3\n"), Some(3));
+    assert_eq!(
+        parse_probe_exit(b"__PROBE_EXIT__=1\n__PROBE_EXIT__=0\n"),
+        Some(0)
+    );
+    assert_eq!(parse_probe_exit(b"no marker\n"), None);
+
+    assert_eq!(review_verdict_of("ready"), ReviewVerdict::Ready);
+    assert_eq!(review_verdict_of("fix-first"), ReviewVerdict::FixFirst);
+    assert_eq!(review_verdict_of("invalid"), ReviewVerdict::Invalid);
+    assert_eq!(review_verdict_of("whatever"), ReviewVerdict::None);
+}
+
+#[test]
+fn select_pristine_wrong_reason_and_classification() {
+    assert!(pristine_wrong_reason(Some(127), ""));
+    assert!(pristine_wrong_reason(
+        Some(1),
+        "python3: can't open file '/tmp/x.py'"
+    ));
+    assert!(pristine_wrong_reason(
+        Some(2),
+        "ModuleNotFoundError: No module named 'nope'"
+    ));
+    assert!(!pristine_wrong_reason(
+        Some(1),
+        "AssertionError: expected 3 got 4"
+    ));
+
+    // Timeout/không marker không bao giờ là pass; pristine sai lý do
+    // thành invalid (bị loại) chứ không phải đỏ đúng nghĩa.
+    assert_eq!(
+        classify_probe_run(Some(0), false, false, false),
+        ProbeOutcomeKind::Passed
+    );
+    assert_eq!(
+        classify_probe_run(Some(1), false, false, true),
+        ProbeOutcomeKind::Invalid
+    );
+    assert_eq!(
+        classify_probe_run(Some(0), true, false, false),
+        ProbeOutcomeKind::Invalid
+    );
+    assert_eq!(
+        classify_probe_run(None, false, false, false),
+        ProbeOutcomeKind::Invalid
+    );
+    assert_eq!(
+        classify_probe_run(Some(5), false, false, false),
+        ProbeOutcomeKind::Failed
+    );
+
+    let script = probe_run_script(1, "python3 /tmp/p.py", &["/tmp/p.py".to_string()]);
+    assert!(script.contains("rm -f '/tmp/p.py'"), "{script}");
+    assert!(
+        script.contains("cp -a .bench-select/c1/tmp/. /tmp/"),
+        "{script}"
+    );
+    assert!(
+        script.contains("export PROBE_DIR=.bench-select/c1"),
+        "{script}"
+    );
+    assert!(script.contains("(python3 /tmp/p.py);"), "{script}");
+    assert!(script.contains("__PROBE_EXIT__=$?"), "{script}");
+}
+
+#[test]
+fn select_failure_names_dedup_and_sentinel() {
+    let output = "FAILED tests/test_a.py::test_one - assert 1 == 2\n\
+                  FAILED tests/test_a.py::test_one - assert 1 == 2\n\
+                  --- FAIL: TestThing (0.00s)\n\
+                  \x1b[31mFAILED tests/test_b.py::test_two\x1b[0m\n";
+    assert_eq!(
+        failure_names(output),
+        vec![
+            "TestThing",
+            "tests/test_a.py::test_one",
+            "tests/test_b.py::test_two"
+        ]
+    );
+    // Lệnh hỏng không parse được tên nào: một sentinel dùng chung.
+    assert_eq!(
+        regression_failure_names(Some(1), "build broke"),
+        vec!["<command-failed>"]
+    );
+    assert!(regression_failure_names(Some(0), "FAILED tests/x.py::t").len() == 1);
+    assert!(regression_failure_names(None, "").is_empty());
+}
+
+#[test]
+fn select_bundles_load_from_staged_registry() {
+    let base = std::env::temp_dir().join(format!("wa-bench-select-bundle-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    for index in 0..2 {
+        let dir = base.join(format!("c{index}"));
+        std::fs::create_dir_all(dir.join("tmp/sub")).expect("bundle tmp");
+        std::fs::create_dir_all(dir.join("var/tmp")).expect("bundle var tmp");
+        std::fs::write(
+            dir.join("model.patch"),
+            format!("diff --git a/f{index} b/f{index}\n+x\n"),
+        )
+        .expect("patch");
+        std::fs::write(dir.join("tmp/sub/probe.py"), "print(1)\n").expect("probe file");
+        std::fs::write(dir.join("var/tmp/helper.sh"), "true\n").expect("helper");
+        std::fs::write(
+            dir.join("registry.json"),
+            format!(
+                "{{\"candidate\":{index},\"rows\":[{{\"id\":\"R1\",\"kind\":\"spec\",\
+                 \"probe\":\"python3 /tmp/sub/probe.py\",\"expected\":\"1\",\"status\":\"completed\",\
+                 \"masked\":false,\"unstageable\":false}}],\
+                 \"review\":{{\"verdict\":\"ready\",\"open_critical\":0}}}}"
+            ),
+        )
+        .expect("registry");
+    }
+    let bundles = load_select_bundles(&[base.join("c0"), base.join("c1")]);
+    assert_eq!(bundles.len(), 2);
+    assert_eq!(bundles[0].rows.len(), 1);
+    assert_eq!(bundles[0].rows[0].probe, "python3 /tmp/sub/probe.py");
+    assert_eq!(bundles[0].review_verdict, ReviewVerdict::Ready);
+    assert_eq!(bundles[0].diffstat.files, 1);
+    assert_eq!(bundles[0].diffstat.added, 1);
+    assert_eq!(
+        bundles[0].staged_guest_paths,
+        vec![
+            "/tmp/sub/probe.py".to_string(),
+            "/var/tmp/helper.sh".to_string()
+        ]
+    );
+    // Thư mục không tồn tại: patch rỗng + không hàng (ứng viên bị prune
+    // bởi engine thay vì panic).
+    let missing = load_select_bundles(&[base.join("missing")]);
+    assert!(missing[0].patch.is_empty());
+    assert!(missing[0].rows.is_empty());
+    let _ = std::fs::remove_dir_all(&base);
 }
