@@ -23,6 +23,7 @@ pub mod plan;
 pub mod prompt;
 pub mod repeat_guard;
 pub mod review;
+pub mod selection;
 pub mod session;
 pub mod sink;
 pub mod skills;

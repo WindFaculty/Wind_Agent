@@ -1057,7 +1057,8 @@ class RunTaskCandidatesTest(unittest.TestCase):
     selection env is handed to eval; K=1 reproduces the legacy single run."""
 
     def _run(self, td: Path, candidates: int, budget_min: int, agent_timeout=7200,
-             extra_env: dict | None = None):
+             extra_env: dict | None = None, analyze: bool = False,
+             selection_choice: int | None = None):
         from collections import namedtuple
         task = fake_task(td)
         tests = task["dir"] / "tests"
@@ -1070,7 +1071,18 @@ class RunTaskCandidatesTest(unittest.TestCase):
             out = Path(env["DEEP_OUT"])
             out.mkdir(parents=True, exist_ok=True)
             if "DEEP_EVAL_FILE" in env:
-                reward = {"reward": 0, "f2p_passed": 1, "f2p_total": 1,
+                artifact = Path(env["DEEP_WS"]) / ".bench-artifacts" / "model.patch"
+                if "DEEP_SELECT_DIRS" in env and selection_choice is not None:
+                    # Simulate the P5.5 selector: overwrite the artifact
+                    # patch with the chosen candidate and drop selection.json.
+                    artifact.write_text(f"patch-{selection_choice}\n", encoding="utf-8")
+                    (out / "selection.json").write_text(json.dumps({
+                        "chosen": selection_choice, "fallback": False, "reason": None,
+                        "tie": False, "budget": {"commands_run": 3, "capped": False},
+                        "candidates": []}), encoding="utf-8")
+                graded = artifact.read_text(encoding="utf-8") if artifact.exists() else ""
+                reward = {"reward": 1 if graded.startswith("patch-1") else 0,
+                          "f2p_passed": 1, "f2p_total": 1,
                           "p2p_passed": 0, "p2p_total": 0}
                 (out / "eval.out").write_text(
                     "__REWARD_JSON_BEGIN__\n" + json.dumps(reward) +
@@ -1103,7 +1115,8 @@ class RunTaskCandidatesTest(unittest.TestCase):
                 mock.patch.object(deepswe.shutil, "disk_usage", return_value=free), \
                 mock.patch.dict(os.environ, extra_env or {}, clear=True):
             rec = deepswe._run_task("some-task", agent_timeout, 1800, 1800, False, False,
-                                    candidates=candidates, budget_min=budget_min)
+                                    candidates=candidates, budget_min=budget_min,
+                                    analyze_selection=analyze)
         run_dir = runs / "some-task"
         agent_envs = [e for e in envs if "DEEP_EVAL_FILE" not in e]
         snapshot = {
@@ -1119,6 +1132,8 @@ class RunTaskCandidatesTest(unittest.TestCase):
     def test_two_candidates_then_selection_env(self):
         with tempfile.TemporaryDirectory() as td:
             rec, envs, run_dir, task, snap = self._run(Path(td), candidates=2, budget_min=90)
+            bundle_patch_exists = (run_dir / "select" / "c0" / "model.patch").exists()
+            bundle_registry_exists = (run_dir / "select" / "c1" / "registry.json").exists()
         agent_envs = [e for e in envs if "DEEP_EVAL_FILE" not in e]
         eval_envs = [e for e in envs if "DEEP_EVAL_FILE" in e]
         self.assertEqual(len(agent_envs), 2)
@@ -1147,10 +1162,39 @@ class RunTaskCandidatesTest(unittest.TestCase):
         # usage_all_attempts sums parent + review-child logs of both candidates.
         self.assertEqual(rec["usage_all_attempts"]["input"], 2 * (10 + 5))
 
-        # P5.5 hook: eval harness receives candidate dirs + the reserve.
+        # P5.5: eval harness receives the staged select bundles + the
+        # reserve; the fake harness writes no selection.json, so the
+        # record falls back to candidate 0 with the reason recorded.
         sel_dirs = eval_envs[0]["DEEP_SELECT_DIRS"].split(os.pathsep)
-        self.assertEqual(sel_dirs, [str(run_dir / "candidate-0"), str(run_dir / "candidate-1")])
+        self.assertEqual(sel_dirs, [str(run_dir / "select" / "c0"), str(run_dir / "select" / "c1")])
         self.assertEqual(eval_envs[0]["DEEP_SELECT_TIMEOUT_SECS"], "900")
+        self.assertTrue(bundle_patch_exists)
+        self.assertTrue(bundle_registry_exists)
+        self.assertEqual(rec["selection"]["status"], "fallback")
+        self.assertEqual(rec["selection"]["reason"], "no-selection-json")
+        self.assertNotIn("analysis", rec["selection"])
+
+    def test_analyze_selection_grades_other_candidates(self):
+        # --analyze-selection: the selector picks candidate 1 (its patch
+        # is what the main eval grades); candidate 0 is then graded with
+        # the hidden verifier in a selector-free rerun and both rewards
+        # land under selection.analysis only.
+        with tempfile.TemporaryDirectory() as td:
+            rec, envs, run_dir, _task, snap = self._run(
+                Path(td), candidates=2, budget_min=90, analyze=True, selection_choice=1)
+            sel_json = json.loads(
+                (run_dir / "eval-out" / "selection.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["selection"]["chosen"], 1)
+        self.assertFalse(rec["selection"]["fallback"])
+        self.assertEqual(rec["selection"]["analysis"],
+                         {"hidden_reward": {"0": 0, "1": 1}, "oracle_best": 1})
+        self.assertTrue(rec["resolved"])
+        self.assertEqual(snap["model_patch"], "patch-1\n")
+        eval_envs = [e for e in envs if "DEEP_EVAL_FILE" in e]
+        self.assertEqual(len(eval_envs), 2)  # main eval + analysis rerun
+        self.assertIn("DEEP_SELECT_DIRS", eval_envs[0])
+        self.assertNotIn("DEEP_SELECT_DIRS", eval_envs[1])
+        self.assertEqual(sel_json["analysis"]["oracle_best"], 1)
 
     def test_parallel_candidates_get_full_window(self):
         with tempfile.TemporaryDirectory() as td:
@@ -1180,6 +1224,202 @@ class RunTaskCandidatesTest(unittest.TestCase):
         self.assertNotIn("DEEP_SELECT_DIRS", eval_envs[0])
         for key in ("candidates", "selection", "budget"):
             self.assertNotIn(key, rec)
+
+
+class SelectBundleTest(unittest.TestCase):
+    """P5.5: select bundle staging — patch + registry extracted from the
+    session log (latest successful todo_write) + reconstructed probe
+    files; unstageable probes (shell heredoc, oversize) are marked,
+    never guessed."""
+
+    @staticmethod
+    def _call(cid, tool, args):
+        return {"kind": "assistant_message", "tool_calls": [
+            {"tool_call_id": cid, "tool": tool, "arguments": json.dumps(args)}]}
+
+    @staticmethod
+    def _result(cid, tool, text, is_error=False):
+        return {"kind": "tool_result", "tool_call_id": cid, "tool": tool,
+                "text": text, "is_error": is_error}
+
+    @staticmethod
+    def _write_items(path: Path, items):
+        lines = [json.dumps({"type": "item_completed", "seq": i + 1,
+                             "payload": {"kind": it["kind"], "item": it}})
+                 for i, it in enumerate(items)]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return path
+
+    def _candidate(self, run_dir: Path, index: int, patch: str, items) -> dict:
+        base = run_dir / f"candidate-{index}"
+        out = base / "agent-out"
+        self._write_items(out / "session.jsonl", items)
+        patch_path = base / "model.patch"
+        patch_path.parent.mkdir(parents=True, exist_ok=True)
+        patch_path.write_text(patch, encoding="utf-8")
+        return {"index": index, "variant": "baseline" if index == 0 else "localise-first",
+                "temperature": 0.0 if index == 0 else 0.7,
+                "dir": str(base), "out": str(out), "patch_path": str(patch_path)}
+
+    def test_bundle_has_patch_registry_and_probe_files(self):
+        patch0 = ("diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n"
+                  "+value = 3\n")
+        patch1 = ("diff --git a/src/b.py b/src/b.py\n+++ b/src/b.py\n+other = 1\n"
+                  "diff --git a/src/c.py b/src/c.py\n+++ b/src/c.py\n+third = 2\n")
+        items0 = [
+            # Rejected todo_write must not become the registry.
+            self._call("todo0", "todo_write", {"items": [
+                {"id": "R9", "status": "completed", "kind": "spec", "probe": "false"}]}),
+            self._result("todo0", "todo_write", "todo_write rejected", is_error=True),
+            self._call("todo1", "todo_write", {"items": [
+                {"id": "R1", "status": "completed", "kind": "spec",
+                 "probe": "python3 /tmp/probe_r1.py", "expected": "prints 3"},
+                {"id": "R2", "status": "completed", "kind": "regression",
+                 "probe": "python3 -m pytest tests/test_a.py -q", "expected": "suite green"},
+                {"id": "R3", "status": "completed", "kind": "falsy",
+                 "probe": "python3 /tmp/heredoc_only.py", "expected": "x"},
+                {"id": "R4", "status": "pending", "kind": "api",
+                 "probe": "python3 /var/tmp/helper.py", "expected": "y"},
+            ]}),
+            self._result("todo1", "todo_write", "Đã cập nhật 4 việc."),
+            # Final content wins: v1, then v2, then an exact edit on top.
+            self._call("w1", "write_file", {"path": "/tmp/probe_r1.py", "content": "v1\n"}),
+            self._result("w1", "write_file", "ok"),
+            self._call("w2", "write_file",
+                       {"path": "/tmp/probe_r1.py", "content": "value = 3\nprint(value)\n"}),
+            self._result("w2", "write_file", "ok"),
+            self._call("e1", "edit", {"path": "/tmp/probe_r1.py",
+                                      "old_string": "3", "new_string": "3  # final"}),
+            self._result("e1", "edit", "ok"),
+            # An edit that cannot be applied exactly taints the file.
+            self._call("w3", "write_file", {"path": "/tmp/partial.py", "content": "a\nb\n"}),
+            self._result("w3", "write_file", "ok"),
+            self._call("e2", "edit", {"path": "/tmp/partial.py",
+                                      "old_string": "zzz", "new_string": "q"}),
+            self._result("e2", "edit", "ok"),
+            self._call("w4", "write_file", {"path": "/var/tmp/helper.py", "content": "helper\n"}),
+            self._result("w4", "write_file", "ok"),
+            # Created by shell heredoc: not reconstructable, never guessed.
+            self._call("sh1", "run_command",
+                       {"command": "cat > /tmp/heredoc_only.py <<'EOF'\nprint(1)\nEOF\n"}),
+            self._result("sh1", "run_command", "exit code: 0\n"),
+            self._call("rev1", "request_review", {}),
+            self._result("rev1", "request_review",
+                         "REVIEW rev=2 verdict=ready findings=1 dropped=0 "
+                         "pre_existing=0 timeout=false raw=.windagent/review/rev-2.md\n"
+                         "F1 severity=Critical path=src/a.py line=3 confidence=9 "
+                         "spec=\"must print 3\" claim=\"prints 4\"\n"),
+        ]
+        items1 = [
+            self._call("todo1", "todo_write", {"items": [
+                {"id": "R1", "status": "completed", "kind": "spec",
+                 "probe": "python3 /tmp/probe_r1.py", "expected": "prints 1"}]}),
+            self._result("todo1", "todo_write", "ok"),
+            self._call("w1", "write_file", {"path": "/tmp/probe_r1.py", "content": "print(1)\n"}),
+            self._result("w1", "write_file", "ok"),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            records = [self._candidate(run_dir, 0, patch0, items0),
+                       self._candidate(run_dir, 1, patch1, items1)]
+            dirs = deepswe.stage_select_bundle(run_dir, records)
+            self.assertEqual(dirs, [run_dir / "select" / "c0", run_dir / "select" / "c1"])
+            bundle0, bundle1 = dirs
+            self.assertEqual((bundle0 / "model.patch").read_text(encoding="utf-8"), patch0)
+            meta0 = json.loads((bundle0 / "registry.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta0["candidate"], 0)
+            self.assertEqual(meta0["variant"], "baseline")
+            self.assertEqual([r["id"] for r in meta0["rows"]], ["R1", "R2", "R3", "R4"])
+            self.assertEqual(meta0["rows"][0]["kind"], "spec")
+            self.assertEqual(meta0["rows"][0]["expected"], "prints 3")
+            self.assertEqual(meta0["rows"][0]["status"], "completed")
+            self.assertFalse(meta0["rows"][0]["unstageable"])
+            self.assertFalse(meta0["rows"][1]["unstageable"])
+            self.assertEqual(meta0["rows"][2]["status"], "completed")
+            self.assertTrue(meta0["rows"][2]["unstageable"])
+            self.assertTrue(meta0["rows"][2]["unstageable_reason"]
+                            .startswith("missing-probe-file:/tmp/heredoc_only.py"))
+            self.assertFalse(meta0["rows"][3]["unstageable"])
+            self.assertEqual((bundle0 / "tmp" / "probe_r1.py").read_text(encoding="utf-8"),
+                             "value = 3  # final\nprint(value)\n")
+            self.assertEqual((bundle0 / "var" / "tmp" / "helper.py").read_text(encoding="utf-8"),
+                             "helper\n")
+            self.assertFalse((bundle0 / "tmp" / "heredoc_only.py").exists())
+            self.assertFalse((bundle0 / "tmp" / "partial.py").exists())
+            self.assertEqual(meta0["review"],
+                             {"rev": 2, "verdict": "ready", "findings": 1, "open_critical": 1})
+            self.assertEqual(meta0["diffstat"]["files"], 1)
+            self.assertEqual(meta0["diffstat"]["added"], 1)
+            meta1 = json.loads((bundle1 / "registry.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta1["diffstat"]["files"], 2)
+            self.assertIsNone(meta1["review"])
+            self.assertEqual((bundle1 / "tmp" / "probe_r1.py").read_text(encoding="utf-8"),
+                             "print(1)\n")
+
+            # Selection env points at the bundles; analysis env only on flag.
+            env = deepswe.selection_env(run_dir, records, dirs)
+            self.assertEqual(env["DEEP_SELECT_DIRS"].split(os.pathsep),
+                             [str(bundle0), str(bundle1)])
+            self.assertEqual(env["DEEP_SELECT_TIMEOUT_SECS"], "900")
+            self.assertNotIn("DEEP_ANALYZE_SELECTION", env)
+            with mock.patch.dict(os.environ, {}, clear=True):
+                env = deepswe.selection_env(run_dir, records, dirs, analyze_selection=True)
+            self.assertEqual(env["DEEP_ANALYZE_SELECTION"], "1")
+
+    def test_bundle_caps_make_oversize_probe_unstageable(self):
+        huge = "x" * (deepswe.SELECT_BUNDLE_MAX_FILE_BYTES + 1)
+        items = [
+            self._call("todo1", "todo_write", {"items": [
+                {"id": "R1", "status": "completed", "kind": "spec",
+                 "probe": "python3 /tmp/huge.py", "expected": "ok"},
+                {"id": "R2", "status": "completed", "kind": "spec",
+                 "probe": "python3 /tmp/small.py | tail -1", "expected": "ok"},
+            ]}),
+            self._result("todo1", "todo_write", "ok"),
+            self._call("w1", "write_file", {"path": "/tmp/huge.py", "content": huge}),
+            self._result("w1", "write_file", "ok"),
+            self._call("w2", "write_file", {"path": "/tmp/small.py", "content": "print(1)\n"}),
+            self._result("w2", "write_file", "ok"),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            records = [self._candidate(run_dir, 0, "diff --git a/x b/x\n+x\n", items)]
+            bundle = deepswe.stage_select_bundle(run_dir, records)[0]
+            meta = json.loads((bundle / "registry.json").read_text(encoding="utf-8"))
+            self.assertFalse((bundle / "tmp" / "huge.py").exists())
+            self.assertTrue((bundle / "tmp" / "small.py").exists())
+            self.assertTrue(meta["rows"][0]["unstageable"])
+            self.assertFalse(meta["rows"][1]["unstageable"])
+            # Masked pipeline is flagged for the selector (never run green).
+            self.assertTrue(meta["rows"][1]["masked"])
+
+    def test_read_selection_fallbacks(self):
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            records = [{"dir": str(run_dir / "candidate-0"), "patch_path": "p0"},
+                       {"dir": str(run_dir / "candidate-1"), "patch_path": "p1"}]
+            eval_out = run_dir / "eval-out"
+            eval_out.mkdir()
+            missing = deepswe.read_selection(eval_out, records)
+            self.assertEqual((missing["chosen"], missing["fallback"], missing["reason"]),
+                             (0, True, "no-selection-json"))
+            (eval_out / "selection.json").write_text("{broken", encoding="utf-8")
+            bad = deepswe.read_selection(eval_out, records)
+            self.assertEqual(bad["reason"], "bad-selection-json")
+            (eval_out / "selection.json").write_text(json.dumps(
+                {"chosen": 1, "fallback": False, "reason": None, "tie": False,
+                 "budget": {"commands_run": 5}, "candidates": [{"index": 0}, {"index": 1}]}),
+                encoding="utf-8")
+            done = deepswe.read_selection(eval_out, records)
+            self.assertEqual((done["chosen"], done["fallback"], done["status"]), (1, False, "done"))
+            self.assertEqual(done["candidates"], [{"index": 0}, {"index": 1}])
+            self.assertEqual(done["candidate_patches"], ["p0", "p1"])
+            # Out-of-range chosen falls back to candidate 0.
+            (eval_out / "selection.json").write_text(json.dumps(
+                {"chosen": 9, "fallback": False, "candidates": []}), encoding="utf-8")
+            oob = deepswe.read_selection(eval_out, records)
+            self.assertEqual((oob["chosen"], oob["fallback"]), (0, True))
 
 
 class RmtreeTest(unittest.TestCase):

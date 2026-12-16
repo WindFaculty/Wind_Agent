@@ -23,6 +23,7 @@ Nothing large lives in the repo: data lives under DEEPSWE_HOME
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -851,30 +852,25 @@ _SOFT_BOUNCE_MARKERS = (
 )
 
 
-def workflow_usage(session_jsonl: Path) -> dict:
-    """Autonomous workflow metrics from one session.jsonl (the final attempt).
+def _command_masked(command: str) -> bool:
+    """True when the pipeline's last stage hides earlier exit codes
+    (mirrors the agent's MASKING_LAST_STAGE; pipefail/PIPESTATUS unmask)."""
+    if "pipefail" in command or "PIPESTATUS" in command:
+        return False
+    stages = re.findall(r"\|\s*&?\s*([A-Za-z0-9_./-]+)", command)
+    stage = stages[-1].rsplit("/", 1)[-1] if stages else ""
+    return stage in _MASKING_LAST_STAGE
 
-    Deliberately simpler than the runtime's workflow_state: rows come from
-    the latest todo_write call whose result is not an error; a probe covers
-    a completed row when a matching run_command/run_tests/run_probe result
-    is green after the last successful edit (any edit, not per-file), and a
-    completed row is never-red when no matching run ever failed and it has
-    no exemption. Probe matching is a normalised substring check, masked
-    pipelines (last stage in _MASKING_LAST_STAGE, no pipefail/PIPESTATUS)
-    count as neither, and the budget-final downgrade note is not a bounce.
-    Gate bounces are Workflow-gate notes, Review-gate notes and rejected
-    submit results, split hard/soft/review by their block text (review
-    markers win; unmarked blocks default to hard). phase_at_end is the
-    phase of the last Workflow-gate note, else "done" after an accepted
-    submit, else "unknown".
-    """
-    usage = {"rows": 0, "completed_covered": 0, "uncovered_at_end": 0,
-             "never_red": 0, "kinds": {}, "gate_bounces": 0,
-             "gate_bounces_hard": 0, "gate_bounces_soft": 0,
-             "gate_bounces_review": 0, "review_runs": 0, "review_verdicts": {},
-             "phase_at_end": "unknown"}
+
+def _session_tool_io(session_jsonl: Path):
+    """(calls, results, notes) parsed from one session.jsonl: calls maps
+    tool_call_id -> (order, tool, args dict), results are tool_result
+    dicts in log order, notes are (order, text). Shared by
+    workflow_usage (P4.5) and the P5.5 selector extraction so both read
+    session logs the same way. Missing/corrupt lines are skipped."""
+    calls, results, notes = {}, [], []
     if not session_jsonl.exists():
-        return usage
+        return calls, results, notes
     items = []
     for line in session_jsonl.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
@@ -904,7 +900,6 @@ def workflow_usage(session_jsonl: Path) -> dict:
             return parsed if isinstance(parsed, dict) else {}
         return {}
 
-    calls, results, notes = {}, [], []
     for order, item in enumerate(items):
         if item.get("kind") == "assistant_message":
             for call in item.get("tool_calls") or []:
@@ -918,6 +913,34 @@ def workflow_usage(session_jsonl: Path) -> dict:
                             "is_error": bool(item.get("is_error"))})
         elif item.get("kind") == "note":
             notes.append((order, str(item.get("text") or item.get("text_preview") or "")))
+    return calls, results, notes
+
+
+def workflow_usage(session_jsonl: Path) -> dict:
+    """Autonomous workflow metrics from one session.jsonl (the final attempt).
+
+    Deliberately simpler than the runtime's workflow_state: rows come from
+    the latest todo_write call whose result is not an error; a probe covers
+    a completed row when a matching run_command/run_tests/run_probe result
+    is green after the last successful edit (any edit, not per-file), and a
+    completed row is never-red when no matching run ever failed and it has
+    no exemption. Probe matching is a normalised substring check, masked
+    pipelines (last stage in _MASKING_LAST_STAGE, no pipefail/PIPESTATUS)
+    count as neither, and the budget-final downgrade note is not a bounce.
+    Gate bounces are Workflow-gate notes, Review-gate notes and rejected
+    submit results, split hard/soft/review by their block text (review
+    markers win; unmarked blocks default to hard). phase_at_end is the
+    phase of the last Workflow-gate note, else "done" after an accepted
+    submit, else "unknown".
+    """
+    usage = {"rows": 0, "completed_covered": 0, "uncovered_at_end": 0,
+             "never_red": 0, "kinds": {}, "gate_bounces": 0,
+             "gate_bounces_hard": 0, "gate_bounces_soft": 0,
+             "gate_bounces_review": 0, "review_runs": 0, "review_verdicts": {},
+             "phase_at_end": "unknown"}
+    if not session_jsonl.exists():
+        return usage
+    calls, results, notes = _session_tool_io(session_jsonl)
 
     latest_args = {}
     result_by_id = {r["id"]: r for r in results if r["id"]}
@@ -948,13 +971,6 @@ def workflow_usage(session_jsonl: Path) -> dict:
         m = re.search(label + r":\s*(-?\d+)", text)
         return int(m.group(1)) if m else None
 
-    def _masked(command: str) -> bool:
-        if "pipefail" in command or "PIPESTATUS" in command:
-            return False
-        stages = re.findall(r"\|\s*&?\s*([A-Za-z0-9_./-]+)", command)
-        stage = stages[-1].rsplit("/", 1)[-1] if stages else ""
-        return stage in _MASKING_LAST_STAGE
-
     runs = []
     for r in results:
         if r["tool"] not in ("run_command", "run_tests", "run_probe"):
@@ -968,7 +984,7 @@ def workflow_usage(session_jsonl: Path) -> dict:
             command = next((ln.strip()[len("command:"):].strip()
                             for ln in r["text"].splitlines()
                             if ln.strip().startswith("command:")), "")
-        if not command or _masked(command):
+        if not command or _command_masked(command):
             continue
         effective, current = _exit(r["text"], "exit code"), _exit(r["text"], "current exit")
         pristine = _exit(r["text"], "pristine exit")
@@ -1325,8 +1341,8 @@ def release_task(run_dir: Path) -> None:
 # parallel candidates each get the whole window, sequential candidates split
 # it. K=1 never enters this block: _run_task keeps the legacy single-run
 # path (agent_timeout, legacy dirs/env) byte for byte. Selection
-# staging/ranking is P5.5: until it lands, candidate 0's patch is graded and
-# result_rec["selection"] stays a pending hook naming every candidate patch.
+# staging/ranking is P5.5 (see stage_select_bundle below): the eval
+# harness picks the graded patch, falling back to candidate 0.
 
 SELECT_RESERVE_SECS = 900
 CANDIDATE_VARIANTS = ("baseline", "localise-first", "adversarial")
@@ -1514,20 +1530,291 @@ def _candidate_env(task_id: str, dirs: dict[str, Path], setup_timeout: int,
     return env
 
 
-def selection_env(run_dir: Path, records: list[dict]) -> dict:
-    """P5.5 hook: env handed to the eval harness once candidates exist.
-    DEEP_SELECT_DIRS names the candidate dirs holding each candidate's
-    model.patch (P5.5 staging replaces this with its select/cN bundle dirs);
-    DEEP_SELECT_TIMEOUT_SECS is the reserved selection window."""
-    return {
-        "DEEP_SELECT_DIRS": os.pathsep.join(r["dir"] for r in records),
+# --- P5.5: bench selector bundle staging (host side) --- #
+#
+# The registry is NOT a model-written registry.tsv: rows are extracted
+# host-side from each candidate's session log (latest successful
+# todo_write), and probe scratch scripts are reconstructed from
+# successful write_file/full-content edits in that same log. Bundle caps
+# (documented here, enforced in stage_select_bundle): at most 64 probe
+# files, 256 KiB per file, 2 MiB total per candidate; a probe file over
+# a cap is dropped and every row referencing it becomes unstageable.
+SELECT_BUNDLE_MAX_FILES = 64
+SELECT_BUNDLE_MAX_FILE_BYTES = 256 * 1024
+SELECT_BUNDLE_MAX_TOTAL_BYTES = 2 * 1024 * 1024
+
+
+def _analyze_selection_enabled(flag: bool = False) -> bool:
+    """`--analyze-selection` (or DEEPSWE_ANALYZE_SELECTION=1): grade every
+    candidate with the hidden verifier AFTER selection and record the
+    rewards under selection["analysis"] only — never used for ranking."""
+    return bool(flag) or os.environ.get("DEEPSWE_ANALYZE_SELECTION") == "1"
+
+
+def session_registry_rows(session_jsonl: Path) -> list[dict]:
+    """Registry rows for the selector: items[] (id, kind, probe,
+    expected, status) of the latest SUCCESSFUL todo_write call in the
+    session log (same parsing as workflow_usage; `probe` falls back to
+    its `verify` alias)."""
+    calls, results, _notes = _session_tool_io(session_jsonl)
+    result_by_id = {r["id"]: r for r in results if r["id"]}
+    latest_args = {}
+    for call_id, (_order, tool, args) in sorted(calls.items(), key=lambda kv: kv[1][0]):
+        res = result_by_id.get(call_id)
+        if tool == "todo_write" and res is not None and not res["is_error"]:
+            latest_args = args
+    rows = []
+    for i, entry in enumerate(latest_args.get("items") or []):
+        if not isinstance(entry, dict):
+            continue
+        status = str(entry.get("status")
+                     or ("completed" if entry.get("done") else "pending")).lower()
+        rows.append({
+            "id": str(entry.get("id") or f"R{i + 1}"),
+            "kind": str(entry.get("kind") or "").strip().lower(),
+            "probe": str(entry.get("probe") or entry.get("verify") or "").strip(),
+            "expected": str(entry.get("expected") or "").strip(),
+            "status": status,
+        })
+    return rows
+
+
+def _is_scratch_guest_path(normalized: str) -> bool:
+    return (normalized.startswith("/tmp/") or normalized.startswith("/var/tmp/")) \
+        and not normalized.startswith("/tmp/work/")
+
+
+def session_probe_files(session_jsonl: Path) -> dict[str, str]:
+    """Reconstruct scratch files a probe may reference: final content of
+    every successful write_file to /tmp/... or /var/tmp/... (never
+    /tmp/work, which is the repo), applied in call order. A successful
+    `edit` is applied only when its old_string matches the reconstructed
+    content exactly (once, or replace_all); an edit that cannot be
+    applied exactly taints the path until a later write_file re-establishes
+    it. Files created any other way (shell heredoc, apply_patch) are
+    absent here, so probes using them are unstageable — never guessed."""
+    import posixpath
+
+    calls, results, _notes = _session_tool_io(session_jsonl)
+    result_by_id = {r["id"]: r for r in results if r["id"]}
+    files: dict[str, str] = {}
+    for call_id, (_order, tool, args) in sorted(calls.items(), key=lambda kv: kv[1][0]):
+        res = result_by_id.get(call_id)
+        if res is None or res["is_error"] or tool not in ("write_file", "edit"):
+            continue
+        raw_path = posixpath.normpath(str(args.get("path") or "").strip().replace("\\", "/"))
+        if not _is_scratch_guest_path(raw_path):
+            continue
+        if tool == "write_file":
+            if isinstance(args.get("content"), str):
+                files[raw_path] = args["content"]
+            continue
+        old = args.get("old_string")
+        new = args.get("new_string")
+        current = files.get(raw_path)
+        if current is None or not isinstance(old, str) or not isinstance(new, str) \
+                or old not in current:
+            files.pop(raw_path, None)  # tainted: cannot reconstruct exactly
+        elif args.get("replace_all"):
+            files[raw_path] = current.replace(old, new)
+        elif current.count(old) == 1:
+            files[raw_path] = current.replace(old, new, 1)
+        else:
+            files.pop(raw_path, None)
+    return files
+
+
+def session_review_marker(session_jsonl: Path) -> dict | None:
+    """Latest `REVIEW rev=<n> verdict=<v> ...` marker from request_review
+    results (P5.2 grammar), with the open Critical count from its F
+    lines; None when the candidate was never reviewed."""
+    _calls, results, _notes = _session_tool_io(session_jsonl)
+    best = None
+    for r in results:
+        if r["tool"] != "request_review":
+            continue
+        for m in re.finditer(r"(?m)^\s*REVIEW rev=(\d+) verdict=([A-Za-z-]+)([^\n]*)", r["text"]):
+            tail = m.group(3) or ""
+            findings = re.search(r"\bfindings=(\d+)", tail)
+            open_critical = 0
+            for fm in re.finditer(r"(?im)^\s*F\S+\s+[^\n]*\bseverity=critical\b", r["text"]):
+                open_critical += 1
+            best = {"rev": int(m.group(1)), "verdict": m.group(2).lower(),
+                    "findings": int(findings.group(1)) if findings else 0,
+                    "open_critical": open_critical}
+    return best
+
+
+def _probe_referenced_scratch(probe: str) -> list[str]:
+    """Absolute /tmp/... or /var/tmp/... paths a probe command references
+    (in order, deduped, trailing punctuation stripped), excluding
+    /tmp/work (the repo itself, present from the patch/pristine)."""
+    import posixpath
+
+    out: list[str] = []
+    for m in re.finditer(r"/(?:var/tmp|tmp)/[^\s'\"`;<>)|\]]+", probe or ""):
+        path = posixpath.normpath(m.group(0).rstrip(".,;:}"))
+        if _is_scratch_guest_path(path) and path not in out:
+            out.append(path)
+    return out
+
+
+def _patch_diffstat(patch_text: str) -> dict:
+    files = added = removed = 0
+    for line in patch_text.splitlines():
+        if line.startswith("diff --git "):
+            files += 1
+        elif line.startswith("+") and not line.startswith("+++"):
+            added += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            removed += 1
+    return {"files": files, "added": added, "removed": removed,
+            "bytes": len(patch_text.encode("utf-8"))}
+
+
+def stage_select_bundle(run_dir: Path, records: list[dict]) -> list[Path]:
+    """Stage one selector bundle per candidate at <run>/select/c<i>/:
+    model.patch, registry.json (extracted rows + review marker +
+    diffstat; a row whose scratch script cannot be reconstructed is
+    marked unstageable and skipped by the selector), and reconstructed
+    probe files mirrored at their guest absolute path minus the leading
+    slash (tmp/..., var/tmp/...). Caps: SELECT_BUNDLE_MAX_* above."""
+    bundle_root = run_dir / "select"
+    dirs: list[Path] = []
+    for i, rec in enumerate(records):
+        bundle = bundle_root / f"c{i}"
+        if bundle.exists():
+            rmtree(bundle)
+        bundle.mkdir(parents=True)
+        patch_path = Path(rec.get("patch_path") or Path(rec["dir"]) / "model.patch")
+        patch_bytes = patch_path.read_bytes() if patch_path.exists() else b""
+        (bundle / "model.patch").write_bytes(patch_bytes)
+        out_dir = Path(rec.get("out") or Path(rec["dir"]) / "agent-out")
+        session = out_dir / "session.jsonl"
+        reconstructed = session_probe_files(session)
+        staged: dict[str, str] = {}
+        total = 0
+        for path in sorted(reconstructed):
+            data = reconstructed[path].encode("utf-8")
+            if len(data) > SELECT_BUNDLE_MAX_FILE_BYTES \
+                    or total + len(data) > SELECT_BUNDLE_MAX_TOTAL_BYTES \
+                    or len(staged) >= SELECT_BUNDLE_MAX_FILES:
+                continue
+            staged[path] = reconstructed[path]
+            total += len(data)
+        rows = []
+        for row in session_registry_rows(session):
+            missing = [p for p in _probe_referenced_scratch(row["probe"]) if p not in staged]
+            rows.append({**row,
+                         "masked": _command_masked(row["probe"]) if row["probe"] else False,
+                         "unstageable": bool(missing),
+                         "unstageable_reason": f"missing-probe-file:{missing[0]}" if missing else None})
+        for path, content in staged.items():
+            dest = bundle / path.lstrip("/")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(content, encoding="utf-8", newline="\n")
+        meta = {
+            "candidate": i,
+            "variant": rec.get("variant"),
+            "temperature": rec.get("temperature"),
+            "rows": rows,
+            "review": session_review_marker(session),
+            "diffstat": _patch_diffstat(patch_bytes.decode("utf-8", errors="replace")),
+            "patch_sha256": hashlib.sha256(patch_bytes).hexdigest(),
+            "probe_files": sorted(staged),
+            "bundle_caps": {
+                "max_files": SELECT_BUNDLE_MAX_FILES,
+                "max_file_bytes": SELECT_BUNDLE_MAX_FILE_BYTES,
+                "max_total_bytes": SELECT_BUNDLE_MAX_TOTAL_BYTES,
+            },
+        }
+        (bundle / "registry.json").write_text(
+            json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8", newline="\n")
+        dirs.append(bundle)
+    return dirs
+
+
+def selection_env(run_dir: Path, records: list[dict], bundle_dirs: list[Path] | None = None,
+                  analyze_selection: bool = False) -> dict:
+    """P5.5: env handed to the eval harness once candidates exist.
+    DEEP_SELECT_DIRS names the staged select/cN bundle dirs (patch +
+    registry.json + probe-file mirrors); DEEP_SELECT_TIMEOUT_SECS is
+    the reserved selection window. DEEP_ANALYZE_SELECTION is set only
+    for --analyze-selection runs (the harness never sees rewards)."""
+    if bundle_dirs is None:
+        bundle_dirs = [run_dir / "select" / f"c{i}" for i in range(len(records))]
+    env = {
+        "DEEP_SELECT_DIRS": os.pathsep.join(str(d) for d in bundle_dirs),
         "DEEP_SELECT_TIMEOUT_SECS": str(_select_reserve_secs()),
     }
+    if _analyze_selection_enabled(analyze_selection):
+        env["DEEP_ANALYZE_SELECTION"] = "1"
+    return env
+
+
+def read_selection(eval_out: Path, records: list[dict],
+                   bundle_dirs: list[Path] | None = None) -> dict:
+    """result_rec["selection"] from the eval harness's selection.json.
+    Missing/corrupt/rejecting selection files fall back to candidate 0
+    (fallback=True, reason recorded) — the pending P5.4 record shape
+    (chosen/candidate_patches/candidate_dirs/select_reserve_secs) is
+    kept and extended, never replaced."""
+    if bundle_dirs is None:
+        bundle_dirs = [Path(r["dir"]).parent / "select" / f"c{i}"
+                       for i, r in enumerate(records)]
+    selection = {
+        "status": "fallback", "chosen": 0, "fallback": True, "reason": None,
+        "candidate_patches": [r["patch_path"] for r in records],
+        "candidate_dirs": [r["dir"] for r in records],
+        "bundle_dirs": [str(d) for d in bundle_dirs],
+        "select_reserve_secs": _select_reserve_secs(),
+        "candidates": [], "budget": None,
+    }
+    path = eval_out / "selection.json"
+    if not path.exists():
+        selection["reason"] = "no-selection-json"
+        return selection
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        selection["reason"] = "bad-selection-json"
+        return selection
+    if not isinstance(data, dict):
+        selection["reason"] = "bad-selection-json"
+        return selection
+    chosen = data.get("chosen")
+    selection["budget"] = data.get("budget")
+    selection["candidates"] = data.get("candidates") or []
+    selection["tie"] = bool(data.get("tie", False))
+    if isinstance(chosen, int) and not isinstance(chosen, bool) and 0 <= chosen < len(records):
+        selection["chosen"] = chosen
+        selection["fallback"] = bool(data.get("fallback", False))
+        selection["reason"] = data.get("reason")
+        selection["status"] = "fallback" if selection["fallback"] else "done"
+    else:
+        selection["reason"] = data.get("reason") or "no-candidate-applies"
+    return selection
+
+
+def _reward_from_eval_out(eval_out_path: Path):
+    """Hidden reward dict from one eval.out (analysis runs only)."""
+    if not eval_out_path.exists():
+        return None
+    text = eval_out_path.read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"__REWARD_JSON_BEGIN__\s*(.*?)\s*__REWARD_JSON_END__", text, re.S)
+    if not m:
+        return None
+    try:
+        reward = json.loads(m.group(1))
+    except json.JSONDecodeError:
+        return {"raw": m.group(1)[:500]}
+    return reward if isinstance(reward, dict) else None
 
 
 def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout: int,
              skip_eval: bool, keep_vm: bool, eval_only: bool = False,
-             candidates: int | None = None, budget_min: int | None = None) -> dict:
+             candidates: int | None = None, budget_min: int | None = None,
+             analyze_selection: bool = False) -> dict:
     """Claimed wrapper around _run_task: a task held by another live queue
     process is skipped (resolved None, claimed_by set) instead of rerun.
     `candidates`/`budget_min` (P5.4) default from DEEP_CANDIDATES/$DEEP_BUDGET_MIN
@@ -1546,14 +1833,16 @@ def run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout:
         return {"task_id": task_id, "resolved": None, "claimed_by_other": True}
     try:
         return _run_task(task_id, agent_timeout, setup_timeout, eval_timeout,
-                         skip_eval, keep_vm, eval_only, candidates, budget_min)
+                         skip_eval, keep_vm, eval_only, candidates, budget_min,
+                         analyze_selection)
     finally:
         release_task(run_dir)
 
 
 def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout: int,
               skip_eval: bool, keep_vm: bool, eval_only: bool = False,
-              candidates: int | None = None, budget_min: int | None = None) -> dict:
+              candidates: int | None = None, budget_min: int | None = None,
+              analyze_selection: bool = False) -> dict:
     # HOME/PAUSE holds new tasks (a running queue reloads this driver per
     # task) while tasks already running finish; delete it to resume.
     while (HOME / "PAUSE").exists():
@@ -1692,8 +1981,8 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
             "parallel": plan["parallel"],
             "per_candidate_secs": plan["per_candidate_secs"],
             "select_reserve_secs": plan["reserve_secs"]}
-        # P5.5 hook: staging/ranking fills this in; chosen=0 is the fallback
-        # until it lands (candidate 0's patch is the one graded below).
+        # P5.5 hook: bundle staging + the eval-VM selector replace this
+        # pending record below; chosen=0 is the fallback until then.
         result_rec["selection"] = {
             "status": "pending", "chosen": 0, "fallback": True,
             "candidate_patches": [r["patch_path"] for r in candidate_records],
@@ -1788,12 +2077,28 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
             env2["DEEP_SETUP_SNAPSHOT_DIR"] = str(snapshot_dir)
         env2["DEEP_SETUP_FILE"] = str(setup_path)
         env2["DEEP_EVAL_FILE"] = str(eval_path)
+        bundle_dirs: list[Path] = []
         if candidate_records:
-            # P5.5 selector hook (candidate dirs + reserve); the harness
-            # ignores these until P5.5 stages its select bundle.
-            env2.update(selection_env(run_dir, candidate_records))
+            # P5.5: stage select bundles (patch + extracted registry +
+            # reconstructed probe files), mirror them into the eval
+            # workspace at .bench-select/cN (guest /tmp/work/.bench-select),
+            # and hand the bundle dirs + reserve to the eval harness.
+            bundle_dirs = stage_select_bundle(run_dir, candidate_records)
+            for bundle_index, bundle_dir in enumerate(bundle_dirs):
+                shutil.copytree(_long(bundle_dir),
+                                _long(eval_ws / ".bench-select" / f"c{bundle_index}"),
+                                dirs_exist_ok=True)
+            exclude_file = eval_ws / ".git" / "info" / "exclude"
+            if exclude_file.is_file():
+                excludes = exclude_file.read_text(encoding="utf-8", errors="replace")
+                if "/.bench-select/" not in excludes:
+                    with open(exclude_file, "a", encoding="utf-8", newline="\n") as f:
+                        f.write("/.bench-select/\n")
+            env2.update(selection_env(run_dir, candidate_records, bundle_dirs,
+                                      analyze_selection))
         # A previous attempt's eval.out must never be graded as this one's.
         (eval_out / "eval.out").unlink(missing_ok=True)
+        (eval_out / "selection.json").unlink(missing_ok=True)
         eval_result = run_harness(env2, run_dir / "eval.stdout.log")
         result_rec["eval_harness"] = eval_result
         reward = None
@@ -1823,6 +2128,67 @@ def _run_task(task_id: str, agent_timeout: int, setup_timeout: int, eval_timeout
             result_rec.pop("eval_invalid_reason", None)
             result_rec["resolved"] = bool(isinstance(reward, dict) and reward.get("reward") == 1)
         log(f"eval reward={reward} status={eval_status} reason={eval_reason}")
+        if candidate_records:
+            # P5.5: read the selector's verdict. The harness already
+            # overwrote the guest artifact patch with the chosen one
+            # (that is what was just graded); align the host records.
+            selection = read_selection(eval_out, candidate_records, bundle_dirs)
+            result_rec["selection"] = selection
+            chosen = selection["chosen"]
+            if chosen != 0:
+                patch = candidate_patches[chosen]
+                patch_path.write_text(patch, encoding="utf-8", newline="\n")
+                (artifacts / "model.patch").write_text(patch, encoding="utf-8", newline="\n")
+                picked = candidate_records[chosen]
+                result_rec["patch_source"] = picked["patch_source"]
+                result_rec["patch_bytes_guest"] = picked["patch_bytes_guest"]
+                result_rec["patch_bytes_host"] = picked["patch_bytes_host"]
+                result_rec["patch_bytes"] = len(patch.encode("utf-8"))
+            log(f"selection chosen={chosen} fallback={selection['fallback']} "
+                f"reason={selection.get('reason')}")
+            if _analyze_selection_enabled(analyze_selection):
+                # Analysis only: grade every other candidate with the
+                # hidden verifier (selection env stripped so the selector
+                # never re-runs) and record rewards under analysis —
+                # this never feeds back into the ranking above.
+                rewards = {chosen: reward.get("reward") if isinstance(reward, dict) else None}
+                env_plain = {k: v for k, v in env2.items()
+                             if not k.startswith("DEEP_SELECT") and k != "DEEP_ANALYZE_SELECTION"}
+                for cand_index, cand_patch in enumerate(candidate_patches):
+                    if cand_index == chosen:
+                        continue
+                    (artifacts / "model.patch").write_text(
+                        cand_patch, encoding="utf-8", newline="\n")
+                    eval_out_path.unlink(missing_ok=True)
+                    run_harness(env_plain, run_dir / f"eval-analysis-c{cand_index}.stdout.log")
+                    analysis_reward = _reward_from_eval_out(eval_out_path)
+                    rewards[cand_index] = (analysis_reward.get("reward")
+                                           if isinstance(analysis_reward, dict) else None)
+                (artifacts / "model.patch").write_text(patch, encoding="utf-8", newline="\n")
+                oracle_best = None
+                for cand_index in range(len(candidate_patches)):
+                    value = rewards.get(cand_index)
+                    if value is not None and (oracle_best is None
+                                              or value > rewards[oracle_best]):
+                        oracle_best = cand_index
+                analysis = {
+                    "hidden_reward": {str(i): rewards.get(i)
+                                      for i in range(len(candidate_patches))},
+                    "oracle_best": oracle_best,
+                }
+                selection["analysis"] = analysis
+                result_rec["selection"] = selection
+                sel_path = eval_out / "selection.json"
+                if sel_path.exists():
+                    try:
+                        sel_data = json.loads(sel_path.read_text(encoding="utf-8"))
+                        if isinstance(sel_data, dict):
+                            sel_data["analysis"] = analysis
+                            sel_path.write_text(json.dumps(sel_data, indent=1,
+                                                           ensure_ascii=False),
+                                                encoding="utf-8", newline="\n")
+                    except (OSError, json.JSONDecodeError):
+                        pass
         if not keep_vm:
             rmtree(run_dir / "vm-eval")
 
@@ -1858,6 +2224,9 @@ def main() -> int:
     ap.add_argument("--eval-timeout", type=int, default=1800)
     ap.add_argument("--skip-eval", action="store_true")
     ap.add_argument("--eval-only", action="store_true", help="reuse model.patch from a previous agent run; only re-grade")
+    ap.add_argument("--analyze-selection", action="store_true",
+                    help="after selection, grade every candidate with the hidden verifier "
+                         "and record rewards under selection.analysis (never used for ranking)")
     ap.add_argument("--keep-vm", action="store_true", help="keep VM data dirs for forensics")
     ap.add_argument("--force", action="store_true", help="rerun tasks with existing result.json")
     args = ap.parse_args()
@@ -1879,7 +2248,8 @@ def main() -> int:
         try:
             rec = run_task(tid, args.agent_timeout, args.setup_timeout, args.eval_timeout,
                            args.skip_eval, args.keep_vm, eval_only=args.eval_only,
-                           candidates=args.candidates, budget_min=args.budget_min)
+                           candidates=args.candidates, budget_min=args.budget_min,
+                           analyze_selection=args.analyze_selection)
             log(f"RESULT {tid}: resolved={rec.get('resolved')} reward={(rec.get('reward') or {}).get('reward') if isinstance(rec.get('reward'), dict) else rec.get('reward')}")
         except Exception as e:
             log(f"ERROR {tid}: {e}")
