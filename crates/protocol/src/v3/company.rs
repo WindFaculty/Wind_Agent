@@ -12,6 +12,9 @@ pub const COMPANY_START: &str = "company/start";
 pub const COMPANY_ORG_GET: &str = "company/org/get";
 pub const COMPANY_TASK_LIST: &str = "company/task/list";
 pub const COMPANY_PAUSE: &str = "company/pause";
+pub const COMPANY_ORG_UPSERT: &str = "company/org/upsert";
+pub const COMPANY_EMPLOYEE_UPSERT: &str = "company/employee/upsert";
+pub const COMPANY_EMPLOYEE_SET_ENABLED: &str = "company/employee/set_enabled";
 
 // Mirrors `string_id!` in `common.rs` (that macro is not exported); keep the
 // expansion identical so company ids behave like every other v3 id.
@@ -380,6 +383,43 @@ pub struct CompanyPauseResult {
     pub cancelled_runs: SafeU64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyOrgUpsertParams {
+    pub department: Department,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyOrgUpsertResult {
+    pub department: Department,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEmployeeUpsertParams {
+    pub employee: EmployeeProfile,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEmployeeUpsertResult {
+    pub employee: EmployeeProfile,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEmployeeSetEnabledParams {
+    pub employee_id: EmployeeId,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyEmployeeSetEnabledResult {
+    pub employee: EmployeeProfile,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -569,6 +609,30 @@ mod tests {
         round_trip(&CompanyPauseResult {
             cancelled_runs: SafeU64::new(3),
         });
+        let department = Department {
+            id: DepartmentId::from("dept-eng"),
+            name: "Engineering".to_string(),
+            parent_id: None,
+            path: "dept-eng".to_string(),
+            enabled: true,
+        };
+        round_trip(&CompanyOrgUpsertParams {
+            department: department.clone(),
+        });
+        round_trip(&CompanyOrgUpsertResult { department });
+        round_trip(&CompanyEmployeeUpsertParams {
+            employee: sample_employee(),
+        });
+        round_trip(&CompanyEmployeeUpsertResult {
+            employee: sample_employee(),
+        });
+        round_trip(&CompanyEmployeeSetEnabledParams {
+            employee_id: EmployeeId::from("emp-1"),
+            enabled: false,
+        });
+        round_trip(&CompanyEmployeeSetEnabledResult {
+            employee: sample_employee(),
+        });
 
         // Optional params follow the house rule: absent is fine, null is not.
         assert!(serde_json::from_value::<CompanyTaskListParams>(json!({})).is_ok());
@@ -584,6 +648,12 @@ mod tests {
             (ClientMethod::CompanyOrgGet, COMPANY_ORG_GET),
             (ClientMethod::CompanyTaskList, COMPANY_TASK_LIST),
             (ClientMethod::CompanyPause, COMPANY_PAUSE),
+            (ClientMethod::CompanyOrgUpsert, COMPANY_ORG_UPSERT),
+            (ClientMethod::CompanyEmployeeUpsert, COMPANY_EMPLOYEE_UPSERT),
+            (
+                ClientMethod::CompanyEmployeeSetEnabled,
+                COMPANY_EMPLOYEE_SET_ENABLED,
+            ),
         ] {
             assert_eq!(method.as_str(), wire);
             assert_eq!(
@@ -593,6 +663,9 @@ mod tests {
                     ClientMethod::CompanyOrgGet => "company/org/get",
                     ClientMethod::CompanyTaskList => "company/task/list",
                     ClientMethod::CompanyPause => "company/pause",
+                    ClientMethod::CompanyOrgUpsert => "company/org/upsert",
+                    ClientMethod::CompanyEmployeeUpsert => "company/employee/upsert",
+                    ClientMethod::CompanyEmployeeSetEnabled => "company/employee/set_enabled",
                     _ => unreachable!(),
                 }
             );

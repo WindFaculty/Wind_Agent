@@ -248,7 +248,10 @@ export type ClientMethod =
   | "company/start"
   | "company/org/get"
   | "company/task/list"
-  | "company/pause";
+  | "company/pause"
+  | "company/org/upsert"
+  | "company/employee/upsert"
+  | "company/employee/set_enabled";
 /**
  * Nơi một phiên thực thi công cụ chạy lệnh của agent.
  *
@@ -1648,28 +1651,18 @@ export interface ClientInfo {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "CompanyOrgGetParams".
+ * via the `definition` "CompanyEmployeeSetEnabledParams".
  */
-export interface CompanyOrgGetParams {}
-/**
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "CompanyOrgGetResult".
- */
-export interface CompanyOrgGetResult {
-  departments: Department[];
-  employees: EmployeeProfile[];
-  goals: Goal[];
+export interface CompanyEmployeeSetEnabledParams {
+  employee_id: string;
+  enabled: boolean;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "Department".
+ * via the `definition` "CompanyEmployeeSetEnabledResult".
  */
-export interface Department {
-  enabled: boolean;
-  id: string;
-  name: string;
-  parent_id?: string;
-  path: string;
+export interface CompanyEmployeeSetEnabledResult {
+  employee: EmployeeProfile;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1751,6 +1744,45 @@ export interface VmSettings {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEmployeeUpsertParams".
+ */
+export interface CompanyEmployeeUpsertParams {
+  employee: EmployeeProfile;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyEmployeeUpsertResult".
+ */
+export interface CompanyEmployeeUpsertResult {
+  employee: EmployeeProfile;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyOrgGetParams".
+ */
+export interface CompanyOrgGetParams {}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyOrgGetResult".
+ */
+export interface CompanyOrgGetResult {
+  departments: Department[];
+  employees: EmployeeProfile[];
+  goals: Goal[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "Department".
+ */
+export interface Department {
+  enabled: boolean;
+  id: string;
+  name: string;
+  parent_id?: string;
+  path: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "Goal".
  */
 export interface Goal {
@@ -1766,6 +1798,20 @@ export interface Goal {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyOrgUpsertParams".
+ */
+export interface CompanyOrgUpsertParams {
+  department: Department;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyOrgUpsertResult".
+ */
+export interface CompanyOrgUpsertResult {
+  department: Department;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "CompanyPauseParams".
  */
 export interface CompanyPauseParams {}
@@ -1775,6 +1821,24 @@ export interface CompanyPauseParams {}
  */
 export interface CompanyPauseResult {
   cancelled_runs: SafeU64;
+}
+/**
+ * Company tier gate (Phase 2). Absent in `HostSettings` = company
+ * tier off; `enabled` defaults to false so old settings files load
+ * unchanged. `require_background_budget` defaults to true when the
+ * struct is present (Phase-1 start required a Background budget).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanySettings".
+ */
+export interface CompanySettings {
+  default_task_budget_usd?: string;
+  enabled?: boolean;
+  max_parallel_department_runs?: SafeU64;
+  require_background_budget?: boolean;
+  require_independent_reviewer?: boolean;
+  review_required?: boolean;
+  review_rounds_before_escalation?: number;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -2171,6 +2235,7 @@ export interface HostSettings {
   budgets?: Budget[];
   checkpoints?: CheckpointSettings;
   command_timeout_s: SafeU64;
+  company?: CompanySettings;
   default_model?: ModelRef;
   external_agents: ExternalAgentSetting[];
   hooks?: HooksSettings;

@@ -231,6 +231,10 @@ const fn default_true() -> bool {
     true
 }
 
+const fn default_zero_u64() -> SafeU64 {
+    SafeU64::new(0)
+}
+
 const fn default_memory_idle_after_s() -> SafeU64 {
     SafeU64::new(60)
 }
@@ -463,6 +467,51 @@ impl Default for TraySettings {
     }
 }
 
+/// Company tier gate (Phase 2). Absent in `HostSettings` = company
+/// tier off; `enabled` defaults to false so old settings files load
+/// unchanged. `require_background_budget` defaults to true when the
+/// struct is present (Phase-1 start required a Background budget).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanySettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub max_parallel_department_runs: Option<SafeU64>,
+    #[serde(default)]
+    pub review_required: bool,
+    #[serde(default = "default_zero_u64")]
+    pub review_rounds_before_escalation: SafeU64,
+    #[serde(default)]
+    pub require_independent_reviewer: bool,
+    #[serde(default = "default_true")]
+    pub require_background_budget: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub default_task_budget_usd: Option<String>,
+}
+
+impl Default for CompanySettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_parallel_department_runs: None,
+            review_required: false,
+            review_rounds_before_escalation: SafeU64::new(0),
+            require_independent_reviewer: false,
+            require_background_budget: true,
+            default_task_budget_usd: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HostSettings {
@@ -583,6 +632,14 @@ pub struct HostSettings {
         deserialize_with = "optional::deserialize"
     )]
     pub tray: Option<TraySettings>,
+    /// Company tier (Phase 2). Absent = disabled; the host validates
+    /// departments/employees against it at `company/start` and upserts.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub company: Option<CompanySettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -605,4 +662,64 @@ pub struct SettingsUpdateParams {
 #[serde(deny_unknown_fields)]
 pub struct SettingsUpdateResult {
     pub settings: HostSettings,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    const MINIMAL_HOST_SETTINGS: &str = r#"{
+        "max_steps": 200,
+        "command_timeout_s": 120,
+        "external_agents": [],
+        "acp_agents": []
+    }"#;
+
+    #[test]
+    fn old_settings_without_company_field_still_load_disabled() {
+        let settings: HostSettings =
+            serde_json::from_str(MINIMAL_HOST_SETTINGS).expect("old settings load");
+        assert_eq!(settings.company, None);
+        // Serializing again omits the absent optional group.
+        let encoded = serde_json::to_value(&settings).expect("serializes");
+        assert!(encoded.get("company").is_none(), "{encoded}");
+    }
+
+    #[test]
+    fn company_settings_defaults_disabled_but_require_budget() {
+        let company: CompanySettings = serde_json::from_value(json!({})).expect("empty loads");
+        assert!(!company.enabled);
+        assert!(company.require_background_budget);
+        assert_eq!(company, CompanySettings::default());
+
+        let enabled: CompanySettings =
+            serde_json::from_value(json!({ "enabled": true })).expect("loads");
+        assert!(enabled.enabled);
+        assert!(enabled.require_background_budget);
+
+        let round_tripped: CompanySettings =
+            serde_json::from_value(serde_json::to_value(&enabled).expect("serializes"))
+                .expect("round-trips");
+        assert_eq!(round_tripped, enabled);
+    }
+
+    #[test]
+    fn host_settings_with_company_round_trips() {
+        let mut value: serde_json::Value =
+            serde_json::from_str(MINIMAL_HOST_SETTINGS).expect("loads");
+        value
+            .as_object_mut()
+            .expect("object")
+            .insert("company".to_string(), json!({ "enabled": true }));
+        let settings: HostSettings = serde_json::from_value(value).expect("loads with company");
+        assert_eq!(
+            settings.company,
+            Some(CompanySettings {
+                enabled: true,
+                ..CompanySettings::default()
+            })
+        );
+    }
 }

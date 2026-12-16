@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use windagent_agent::{
     BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER, BackgroundOptions, BackgroundVerdict,
+    CompanyContext,
 };
 use windagent_policy::{
     Action, AgentKind, CanonicalPath, CommandContext, Decision, IpClass, Shell, classify,
@@ -698,11 +699,15 @@ impl BackgroundExecutor {
                     .company_get_employee(&employee_id)
                     .ok()
                     .flatten();
+                // Missing employee (Phase 2): never run its tasks —
+                // settle the heartbeat Done/no_work like a disabled
+                // employee or a fully claimed-out schedule.
                 let Some(employee) = employee else {
-                    return Some(failed_fields(
-                        format!("company employee not found: {employee_id}"),
-                        "company_employee_not_found",
-                    ));
+                    return Some(SettleFields {
+                        state: RunState::Done,
+                        stop_reason: Some("no_work".to_string()),
+                        ..Default::default()
+                    });
                 };
                 let task = match company::claimable_task_for_employee(
                     state.scheduler.store(),
@@ -916,7 +921,22 @@ impl BackgroundExecutor {
             }
             _ => run.mode,
         };
-        let model = run.model_ref.clone().unwrap_or_else(ModelRef::auto);
+        // Profile model default (Phase 2): fills the auto slot only —
+        // a model pinned by the schedule still wins, no restructuring.
+        let profile_model = company_attempt.as_ref().and_then(|attempt| {
+            attempt
+                .employee
+                .model_policy
+                .default_model
+                .clone()
+                .filter(|model| !model.is_auto())
+        });
+        let model = run
+            .model_ref
+            .clone()
+            .filter(|model| !model.is_auto())
+            .or(profile_model)
+            .unwrap_or_else(ModelRef::auto);
         let title = Some(format!("Run nền {}", run.id.as_str()));
         let actor_result = if let Some(created) = &worktree {
             let _ = created;
@@ -965,10 +985,36 @@ impl BackgroundExecutor {
             return None;
         }
         if let Some(attempt) = &company_attempt
-            && let Some(pack) = company_context_pack(&state, attempt, &settings)
+            && let Some(company_ctx) = company_context_pack(&state, attempt, &settings)
         {
-            actor.session.set_company_context(pack);
+            actor.session.set_company_context(company_ctx);
         }
+        // MCP allowlist (Phase 2): company runs see only profile
+        // servers that are also globally enabled. Known limit: the
+        // session's tool list itself is still wired globally at
+        // creation (`mcp::wire_session`); this GuardContext list is
+        // the per-run gate, so an out-of-profile call stops the
+        // attempt at needs_approval instead of reaching the server.
+        let effective_mcp_servers = match &company_attempt {
+            Some(attempt) => {
+                let globally_enabled: Vec<&str> = settings
+                    .mcp_servers
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|server| server.enabled)
+                    .map(|server| server.id.as_str())
+                    .collect();
+                attempt
+                    .employee
+                    .mcp_servers
+                    .iter()
+                    .filter(|id| globally_enabled.contains(&id.as_str()))
+                    .cloned()
+                    .collect()
+            }
+            None => run.mcp_servers.clone(),
+        };
 
         let guard = Arc::new(HostBackgroundGuard {
             state: Arc::downgrade(&state),
@@ -976,7 +1022,7 @@ impl BackgroundExecutor {
             schedule_id: run.schedule_id.clone(),
             ctx: GuardContext {
                 delegate_agents: run.delegate_agents.clone(),
-                mcp_servers: run.mcp_servers.clone(),
+                mcp_servers: effective_mcp_servers,
                 preapproved_keys: run.preapproved_keys.clone(),
                 workspace_root: CanonicalPath::new(
                     &exec_workspace.display_root().to_string_lossy(),
@@ -1669,13 +1715,15 @@ impl BackgroundExecutor {
     }
 }
 
-/// Builds the company context pack for a claimed task. Returns None
-/// when the goal row is gone (pack would be meaningless).
+/// Builds the structured company context for a claimed task: the
+/// context-pack text plus the attempt-start profile snapshot (id and
+/// MCP/ACP allowlists). Returns None when the goal row is gone (pack
+/// would be meaningless).
 fn company_context_pack(
     state: &Arc<HostState>,
     attempt: &CompanyAttempt,
     settings: &windagent_protocol::v3::HostSettings,
-) -> Option<String> {
+) -> Option<CompanyContext> {
     let task = &attempt.task;
     let goal = state
         .scheduler
@@ -1727,15 +1775,20 @@ fn company_context_pack(
             body,
         });
     }
-    Some(company::build_context_pack(&company::ContextPackInput {
-        goal: &goal,
-        task,
-        employee: &attempt.employee,
-        department_name,
-        manager_name: manager_name.as_deref(),
-        dependencies,
-        budget_line: company::background_budget_line(&settings.budgets),
-    }))
+    Some(CompanyContext {
+        text: company::build_context_pack(&company::ContextPackInput {
+            goal: &goal,
+            task,
+            employee: &attempt.employee,
+            department_name,
+            manager_name: manager_name.as_deref(),
+            dependencies,
+            budget_line: company::background_budget_line(&settings.budgets),
+        }),
+        employee_id: Some(attempt.employee.id.as_str().to_string()),
+        mcp_servers: attempt.employee.mcp_servers.clone(),
+        acp_agents: attempt.employee.acp_agents.clone(),
+    })
 }
 
 /// Reopens an existing registry worktree (company retry/review reuse).

@@ -683,11 +683,15 @@ async fn company_context_set_on_session_reaches_system_prompt() {
     let (session, _sink) = new_session_with_mode(&fixture, "mock-1", None).await;
     assert_eq!(session.company_context(), None);
 
-    session.set_company_context("COMPANY_CONTEXT_SEG\nGoal: ship it.".to_string());
-    assert_eq!(
-        session.company_context(),
-        Some("COMPANY_CONTEXT_SEG\nGoal: ship it.")
-    );
+    session.set_company_context(windagent_agent::CompanyContext {
+        text: "COMPANY_CONTEXT_SEG\nGoal: ship it.".to_string(),
+        employee_id: Some("eng-1".to_string()),
+        mcp_servers: Vec::new(),
+        acp_agents: Vec::new(),
+    });
+    let installed = session.company_context().expect("context installed");
+    assert_eq!(installed.text, "COMPANY_CONTEXT_SEG\nGoal: ship it.");
+    assert_eq!(installed.employee_id.as_deref(), Some("eng-1"));
 
     let gateway = ScriptedGateway::new();
     gateway.push(text_reply("done"));

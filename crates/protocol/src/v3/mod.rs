@@ -278,6 +278,12 @@ pub enum ClientMethod {
     CompanyTaskList,
     #[serde(rename = "company/pause")]
     CompanyPause,
+    #[serde(rename = "company/org/upsert")]
+    CompanyOrgUpsert,
+    #[serde(rename = "company/employee/upsert")]
+    CompanyEmployeeUpsert,
+    #[serde(rename = "company/employee/set_enabled")]
+    CompanyEmployeeSetEnabled,
 }
 
 impl ClientMethod {
@@ -392,6 +398,9 @@ impl ClientMethod {
             Self::CompanyOrgGet => COMPANY_ORG_GET,
             Self::CompanyTaskList => COMPANY_TASK_LIST,
             Self::CompanyPause => COMPANY_PAUSE,
+            Self::CompanyOrgUpsert => COMPANY_ORG_UPSERT,
+            Self::CompanyEmployeeUpsert => COMPANY_EMPLOYEE_UPSERT,
+            Self::CompanyEmployeeSetEnabled => COMPANY_EMPLOYEE_SET_ENABLED,
         }
     }
 
@@ -499,7 +508,10 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::CompanyStart
         | ClientMethod::CompanyOrgGet
         | ClientMethod::CompanyTaskList
-        | ClientMethod::CompanyPause => "runs",
+        | ClientMethod::CompanyPause
+        | ClientMethod::CompanyOrgUpsert
+        | ClientMethod::CompanyEmployeeUpsert
+        | ClientMethod::CompanyEmployeeSetEnabled => "runs",
         ClientMethod::AcpRegistry | ClientMethod::AcpAgentsList | ClientMethod::AcpAgentsProbe => {
             "acp"
         }
@@ -631,6 +643,9 @@ mod tests {
             ClientMethod::CompanyOrgGet,
             ClientMethod::CompanyTaskList,
             ClientMethod::CompanyPause,
+            ClientMethod::CompanyOrgUpsert,
+            ClientMethod::CompanyEmployeeUpsert,
+            ClientMethod::CompanyEmployeeSetEnabled,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -647,6 +662,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 108);
+        assert_eq!(names.len(), 111);
     }
 }

@@ -1500,9 +1500,64 @@
         "company/start",
         "company/org/get",
         "company/task/list",
-        "company/pause"
+        "company/pause",
+        "company/org/upsert",
+        "company/employee/upsert",
+        "company/employee/set_enabled"
       ],
       "type": "string"
+    },
+    "CompanyEmployeeSetEnabledParams": {
+      "additionalProperties": false,
+      "properties": {
+        "employee_id": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "employee_id",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "CompanyEmployeeSetEnabledResult": {
+      "additionalProperties": false,
+      "properties": {
+        "employee": {
+          "$ref": "#/$defs/EmployeeProfile"
+        }
+      },
+      "required": [
+        "employee"
+      ],
+      "type": "object"
+    },
+    "CompanyEmployeeUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "employee": {
+          "$ref": "#/$defs/EmployeeProfile"
+        }
+      },
+      "required": [
+        "employee"
+      ],
+      "type": "object"
+    },
+    "CompanyEmployeeUpsertResult": {
+      "additionalProperties": false,
+      "properties": {
+        "employee": {
+          "$ref": "#/$defs/EmployeeProfile"
+        }
+      },
+      "required": [
+        "employee"
+      ],
+      "type": "object"
     },
     "CompanyOrgGetParams": {
       "additionalProperties": false,
@@ -1537,6 +1592,30 @@
       ],
       "type": "object"
     },
+    "CompanyOrgUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "department": {
+          "$ref": "#/$defs/Department"
+        }
+      },
+      "required": [
+        "department"
+      ],
+      "type": "object"
+    },
+    "CompanyOrgUpsertResult": {
+      "additionalProperties": false,
+      "properties": {
+        "department": {
+          "$ref": "#/$defs/Department"
+        }
+      },
+      "required": [
+        "department"
+      ],
+      "type": "object"
+    },
     "CompanyPauseParams": {
       "additionalProperties": false,
       "type": "object"
@@ -1551,6 +1630,39 @@
       "required": [
         "cancelled_runs"
       ],
+      "type": "object"
+    },
+    "CompanySettings": {
+      "additionalProperties": false,
+      "description": "Company tier gate (Phase 2). Absent in `HostSettings` = company\ntier off; `enabled` defaults to false so old settings files load\nunchanged. `require_background_budget` defaults to true when the\nstruct is present (Phase-1 start required a Background budget).",
+      "properties": {
+        "default_task_budget_usd": {
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "max_parallel_department_runs": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "require_background_budget": {
+          "default": true,
+          "type": "boolean"
+        },
+        "require_independent_reviewer": {
+          "default": false,
+          "type": "boolean"
+        },
+        "review_required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "review_rounds_before_escalation": {
+          "$ref": "#/$defs/SafeU64",
+          "default": 0
+        }
+      },
       "type": "object"
     },
     "CompanyStartParams": {
@@ -3099,6 +3211,9 @@
         },
         "command_timeout_s": {
           "$ref": "#/$defs/SafeU64"
+        },
+        "company": {
+          "$ref": "#/$defs/CompanySettings"
         },
         "default_model": {
           "$ref": "#/$defs/ModelRef"

@@ -11,11 +11,11 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use windagent_protocol::v3::{
-    AutonomyLevel, Budget, BudgetPeriod, BudgetScope, ChangeSetId, CompanyStartParams, CompanyTask,
-    CompanyTaskId, Department, DepartmentId, EmployeeHarness, EmployeeId, EmployeeProfile, Goal,
-    GoalId, GoalState, ModelPolicy, ModelRef, ReviewVerdict, ReviewedCriterion, RunId,
-    RunIsolation, RunState, SafeU64, Schedule, ScheduleId, ScheduleTrigger, SessionExecution,
-    SessionMode, TaskKind, TaskReview, TaskState, WorkspaceId,
+    AutonomyLevel, Budget, BudgetPeriod, BudgetScope, ChangeSetId, CompanySettings,
+    CompanyStartParams, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeHarness,
+    EmployeeId, EmployeeProfile, Goal, GoalId, GoalState, ModelPolicy, ModelRef, ReviewVerdict,
+    ReviewedCriterion, RunId, RunIsolation, RunState, SafeU64, Schedule, ScheduleId,
+    ScheduleTrigger, SessionExecution, SessionMode, TaskKind, TaskReview, TaskState, WorkspaceId,
 };
 
 use super::store::SchedulerStore;
@@ -69,20 +69,29 @@ pub fn marker_prompt(employee_id: &str, body: &str) -> String {
 // company/start validation (pure)
 // ---------------------------------------------------------------------------
 
+/// `company/start` gate (Phase 2): the company tier must be enabled in
+/// settings (absent settings count as disabled), the goal must be
+/// non-empty, and a Background budget is required when the settings
+/// say so (`require_background_budget`, default true when present).
 pub fn validate_company_start(
     goal_title: &str,
     goal_statement: &str,
     budgets: &[Budget],
+    company: Option<&CompanySettings>,
 ) -> Result<(), String> {
+    let Some(company) = company.filter(|company| company.enabled) else {
+        return Err("company disabled".to_string());
+    };
     if goal_title.trim().is_empty() {
         return Err("goal_title must not be empty".to_string());
     }
     if goal_statement.trim().is_empty() {
         return Err("goal_statement must not be empty".to_string());
     }
-    if !budgets
-        .iter()
-        .any(|budget| budget.scope == BudgetScope::Background)
+    if company.require_background_budget
+        && !budgets
+            .iter()
+            .any(|budget| budget.scope == BudgetScope::Background)
     {
         return Err("a Background-scope budget is required before starting a company".to_string());
     }
@@ -102,6 +111,142 @@ pub fn background_budget_line(budgets: &[Budget]) -> Option<String> {
         "Background budget ${} per {period}",
         budget.limit_usd
     ))
+}
+
+// ---------------------------------------------------------------------------
+// Org upsert validation (Phase 2, pure over snapshots)
+// ---------------------------------------------------------------------------
+
+/// Validates a department upsert against the stored departments and
+/// recomputes `path` host-side (parent path + "/" + id; root path is
+/// the id). The client-supplied path is never trusted. A parent chain
+/// that loops back to this department (or that contains a loop at all)
+/// is rejected, as is a missing parent.
+pub fn validated_department(
+    input: &Department,
+    departments: &[Department],
+) -> Result<Department, String> {
+    if input.id.as_str().trim().is_empty() {
+        return Err("department id must not be empty".to_string());
+    }
+    if input.name.trim().is_empty() {
+        return Err("department name must not be empty".to_string());
+    }
+    let find = |id: &DepartmentId| departments.iter().find(|dept| &dept.id == id);
+    let Some(parent_id) = &input.parent_id else {
+        let mut validated = input.clone();
+        validated.path = input.id.as_str().to_string();
+        return Ok(validated);
+    };
+    if parent_id == &input.id {
+        return Err(format!("department {} cannot be its own parent", input.id));
+    }
+    let Some(parent) = find(parent_id) else {
+        return Err(format!("unknown parent department {parent_id}"));
+    };
+    // Walk the parent chain: it must terminate at a root without
+    // revisiting this department (cycle) or any department (loop).
+    let mut visited = vec![input.id.clone()];
+    let mut current = parent.clone();
+    loop {
+        if visited.contains(&current.id) {
+            return Err(format!(
+                "department {} would create a parent cycle at {}",
+                input.id, current.id
+            ));
+        }
+        visited.push(current.id.clone());
+        let Some(next_id) = &current.parent_id else {
+            break;
+        };
+        let Some(next) = find(next_id) else {
+            return Err(format!("unknown parent department {next_id}"));
+        };
+        current = next.clone();
+    }
+    let mut validated = input.clone();
+    validated.path = format!("{}/{}", parent.path, input.id);
+    Ok(validated)
+}
+
+/// Validates an employee upsert against stored departments/employees
+/// and the host's known catalogs (skill names, configured MCP server
+/// ids, ACP agent ids). Every rejection names the offending id.
+pub fn validate_employee(
+    input: &EmployeeProfile,
+    departments: &[Department],
+    employees: &[EmployeeProfile],
+    known_skills: &[String],
+    known_mcp_servers: &[String],
+    known_acp_agents: &[String],
+) -> Result<(), String> {
+    if input.id.as_str().trim().is_empty() {
+        return Err("employee id must not be empty".to_string());
+    }
+    if input.name.trim().is_empty() {
+        return Err("employee name must not be empty".to_string());
+    }
+    let department = departments
+        .iter()
+        .find(|dept| dept.id == input.department_id)
+        .ok_or_else(|| format!("unknown department {}", input.department_id))?;
+    if !department.enabled {
+        return Err(format!("department {} is disabled", input.department_id));
+    }
+    if let Some(manager_id) = &input.reports_to {
+        if manager_id == &input.id {
+            return Err(format!("employee {} cannot report to itself", input.id));
+        }
+        // Walk the manager chain (input's new link applied): it must
+        // never reach this employee, and must not loop.
+        let mut visited: Vec<EmployeeId> = Vec::new();
+        let mut current_id = manager_id.clone();
+        let mut first = true;
+        loop {
+            if current_id == input.id {
+                return Err(format!(
+                    "employee {} would create a reports_to cycle",
+                    input.id
+                ));
+            }
+            if visited.contains(&current_id) {
+                return Err(format!(
+                    "employee {} reports_to chain contains a cycle at {current_id}",
+                    input.id
+                ));
+            }
+            visited.push(current_id.clone());
+            let manager = employees
+                .iter()
+                .find(|employee| employee.id == current_id)
+                .filter(|employee| employee.id != input.id)
+                .ok_or_else(|| format!("unknown manager {current_id}"))?;
+            if first && !manager.enabled {
+                return Err(format!("manager {current_id} is disabled"));
+            }
+            first = false;
+            let Some(next_id) = &manager.reports_to else {
+                break;
+            };
+            current_id = next_id.clone();
+        }
+    }
+    for skill in &input.skills {
+        if !known_skills.iter().any(|known| known == skill) {
+            return Err(format!("unknown skill id \"{skill}\""));
+        }
+    }
+    for server in &input.mcp_servers {
+        if !known_mcp_servers.iter().any(|known| known == server) {
+            return Err(format!("unknown mcp server id \"{server}\""));
+        }
+    }
+    for agent in &input.acp_agents {
+        if !known_acp_agents.iter().any(|known| known == agent) {
+            return Err(format!("unknown acp agent id \"{agent}\""));
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -646,6 +791,11 @@ pub fn claimable_task_for_employee(
     claim_token: &str,
     lease_expires_at_ms: i64,
 ) -> Result<Option<CompanyTask>, String> {
+    // A disabled employee never claims work (Phase 2): the executor
+    // settles the heartbeat run Done/no_work on this None.
+    if !employee.enabled {
+        return Ok(None);
+    }
     let is_reviewer = employee.role_template == "reviewer";
     for candidate in store_string(store.list_tasks(None, Some(TaskState::Ready)))? {
         let kind_matches = if is_reviewer {
@@ -953,25 +1103,43 @@ where
 pub type CompanyOrg = (Vec<Department>, Vec<EmployeeProfile>, Vec<Goal>);
 
 impl Scheduler {
-    /// `company/start` flow: validate, upsert the demo org, insert the
-    /// goal + CEO synthesis task and upsert one schedule per employee.
+    /// `company/start` flow: settings gate, seed the demo org when the
+    /// store is empty (through the same upsert validators as the RPCs),
+    /// insert the goal + CEO synthesis task and upsert one schedule per
+    /// stored employee. A non-empty store keeps its owner-managed org.
     pub fn company_start(
         &self,
         workspace_id: &WorkspaceId,
         params: &CompanyStartParams,
         budgets: &[Budget],
+        company: Option<&CompanySettings>,
     ) -> Result<GoalId, SchedulerError> {
-        validate_company_start(&params.goal_title, &params.goal_statement, budgets)
+        validate_company_start(&params.goal_title, &params.goal_statement, budgets, company)
             .map_err(SchedulerError::InvalidParams)?;
         let now = self.clock.wall_ms();
         let now_u64 = u64::try_from(now.max(0)).unwrap_or(0);
-        for department in demo_departments() {
-            self.store.upsert_department(&department)?;
-        }
-        let employees = demo_employees(now);
-        for employee in &employees {
-            self.store.upsert_employee(employee)?;
-        }
+        let stored_departments = self.store.list_departments()?;
+        let stored_employees = self.store.list_employees()?;
+        let employees = if stored_departments.is_empty() && stored_employees.is_empty() {
+            let mut departments: Vec<Department> = Vec::new();
+            for department in demo_departments() {
+                let validated = validated_department(&department, &departments)
+                    .map_err(SchedulerError::InvalidParams)?;
+                self.store.upsert_department(&validated)?;
+                departments.push(validated);
+            }
+            let demo = demo_employees(now);
+            let mut seeded: Vec<EmployeeProfile> = Vec::new();
+            for employee in &demo {
+                validate_employee(employee, &departments, &seeded, &[], &[], &[])
+                    .map_err(SchedulerError::InvalidParams)?;
+                self.store.upsert_employee(employee)?;
+                seeded.push(employee.clone());
+            }
+            demo
+        } else {
+            stored_employees
+        };
         let goal_id = GoalId::new(format!("goal-{}", uuid::Uuid::new_v4()));
         let stamp = SafeU64::saturating(now_u64);
         self.store.insert_goal(&Goal {
@@ -1108,6 +1276,84 @@ impl Scheduler {
         Ok(cancelled)
     }
 
+    /// Validates and stores one department (`company/org/upsert`); the
+    /// returned row carries the host-recomputed path.
+    pub fn company_upsert_department(
+        &self,
+        input: &Department,
+    ) -> Result<Department, SchedulerError> {
+        let departments = self.store.list_departments()?;
+        let validated =
+            validated_department(input, &departments).map_err(SchedulerError::InvalidParams)?;
+        self.store.upsert_department(&validated)?;
+        Ok(validated)
+    }
+
+    /// Validates and stores one employee (`company/employee/upsert`)
+    /// against the stored org and the host's known catalogs.
+    pub fn company_upsert_employee(
+        &self,
+        input: &EmployeeProfile,
+        known_skills: &[String],
+        known_mcp_servers: &[String],
+        known_acp_agents: &[String],
+    ) -> Result<EmployeeProfile, SchedulerError> {
+        let departments = self.store.list_departments()?;
+        let employees = self.store.list_employees()?;
+        validate_employee(
+            input,
+            &departments,
+            &employees,
+            known_skills,
+            known_mcp_servers,
+            known_acp_agents,
+        )
+        .map_err(SchedulerError::InvalidParams)?;
+        self.store.upsert_employee(input)?;
+        Ok(input.clone())
+    }
+
+    /// Enables/disables one employee (`company/employee/set_enabled`).
+    /// Disabling pauses every schedule whose prompt marker names this
+    /// employee and cancels its queued runs (running attempts settle
+    /// as disabled/no-claim on their next claim check). Re-enabling
+    /// only flips the flag: schedules stay paused until the owner
+    /// re-enables them explicitly.
+    pub fn company_set_employee_enabled(
+        &self,
+        id: &EmployeeId,
+        enabled: bool,
+    ) -> Result<EmployeeProfile, SchedulerError> {
+        let mut employee = self
+            .store
+            .get_employee(id)?
+            .ok_or(SchedulerError::NotFound)?;
+        let now = self.clock.wall_ms();
+        self.store.set_employee_enabled(id, enabled, now)?;
+        employee.enabled = enabled;
+        employee.updated_ms = SafeU64::saturating(u64::try_from(now.max(0)).unwrap_or(0));
+        if !enabled {
+            for schedule in self.store.list_schedules(None)? {
+                if parse_employee_marker(&schedule.prompt)
+                    .is_some_and(|(marker_id, _)| marker_id == id.as_str())
+                {
+                    let _ = self.set_paused(&schedule.id, true);
+                }
+            }
+            for run in self
+                .store
+                .list_runs(None, None, Some(RunState::Queued), 10_000)?
+            {
+                if parse_employee_marker(&run.prompt)
+                    .is_some_and(|(marker_id, _)| marker_id == id.as_str())
+                {
+                    let _ = self.cancel_run(&run.id);
+                }
+            }
+        }
+        Ok(employee)
+    }
+
     // -- executor-facing store wrappers -----------------------------------
 
     pub fn company_get_task(
@@ -1224,31 +1470,253 @@ mod tests {
         assert!(rest.contains("HEARTBEAT_OK"));
     }
 
+    fn enabled_company() -> CompanySettings {
+        CompanySettings {
+            enabled: true,
+            ..CompanySettings::default()
+        }
+    }
+
     #[test]
     fn validate_company_start_matrix() {
+        let company = enabled_company();
+        // Settings gate: absent or disabled settings always refuse.
+        assert_eq!(
+            validate_company_start(
+                "title",
+                "statement",
+                &[budget(BudgetScope::Background)],
+                None
+            )
+            .unwrap_err(),
+            "company disabled"
+        );
+        assert_eq!(
+            validate_company_start(
+                "title",
+                "statement",
+                &[budget(BudgetScope::Background)],
+                Some(&CompanySettings::default()),
+            )
+            .unwrap_err(),
+            "company disabled"
+        );
+        let background = budget(BudgetScope::Background);
         assert!(
-            validate_company_start("", "statement", &[budget(BudgetScope::Background)]).is_err()
+            validate_company_start(
+                "",
+                "statement",
+                std::slice::from_ref(&background),
+                Some(&company)
+            )
+            .is_err()
         );
         assert!(
-            validate_company_start("  ", "statement", &[budget(BudgetScope::Background)]).is_err()
-        );
-        assert!(validate_company_start("title", "", &[budget(BudgetScope::Background)]).is_err());
-        assert!(
-            validate_company_start("title", "  \n", &[budget(BudgetScope::Background)]).is_err()
-        );
-        assert!(validate_company_start("title", "statement", &[]).is_err());
-        assert!(
-            validate_company_start("title", "statement", &[budget(BudgetScope::Total)]).is_err()
+            validate_company_start(
+                "  ",
+                "statement",
+                std::slice::from_ref(&background),
+                Some(&company)
+            )
+            .is_err()
         );
         assert!(
-            validate_company_start("title", "statement", &[budget(BudgetScope::Background)])
-                .is_ok()
+            validate_company_start(
+                "title",
+                "",
+                std::slice::from_ref(&background),
+                Some(&company)
+            )
+            .is_err()
+        );
+        assert!(
+            validate_company_start(
+                "title",
+                "  \n",
+                std::slice::from_ref(&background),
+                Some(&company)
+            )
+            .is_err()
+        );
+        assert!(validate_company_start("title", "statement", &[], Some(&company)).is_err());
+        assert!(
+            validate_company_start(
+                "title",
+                "statement",
+                &[budget(BudgetScope::Total)],
+                Some(&company),
+            )
+            .is_err()
+        );
+        assert!(
+            validate_company_start("title", "statement", &[background], Some(&company)).is_ok()
+        );
+        // require_background_budget=false lifts the budget requirement.
+        let no_budget_required = CompanySettings {
+            require_background_budget: false,
+            ..enabled_company()
+        };
+        assert!(
+            validate_company_start("title", "statement", &[], Some(&no_budget_required)).is_ok()
         );
         assert_eq!(
             background_budget_line(&[budget(BudgetScope::Background)]).as_deref(),
             Some("Background budget $50 per month")
         );
         assert_eq!(background_budget_line(&[]), None);
+    }
+
+    fn dept(id: &str, parent: Option<&str>) -> Department {
+        Department {
+            id: DepartmentId::from(id),
+            name: format!("Dept {id}"),
+            parent_id: parent.map(DepartmentId::from),
+            path: "client/path/ignored".to_string(),
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn department_upsert_recomputes_path_and_rejects_cycles() {
+        let exec = validated_department(&dept("exec", None), &[]).unwrap();
+        let eng =
+            validated_department(&dept("eng", Some("exec")), std::slice::from_ref(&exec)).unwrap();
+        let stored = vec![exec, eng];
+        // Client path is ignored; host path is parent path + "/" + id.
+        let child = validated_department(&dept("core", Some("eng")), &stored).unwrap();
+        assert_eq!(child.path, "exec/eng/core");
+        let root = validated_department(&dept("ops", None), &stored).unwrap();
+        assert_eq!(root.path, "ops");
+
+        // Self-parent, missing parent, and a cycle through the new link
+        // (moving exec under eng, which is already under exec).
+        assert!(
+            validated_department(&dept("exec", Some("exec")), &stored)
+                .unwrap_err()
+                .contains("own parent")
+        );
+        assert!(
+            validated_department(&dept("core", Some("ghost")), &stored)
+                .unwrap_err()
+                .contains("ghost")
+        );
+        assert!(
+            validated_department(&dept("exec", Some("eng")), &stored)
+                .unwrap_err()
+                .contains("cycle")
+        );
+        assert!(validated_department(&dept(" ", None), &stored).is_err());
+        let mut unnamed = dept("core", None);
+        unnamed.name = "  ".to_string();
+        assert!(validated_department(&unnamed, &stored).is_err());
+    }
+
+    fn employee(id: &str, reports_to: Option<&str>) -> EmployeeProfile {
+        let mut employee = demo_employee(
+            id,
+            &format!("Employee {id}"),
+            "Engineer",
+            "eng",
+            reports_to,
+            "engineer",
+            true,
+            0,
+        );
+        employee.department_id = DepartmentId::from("eng");
+        employee.enabled = true;
+        employee
+    }
+
+    #[test]
+    fn employee_upsert_validation_matrix() {
+        let mut depts = demo_departments();
+        let stored = vec![
+            employee("ceo", None),
+            employee("eng-1", Some("ceo")),
+            employee("eng-2", Some("eng-1")),
+        ];
+        let known_skills = vec!["rust".to_string()];
+        let known_mcp = vec!["fs".to_string()];
+        let known_acp = vec!["opencode".to_string()];
+        let check = |candidate: &EmployeeProfile, depts: &[Department]| {
+            validate_employee(
+                candidate,
+                depts,
+                &stored,
+                &known_skills,
+                &known_mcp,
+                &known_acp,
+            )
+        };
+
+        // Happy path with known catalog ids.
+        let mut ok = employee("qa-1", Some("ceo"));
+        ok.skills = vec!["rust".to_string()];
+        ok.mcp_servers = vec!["fs".to_string()];
+        ok.acp_agents = vec!["opencode".to_string()];
+        check(&ok, &depts).unwrap();
+
+        // Unknown / disabled department.
+        let mut bad = employee("x-1", None);
+        bad.department_id = DepartmentId::from("ghost");
+        assert!(check(&bad, &depts).unwrap_err().contains("ghost"));
+        depts
+            .iter_mut()
+            .find(|d| d.id.as_str() == "eng")
+            .unwrap()
+            .enabled = false;
+        assert!(check(&ok, &depts).unwrap_err().contains("disabled"));
+        depts
+            .iter_mut()
+            .find(|d| d.id.as_str() == "eng")
+            .unwrap()
+            .enabled = true;
+
+        // Self-report, unknown manager, disabled manager.
+        assert!(
+            check(&employee("x-1", Some("x-1")), &depts)
+                .unwrap_err()
+                .contains("itself")
+        );
+        assert!(
+            check(&employee("x-1", Some("ghost")), &depts)
+                .unwrap_err()
+                .contains("ghost")
+        );
+        let mut stored_disabled = stored.clone();
+        stored_disabled[0].enabled = false;
+        assert!(
+            validate_employee(
+                &employee("x-1", Some("ceo")),
+                &depts,
+                &stored_disabled,
+                &known_skills,
+                &known_mcp,
+                &known_acp,
+            )
+            .unwrap_err()
+            .contains("disabled")
+        );
+
+        // reports_to cycle: ceo -> eng-2 -> eng-1 -> ceo.
+        let mut ceo_loop = employee("ceo", Some("eng-2"));
+        ceo_loop.department_id = DepartmentId::from("exec");
+        assert!(check(&ceo_loop, &depts).unwrap_err().contains("cycle"));
+
+        // Unknown catalog ids name the offending id.
+        let mut bad_skill = employee("x-1", None);
+        bad_skill.skills = vec!["nope-skill".to_string()];
+        assert!(
+            check(&bad_skill, &depts)
+                .unwrap_err()
+                .contains("nope-skill")
+        );
+        let mut bad_mcp = employee("x-1", None);
+        bad_mcp.mcp_servers = vec!["nope-mcp".to_string()];
+        assert!(check(&bad_mcp, &depts).unwrap_err().contains("nope-mcp"));
+        let mut bad_acp = employee("x-1", None);
+        bad_acp.acp_agents = vec!["nope-acp".to_string()];
+        assert!(check(&bad_acp, &depts).unwrap_err().contains("nope-acp"));
     }
 
     #[test]

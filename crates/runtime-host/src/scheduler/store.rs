@@ -1605,6 +1605,16 @@ impl SchedulerStore {
         Ok(())
     }
 
+    pub fn get_department(&self, id: &DepartmentId) -> StoreResult<Option<Department>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {DEPARTMENT_COLUMNS} FROM company_departments WHERE id=?1"
+        ))?;
+        stmt.query_row(params![id.as_str()], department_from_row)
+            .optional()
+            .map_err(Into::into)
+    }
+
     pub fn list_departments(&self) -> StoreResult<Vec<Department>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
@@ -1653,6 +1663,21 @@ impl SchedulerStore {
             ],
         )?;
         Ok(())
+    }
+
+    /// Toggles only `enabled` (+ `updated_ms`); the rest of the profile
+    /// row is left untouched.
+    pub fn set_employee_enabled(
+        &self,
+        id: &EmployeeId,
+        enabled: bool,
+        updated_ms: i64,
+    ) -> StoreResult<bool> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE company_employees SET enabled=?2, updated_ms=?3 WHERE id=?1",
+            params![id.as_str(), i64::from(enabled), updated_ms],
+        )? == 1)
     }
 
     pub fn get_employee(&self, id: &EmployeeId) -> StoreResult<Option<EmployeeProfile>> {

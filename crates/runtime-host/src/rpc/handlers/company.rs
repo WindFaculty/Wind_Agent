@@ -1,18 +1,23 @@
-//! Company tier handlers (`company/*`): start a goal, read the demo
-//! org and tasks, pause all company schedules/runs.
+//! Company tier handlers (`company/*`): start a goal, read the org
+//! and tasks, upsert departments/employees with validation, toggle
+//! employee enablement, pause all company schedules/runs.
 
 use std::sync::Arc;
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    COMPANY_ORG_GET, COMPANY_PAUSE, COMPANY_START, COMPANY_TASK_LIST, CompanyOrgGetParams,
-    CompanyOrgGetResult, CompanyPauseParams, CompanyPauseResult, CompanyStartParams,
-    CompanyStartResult, CompanyTaskListParams, CompanyTaskListResult, ErrorCode, SafeU64,
+    COMPANY_EMPLOYEE_SET_ENABLED, COMPANY_EMPLOYEE_UPSERT, COMPANY_ORG_GET, COMPANY_ORG_UPSERT,
+    COMPANY_PAUSE, COMPANY_START, COMPANY_TASK_LIST, CompanyEmployeeSetEnabledParams,
+    CompanyEmployeeSetEnabledResult, CompanyEmployeeUpsertParams, CompanyEmployeeUpsertResult,
+    CompanyOrgGetParams, CompanyOrgGetResult, CompanyOrgUpsertParams, CompanyOrgUpsertResult,
+    CompanyPauseParams, CompanyPauseResult, CompanyStartParams, CompanyStartResult,
+    CompanyTaskListParams, CompanyTaskListResult, ErrorCode, SafeU64,
 };
 
 use super::{HandlerResult, HostContext, parse, to_value};
 use crate::rpc::Router;
 use crate::scheduler::SchedulerError;
+use crate::state::HostState;
 
 fn scheduler_error(error: SchedulerError) -> ErrorCode {
     match error {
@@ -36,6 +41,62 @@ pub(crate) fn register(router: &mut Router) {
     router.register(COMPANY_PAUSE, "runs", |ctx, params| {
         Box::pin(company_pause(ctx, params))
     });
+    router.register(COMPANY_ORG_UPSERT, "runs", |ctx, params| {
+        Box::pin(company_org_upsert(ctx, params))
+    });
+    router.register(COMPANY_EMPLOYEE_UPSERT, "runs", |ctx, params| {
+        Box::pin(company_employee_upsert(ctx, params))
+    });
+    router.register(COMPANY_EMPLOYEE_SET_ENABLED, "runs", |ctx, params| {
+        Box::pin(company_employee_set_enabled(ctx, params))
+    });
+}
+
+/// Known catalog ids an employee profile may reference: discovered
+/// skill names (first registered workspace + profile store, mirroring
+/// `company/start`'s workspace), configured MCP server ids, and ACP
+/// agent ids (settings configs by id/name plus the cached registry).
+fn known_catalogs(state: &HostState) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let settings = state.settings_snapshot();
+    let first_workspace = state.records().into_iter().next();
+    let (root, workspace_id) = match &first_workspace {
+        Some(record) => (
+            Some(std::path::PathBuf::from(&record.root)),
+            Some(record.workspace_id.clone()),
+        ),
+        None => (None, None),
+    };
+    let discovery = windagent_agent::skills::discover_skills(
+        root.as_deref(),
+        workspace_id.as_ref(),
+        &state.profile_root,
+        settings.skills.as_ref(),
+    );
+    let known_skills = discovery
+        .entries
+        .iter()
+        .map(|entry| entry.name.clone())
+        .collect();
+    let known_mcp = settings
+        .mcp_servers
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(|server| server.id.clone())
+        .collect();
+    let mut known_acp: Vec<String> = Vec::new();
+    for agent in &settings.acp_agents {
+        if let Some(id) = &agent.id {
+            known_acp.push(id.clone());
+        }
+        known_acp.push(agent.name.clone());
+    }
+    for agent in state.acp.cached_registry_agents() {
+        known_acp.push(agent.id);
+    }
+    known_acp.sort();
+    known_acp.dedup();
+    (known_skills, known_mcp, known_acp)
 }
 
 async fn company_start(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -46,10 +107,15 @@ async fn company_start(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let Some(record) = state.records().into_iter().next() else {
         return Err(ErrorCode::InvalidParams);
     };
-    let budgets = state.settings_snapshot().budgets;
+    let settings = state.settings_snapshot();
     let goal_id = state
         .scheduler
-        .company_start(&record.workspace_id, &params, &budgets)
+        .company_start(
+            &record.workspace_id,
+            &params,
+            &settings.budgets,
+            settings.company.as_ref(),
+        )
         .map_err(scheduler_error)?;
     state.drive_scheduler_tick();
     to_value(CompanyStartResult { goal_id })
@@ -87,4 +153,36 @@ async fn company_pause(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     to_value(CompanyPauseResult {
         cancelled_runs: SafeU64::saturating(cancelled_runs),
     })
+}
+
+async fn company_org_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyOrgUpsertParams = parse(params)?;
+    let department = ctx
+        .state()
+        .scheduler
+        .company_upsert_department(&params.department)
+        .map_err(scheduler_error)?;
+    to_value(CompanyOrgUpsertResult { department })
+}
+
+async fn company_employee_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyEmployeeUpsertParams = parse(params)?;
+    let state = ctx.state();
+    let (known_skills, known_mcp, known_acp) = known_catalogs(state);
+    let employee = state
+        .scheduler
+        .company_upsert_employee(&params.employee, &known_skills, &known_mcp, &known_acp)
+        .map_err(scheduler_error)?;
+    to_value(CompanyEmployeeUpsertResult { employee })
+}
+
+async fn company_employee_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyEmployeeSetEnabledParams = parse(params)?;
+    let state = ctx.state();
+    let employee = state
+        .scheduler
+        .company_set_employee_enabled(&params.employee_id, params.enabled)
+        .map_err(scheduler_error)?;
+    state.drive_scheduler_tick();
+    to_value(CompanyEmployeeSetEnabledResult { employee })
 }

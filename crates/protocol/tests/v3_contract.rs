@@ -498,6 +498,7 @@ fn m2_host_settings_round_trip_all_new_fields() {
         checkpoints: None,
         background: None,
         tray: None,
+        company: None,
     };
     round_trip(&settings);
 }
@@ -1127,6 +1128,15 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             notify_needs_approval: false,
             notify_failed: true,
             notify_done: false,
+        }),
+        company: Some(windagent_protocol::v3::CompanySettings {
+            enabled: true,
+            max_parallel_department_runs: Some(SafeU64::new(4)),
+            review_required: true,
+            review_rounds_before_escalation: SafeU64::new(2),
+            require_independent_reviewer: true,
+            require_background_budget: true,
+            default_task_budget_usd: Some("10.00".to_string()),
         }),
     };
     round_trip_strict(&full);

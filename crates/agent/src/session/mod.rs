@@ -256,6 +256,18 @@ struct TurnCheckpointState {
     end: Option<EndCheckpointTask>,
 }
 
+/// Structured company context installed on a session by the host
+/// (Phase 2): the context-pack text plus the employee profile snapshot
+/// it was compiled from, so allowlist checks (MCP/ACP) can read the
+/// same snapshot the run started with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanyContext {
+    pub text: String,
+    pub employee_id: Option<String>,
+    pub mcp_servers: Vec<String>,
+    pub acp_agents: Vec<String>,
+}
+
 /// One agent session. All writers of its event log go through this object.
 pub struct Session {
     id: SessionId,
@@ -314,12 +326,10 @@ pub struct Session {
     background: Mutex<Option<crate::permission::BackgroundOptions>>,
     /// First background `NeedsApproval` verdict of the current turn.
     background_pending: Mutex<Option<windagent_protocol::v3::PendingApproval>>,
-    /// Host-assembled company context block (bounded reference data, never
-    /// instructions); `None` until the host sets it for a run.
-    /// shortcut: leaked `&'static str` so `company_context()` can return `&str`
-    /// tied to `&self`; switch to an owned/`ArcSwap` getter if the host ever
-    /// sets it per turn on long-lived sessions.
-    company_context: Mutex<Option<&'static str>>,
+    /// Host-assembled company context (bounded reference data, never
+    /// instructions) plus the profile snapshot it was compiled from;
+    /// `None` until the host sets it for a run.
+    company_context: Mutex<Option<Arc<CompanyContext>>>,
     /// Cumulative model usage of this session (input/output tokens, calls).
     usage_input_total: AtomicU64,
     usage_output_total: AtomicU64,
@@ -853,18 +863,22 @@ impl Session {
         self.background.lock().is_ok_and(|slot| slot.is_some())
     }
 
-    /// Installs the host-assembled company context block for this session's
-    /// runs. Reference data with its own framing from the host; injected
-    /// verbatim before the memory segment. Never set for ordinary sessions.
-    pub fn set_company_context(&self, text: String) {
+    /// Installs the host-assembled company context for this session's
+    /// runs, replacing any previous snapshot. Reference data with its
+    /// own framing from the host; the text is injected verbatim before
+    /// the memory segment. Never set for ordinary sessions.
+    pub fn set_company_context(&self, ctx: CompanyContext) {
         if let Ok(mut slot) = self.company_context.lock() {
-            *slot = Some(Box::leak(text.into_boxed_str()));
+            *slot = Some(Arc::new(ctx));
         }
     }
 
     #[must_use]
-    pub fn company_context(&self) -> Option<&str> {
-        self.company_context.lock().ok().and_then(|slot| *slot)
+    pub fn company_context(&self) -> Option<Arc<CompanyContext>> {
+        self.company_context
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
     }
 
     /// Records the first background approval verdict of a turn.
@@ -4147,17 +4161,31 @@ mod tests {
 
         assert_eq!(session.company_context(), None);
 
-        session.set_company_context("## Company\nGoal: ship it.".to_string());
-        assert_eq!(
-            session.company_context(),
-            Some("## Company\nGoal: ship it.")
-        );
+        session.set_company_context(CompanyContext {
+            text: "## Company\nGoal: ship it.".to_string(),
+            employee_id: Some("eng-1".to_string()),
+            mcp_servers: vec!["fs".to_string()],
+            acp_agents: vec!["opencode".to_string()],
+        });
+        let ctx = session.company_context().expect("context installed");
+        assert_eq!(ctx.text, "## Company\nGoal: ship it.");
+        assert_eq!(ctx.employee_id.as_deref(), Some("eng-1"));
+        assert_eq!(ctx.mcp_servers, vec!["fs".to_string()]);
+        assert_eq!(ctx.acp_agents, vec!["opencode".to_string()]);
 
-        session.set_company_context("## Company\nGoal: revised.".to_string());
-        assert_eq!(
-            session.company_context(),
-            Some("## Company\nGoal: revised.")
-        );
+        // Replacing frees the previous snapshot (no leak): a fresh Arc.
+        let previous = Arc::clone(&ctx);
+        session.set_company_context(CompanyContext {
+            text: "## Company\nGoal: revised.".to_string(),
+            employee_id: Some("eng-2".to_string()),
+            mcp_servers: Vec::new(),
+            acp_agents: Vec::new(),
+        });
+        let replaced = session.company_context().expect("context replaced");
+        assert_eq!(replaced.text, "## Company\nGoal: revised.");
+        assert_eq!(replaced.employee_id.as_deref(), Some("eng-2"));
+        assert!(!Arc::ptr_eq(&previous, &replaced));
+        assert_eq!(previous.text, "## Company\nGoal: ship it.");
     }
 
     #[tokio::test]

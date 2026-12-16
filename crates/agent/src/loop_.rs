@@ -323,8 +323,11 @@ impl Session {
                 None
             };
             let skills_catalog = self.skills_catalog()?.text;
+            // Hold the Arc across prompt assembly so `ctx.text` stays
+            // alive for the segment borrow (no leak).
+            let company_ctx = self.company_context();
             let extra = context::build_system_extra(&context::SystemExtraSegments {
-                company_context: self.company_context(),
+                company_context: company_ctx.as_deref().map(|ctx| ctx.text.as_str()),
                 memory: memory_segment.as_deref(), // F7 plugs persistent memory summary here.
                 skills_catalog: skills_catalog.as_deref(),
                 mode_instructions: crate::prompt::mode_instructions(self.mode()?),

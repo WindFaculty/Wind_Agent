@@ -10,12 +10,13 @@ use std::sync::{
 };
 
 use windagent_protocol::v3::{
-    Budget, BudgetPeriod, BudgetScope, ChangeSetId, CompanyStartParams, CompanyTask, CompanyTaskId,
-    DepartmentId, EmployeeId, Goal, GoalId, GoalState, ReviewVerdict, RunId, SafeU64, TaskCheckout,
-    TaskKind, TaskReview, TaskState, WorkspaceId,
+    Budget, BudgetPeriod, BudgetScope, ChangeSetId, CompanySettings, CompanyStartParams,
+    CompanyTask, CompanyTaskId, DepartmentId, EmployeeId, Goal, GoalId, GoalState, ReviewVerdict,
+    RunId, RunState, SafeU64, TaskCheckout, TaskKind, TaskReview, TaskState, WorkspaceId,
 };
 use windagent_runtime_host::scheduler::company::{
-    ReviewOutcome, apply_review, parse_employee_marker, validate_company_start,
+    ReviewOutcome, apply_review, claimable_task_for_employee, parse_employee_marker,
+    validate_company_start,
 };
 use windagent_runtime_host::scheduler::store::SchedulerStore;
 use windagent_runtime_host::scheduler::{Scheduler, SchedulerClock, SchedulerError};
@@ -43,12 +44,37 @@ fn background_budget() -> Budget {
     }
 }
 
+fn enabled_company() -> CompanySettings {
+    CompanySettings {
+        enabled: true,
+        ..CompanySettings::default()
+    }
+}
+
 #[test]
 fn company_start_refuses_without_background_budget() {
-    // Pure validator: missing/empty inputs refused.
-    assert!(validate_company_start("Title", "Statement", &[]).is_err());
-    assert!(validate_company_start("Title", " ", &[background_budget()]).is_err());
-    assert!(validate_company_start("", "Statement", &[background_budget()]).is_err());
+    // Pure validator: disabled/absent settings always refuse (Phase 2
+    // gate); with settings enabled, missing/empty inputs refuse.
+    let company = enabled_company();
+    assert_eq!(
+        validate_company_start("Title", "Statement", &[background_budget()], None).unwrap_err(),
+        "company disabled"
+    );
+    assert_eq!(
+        validate_company_start(
+            "Title",
+            "Statement",
+            &[background_budget()],
+            Some(&CompanySettings::default()),
+        )
+        .unwrap_err(),
+        "company disabled"
+    );
+    assert!(validate_company_start("Title", "Statement", &[], Some(&company)).is_err());
+    assert!(validate_company_start("Title", " ", &[background_budget()], Some(&company)).is_err());
+    assert!(
+        validate_company_start("", "Statement", &[background_budget()], Some(&company)).is_err()
+    );
 
     // Service level: refusal leaves no goal/org behind.
     let dir = tempfile::tempdir().unwrap();
@@ -63,17 +89,40 @@ fn company_start_refuses_without_background_budget() {
         goal_title: "Ship it".to_string(),
         goal_statement: "Deliver the thing".to_string(),
     };
-    let refused = scheduler.company_start(&WorkspaceId::from("ws-1"), &params, &[]);
+    let refused = scheduler.company_start(
+        &WorkspaceId::from("ws-1"),
+        &params,
+        &[],
+        Some(&CompanySettings::default()),
+    );
+    assert!(
+        matches!(refused, Err(SchedulerError::InvalidParams(ref msg)) if msg == "company disabled"),
+        "{refused:?}"
+    );
+    assert!(scheduler.store().list_goals().unwrap().is_empty());
+
+    // With settings enabled but no Background budget: still refused.
+    let refused = scheduler.company_start(
+        &WorkspaceId::from("ws-1"),
+        &params,
+        &[],
+        Some(&enabled_company()),
+    );
     assert!(
         matches!(refused, Err(SchedulerError::InvalidParams(_))),
         "{refused:?}"
     );
     assert!(scheduler.store().list_goals().unwrap().is_empty());
 
-    // With a Background budget the demo org, goal, CEO task and one
-    // marked schedule per employee are created.
+    // Enabled + a Background budget: the demo org, goal, CEO task and
+    // one marked schedule per employee are created.
     let goal_id = scheduler
-        .company_start(&WorkspaceId::from("ws-1"), &params, &[background_budget()])
+        .company_start(
+            &WorkspaceId::from("ws-1"),
+            &params,
+            &[background_budget()],
+            Some(&enabled_company()),
+        )
         .unwrap();
     let (departments, employees, goals) = scheduler.company_org().unwrap();
     assert_eq!(departments.len(), 3);
@@ -101,6 +150,104 @@ fn company_start_refuses_without_background_budget() {
             "marker {employee_id} must name a demo employee"
         );
     }
+}
+
+#[test]
+fn set_employee_enabled_false_pauses_marker_schedules_cancels_queued_and_blocks_claim() {
+    let dir = tempfile::tempdir().unwrap();
+    let scheduler = Scheduler::open(
+        &dir.path().join("schedules.sqlite"),
+        Arc::new(FakeClock {
+            wall: AtomicI64::new(1_700_000_000_000),
+        }),
+    )
+    .unwrap();
+    let params = CompanyStartParams {
+        goal_title: "Ship it".to_string(),
+        goal_statement: "Deliver the thing".to_string(),
+    };
+    let goal_id = scheduler
+        .company_start(
+            &WorkspaceId::from("ws-1"),
+            &params,
+            &[background_budget()],
+            Some(&enabled_company()),
+        )
+        .unwrap();
+
+    // A Ready task for eng-1 and a queued run on eng-1's schedule.
+    let mut work = task("work-eng-1", TaskKind::Work, TaskState::Ready);
+    work.goal_id = goal_id.clone();
+    work.assignee = Some(EmployeeId::from("eng-1"));
+    scheduler.store().insert_task(&work).unwrap();
+    let eng_schedule = scheduler
+        .store()
+        .list_schedules(None)
+        .unwrap()
+        .into_iter()
+        .find(|schedule| {
+            parse_employee_marker(&schedule.prompt).is_some_and(|(id, _)| id == "eng-1")
+        })
+        .expect("eng-1 schedule");
+    let queued_run = scheduler.run_now(&eng_schedule.id).unwrap();
+    assert_eq!(
+        scheduler.run_row(&queued_run).unwrap().state,
+        RunState::Queued
+    );
+
+    // Disable: marker schedule pauses, its queued run cancels, other
+    // employees' schedules stay unpaused.
+    let eng_id = EmployeeId::from("eng-1");
+    let disabled = scheduler
+        .company_set_employee_enabled(&eng_id, false)
+        .unwrap();
+    assert!(!disabled.enabled);
+    let schedules = scheduler.store().list_schedules(None).unwrap();
+    for schedule in &schedules {
+        let (marker_id, _) = parse_employee_marker(&schedule.prompt).unwrap();
+        assert_eq!(schedule.paused, marker_id == "eng-1", "{marker_id}");
+    }
+    assert_eq!(
+        scheduler.run_row(&queued_run).unwrap().state,
+        RunState::Cancelled
+    );
+
+    // A disabled employee claims nothing; the task stays Ready.
+    let claimed = claimable_task_for_employee(
+        scheduler.store(),
+        &disabled,
+        &RunId::from("run-x"),
+        "tok-x",
+        9_999_999,
+    )
+    .unwrap();
+    assert_eq!(claimed, None);
+    assert_eq!(
+        scheduler.store().get_task(&work.id).unwrap().unwrap().state,
+        TaskState::Ready
+    );
+
+    // Re-enable: flag flips, schedules stay paused (owner re-enables
+    // them explicitly), and the employee can claim again.
+    let enabled = scheduler
+        .company_set_employee_enabled(&eng_id, true)
+        .unwrap();
+    assert!(enabled.enabled);
+    let schedule = scheduler
+        .store()
+        .get_schedule(&eng_schedule.id)
+        .unwrap()
+        .unwrap();
+    assert!(schedule.paused, "schedules stay paused after re-enable");
+    let claimed = claimable_task_for_employee(
+        scheduler.store(),
+        &enabled,
+        &RunId::from("run-y"),
+        "tok-y",
+        9_999_999,
+    )
+    .unwrap();
+    assert_eq!(claimed.map(|task| task.id), Some(work.id));
 }
 
 fn task(id: &str, kind: TaskKind, state: TaskState) -> CompanyTask {
