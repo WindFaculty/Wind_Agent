@@ -395,22 +395,26 @@ fn render_file(
 /// (TASK-G5-004, DES-G5-206, DES-G5-103, DES-G5-201).
 ///
 /// Fixed order across all M3a phases:
+/// 0. `company_context` — host-assembled company context block (bounded
+///    reference data; the host's pack carries its own framing)
 /// 1. `memory` — persistent user/workspace memory summary (filled by F7)
 /// 2. `skills_catalog` — enabled skills catalog within token budget (filled by F4)
 /// 3. `mode_instructions` — plan/spec mode instructions (filled by F3)
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SystemExtraSegments<'a> {
+    pub company_context: Option<&'a str>,
     pub memory: Option<&'a str>,
     pub skills_catalog: Option<&'a str>,
     pub mode_instructions: Option<&'a str>,
 }
 
 /// Builds the `extra` string passed to [`build_system`] from ordered segments:
-/// memory, then skills catalog, then mode instructions. Empty or whitespace-only
-/// segments are omitted.
+/// company context, then memory, then skills catalog, then mode instructions.
+/// Empty or whitespace-only segments are omitted.
 #[must_use]
 pub fn build_system_extra(segments: &SystemExtraSegments<'_>) -> String {
     let parts: Vec<&str> = [
+        segments.company_context,
         segments.memory,
         segments.skills_catalog,
         segments.mode_instructions,
@@ -594,25 +598,56 @@ mod spec_tests {
     }
 
     #[test]
-    fn system_extra_segments_follow_fixed_memory_skills_mode_order() {
+    fn system_extra_segments_follow_fixed_company_memory_skills_mode_order() {
         assert_eq!(build_system_extra(&SystemExtraSegments::default()), "");
 
         let full = build_system_extra(&SystemExtraSegments {
+            company_context: Some("## Company\nGoal: ship the thing."),
             memory: Some("## Memory\nUser prefers Rust."),
             skills_catalog: Some("## Skills\n- rust-style"),
             mode_instructions: Some("## Plan Mode\nUse write_plan."),
         });
+        let company_idx = full.find("## Company").expect("company segment");
         let mem_idx = full.find("## Memory").expect("memory segment");
         let skill_idx = full.find("## Skills").expect("skills segment");
         let mode_idx = full.find("## Plan Mode").expect("mode segment");
+        assert!(company_idx < mem_idx, "company must precede memory: {full}");
         assert!(mem_idx < skill_idx, "memory must precede skills: {full}");
         assert!(skill_idx < mode_idx, "skills must precede mode: {full}");
+        assert_eq!(
+            full,
+            "## Company\nGoal: ship the thing.\n\n## Memory\nUser prefers Rust.\
+             \n\n## Skills\n- rust-style\n\n## Plan Mode\nUse write_plan."
+        );
 
         let mode_only = build_system_extra(&SystemExtraSegments {
+            company_context: Some("   "),
             memory: Some("   "),
             skills_catalog: None,
             mode_instructions: Some("## Plan Mode"),
         });
         assert_eq!(mode_only, "## Plan Mode");
+    }
+
+    #[test]
+    fn system_extra_without_company_context_is_unchanged() {
+        let without = SystemExtraSegments {
+            memory: Some("MEMORY_SEG"),
+            skills_catalog: Some("SKILLS_SEG"),
+            mode_instructions: Some("MODE_SEG"),
+            ..SystemExtraSegments::default()
+        };
+        let blank_company = SystemExtraSegments {
+            company_context: Some("  \n "),
+            ..without.clone()
+        };
+        assert_eq!(
+            build_system_extra(&without),
+            "MEMORY_SEG\n\nSKILLS_SEG\n\nMODE_SEG"
+        );
+        assert_eq!(
+            build_system_extra(&blank_company),
+            build_system_extra(&without)
+        );
     }
 }

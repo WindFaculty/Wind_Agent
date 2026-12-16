@@ -12,8 +12,10 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use windagent_protocol::{
     redaction::redact_secrets,
     v3::{
-        MergeState, ModelRef, PendingApproval, RunDetail, RunId, RunIsolation, RunState, Schedule,
-        ScheduleId, ScheduleTrigger, SessionId, SessionMode, WorkspaceId, WorktreeRegistryEntry,
+        ChangeSetId, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeId,
+        EmployeeProfile, Goal, GoalId, GoalState, MergeState, ModelRef, PendingApproval, ProjectId,
+        RunDetail, RunId, RunIsolation, RunState, Schedule, ScheduleId, ScheduleTrigger, SessionId,
+        SessionMode, TaskCheckout, TaskReview, TaskState, WorkspaceId, WorktreeRegistryEntry,
         WorktreeState,
     },
 };
@@ -100,6 +102,76 @@ CREATE TABLE IF NOT EXISTS background_worktrees (
     finished_at_ms INTEGER
 );
 CREATE INDEX IF NOT EXISTS background_worktrees_state ON background_worktrees(state);
+CREATE TABLE IF NOT EXISTS company_departments (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    parent_id TEXT,
+    path TEXT NOT NULL,
+    enabled INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS company_employees (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    title TEXT NOT NULL,
+    department_id TEXT NOT NULL,
+    reports_to TEXT,
+    role_template TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    model_policy TEXT NOT NULL,
+    skills TEXT NOT NULL,
+    mcp_servers TEXT NOT NULL,
+    acp_agents TEXT NOT NULL,
+    connector_accounts TEXT NOT NULL,
+    execution TEXT NOT NULL,
+    vm TEXT,
+    max_parallel_runs INTEGER NOT NULL,
+    autonomy TEXT NOT NULL,
+    enabled INTEGER NOT NULL,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS company_employees_department ON company_employees(department_id);
+CREATE TABLE IF NOT EXISTS company_goals (
+    id TEXT PRIMARY KEY,
+    parent_id TEXT,
+    title TEXT NOT NULL,
+    statement TEXT NOT NULL,
+    done_criteria TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    state TEXT NOT NULL,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS company_goals_state ON company_goals(state);
+CREATE TABLE IF NOT EXISTS company_tasks (
+    id TEXT PRIMARY KEY,
+    project_id TEXT,
+    goal_id TEXT NOT NULL,
+    parent_id TEXT,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    brief TEXT NOT NULL,
+    acceptance TEXT NOT NULL,
+    assignee TEXT,
+    department_id TEXT,
+    state TEXT NOT NULL,
+    depends_on TEXT NOT NULL,
+    checkout_run_id TEXT,
+    checkout_employee_id TEXT,
+    checkout_claim_token TEXT,
+    checkout_lease_expires_at_ms INTEGER,
+    review_of TEXT,
+    worktree_id TEXT,
+    changeset_id TEXT,
+    review TEXT,
+    attempt INTEGER NOT NULL,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS company_tasks_goal_state ON company_tasks(goal_id, state);
+CREATE INDEX IF NOT EXISTS company_tasks_state ON company_tasks(state);
+CREATE INDEX IF NOT EXISTS company_tasks_checkout_token ON company_tasks(checkout_claim_token);
+CREATE INDEX IF NOT EXISTS company_tasks_checkout_run ON company_tasks(checkout_run_id);
 ";
 
 const SCHEDULE_COLUMNS: &str = "id, name, enabled, paused, trigger_kind, trigger_params, \
@@ -112,6 +184,16 @@ const RUN_COLUMNS: &str = "id, schedule_id, state, due_at_ms, catch_up, session_
     per_run_max_tokens, per_run_timeout_secs, lease_expires_at_ms, heartbeat_at_ms, \
     checkpoint_id, summary_item_id, worktree_id, changeset_id, merge_state, turns_used, \
     tokens_used, spent_usd, stop_reason, error, started_at_ms, finished_at_ms";
+const DEPARTMENT_COLUMNS: &str = "id, name, parent_id, path, enabled";
+const EMPLOYEE_COLUMNS: &str = "id, name, title, department_id, reports_to, role_template, \
+    harness, model_policy, skills, mcp_servers, acp_agents, connector_accounts, execution, vm, \
+    max_parallel_runs, autonomy, enabled, created_ms, updated_ms";
+const GOAL_COLUMNS: &str = "id, parent_id, title, statement, done_criteria, owner, state, \
+    created_ms, updated_ms";
+const COMPANY_TASK_COLUMNS: &str = "id, project_id, goal_id, parent_id, kind, title, brief, \
+    acceptance, assignee, department_id, state, depends_on, checkout_run_id, \
+    checkout_employee_id, checkout_claim_token, checkout_lease_expires_at_ms, review_of, \
+    worktree_id, changeset_id, review, attempt, created_ms, updated_ms";
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -627,6 +709,130 @@ fn worktree_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorktreeRow> {
         changeset_id: changeset_text.map(windagent_protocol::v3::ChangeSetId::new),
         created_at_ms: row.get("created_at_ms")?,
         finished_at_ms: row.get("finished_at_ms")?,
+    })
+}
+
+fn json_text<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_string(value).unwrap_or_default()
+}
+
+fn parse_company_json<T: serde::de::DeserializeOwned>(text: &str) -> rusqlite::Result<T> {
+    serde_json::from_str(text).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
+    })
+}
+
+fn parse_company_enum<T: serde::de::DeserializeOwned>(text: &str) -> rusqlite::Result<T> {
+    parse_company_json(&format!("\"{text}\""))
+}
+
+fn department_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Department> {
+    Ok(Department {
+        id: DepartmentId::new(row.get::<_, String>("id")?),
+        name: row.get("name")?,
+        parent_id: row
+            .get::<_, Option<String>>("parent_id")?
+            .map(DepartmentId::new),
+        path: row.get("path")?,
+        enabled: row.get::<_, i64>("enabled")? != 0,
+    })
+}
+
+fn employee_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<EmployeeProfile> {
+    Ok(EmployeeProfile {
+        id: EmployeeId::new(row.get::<_, String>("id")?),
+        name: row.get("name")?,
+        title: row.get("title")?,
+        department_id: DepartmentId::new(row.get::<_, String>("department_id")?),
+        reports_to: row
+            .get::<_, Option<String>>("reports_to")?
+            .map(EmployeeId::new),
+        role_template: row.get("role_template")?,
+        harness: parse_company_json(&row.get::<_, String>("harness")?)?,
+        model_policy: parse_company_json(&row.get::<_, String>("model_policy")?)?,
+        skills: parse_company_json(&row.get::<_, String>("skills")?)?,
+        mcp_servers: parse_company_json(&row.get::<_, String>("mcp_servers")?)?,
+        acp_agents: parse_company_json(&row.get::<_, String>("acp_agents")?)?,
+        connector_accounts: parse_company_json(&row.get::<_, String>("connector_accounts")?)?,
+        execution: parse_company_enum(&row.get::<_, String>("execution")?)?,
+        vm: match row.get::<_, Option<String>>("vm")? {
+            Some(text) => Some(parse_company_json(&text)?),
+            None => None,
+        },
+        max_parallel_runs: num(to_u64(row.get::<_, i64>("max_parallel_runs")?)),
+        autonomy: parse_company_enum(&row.get::<_, String>("autonomy")?)?,
+        enabled: row.get::<_, i64>("enabled")? != 0,
+        created_ms: num(to_u64(row.get::<_, i64>("created_ms")?)),
+        updated_ms: num(to_u64(row.get::<_, i64>("updated_ms")?)),
+    })
+}
+
+fn goal_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Goal> {
+    Ok(Goal {
+        id: GoalId::new(row.get::<_, String>("id")?),
+        parent_id: row.get::<_, Option<String>>("parent_id")?.map(GoalId::new),
+        title: row.get("title")?,
+        statement: row.get("statement")?,
+        done_criteria: parse_company_json(&row.get::<_, String>("done_criteria")?)?,
+        owner: row.get("owner")?,
+        state: parse_company_enum(&row.get::<_, String>("state")?)?,
+        created_ms: num(to_u64(row.get::<_, i64>("created_ms")?)),
+        updated_ms: num(to_u64(row.get::<_, i64>("updated_ms")?)),
+    })
+}
+
+fn task_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CompanyTask> {
+    let checkout_run: Option<String> = row.get("checkout_run_id")?;
+    let checkout_employee: Option<String> = row.get("checkout_employee_id")?;
+    let checkout_token: Option<String> = row.get("checkout_claim_token")?;
+    let checkout = match (checkout_run, checkout_employee, checkout_token) {
+        (Some(run_id), Some(employee_id), Some(claim_token)) => Some(TaskCheckout {
+            run_id: RunId::new(run_id),
+            employee_id: EmployeeId::new(employee_id),
+            claim_token,
+            lease_expires_at_ms: num(to_u64(
+                row.get::<_, Option<i64>>("checkout_lease_expires_at_ms")?
+                    .unwrap_or(0),
+            )),
+        }),
+        _ => None,
+    };
+    Ok(CompanyTask {
+        id: CompanyTaskId::new(row.get::<_, String>("id")?),
+        project_id: row
+            .get::<_, Option<String>>("project_id")?
+            .map(ProjectId::new),
+        goal_id: GoalId::new(row.get::<_, String>("goal_id")?),
+        parent_id: row
+            .get::<_, Option<String>>("parent_id")?
+            .map(CompanyTaskId::new),
+        kind: parse_company_enum(&row.get::<_, String>("kind")?)?,
+        title: row.get("title")?,
+        brief: row.get("brief")?,
+        acceptance: parse_company_json(&row.get::<_, String>("acceptance")?)?,
+        assignee: row
+            .get::<_, Option<String>>("assignee")?
+            .map(EmployeeId::new),
+        department_id: row
+            .get::<_, Option<String>>("department_id")?
+            .map(DepartmentId::new),
+        state: parse_company_enum(&row.get::<_, String>("state")?)?,
+        depends_on: parse_company_json(&row.get::<_, String>("depends_on")?)?,
+        checkout,
+        review_of: row
+            .get::<_, Option<String>>("review_of")?
+            .map(CompanyTaskId::new),
+        worktree_id: row.get("worktree_id")?,
+        changeset_id: row
+            .get::<_, Option<String>>("changeset_id")?
+            .map(ChangeSetId::new),
+        review: match row.get::<_, Option<String>>("review")? {
+            Some(text) => Some(parse_company_json(&text)?),
+            None => None,
+        },
+        attempt: num(to_u64(row.get::<_, i64>("attempt")?)),
+        created_ms: num(to_u64(row.get::<_, i64>("created_ms")?)),
+        updated_ms: num(to_u64(row.get::<_, i64>("updated_ms")?)),
     })
 }
 
@@ -1378,6 +1584,338 @@ impl SchedulerStore {
         )?;
         Ok(to_u64(changed as i64))
     }
+
+    // -- company tier (departments/employees/goals/tasks) ------------------
+
+    pub fn upsert_department(&self, dept: &Department) -> StoreResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO company_departments (id, name, parent_id, path, enabled) \
+             VALUES (?1,?2,?3,?4,?5) \
+             ON CONFLICT(id) DO UPDATE SET name=excluded.name, \
+             parent_id=excluded.parent_id, path=excluded.path, enabled=excluded.enabled",
+            params![
+                dept.id.as_str(),
+                dept.name.as_str(),
+                dept.parent_id.as_ref().map(DepartmentId::as_str),
+                dept.path.as_str(),
+                i64::from(dept.enabled),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_departments(&self) -> StoreResult<Vec<Department>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {DEPARTMENT_COLUMNS} FROM company_departments ORDER BY path, id"
+        ))?;
+        let rows = stmt.query_map([], department_from_row)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn upsert_employee(&self, employee: &EmployeeProfile) -> StoreResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            &format!(
+                "INSERT INTO company_employees ({EMPLOYEE_COLUMNS}) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19) \
+                 ON CONFLICT(id) DO UPDATE SET name=excluded.name, title=excluded.title, \
+                 department_id=excluded.department_id, reports_to=excluded.reports_to, \
+                 role_template=excluded.role_template, harness=excluded.harness, \
+                 model_policy=excluded.model_policy, skills=excluded.skills, \
+                 mcp_servers=excluded.mcp_servers, acp_agents=excluded.acp_agents, \
+                 connector_accounts=excluded.connector_accounts, execution=excluded.execution, \
+                 vm=excluded.vm, max_parallel_runs=excluded.max_parallel_runs, \
+                 autonomy=excluded.autonomy, enabled=excluded.enabled, \
+                 created_ms=excluded.created_ms, updated_ms=excluded.updated_ms"
+            ),
+            params![
+                employee.id.as_str(),
+                employee.name.as_str(),
+                employee.title.as_str(),
+                employee.department_id.as_str(),
+                employee.reports_to.as_ref().map(EmployeeId::as_str),
+                employee.role_template.as_str(),
+                json_text(&employee.harness),
+                json_text(&employee.model_policy),
+                json_text(&employee.skills),
+                json_text(&employee.mcp_servers),
+                json_text(&employee.acp_agents),
+                json_text(&employee.connector_accounts),
+                enum_text(&employee.execution)?,
+                employee.vm.as_ref().map(json_text),
+                to_i64(employee.max_parallel_runs.get()),
+                enum_text(&employee.autonomy)?,
+                i64::from(employee.enabled),
+                to_i64(employee.created_ms.get()),
+                to_i64(employee.updated_ms.get()),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_employee(&self, id: &EmployeeId) -> StoreResult<Option<EmployeeProfile>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {EMPLOYEE_COLUMNS} FROM company_employees WHERE id=?1"
+        ))?;
+        stmt.query_row(params![id.as_str()], employee_from_row)
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn list_employees(&self) -> StoreResult<Vec<EmployeeProfile>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {EMPLOYEE_COLUMNS} FROM company_employees ORDER BY created_ms, id"
+        ))?;
+        let rows = stmt.query_map([], employee_from_row)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn insert_goal(&self, goal: &Goal) -> StoreResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            &format!(
+                "INSERT INTO company_goals ({GOAL_COLUMNS}) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"
+            ),
+            params![
+                goal.id.as_str(),
+                goal.parent_id.as_ref().map(GoalId::as_str),
+                goal.title.as_str(),
+                goal.statement.as_str(),
+                json_text(&goal.done_criteria),
+                goal.owner.as_str(),
+                enum_text(&goal.state)?,
+                to_i64(goal.created_ms.get()),
+                to_i64(goal.updated_ms.get()),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_goal(&self, id: &GoalId) -> StoreResult<Option<Goal>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {GOAL_COLUMNS} FROM company_goals WHERE id=?1"
+        ))?;
+        stmt.query_row(params![id.as_str()], goal_from_row)
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn list_goals(&self) -> StoreResult<Vec<Goal>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {GOAL_COLUMNS} FROM company_goals ORDER BY created_ms, id"
+        ))?;
+        let rows = stmt.query_map([], goal_from_row)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn set_goal_state(&self, id: &GoalId, state: GoalState) -> StoreResult<bool> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE company_goals SET state=?2 WHERE id=?1",
+            params![id.as_str(), enum_text(&state)?],
+        )? == 1)
+    }
+
+    pub fn insert_task(&self, task: &CompanyTask) -> StoreResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            &format!(
+                "INSERT INTO company_tasks ({COMPANY_TASK_COLUMNS}) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)"
+            ),
+            params![
+                task.id.as_str(),
+                task.project_id.as_ref().map(ProjectId::as_str),
+                task.goal_id.as_str(),
+                task.parent_id.as_ref().map(CompanyTaskId::as_str),
+                enum_text(&task.kind)?,
+                task.title.as_str(),
+                task.brief.as_str(),
+                json_text(&task.acceptance),
+                task.assignee.as_ref().map(EmployeeId::as_str),
+                task.department_id.as_ref().map(DepartmentId::as_str),
+                enum_text(&task.state)?,
+                json_text(&task.depends_on),
+                task.checkout.as_ref().map(|c| c.run_id.as_str()),
+                task.checkout.as_ref().map(|c| c.employee_id.as_str()),
+                task.checkout
+                    .as_ref()
+                    .map(|c| c.claim_token.as_str()),
+                task.checkout
+                    .as_ref()
+                    .map(|c| to_i64(c.lease_expires_at_ms.get())),
+                task.review_of.as_ref().map(CompanyTaskId::as_str),
+                task.worktree_id.as_deref(),
+                task.changeset_id.as_ref().map(ChangeSetId::as_str),
+                task.review.as_ref().map(json_text),
+                to_i64(task.attempt.get()),
+                to_i64(task.created_ms.get()),
+                to_i64(task.updated_ms.get()),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_task(&self, id: &CompanyTaskId) -> StoreResult<Option<CompanyTask>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {COMPANY_TASK_COLUMNS} FROM company_tasks WHERE id=?1"
+        ))?;
+        stmt.query_row(params![id.as_str()], task_from_row)
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn list_tasks(
+        &self,
+        goal_id: Option<&GoalId>,
+        state: Option<TaskState>,
+    ) -> StoreResult<Vec<CompanyTask>> {
+        let conn = self.lock()?;
+        let state_text = state.map(|value| enum_text(&value)).transpose()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {COMPANY_TASK_COLUMNS} FROM company_tasks \
+             WHERE (?1 IS NULL OR goal_id=?1) AND (?2 IS NULL OR state=?2) \
+             ORDER BY created_ms, id"
+        ))?;
+        let rows = stmt.query_map(
+            params![goal_id.map(GoalId::as_str), state_text],
+            task_from_row,
+        )?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    /// Atomic CAS claim in one IMMEDIATE transaction: exactly one caller
+    /// wins. Claimable from `ready` or `backlog`; every `depends_on` task
+    /// must exist and be `done` (missing/unfinished dependencies refuse).
+    pub fn claim_task(
+        &self,
+        task_id: &CompanyTaskId,
+        employee: &EmployeeId,
+        run_id: &RunId,
+        claim_token: &str,
+        lease_expires_at_ms: i64,
+    ) -> StoreResult<bool> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let row: Option<(String, String)> = tx
+            .query_row(
+                "SELECT state, depends_on FROM company_tasks WHERE id=?1",
+                params![task_id.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((state_text, depends_text)) = row else {
+            return Ok(false);
+        };
+        let state: TaskState = parse_company_enum(&state_text)?;
+        if !matches!(state, TaskState::Ready | TaskState::Backlog) {
+            return Ok(false);
+        }
+        let depends_on: Vec<CompanyTaskId> = parse_company_json(&depends_text)?;
+        for dependency in &depends_on {
+            let dependency_state: Option<String> = tx
+                .query_row(
+                    "SELECT state FROM company_tasks WHERE id=?1",
+                    params![dependency.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let Some(dependency_state) = dependency_state else {
+                return Ok(false);
+            };
+            let dependency_state: TaskState = parse_company_enum(&dependency_state)?;
+            if dependency_state != TaskState::Done {
+                return Ok(false);
+            }
+        }
+        let changed = tx.execute(
+            "UPDATE company_tasks SET state='claimed', checkout_run_id=?2, \
+             checkout_employee_id=?3, checkout_claim_token=?4, \
+             checkout_lease_expires_at_ms=?5 \
+             WHERE id=?1 AND state IN ('ready','backlog') \
+             AND checkout_claim_token IS NULL",
+            params![
+                task_id.as_str(),
+                run_id.as_str(),
+                employee.as_str(),
+                claim_token,
+                lease_expires_at_ms,
+            ],
+        )?;
+        if changed != 1 {
+            return Ok(false);
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Guarded settle: only when `claim_token` matches the stored checkout
+    /// and the task is `claimed`/`in_progress`. `worktree_id`,
+    /// `changeset_id` and `review` replace only when provided. Checkout
+    /// is kept only when settling to `claimed`/`in_progress` (still
+    /// owned); every other state clears it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn settle_task(
+        &self,
+        task_id: &CompanyTaskId,
+        claim_token: &str,
+        new_state: TaskState,
+        worktree_id: Option<&str>,
+        changeset_id: Option<&str>,
+        review: Option<&TaskReview>,
+    ) -> StoreResult<bool> {
+        let conn = self.lock()?;
+        let keep_checkout = matches!(new_state, TaskState::Claimed | TaskState::InProgress);
+        Ok(conn.execute(
+            "UPDATE company_tasks SET state=?3, \
+             worktree_id=COALESCE(?4, worktree_id), \
+             changeset_id=COALESCE(?5, changeset_id), \
+             review=COALESCE(?6, review), \
+             checkout_run_id=CASE WHEN ?7 THEN checkout_run_id ELSE NULL END, \
+             checkout_employee_id=CASE WHEN ?7 THEN checkout_employee_id ELSE NULL END, \
+             checkout_claim_token=CASE WHEN ?7 THEN checkout_claim_token ELSE NULL END, \
+             checkout_lease_expires_at_ms=CASE WHEN ?7 THEN checkout_lease_expires_at_ms ELSE NULL END \
+             WHERE id=?1 AND checkout_claim_token=?2 \
+             AND state IN ('claimed','in_progress')",
+            params![
+                task_id.as_str(),
+                claim_token,
+                enum_text(&new_state)?,
+                worktree_id,
+                changeset_id,
+                review.map(json_text),
+                keep_checkout,
+            ],
+        )? == 1)
+    }
+
+    /// Tasks in `claimed`/`in_progress` whose checkout run row is missing
+    /// or no longer queued/running/needs_approval return to `ready` with
+    /// checkout cleared and `attempt + 1`.
+    pub fn reconcile_tasks(&self) -> StoreResult<u64> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE company_tasks SET state='ready', checkout_run_id=NULL, \
+             checkout_employee_id=NULL, checkout_claim_token=NULL, \
+             checkout_lease_expires_at_ms=NULL, attempt=attempt+1 \
+             WHERE state IN ('claimed','in_progress') AND checkout_run_id IS NOT NULL \
+             AND NOT EXISTS (SELECT 1 FROM runs \
+               WHERE runs.id=company_tasks.checkout_run_id \
+               AND runs.state IN ('queued','running','needs_approval'))",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(to_u64(i64::try_from(changed).unwrap_or(0)))
+    }
 }
 
 fn insert_run_sql(conn: &Connection, run: &RunRow) -> StoreResult<()> {
@@ -1426,4 +1964,467 @@ fn insert_run_sql(conn: &Connection, run: &RunRow) -> StoreResult<()> {
         ],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod company_tests {
+    use super::*;
+    use std::sync::Arc;
+    use windagent_protocol::v3::{
+        AutonomyLevel, EmployeeHarness, ModelId, ModelPolicy, ProviderId, ReviewVerdict,
+        ReviewedCriterion, SafeU64, SessionExecution, TaskKind, VmSettings,
+    };
+
+    fn open_store() -> (SchedulerStore, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scheduler.sqlite");
+        (SchedulerStore::open(&path).unwrap(), dir)
+    }
+
+    fn model(provider: &str, model: &str) -> ModelRef {
+        ModelRef {
+            provider_id: ProviderId::from(provider),
+            model_id: ModelId::from(model),
+        }
+    }
+
+    fn sample_review() -> TaskReview {
+        TaskReview {
+            reviewer: EmployeeId::from("emp-2"),
+            reviewer_model: Some(model("openai", "gpt-5.2")),
+            verdict: ReviewVerdict::ChangesRequested,
+            criteria: vec![ReviewedCriterion {
+                criterion: "types round-trip".to_string(),
+                met: false,
+                evidence: "missing test".to_string(),
+            }],
+            blocking: vec!["add the round-trip test".to_string()],
+            non_blocking: vec!["rename a field".to_string()],
+            decided_ms: SafeU64::new(1_800_000_001_000),
+        }
+    }
+
+    fn sample_employee() -> EmployeeProfile {
+        EmployeeProfile {
+            id: EmployeeId::from("emp-1"),
+            name: "An Nguyen".to_string(),
+            title: "Senior Engineer".to_string(),
+            department_id: DepartmentId::from("dept-eng"),
+            reports_to: Some(EmployeeId::from("emp-0")),
+            role_template: "engineer".to_string(),
+            harness: EmployeeHarness::Acp {
+                agent_id: "opencode".to_string(),
+            },
+            model_policy: ModelPolicy {
+                free_first: true,
+                default_model: Some(ModelRef::auto()),
+                light: vec![model("ollama", "qwen3:4b")],
+                standard: vec![model("openrouter", "flint")],
+                strong: vec![model("openai", "gpt-5.2")],
+            },
+            skills: vec!["rust".to_string(), "sql".to_string()],
+            mcp_servers: vec!["fs".to_string()],
+            acp_agents: vec!["opencode".to_string()],
+            connector_accounts: vec!["github-work".to_string()],
+            execution: SessionExecution::Vm,
+            vm: Some(VmSettings::default()),
+            max_parallel_runs: SafeU64::new(2),
+            autonomy: AutonomyLevel::AutoInsidePolicy,
+            enabled: true,
+            created_ms: SafeU64::new(1_700_000_000_000),
+            updated_ms: SafeU64::new(1_700_000_001_000),
+        }
+    }
+
+    fn sample_task(id: &str) -> CompanyTask {
+        CompanyTask {
+            id: CompanyTaskId::from(id),
+            project_id: None,
+            goal_id: GoalId::from("goal-1"),
+            parent_id: None,
+            kind: TaskKind::Work,
+            title: format!("Task {id}"),
+            brief: "brief".to_string(),
+            acceptance: vec!["done when tested".to_string()],
+            assignee: None,
+            department_id: None,
+            state: TaskState::Ready,
+            depends_on: Vec::new(),
+            checkout: None,
+            review_of: None,
+            worktree_id: None,
+            changeset_id: None,
+            review: None,
+            attempt: SafeU64::new(0),
+            created_ms: SafeU64::new(1_700_000_000_000),
+            updated_ms: SafeU64::new(1_700_000_001_000),
+        }
+    }
+
+    #[test]
+    fn company_round_trips() {
+        let (store, _dir) = open_store();
+
+        let root = Department {
+            id: DepartmentId::from("dept-eng"),
+            name: "Engineering".to_string(),
+            parent_id: None,
+            path: "/engineering".to_string(),
+            enabled: true,
+        };
+        let child = Department {
+            id: DepartmentId::from("dept-backend"),
+            name: "Backend".to_string(),
+            parent_id: Some(DepartmentId::from("dept-eng")),
+            path: "/engineering/backend".to_string(),
+            enabled: false,
+        };
+        store.upsert_department(&root).unwrap();
+        store.upsert_department(&child).unwrap();
+        assert_eq!(store.list_departments().unwrap(), vec![root.clone(), child]);
+        let mut renamed = root.clone();
+        renamed.name = "Platform".to_string();
+        renamed.enabled = false;
+        store.upsert_department(&renamed).unwrap();
+        let departments = store.list_departments().unwrap();
+        assert_eq!(departments.len(), 2);
+        assert_eq!(departments[0], renamed);
+
+        let employee = sample_employee();
+        let mut native = sample_employee();
+        native.id = EmployeeId::from("emp-2");
+        native.harness = EmployeeHarness::Native;
+        native.vm = None;
+        native.reports_to = None;
+        native.execution = SessionExecution::Host;
+        native.autonomy = AutonomyLevel::Unsupervised;
+        native.skills = Vec::new();
+        native.created_ms = SafeU64::new(1_699_000_000_000);
+        store.upsert_employee(&employee).unwrap();
+        store.upsert_employee(&native).unwrap();
+        assert_eq!(
+            store.get_employee(&employee.id).unwrap(),
+            Some(employee.clone())
+        );
+        assert_eq!(
+            store.get_employee(&native.id).unwrap(),
+            Some(native.clone())
+        );
+        assert_eq!(
+            store.get_employee(&EmployeeId::from("missing")).unwrap(),
+            None
+        );
+        let mut updated = employee.clone();
+        updated.title = "Staff Engineer".to_string();
+        updated.enabled = false;
+        store.upsert_employee(&updated).unwrap();
+        assert_eq!(
+            store.list_employees().unwrap(),
+            vec![native.clone(), updated.clone()]
+        );
+
+        let goal = Goal {
+            id: GoalId::from("goal-1"),
+            parent_id: Some(GoalId::from("goal-0")),
+            title: "Ship the company tier".to_string(),
+            statement: "Deliver the AI company layer".to_string(),
+            done_criteria: vec!["protocol types land".to_string(), "tests pass".to_string()],
+            owner: "emp-0".to_string(),
+            state: GoalState::Paused,
+            created_ms: SafeU64::new(1_700_000_000_000),
+            updated_ms: SafeU64::new(1_700_000_001_000),
+        };
+        store.insert_goal(&goal).unwrap();
+        assert_eq!(store.get_goal(&goal.id).unwrap(), Some(goal.clone()));
+        assert_eq!(store.list_goals().unwrap(), vec![goal.clone()]);
+        assert!(store.set_goal_state(&goal.id, GoalState::Done).unwrap());
+        assert!(
+            !store
+                .set_goal_state(&GoalId::from("missing"), GoalState::Done)
+                .unwrap()
+        );
+        let mut done_goal = goal.clone();
+        done_goal.state = GoalState::Done;
+        assert_eq!(store.get_goal(&goal.id).unwrap(), Some(done_goal));
+
+        let mut full = sample_task("task-1");
+        full.project_id = Some(windagent_protocol::v3::ProjectId::from("proj-1"));
+        full.parent_id = Some(CompanyTaskId::from("task-0"));
+        full.kind = TaskKind::Review;
+        full.assignee = Some(EmployeeId::from("emp-1"));
+        full.department_id = Some(DepartmentId::from("dept-eng"));
+        full.state = TaskState::InProgress;
+        full.depends_on = vec![CompanyTaskId::from("task-0")];
+        full.checkout = Some(TaskCheckout {
+            run_id: RunId::from("run-1"),
+            employee_id: EmployeeId::from("emp-1"),
+            claim_token: "claim-1".to_string(),
+            lease_expires_at_ms: SafeU64::new(1_800_000_000_000),
+        });
+        full.review_of = Some(CompanyTaskId::from("task-0"));
+        full.worktree_id = Some("wt-1".to_string());
+        full.changeset_id = Some(ChangeSetId::from("cs-1"));
+        full.review = Some(sample_review());
+        full.attempt = SafeU64::new(3);
+        store.insert_task(&full).unwrap();
+        assert_eq!(store.get_task(&full.id).unwrap(), Some(full.clone()));
+
+        let minimal = sample_task("task-2");
+        store.insert_task(&minimal).unwrap();
+        assert_eq!(store.get_task(&minimal.id).unwrap(), Some(minimal.clone()));
+        assert_eq!(
+            store.get_task(&CompanyTaskId::from("missing")).unwrap(),
+            None
+        );
+        assert_eq!(
+            store
+                .list_tasks(Some(&full.goal_id), Some(TaskState::InProgress))
+                .unwrap(),
+            vec![full.clone()]
+        );
+        assert_eq!(
+            store.list_tasks(None, Some(TaskState::Ready)).unwrap(),
+            vec![minimal.clone()]
+        );
+        assert_eq!(store.list_tasks(None, None).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn claim_task_cas_one_winner_among_eight_threads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scheduler.sqlite");
+        let store = Arc::new(SchedulerStore::open(&path).unwrap());
+        let task = sample_task("task-1");
+        store.insert_task(&task).unwrap();
+        let winners = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|index| {
+                    let store = Arc::clone(&store);
+                    let task_id = task.id.clone();
+                    scope.spawn(move || {
+                        let won = store
+                            .claim_task(
+                                &task_id,
+                                &EmployeeId::from(format!("emp-{index}")),
+                                &RunId::from(format!("run-{index}")),
+                                &format!("token-{index}"),
+                                1_800_000_000_000,
+                            )
+                            .unwrap();
+                        won.then(|| format!("token-{index}"))
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let won: Vec<_> = winners.into_iter().flatten().collect();
+        assert_eq!(won.len(), 1, "exactly one claim may win");
+        let stored = store.get_task(&task.id).unwrap().unwrap();
+        assert_eq!(stored.state, TaskState::Claimed);
+        let checkout = stored.checkout.expect("checkout stored");
+        assert_eq!(checkout.claim_token, won[0]);
+    }
+
+    #[test]
+    fn claim_refused_until_dependency_done() {
+        let (store, _dir) = open_store();
+        let dependency = sample_task("task-0");
+        let mut dependent = sample_task("task-1");
+        dependent.depends_on = vec![CompanyTaskId::from("task-0")];
+        let mut orphan = sample_task("task-orphan");
+        orphan.depends_on = vec![CompanyTaskId::from("missing")];
+        let mut backlog = sample_task("task-backlog");
+        backlog.state = TaskState::Backlog;
+        for task in [&dependency, &dependent, &orphan, &backlog] {
+            store.insert_task(task).unwrap();
+        }
+        let employee = EmployeeId::from("emp-1");
+        let run = RunId::from("run-1");
+        assert!(
+            !store
+                .claim_task(&dependent.id, &employee, &run, "t1", 100)
+                .unwrap()
+        );
+        assert!(
+            !store
+                .claim_task(&orphan.id, &employee, &run, "t2", 100)
+                .unwrap()
+        );
+        // Backlog is claimable when it has no dependencies.
+        assert!(
+            store
+                .claim_task(&backlog.id, &employee, &run, "tb", 100)
+                .unwrap()
+        );
+
+        assert!(
+            store
+                .claim_task(&dependency.id, &employee, &run, "t0", 100)
+                .unwrap()
+        );
+        assert!(
+            store
+                .settle_task(
+                    &dependency.id,
+                    "t0",
+                    TaskState::Done,
+                    Some("wt-0"),
+                    Some("cs-0"),
+                    None,
+                )
+                .unwrap()
+        );
+        let settled = store.get_task(&dependency.id).unwrap().unwrap();
+        assert_eq!(settled.state, TaskState::Done);
+        assert_eq!(settled.checkout, None);
+        assert_eq!(settled.worktree_id.as_deref(), Some("wt-0"));
+
+        assert!(
+            store
+                .claim_task(&dependent.id, &employee, &run, "t1", 100)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn settle_task_guard_and_checkout_retention() {
+        let (store, _dir) = open_store();
+        let task = sample_task("task-1");
+        store.insert_task(&task).unwrap();
+        let employee = EmployeeId::from("emp-1");
+        assert!(
+            store
+                .claim_task(&task.id, &employee, &RunId::from("run-1"), "good", 100)
+                .unwrap()
+        );
+
+        assert!(
+            !store
+                .settle_task(&task.id, "wrong", TaskState::Done, None, None, None)
+                .unwrap()
+        );
+        let stored = store.get_task(&task.id).unwrap().unwrap();
+        assert_eq!(stored.state, TaskState::Claimed);
+        assert_eq!(stored.checkout.expect("checkout kept").claim_token, "good");
+
+        // Settling to InProgress keeps the checkout (still owned).
+        assert!(
+            store
+                .settle_task(
+                    &task.id,
+                    "good",
+                    TaskState::InProgress,
+                    Some("wt-1"),
+                    None,
+                    None,
+                )
+                .unwrap()
+        );
+        let stored = store.get_task(&task.id).unwrap().unwrap();
+        assert_eq!(stored.state, TaskState::InProgress);
+        assert!(stored.checkout.is_some());
+        assert_eq!(stored.worktree_id.as_deref(), Some("wt-1"));
+
+        // Settling out of an owned state clears checkout; omitted
+        // worktree/change-set keep prior values, provided review replaces.
+        let review = sample_review();
+        assert!(
+            store
+                .settle_task(
+                    &task.id,
+                    "good",
+                    TaskState::Review,
+                    None,
+                    None,
+                    Some(&review)
+                )
+                .unwrap()
+        );
+        let stored = store.get_task(&task.id).unwrap().unwrap();
+        assert_eq!(stored.state, TaskState::Review);
+        assert_eq!(stored.checkout, None);
+        assert_eq!(stored.worktree_id.as_deref(), Some("wt-1"));
+        assert_eq!(stored.review, Some(review));
+        // Token is spent: a second settle is refused.
+        assert!(
+            !store
+                .settle_task(&task.id, "good", TaskState::Done, None, None, None)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn reconcile_returns_task_to_ready_when_run_finished() {
+        let (store, _dir) = open_store();
+        let schedule = ScheduleRow {
+            id: ScheduleId::new("sched-1"),
+            name: "nightly".to_string(),
+            enabled: true,
+            paused: false,
+            trigger: ScheduleTrigger::Every {
+                every_seconds: SafeU64::new(60),
+            },
+            workspace_id: WorkspaceId::new("ws-1"),
+            prompt: "do the work".to_string(),
+            model_ref: None,
+            mode: Default::default(),
+            isolation: RunIsolation::Worktree,
+            delegate_agents: Vec::new(),
+            mcp_servers: Vec::new(),
+            per_run_max_turns: None,
+            per_run_max_tokens: None,
+            per_run_timeout_secs: None,
+            next_run_at_ms: None,
+            last_run_at_ms: None,
+            last_outcome: None,
+            run_count: 0,
+            skipped_count: 0,
+            created_at_ms: 1_000,
+            updated_at_ms: 1_000,
+        };
+        let run = RunRow::from_schedule(&schedule, RunId::new("run-1"), 1_000, false, 1_000);
+        store.insert_schedule(&schedule).unwrap();
+        store.insert_run(&run).unwrap();
+
+        let task = sample_task("task-1");
+        store.insert_task(&task).unwrap();
+        assert!(
+            store
+                .claim_task(
+                    &task.id,
+                    &EmployeeId::from("emp-1"),
+                    &RunId::from("run-1"),
+                    "task-token",
+                    9_999,
+                )
+                .unwrap()
+        );
+        // Queued (then running) runs are active: nothing reconciles.
+        assert_eq!(store.reconcile_tasks().unwrap(), 0);
+        assert!(store.claim_run(&run.id, "run-token", 1_000, 9_999).unwrap());
+        assert_eq!(store.reconcile_tasks().unwrap(), 0);
+
+        assert!(
+            store
+                .settle_run(
+                    &run.id,
+                    "run-token",
+                    &SettleFields {
+                        state: RunState::Failed,
+                        ..SettleFields::default()
+                    },
+                    2_000,
+                )
+                .unwrap()
+        );
+        assert_eq!(store.reconcile_tasks().unwrap(), 1);
+        let stored = store.get_task(&task.id).unwrap().unwrap();
+        assert_eq!(stored.state, TaskState::Ready);
+        assert_eq!(stored.checkout, None);
+        assert_eq!(stored.attempt, SafeU64::new(1));
+        assert_eq!(store.reconcile_tasks().unwrap(), 0);
+    }
 }

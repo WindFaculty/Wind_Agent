@@ -314,6 +314,12 @@ pub struct Session {
     background: Mutex<Option<crate::permission::BackgroundOptions>>,
     /// First background `NeedsApproval` verdict of the current turn.
     background_pending: Mutex<Option<windagent_protocol::v3::PendingApproval>>,
+    /// Host-assembled company context block (bounded reference data, never
+    /// instructions); `None` until the host sets it for a run.
+    /// shortcut: leaked `&'static str` so `company_context()` can return `&str`
+    /// tied to `&self`; switch to an owned/`ArcSwap` getter if the host ever
+    /// sets it per turn on long-lived sessions.
+    company_context: Mutex<Option<&'static str>>,
     /// Cumulative model usage of this session (input/output tokens, calls).
     usage_input_total: AtomicU64,
     usage_output_total: AtomicU64,
@@ -391,6 +397,7 @@ impl Session {
             memory_enabled: AtomicBool::new(true),
             background: Mutex::new(None),
             background_pending: Mutex::new(None),
+            company_context: Mutex::new(None),
             usage_input_total: AtomicU64::new(0),
             usage_output_total: AtomicU64::new(0),
             model_call_count: AtomicU64::new(0),
@@ -626,6 +633,7 @@ impl Session {
             memory_enabled: AtomicBool::new(true),
             background: Mutex::new(None),
             background_pending: Mutex::new(None),
+            company_context: Mutex::new(None),
             usage_input_total: AtomicU64::new(0),
             usage_output_total: AtomicU64::new(0),
             model_call_count: AtomicU64::new(0),
@@ -843,6 +851,20 @@ impl Session {
     #[must_use]
     pub fn is_background(&self) -> bool {
         self.background.lock().is_ok_and(|slot| slot.is_some())
+    }
+
+    /// Installs the host-assembled company context block for this session's
+    /// runs. Reference data with its own framing from the host; injected
+    /// verbatim before the memory segment. Never set for ordinary sessions.
+    pub fn set_company_context(&self, text: String) {
+        if let Ok(mut slot) = self.company_context.lock() {
+            *slot = Some(Box::leak(text.into_boxed_str()));
+        }
+    }
+
+    #[must_use]
+    pub fn company_context(&self) -> Option<&str> {
+        self.company_context.lock().ok().and_then(|slot| *slot)
     }
 
     /// Records the first background approval verdict of a turn.
@@ -4115,6 +4137,27 @@ mod tests {
         })
         .await
         .expect("in-flight prepare must stop");
+    }
+
+    #[tokio::test]
+    async fn company_context_setter_getter_round_trip_and_replace() {
+        let (dir, workspace) = test_workspace();
+        let (session, _) =
+            create_test_session(workspace, dir.path().join("company.jsonl"), None).await;
+
+        assert_eq!(session.company_context(), None);
+
+        session.set_company_context("## Company\nGoal: ship it.".to_string());
+        assert_eq!(
+            session.company_context(),
+            Some("## Company\nGoal: ship it.")
+        );
+
+        session.set_company_context("## Company\nGoal: revised.".to_string());
+        assert_eq!(
+            session.company_context(),
+            Some("## Company\nGoal: revised.")
+        );
     }
 
     #[tokio::test]

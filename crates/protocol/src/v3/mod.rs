@@ -10,6 +10,7 @@ pub mod changeset;
 pub mod checkpoint;
 pub mod codec;
 pub mod common;
+pub mod company;
 pub mod credentials;
 pub mod error;
 pub mod fs;
@@ -35,6 +36,7 @@ pub use changeset::*;
 pub use checkpoint::*;
 pub use codec::{read_frame, write_frame};
 pub use common::*;
+pub use company::*;
 pub use credentials::*;
 pub use error::*;
 pub use fs::*;
@@ -268,6 +270,14 @@ pub enum ClientMethod {
     VmLog,
     #[serde(rename = "vm/resolve_conflict")]
     VmResolveConflict,
+    #[serde(rename = "company/start")]
+    CompanyStart,
+    #[serde(rename = "company/org/get")]
+    CompanyOrgGet,
+    #[serde(rename = "company/task/list")]
+    CompanyTaskList,
+    #[serde(rename = "company/pause")]
+    CompanyPause,
 }
 
 impl ClientMethod {
@@ -378,6 +388,10 @@ impl ClientMethod {
             Self::VmDelete => VM_DELETE,
             Self::VmLog => VM_LOG,
             Self::VmResolveConflict => VM_RESOLVE_CONFLICT,
+            Self::CompanyStart => COMPANY_START,
+            Self::CompanyOrgGet => COMPANY_ORG_GET,
+            Self::CompanyTaskList => COMPANY_TASK_LIST,
+            Self::CompanyPause => COMPANY_PAUSE,
         }
     }
 
@@ -481,7 +495,11 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::ApprovalsList
         | ClientMethod::ApprovalsDecide
         | ClientMethod::BackgroundSetEnabled
-        | ClientMethod::ManagerSummary => "runs",
+        | ClientMethod::ManagerSummary
+        | ClientMethod::CompanyStart
+        | ClientMethod::CompanyOrgGet
+        | ClientMethod::CompanyTaskList
+        | ClientMethod::CompanyPause => "runs",
         ClientMethod::AcpRegistry | ClientMethod::AcpAgentsList | ClientMethod::AcpAgentsProbe => {
             "acp"
         }
@@ -609,6 +627,10 @@ mod tests {
             ClientMethod::VmDelete,
             ClientMethod::VmLog,
             ClientMethod::VmResolveConflict,
+            ClientMethod::CompanyStart,
+            ClientMethod::CompanyOrgGet,
+            ClientMethod::CompanyTaskList,
+            ClientMethod::CompanyPause,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -625,6 +647,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 104);
+        assert_eq!(names.len(), 108);
     }
 }

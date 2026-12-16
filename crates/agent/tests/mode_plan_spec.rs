@@ -669,9 +669,45 @@ async fn tool_hook_call_sites_run_after_mode_gate_and_before_policy() {
 #[test]
 fn extra_segments_smoke_order_memory_then_skills_then_mode() {
     let extra = build_system_extra(&SystemExtraSegments {
+        company_context: None,
         memory: Some("MEMORY_SEG"),
         skills_catalog: Some("SKILLS_SEG"),
         mode_instructions: Some("MODE_SEG"),
     });
     assert_eq!(extra, "MEMORY_SEG\n\nSKILLS_SEG\n\nMODE_SEG");
+}
+
+#[tokio::test]
+async fn company_context_set_on_session_reaches_system_prompt() {
+    let fixture = fixture(&[("README.md", "hello\n")]);
+    let (session, _sink) = new_session_with_mode(&fixture, "mock-1", None).await;
+    assert_eq!(session.company_context(), None);
+
+    session.set_company_context("COMPANY_CONTEXT_SEG\nGoal: ship it.".to_string());
+    assert_eq!(
+        session.company_context(),
+        Some("COMPANY_CONTEXT_SEG\nGoal: ship it.")
+    );
+
+    let gateway = ScriptedGateway::new();
+    gateway.push(text_reply("done"));
+    let turn = session
+        .prompt(prompt_blocks("Làm việc"), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("run turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(
+        requests[0]
+            .system
+            .contains("COMPANY_CONTEXT_SEG\nGoal: ship it."),
+        "company context must reach the system prompt: {}",
+        requests[0].system
+    );
 }

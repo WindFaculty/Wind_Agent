@@ -324,6 +324,7 @@ impl Session {
             };
             let skills_catalog = self.skills_catalog()?.text;
             let extra = context::build_system_extra(&context::SystemExtraSegments {
+                company_context: self.company_context(),
                 memory: memory_segment.as_deref(), // F7 plugs persistent memory summary here.
                 skills_catalog: skills_catalog.as_deref(),
                 mode_instructions: crate::prompt::mode_instructions(self.mode()?),
