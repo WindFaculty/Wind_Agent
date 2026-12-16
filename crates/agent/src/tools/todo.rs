@@ -14,7 +14,7 @@ use windagent_protocol::v3::{ContentBlock, SessionMode, SessionUpdate, TodoItem,
 
 use crate::session::Item;
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
-use crate::verification::{session_edited_paths, session_verification_entries};
+use crate::verification::{session_edited_paths, session_evidence_entries};
 use crate::workflow::{MAX_INTERACTIVE_ROWS, RowValidation, TodoEntry, TodoStatus, validate_rows};
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -129,7 +129,7 @@ impl Tool for TodoWrite {
             let validation = if autonomous {
                 let items = ctx.session.items().unwrap_or_default();
                 let task = task_text(&items);
-                let ledger = session_verification_entries(&items);
+                let ledger = session_evidence_entries(&items);
                 let last_edit_seq = session_edited_paths(&items).last().map(|(_, seq)| *seq);
                 let validation =
                     validate_rows(&params.items, task.as_deref(), &ledger, last_edit_seq);

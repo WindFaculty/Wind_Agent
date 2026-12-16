@@ -117,6 +117,16 @@ struct SubmitGateContext {
     bounces: BTreeMap<String, u8>,
     review_bounces: u8,
     review_fired_key: Option<String>,
+    /// Các lần submit bị pipeline từ chối trong đợt tool này; drive_turn cộng
+    /// chúng vào cùng trần bounce với bare text (CT-9) để submit lặp lại
+    /// không thể bị từ chối mãi.
+    consumed: std::sync::Mutex<Vec<SubmitBounce>>,
+}
+
+/// Một lần submit bị từ chối: khóa workflow (hard/soft) hoặc khóa review.
+enum SubmitBounce {
+    Block { key: String, hard: bool },
+    Review { key: String },
 }
 
 struct ToolRunResult {
@@ -915,9 +925,10 @@ impl Session {
                     bounces: finish_gate_state.bounces.clone(),
                     review_bounces: finish_gate_state.review_bounces,
                     review_fired_key: review_fired_key.clone(),
+                    consumed: std::sync::Mutex::new(Vec::new()),
                 }
             };
-            match self
+            let batch_end = self
                 .execute_tool_calls(
                     turn_id,
                     &end.tool_calls,
@@ -926,8 +937,31 @@ impl Session {
                     autonomous,
                     &gate_ctx,
                 )
-                .await?
-            {
+                .await?;
+            let consumed = std::mem::take(
+                &mut *gate_ctx
+                    .consumed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            for bounce in consumed {
+                match bounce {
+                    SubmitBounce::Block { key, hard } => {
+                        *finish_gate_state.bounces.entry(key).or_default() += 1;
+                        if hard {
+                            hard_bounce_total = hard_bounce_total.saturating_add(1);
+                        } else {
+                            soft_bounce_total = soft_bounce_total.saturating_add(1);
+                        }
+                    }
+                    SubmitBounce::Review { key } => {
+                        review_fired_key = Some(key);
+                        finish_gate_state.review_bounces =
+                            finish_gate_state.review_bounces.saturating_add(1);
+                    }
+                }
+            }
+            match batch_end {
                 ToolBatchEnd::Continue => {
                     if let Some(stop_reason) = self.take_hook_stop(turn_id) {
                         if !stop_reason.trim().is_empty() {
@@ -1287,7 +1321,8 @@ impl Session {
     /// (M4 P4.3/L4): trả rejection text khi còn blocker chưa hết trần, `None`
     /// khi submit được thực thi tiếp (validation riêng của tool — diff,
     /// known_failures — vẫn chạy ở `tools::submit`). Rulings đọc từ
-    /// `summary` vì đó là text cuối lúc submit. Không tiêu tốn bounce cap.
+    /// `summary` vì đó là text cuối lúc submit. Mỗi lần từ chối được ghi vào
+    /// `gate_ctx.consumed` để tính chung trần bounce với bare text.
     fn autonomous_submit_rejection(
         &self,
         turn_id: &TurnId,
@@ -1312,6 +1347,14 @@ impl Session {
                 crate::workflow::MAX_SOFT_BOUNCES
             };
             if gate_ctx.bounces.get(&block.key).copied().unwrap_or(0) < cap {
+                gate_ctx
+                    .consumed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(SubmitBounce::Block {
+                        key: block.key.clone(),
+                        hard: block.hard,
+                    });
                 return Ok(Some(format!(
                     "Submit rejected (the turn is not finished). Fix this, then call submit again:\n{}",
                     workflow.finish_note(std::slice::from_ref(&block))
@@ -1329,6 +1372,13 @@ impl Session {
             gate_ctx.review_fired_key.as_deref(),
             gate_ctx.review_bounces,
         ) {
+            gate_ctx
+                .consumed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(SubmitBounce::Review {
+                    key: review_state.key(gate_ctx.budget_low),
+                });
             return Ok(Some(format!(
                 "Submit rejected (the turn is not finished). Fix this, then call submit again:\n{note}"
             )));
@@ -1559,8 +1609,8 @@ impl Session {
         }
         // M4 P4.3 gates (chỉ Autonomous, ngay sau mode gate): pre-edit chặn
         // production edit khi chưa có matrix; submit đi qua cùng finish
-        // pipeline như bare text (rejection là tool result, không tốn
-        // bounce cap — trần lượt vẫn bảo đảm kết thúc).
+        // pipeline như bare text (rejection là tool result và tính vào
+        // cùng trần bounce theo khóa, nên submit lặp lại luôn kết thúc).
         if session_mode == windagent_protocol::v3::SessionMode::Autonomous {
             if crate::workflow::is_production_edit(&runtime.call.tool, args) {
                 let items_now = self.items()?;

@@ -175,7 +175,9 @@ async fn submit_rejects_stale_edit() {
         .expect("run turn");
 
     assert_eq!(outcome.state, TurnState::Completed);
-    assert_eq!(gateway.call_count(), 9, "rejection must not end the turn");
+    // Rejection của submit tính vào trần bounce chung nên bare text sau đó
+    // cần ít lần bounce hơn một bước.
+    assert_eq!(gateway.call_count(), 8, "rejection must not end the turn");
     let (text, is_error) = submit_result(&session);
     assert!(is_error, "{text}");
     assert!(text.contains("Submit rejected"), "{text}");

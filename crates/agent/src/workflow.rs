@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::session::Item;
 use crate::verification::{
     VerificationEntry, VerificationSource, is_masked_command, session_edited_paths,
-    session_verification_entries,
+    session_evidence_entries,
 };
 
 /// Trạng thái một hàng checklist (M4 CT-3).
@@ -1227,6 +1227,16 @@ pub fn spec_anchors(task: &str) -> Vec<String> {
     anchors
 }
 
+/// Mục ledger là lần chạy `run_probe` trên cây gốc (pristine).
+fn is_pristine(entry: &VerificationEntry) -> bool {
+    matches!(
+        entry.source,
+        VerificationSource::RunProbe {
+            phase: crate::verification::ProbePhase::Pristine
+        }
+    )
+}
+
 /// Bằng chứng của một hàng suy từ ledger: lần chạy khớp probe được đếm vào
 /// `runs`/`last_*` kể cả khi masked, nhưng masked không bao giờ là đỏ hay
 /// xanh. `red_seq` là lần đỏ đầu tiên; `green_seq` là lần xanh gần nhất.
@@ -1247,6 +1257,15 @@ pub fn row_evidence(row: &ChecklistRow, entries: &[VerificationEntry]) -> RowEvi
         }
         if !evidence.sources.contains(&entry.source) {
             evidence.sources.push(entry.source);
+        }
+        if is_pristine(entry) {
+            // Cây gốc chỉ chứng minh probe bắt được lỗi (đỏ trước khi sửa);
+            // nó không bao giờ là lần chạy xanh/mới nhất của cây hiện tại.
+            if !entry.masked && entry.exit_code.is_some_and(|code| code != 0) {
+                evidence.red_seq =
+                    Some(evidence.red_seq.map_or(entry.seq, |seq| seq.min(entry.seq)));
+            }
+            continue;
         }
         evidence.runs += 1;
         evidence.last_seq = Some(entry.seq);
@@ -1285,7 +1304,7 @@ fn covered_after(
     let mut last_decisive_green: Option<bool> = None;
     let mut last_decisive_seq = 0;
     for entry in entries {
-        if entry.masked || !command_matches_probe(&entry.command, probe) {
+        if entry.masked || is_pristine(entry) || !command_matches_probe(&entry.command, probe) {
             continue;
         }
         match entry.exit_code {
@@ -1831,7 +1850,7 @@ pub fn workflow_state(items: &[(u64, Item)], task: Option<&str>) -> WorkflowStat
         .as_deref()
         .and_then(parse_checklist)
         .unwrap_or_default();
-    let entries = session_verification_entries(items);
+    let entries = session_evidence_entries(items);
     let edits = session_edited_paths(items);
     let first_edit_seq = edits.first().map(|(_, seq)| *seq);
     let last_edit_seq = edits.last().map(|(_, seq)| *seq);
@@ -1901,7 +1920,15 @@ pub fn workflow_state(items: &[(u64, Item)], task: Option<&str>) -> WorkflowStat
         .collect();
 
     WorkflowState {
-        new_failing_tests: new_failing_tests(items, &entries, first_edit_seq, last_edit_seq),
+        new_failing_tests: {
+            // Lần chạy trên cây gốc không phải lỗi mới của cây hiện tại.
+            let current: Vec<VerificationEntry> = entries
+                .iter()
+                .filter(|entry| !is_pristine(entry))
+                .cloned()
+                .collect();
+            new_failing_tests(items, &current, first_edit_seq, last_edit_seq)
+        },
         review: review_state_from_items(items, last_edit_seq),
         rows,
         evidence,
@@ -1976,6 +2003,37 @@ mod tests {
             exemption: None,
             reason: None,
         }
+    }
+
+    #[test]
+    fn pristine_probe_run_is_red_evidence_only() {
+        let probe = "cargo test -q probe_case";
+        let row = row("R1", TodoStatus::Completed);
+        let pristine = |seq: u64, exit: i64| VerificationEntry {
+            source: VerificationSource::RunProbe {
+                phase: crate::verification::ProbePhase::Pristine,
+            },
+            ..entry(seq, probe, exit, false)
+        };
+        let current = |seq: u64, exit: i64| VerificationEntry {
+            source: VerificationSource::RunProbe {
+                phase: crate::verification::ProbePhase::Current,
+            },
+            ..entry(seq, probe, exit, false)
+        };
+        // RED_THEN_GREEN sau lần sửa cuối (seq 5): hết never-red, covered.
+        let entries = vec![pristine(9, 1), current(9, 0)];
+        let evidence = row_evidence(&row, &entries);
+        assert_eq!(evidence.red_seq, Some(9));
+        assert_eq!(evidence.green_seq, Some(9));
+        assert_eq!(evidence.runs, 1);
+        assert!(covered_after(&row, &entries, Some(5)));
+        // Cây gốc xanh không bao giờ làm hàng covered thay cho cây hiện tại.
+        let entries = vec![current(9, 1), pristine(10, 0)];
+        let evidence = row_evidence(&row, &entries);
+        assert_eq!(evidence.green_seq, None);
+        assert_eq!(evidence.red_seq, Some(9));
+        assert!(!covered_after(&row, &entries, Some(5)));
     }
 
     #[test]

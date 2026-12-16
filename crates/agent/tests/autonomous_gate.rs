@@ -636,6 +636,57 @@ async fn submit_and_bare_text_share_the_gate() {
     assert!(!submits[1].1, "valid submit accepted: {}", submits[1].0);
 }
 
+/// Lần submit bị pipeline từ chối tính vào cùng trần bounce theo khóa với
+/// bare text: submit lặp lại với cùng blocker hard chỉ bị pipeline chặn
+/// hai lần, sau đó tới validation riêng của tool và lượt vẫn kết thúc.
+#[tokio::test]
+async fn repeated_submit_rejections_share_the_bounce_cap() {
+    let fixture = fixture(&[("README.md", "hello\n")]);
+    let session = autonomous_session(&fixture).await;
+    let gateway = ScriptedGateway::new();
+    gateway.push(todo("in_progress", "pending", "pending"));
+    for attempt in 0..3 {
+        gateway.push(tc(&[(
+            "submit",
+            json!({
+                "summary": format!("Attempt {attempt}: finishing with open rows."),
+                "checklist": [
+                    {"row": "R1", "status": "unverified"},
+                    {"row": "R2", "status": "unverified"},
+                    {"row": "R3", "status": "unverified"}
+                ],
+                "known_failures": [], "diff_reviewed": false
+            }),
+        )]));
+    }
+    for _ in 0..4 {
+        gateway.push(text_reply("done"));
+    }
+
+    let state = run(&session, gateway.clone()).await;
+    assert_eq!(state, TurnState::Completed);
+    let submits = tool_results(&session, "submit");
+    assert_eq!(submits.len(), 3, "{submits:?}");
+    let workflow_rejections = submits
+        .iter()
+        .filter(|(text, _)| text.contains("Open rows: R1 (in_progress)"))
+        .count();
+    assert_eq!(
+        workflow_rejections, 2,
+        "the hard cap (2 per key) also bounds submit: {submits:?}"
+    );
+    // Hết trần khóa workflow thì pipeline đi tiếp tới review gate.
+    assert!(submits[2].0.contains("Review gate"), "{submits:?}");
+    let workflow_notes = note_texts(&session)
+        .iter()
+        .filter(|note| note.starts_with("Workflow gate (autonomous): phase"))
+        .count();
+    assert_eq!(
+        workflow_notes, 0,
+        "bare text after two submit rejections no longer bounces on the same key"
+    );
+}
+
 /// End-to-end theo MASTER §4: repo_map → edit bị chặn trước matrix →
 /// todo_write → probe đỏ → edit → probe xanh → request_review fix-first
 /// (fake child) → sửa + xanh lại → re-review ready → submit → Completed.
