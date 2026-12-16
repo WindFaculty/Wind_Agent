@@ -53,7 +53,7 @@ pub struct SubmitChecklistEntry {
 pub struct SubmitParams {
     /// Một đoạn văn tóm tắt đã thay đổi gì và vì sao (tối đa 4,000 ký tự).
     pub summary: String,
-    /// Đúng một mục cho mỗi hàng checklist của `todo_write` gần nhất.
+    /// Đúng một mục cho mỗi hàng spec (`spec_write`).
     pub checklist: Vec<SubmitChecklistEntry>,
     /// Mọi lệnh fail/masked/chưa chạy sau lần sửa cuối; rỗng = khẳng định
     /// không có.
@@ -102,7 +102,7 @@ impl Tool for Submit {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "submit".to_string(),
-            description: "Finish the task with a structured completion record. Call it only when you believe the work is done, and only in an Autonomous session. `summary`: one paragraph of what changed and why (max 4,000 chars). `checklist`: one entry per row of your latest todo_write checklist - `row` is the row id (e.g. R1) or its exact text, `status` is verified | unverified | spec_silent | blocked, `note` is optional. A `verified` row needs a green, unmasked run of that row's probe after your last edit in the verification ledger; evidence is derived by the harness, never written by you. `known_failures`: the exact command of every failing, masked or unrun check after your last edit; an empty list claims there are none. `diff_reviewed`: true only if you ran `git diff` after your last edit and read it. The harness rejects a submit naming every problem and the exact next action; a rejection does not finish the turn. Fix it and call submit again. A valid submit ends the turn.".to_string(),
+            description: "Finish the task with a structured completion record. Call it only when you believe the work is done, and only in an Autonomous session. `summary`: one paragraph of what changed and why (max 4,000 chars). `checklist`: one entry per spec row from spec_write - `row` is the row id (e.g. S1) or its exact text, `status` is verified | unverified | spec_silent | blocked, `note` is optional. A `verified` row needs a green, unmasked run of that row's probe after your last edit in the verification ledger; evidence is derived by the harness, never written by you. `known_failures`: the exact command of every failing, masked or unrun check after your last edit; an empty list claims there are none. `diff_reviewed`: true only if you ran `git diff` after your last edit and read it. The harness rejects a submit naming every problem and the exact next action; a rejection does not finish the turn. Fix it and call submit again. A valid submit ends the turn.".to_string(),
             parameters: params_schema::<SubmitParams>(),
             kind: ToolKind::Other,
             default_policy: DefaultPolicy::Auto,
@@ -244,9 +244,7 @@ pub fn validate_submit(
         ));
     }
     if params.checklist.is_empty() {
-        problems.push(
-            "checklist is empty: add one entry per todo_write row (row, status).".to_string(),
-        );
+        problems.push("checklist is empty: add one entry per spec row (row, status).".to_string());
     }
     let mut seen_rows: BTreeSet<String> = BTreeSet::new();
     for entry in &params.checklist {
@@ -302,11 +300,11 @@ pub fn validate_submit(
         else {
             if state.rows.is_empty() {
                 problems.push(format!(
-                    "checklist row `{row_ref}` cannot be credited: this session has no todo_write checklist yet. Call todo_write with rows carrying id/text/probe first, then submit again."
+                    "checklist row `{row_ref}` cannot be credited: this session has no spec yet. Call spec_write with rows carrying id/spec_ref/expected/probe first, then submit again."
                 ));
             } else {
                 problems.push(format!(
-                    "checklist row `{row_ref}` is not in the latest todo_write checklist ({}): use an exact row id or the exact row text.",
+                    "checklist row `{row_ref}` is not a spec row ({}): use an exact row id or the exact row text.",
                     state
                         .rows
                         .iter()
@@ -576,7 +574,7 @@ mod tests {
         assert!(
             problems
                 .iter()
-                .any(|p| p.contains("R9") && p.contains("todo_write")),
+                .any(|p| p.contains("R9") && p.contains("spec row")),
             "{problems:?}"
         );
 

@@ -473,8 +473,12 @@ pub struct PinnedState {
     /// Seq of the item [`Self::task`] came from, so `build_messages` can keep
     /// that exact message even when a compaction record covers it.
     pub task_seq: Option<u64>,
-    /// Items of the *latest* `todo_write` call (full replacement semantics).
+    /// Items of the current `todo_write` checklist (latest full list plus
+    /// later `update`s).
     pub checklist: Vec<PinnedChecklistItem>,
+    /// Rows of the target spec rebuilt from every successful `spec_write`
+    /// (empty when the session has no spec).
+    pub spec: Vec<PinnedChecklistItem>,
     /// Last [`PINNED_CHECKS_KEPT`] verification entries of the whole session.
     pub last_checks: Vec<VerificationEntry>,
     /// Paths edited after the last green check, sorted and de-duplicated.
@@ -516,9 +520,16 @@ impl PinnedState {
         if fits(&view, view.task.as_deref()) {
             return render_pinned(&view, view.task.as_deref());
         }
-        // Bỏ dần hàng completed cũ nhất (hàng đang mở bao giờ cũng ở lại).
+        // Bỏ dần hàng completed cũ nhất (hàng đang mở bao giờ cũng ở lại):
+        // checklist việc trước, rồi tới spec.
         while let Some(pos) = view.checklist.iter().position(|item| item.done) {
             view.checklist.remove(pos);
+            if fits(&view, view.task.as_deref()) {
+                return render_pinned(&view, view.task.as_deref());
+            }
+        }
+        while let Some(pos) = view.spec.iter().position(|item| item.done) {
+            view.spec.remove(pos);
             if fits(&view, view.task.as_deref()) {
                 return render_pinned(&view, view.task.as_deref());
             }
@@ -560,6 +571,7 @@ impl PinnedState {
     pub fn is_empty(&self) -> bool {
         self.task.is_none()
             && self.checklist.is_empty()
+            && self.spec.is_empty()
             && self.last_checks.is_empty()
             && self.stale.is_empty()
             && self.changed_files.is_empty()
@@ -574,6 +586,16 @@ impl std::fmt::Display for PinnedState {
     }
 }
 
+fn status_mark(status: &str) -> &'static str {
+    match status {
+        "completed" => "[x]",
+        "in_progress" => "[~]",
+        "blocked" => "[!]",
+        "cancelled" => "[-]",
+        _ => "[ ]",
+    }
+}
+
 fn render_pinned(state: &PinnedState, task: Option<&str>) -> String {
     if state.is_empty() {
         return String::new();
@@ -584,16 +606,26 @@ fn render_pinned(state: &PinnedState, task: Option<&str>) -> String {
         out.push_str(task);
         out.push('\n');
     }
+    if !state.spec.is_empty() {
+        out.push_str("\n### Spec (verification targets)\n");
+        for item in &state.spec {
+            out.push_str(&format!("- {} {}", status_mark(&item.status), item.id));
+            if let Some(kind) = item.kind {
+                out.push_str(&format!(" ({})", kind.label()));
+            }
+            out.push_str(&format!(": {}\n", item.text));
+            if let Some(probe) = &item.probe {
+                out.push_str(&format!("  probe: `{probe}`\n"));
+            }
+            if let Some(expected) = &item.expected {
+                out.push_str(&format!("  expected: {expected}\n"));
+            }
+        }
+    }
     if !state.checklist.is_empty() {
         out.push_str("\n### Checklist\n");
         for item in &state.checklist {
-            let mark = match item.status.as_str() {
-                "completed" => "[x]",
-                "in_progress" => "[~]",
-                "blocked" => "[!]",
-                "cancelled" => "[-]",
-                _ => "[ ]",
-            };
+            let mark = status_mark(&item.status);
             out.push_str(&format!("- {mark} {}", item.text));
             // Hàng rich (có kind) hiện thêm id + kind dạng `(R3, falsy)`;
             // hàng legacy không kind giữ nguyên dòng cũ từng byte.
@@ -715,31 +747,33 @@ fn pinned_task_item(items: &[(u64, Item)]) -> Option<(u64, String)> {
     None
 }
 
-/// Checklist of the latest `todo_write` call, parsed from its persisted
-/// arguments via the shared `workflow::parse_checklist` (M4 P4.1; P1.2 chỉ
-/// tiêu thụ). `None` (section omitted) when there is no such call or the
-/// latest call's arguments do not parse — degrade, never guess.
+/// Current `todo_write` checklist (latest successful full list plus later
+/// `update`s, via `workflow::current_todo_rows`). `None` (section omitted)
+/// when there is no such list - degrade, never guess.
 fn pinned_checklist(items: &[(u64, Item)]) -> Option<Vec<PinnedChecklistItem>> {
-    // M4 P4.3 (lead fix): chỉ lần `todo_write` thành công gần nhất mới tính
-    // là matrix hiện tại; lần bị chặn cứng (result lỗi) không được dùng.
-    let arguments = crate::workflow::latest_successful_todo_arguments(items)?;
-    let rows = crate::workflow::parse_checklist(&arguments)?;
-    Some(
-        rows.into_iter()
-            .map(|row| {
-                let done = row.status == crate::workflow::TodoStatus::Completed;
-                PinnedChecklistItem {
-                    text: row.text,
-                    status: row.status.label().to_string(),
-                    done,
-                    id: row.id,
-                    kind: row.kind,
-                    probe: row.probe,
-                    expected: row.expected,
-                }
-            })
-            .collect(),
-    )
+    crate::workflow::current_todo_rows(items).map(pinned_items)
+}
+
+/// Target spec rebuilt from every successful `spec_write`.
+fn pinned_spec(items: &[(u64, Item)]) -> Option<Vec<PinnedChecklistItem>> {
+    crate::workflow::spec_rows(items).map(pinned_items)
+}
+
+fn pinned_items(rows: Vec<crate::workflow::ChecklistRow>) -> Vec<PinnedChecklistItem> {
+    rows.into_iter()
+        .map(|row| {
+            let done = row.status == crate::workflow::TodoStatus::Completed;
+            PinnedChecklistItem {
+                text: row.text,
+                status: row.status.label().to_string(),
+                done,
+                id: row.id,
+                kind: row.kind,
+                probe: row.probe,
+                expected: row.expected,
+            }
+        })
+        .collect()
 }
 
 /// Marker review (`REVIEW rev=…`) mới nhất còn trong history, suy từ tool
@@ -853,6 +887,7 @@ pub fn pinned_state(items: &[(u64, Item)]) -> PinnedState {
         None => (None, None),
     };
     let checklist = pinned_checklist(items).unwrap_or_default();
+    let spec = pinned_spec(items).unwrap_or_default();
 
     // Stale is measured from the last green check of the whole session,
     // even when it falls outside the last-8 window kept for display.
@@ -894,6 +929,7 @@ pub fn pinned_state(items: &[(u64, Item)]) -> PinnedState {
         task,
         task_seq,
         checklist,
+        spec,
         last_checks,
         stale,
         changed_files,

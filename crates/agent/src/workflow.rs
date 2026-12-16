@@ -266,6 +266,423 @@ pub fn latest_successful_todo_arguments(items: &[(u64, Item)]) -> Option<String>
     None
 }
 
+// ---------------------------------------------------------------------------
+// Spec + checklist split (smoke run VM thật 2026-12-16): spec mục tiêu
+// (`spec_write`, hàng S1.. mang spec_ref/expected/probe/kind, vá theo id) là
+// nguồn duy nhất của các hàng cần kiểm chứng; `todo_write` ở Autonomous chỉ
+// còn checklist việc ngắn. Trường quá dài bị cắt kèm cảnh báo, không bao giờ
+// từ chối cả danh sách vì độ dài.
+// ---------------------------------------------------------------------------
+
+/// Trần ký tự khuyến nghị cho một việc của checklist Autonomous (cảnh báo
+/// mềm khi vượt; trần cứng khi dựng lại là [`MAX_TEXT_CHARS`]).
+pub const MAX_CHECKLIST_TEXT_CHARS: usize = 120;
+
+/// Một hàng spec trong lần gọi `spec_write`: thêm mới khi `id` chưa có, vá
+/// từng trường khi đã có (trường vắng giữ nguyên, chuỗi rỗng xoá trường).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpecRowPatch {
+    /// Stable spec row id (S1, S2, ...); reuse it to update the row.
+    pub id: String,
+    /// One behaviour as WHEN <trigger> THEN <observable outcome> (max 200 chars).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The spec sentence this row comes from, quoted verbatim (max 200 chars).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec_ref: Option<String>,
+    /// The exact observable result, derived from the spec before running (max 300 chars).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
+    /// The exact asserting command that proves the row and can fail.
+    #[serde(default, alias = "verify", skip_serializing_if = "Option::is_none")]
+    pub probe: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<RowKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<TodoStatus>,
+    /// Only when a failing probe is impossible: say why in one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exemption: Option<String>,
+    /// Required when the status is blocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Tham số `spec_write`: các hàng cần thêm/vá và các id cần xoá.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpecWriteParams {
+    /// Rows to add (new id) or patch (existing id). Send only what changes.
+    #[serde(default)]
+    pub rows: Vec<SpecRowPatch>,
+    /// Ids of rows to delete.
+    #[serde(default)]
+    pub remove: Vec<String>,
+}
+
+/// Kết quả áp một bản vá spec: hàng đã áp, đã xoá, bị từ chối (giữ bản cũ)
+/// và các trường đã bị cắt.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpecApply {
+    pub applied: Vec<String>,
+    pub removed: Vec<String>,
+    pub rejected: Vec<String>,
+    pub truncated: Vec<String>,
+}
+
+impl SpecApply {
+    /// Lần gọi không đổi được gì (mọi hàng bị từ chối, không xoá được id
+    /// nào): tool trả lỗi và phần dựng lại bỏ qua lần gọi đó.
+    #[must_use]
+    pub fn changed_nothing(&self) -> bool {
+        self.applied.is_empty() && self.removed.is_empty()
+    }
+}
+
+/// Cắt `value` về `max` ký tự (kèm `…`); trả cờ đã cắt.
+fn cut_field(value: &str, max: usize) -> (String, bool) {
+    if value.chars().count() <= max {
+        (value.to_string(), false)
+    } else {
+        (truncate_chars(value, max), true)
+    }
+}
+
+fn patch_field(
+    slot: &mut Option<String>,
+    value: Option<&String>,
+    row_id: &str,
+    field: &str,
+    max: usize,
+    truncated: &mut Vec<String>,
+) {
+    let Some(value) = value else {
+        return;
+    };
+    let value = value.trim();
+    if value.is_empty() {
+        *slot = None;
+        return;
+    }
+    let (value, cut) = cut_field(value, max);
+    if cut {
+        truncated.push(format!("row {row_id} `{field}` cut to {max} chars"));
+    }
+    *slot = Some(value);
+}
+
+/// Lỗi cứng của một hàng spec sau khi vá (hàng bị từ chối, bản cũ giữ nguyên).
+fn spec_row_problems(row: &ChecklistRow) -> Vec<String> {
+    let label = row.id.as_str();
+    let mut problems = Vec::new();
+    if let Some(probe) = &row.probe {
+        let count = probe.chars().count();
+        if count > MAX_PROBE_CHARS {
+            problems.push(format!(
+                "row {label}: `probe` is {count} chars (max {MAX_PROBE_CHARS}): put the command in a script under /tmp and probe that script."
+            ));
+        } else if is_masked_command(probe) {
+            problems.push(format!(
+                "row {label}: `probe` `{}` is masked (its exit code is hidden by a pipe such as `| tail`): run it unmasked, or add `set -o pipefail;` before it.",
+                truncate_chars(probe, 160)
+            ));
+        } else if is_print_only_probe(probe) {
+            problems.push(format!(
+                "row {label}: `probe` `{}` only prints and proves nothing: use an asserting command that exits non-zero when the behaviour is wrong.",
+                truncate_chars(probe, 160)
+            ));
+        }
+    }
+    match row.status {
+        TodoStatus::Completed if row.probe.is_none() || row.expected.is_none() => {
+            problems.push(format!(
+                "row {label} is `completed` but lacks `probe` or `expected`: add both, run the probe green after the last edit, then mark it completed."
+            ));
+        }
+        TodoStatus::Blocked if row.reason.is_none() => {
+            problems.push(format!(
+                "row {label} is `blocked` but has no `reason`: add one line saying what blocks it."
+            ));
+        }
+        _ => {}
+    }
+    problems
+}
+
+/// Áp một bản vá `spec_write` lên `rows` (thuần, xác định: tool và phần
+/// dựng lại dùng chung để luôn ra cùng một spec). Trường quá trần bị cắt
+/// (probe thì không: cắt lệnh đổi nghĩa của nó); hàng có lỗi cứng bị từ
+/// chối và giữ bản cũ; hàng không có `text` nhận text suy từ `spec_ref`,
+/// `expected` hoặc chính id.
+pub fn apply_spec_patch(rows: &mut Vec<ChecklistRow>, patch: &SpecWriteParams) -> SpecApply {
+    let mut report = SpecApply::default();
+    for (index, entry) in patch.rows.iter().enumerate() {
+        let id = entry.id.trim();
+        if id.is_empty() {
+            report.rejected.push(format!(
+                "row at position {} has an empty `id`: use a stable id such as S{}.",
+                index + 1,
+                index + 1
+            ));
+            continue;
+        }
+        if id.chars().count() > MAX_ID_CHARS {
+            report.rejected.push(format!(
+                "row `{}`: `id` is longer than {MAX_ID_CHARS} chars: use a short id such as S{}.",
+                truncate_chars(id, 24),
+                index + 1
+            ));
+            continue;
+        }
+        let existing = rows.iter().position(|row| row.id == id);
+        if existing.is_none() && rows.len() >= MAX_ROWS {
+            report.rejected.push(format!(
+                "row {id}: the spec already has {MAX_ROWS} rows: merge or remove rows before adding more."
+            ));
+            continue;
+        }
+        let mut row = existing.map_or_else(
+            || ChecklistRow {
+                id: id.to_string(),
+                text: String::new(),
+                status: TodoStatus::Pending,
+                spec_ref: None,
+                expected: None,
+                probe: None,
+                kind: None,
+                exemption: None,
+                reason: None,
+            },
+            |position| rows[position].clone(),
+        );
+        let mut truncated = Vec::new();
+        let mut text = (!row.text.is_empty()).then(|| row.text.clone());
+        patch_field(
+            &mut text,
+            entry.text.as_ref(),
+            id,
+            "text",
+            MAX_TEXT_CHARS,
+            &mut truncated,
+        );
+        patch_field(
+            &mut row.spec_ref,
+            entry.spec_ref.as_ref(),
+            id,
+            "spec_ref",
+            MAX_SPEC_REF_CHARS,
+            &mut truncated,
+        );
+        patch_field(
+            &mut row.expected,
+            entry.expected.as_ref(),
+            id,
+            "expected",
+            MAX_EXPECTED_CHARS,
+            &mut truncated,
+        );
+        patch_field(
+            &mut row.exemption,
+            entry.exemption.as_ref(),
+            id,
+            "exemption",
+            MAX_EXEMPTION_CHARS,
+            &mut truncated,
+        );
+        patch_field(
+            &mut row.reason,
+            entry.reason.as_ref(),
+            id,
+            "reason",
+            MAX_REASON_CHARS,
+            &mut truncated,
+        );
+        if let Some(probe) = &entry.probe {
+            let probe = probe.trim();
+            row.probe = (!probe.is_empty()).then(|| probe.to_string());
+        }
+        if let Some(kind) = entry.kind {
+            row.kind = Some(kind);
+        }
+        if let Some(status) = entry.status {
+            row.status = status;
+        }
+        row.text = text.unwrap_or_else(|| {
+            let source = row
+                .spec_ref
+                .as_deref()
+                .or(row.expected.as_deref())
+                .unwrap_or(id);
+            cut_field(source, MAX_TEXT_CHARS).0
+        });
+        let problems = spec_row_problems(&row);
+        if !problems.is_empty() {
+            report.rejected.extend(problems);
+            continue;
+        }
+        report.truncated.extend(truncated);
+        match existing {
+            Some(position) => rows[position] = row,
+            None => rows.push(row),
+        }
+        report.applied.push(id.to_string());
+    }
+    for raw in &patch.remove {
+        let id = raw.trim();
+        if let Some(position) = rows.iter().position(|row| row.id == id) {
+            rows.remove(position);
+            report.removed.push(id.to_string());
+        } else if !id.is_empty() {
+            report
+                .rejected
+                .push(format!("remove: no spec row `{id}` (nothing removed)."));
+        }
+    }
+    report
+}
+
+/// Map tool_call_id -> result có phải lỗi không (result chưa có: vắng).
+fn tool_error_map(items: &[(u64, Item)]) -> BTreeMap<String, bool> {
+    let mut error_by_call: BTreeMap<String, bool> = BTreeMap::new();
+    for (_, item) in items {
+        if let Item::ToolResult {
+            tool_call_id,
+            is_error,
+            ..
+        } = item
+        {
+            error_by_call.insert(tool_call_id.to_string(), *is_error);
+        }
+    }
+    error_by_call
+}
+
+/// Arguments các lần gọi THÀNH CÔNG của `tool`, theo thứ tự phiên.
+fn successful_call_arguments(items: &[(u64, Item)], tool: &str) -> Vec<String> {
+    let errors = tool_error_map(items);
+    let mut out = Vec::new();
+    for (_, item) in items {
+        let Item::AssistantMessage { tool_calls, .. } = item else {
+            continue;
+        };
+        for call in tool_calls {
+            // Chỉ lời gọi đã có kết quả thành công: lời gọi đang chạy (chưa
+            // có result) không được tính, kẻo bản vá của nó bị áp hai lần.
+            if call.tool == tool && errors.get(&call.tool_call_id.to_string()) == Some(&false) {
+                out.push(call.arguments.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Spec hiện tại dựng lại từ mọi lần `spec_write` thành công (vá theo thứ
+/// tự). `None` khi phiên chưa có lần `spec_write` thành công nào.
+#[must_use]
+pub fn spec_rows(items: &[(u64, Item)]) -> Option<Vec<ChecklistRow>> {
+    let calls = successful_call_arguments(items, "spec_write");
+    if calls.is_empty() {
+        return None;
+    }
+    let mut rows = Vec::new();
+    for arguments in calls {
+        if let Ok(patch) = serde_json::from_str::<SpecWriteParams>(&arguments) {
+            apply_spec_patch(&mut rows, &patch);
+        }
+    }
+    Some(rows)
+}
+
+/// Một lần cập nhật ngắn của checklist (`todo_write` dạng `update`): đổi
+/// trạng thái (và tuỳ chọn text/reason) của việc có `id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TodoUpdate {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<TodoStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Áp các `update` lên checklist; trả id không tồn tại (bị bỏ qua).
+pub fn apply_todo_updates(rows: &mut [ChecklistRow], updates: &[TodoUpdate]) -> Vec<String> {
+    let mut unknown = Vec::new();
+    for update in updates {
+        let id = update.id.trim();
+        let Some(row) = rows.iter_mut().find(|row| row.id == id) else {
+            unknown.push(id.to_string());
+            continue;
+        };
+        if let Some(status) = update.status {
+            row.status = status;
+        }
+        if let Some(text) = update.text.as_deref().map(str::trim)
+            && !text.is_empty()
+        {
+            row.text = cut_field(text, MAX_TEXT_CHARS).0;
+        }
+        if let Some(reason) = update.reason.as_deref().map(str::trim) {
+            row.reason = (!reason.is_empty()).then(|| cut_field(reason, MAX_REASON_CHARS).0);
+        }
+    }
+    unknown
+}
+
+/// Checklist hiện tại: danh sách `items` đầy đủ gần nhất rồi các `update`
+/// sau nó, từ các lần `todo_write` thành công. Text quá
+/// [`MAX_TEXT_CHARS`] bị cắt khi dựng lại. `None` khi chưa có danh sách.
+#[must_use]
+pub fn current_todo_rows(items: &[(u64, Item)]) -> Option<Vec<ChecklistRow>> {
+    let mut rows: Option<Vec<ChecklistRow>> = None;
+    for arguments in successful_call_arguments(items, "todo_write") {
+        // Danh sách mới nhất không đọc được: bỏ hẳn, không đoán bằng danh
+        // sách cũ hơn.
+        let Ok(value) = serde_json::from_str::<Value>(&arguments) else {
+            rows = None;
+            continue;
+        };
+        if value.get("items").is_some() {
+            rows = parse_checklist(&arguments);
+        }
+        if let (Some(current), Some(updates)) = (rows.as_mut(), value.get("update"))
+            && let Ok(updates) = serde_json::from_value::<Vec<TodoUpdate>>(updates.clone())
+        {
+            apply_todo_updates(current, &updates);
+        }
+    }
+    rows.map(|rows| {
+        rows.into_iter()
+            .map(|mut row| {
+                row.text = cut_field(&row.text, MAX_TEXT_CHARS).0;
+                row
+            })
+            .collect()
+    })
+}
+
+/// Hàng checklist kiểu cũ có mang trường kiểm chứng (spec_ref/expected/
+/// probe/kind) hay không.
+fn carries_verification(row: &ChecklistRow) -> bool {
+    row.spec_ref.is_some() || row.expected.is_some() || row.probe.is_some() || row.kind.is_some()
+}
+
+/// Các hàng cần kiểm chứng của phiên: spec (`spec_write`) khi đã có; nếu
+/// chưa, checklist `todo_write` kiểu cũ khi nó mang trường kiểm chứng
+/// (tương thích ngược); checklist việc ngắn thuần thì không phải spec.
+#[must_use]
+pub fn verified_rows(items: &[(u64, Item)]) -> Vec<ChecklistRow> {
+    if let Some(rows) = spec_rows(items) {
+        return rows;
+    }
+    current_todo_rows(items)
+        .filter(|rows| rows.iter().any(carries_verification))
+        .unwrap_or_default()
+}
+
 /// Các tên test hỏng đọc từ output của một lần chạy (M4 P4.3): dòng
 /// `FAILED`/`ERROR` của pytest, `--- FAIL:` của go test, dòng
 /// `<name> ... FAILED` của cargo test, và `FAIL <file>`/`✕` của jest/vitest.
@@ -1458,15 +1875,13 @@ impl WorkflowState {
             return None;
         }
         Some(
-            "Workflow gate: no checklist matrix yet. Before the first production edit, \
-             call `todo_write` with at least one row carrying `id`, `text` \
-             (WHEN <trigger> THEN <observable outcome>), `spec_ref` (the spec sentence \
-             quoted verbatim), `expected` (the exact observable result derived from the \
-             spec), `probe` (the exact asserting command) and `kind`. Cover every spec \
-             sentence and the implied axes (falsy values, whitespace variants, \
-             eval/repr namespaces, error identity, API/export form, entry points, paths \
-             that must stay unsupported). Scratch files under `/tmp`, `/var/tmp` or \
-             `.windagent/` are still writable."
+            "Workflow gate: no spec yet. Before the first production edit, call \
+             `spec_write` with at least one row carrying `id` (S1, S2, ...), `spec_ref` \
+             (one spec sentence quoted verbatim), `expected` (the exact observable result \
+             derived from the spec), `probe` (the exact asserting command) and `kind`. \
+             Keep each field short; send later changes as a patch of only the changed \
+             rows. Short work steps go in `todo_write`, never expected/probe detail. \
+             Scratch files under `/tmp`, `/var/tmp` or `.windagent/` are still writable."
                 .to_string(),
         )
     }
@@ -1497,10 +1912,9 @@ impl WorkflowState {
         if self.rows.is_empty() && self.first_edit_seq.is_some() {
             blocks.push(FinishBlock {
                 key: "no-matrix".to_string(),
-                text: "No checklist matrix: edits exist but no successful `todo_write` \
-                       rows. Call `todo_write` covering every spec sentence (each row: \
-                       id, text, spec_ref, expected, probe, kind), run every probe, \
-                       then finish again."
+                text: "No spec: edits exist but no successful `spec_write` rows. Call \
+                       `spec_write` covering every spec sentence (each row: id, spec_ref, \
+                       expected, probe, kind), run every probe, then finish again."
                     .to_string(),
                 hard: true,
             });
@@ -1521,8 +1935,9 @@ impl WorkflowState {
             blocks.push(FinishBlock {
                 key: Self::sorted_key("open", &self.open_rows),
                 text: format!(
-                    "Open rows: {}. Run each probe green and unmasked, then mark the \
-                     row `completed` (or `blocked` with a `reason`, or `cancelled`).",
+                    "Open spec rows: {}. Run each probe green and unmasked, then mark \
+                     the row `completed` with `spec_write` (e.g. {{\"rows\":[{{\"id\":\"S1\",\"status\":\"completed\"}}]}}), \
+                     or `blocked` with a `reason`, or `cancelled`.",
                     entries.join(", ")
                 ),
                 hard: true,
@@ -1557,7 +1972,7 @@ impl WorkflowState {
                     text: format!(
                         "Duplicate probes: {}. Give each row its own asserting probe \
                          (each row must be able to fail on its own), or merge the rows \
-                         in `todo_write`.",
+                         in `spec_write`.",
                         probes.join(", ")
                     ),
                     hard: true,
@@ -1614,7 +2029,7 @@ impl WorkflowState {
                 key: Self::sorted_key("invalid", &self.invalid_rows),
                 text: format!(
                     "Rows whose kind-specific content is invalid: {}. Fix each row \
-                     per its kind rule in `todo_write` (spec_ref quoted verbatim, \
+                     per its kind rule with `spec_write` (spec_ref quoted verbatim, \
                      probe containing a spec identifier for api/entry, error form in \
                      `expected` for error, falsy/whitespace/eval tokens where the \
                      kind requires them, a test command for regression).",
@@ -1758,11 +2173,11 @@ impl WorkflowState {
         };
         match phase {
             TaskPhase::Orient => {
-                "call todo_write with rows carrying id, text, spec_ref, expected, probe and kind"
+                "call spec_write with rows carrying id, spec_ref, expected, probe and kind (keep todo_write for short work steps)"
                     .to_string()
             }
             TaskPhase::Matrix => {
-                "add expected and probe to every row, then run each probe red before editing production code"
+                "patch expected and probe into every spec row with spec_write, then run each probe red before editing production code"
                     .to_string()
             }
             TaskPhase::Reproduce => format!(
@@ -1839,17 +2254,13 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
     }
 }
 
-/// Suy [`WorkflowState`] từ items: hàng của lần `todo_write` thành công gần
-/// nhất (parse hỏng thì không có hàng — degrade như pinned state), join với
+/// Suy [`WorkflowState`] từ items: các hàng cần kiểm chứng ([`verified_rows`]:
+/// spec của `spec_write`, hoặc checklist `todo_write` kiểu cũ), join với
 /// ledger `run_command` của cả phiên, các lần sửa, test hỏng mới so với
 /// baseline trước lần sửa đầu và marker review mới nhất (M4 P4.3).
 #[must_use]
 pub fn workflow_state(items: &[(u64, Item)], task: Option<&str>) -> WorkflowState {
-    let latest_arguments = latest_successful_todo_arguments(items);
-    let rows = latest_arguments
-        .as_deref()
-        .and_then(parse_checklist)
-        .unwrap_or_default();
+    let rows = verified_rows(items);
     let entries = session_evidence_entries(items);
     let edits = session_edited_paths(items);
     let first_edit_seq = edits.first().map(|(_, seq)| *seq);
@@ -2067,6 +2478,8 @@ mod tests {
                     ]}),
                 ),
             ),
+            (3, result("old", "todo_write", "ok", false)),
+            (4, result("new", "todo_write", "ok", false)),
         ];
         let state = workflow_state(&items, Some("empty config uses the default"));
         assert_eq!(
@@ -2356,7 +2769,7 @@ mod tests {
                 call(
                     "good",
                     "todo_write",
-                    json!({"items": [{"id": "R1", "text": "good row", "status": "pending"}]}),
+                    json!({"items": [{"id": "R1", "text": "good row", "status": "pending", "kind": "spec"}]}),
                 ),
             ),
             (2, result("good", "todo_write", "ok", false)),
@@ -2365,7 +2778,7 @@ mod tests {
                 call(
                     "bad",
                     "todo_write",
-                    json!({"items": [{"id": "R9", "text": "rejected row", "status": "pending"}]}),
+                    json!({"items": [{"id": "R9", "text": "rejected row", "status": "pending", "kind": "spec"}]}),
                 ),
             ),
             (4, result("bad", "todo_write", "rejected", true)),
@@ -2379,8 +2792,8 @@ mod tests {
     fn edit_gate_blocks_until_matrix_ready() {
         let mut state = WorkflowState::default();
         let gate = state.edit_gate().expect("no rows blocks edits");
-        assert!(gate.contains("todo_write"), "{gate}");
-        assert!(gate.contains("matrix"), "{gate}");
+        assert!(gate.contains("spec_write"), "{gate}");
+        assert!(gate.contains("no spec"), "{gate}");
         state.rows = vec![row("R1", TodoStatus::Pending)];
         state.rows[0].probe = None;
         assert!(

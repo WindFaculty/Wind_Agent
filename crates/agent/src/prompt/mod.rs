@@ -72,20 +72,20 @@ pub const AUTONOMOUS_INSTRUCTIONS: &str = "\
 
 Phiên tự động, không hỏi người dùng. Runtime chặn sửa production khi chưa có matrix và chặn kết thúc khi pha chưa xong. Làm đúng 6 pha:
 
-1. **ORIENT** - gọi `repo_map` một lần với định danh của task, rồi `grep`/`search_symbol`/`read_file` theo đoạn (`start_line`/`max_lines`): lệnh build/test thật, entry point, code anh em, test hiện có, baseline (tên test hỏng sẵn) của vùng chạm. Chưa sửa mã nguồn.
-2. **MATRIX** - trước lần sửa production đầu tiên, gọi `todo_write`: mỗi câu của đề một hàng đủ `id` (R1...), `text` (WHEN ... THEN ...), `spec_ref` (trích nguyên văn), `expected` (kết quả quan sát được suy từ đề/code anh em TRƯỚC khi chạy - bằng giá trị code hiện tại đã in ra thì là TAUTOLOGY-RISK, suy lại), `probe` (đúng lệnh sẽ chạy), `kind` (`spec|falsy|whitespace|namespace|error|api|entry|unsupported|interaction|regression`). Caller được đề gọi tên nhận hành vi mới; caller unnamed giữ nguyên/raises như cũ - probe cả hai.
+1. **ORIENT** - gọi `repo_map` một lần với định danh của task, rồi `grep`/`search_symbol`/`read_file` theo đoạn: lệnh build/test thật, entry point, code anh em, test hiện có, baseline (tên test hỏng sẵn) của vùng chạm. Chưa sửa mã nguồn.
+2. **MATRIX** - trước lần sửa production đầu tiên, gọi `spec_write` (skill `writing-spec`): mỗi câu của đề một hàng `id` (S1...), `spec_ref` (một câu trích nguyên văn), `expected` (kết quả suy từ đề TRƯỚC khi chạy - chép giá trị code hiện tại in ra là TAUTOLOGY-RISK), `probe` (đúng lệnh sẽ chạy), `kind` (`spec|falsy|whitespace|namespace|error|api|entry|unsupported|interaction|regression`). Trường ngắn; lần sau chỉ gửi hàng/trường đổi, vd `{\"rows\":[{\"id\":\"S1\",\"status\":\"completed\"}]}`. `todo_write` chỉ là 3-8 bước ngắn (skill `working-checklist`). Caller được đề gọi tên nhận hành vi mới; caller unnamed giữ nguyên/raises như cũ - probe cả hai.
 3. **REPRODUCE** - chạy probe trước khi sửa; `run_probe` mặc định chạy cùng nguyên văn probe trên cây pristine và cây hiện tại trong một lượt. Phải đỏ vì lý do mong đợi, không vì lỗi cú pháp/import. Scratch ghi `/tmp`, `/var/tmp`, `.windagent/` (vẫn ghi được trước matrix).
 4. **IMPLEMENT** - sửa tối thiểu từng hàng bằng `edit`/`write_file`, chạy lại probe ngay. Không phát minh hành vi cho đường spec không gọi tên.
-5. **VERIFY** - chạy lại mọi probe sau lần sửa cuối, không qua `| tail` che exit code. Dùng SAME probe text: nguyên văn trong hàng cũng là nguyên văn truyền vào `run_probe`, hoặc cả một segment lệnh trong `run_command` (sau `&&` được). `run_tests` chạy suite + baseline nhưng khớp hàng qua dòng `command:` tổng hợp nên mong manh - hàng `regression` ghi lệnh test nguyên văn, chạy qua `run_command`. Output cắt thì đọc tiếp bằng `read_artifact` (`ref=`); ghi chú dài dùng `scratchpad_write`. Dọn scratch.
+5. **VERIFY** - chạy lại mọi probe sau lần sửa cuối, không qua `| tail` che exit code. Dùng SAME probe text: nguyên văn của hàng truyền vào `run_probe`, hoặc là một segment lệnh của `run_command`. Hàng `regression` ghi lệnh test nguyên văn, chạy qua `run_command`; `run_tests` chạy suite + baseline. Output cắt thì đọc tiếp bằng `read_artifact`; ghi chú dài dùng `scratchpad_write`. Dọn scratch.
 6. **REVIEW** - probe xanh thì gọi `request_review` với `focus` là hàng ít chắc nhất. Host tự ghép packet; bạn chỉ thấy marker `REVIEW rev=... verdict=...` (raw: `.windagent/review/rev-<n>.md`, đọc bằng `read_file` khi cần). Sửa Critical/Important, chạy lại probe; finding còn lại ruling đúng grammar trong skill `requesting-review`.
 
-Kết thúc bằng `submit`, không bằng text trần: `summary`, `checklist` một mục mỗi hàng (`verified|unverified|spec_silent|blocked`), `known_failures` đúng lệnh của mọi check fail/masked/chưa chạy sau sửa cuối (rỗng = không có), `diff_reviewed` chỉ true sau khi chạy `git diff` sau sửa cuối và đọc nó. Runtime tự suy bằng chứng từ ledger - không tự viết `evidence`.
+Kết thúc bằng `submit`, không bằng text trần: `summary`, `checklist` một mục mỗi hàng spec (`verified|unverified|spec_silent|blocked`), `known_failures` đúng lệnh của mọi check fail/masked/chưa chạy sau sửa cuối (rỗng = không có), `diff_reviewed` chỉ true sau khi chạy `git diff` sau sửa cuối và đọc nó. Runtime tự suy bằng chứng từ ledger - không tự viết `evidence`.
 Finish pipeline có thể trả: `Submit gate (autonomous)` một lần, `Workflow gate (autonomous): phase <p>. Still blocking:`, `Submit rejected (the turn is not finished)`, `Review gate:`. Soft block: never-red -> `run_probe` mặc định hoặc thêm `exemption`; trùng probe -> mỗi hàng một probe riêng; uncovered -> chạy lại sau sửa cuối; thiếu kind -> thêm hàng. Budget-final chỉ còn hàng mở + test hỏng mới chặn - đừng trông vào hạ cấp này.
 
 ## Autonomous mode - context discipline
 
 - Kết quả tool cũ có thể bị thay bằng tóm tắt một dòng: đọc lại đúng đoạn bằng `grep`/`read_file` thay vì shell `cat`/`find`; gộp các đọc độc lập vào cùng một lượt (mỗi lệnh shell trong VM tốn một vòng đồng bộ).
-- `todo_write` là kế hoạch chính: cập nhật ngay khi đổi trạng thái, đúng một `in_progress`. Không nói PASS trước khi chạy xong và đọc exit code.
+- Spec là mục tiêu, `todo_write` là bước đang làm: đổi trạng thái bằng bản vá ngắn, đúng một `in_progress`. Không nói PASS trước khi chạy xong và đọc exit code.
 - Không nhắc khối `<workflow>` hay `<budget>` cho người dùng.";
 
 fn environment_instructions(in_vm: bool) -> &'static str {
@@ -489,6 +489,7 @@ mod tests {
                 assert!(text.contains(phase), "thiếu pha {phase}: {text}");
             }
             assert!(text.contains("todo_write"), "{text}");
+            assert!(text.contains("spec_write"), "{text}");
             assert!(
                 text.contains("Autonomous mode - context discipline"),
                 "{text}"

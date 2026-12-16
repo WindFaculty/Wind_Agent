@@ -1,28 +1,28 @@
 ---
-name: spec-to-checklist
-description: Use when starting any issue, feature spec, or instruction before writing code - turn every spec sentence into a todo_write row the runtime can join to a run (id, spec_ref, expected, probe, kind), cover the falsy/whitespace/namespace/error/API/entry/unsupported/interaction/regression axes, and derive expected values from the spec before running anything
+name: writing-spec
+description: Use when starting any issue, feature spec, or instruction before writing code - turn every spec sentence into a short spec_write row the runtime can join to a run (id, spec_ref, expected, probe, kind), cover the falsy/whitespace/namespace/error/API/entry/unsupported/interaction/regression axes, derive expected values from the spec before running anything, and patch rows instead of resending them
 ---
 
-# Spec To Checklist
+# Writing Spec
 
 No production code until every spec sentence has a row the runtime can run.
-The pre-edit gate refuses production edits until some `todo_write` row carries
+The pre-edit gate refuses production edits until some `spec_write` row carries
 `expected` + `probe`. Scratch under `/tmp`, `/var/tmp` or `.windagent/` stays
 writable before that. Rows are the contract, not prose.
 
-## Row contract (`todo_write` items)
+The spec says WHAT must be true. Your next steps go in `todo_write` (skill
+`working-checklist`), never here.
 
-- `id`: stable `R1`, `R2`, ... (max 16 chars). Reuse the id on every update.
-- `text`: one behaviour, `WHEN <trigger> THEN <observable outcome>`.
-- `status`: `pending | in_progress | completed | blocked | cancelled`. At most
-  one `in_progress`. `blocked` needs a `reason`. A `completed` row needs both
-  `probe` and `expected` - the harness rejects it without them.
-- `spec_ref`: the spec sentence quoted verbatim (kind `spec` rows are checked
-  against the task text).
+## Row contract (`spec_write` rows)
+
+- `id`: stable `S1`, `S2`, ... (max 16 chars). Reuse it on every patch.
+- `spec_ref`: the spec sentence quoted verbatim (max 200 chars; quote the
+  clause that matters, not the paragraph).
 - `expected`: the exact observable result - value, exception type/sub-errors,
   attribute set, exit code - derived from the spec or the closest sibling code
-  BEFORE you run anything. Never copy it from your implementation's output.
-- `probe`: the exact asserting command (max 1,000 chars). It must be able to fail.
+  BEFORE you run anything (max 300). Never copy it from your implementation.
+- `probe`: the exact asserting command (max 1,000). It must be able to fail.
+  Long logic goes in a script file; the probe is `python3 /tmp/probe-s1.py`.
 - `kind`: `spec | falsy | whitespace | namespace | error | api | entry |
   unsupported | interaction | regression`. Kind content is checked:
   `falsy` needs a falsy token (0/false/empty/null/none/absent/zero/default) in
@@ -32,29 +32,44 @@ writable before that. Rows are the contract, not prose.
   `unsupported` needs `expected` to say raise/error/panic/unchanged/must not;
   `interaction` needs two spec identifiers in `text`; `regression` needs `test`
   in `probe`.
+- `text` (optional): `WHEN <trigger> THEN <outcome>`, one line. Leave it out
+  when `spec_ref` + `expected` already say it - the runtime fills it in.
+- `status`: `pending | in_progress | completed | blocked | cancelled`. A
+  `completed` row needs `probe` + `expected` and a green run after the last
+  edit. `blocked` needs a `reason`.
 - Never author `evidence`: the runtime derives it from the verification ledger.
-  The rows themselves are the registry - no separate registry file.
 
-Display shape only (the JSON above is canonical):
-`R1 WHEN <trigger> THEN <outcome> | probe: <command> | expected: <exact value>`
+Each field holds one thing. Notes, plans and probe output go nowhere: an
+over-long field is cut and reported, and a row with a hard problem (print-only
+or masked probe, `completed` without probe/expected) is rejected alone.
 
-Row format pointer: these rows are also the probe registry `candidate_select`
-consumes when `probes` is omitted - it runs each row's `probe` on every
-candidate and once on the pristine ref, so write the probe as a command that
-can fail differently on the two readings.
+## Patch, never resend
+
+`spec_write` merges by `id`. Send only what changed:
+
+- add rows: `{"rows":[{"id":"S3","spec_ref":"...","expected":"...","probe":"...","kind":"error"}]}`
+- mark progress: `{"rows":[{"id":"S1","status":"completed"}]}`
+- fix one field: `{"rows":[{"id":"S2","probe":"python3 /tmp/probe-s2.py"}]}`
+- clear a field: send it as `""`; drop a row: `{"remove":["S4"]}`
+
+Resending the whole spec to flip one status wastes the budget the task needs.
 
 ## Worked example (copy the shape, not the values)
 
 Task sentence: "`parse_config(text, default=0)` returns `0` when the option value is `0`."
 
 ```json
-{"items":[{"id":"R1","text":"WHEN parse_config gets option 0 with an explicit default THEN it returns 0, not the default","status":"in_progress","spec_ref":"`parse_config(text, default=0)` returns `0` when the option value is `0`.","expected":"return value is exactly int 0, not the default fallback","probe":"python3 /tmp/probe-r1.py","kind":"falsy"}]}
+{"rows":[{"id":"S1","spec_ref":"`parse_config(text, default=0)` returns `0` when the option value is `0`.","expected":"int 0, not the default fallback","probe":"python3 /tmp/probe-s1.py","kind":"falsy"}]}
 ```
 
-1. `write_file` the asserting probe to `/tmp/probe-r1.py` (assert the value from `expected`).
-2. Before the fix: `run_probe` with the SAME probe text - `{"probe":"python3 /tmp/probe-r1.py","expect":"red"}`.
+1. `write_file` the asserting probe to `/tmp/probe-s1.py` (assert the value from `expected`).
+2. Before the fix: `run_probe` with the SAME probe text - `{"probe":"python3 /tmp/probe-s1.py","expect":"red"}`.
 3. After the fix: `run_probe` with the same text and the default `expect`
-   (`red_then_green`). Mark `R1` completed only after that green run.
+   (`red_then_green`), then `{"rows":[{"id":"S1","status":"completed"}]}`.
+
+These rows are also the probe registry `candidate_select` consumes when
+`probes` is omitted - it runs each row's `probe` on every candidate and once
+on the pristine ref, so write a probe that fails differently on the two.
 
 ## SAME probe text - the runtime join
 
@@ -64,12 +79,11 @@ after the last edit. The match differs per tool:
 - `run_probe`: matched on the `probe` argument verbatim. Its pristine run is
   the row's red evidence; its current-tree run is the green check.
 - `run_command`: the row `probe` must appear as whole command segments of the
-  executed command - `cd app && python3 /tmp/probe-r1.py` matches, but a
+  executed command - `cd app && python3 /tmp/probe-s1.py` matches, but a
   substring or a `| tail` suffix does not (and masks the exit code).
-- `run_tests`: matched on the synthesized `command:` line - fragile. Do not
-  rely on it for row evidence: put the exact test command in the `regression`
-  row's `probe` and run it via `run_command`; still use `run_tests` for the
-  suite report and the pristine baseline.
+- `run_tests`: matched on the synthesized `command:` line - fragile. Put the
+  exact test command in the `regression` row's `probe` and run it via
+  `run_command`; still use `run_tests` for the suite report and baseline.
 
 Duplicate probe text across rows is a finish block: each row gets its own
 probe that can fail on its own, or you merge the rows.
@@ -78,11 +92,10 @@ probe that can fail on its own, or you merge the rows.
 
 Write `expected` from the spec sentence, a sibling/analogous path, or a
 stdlib/spec example - never from your implementation idea. If the expected
-value equals what the current implementation already does, mark the row
-TAUTOLOGY-RISK and re-derive it. Name the one-line production change that
-would make the probe fail; if none exists, split or strengthen the row. A
-probe that only prints, or that passes on the pristine tree and never fails,
-proves existing behaviour, not your fix.
+value equals what the current implementation already does, re-derive it.
+Name the one-line production change that would make the probe fail; if none
+exists, split or strengthen the row. A probe that only prints, or that passes
+on the pristine tree and never fails, proves existing behaviour, not your fix.
 
 ## Axes (one row per cell the spec implies)
 
@@ -90,19 +103,16 @@ The runtime always requires `spec` and `regression` rows, plus whichever kinds
 the task text implies; a missing kind soft-blocks finishing.
 
 - `falsy`: 0, false, "", empty, null/none/absent - each against an explicit
-  default present. Omitting the default-bearing option then reporting "0 is
-  valid" is the classic miss.
+  default present.
 - `whitespace`: SP, HTAB and mixed runs separately; assert the exact repr.
-  Never assert the bytes your code happens to preserve.
 - `namespace`: `eval(repr(x))` under the namespace stdlib repr assumes.
 - `error`: exact class AND sub-errors AND message, bare and wrapped in the
   feature's own try/catch channel.
-- `api`: the exact call form the spec names; full returned shape field by field.
+- `api`: the exact call form the spec names; full returned shape.
 - `entry`: every ingestion path the spec names, probed through its real surface.
 - `unsupported`: every sibling path the spec does NOT name - probe it still
   raises or is unchanged.
-- `interaction`: two rules sharing state, crossed pairwise (placement x
-  next-line shape, found x not-found, mode x aggregation); one row per cell.
+- `interaction`: two rules sharing state, crossed pairwise; one row per cell.
 - `regression`: the touched-area existing suite, unmasked, failing test NAMES
   compared to the pristine baseline.
 

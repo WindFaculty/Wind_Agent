@@ -691,7 +691,7 @@ pub fn build_skills_catalog(discovery: &SkillDiscovery, context_window: u64) -> 
 
     let header = "## Agent Skills\n\n\
                   Skills: before acting, call activate_skill for every skill whose description matches. \
-                  Order: repo-orientation, then spec-to-checklist (todo_write matrix rows with expected+probe) before writing code; \
+                  Order: repo-orientation, then writing-spec (spec_write rows with expected+probe) and working-checklist (short todo_write steps) before writing code; \
                   systematic-debugging / test-first-bugfix before a fix; scope-discipline throughout; \
                   requesting-review then verification-before-completion before the final commit or final reply (in Autonomous mode, before submit); \
                   time-and-budget at the start of long autonomous work and after a resumed turn.";

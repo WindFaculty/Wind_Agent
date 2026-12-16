@@ -47,7 +47,7 @@ use crate::tools::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolSummary, params_schema,
 };
 use crate::verification::is_masked_command;
-use crate::workflow::{latest_successful_todo_arguments, parse_checklist, parse_failed_tests};
+use crate::workflow::{parse_failed_tests, verified_rows};
 
 /// Số probe phân biệt mặc định tối đa khi model không truyền `max_probes`.
 pub const DEFAULT_MAX_PROBES: usize = 20;
@@ -352,12 +352,15 @@ fn valid_probe_id(id: &str) -> bool {
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
 }
 
-/// Probe mặc định từ lần gọi `todo_write` THÀNH CÔNG gần nhất (dùng lại
-/// helper của `workflow`, không tự parse JSON ở đây): hàng có `probe`
-/// thành một probe dùng chung, giữ nguyên id/kind của hàng.
+/// Probe mặc định từ các hàng cần kiểm chứng của phiên (spec của
+/// `spec_write`, hoặc checklist `todo_write` kiểu cũ; dùng chung
+/// `workflow::verified_rows`): hàng có `probe` thành một probe dùng chung,
+/// giữ nguyên id/kind của hàng.
 fn probes_from_items(items: &[(u64, Item)]) -> Option<Vec<ResolvedProbe>> {
-    let arguments = latest_successful_todo_arguments(items)?;
-    let rows = parse_checklist(&arguments)?;
+    let rows = verified_rows(items);
+    if rows.is_empty() {
+        return None;
+    }
     let mut out = Vec::new();
     for (index, row) in rows.iter().enumerate() {
         let Some(command) = row
@@ -440,7 +443,7 @@ fn resolve_plan(
         Some(list) => {
             if list.is_empty() {
                 return Err(
-                    "`probes` is an empty list: pass at least one discriminating probe as [{id, command}], or omit `probes` to reuse the probes on your latest todo_write rows."
+                    "`probes` is an empty list: pass at least one discriminating probe as [{id, command}], or omit `probes` to reuse the probes on your spec rows."
                         .to_string(),
                 );
             }
@@ -474,7 +477,7 @@ fn resolve_plan(
             out
         }
         None => probes_from_items(items).ok_or_else(|| {
-            "no probes to run: pass `probes` explicitly as [{id, command}], or call todo_write rows carrying a `probe` command first (each row's probe asserts its expected value). Nothing was checked out."
+            "no probes to run: pass `probes` explicitly as [{id, command}], or write spec rows carrying a `probe` command with spec_write first (each row's probe asserts its expected value). Nothing was checked out."
                 .to_string()
         })?,
     };
@@ -1164,7 +1167,7 @@ impl Tool for CandidateSelect {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "candidate_select".to_string(),
-            description: "Compare committed candidate patches in the VM guest by execution evidence when one checklist row has two defensible readings. Commit each reading first (`git commit -m candidate-a`, then the other as candidate-b), then call with `candidates`: [{label, git_ref}] for every ref and either `probes`: [{id, command}] or nothing (probes then come from your latest successful todo_write rows). Optional `regression`: the touched-area test command compared against pristine; `pristine`: the base ref (default: /opt/windagent/base-commit or the swe-base tag); `apply`: when true, check the winner's files into the working tree without moving HEAD; `max_probes`: cap on distinct probes (default 20, max 30; each probe times out at 300 s and the whole selection at ~900 s). VM sessions only: on a host session this returns an error and touches nothing. The tool refuses a dirty tracked tree (naming the exact `git status --short` lines), records the current HEAD and branch, checks out each candidate in turn, runs every probe on every candidate and once on the pristine ref, ranks with the pure selection engine (prune, own-probe gate, regression, cross passes, agreement, review, size), then restores the original HEAD/branch in every exit path - probe failure, timeout or cancellation included. It never runs `git reset --hard`, never deletes branches and never touches /opt/windagent/pristine. Result: one compact line per candidate, then the fixed lines `CANDIDATE_SELECT winner=<label>` and `CANDIDATE_SELECT applied=<comma-separated paths>` (empty when apply is false). When apply is true the applied paths changed without an edit call, so after apply re-run every row probe: earlier green runs are stale. If the budget or max_probes caps the matrix the result says INCONCLUSIVE instead of guessing a winner from partial runs. Blocked in Plan/Spec mode.".to_string(),
+            description: "Compare committed candidate patches in the VM guest by execution evidence when one checklist row has two defensible readings. Commit each reading first (`git commit -m candidate-a`, then the other as candidate-b), then call with `candidates`: [{label, git_ref}] for every ref and either `probes`: [{id, command}] or nothing (probes then come from your spec rows). Optional `regression`: the touched-area test command compared against pristine; `pristine`: the base ref (default: /opt/windagent/base-commit or the swe-base tag); `apply`: when true, check the winner's files into the working tree without moving HEAD; `max_probes`: cap on distinct probes (default 20, max 30; each probe times out at 300 s and the whole selection at ~900 s). VM sessions only: on a host session this returns an error and touches nothing. The tool refuses a dirty tracked tree (naming the exact `git status --short` lines), records the current HEAD and branch, checks out each candidate in turn, runs every probe on every candidate and once on the pristine ref, ranks with the pure selection engine (prune, own-probe gate, regression, cross passes, agreement, review, size), then restores the original HEAD/branch in every exit path - probe failure, timeout or cancellation included. It never runs `git reset --hard`, never deletes branches and never touches /opt/windagent/pristine. Result: one compact line per candidate, then the fixed lines `CANDIDATE_SELECT winner=<label>` and `CANDIDATE_SELECT applied=<comma-separated paths>` (empty when apply is false). When apply is true the applied paths changed without an edit call, so after apply re-run every row probe: earlier green runs are stale. If the budget or max_probes caps the matrix the result says INCONCLUSIVE instead of guessing a winner from partial runs. Blocked in Plan/Spec mode.".to_string(),
             parameters: params_schema::<CandidateSelectParams>(),
             kind: ToolKind::Exec,
             default_policy: DefaultPolicy::Auto,
@@ -1216,7 +1219,7 @@ impl Tool for CandidateSelect {
                 Ok(items) => items,
                 Err(error) => {
                     return ToolOutcome::error(format!(
-                        "candidate_select cannot read the session checklist: {error}. Call todo_write with probe rows first, or pass probes explicitly."
+                        "candidate_select cannot read the session checklist: {error}. Write spec rows with probes via spec_write first, or pass probes explicitly."
                     ))
                     .without_untrusted();
                 }

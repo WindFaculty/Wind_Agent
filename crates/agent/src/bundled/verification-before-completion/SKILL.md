@@ -7,7 +7,7 @@ description: Use when about to claim work is complete, fixed, or passing, before
 
 NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE
 
-The runtime joins each `todo_write` row to the verification ledger. A row is
+The runtime joins each `spec_write` row to the verification ledger. A row is
 covered only by a green, unmasked run matching its exact `probe` text after
 the last edit. Evidence is derived by the harness - never author it, and a
 summary is not evidence.
@@ -69,7 +69,7 @@ remains, do not guess:
    (`git add -A && git commit -m candidate-a`).
 2. Implement the other reading; commit it as `candidate-b`.
 3. Call `candidate_select` with both refs (`candidates: [{label, git_ref}]`).
-   Omit `probes` to reuse the probes on your latest `todo_write` rows, or pass
+   Omit `probes` to reuse the probes on your spec rows, or pass
    `probes: [{id, command}]` explicitly; add `regression` for the touched-area
    test command. The tool (VM sessions only) refuses a dirty tracked tree,
    runs every probe on every candidate and once on the pristine ref, ranks by
@@ -106,7 +106,7 @@ Before submitting:
   `diff_reviewed: true` (the ledger must contain that `git diff` run).
 - `known_failures`: the exact command of every failing, masked or unrun check
   after your last edit. An empty list claims there are none.
-- `checklist`: one entry per `todo_write` row. `verified` needs a green
+- `checklist`: one entry per spec row. `verified` needs a green
   unmasked run of that row's probe after the last edit - the runtime checks
   the ledger, so a row without one must be `unverified`, `spec_silent` or
   `blocked`, honestly.

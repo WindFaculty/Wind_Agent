@@ -34,7 +34,7 @@ const MAX_CONSECUTIVE_EMPTY_NUDGES: usize = 3;
 const CONTINUE_NUDGE_TEXT: &str = "Your last reply was empty or cut off. Continue the task: call a tool or give your final answer.";
 /// M4 P4.3 (A2 §3.8 qua P2.5): bare-text final answer đầu tiên ở Autonomous
 /// được nhắc đúng một lần để gọi `submit`; sau đó finish gate thường áp dụng.
-const SUBMIT_NUDGE_TEXT: &str = "Submit gate (autonomous): finish with the `submit` tool instead of a bare-text reply. Call submit with `summary`, one `checklist` entry per todo_write row, `known_failures` (exact commands of failing/masked/unrun checks after your last edit; empty claims none) and `diff_reviewed` (true only after you ran `git diff` post-edit and read it). A rejection names every problem and does not finish the turn; fix it and submit again.";
+const SUBMIT_NUDGE_TEXT: &str = "Submit gate (autonomous): finish with the `submit` tool instead of a bare-text reply. Call submit with `summary`, one `checklist` entry per spec row (S1, ...), `known_failures` (exact commands of failing/masked/unrun checks after your last edit; empty claims none) and `diff_reviewed` (true only after you ran `git diff` post-edit and read it). A rejection names every problem and does not finish the turn; fix it and submit again.";
 
 /// Marker in the turn error when a background run's per-run turn cap stops
 /// the loop (DES-G5-309); the host executor maps it to the run stop reason.

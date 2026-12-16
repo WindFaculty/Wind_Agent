@@ -21,10 +21,11 @@ pub mod request_review;
 pub mod scratchpad;
 pub mod search_symbol;
 mod spawn_agent;
+pub mod spec;
 pub mod submit;
 pub mod test_report;
 pub mod test_tool;
-mod todo;
+pub(crate) mod todo;
 mod web_fetch;
 mod web_search;
 mod write_plan;
@@ -91,6 +92,7 @@ pub const AUTONOMOUS_TOOL_NAMES: &[&str] = &[
     "read_artifact",
     "repo_map",
     "scratchpad_write",
+    "spec_write",
     "todo_write",
     "activate_skill",
     "spawn_agent",
@@ -163,8 +165,13 @@ impl ToolProfile {
 
 /// Công cụ chỉ có nghĩa trong phiên Autonomous (kết thúc bằng `submit`,
 /// ghi chú ghim, chọn ứng viên, bản đồ repo): phiên tương tác không quảng bá chúng.
-pub const AUTONOMOUS_ONLY_TOOL_NAMES: &[&str] =
-    &["submit", "scratchpad_write", "candidate_select", "repo_map"];
+pub const AUTONOMOUS_ONLY_TOOL_NAMES: &[&str] = &[
+    "submit",
+    "scratchpad_write",
+    "spec_write",
+    "candidate_select",
+    "repo_map",
+];
 
 /// Tóm tắt cấu trúc của một kết quả tool (M4 CT-6): đích nhắm, exit code và
 /// dung lượng bị lược, kèm ref nội dung đầy đủ khi đã spill ra CAS.
@@ -462,6 +469,13 @@ impl ToolContext {
 pub trait Tool: Send + Sync {
     fn manifest(&self) -> &ToolManifest;
 
+    /// Manifest quảng bá cho model ở `profile` (cùng `name`); mặc định là
+    /// [`Self::manifest`]. `todo_write` dùng nó để Autonomous thấy schema
+    /// checklist ngắn còn Interactive giữ nguyên schema cũ.
+    fn manifest_for(&self, _profile: ToolProfile) -> &ToolManifest {
+        self.manifest()
+    }
+
     /// Policy actions for this call. The default is `Other` (auto-allow).
     fn actions(&self, _args: &Value, _ctx: &ToolContext) -> Result<Vec<Action>, String> {
         Ok(vec![Action::Other])
@@ -533,6 +547,7 @@ impl ToolRegistry {
         // (AUTONOMOUS_ONLY_TOOL_NAMES), thực thi lại từ chối phiên host.
         registry.register(Arc::new(candidate_select::CandidateSelect));
         registry.register(Arc::new(todo::TodoWrite));
+        registry.register(Arc::new(spec::SpecWrite));
         // P1.4: registered normally for now; ToolProfile filtering (P2.1)
         // will gate `scratchpad_write` to Autonomous (read_artifact stays
         // useful interactively).
@@ -668,7 +683,7 @@ impl ToolRegistry {
             .values()
             .filter(|tool| profile.allows(&tool.manifest().name))
             .map(|tool| {
-                let manifest = tool.manifest();
+                let manifest = tool.manifest_for(profile);
                 ToolSpec {
                     name: manifest.name.clone(),
                     description: manifest.description.clone(),
@@ -1082,6 +1097,7 @@ mod tests {
             "read_artifact",
             "repo_map",
             "scratchpad_write",
+            "spec_write",
             "todo_write",
             "activate_skill",
             "spawn_agent",

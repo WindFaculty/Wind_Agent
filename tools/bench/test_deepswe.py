@@ -641,12 +641,51 @@ class WorkflowUsageTest(unittest.TestCase):
         self.assertIn("autonomous mode", prompt.lower())
         self.assertIn("2 hours", prompt)
         order = [prompt.index(tok) for tok in
-                 ("todo_write", "run_probe", "run_tests", "request_review", "submit")]
+                 ("spec_write", "run_probe", "run_tests", "request_review", "submit")]
         self.assertEqual(order, sorted(order), prompt)
-        for skill in ("repo-orientation", "spec-to-checklist", "test-first-bugfix",
+        self.assertIn("todo_write", prompt)
+        for skill in ("repo-orientation", "writing-spec", "working-checklist",
+                      "test-first-bugfix",
                       "verification-before-completion", "requesting-review"):
             self.assertIn(skill, prompt)
         self.assertIn("activate_skill", prompt)
+
+    def test_spec_write_patches_replay_into_rows(self):
+        p1, p2 = "python3 /tmp/probe-s1.py", "python3 /tmp/probe-s2.py"
+        items = [
+            self._call("s1", "spec_write", {"rows": [
+                {"id": "S1", "spec_ref": "a", "expected": "x", "probe": p1, "kind": "spec"},
+                {"id": "S2", "spec_ref": "b", "expected": "y", "probe": p2, "kind": "falsy"},
+                {"id": "S3", "spec_ref": "c", "kind": "error"}]}),
+            self._result("s1", "spec_write", "Spec updated: 3 rows."),
+            # A rejected call changes nothing.
+            self._call("s2", "spec_write", {"remove": ["S1"]}),
+            self._result("s2", "spec_write", "spec_write rejected", is_error=True),
+            # Status-only patch, a row the runtime rejects (completed without
+            # probe), a masked probe (rejected), a cleared field and a remove.
+            self._call("s3", "spec_write", {"rows": [
+                {"id": "S1", "status": "completed"},
+                {"id": "S3", "status": "completed"},
+                {"id": "S2", "probe": p2 + " | tail -5"},
+                {"id": "S2", "expected": ""}], "remove": ["S9"]}),
+            self._result("s3", "spec_write", "Spec updated: 3 rows."),
+            # Later todo_write items never override the spec.
+            self._call("t1", "todo_write", {"items": [
+                {"id": "T1", "text": "do it", "status": "in_progress"}]}),
+            self._result("t1", "todo_write", "Checklist updated: 1 items"),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            path = self._write_items(Path(td) / "session.jsonl", items)
+            rows = {r["id"]: r for r in deepswe.session_registry_rows(path)}
+            usage = deepswe.workflow_usage(path)
+        self.assertEqual(sorted(rows), ["S1", "S2", "S3"])
+        self.assertEqual(rows["S1"]["status"], "completed")
+        self.assertEqual(rows["S1"]["probe"], p1)
+        self.assertEqual(rows["S2"]["probe"], p2)
+        self.assertEqual(rows["S2"]["expected"], "")
+        self.assertEqual(rows["S3"]["status"], "pending")
+        self.assertEqual(usage["rows"], 3)
+        self.assertEqual(usage["kinds"], {"spec": 1, "falsy": 1, "error": 1})
 
     def test_workflow_usage_counts_rows_and_bounces(self):
         p1, p2 = "python3 -m pytest tests/test_a.py -q", "python3 /tmp/probe2.py"

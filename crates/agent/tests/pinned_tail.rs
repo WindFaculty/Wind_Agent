@@ -68,12 +68,8 @@ async fn todo_update_changes_only_the_tail() {
         ]}),
     )]));
     gateway.push(text_reply("xong"));
-    // Finish pipeline autonomous (P4.3): nudge submit → bounce hàng mở x2 →
-    // review bounce → hoàn tất theo trần; các request đầu vẫn giữ hợp đồng
-    // tiền tố ở trên.
-    for _ in 0..5 {
-        gateway.push(text_reply("xong tiếp"));
-    }
+    // Từ khi tách spec/checklist, mục todo_write chỉ là bước làm việc: không
+    // có hàng spec nào nên finish pipeline không bounce, lượt kết thúc ngay.
 
     let turn = session
         .prompt(
@@ -93,8 +89,8 @@ async fn todo_update_changes_only_the_tail() {
     let requests = gateway.requests();
     assert_eq!(
         requests.len(),
-        8,
-        "2 tool steps + final qua các trần bounce (nudge, hard x2, soft, review)"
+        3,
+        "2 tool steps + final: checklist không phải hàng spec nên không bounce"
     );
     // System byte-identical giữa các bước: todo_write không bao giờ viết lại
     // tiền tố đã cache.

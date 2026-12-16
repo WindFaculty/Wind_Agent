@@ -13,7 +13,7 @@ keeps only open rows and new failing tests - never plan on it).
 
 ## Phases
 
-- First ~10%: repo-orientation + spec-to-checklist. `todo_write` rows carry
+- First ~10%: repo-orientation + writing-spec. `spec_write` rows carry
   `id`, `spec_ref`, `expected`, `probe`, `kind` before any production edit.
 - ~10-20%: reproduce. Write the first-slice probe under `/tmp` and watch it go
   red for the expected reason (`run_probe`, default expect). No fix code before a red.
@@ -48,7 +48,7 @@ and `submit` - no new rows.
 ## Resume protocol (after cap/provider failure/continuation)
 
 1. First actions, in order: `git status --porcelain`, `git diff --stat HEAD`,
-   `git log --oneline -3`, re-read your latest `todo_write` rows from history.
+   `git log --oneline -3`, re-read the pinned spec rows and checklist.
 2. Re-run every row's probe (same probe text) on the current tree before any
    new edit - the last edit before death is usually untested.
 3. Resume from the last green commit; do NOT re-audit files already covered.

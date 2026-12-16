@@ -223,11 +223,7 @@ async fn edit_is_blocked_before_matrix() {
     let results = tool_results(&session, "write_file");
     assert_eq!(results.len(), 1);
     assert!(results[0].1, "blocked edit is an error tool result");
-    assert!(
-        results[0].0.contains("no checklist matrix"),
-        "{}",
-        results[0].0
-    );
+    assert!(results[0].0.contains("no spec yet"), "{}", results[0].0);
     assert!(results[0].0.contains("todo_write"), "{}", results[0].0);
 }
 
@@ -294,7 +290,7 @@ async fn finish_bounces_on_open_row_then_completes_after_green() {
     assert!(
         requests
             .iter()
-            .any(|req| request_text(req).contains("Open rows: R1 (in_progress)")),
+            .any(|req| request_text(req).contains("Open spec rows: R1 (in_progress)")),
         "open-row bounce must reach the model"
     );
     assert_eq!(
@@ -623,14 +619,14 @@ async fn submit_and_bare_text_share_the_gate() {
     assert_eq!(submits.len(), 2);
     assert!(submits[0].1, "first submit rejected as tool result");
     assert!(
-        submits[0].0.contains("Open rows: R1 (in_progress)"),
+        submits[0].0.contains("Open spec rows: R1 (in_progress)"),
         "submit rejection uses the shared gate: {}",
         submits[0].0
     );
     assert!(
         note_texts(&session)
             .iter()
-            .any(|note| note.contains("Open rows: R1 (in_progress)")),
+            .any(|note| note.contains("Open spec rows: R1 (in_progress)")),
         "bare text bounces with the same bullet"
     );
     assert!(!submits[1].1, "valid submit accepted: {}", submits[1].0);
@@ -669,7 +665,7 @@ async fn repeated_submit_rejections_share_the_bounce_cap() {
     assert_eq!(submits.len(), 3, "{submits:?}");
     let workflow_rejections = submits
         .iter()
-        .filter(|(text, _)| text.contains("Open rows: R1 (in_progress)"))
+        .filter(|(text, _)| text.contains("Open spec rows: R1 (in_progress)"))
         .count();
     assert_eq!(
         workflow_rejections, 2,
@@ -737,7 +733,7 @@ async fn end_to_end_scripted_autonomous_session() {
     assert!(
         writes
             .iter()
-            .any(|(text, err)| *err && text.contains("no checklist matrix")),
+            .any(|(text, err)| *err && text.contains("no spec yet")),
         "pre-edit block happened before the matrix"
     );
     assert!(

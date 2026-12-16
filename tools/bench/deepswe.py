@@ -655,16 +655,18 @@ def agent_prompt(task: dict) -> str:
         "root) with the language toolchain and the task dependencies already installed; "
         "command network access is disabled. You have about 2 hours: explore briefly, "
         "then start editing.\n"
-        "Workflow (runtime-gated, do not skip a phase): matrix via todo_write (one row "
-        "per spec behaviour, each with id, expected and the exact probe command) -> "
+        "Workflow (runtime-gated, do not skip a phase): spec via spec_write (one short "
+        "row per spec behaviour, each with id, expected and the exact probe command; "
+        "patch rows by id, never resend them) -> "
         "reproduce with run_probe (red on the pristine tree before editing) -> implement "
         "-> verify with run_tests/run_probe (green, unmasked, after the last edit) -> "
         "request_review -> submit. A row counts as completed only when its probe ran "
-        "green after the last edit; the turn finishes only when submit is accepted.\n"
+        "green after the last edit; the turn finishes only when submit is accepted. "
+        "todo_write is only your short list of next steps (3-8 one-line items).\n"
         "If two readings of a spec sentence are defensible and budget remains, fork both as "
         "commits and call `candidate_select` rather than guessing.\n"
-        "Before acting, call activate_skill for repo-orientation, spec-to-checklist and "
-        "test-first-bugfix. Before finishing, call activate_skill for "
+        "Before acting, call activate_skill for repo-orientation, writing-spec, "
+        "working-checklist and test-first-bugfix. Before finishing, call activate_skill for "
         "verification-before-completion and requesting-review.\n"
         "Use run_command to build and run tests, e.g. "
         "`go test ./...`, `python3 -m pytest <file> -q`, or `npm test`. Commit work in "
@@ -950,11 +952,77 @@ def _session_tool_io(session_jsonl: Path):
     return calls, results, notes
 
 
+_SPEC_FIELDS = ("text", "spec_ref", "expected", "probe", "kind", "status",
+                "exemption", "reason")
+
+
+def _spec_patch_rows(calls: dict, results: list) -> list[dict] | None:
+    """Replay every successful spec_write call (merge by id, an empty string
+    clears a field, `remove` drops ids), mirroring the runtime's
+    apply_spec_patch closely enough for metrics and the selector: a row the
+    runtime would reject (completed without probe/expected, blocked without
+    reason, probe over 1,000 chars or masked) keeps its previous version.
+    None when the session never wrote a spec."""
+    result_by_id = {r["id"]: r for r in results if r["id"]}
+    rows: dict[str, dict] = {}
+    seen = False
+    for call_id, (_order, tool, args) in sorted(calls.items(), key=lambda kv: kv[1][0]):
+        res = result_by_id.get(call_id)
+        if tool != "spec_write" or res is None or res["is_error"]:
+            continue
+        seen = True
+        for entry in args.get("rows") or []:
+            if not isinstance(entry, dict):
+                continue
+            row_id = str(entry.get("id") or "").strip()
+            if not row_id or len(row_id) > 16:
+                continue
+            row = dict(rows.get(row_id) or {"id": row_id, "status": "pending"})
+            if "verify" in entry and "probe" not in entry:
+                entry = {**entry, "probe": entry["verify"]}
+            for field in _SPEC_FIELDS:
+                if field not in entry or entry[field] is None:
+                    continue
+                value = str(entry[field]).strip()
+                if value:
+                    row[field] = value.lower() if field in ("kind", "status") else value
+                elif field not in ("kind", "status"):
+                    row.pop(field, None)
+            probe = row.get("probe", "")
+            status = row.get("status", "pending")
+            if (len(probe) > 1000 or (probe and _command_masked(probe))
+                    or (status == "completed" and not (probe and row.get("expected")))
+                    or (status == "blocked" and not row.get("reason"))):
+                continue
+            rows[row_id] = row
+        for row_id in args.get("remove") or []:
+            rows.pop(str(row_id).strip(), None)
+    return list(rows.values()) if seen else None
+
+
+def _registry_entries(calls: dict, results: list) -> list[dict]:
+    """The verification rows of a session: the replayed spec_write rows,
+    else (sessions before the spec split) the items of the latest
+    successful todo_write call."""
+    spec = _spec_patch_rows(calls, results)
+    if spec is not None:
+        return spec
+    result_by_id = {r["id"]: r for r in results if r["id"]}
+    latest_args = {}
+    for call_id, (_order, tool, args) in sorted(calls.items(), key=lambda kv: kv[1][0]):
+        res = result_by_id.get(call_id)
+        if tool == "todo_write" and res is not None and not res["is_error"] \
+                and isinstance(args.get("items"), list):
+            latest_args = args
+    return [entry for entry in latest_args.get("items") or [] if isinstance(entry, dict)]
+
+
 def workflow_usage(session_jsonl: Path) -> dict:
     """Autonomous workflow metrics from one session.jsonl (the final attempt).
 
     Deliberately simpler than the runtime's workflow_state: rows come from
-    the latest todo_write call whose result is not an error; a probe covers
+    the replayed spec_write rows (else the latest successful todo_write
+    call, for sessions before the spec split); a probe covers
     a completed row when a matching run_command/run_tests/run_probe result
     is green after the last successful edit (any edit, not per-file), and a
     completed row is never-red when no matching run ever failed and it has
@@ -976,16 +1044,8 @@ def workflow_usage(session_jsonl: Path) -> dict:
         return usage
     calls, results, notes = _session_tool_io(session_jsonl)
 
-    latest_args = {}
-    result_by_id = {r["id"]: r for r in results if r["id"]}
-    for call_id, (_order, tool, args) in sorted(calls.items(), key=lambda kv: kv[1][0]):
-        res = result_by_id.get(call_id)
-        if tool == "todo_write" and res is not None and not res["is_error"]:
-            latest_args = args
     rows = []
-    for i, entry in enumerate(latest_args.get("items") or []):
-        if not isinstance(entry, dict):
-            continue
+    for i, entry in enumerate(_registry_entries(calls, results)):
         status = str(entry.get("status")
                      or ("completed" if entry.get("done") else "pending")).lower()
         kind = str(entry.get("kind") or "").strip().lower()
@@ -1384,9 +1444,9 @@ CANDIDATE_TEMPERATURES = (0.0, 0.7, 1.0)
 _VARIANT_TEXTS = {
     "baseline": "",
     "localise-first": (
-        "Before your first edit, write into todo_write a location table: one row per "
-        "file:symbol you will touch, with the intended behaviour derived from the spec "
-        "sentence, and the 5 hidden-test cases you would write from the spec alone "
+        "Before your first edit, write a location table: every file:symbol you will touch, "
+        "with the intended behaviour derived from the spec sentence; then write the 5 "
+        "hidden-test cases you would write from the spec alone as spec_write rows "
         "(input -> exact expected output). Keep every later edit inside that table; "
         "if you touch a file not in it, add the row and its case first."
     ),
@@ -1567,8 +1627,8 @@ def _candidate_env(task_id: str, dirs: dict[str, Path], setup_timeout: int,
 # --- P5.5: bench selector bundle staging (host side) --- #
 #
 # The registry is NOT a model-written registry.tsv: rows are extracted
-# host-side from each candidate's session log (latest successful
-# todo_write), and probe scratch scripts are reconstructed from
+# host-side from each candidate's session log (replayed spec_write rows,
+# else the latest successful todo_write), and probe scratch scripts are reconstructed from
 # successful write_file/full-content edits in that same log. Bundle caps
 # (documented here, enforced in stage_select_bundle): at most 64 probe
 # files, 256 KiB per file, 2 MiB total per candidate; a probe file over
@@ -1586,21 +1646,13 @@ def _analyze_selection_enabled(flag: bool = False) -> bool:
 
 
 def session_registry_rows(session_jsonl: Path) -> list[dict]:
-    """Registry rows for the selector: items[] (id, kind, probe,
-    expected, status) of the latest SUCCESSFUL todo_write call in the
-    session log (same parsing as workflow_usage; `probe` falls back to
+    """Registry rows for the selector (id, kind, probe, expected, status):
+    the replayed spec_write rows, else the items of the latest SUCCESSFUL
+    todo_write call (same parsing as workflow_usage; `probe` falls back to
     its `verify` alias)."""
     calls, results, _notes = _session_tool_io(session_jsonl)
-    result_by_id = {r["id"]: r for r in results if r["id"]}
-    latest_args = {}
-    for call_id, (_order, tool, args) in sorted(calls.items(), key=lambda kv: kv[1][0]):
-        res = result_by_id.get(call_id)
-        if tool == "todo_write" and res is not None and not res["is_error"]:
-            latest_args = args
     rows = []
-    for i, entry in enumerate(latest_args.get("items") or []):
-        if not isinstance(entry, dict):
-            continue
+    for i, entry in enumerate(_registry_entries(calls, results)):
         status = str(entry.get("status")
                      or ("completed" if entry.get("done") else "pending")).lower()
         rows.append({

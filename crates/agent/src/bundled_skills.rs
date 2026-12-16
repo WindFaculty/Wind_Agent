@@ -9,8 +9,12 @@ pub const BUNDLED_SKILLS: &[(&str, &str)] = &[
         include_str!("bundled/repo-orientation/SKILL.md"),
     ),
     (
-        "spec-to-checklist",
-        include_str!("bundled/spec-to-checklist/SKILL.md"),
+        "writing-spec",
+        include_str!("bundled/writing-spec/SKILL.md"),
+    ),
+    (
+        "working-checklist",
+        include_str!("bundled/working-checklist/SKILL.md"),
     ),
     (
         "test-first-bugfix",

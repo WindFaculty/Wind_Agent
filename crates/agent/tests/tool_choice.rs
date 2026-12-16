@@ -111,7 +111,7 @@ fn autonomous_profile_hides_web_memory_plan_lsp() {
         .map(|n| (*n).to_string())
         .collect();
     assert_eq!(autonomous_set, expected_set);
-    assert_eq!(autonomous.len(), 21, "autonomous catalogue: {autonomous:?}");
+    assert_eq!(autonomous.len(), 22, "autonomous catalogue: {autonomous:?}");
     assert_eq!(
         registry.filtered(ToolProfile::Autonomous).names(),
         autonomous
@@ -218,6 +218,7 @@ fn review_profile_is_read_only() {
         "read_artifact",
         "repo_map",
         "scratchpad_write",
+        "spec_write",
         "todo_write",
         "activate_skill",
         "spawn_agent",
@@ -278,6 +279,7 @@ fn every_registered_tool_is_in_exactly_one_profile() {
         "scratchpad_write",
         "search_symbol",
         "spawn_agent",
+        "spec_write",
         "submit",
         "todo_write",
         "web_fetch",
@@ -309,12 +311,18 @@ fn every_registered_tool_is_in_exactly_one_profile() {
         );
     }
 
-    // Autonomous-only: đúng 4 tên, đều đã đăng ký, chỉ Autonomous cho phép.
+    // Autonomous-only: đúng 5 tên, đều đã đăng ký, chỉ Autonomous cho phép.
     let mut autonomous_only: Vec<&str> = AUTONOMOUS_ONLY_TOOL_NAMES.to_vec();
     autonomous_only.sort_unstable();
     assert_eq!(
         autonomous_only,
-        ["candidate_select", "repo_map", "scratchpad_write", "submit"]
+        [
+            "candidate_select",
+            "repo_map",
+            "scratchpad_write",
+            "spec_write",
+            "submit"
+        ]
     );
     for name in AUTONOMOUS_ONLY_TOOL_NAMES {
         assert!(registered.contains(name), "{name} phải đã đăng ký");

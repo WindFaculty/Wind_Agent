@@ -170,7 +170,7 @@ fn first_user_text(items: &[(u64, Item)]) -> String {
 }
 
 /// Thu thập đầu vào packet từ items của phiên cha và diff host đã lấy.
-/// Suy giảm từng phần độc lập: không có todo_write thì checklist rỗng,
+/// Suy giảm từng phần độc lập: không có spec thì checklist rỗng,
 /// không có lệnh chạy thì ledger rỗng, diff hỏng thì rỗng kèm note — không
 /// bao giờ đoán.
 #[must_use]
@@ -276,7 +276,7 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
 
 fn render_checklist(rows: &[ChecklistRow]) -> String {
     if rows.is_empty() {
-        return "(no checklist yet: the implementer has not called todo_write)".to_string();
+        return "(no spec yet: the implementer has not called spec_write)".to_string();
     }
     let mut out = String::new();
     for row in rows {
@@ -349,9 +349,7 @@ pub fn render_packet(input: &ReviewInput, diff_cap_bytes: usize) -> String {
     } else {
         out.push_str(&head_tail_chars(&input.spec, SPEC_MAX_CHARS));
     }
-    out.push_str(
-        "\n\n## Checklist (latest todo_write; [x] completed, [~] in progress, [ ] pending)\n",
-    );
+    out.push_str("\n\n## Spec rows ([x] completed, [~] in progress, [ ] pending)\n");
     out.push_str(&render_checklist(&input.checklist));
     out.push_str("\n\n## Verification ledger (newest last; MASKED = piped exit code)\n");
     out.push_str(&render_ledger(&input.ledger));
@@ -547,7 +545,7 @@ mod tests {
             !packet.contains("internal system note that must not leak"),
             "user message hệ thống không được vào packet:\n{packet}"
         );
-        assert!(packet.contains("## Checklist"), "{packet}");
+        assert!(packet.contains("## Spec rows"), "{packet}");
         assert!(packet.contains("[x] R1"), "{packet}");
         assert!(
             packet.contains("probe: `cargo test widget_default`"),
