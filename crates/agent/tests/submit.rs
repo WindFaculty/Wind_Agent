@@ -7,8 +7,10 @@ mod common;
 use std::sync::Arc;
 
 use common::*;
+use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use windagent_agent::Item;
+use windagent_agent::subagent::{SpawnOutcome, SpawnRequest, SubagentService};
 use windagent_agent::tools::submit::{submit_nudge_due, submit_required_for};
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent};
 use windagent_protocol::v3::{ContentBlock, ModeSource, SessionMode, TurnState};
@@ -58,30 +60,51 @@ fn init_git(fixture: &Fixture) {
     assert!(status.success(), "git init failed: {status}");
 }
 
+/// Fake reviewer child luôn ready (cho submit đi qua review gate của P4.3).
+struct ReadyService;
+
+impl SubagentService for ReadyService {
+    fn spawn<'a>(&'a self, _request: SpawnRequest) -> BoxFuture<'a, Result<SpawnOutcome, String>> {
+        Box::pin(async {
+            Ok(SpawnOutcome {
+                text: "## Findings\nnone\nVERDICT: ready\n".to_string(),
+                is_error: false,
+                cancelled: false,
+                untrusted_source: "agent:internal".to_string(),
+                child_session_id: None,
+            })
+        })
+    }
+}
+
+const PROBE1: &str = "findstr /c:\"pub fn n\" src\\new.rs";
+const PROBE2: &str = "findstr /c:\"test\" src\\new.rs";
+
 fn todo_call(id: &str) -> Vec<Result<ModelEvent, GatewayError>> {
-    // `probe`/`expected` là schema checklist M4 (P4.2 sẽ mở rộng tool
-    // `todo_write`); `workflow_state` đọc arguments đã persist nên hàng có
-    // probe ngay cả trước khi P4.2 land.
+    // Hai hàng completed (spec + regression, vì required kinds luôn có cả
+    // hai) với probe asserting thật: `echo` bị P4.2 chặn cứng print-only,
+    // và từ P4.3 workflow chỉ đếm lần todo_write thành công.
     one_call(
         id,
         "todo_write",
-        json!({"items": [{
-            "id": "R1",
-            "text": "WHEN x THEN y",
-            "status": "in_progress",
-            "spec_ref": "x",
-            "expected": "y",
-            "probe": "echo probe-ok",
-            "kind": "spec"
-        }]}),
+        json!({"items": [
+            {"id": "R1", "text": "WHEN x THEN y", "status": "completed",
+             "spec_ref": "làm việc", "expected": "y", "probe": PROBE1, "kind": "spec"},
+            {"id": "R2", "text": "WHEN x THEN y2", "status": "completed",
+             "spec_ref": "làm việc", "expected": "y2", "probe": PROBE2, "kind": "regression"}
+        ]}),
     )
+}
+
+fn review_call(id: &str) -> Vec<Result<ModelEvent, GatewayError>> {
+    one_call(id, "request_review", json!({}))
 }
 
 fn write_call(id: &str) -> Vec<Result<ModelEvent, GatewayError>> {
     one_call(
         id,
         "write_file",
-        json!({"path": "src/new.rs", "content": "pub fn n() {}\n"}),
+        json!({"path": "src/new.rs", "content": "pub fn n() {} // test\n"}),
     )
 }
 
@@ -104,7 +127,10 @@ fn submit_call(
         "submit",
         json!({
             "summary": "Changed src/new.rs so x yields y.",
-            "checklist": [{"row": "R1", "status": status}],
+            "checklist": [
+                {"row": "R1", "status": status},
+                {"row": "R2", "status": status}
+            ],
             "known_failures": known_failures,
             "diff_reviewed": diff_reviewed
         }),
@@ -137,7 +163,10 @@ async fn submit_rejects_stale_edit() {
     gateway.push(todo_call("todo-1"));
     gateway.push(write_call("write-1"));
     gateway.push(submit_call("submit-1", "verified", true, vec![]));
-    gateway.push(text_reply("done"));
+    // Bare text sau rejection đi qua các trần của pipeline rồi hoàn tất.
+    for _ in 0..6 {
+        gateway.push(text_reply("done"));
+    }
 
     let turn = session.prompt(prompt(), None).await.expect("prompt");
     let outcome = session
@@ -146,13 +175,20 @@ async fn submit_rejects_stale_edit() {
         .expect("run turn");
 
     assert_eq!(outcome.state, TurnState::Completed);
-    assert_eq!(gateway.call_count(), 4, "rejection must not end the turn");
+    // Rejection của submit tính vào trần bounce chung nên bare text sau đó
+    // cần ít lần bounce hơn một bước.
+    assert_eq!(gateway.call_count(), 8, "rejection must not end the turn");
     let (text, is_error) = submit_result(&session);
     assert!(is_error, "{text}");
     assert!(text.contains("Submit rejected"), "{text}");
-    assert!(text.contains("src/new.rs"), "{text}");
-    assert!(text.contains("stale edits"), "{text}");
-    assert!(text.contains("Re-run"), "{text}");
+    // Từ P4.3 submit đi qua finish pipeline chung: edit chưa có lần chạy
+    // xanh sau nó thì hàng completed là uncovered.
+    assert!(text.contains("R1"), "{text}");
+    assert!(
+        text.contains("no green probe after the last edit"),
+        "{text}"
+    );
+    assert!(text.contains("Run each probe unmasked"), "{text}");
 }
 
 #[tokio::test]
@@ -167,7 +203,9 @@ async fn submit_rejects_verified_row_without_green_evidence() {
     gateway.push(run_call("run-other", "echo other"));
     gateway.push(run_call("run-diff", "git diff"));
     gateway.push(submit_call("submit-1", "verified", true, vec![]));
-    gateway.push(text_reply("done"));
+    for _ in 0..6 {
+        gateway.push(text_reply("done"));
+    }
 
     let turn = session.prompt(prompt(), None).await.expect("prompt");
     let outcome = session
@@ -179,8 +217,11 @@ async fn submit_rejects_verified_row_without_green_evidence() {
     let (text, is_error) = submit_result(&session);
     assert!(is_error, "{text}");
     assert!(text.contains("R1"), "{text}");
-    assert!(text.contains("echo probe-ok"), "{text}");
-    assert!(text.contains("no green unmasked run"), "{text}");
+    assert!(text.contains(PROBE1), "{text}");
+    assert!(
+        text.contains("no green probe after the last edit"),
+        "{text}"
+    );
     assert!(
         !text.contains("stale edits"),
         "stale cleared by green run: {text}"
@@ -192,12 +233,20 @@ async fn submit_rejects_unreviewed_diff() {
     let fixture = fixture(&[("README.md", "hello\n")]);
     init_git(&fixture);
     let session = autonomous_session(&fixture).await;
+    session
+        .set_subagent_service(Arc::new(ReadyService))
+        .expect("fake reviewer");
     let gateway = ScriptedGateway::new();
     gateway.push(todo_call("todo-1"));
+    gateway.push(run_call("run-red1", PROBE1));
+    gateway.push(run_call("run-red2", PROBE2));
     gateway.push(write_call("write-1"));
-    gateway.push(run_call("run-probe", "echo probe-ok"));
+    gateway.push(run_call("run-probe", PROBE1));
+    gateway.push(run_call("run-probe2", PROBE2));
+    gateway.push(review_call("review-1"));
     gateway.push(submit_call("submit-1", "verified", false, vec![]));
     gateway.push(text_reply("done"));
+    gateway.push(text_reply("done again"));
 
     let turn = session.prompt(prompt(), None).await.expect("prompt");
     let outcome = session
@@ -217,11 +266,18 @@ async fn submit_accepts_and_ends_turn() {
     let fixture = fixture(&[("README.md", "hello\n")]);
     init_git(&fixture);
     let session = autonomous_session(&fixture).await;
+    session
+        .set_subagent_service(Arc::new(ReadyService))
+        .expect("fake reviewer");
     let gateway = ScriptedGateway::new();
     gateway.push(todo_call("todo-1"));
+    gateway.push(run_call("run-red1", PROBE1));
+    gateway.push(run_call("run-red2", PROBE2));
     gateway.push(write_call("write-1"));
-    gateway.push(run_call("run-probe", "echo probe-ok"));
+    gateway.push(run_call("run-probe", PROBE1));
+    gateway.push(run_call("run-probe2", PROBE2));
     gateway.push(run_call("run-diff", "git diff"));
+    gateway.push(review_call("review-1"));
     gateway.push(submit_call("submit-1", "verified", true, vec![]));
 
     let turn = session.prompt(prompt(), None).await.expect("prompt");
@@ -234,12 +290,12 @@ async fn submit_accepts_and_ends_turn() {
     assert_eq!(outcome.stop_reason, "hook_stop");
     assert_eq!(
         gateway.call_count(),
-        5,
+        9,
         "valid submit ends the turn without another model call"
     );
     let (text, is_error) = submit_result(&session);
     assert!(!is_error, "{text}");
-    assert!(text.contains("Submission accepted: 1 verified"), "{text}");
+    assert!(text.contains("Submission accepted: 2 verified"), "{text}");
 }
 
 #[test]

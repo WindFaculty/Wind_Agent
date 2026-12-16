@@ -1733,6 +1733,24 @@ impl Session {
         self.finish_gate.store(on, Ordering::SeqCst);
     }
 
+    /// Cổng kiểm chứng của lượt (M4 P4.3): session `Autonomous` luôn bật
+    /// (workflow/finish/review/budget pipeline), session tương tác chỉ khi
+    /// `finish_gate` được đặt như cũ. Loop dùng để quyết định đường legacy
+    /// hay đường autonomous mà không đổi hành vi interactive.
+    #[must_use]
+    pub fn verification_gate(&self) -> bool {
+        self.finish_gate() || matches!(self.mode(), Ok(SessionMode::Autonomous))
+    }
+
+    /// `submit` có bị buộc không (M4 P4.3 đọc qua P2.5): env
+    /// `WINDAGENT_SUBMIT_REQUIRED` thắng, mặc định chỉ Autonomous.
+    #[must_use]
+    pub fn submit_required(&self) -> bool {
+        self.mode()
+            .map(crate::tools::submit::submit_required)
+            .unwrap_or(false)
+    }
+
     /// Per-turn wall-clock budget (Brief I); `None` means no deadline.
     /// Set via [`Self::set_turn_deadline_secs`] or `WINDAGENT_TURN_DEADLINE_SECS`.
     #[must_use]

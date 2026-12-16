@@ -29,8 +29,16 @@ use crate::session::Item;
 // ở đây vì nó được dựng từ ledger của module này.
 pub use crate::context::{PinnedState, pinned_state};
 
-/// Command text stored on a ledger entry is capped at this many chars.
+/// Command text is truncated to this many chars **when rendering** (M4
+/// P4.3/CT-4): ledger storage keeps the full command so probe matching and
+/// `fixed-by` rulings compare character-for-character.
 pub const MAX_COMMAND_CHARS: usize = 200;
+
+/// Render form of a stored command: truncated to [`MAX_COMMAND_CHARS`] chars.
+#[must_use]
+pub fn render_command(command: &str) -> String {
+    truncate_chars(command, MAX_COMMAND_CHARS)
+}
 
 /// Pipeline last stages whose exit code hides earlier stages (see module doc).
 const MASKING_LAST_STAGE: [&str; 8] =
@@ -59,8 +67,8 @@ pub enum VerificationSource {
 pub struct VerificationEntry {
     /// Sequence of the tool-result item.
     pub seq: u64,
-    /// Command as issued, capped at [`MAX_COMMAND_CHARS`] chars (P4.3 bỏ cap
-    /// lưu trữ, chỉ cap khi render).
+    /// Command as issued, full text (P4.3: cap [`MAX_COMMAND_CHARS`] chỉ áp
+    /// khi render qua [`render_command`]).
     pub command: String,
     /// Exit code parsed from the result, `None` on timeout / unknown.
     pub exit_code: Option<i64>,
@@ -174,6 +182,7 @@ struct CallOutcome {
     text: String,
     is_error: bool,
     seq: u64,
+    content_ref: Option<ContentRef>,
 }
 
 /// Tool results by tool-call id; `None` collects every turn (session-wide).
@@ -185,6 +194,7 @@ fn turn_results(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> BTreeMap<Str
             tool_call_id,
             text,
             is_error,
+            content_ref,
             ..
         } = item
             && turn_id.is_none_or(|turn| item_turn == turn)
@@ -195,6 +205,7 @@ fn turn_results(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> BTreeMap<Str
                     text: text.clone(),
                     is_error: *is_error,
                     seq: *seq,
+                    content_ref: content_ref.clone(),
                 },
             );
         }
@@ -202,7 +213,11 @@ fn turn_results(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> BTreeMap<Str
     results
 }
 
-fn entries_for(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> Vec<VerificationEntry> {
+fn entries_for(
+    items: &[(u64, Item)],
+    turn_id: Option<&TurnId>,
+    include_pristine: bool,
+) -> Vec<VerificationEntry> {
     let results = turn_results(items, turn_id);
     let mut entries = Vec::new();
     for (_, item) in items {
@@ -218,39 +233,131 @@ fn entries_for(items: &[(u64, Item)], turn_id: Option<&TurnId>) -> Vec<Verificat
             continue;
         }
         for call in tool_calls {
-            if call.tool != "run_command" {
-                continue;
-            }
             let Some(outcome) = results.get(&call.tool_call_id.to_string()) else {
                 continue;
             };
-            let command = call_command(&call.arguments);
-            entries.push(VerificationEntry {
-                seq: outcome.seq,
-                command: truncate_chars(&command, MAX_COMMAND_CHARS),
-                exit_code: parse_exit_code(&outcome.text),
-                masked: is_masked_command(&command),
-                source: VerificationSource::RunCommand,
-                artifact: None,
-            });
+            match call.tool.as_str() {
+                "run_command" => {
+                    let command = call_command(&call.arguments);
+                    let masked = is_masked_command(&command);
+                    entries.push(VerificationEntry {
+                        seq: outcome.seq,
+                        command,
+                        exit_code: parse_exit_code(&outcome.text),
+                        masked,
+                        source: VerificationSource::RunCommand,
+                        artifact: outcome.content_ref.clone(),
+                    });
+                }
+                // M4 P4.3 join (lead): run_tests ghi lệnh đã chạy ở dòng
+                // `command:` và exit ở dòng `exit code:`; output đã được
+                // tool định hình nên không bao giờ masked.
+                "run_tests" => {
+                    let Some(command) = result_field(&outcome.text, "command:") else {
+                        continue;
+                    };
+                    entries.push(VerificationEntry {
+                        seq: outcome.seq,
+                        command,
+                        exit_code: parse_exit_code(&outcome.text),
+                        masked: false,
+                        source: VerificationSource::RunTests,
+                        artifact: outcome.content_ref.clone(),
+                    });
+                }
+                // run_probe chạy probe nguyên văn trên hai cây. Mục `Current`
+                // là kiểm chứng của cây hiện tại; mục `Pristine` chỉ là bằng
+                // chứng đỏ của hàng checklist (never-red) và chỉ có trong
+                // [`session_evidence_entries`], để lần đỏ trên cây gốc không
+                // bị tính là check hỏng của cây hiện tại (submit/stale).
+                "run_probe" => {
+                    let probe = serde_json::from_str::<Value>(&call.arguments)
+                        .ok()
+                        .and_then(|args| {
+                            args.get("probe")
+                                .and_then(Value::as_str)
+                                .map(str::to_string)
+                        })
+                        .unwrap_or_default();
+                    let current = result_field(&outcome.text, "current exit:");
+                    if probe.trim().is_empty() || current.is_none() {
+                        continue;
+                    }
+                    let masked = is_masked_command(&probe);
+                    if include_pristine
+                        && let Some(pristine) = result_field(&outcome.text, "pristine exit:")
+                    {
+                        entries.push(VerificationEntry {
+                            seq: outcome.seq,
+                            command: probe.clone(),
+                            exit_code: leading_exit(&pristine),
+                            masked,
+                            source: VerificationSource::RunProbe {
+                                phase: ProbePhase::Pristine,
+                            },
+                            artifact: outcome.content_ref.clone(),
+                        });
+                    }
+                    entries.push(VerificationEntry {
+                        seq: outcome.seq,
+                        command: probe,
+                        exit_code: current.as_deref().and_then(leading_exit),
+                        masked,
+                        source: VerificationSource::RunProbe {
+                            phase: ProbePhase::Current,
+                        },
+                        artifact: outcome.content_ref.clone(),
+                    });
+                }
+                _ => {}
+            }
         }
     }
+    // Sort ổn định: cùng seq thì mục Pristine đứng trước Current.
     entries.sort_by_key(|entry| entry.seq);
     entries
 }
 
-/// Every `run_command` of the turn joined with its result, in seq order.
-#[must_use]
-pub fn verification_entries(items: &[(u64, Item)], turn_id: &TurnId) -> Vec<VerificationEntry> {
-    entries_for(items, Some(turn_id))
+/// Giá trị sau `prefix` của dòng đầu tiên bắt đầu bằng nó (trong vài chục
+/// dòng đầu của kết quả đã bọc `<untrusted>`).
+fn result_field(text: &str, prefix: &str) -> Option<String> {
+    text.lines()
+        .take(24)
+        .find_map(|line| line.trim().strip_prefix(prefix))
+        .map(|rest| rest.trim().to_string())
+        .filter(|rest| !rest.is_empty())
 }
 
-/// Every `run_command` of the session joined with its result, in seq order.
-/// Pinned state (Brief K) spans turns: checks from an earlier turn still
-/// count after compaction/continuation.
+/// Exit số ở đầu chuỗi (`"1 (tree: …)"` → 1); `unknown` → `None`.
+fn leading_exit(value: &str) -> Option<i64> {
+    let digits: String = value
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '-')
+        .collect();
+    digits.parse().ok()
+}
+
+/// Every verification run of the turn (`run_command`, `run_tests`,
+/// `run_probe` on the current tree) joined with its result, in seq order.
+#[must_use]
+pub fn verification_entries(items: &[(u64, Item)], turn_id: &TurnId) -> Vec<VerificationEntry> {
+    entries_for(items, Some(turn_id), false)
+}
+
+/// Every verification run of the session joined with its result, in seq
+/// order. Pinned state (Brief K) spans turns: checks from an earlier turn
+/// still count after compaction/continuation. Pristine probe runs excluded.
 #[must_use]
 pub fn session_verification_entries(items: &[(u64, Item)]) -> Vec<VerificationEntry> {
-    entries_for(items, None)
+    entries_for(items, None, false)
+}
+
+/// Như [`session_verification_entries`] nhưng thêm mục `RunProbe{Pristine}`
+/// — chỉ dùng cho bằng chứng hàng checklist (red trên cây gốc, M4 CT-4).
+#[must_use]
+pub fn session_evidence_entries(items: &[(u64, Item)]) -> Vec<VerificationEntry> {
+    entries_for(items, None, true)
 }
 
 fn call_command(arguments: &str) -> String {
@@ -1029,7 +1136,64 @@ pub fn budget_phase(step: usize, max_steps: usize) -> Option<BudgetPhase> {
     None
 }
 
+/// Đầu vào của [`budget_block_full`] (M4 P4.3/bảng quyết định overlap: một
+/// renderer duy nhất với context estimate/threshold, masked count và số
+/// bounce đã dùng). Trường `None`/mặc định vắng mặt ở đường interactive cũ.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BudgetBlockInput {
+    pub step: usize,
+    pub max_steps: usize,
+    pub stale_count: usize,
+    pub minutes_left: Option<u64>,
+    /// Ước lượng token của request hiện tại; `None` = không hiện dòng context.
+    pub context_tokens: Option<u64>,
+    /// Ngưỡng compact để đối chiếu (`Context: ~Xk / compact at Yk`).
+    pub compact_tokens: Option<u64>,
+    /// Số tool result đang bị chiếu che (projection) của lượt.
+    pub masked_count: usize,
+    /// Tổng bounce hard/soft mà finish gate đã dùng trong lượt.
+    pub hard_bounces: u8,
+    pub soft_bounces: u8,
+}
+
 /// Ephemeral budget block for one request, `None` during the first half.
+/// Autonomous dùng bản đầy đủ (context pressure + bounce counts); khi không
+/// có trường phụ, output giữ nguyên từng byte của đường cũ.
+#[must_use]
+pub fn budget_block_full(input: &BudgetBlockInput) -> Option<String> {
+    let phase = budget_phase(input.step, input.max_steps)?;
+    let deadline = input
+        .minutes_left
+        .map_or_else(String::new, |mins| format!(" About {mins} min left."));
+    let pressure = match input.context_tokens {
+        Some(tokens) => {
+            let compact = input.compact_tokens.unwrap_or(0);
+            format!(
+                " Context: ~{}k est. tokens (compact at {}k), {} masked result(s); \
+                 bounces: hard {}, soft {}.",
+                (tokens + 500) / 1_000,
+                (compact + 500) / 1_000,
+                input.masked_count,
+                input.hard_bounces,
+                input.soft_bounces,
+            )
+        }
+        None => String::new(),
+    };
+    Some(format!(
+        "<budget>Step {step}/{max_steps}. Phase: {phase}. {guidance} \
+         Stale: {stale_count} edited files without a passing check after them.{pressure} \
+         {deadline} Do not mention this block.</budget>",
+        step = input.step,
+        max_steps = input.max_steps,
+        phase = phase.label(),
+        guidance = phase.guidance(),
+        stale_count = input.stale_count,
+    ))
+}
+
+/// Ephemeral budget block for one request, `None` during the first half.
+/// Đường cũ (interactive/`finish_gate`): không có trường context pressure.
 #[must_use]
 pub fn budget_block(
     step: usize,
@@ -1037,15 +1201,13 @@ pub fn budget_block(
     stale_count: usize,
     minutes_left: Option<u64>,
 ) -> Option<String> {
-    let phase = budget_phase(step, max_steps)?;
-    let deadline = minutes_left.map_or_else(String::new, |mins| format!(" About {mins} min left."));
-    Some(format!(
-        "<budget>Step {step}/{max_steps}. Phase: {phase}. {guidance} \
-         Stale: {stale_count} edited files without a passing check after them. \
-         {deadline} Do not mention this block.</budget>",
-        phase = phase.label(),
-        guidance = phase.guidance(),
-    ))
+    budget_block_full(&BudgetBlockInput {
+        step,
+        max_steps,
+        stale_count,
+        minutes_left,
+        ..BudgetBlockInput::default()
+    })
 }
 
 /// Ephemeral final message sent with the last allowed step.
@@ -1668,5 +1830,151 @@ mod tests {
             Some("out of time".to_string())
         );
         assert_eq!(review_skipped_reason("nothing here"), None);
+    }
+
+    // --- M4 P4.3: budget block đầy đủ + ledger lệnh đầy đủ -----------------
+
+    #[test]
+    fn budget_block_includes_context_pressure() {
+        let block = budget_block_full(&BudgetBlockInput {
+            step: 60,
+            max_steps: 100,
+            stale_count: 1,
+            minutes_left: Some(20),
+            context_tokens: Some(121_400),
+            compact_tokens: Some(130_000),
+            masked_count: 3,
+            hard_bounces: 2,
+            soft_bounces: 1,
+        })
+        .expect("block at step 60");
+        assert!(block.contains("Context: ~121k est. tokens"), "{block}");
+        assert!(block.contains("compact at 130k"), "{block}");
+        assert!(block.contains("3 masked result(s)"), "{block}");
+        assert!(block.contains("bounces: hard 2, soft 1"), "{block}");
+        assert!(block.contains("Stale: 1 edited files"), "{block}");
+        // Đường cũ không có trường phụ: giữ nguyên byte cũ.
+        let legacy = budget_block(60, 100, 1, Some(20)).expect("legacy block");
+        assert!(!legacy.contains("Context:"), "{legacy}");
+        assert!(
+            legacy.starts_with("<budget>Step 60/100. Phase: IMPLEMENT."),
+            "{legacy}"
+        );
+    }
+
+    #[test]
+    fn ledger_joins_run_tests_and_run_probe() {
+        let probe = "python /tmp/repro.py";
+        let items = vec![
+            (
+                1,
+                call(
+                    "t1",
+                    "run_tests",
+                    serde_json::json!({"path": "tests/test_x.py"}),
+                ),
+            ),
+            (
+                2,
+                result(
+                    "t1",
+                    "run_tests",
+                    "<untrusted source=\"tool:run_tests\">\nexit code: 1\ncommand: python -m pytest tests/test_x.py -q --tb=short\nTESTS: 1 failed\n</untrusted>",
+                    true,
+                ),
+            ),
+            (
+                3,
+                call("p1", "run_probe", serde_json::json!({"probe": probe})),
+            ),
+            (
+                4,
+                result(
+                    "p1",
+                    "run_probe",
+                    "<untrusted source=\"tool:run_probe\">\nexit code: 0\ncommand: python /tmp/repro.py\nverdict: RED_THEN_GREEN (fixed) — done\nexpect: red_then_green\npristine exit: 1 (tree: /opt/windagent/pristine)\ncurrent exit: 0 (tree: /work)\n</untrusted>",
+                    false,
+                ),
+            ),
+            (
+                5,
+                call("p2", "run_probe", serde_json::json!({"probe": probe})),
+            ),
+            (
+                6,
+                result(
+                    "p2",
+                    "run_probe",
+                    "exit code: 1\ncommand: python /tmp/repro.py\nverdict: PRISTINE_UNAVAILABLE (no tree) — x",
+                    true,
+                ),
+            ),
+        ];
+        let entries = verification_entries(&items, &turn());
+        assert_eq!(entries.len(), 2, "{entries:?}");
+        assert_eq!(entries[0].source, VerificationSource::RunTests);
+        assert_eq!(
+            entries[0].command,
+            "python -m pytest tests/test_x.py -q --tb=short"
+        );
+        assert_eq!(entries[0].exit_code, Some(1));
+        assert_eq!(
+            entries[1].source,
+            VerificationSource::RunProbe {
+                phase: ProbePhase::Current
+            }
+        );
+        assert_eq!(entries[1].command, probe);
+        assert!(entries[1].is_green());
+
+        // Bằng chứng hàng có thêm lần đỏ trên cây gốc, đứng trước Current.
+        let evidence = session_evidence_entries(&items);
+        assert_eq!(evidence.len(), 3, "{evidence:?}");
+        assert_eq!(
+            evidence[1].source,
+            VerificationSource::RunProbe {
+                phase: ProbePhase::Pristine
+            }
+        );
+        assert_eq!(evidence[1].exit_code, Some(1));
+        assert_eq!(evidence[2].exit_code, Some(0));
+        // Lần đỏ trên cây gốc không bao giờ vào ledger kiểm chứng của cây hiện tại.
+        assert!(
+            session_verification_entries(&items)
+                .iter()
+                .all(|entry| !matches!(
+                    entry.source,
+                    VerificationSource::RunProbe {
+                        phase: ProbePhase::Pristine
+                    }
+                ))
+        );
+    }
+
+    #[test]
+    fn ledger_keeps_full_command_and_render_truncates() {
+        let long = format!("cargo test --lib {}", "x".repeat(300));
+        let items = vec![
+            (
+                1,
+                call("c1", "run_command", serde_json::json!({"command": long})),
+            ),
+            (
+                2,
+                result("c1", "run_command", "exit code: 0; 1.0s; 1 byte\nok", false),
+            ),
+        ];
+        let entries = verification_entries(&items, &turn());
+        assert_eq!(entries.len(), 1);
+        assert_eq!(
+            entries[0].command.chars().count(),
+            long.chars().count(),
+            "storage must keep the full command"
+        );
+        assert_eq!(
+            render_command(&entries[0].command).chars().count(),
+            MAX_COMMAND_CHARS,
+            "render truncates to the display cap"
+        );
     }
 }

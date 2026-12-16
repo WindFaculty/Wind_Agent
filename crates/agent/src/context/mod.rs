@@ -629,7 +629,11 @@ fn render_pinned(state: &PinnedState, task: Option<&str>) -> String {
             let exit = entry
                 .exit_code
                 .map_or_else(|| "unknown".to_string(), |code| code.to_string());
-            out.push_str(&format!("- {label} (exit {exit}): {}\n", entry.command));
+            // P4.3/CT-4: lệnh lưu đầy đủ, chỉ cắt khi render pinned.
+            out.push_str(&format!(
+                "- {label} (exit {exit}): {}\n",
+                crate::verification::render_command(&entry.command)
+            ));
         }
     }
     if !state.stale.is_empty() {
@@ -716,16 +720,10 @@ fn pinned_task_item(items: &[(u64, Item)]) -> Option<(u64, String)> {
 /// tiêu thụ). `None` (section omitted) when there is no such call or the
 /// latest call's arguments do not parse — degrade, never guess.
 fn pinned_checklist(items: &[(u64, Item)]) -> Option<Vec<PinnedChecklistItem>> {
-    let call = items.iter().rev().find_map(|(_, item)| {
-        let Item::AssistantMessage { tool_calls, .. } = item else {
-            return None;
-        };
-        tool_calls
-            .iter()
-            .rev()
-            .find(|call| call.tool == "todo_write")
-    })?;
-    let rows = crate::workflow::parse_checklist(&call.arguments)?;
+    // M4 P4.3 (lead fix): chỉ lần `todo_write` thành công gần nhất mới tính
+    // là matrix hiện tại; lần bị chặn cứng (result lỗi) không được dùng.
+    let arguments = crate::workflow::latest_successful_todo_arguments(items)?;
+    let rows = crate::workflow::parse_checklist(&arguments)?;
     Some(
         rows.into_iter()
             .map(|row| {

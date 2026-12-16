@@ -67,15 +67,39 @@ async fn system_map_is_stable_within_a_turn_and_refreshes_next_turn() {
     ]);
     let (session, _sink) = new_autonomous_session(&fixture, "mock-1").await;
     let gateway = ScriptedGateway::new();
-    // Step 1 tạo tệp mới giữa lượt; step 2 gọi repo_map (tính lại tươi);
-    // step 3 trả lời cuối. System segment phải giữ snapshot đầu lượt suốt.
+    // Step 1 matrix (hai hàng blocked+reason để pre-edit gate của P4.3 cho
+    // sửa production và finish pipeline không bounce vì hàng mở); step 2
+    // tạo tệp mới giữa lượt; step 3 gọi repo_map (tính lại tươi); các text
+    // sau đó đi qua nudge/review của finish pipeline. System segment phải
+    // giữ snapshot đầu lượt suốt.
+    gateway.push(tool_calls(&[(
+        "todo_write",
+        json!({"items": [
+            {"id": "R1", "text": "WHEN zephyrquark handling lands THEN beta_new_signature exists",
+             "status": "blocked", "reason": "snapshot test row",
+             "spec_ref": "implement zephyrquark handling",
+             "expected": "probe passes", "probe": "cargo test", "kind": "spec"},
+            {"id": "R2", "text": "WHEN the fix lands THEN existing tests pass",
+             "status": "blocked", "reason": "snapshot test row",
+             "spec_ref": "implement zephyrquark handling",
+             "expected": "probe passes", "probe": "cargo test --lib", "kind": "regression"},
+            {"id": "R3", "text": "WHEN zephyrquark is called THEN the handler runs",
+             "status": "blocked", "reason": "snapshot test row",
+             "spec_ref": "implement zephyrquark handling",
+             "expected": "probe passes", "probe": "cargo test zephyrquark_handler", "kind": "api"}
+        ]}),
+    )]));
     gateway.push(tool_calls(&[(
         "write_file",
         json!({"path": "src/beta_new.rs", "content": "pub fn beta_new_signature() {}\n"}),
     )]));
     gateway.push(tool_calls(&[("repo_map", json!({}))]));
     gateway.push(text_reply("done one"));
-    gateway.push(text_reply("done two"));
+    gateway.push(text_reply("done again"));
+    gateway.push(text_reply("done final"));
+    gateway.push(text_reply("turn two one"));
+    gateway.push(text_reply("turn two again"));
+    gateway.push(text_reply("turn two final"));
 
     let task = "implement zephyrquark handling for the beta_new_signature feature";
     let turn = session
@@ -89,7 +113,11 @@ async fn system_map_is_stable_within_a_turn_and_refreshes_next_turn() {
     assert_eq!(outcome.state, TurnState::Completed);
 
     let requests = gateway.requests();
-    assert_eq!(requests.len(), 3, "write step + repo_map step + final step");
+    assert_eq!(
+        requests.len(),
+        6,
+        "todo + write + repo_map + text qua trần gate"
+    );
     for (index, request) in requests.iter().enumerate() {
         assert!(
             request.system.contains("## Repository map"),
@@ -129,8 +157,8 @@ async fn system_map_is_stable_within_a_turn_and_refreshes_next_turn() {
         .expect("run turn 2");
     assert_eq!(outcome2.state, TurnState::Completed);
     let requests = gateway.requests();
-    assert_eq!(requests.len(), 4);
-    let refreshed = &requests[3].system;
+    assert_eq!(requests.len(), 9);
+    let refreshed = &requests[6].system;
     assert_ne!(
         refreshed, &requests[0].system,
         "next turn recaptures the map"
