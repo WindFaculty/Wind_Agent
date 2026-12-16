@@ -600,6 +600,30 @@ fn owns_claim(state: &HostState, run: &RunRow, token: &str) -> bool {
     })
 }
 
+/// `owns_claim` plus, for company tasks, a lease renewal at the same
+/// checkpoint (the task checkout token is the run claim token). A
+/// refused renewal means the run lost the task claim and is treated
+/// exactly like `owns_claim == false`. No timers: renewal rides the
+/// checkpoints a run already passes.
+fn owns_claim_and_renew_task_lease(
+    state: &HostState,
+    run: &RunRow,
+    token: &str,
+    attempt: Option<&CompanyAttempt>,
+) -> bool {
+    if !owns_claim(state, run, token) {
+        return false;
+    }
+    let Some(attempt) = attempt else {
+        return true;
+    };
+    state
+        .scheduler
+        .store()
+        .renew_task_lease(&attempt.task.id, token, now_ms() + 30 * 60 * 1_000)
+        .unwrap_or(false)
+}
+
 async fn abort_attempt(state: &Arc<HostState>, actor: &SessionActor, worktree_id: Option<&str>) {
     actor.cancel_running().await;
     actor.close_aborted().await;
@@ -807,7 +831,7 @@ impl BackgroundExecutor {
                 None,
             )
         };
-        if !owns_claim(&state, &run, &token) {
+        if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
             return None;
         }
         let main_workspace = Arc::clone(&main_actor.workspace);
@@ -896,15 +920,20 @@ impl BackgroundExecutor {
                         } else {
                             let _ = discard_worktree_by_id(&state, &wt_id).await;
                         }
-                        return owns_claim(&state, &run, &token)
-                            .then(|| failed_fields(error, "worktree_create_failed"));
+                        return owns_claim_and_renew_task_lease(
+                            &state,
+                            &run,
+                            &token,
+                            company_attempt.as_ref(),
+                        )
+                        .then(|| failed_fields(error, "worktree_create_failed"));
                     }
                 }
             } else {
                 (Arc::clone(&main_workspace), main_workspace_id.clone())
             };
 
-        if !owns_claim(&state, &run, &token) {
+        if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
             if let Some(id) = &worktree_id {
                 let _ = discard_worktree_by_id(&state, id).await;
             }
@@ -1062,7 +1091,7 @@ impl BackgroundExecutor {
             },
         };
         let mutation = state.run_mutation_lock.lock().await;
-        if !owns_claim(&state, &run, &token) {
+        if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
             drop(mutation);
             abort_attempt(&state, &actor, worktree_id.as_deref()).await;
             return None;
@@ -1153,7 +1182,7 @@ impl BackgroundExecutor {
             }
         };
         let mutation = state.run_mutation_lock.lock().await;
-        if !owns_claim(&state, &run, &token) {
+        if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
             drop(mutation);
             abort_attempt(&state, &actor, worktree_id.as_deref()).await;
             return None;
@@ -1775,9 +1804,14 @@ fn company_context_pack(
             body,
         });
     }
+    let project = task
+        .project_id
+        .as_ref()
+        .and_then(|id| state.scheduler.company_get_project(id).ok().flatten());
     Some(CompanyContext {
         text: company::build_context_pack(&company::ContextPackInput {
             goal: &goal,
+            project: project.as_ref(),
             task,
             employee: &attempt.employee,
             department_name,

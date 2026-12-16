@@ -13,9 +13,10 @@ use serde::Deserialize;
 use windagent_protocol::v3::{
     AutonomyLevel, Budget, BudgetPeriod, BudgetScope, ChangeSetId, CompanySettings,
     CompanyStartParams, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeHarness,
-    EmployeeId, EmployeeProfile, Goal, GoalId, GoalState, ModelPolicy, ModelRef, ReviewVerdict,
-    ReviewedCriterion, RunId, RunIsolation, RunState, SafeU64, Schedule, ScheduleId,
-    ScheduleTrigger, SessionExecution, SessionMode, TaskKind, TaskReview, TaskState, WorkspaceId,
+    EmployeeId, EmployeeProfile, Goal, GoalId, GoalState, ModelPolicy, ModelRef, Project,
+    ProjectId, ProjectState, ReviewVerdict, ReviewedCriterion, RunId, RunIsolation, RunState,
+    SafeU64, Schedule, ScheduleId, ScheduleTrigger, SessionExecution, SessionMode, TaskKind,
+    TaskReview, TaskState, WorkspaceId,
 };
 
 use super::store::SchedulerStore;
@@ -637,6 +638,7 @@ pub struct DependencyArtifact {
 
 pub struct ContextPackInput<'a> {
     pub goal: &'a Goal,
+    pub project: Option<&'a Project>,
     pub task: &'a CompanyTask,
     pub employee: &'a EmployeeProfile,
     pub department_name: &'a str,
@@ -667,8 +669,10 @@ fn kind_label(kind: TaskKind) -> &'static str {
     }
 }
 
-/// Builds the §3.3 company context block. Phase 1 has no Project
-/// entity, so the PROJECT line is omitted (documented deviation).
+/// Builds the §3.3 company context block. Deterministic: identical
+/// inputs produce identical bytes, so a reclaimed task rebuilds the
+/// identical pack on resume — no pack persistence is needed (stored
+/// pack hashes are skipped until a consumer needs them).
 pub fn build_context_pack(input: &ContextPackInput<'_>) -> String {
     let goal = input.goal;
     let task = input.task;
@@ -698,6 +702,9 @@ pub fn build_context_pack(input: &ContextPackInput<'_>) -> String {
     let mut pack = String::new();
     pack.push_str("## Company context\n\n");
     pack.push_str(&format!("GOAL: {goal_chain}\n"));
+    if let Some(project) = input.project {
+        pack.push_str(&format!("PROJECT: {} [{}]\n", project.name, project.id));
+    }
     pack.push_str(&format!(
         "TASK: {} ({} · {})\n",
         task.title,
@@ -868,7 +875,7 @@ pub fn finalize_ceo_plan(
         let stamp = SafeU64::saturating(now_ms);
         let task = CompanyTask {
             id: task_id.clone(),
-            project_id: None,
+            project_id: ceo_task.project_id.clone(),
             goal_id: ceo_task.goal_id.clone(),
             parent_id: Some(ceo_task.id.clone()),
             kind: TaskKind::Work,
@@ -943,7 +950,7 @@ pub fn prepare_review(
     let same_person = reviewer.id == *maker;
     let review_task = CompanyTask {
         id: CompanyTaskId::new(format!("task-{}", uuid::Uuid::new_v4())),
-        project_id: None,
+        project_id: work_task.project_id.clone(),
         goal_id: work_task.goal_id.clone(),
         parent_id: Some(work_task.id.clone()),
         kind: TaskKind::Review,
@@ -1099,8 +1106,14 @@ where
 // Scheduler service wiring
 // ---------------------------------------------------------------------------
 
-/// Departments, employees and goals returned by `company_org`.
-pub type CompanyOrg = (Vec<Department>, Vec<EmployeeProfile>, Vec<Goal>);
+/// Departments, employees, goals and projects returned by
+/// `company_org`.
+pub type CompanyOrg = (
+    Vec<Department>,
+    Vec<EmployeeProfile>,
+    Vec<Goal>,
+    Vec<Project>,
+);
 
 impl Scheduler {
     /// `company/start` flow: settings gate, seed the demo org when the
@@ -1153,9 +1166,21 @@ impl Scheduler {
             created_ms: stamp,
             updated_ms: stamp,
         })?;
+        // Default project for the goal: id derived from the goal id,
+        // name from the goal title. CEO (and CEO-created) tasks carry
+        // this project id; tasks with no project keep omitting the
+        // PROJECT pack line.
+        let project_id = ProjectId::new(format!("project-{}", goal_id.as_str()));
+        self.store.upsert_project(&Project {
+            id: project_id.clone(),
+            goal_id: goal_id.clone(),
+            name: params.goal_title.clone(),
+            instructions_path: String::new(),
+            state: ProjectState::Active,
+        })?;
         self.store.insert_task(&CompanyTask {
             id: CompanyTaskId::new(format!("task-{}", uuid::Uuid::new_v4())),
-            project_id: None,
+            project_id: Some(project_id),
             goal_id: goal_id.clone(),
             parent_id: None,
             kind: TaskKind::Synthesis,
@@ -1245,7 +1270,38 @@ impl Scheduler {
             self.store.list_departments()?,
             self.store.list_employees()?,
             self.store.list_goals()?,
+            self.store.list_projects(None)?,
         ))
+    }
+
+    /// Validates and stores one project (`company/project/upsert`):
+    /// the goal must exist and the name/id must be non-empty.
+    pub fn company_upsert_project(&self, input: &Project) -> Result<Project, SchedulerError> {
+        if input.id.as_str().trim().is_empty() {
+            return Err(SchedulerError::InvalidParams(
+                "project id must not be empty".to_string(),
+            ));
+        }
+        if input.name.trim().is_empty() {
+            return Err(SchedulerError::InvalidParams(
+                "project name must not be empty".to_string(),
+            ));
+        }
+        if self.store.get_goal(&input.goal_id)?.is_none() {
+            return Err(SchedulerError::InvalidParams(format!(
+                "unknown goal {}",
+                input.goal_id
+            )));
+        }
+        self.store.upsert_project(input)?;
+        Ok(input.clone())
+    }
+
+    pub fn company_projects(
+        &self,
+        goal_id: Option<&GoalId>,
+    ) -> Result<Vec<Project>, SchedulerError> {
+        Ok(self.store.list_projects(goal_id)?)
     }
 
     pub fn company_tasks(
@@ -1365,6 +1421,10 @@ impl Scheduler {
 
     pub fn company_get_goal(&self, id: &GoalId) -> Result<Option<Goal>, SchedulerError> {
         Ok(self.store.get_goal(id)?)
+    }
+
+    pub fn company_get_project(&self, id: &ProjectId) -> Result<Option<Project>, SchedulerError> {
+        Ok(self.store.get_project(id)?)
     }
 
     pub fn company_get_employee(
@@ -1869,6 +1929,7 @@ mod tests {
         let task = sample_task("Implement the thing carefully.".to_string());
         let pack = build_context_pack(&ContextPackInput {
             goal: &goal,
+            project: None,
             task: &task,
             employee: &employees[1],
             department_name: "Engineering",
@@ -1902,6 +1963,7 @@ mod tests {
         let task = sample_task("b".repeat(64 * 1024));
         let pack = build_context_pack(&ContextPackInput {
             goal: &goal,
+            project: None,
             task: &task,
             employee: &employees[1],
             department_name: "Engineering",
@@ -1917,6 +1979,57 @@ mod tests {
             pack.len() < GOAL_CHAIN_CAP_BYTES + BRIEF_CAP_BYTES + DEPENDENCIES_CAP_BYTES + 4096
         );
         assert!(!pack.contains("BUDGET:"));
+    }
+
+    #[test]
+    fn context_pack_includes_project_line_and_is_byte_stable() {
+        let employees = demo_employees(0);
+        let goal = sample_goal();
+        let project = Project {
+            id: ProjectId::from("proj-1"),
+            goal_id: GoalId::from("goal-1"),
+            name: "Company tier".to_string(),
+            instructions_path: String::new(),
+            state: ProjectState::Active,
+        };
+        let mut task = sample_task("Implement the thing carefully.".to_string());
+        task.project_id = Some(project.id.clone());
+        let build = || {
+            build_context_pack(&ContextPackInput {
+                goal: &goal,
+                project: Some(&project),
+                task: &task,
+                employee: &employees[1],
+                department_name: "Engineering",
+                manager_name: Some("CEO"),
+                dependencies: Vec::new(),
+                budget_line: None,
+            })
+        };
+        // Snapshot: a reclaimed task rebuilds these exact bytes.
+        let expected = "## Company context\n\n\
+            GOAL: Ship the tier\nDeliver the company layer\n- tests pass\n\
+            PROJECT: Company tier [proj-1]\n\
+            TASK: Build it (task-1 \u{00b7} work)\n\
+            BRIEF:\nImplement the thing carefully.\n\
+            ACCEPTANCE:\n- compiles\n- tests pass\n\
+            ## Your role\nYou are Eng One (Engineer) in Engineering.\n\
+            Manager: CEO.\nYou complete the assigned task in your worktree.\n";
+        assert_eq!(build(), expected);
+        assert_eq!(build(), build(), "rebuilds must be byte-identical");
+
+        // No resolved project: the PROJECT line is omitted entirely.
+        let without = build_context_pack(&ContextPackInput {
+            goal: &goal,
+            project: None,
+            task: &task,
+            employee: &employees[1],
+            department_name: "Engineering",
+            manager_name: Some("CEO"),
+            dependencies: Vec::new(),
+            budget_line: None,
+        });
+        assert!(!without.contains("PROJECT:"));
     }
 
     #[test]

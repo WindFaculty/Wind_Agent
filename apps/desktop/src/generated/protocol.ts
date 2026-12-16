@@ -251,7 +251,9 @@ export type ClientMethod =
   | "company/pause"
   | "company/org/upsert"
   | "company/employee/upsert"
-  | "company/employee/set_enabled";
+  | "company/employee/set_enabled"
+  | "company/project/upsert"
+  | "company/project/list";
 /**
  * Nơi một phiên thực thi công cụ chạy lệnh của agent.
  *
@@ -279,6 +281,11 @@ export type EmployeeHarness =
  * via the `definition` "GoalState".
  */
 export type GoalState = "active" | "paused" | "done" | "failed";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "ProjectState".
+ */
+export type ProjectState = "active" | "paused" | "done";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "TaskKind".
@@ -1769,6 +1776,7 @@ export interface CompanyOrgGetResult {
   departments: Department[];
   employees: EmployeeProfile[];
   goals: Goal[];
+  projects: Project[];
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -1798,6 +1806,17 @@ export interface Goal {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "Project".
+ */
+export interface Project {
+  goal_id: string;
+  id: string;
+  instructions_path: string;
+  name: string;
+  state: ProjectState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "CompanyOrgUpsertParams".
  */
 export interface CompanyOrgUpsertParams {
@@ -1821,6 +1840,34 @@ export interface CompanyPauseParams {}
  */
 export interface CompanyPauseResult {
   cancelled_runs: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyProjectListParams".
+ */
+export interface CompanyProjectListParams {
+  goal_id?: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyProjectListResult".
+ */
+export interface CompanyProjectListResult {
+  projects: Project[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyProjectUpsertParams".
+ */
+export interface CompanyProjectUpsertParams {
+  project: Project;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "CompanyProjectUpsertResult".
+ */
+export interface CompanyProjectUpsertResult {
+  project: Project;
 }
 /**
  * Company tier gate (Phase 2). Absent in `HostSettings` = company

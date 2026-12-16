@@ -13,10 +13,10 @@ use windagent_protocol::{
     redaction::redact_secrets,
     v3::{
         ChangeSetId, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeId,
-        EmployeeProfile, Goal, GoalId, GoalState, MergeState, ModelRef, PendingApproval, ProjectId,
-        RunDetail, RunId, RunIsolation, RunState, Schedule, ScheduleId, ScheduleTrigger, SessionId,
-        SessionMode, TaskCheckout, TaskReview, TaskState, WorkspaceId, WorktreeRegistryEntry,
-        WorktreeState,
+        EmployeeProfile, Goal, GoalId, GoalState, MergeState, ModelRef, PendingApproval, Project,
+        ProjectId, RunDetail, RunId, RunIsolation, RunState, Schedule, ScheduleId, ScheduleTrigger,
+        SessionId, SessionMode, TaskCheckout, TaskReview, TaskState, WorkspaceId,
+        WorktreeRegistryEntry, WorktreeState,
     },
 };
 
@@ -172,6 +172,22 @@ CREATE INDEX IF NOT EXISTS company_tasks_goal_state ON company_tasks(goal_id, st
 CREATE INDEX IF NOT EXISTS company_tasks_state ON company_tasks(state);
 CREATE INDEX IF NOT EXISTS company_tasks_checkout_token ON company_tasks(checkout_claim_token);
 CREATE INDEX IF NOT EXISTS company_tasks_checkout_run ON company_tasks(checkout_run_id);
+CREATE TABLE IF NOT EXISTS company_projects (
+    id TEXT PRIMARY KEY,
+    goal_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    instructions_path TEXT NOT NULL,
+    state TEXT NOT NULL,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS company_projects_goal ON company_projects(goal_id);
+CREATE TABLE IF NOT EXISTS company_task_deps (
+    task_id TEXT NOT NULL,
+    depends_on_id TEXT NOT NULL,
+    PRIMARY KEY (task_id, depends_on_id)
+);
+CREATE INDEX IF NOT EXISTS company_task_deps_depends_on ON company_task_deps(depends_on_id);
 ";
 
 const SCHEDULE_COLUMNS: &str = "id, name, enabled, paused, trigger_kind, trigger_params, \
@@ -194,6 +210,7 @@ const COMPANY_TASK_COLUMNS: &str = "id, project_id, goal_id, parent_id, kind, ti
     acceptance, assignee, department_id, state, depends_on, checkout_run_id, \
     checkout_employee_id, checkout_claim_token, checkout_lease_expires_at_ms, review_of, \
     worktree_id, changeset_id, review, attempt, created_ms, updated_ms";
+const PROJECT_COLUMNS: &str = "id, goal_id, name, instructions_path, state, created_ms, updated_ms";
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -778,6 +795,16 @@ fn goal_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Goal> {
         state: parse_company_enum(&row.get::<_, String>("state")?)?,
         created_ms: num(to_u64(row.get::<_, i64>("created_ms")?)),
         updated_ms: num(to_u64(row.get::<_, i64>("updated_ms")?)),
+    })
+}
+
+fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
+    Ok(Project {
+        id: ProjectId::new(row.get::<_, String>("id")?),
+        goal_id: GoalId::new(row.get::<_, String>("goal_id")?),
+        name: row.get("name")?,
+        instructions_path: row.get("instructions_path")?,
+        state: parse_company_enum(&row.get::<_, String>("state")?)?,
     })
 }
 
@@ -1748,9 +1775,54 @@ impl SchedulerStore {
         )? == 1)
     }
 
-    pub fn insert_task(&self, task: &CompanyTask) -> StoreResult<()> {
+    /// Upserts one project. The wire `Project` DTO carries no
+    /// timestamps, so `created_ms`/`updated_ms` columns stay 0 and are
+    /// preserved across updates.
+    pub fn upsert_project(&self, project: &Project) -> StoreResult<()> {
         let conn = self.lock()?;
         conn.execute(
+            &format!(
+                "INSERT INTO company_projects ({PROJECT_COLUMNS}) \
+                 VALUES (?1,?2,?3,?4,?5,0,0) \
+                 ON CONFLICT(id) DO UPDATE SET goal_id=excluded.goal_id, \
+                 name=excluded.name, instructions_path=excluded.instructions_path, \
+                 state=excluded.state"
+            ),
+            params![
+                project.id.as_str(),
+                project.goal_id.as_str(),
+                project.name.as_str(),
+                project.instructions_path.as_str(),
+                enum_text(&project.state)?,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_project(&self, id: &ProjectId) -> StoreResult<Option<Project>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {PROJECT_COLUMNS} FROM company_projects WHERE id=?1"
+        ))?;
+        stmt.query_row(params![id.as_str()], project_from_row)
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn list_projects(&self, goal_id: Option<&GoalId>) -> StoreResult<Vec<Project>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {PROJECT_COLUMNS} FROM company_projects \
+             WHERE (?1 IS NULL OR goal_id=?1) ORDER BY created_ms, id"
+        ))?;
+        let rows = stmt.query_map(params![goal_id.map(GoalId::as_str)], project_from_row)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn insert_task(&self, task: &CompanyTask) -> StoreResult<()> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
             &format!(
                 "INSERT INTO company_tasks ({COMPANY_TASK_COLUMNS}) \
                  VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)"
@@ -1785,6 +1857,16 @@ impl SchedulerStore {
                 to_i64(task.updated_ms.get()),
             ],
         )?;
+        // Normalized dep rows are the claim authority alongside the JSON
+        // column (kept for round-trip; pre-P3 tasks have no join rows).
+        for dependency in &task.depends_on {
+            tx.execute(
+                "INSERT OR IGNORE INTO company_task_deps (task_id, depends_on_id) \
+                 VALUES (?1,?2)",
+                params![task.id.as_str(), dependency.as_str()],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1818,8 +1900,12 @@ impl SchedulerStore {
     }
 
     /// Atomic CAS claim in one IMMEDIATE transaction: exactly one caller
-    /// wins. Claimable from `ready` or `backlog`; every `depends_on` task
-    /// must exist and be `done` (missing/unfinished dependencies refuse).
+    /// wins. Claimable from `ready` or `backlog`; the effective deps are
+    /// the union of the JSON `depends_on` list (checked in-transaction
+    /// below, which also covers pre-P3 tasks with no join rows) and the
+    /// `company_task_deps` join rows (checked by the guarded UPDATE).
+    /// Every effective dependency must exist and be `done`
+    /// (missing/unfinished dependencies refuse).
     pub fn claim_task(
         &self,
         task_id: &CompanyTaskId,
@@ -1861,12 +1947,22 @@ impl SchedulerStore {
                 return Ok(false);
             }
         }
+        // Join predicate: no unfinished join dep, and no dangling join
+        // row (the second clause also refuses a missing dep task, which
+        // the first clause's JOIN alone would silently skip).
         let changed = tx.execute(
             "UPDATE company_tasks SET state='claimed', checkout_run_id=?2, \
              checkout_employee_id=?3, checkout_claim_token=?4, \
              checkout_lease_expires_at_ms=?5 \
              WHERE id=?1 AND state IN ('ready','backlog') \
-             AND checkout_claim_token IS NULL",
+             AND checkout_claim_token IS NULL \
+             AND NOT EXISTS (SELECT 1 FROM company_tasks dep \
+               JOIN company_task_deps d ON d.depends_on_id = dep.id \
+               WHERE d.task_id = ?1 AND dep.state <> 'done') \
+             AND NOT EXISTS (SELECT 1 FROM company_task_deps d \
+               WHERE d.task_id = ?1 \
+               AND NOT EXISTS (SELECT 1 FROM company_tasks dep \
+                 WHERE dep.id = d.depends_on_id AND dep.state = 'done'))",
             params![
                 task_id.as_str(),
                 run_id.as_str(),
@@ -1880,6 +1976,24 @@ impl SchedulerStore {
         }
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Extends the task checkout lease, guarded by the claim token and
+    /// the owned states (`claimed`/`in_progress`); any mismatch is a
+    /// plain `false`, never a partial write.
+    pub fn renew_task_lease(
+        &self,
+        task_id: &CompanyTaskId,
+        claim_token: &str,
+        new_expires_ms: i64,
+    ) -> StoreResult<bool> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE company_tasks SET checkout_lease_expires_at_ms=?3 \
+             WHERE id=?1 AND checkout_claim_token=?2 \
+             AND state IN ('claimed','in_progress')",
+            params![task_id.as_str(), claim_token, new_expires_ms],
+        )? == 1)
     }
 
     /// Guarded settle: only when `claim_token` matches the stored checkout
@@ -2039,8 +2153,8 @@ mod company_tests {
     use super::*;
     use std::sync::Arc;
     use windagent_protocol::v3::{
-        AutonomyLevel, EmployeeHarness, ModelId, ModelPolicy, ProviderId, ReviewVerdict,
-        ReviewedCriterion, SafeU64, SessionExecution, TaskKind, VmSettings,
+        AutonomyLevel, EmployeeHarness, ModelId, ModelPolicy, ProjectState, ProviderId,
+        ReviewVerdict, ReviewedCriterion, SafeU64, SessionExecution, TaskKind, VmSettings,
     };
 
     fn open_store() -> (SchedulerStore, tempfile::TempDir) {
@@ -2494,5 +2608,224 @@ mod company_tests {
         assert_eq!(stored.checkout, None);
         assert_eq!(stored.attempt, SafeU64::new(1));
         assert_eq!(store.reconcile_tasks().unwrap(), 0);
+    }
+
+    fn project(id: &str, goal_id: &str) -> Project {
+        Project {
+            id: ProjectId::from(id),
+            goal_id: GoalId::from(goal_id),
+            name: format!("Project {id}"),
+            instructions_path: String::new(),
+            state: ProjectState::Active,
+        }
+    }
+
+    #[test]
+    fn project_crud_round_trip_and_goal_filter() {
+        let (store, _dir) = open_store();
+        let p1 = project("proj-1", "goal-1");
+        let mut p2 = project("proj-2", "goal-2");
+        p2.instructions_path = "AGENTS.md".to_string();
+        p2.state = ProjectState::Paused;
+        store.upsert_project(&p1).unwrap();
+        store.upsert_project(&p2).unwrap();
+        assert_eq!(store.get_project(&p1.id).unwrap(), Some(p1.clone()));
+        assert_eq!(
+            store.get_project(&ProjectId::from("missing")).unwrap(),
+            None
+        );
+        assert_eq!(
+            store.list_projects(None).unwrap(),
+            vec![p1.clone(), p2.clone()]
+        );
+        assert_eq!(
+            store.list_projects(Some(&p2.goal_id)).unwrap(),
+            vec![p2.clone()]
+        );
+        assert!(
+            store
+                .list_projects(Some(&GoalId::from("goal-9")))
+                .unwrap()
+                .is_empty()
+        );
+
+        let mut renamed = p1.clone();
+        renamed.name = "Alpha renamed".to_string();
+        renamed.state = ProjectState::Done;
+        store.upsert_project(&renamed).unwrap();
+        assert_eq!(store.get_project(&p1.id).unwrap(), Some(renamed.clone()));
+        assert_eq!(store.list_projects(None).unwrap().len(), 2);
+    }
+
+    fn raw_sql(store: &SchedulerStore, sql: &str, task_id: &str) {
+        let conn = store.conn.lock().unwrap();
+        conn.execute(sql, rusqlite::params![task_id]).unwrap();
+    }
+
+    #[test]
+    fn claim_honours_join_deps_when_json_cleared() {
+        let (store, _dir) = open_store();
+        let dependency = sample_task("task-0");
+        let mut dependent = sample_task("task-1");
+        dependent.depends_on = vec![CompanyTaskId::from("task-0")];
+        let mut orphan = sample_task("task-orphan");
+        orphan.depends_on = vec![CompanyTaskId::from("missing")];
+        for task in [&dependency, &dependent, &orphan] {
+            store.insert_task(task).unwrap();
+        }
+        // Join rows are the claim authority: clearing the JSON column
+        // must not unblock dependent tasks.
+        raw_sql(
+            &store,
+            "UPDATE company_tasks SET depends_on='[]' WHERE id=?1",
+            dependent.id.as_str(),
+        );
+        raw_sql(
+            &store,
+            "UPDATE company_tasks SET depends_on='[]' WHERE id=?1",
+            orphan.id.as_str(),
+        );
+        let employee = EmployeeId::from("emp-1");
+        let run = RunId::from("run-1");
+        assert!(
+            !store
+                .claim_task(&dependent.id, &employee, &run, "t1", 100)
+                .unwrap()
+        );
+        // A dangling join row (missing dep task) also blocks.
+        assert!(
+            !store
+                .claim_task(&orphan.id, &employee, &run, "t2", 100)
+                .unwrap()
+        );
+
+        assert!(
+            store
+                .claim_task(&dependency.id, &employee, &run, "t0", 100)
+                .unwrap()
+        );
+        assert!(
+            store
+                .settle_task(&dependency.id, "t0", TaskState::Done, None, None, None)
+                .unwrap()
+        );
+        assert!(
+            store
+                .claim_task(&dependent.id, &employee, &run, "t1", 100)
+                .unwrap()
+        );
+        assert!(
+            !store
+                .claim_task(&orphan.id, &employee, &run, "t2", 100)
+                .unwrap()
+        );
+
+        let missing = sample_task("missing");
+        store.insert_task(&missing).unwrap();
+        assert!(
+            store
+                .claim_task(&missing.id, &employee, &run, "tm", 100)
+                .unwrap()
+        );
+        assert!(
+            store
+                .settle_task(&missing.id, "tm", TaskState::Done, None, None, None)
+                .unwrap()
+        );
+        assert!(
+            store
+                .claim_task(&orphan.id, &employee, &run, "t2", 100)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn claim_honours_json_deps_when_join_rows_absent() {
+        let (store, _dir) = open_store();
+        let dependency = sample_task("task-0");
+        let mut dependent = sample_task("task-1");
+        dependent.depends_on = vec![CompanyTaskId::from("task-0")];
+        store.insert_task(&dependency).unwrap();
+        store.insert_task(&dependent).unwrap();
+        // Task inserted before the join table existed: no join rows, so
+        // the JSON list must still block the claim.
+        raw_sql(
+            &store,
+            "DELETE FROM company_task_deps WHERE task_id=?1",
+            dependent.id.as_str(),
+        );
+        let employee = EmployeeId::from("emp-1");
+        let run = RunId::from("run-1");
+        assert!(
+            !store
+                .claim_task(&dependent.id, &employee, &run, "t1", 100)
+                .unwrap()
+        );
+        assert!(
+            store
+                .claim_task(&dependency.id, &employee, &run, "t0", 100)
+                .unwrap()
+        );
+        assert!(
+            store
+                .settle_task(&dependency.id, "t0", TaskState::Done, None, None, None)
+                .unwrap()
+        );
+        assert!(
+            store
+                .claim_task(&dependent.id, &employee, &run, "t1", 100)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn renew_task_lease_guard() {
+        let (store, _dir) = open_store();
+        let task = sample_task("task-1");
+        store.insert_task(&task).unwrap();
+        assert!(
+            !store.renew_task_lease(&task.id, "good", 555).unwrap(),
+            "unclaimed task has no lease to renew"
+        );
+
+        let employee = EmployeeId::from("emp-1");
+        assert!(
+            store
+                .claim_task(&task.id, &employee, &RunId::from("run-1"), "good", 100)
+                .unwrap()
+        );
+        assert!(!store.renew_task_lease(&task.id, "wrong", 555).unwrap());
+        let stored = store.get_task(&task.id).unwrap().unwrap();
+        assert_eq!(
+            stored.checkout.expect("checkout").lease_expires_at_ms.get(),
+            100
+        );
+
+        assert!(store.renew_task_lease(&task.id, "good", 555).unwrap());
+        let stored = store.get_task(&task.id).unwrap().unwrap();
+        assert_eq!(
+            stored.checkout.expect("checkout").lease_expires_at_ms.get(),
+            555
+        );
+
+        assert!(
+            store
+                .settle_task(&task.id, "good", TaskState::InProgress, None, None, None)
+                .unwrap()
+        );
+        assert!(store.renew_task_lease(&task.id, "good", 777).unwrap());
+        let stored = store.get_task(&task.id).unwrap().unwrap();
+        assert_eq!(
+            stored.checkout.expect("checkout").lease_expires_at_ms.get(),
+            777
+        );
+
+        // Settling out of an owned state clears the checkout: no renewal.
+        assert!(
+            store
+                .settle_task(&task.id, "good", TaskState::Review, None, None, None)
+                .unwrap()
+        );
+        assert!(!store.renew_task_lease(&task.id, "good", 999).unwrap());
     }
 }

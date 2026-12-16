@@ -1503,7 +1503,9 @@
         "company/pause",
         "company/org/upsert",
         "company/employee/upsert",
-        "company/employee/set_enabled"
+        "company/employee/set_enabled",
+        "company/project/upsert",
+        "company/project/list"
       ],
       "type": "string"
     },
@@ -1583,12 +1585,19 @@
             "$ref": "#/$defs/Goal"
           },
           "type": "array"
+        },
+        "projects": {
+          "items": {
+            "$ref": "#/$defs/Project"
+          },
+          "type": "array"
         }
       },
       "required": [
         "departments",
         "employees",
-        "goals"
+        "goals",
+        "projects"
       ],
       "type": "object"
     },
@@ -1629,6 +1638,54 @@
       },
       "required": [
         "cancelled_runs"
+      ],
+      "type": "object"
+    },
+    "CompanyProjectListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "goal_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "CompanyProjectListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "projects": {
+          "items": {
+            "$ref": "#/$defs/Project"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "projects"
+      ],
+      "type": "object"
+    },
+    "CompanyProjectUpsertParams": {
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "$ref": "#/$defs/Project"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "type": "object"
+    },
+    "CompanyProjectUpsertResult": {
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "$ref": "#/$defs/Project"
+        }
+      },
+      "required": [
+        "project"
       ],
       "type": "object"
     },
@@ -4921,6 +4978,42 @@
       "enum": [
         "dev",
         "production"
+      ],
+      "type": "string"
+    },
+    "Project": {
+      "additionalProperties": false,
+      "properties": {
+        "goal_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "instructions_path": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ProjectState"
+        }
+      },
+      "required": [
+        "id",
+        "goal_id",
+        "name",
+        "instructions_path",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ProjectState": {
+      "enum": [
+        "active",
+        "paused",
+        "done"
       ],
       "type": "string"
     },

@@ -11,12 +11,13 @@ use std::sync::{
 
 use windagent_protocol::v3::{
     Budget, BudgetPeriod, BudgetScope, ChangeSetId, CompanySettings, CompanyStartParams,
-    CompanyTask, CompanyTaskId, DepartmentId, EmployeeId, Goal, GoalId, GoalState, ReviewVerdict,
-    RunId, RunState, SafeU64, TaskCheckout, TaskKind, TaskReview, TaskState, WorkspaceId,
+    CompanyTask, CompanyTaskId, DepartmentId, EmployeeId, Goal, GoalId, GoalState, Project,
+    ProjectId, ProjectState, ReviewVerdict, RunId, RunState, SafeU64, TaskCheckout, TaskKind,
+    TaskReview, TaskState, WorkspaceId,
 };
 use windagent_runtime_host::scheduler::company::{
-    ReviewOutcome, apply_review, claimable_task_for_employee, parse_employee_marker,
-    validate_company_start,
+    ReviewOutcome, apply_review, claimable_task_for_employee, finalize_ceo_plan,
+    parse_employee_marker, validate_company_start,
 };
 use windagent_runtime_host::scheduler::store::SchedulerStore;
 use windagent_runtime_host::scheduler::{Scheduler, SchedulerClock, SchedulerError};
@@ -124,12 +125,16 @@ fn company_start_refuses_without_background_budget() {
             Some(&enabled_company()),
         )
         .unwrap();
-    let (departments, employees, goals) = scheduler.company_org().unwrap();
+    let (departments, employees, goals, projects) = scheduler.company_org().unwrap();
     assert_eq!(departments.len(), 3);
     assert_eq!(employees.len(), 4);
     assert_eq!(goals.len(), 1);
     assert_eq!(goals[0].id, goal_id);
     assert_eq!(goals[0].state, GoalState::Active);
+    assert_eq!(projects.len(), 1);
+    assert_eq!(projects[0].goal_id, goal_id);
+    assert_eq!(projects[0].name, "Ship it");
+    assert_eq!(projects[0].state, ProjectState::Active);
 
     let tasks = scheduler.company_tasks(Some(&goal_id), None).unwrap();
     assert_eq!(tasks.len(), 1);
@@ -139,6 +144,7 @@ fn company_start_refuses_without_background_budget() {
         tasks[0].assignee.as_ref().map(|id| id.as_str()),
         Some("ceo")
     );
+    assert_eq!(tasks[0].project_id, Some(projects[0].id.clone()));
 
     let schedules = scheduler.store().list_schedules(None).unwrap();
     assert_eq!(schedules.len(), 4);
@@ -150,6 +156,102 @@ fn company_start_refuses_without_background_budget() {
             "marker {employee_id} must name a demo employee"
         );
     }
+}
+
+#[test]
+fn company_start_creates_default_project_and_ceo_tasks_carry_its_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let scheduler = Scheduler::open(
+        &dir.path().join("schedules.sqlite"),
+        Arc::new(FakeClock {
+            wall: AtomicI64::new(1_700_000_000_000),
+        }),
+    )
+    .unwrap();
+    let params = CompanyStartParams {
+        goal_title: "Ship it".to_string(),
+        goal_statement: "Deliver the thing".to_string(),
+    };
+    let goal_id = scheduler
+        .company_start(
+            &WorkspaceId::from("ws-1"),
+            &params,
+            &[background_budget()],
+            Some(&enabled_company()),
+        )
+        .unwrap();
+
+    // Default project, filterable by goal.
+    let projects = scheduler.company_projects(Some(&goal_id)).unwrap();
+    assert_eq!(projects.len(), 1);
+    let default_project = projects[0].clone();
+    assert_eq!(default_project.name, "Ship it");
+    assert_eq!(default_project.state, ProjectState::Active);
+    assert_eq!(scheduler.company_projects(None).unwrap(), projects);
+
+    // Project upsert validation: unknown goal and empty name refuse.
+    let mut bad_goal = default_project.clone();
+    bad_goal.id = ProjectId::from("proj-other");
+    bad_goal.goal_id = GoalId::from("goal-missing");
+    assert!(matches!(
+        scheduler.company_upsert_project(&bad_goal),
+        Err(SchedulerError::InvalidParams(_))
+    ));
+    let mut bad_name = default_project.clone();
+    bad_name.name = "  ".to_string();
+    assert!(matches!(
+        scheduler.company_upsert_project(&bad_name),
+        Err(SchedulerError::InvalidParams(_))
+    ));
+    // A valid second project for the goal round-trips through the list.
+    let second = Project {
+        id: ProjectId::from("proj-second"),
+        goal_id: goal_id.clone(),
+        name: "Second".to_string(),
+        instructions_path: "AGENTS.md".to_string(),
+        state: ProjectState::Active,
+    };
+    assert_eq!(scheduler.company_upsert_project(&second).unwrap(), second);
+    assert_eq!(scheduler.company_projects(Some(&goal_id)).unwrap().len(), 2);
+
+    // The CEO synthesis task carries the default project id, and the
+    // Work tasks the CEO plan creates inherit it.
+    let tasks = scheduler.company_tasks(Some(&goal_id), None).unwrap();
+    let ceo_task = tasks
+        .iter()
+        .find(|task| task.kind == TaskKind::Synthesis)
+        .expect("CEO synthesis task")
+        .clone();
+    assert_eq!(ceo_task.project_id, Some(default_project.id.clone()));
+    assert!(
+        scheduler
+            .store()
+            .claim_task(
+                &ceo_task.id,
+                &EmployeeId::from("ceo"),
+                &RunId::from("run-ceo"),
+                "ceo-token",
+                9_999_999_999,
+            )
+            .unwrap()
+    );
+    let claimed_ceo = scheduler.store().get_task(&ceo_task.id).unwrap().unwrap();
+    let plan = format!(
+        "```json\n{{\"goal_id\":\"{}\",\"tasks\":[{{\"key\":\"t1\",\"title\":\"Build it\",\"department\":\"eng\",\"brief\":\"do it\",\"acceptance\":[\"works\"],\"depends_on\":[]}}]}}\n```",
+        goal_id.as_str()
+    );
+    let created = finalize_ceo_plan(
+        scheduler.store(),
+        &claimed_ceo,
+        "ceo-token",
+        &plan,
+        1_700_000_001_000,
+    )
+    .unwrap();
+    assert_eq!(created.len(), 1);
+    let work = scheduler.store().get_task(&created[0]).unwrap().unwrap();
+    assert_eq!(work.project_id, Some(default_project.id.clone()));
+    assert_eq!(work.goal_id, goal_id);
 }
 
 #[test]

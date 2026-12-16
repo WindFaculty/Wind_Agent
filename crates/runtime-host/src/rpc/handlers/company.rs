@@ -1,17 +1,19 @@
 //! Company tier handlers (`company/*`): start a goal, read the org
-//! and tasks, upsert departments/employees with validation, toggle
-//! employee enablement, pause all company schedules/runs.
+//! and tasks, upsert departments/employees/projects with validation,
+//! toggle employee enablement, pause all company schedules/runs.
 
 use std::sync::Arc;
 
 use serde_json::Value;
 use windagent_protocol::v3::{
     COMPANY_EMPLOYEE_SET_ENABLED, COMPANY_EMPLOYEE_UPSERT, COMPANY_ORG_GET, COMPANY_ORG_UPSERT,
-    COMPANY_PAUSE, COMPANY_START, COMPANY_TASK_LIST, CompanyEmployeeSetEnabledParams,
-    CompanyEmployeeSetEnabledResult, CompanyEmployeeUpsertParams, CompanyEmployeeUpsertResult,
-    CompanyOrgGetParams, CompanyOrgGetResult, CompanyOrgUpsertParams, CompanyOrgUpsertResult,
-    CompanyPauseParams, CompanyPauseResult, CompanyStartParams, CompanyStartResult,
-    CompanyTaskListParams, CompanyTaskListResult, ErrorCode, SafeU64,
+    COMPANY_PAUSE, COMPANY_PROJECT_LIST, COMPANY_PROJECT_UPSERT, COMPANY_START, COMPANY_TASK_LIST,
+    CompanyEmployeeSetEnabledParams, CompanyEmployeeSetEnabledResult, CompanyEmployeeUpsertParams,
+    CompanyEmployeeUpsertResult, CompanyOrgGetParams, CompanyOrgGetResult, CompanyOrgUpsertParams,
+    CompanyOrgUpsertResult, CompanyPauseParams, CompanyPauseResult, CompanyProjectListParams,
+    CompanyProjectListResult, CompanyProjectUpsertParams, CompanyProjectUpsertResult,
+    CompanyStartParams, CompanyStartResult, CompanyTaskListParams, CompanyTaskListResult,
+    ErrorCode, SafeU64,
 };
 
 use super::{HandlerResult, HostContext, parse, to_value};
@@ -49,6 +51,12 @@ pub(crate) fn register(router: &mut Router) {
     });
     router.register(COMPANY_EMPLOYEE_SET_ENABLED, "runs", |ctx, params| {
         Box::pin(company_employee_set_enabled(ctx, params))
+    });
+    router.register(COMPANY_PROJECT_UPSERT, "runs", |ctx, params| {
+        Box::pin(company_project_upsert(ctx, params))
+    });
+    router.register(COMPANY_PROJECT_LIST, "runs", |ctx, params| {
+        Box::pin(company_project_list(ctx, params))
     });
 }
 
@@ -123,7 +131,7 @@ async fn company_start(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
 async fn company_org_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: CompanyOrgGetParams = parse(params)?;
-    let (departments, employees, goals) = ctx
+    let (departments, employees, goals, projects) = ctx
         .state()
         .scheduler
         .company_org()
@@ -132,6 +140,7 @@ async fn company_org_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
         departments,
         employees,
         goals,
+        projects,
     })
 }
 
@@ -174,6 +183,26 @@ async fn company_employee_upsert(ctx: Arc<HostContext>, params: Value) -> Handle
         .company_upsert_employee(&params.employee, &known_skills, &known_mcp, &known_acp)
         .map_err(scheduler_error)?;
     to_value(CompanyEmployeeUpsertResult { employee })
+}
+
+async fn company_project_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyProjectUpsertParams = parse(params)?;
+    let project = ctx
+        .state()
+        .scheduler
+        .company_upsert_project(&params.project)
+        .map_err(scheduler_error)?;
+    to_value(CompanyProjectUpsertResult { project })
+}
+
+async fn company_project_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: CompanyProjectListParams = parse(params)?;
+    let projects = ctx
+        .state()
+        .scheduler
+        .company_projects(params.goal_id.as_ref())
+        .map_err(scheduler_error)?;
+    to_value(CompanyProjectListResult { projects })
 }
 
 async fn company_employee_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResult {

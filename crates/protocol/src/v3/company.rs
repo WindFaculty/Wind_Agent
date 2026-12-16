@@ -15,6 +15,8 @@ pub const COMPANY_PAUSE: &str = "company/pause";
 pub const COMPANY_ORG_UPSERT: &str = "company/org/upsert";
 pub const COMPANY_EMPLOYEE_UPSERT: &str = "company/employee/upsert";
 pub const COMPANY_EMPLOYEE_SET_ENABLED: &str = "company/employee/set_enabled";
+pub const COMPANY_PROJECT_UPSERT: &str = "company/project/upsert";
+pub const COMPANY_PROJECT_LIST: &str = "company/project/list";
 
 // Mirrors `string_id!` in `common.rs` (that macro is not exported); keep the
 // expansion identical so company ids behave like every other v3 id.
@@ -348,6 +350,7 @@ pub struct CompanyOrgGetResult {
     pub departments: Vec<Department>,
     pub employees: Vec<EmployeeProfile>,
     pub goals: Vec<Goal>,
+    pub projects: Vec<Project>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -420,6 +423,35 @@ pub struct CompanyEmployeeSetEnabledResult {
     pub employee: EmployeeProfile,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyProjectUpsertParams {
+    pub project: Project,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyProjectUpsertResult {
+    pub project: Project,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyProjectListParams {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub goal_id: Option<GoalId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyProjectListResult {
+    pub projects: Vec<Project>,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -486,6 +518,16 @@ mod tests {
             state: GoalState::Active,
             created_ms: SafeU64::new(1_700_000_000_000),
             updated_ms: SafeU64::new(1_700_000_001_000),
+        }
+    }
+
+    fn sample_project() -> Project {
+        Project {
+            id: ProjectId::from("proj-1"),
+            goal_id: GoalId::from("goal-1"),
+            name: "Company tier".to_string(),
+            instructions_path: ".windagent/company/AGENTS.md".to_string(),
+            state: ProjectState::Active,
         }
     }
 
@@ -565,13 +607,7 @@ mod tests {
             path: "/engineering".to_string(),
             enabled: true,
         });
-        round_trip(&Project {
-            id: ProjectId::from("proj-1"),
-            goal_id: GoalId::from("goal-1"),
-            name: "Company tier".to_string(),
-            instructions_path: ".windagent/company/AGENTS.md".to_string(),
-            state: ProjectState::Active,
-        });
+        round_trip(&sample_project());
 
         let encoded = serde_json::to_value(sample_task()).expect("serializes");
         assert_eq!(encoded["state"], json!("in_progress"));
@@ -593,6 +629,7 @@ mod tests {
             departments: vec![],
             employees: vec![sample_employee()],
             goals: vec![sample_goal()],
+            projects: vec![sample_project()],
         });
         round_trip(&CompanyTaskListParams {
             goal_id: Some(GoalId::from("goal-1")),
@@ -633,11 +670,28 @@ mod tests {
         round_trip(&CompanyEmployeeSetEnabledResult {
             employee: sample_employee(),
         });
+        round_trip(&CompanyProjectUpsertParams {
+            project: sample_project(),
+        });
+        round_trip(&CompanyProjectUpsertResult {
+            project: sample_project(),
+        });
+        round_trip(&CompanyProjectListParams {
+            goal_id: Some(GoalId::from("goal-1")),
+        });
+        round_trip(&CompanyProjectListParams { goal_id: None });
+        round_trip(&CompanyProjectListResult {
+            projects: vec![sample_project()],
+        });
 
         // Optional params follow the house rule: absent is fine, null is not.
         assert!(serde_json::from_value::<CompanyTaskListParams>(json!({})).is_ok());
         assert!(
             serde_json::from_value::<CompanyTaskListParams>(json!({ "goal_id": null })).is_err()
+        );
+        assert!(serde_json::from_value::<CompanyProjectListParams>(json!({})).is_ok());
+        assert!(
+            serde_json::from_value::<CompanyProjectListParams>(json!({ "goal_id": null })).is_err()
         );
     }
 
@@ -654,6 +708,8 @@ mod tests {
                 ClientMethod::CompanyEmployeeSetEnabled,
                 COMPANY_EMPLOYEE_SET_ENABLED,
             ),
+            (ClientMethod::CompanyProjectUpsert, COMPANY_PROJECT_UPSERT),
+            (ClientMethod::CompanyProjectList, COMPANY_PROJECT_LIST),
         ] {
             assert_eq!(method.as_str(), wire);
             assert_eq!(
@@ -666,6 +722,8 @@ mod tests {
                     ClientMethod::CompanyOrgUpsert => "company/org/upsert",
                     ClientMethod::CompanyEmployeeUpsert => "company/employee/upsert",
                     ClientMethod::CompanyEmployeeSetEnabled => "company/employee/set_enabled",
+                    ClientMethod::CompanyProjectUpsert => "company/project/upsert",
+                    ClientMethod::CompanyProjectList => "company/project/list",
                     _ => unreachable!(),
                 }
             );
