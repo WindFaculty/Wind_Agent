@@ -4,6 +4,7 @@
 //! extend [`router`] with their own handlers.
 
 mod changeset;
+mod company;
 mod files;
 mod m3a;
 mod m3b;
@@ -67,6 +68,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, m3b::register_runs);
     register_group(&mut router, m3b::register_acp);
     register_group(&mut router, vm::register);
+    register_group(&mut router, company::register);
 
     #[cfg(feature = "g2-test-directives")]
     router.register(

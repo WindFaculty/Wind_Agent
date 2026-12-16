@@ -1897,6 +1897,49 @@ impl SchedulerStore {
         )? == 1)
     }
 
+    /// Settles a task that is waiting in `review` (its checkout was
+    /// cleared when it entered review, so `settle_task` cannot reach
+    /// it). Guarded by `state='review'` alone: exactly one review task
+    /// owns the decision at a time. `changeset_id`/`review` replace
+    /// only when provided.
+    pub fn settle_reviewed_task(
+        &self,
+        task_id: &CompanyTaskId,
+        new_state: TaskState,
+        changeset_id: Option<&str>,
+        review: Option<&TaskReview>,
+    ) -> StoreResult<bool> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE company_tasks SET state=?2, \
+             changeset_id=COALESCE(?3, changeset_id), \
+             review=COALESCE(?4, review), \
+             checkout_run_id=NULL, checkout_employee_id=NULL, \
+             checkout_claim_token=NULL, checkout_lease_expires_at_ms=NULL \
+             WHERE id=?1 AND state='review'",
+            params![
+                task_id.as_str(),
+                enum_text(&new_state)?,
+                changeset_id,
+                review.map(json_text),
+            ],
+        )? == 1)
+    }
+
+    /// Sends a task waiting in `review` back to `ready` for another work
+    /// attempt: replaces the brief (reviewer notes appended by the
+    /// caller), bumps `attempt` by one and clears any checkout.
+    pub fn requeue_reviewed_task(&self, task_id: &CompanyTaskId, brief: &str) -> StoreResult<bool> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE company_tasks SET state='ready', brief=?2, attempt=attempt+1, \
+             checkout_run_id=NULL, checkout_employee_id=NULL, \
+             checkout_claim_token=NULL, checkout_lease_expires_at_ms=NULL \
+             WHERE id=?1 AND state='review'",
+            params![task_id.as_str(), brief],
+        )? == 1)
+    }
+
     /// Tasks in `claimed`/`in_progress` whose checkout run row is missing
     /// or no longer queued/running/needs_approval return to `ready` with
     /// checkout cleared and `attempt + 1`.

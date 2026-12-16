@@ -9,6 +9,7 @@
 //! stalled (sleeping) executor is never double-run. Execution itself is
 //! behind [`RunExecutor`]; the real executor lands in phase H2.
 
+pub mod company;
 pub mod cron;
 pub mod executor;
 pub mod store;
@@ -311,7 +312,20 @@ impl Scheduler {
                 "windagent-runtime-host: scheduler recovery interrupted {interrupted} run(s)"
             );
         }
+        // Company tasks whose checkout run died with the previous host
+        // return to ready (attempt + 1) instead of stranding claimed.
+        let reconciled = scheduler.store.reconcile_tasks()?;
+        if reconciled > 0 {
+            eprintln!(
+                "windagent-runtime-host: scheduler recovery reconciled {reconciled} company task(s)"
+            );
+        }
         Ok(scheduler)
+    }
+
+    /// Direct store access for the company service helpers (Phase 1).
+    pub fn store(&self) -> &SchedulerStore {
+        &self.store
     }
 
     pub fn set_executor(&self, executor: Option<Arc<dyn RunExecutor>>) {

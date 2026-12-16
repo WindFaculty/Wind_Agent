@@ -487,6 +487,14 @@
       ],
       "type": "object"
     },
+    "AutonomyLevel": {
+      "enum": [
+        "ask_always",
+        "auto_inside_policy",
+        "unsupervised"
+      ],
+      "type": "string"
+    },
     "BackgroundSetEnabledParams": {
       "additionalProperties": false,
       "properties": {
@@ -1488,9 +1496,202 @@
         "vm/export",
         "vm/delete",
         "vm/log",
-        "vm/resolve_conflict"
+        "vm/resolve_conflict",
+        "company/start",
+        "company/org/get",
+        "company/task/list",
+        "company/pause"
       ],
       "type": "string"
+    },
+    "CompanyOrgGetParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "CompanyOrgGetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "departments": {
+          "items": {
+            "$ref": "#/$defs/Department"
+          },
+          "type": "array"
+        },
+        "employees": {
+          "items": {
+            "$ref": "#/$defs/EmployeeProfile"
+          },
+          "type": "array"
+        },
+        "goals": {
+          "items": {
+            "$ref": "#/$defs/Goal"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "departments",
+        "employees",
+        "goals"
+      ],
+      "type": "object"
+    },
+    "CompanyPauseParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "CompanyPauseResult": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelled_runs": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "cancelled_runs"
+      ],
+      "type": "object"
+    },
+    "CompanyStartParams": {
+      "additionalProperties": false,
+      "properties": {
+        "goal_statement": {
+          "type": "string"
+        },
+        "goal_title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "goal_title",
+        "goal_statement"
+      ],
+      "type": "object"
+    },
+    "CompanyStartResult": {
+      "additionalProperties": false,
+      "properties": {
+        "goal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "goal_id"
+      ],
+      "type": "object"
+    },
+    "CompanyTask": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptance": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "assignee": {
+          "type": "string"
+        },
+        "attempt": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "brief": {
+          "type": "string"
+        },
+        "changeset_id": {
+          "type": "string"
+        },
+        "checkout": {
+          "$ref": "#/$defs/TaskCheckout"
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "department_id": {
+          "type": "string"
+        },
+        "depends_on": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "goal_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/TaskKind"
+        },
+        "parent_id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "review": {
+          "$ref": "#/$defs/TaskReview"
+        },
+        "review_of": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "worktree_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "goal_id",
+        "kind",
+        "title",
+        "brief",
+        "acceptance",
+        "state",
+        "depends_on",
+        "attempt",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "CompanyTaskListParams": {
+      "additionalProperties": false,
+      "properties": {
+        "goal_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        }
+      },
+      "type": "object"
+    },
+    "CompanyTaskListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/CompanyTask"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tasks"
+      ],
+      "type": "object"
     },
     "ContentBlock": {
       "oneOf": [
@@ -1628,6 +1829,162 @@
       "required": [
         "backend",
         "model"
+      ],
+      "type": "object"
+    },
+    "Department": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent_id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "path",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "EmployeeHarness": {
+      "description": "How an employee's runs execute: the native host agent, or an external\nACP agent (`agent_id` is the ACP registry/agent id).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "native",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "agent_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "acp",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "agent_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EmployeeProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "acp_agents": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "autonomy": {
+          "$ref": "#/$defs/AutonomyLevel"
+        },
+        "connector_accounts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "department_id": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "execution": {
+          "$ref": "#/$defs/SessionExecution"
+        },
+        "harness": {
+          "$ref": "#/$defs/EmployeeHarness"
+        },
+        "id": {
+          "type": "string"
+        },
+        "max_parallel_runs": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "mcp_servers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "model_policy": {
+          "$ref": "#/$defs/ModelPolicy"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reports_to": {
+          "type": "string"
+        },
+        "role_template": {
+          "type": "string"
+        },
+        "skills": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "vm": {
+          "$ref": "#/$defs/VmSettings"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "title",
+        "department_id",
+        "role_template",
+        "harness",
+        "model_policy",
+        "skills",
+        "mcp_servers",
+        "acp_agents",
+        "connector_accounts",
+        "execution",
+        "max_parallel_runs",
+        "autonomy",
+        "enabled",
+        "created_ms",
+        "updated_ms"
       ],
       "type": "object"
     },
@@ -2330,6 +2687,61 @@
         "changeset_id"
       ],
       "type": "object"
+    },
+    "Goal": {
+      "additionalProperties": false,
+      "properties": {
+        "created_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "done_criteria": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "parent_id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/GoalState"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "statement",
+        "done_criteria",
+        "owner",
+        "state",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "GoalState": {
+      "enum": [
+        "active",
+        "paused",
+        "done",
+        "failed"
+      ],
+      "type": "string"
     },
     "GpuInfo": {
       "additionalProperties": false,
@@ -4009,6 +4421,42 @@
       ],
       "type": "object"
     },
+    "ModelPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "default_model": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "free_first": {
+          "type": "boolean"
+        },
+        "light": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "standard": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "strong": {
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "free_first",
+        "light",
+        "standard",
+        "strong"
+      ],
+      "type": "object"
+    },
     "ModelPrice": {
       "additionalProperties": false,
       "description": "Decimal strings avoid floating-point drift in prices.",
@@ -4611,6 +5059,34 @@
         "conflict"
       ],
       "type": "string"
+    },
+    "ReviewVerdict": {
+      "enum": [
+        "approved",
+        "changes_requested",
+        "escalated"
+      ],
+      "type": "string"
+    },
+    "ReviewedCriterion": {
+      "additionalProperties": false,
+      "properties": {
+        "criterion": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "met": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "criterion",
+        "met",
+        "evidence"
+      ],
+      "type": "object"
     },
     "RewindScope": {
       "enum": [
@@ -7129,6 +7605,96 @@
       "enum": [
         "app_data",
         "workspace"
+      ],
+      "type": "string"
+    },
+    "TaskCheckout": {
+      "additionalProperties": false,
+      "properties": {
+        "claim_token": {
+          "type": "string"
+        },
+        "employee_id": {
+          "type": "string"
+        },
+        "lease_expires_at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "employee_id",
+        "claim_token",
+        "lease_expires_at_ms"
+      ],
+      "type": "object"
+    },
+    "TaskKind": {
+      "enum": [
+        "work",
+        "review",
+        "synthesis"
+      ],
+      "type": "string"
+    },
+    "TaskReview": {
+      "additionalProperties": false,
+      "properties": {
+        "blocking": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "criteria": {
+          "items": {
+            "$ref": "#/$defs/ReviewedCriterion"
+          },
+          "type": "array"
+        },
+        "decided_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "non_blocking": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reviewer": {
+          "type": "string"
+        },
+        "reviewer_model": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "verdict": {
+          "$ref": "#/$defs/ReviewVerdict"
+        }
+      },
+      "required": [
+        "reviewer",
+        "verdict",
+        "criteria",
+        "blocking",
+        "non_blocking",
+        "decided_ms"
+      ],
+      "type": "object"
+    },
+    "TaskState": {
+      "enum": [
+        "backlog",
+        "ready",
+        "blocked",
+        "claimed",
+        "in_progress",
+        "review",
+        "done",
+        "failed",
+        "cancelled"
       ],
       "type": "string"
     },
