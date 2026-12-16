@@ -1491,3 +1491,169 @@ async fn system_prompt_is_stable_within_a_turn_after_agents_md_changes() {
         requests[3].system
     );
 }
+
+// M4 P5.6: candidate_select qua đường loop thật với fake VM - matrix theo
+// thứ tự checkout/probe, pristine một lần, khôi phục branch gốc ở cuối.
+#[tokio::test]
+async fn candidate_select_runs_matrix_in_fake_vm_and_restores_branch() {
+    use std::sync::Mutex;
+
+    use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
+
+    struct CandidateGuest {
+        commands: Arc<Mutex<Vec<String>>>,
+        current: Arc<Mutex<String>>,
+    }
+
+    impl CandidateGuest {
+        fn outcome(exit_code: i32, stdout: &str) -> VmExecOutcome {
+            VmExecOutcome {
+                exit_code: Some(exit_code),
+                stdout: stdout.as_bytes().to_vec(),
+                stderr: Vec::new(),
+                truncated: false,
+                timed_out: false,
+                cancelled: false,
+                rejected: false,
+                duration: Duration::ZERO,
+                sync_note: None,
+            }
+        }
+    }
+
+    impl VmExec for CandidateGuest {
+        fn exec<'a>(
+            &'a self,
+            request: VmExecRequest,
+            _: tokio_util::sync::CancellationToken,
+        ) -> futures_util::future::BoxFuture<'a, Result<VmExecOutcome, String>> {
+            let command = request.command.clone();
+            self.commands
+                .lock()
+                .expect("commands lock")
+                .push(command.clone());
+            let outcome = if command == "git status --short" {
+                Self::outcome(0, "")
+            } else if command.contains("HEAD=%s") {
+                Self::outcome(
+                    0,
+                    "HEAD=1111111111111111111111111111111111111111\nBRANCH=main\n",
+                )
+            } else if command.contains("git diff --numstat") {
+                Self::outcome(0, "2\t1\tsrc/a.rs\n")
+            } else if command.starts_with("git checkout") {
+                let guest = command
+                    .split_whitespace()
+                    .filter_map(|token| {
+                        let token = token.trim_matches('\'');
+                        (!token.is_empty() && !matches!(token, "git" | "checkout" | "--quiet"))
+                            .then(|| token.to_string())
+                    })
+                    .next_back()
+                    .unwrap_or_default();
+                *self.current.lock().expect("current lock") = guest;
+                Self::outcome(0, "")
+            } else {
+                let current = self.current.lock().expect("current lock").clone();
+                match current.as_str() {
+                    "base-ref" => Self::outcome(1, "red on pristine\n"),
+                    "candidate-b" => Self::outcome(1, "still red\n"),
+                    _ => Self::outcome(0, "probe ok\n"),
+                }
+            };
+            Box::pin(async move { Ok(outcome) })
+        }
+
+        fn guest_cwd(&self, _: &std::path::Path) -> String {
+            "/tmp/work".into()
+        }
+    }
+
+    let fixture = fixture(&[("src/a.rs", "x\n")]);
+    // candidate_select chỉ có trong hồ sơ Autonomous: phiên Normal bị lọc
+    // khỏi registry ngay lúc dựng (đúng như tool không tồn tại ở đó).
+    let session = Session::create(SessionParams {
+        workspace: fixture.workspace.clone(),
+        model_ref: model_ref("mock-1"),
+        title: Some("candidate-select".to_string()),
+        kind: windagent_store::SessionKind::Main,
+        parent_session_id: None,
+        sink: Arc::new(windagent_agent::MemorySink::new()),
+        workspace_sink: Arc::new(windagent_agent::MemoryWorkspaceSink::new()),
+        log_path: Some(fixture.log_path.clone()),
+        log_dir: None,
+        record_workspace_id: None,
+        context_window: Some(128_000),
+        max_steps: None,
+        summary_model: None,
+        mode: Some(windagent_protocol::v3::SessionMode::Autonomous),
+        context: None,
+    })
+    .await
+    .expect("autonomous session");
+    let commands = Arc::new(Mutex::new(Vec::new()));
+    session.set_vm_exec(Arc::new(CandidateGuest {
+        commands: Arc::clone(&commands),
+        current: Arc::new(Mutex::new("main".to_string())),
+    }));
+    let gateway = ScriptedGateway::new();
+    gateway.push(tool_calls(&[(
+        "candidate_select",
+        json!({
+            "candidates": [
+                {"label": "A", "git_ref": "candidate-a"},
+                {"label": "B", "git_ref": "candidate-b"}
+            ],
+            "probes": [{"id": "R1", "command": "python3 /tmp/probe_r1.py"}],
+            "pristine": "base-ref"
+        }),
+    )]));
+    // Autonomous finish pipeline bounce câu trả lời trần tới khi hết lượt
+    // (submit nudge + workflow/review caps); lặp lại cùng text cho qua.
+    for _ in 0..8 {
+        gateway.push(text_reply("theo winner A"));
+    }
+
+    let turn = session
+        .prompt(prompt_text(&session), None)
+        .await
+        .expect("prompt");
+    let outcome = session
+        .run_turn(&turn, Arc::new(gateway.clone()))
+        .await
+        .expect("turn");
+    assert_eq!(outcome.state, TurnState::Completed);
+
+    let text = request_text(&gateway.requests()[1]);
+    assert!(text.contains("CANDIDATE_SELECT winner=A"), "{text}");
+    assert!(
+        text.contains("CANDIDATE_SELECT winner=A\nCANDIDATE_SELECT applied="),
+        "applied line must follow winner: {text}"
+    );
+
+    let recorded = commands.lock().expect("commands").clone();
+    let checkout_a = recorded
+        .iter()
+        .position(|command| command.contains("git checkout") && command.contains("candidate-a"))
+        .expect("checkout A");
+    let checkout_b = recorded
+        .iter()
+        .position(|command| command.contains("git checkout") && command.contains("candidate-b"))
+        .expect("checkout B");
+    let checkout_pristine = recorded
+        .iter()
+        .position(|command| command.contains("git checkout") && command.contains("base-ref"))
+        .expect("checkout pristine");
+    let restore = recorded
+        .iter()
+        .rposition(|command| command.contains("git checkout") && command.contains("main"))
+        .expect("restore branch");
+    assert!(checkout_a < checkout_b && checkout_b < checkout_pristine);
+    assert!(checkout_pristine < restore, "{recorded:?}");
+    assert!(
+        recorded
+            .last()
+            .is_some_and(|command| command.contains("'main'")),
+        "lệnh guest cuối phải khôi phục branch gốc: {recorded:?}"
+    );
+}

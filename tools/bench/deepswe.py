@@ -661,6 +661,8 @@ def agent_prompt(task: dict) -> str:
         "-> verify with run_tests/run_probe (green, unmasked, after the last edit) -> "
         "request_review -> submit. A row counts as completed only when its probe ran "
         "green after the last edit; the turn finishes only when submit is accepted.\n"
+        "If two readings of a spec sentence are defensible and budget remains, fork both as "
+        "commits and call `candidate_select` rather than guessing.\n"
         "Before acting, call activate_skill for repo-orientation, spec-to-checklist and "
         "test-first-bugfix. Before finishing, call activate_skill for "
         "verification-before-completion and requesting-review.\n"
