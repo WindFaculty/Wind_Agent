@@ -4,9 +4,11 @@
 //! allow/warn/block trên `(tool, canonical args)`.
 //!
 //! Mặc định warn ở 3 lần giống hệt liên tiếp, block ở 5; chu kỳ period 2-3
-//! lặp ít nhất 4 lần trong 12 fingerprint gần nhất cũng block. `todo_write`,
-//! `run_probe` và `run_tests` chỉ warn, không bao giờ block (chạy lại kiểm
-//! chứng là hợp lệ); `submit` không được miễn.
+//! lặp ít nhất 4 lần trong 12 fingerprint gần nhất cũng block. `run_probe`
+//! và `run_tests` chỉ warn, không bao giờ block (chạy lại kiểm chứng là hợp
+//! lệ); `submit` không được miễn. `todo_write` cũng không được miễn: gửi lại
+//! đúng danh sách cũ không đổi gì (smoke run VM thật 2026-12-16: 14+ lần
+//! liên tiếp cùng một danh sách, không bao giờ bị chặn).
 
 use std::collections::VecDeque;
 
@@ -22,7 +24,7 @@ const HISTORY_WINDOW: usize = 12;
 const CYCLE_MIN_REPEATS: usize = 4;
 
 /// Tool chỉ bị warn, không block (overlap decision M4).
-pub const WARN_ONLY_TOOLS: &[&str] = &["todo_write", "run_probe", "run_tests"];
+pub const WARN_ONLY_TOOLS: &[&str] = &["run_probe", "run_tests"];
 
 #[must_use]
 pub fn is_warn_only(tool: &str) -> bool {
@@ -123,6 +125,13 @@ impl RepeatDecision {
                  the previous calls already returned their results.",
                 cycle.join(" -> ")
             ),
+            Self::Block { tool, .. } if tool == "todo_write" => {
+                "Repetition limit reached for todo_write: you sent the identical list again \
+                 and it was not applied. Every problem named in the last todo_write result \
+                 still stands - fix those rows (e.g. add the `probe`/`expected` fields it asks for) \
+                 or continue with another tool."
+                    .to_string()
+            }
             Self::Block { tool, .. } => format!(
                 "Repetition limit reached for {tool} with identical arguments. \
                  Change the arguments or the tool - the previous call already returned its result."
@@ -378,6 +387,22 @@ mod tests {
         assert!(guard.observe("grep", &json!({"pattern": "y"})).is_allow());
         assert!(guard.observe("read_file", &args).is_allow());
         assert!(guard.observe("read_file", &args).is_allow());
+    }
+
+    #[test]
+    fn identical_todo_write_blocks_with_its_own_message() {
+        let mut guard = RepeatGuard::new(5);
+        let args = json!({"items": [{"id": "R1", "kind": "spec", "text": "x"}]});
+        let seen: Vec<RepeatDecision> =
+            (0..5).map(|_| guard.observe("todo_write", &args)).collect();
+        assert!(matches!(seen[2], RepeatDecision::Warn { .. }), "{seen:?}");
+        assert!(seen[4].is_block(), "{seen:?}");
+        let message = seen[4].message();
+        assert!(message.contains("todo_write"), "{message}");
+        assert!(message.contains("`probe`/`expected`"), "{message}");
+        // A changed list is a new streak and runs.
+        let changed = json!({"items": [{"id": "R1", "kind": "spec", "text": "y"}]});
+        assert!(guard.observe("todo_write", &changed).is_allow());
     }
 
     #[test]
