@@ -15,6 +15,11 @@ The spec says WHAT must be true. Your next steps go in `todo_write` (skill
 
 ## Row contract (`spec_write` rows)
 
+A new row goes under `rows` and must carry `id`, `expected`, `probe` and
+`kind` in the same object (`spec_ref` too when it comes from a task sentence);
+a new row without `expected` or `probe` is rejected. Write the fields in this
+order: `id`, `spec_ref`, `expected`, `probe`, `kind`.
+
 - `id`: stable `S1`, `S2`, ... (max 16 chars). Reuse it on every patch.
 - `spec_ref`: the spec sentence quoted verbatim (max 200 chars; quote the
   clause that matters, not the paragraph).
@@ -30,10 +35,10 @@ The spec says WHAT must be true. Your next steps go in `todo_write` (skill
   continuation/trim; `namespace` needs eval/repr/namespace; `error` needs an
   error form in `expected`; `api`/`entry` need a spec identifier in `probe`;
   `unsupported` needs `expected` to say raise/error/panic/unchanged/must not;
-  `interaction` needs two spec identifiers in `text`; `regression` needs `test`
-  in `probe`.
-- `text` (optional): `WHEN <trigger> THEN <outcome>`, one line. Leave it out
-  when `spec_ref` + `expected` already say it - the runtime fills it in.
+  `interaction` needs two spec identifiers in `spec_ref` or `expected`;
+  `regression` needs `test` in `probe`.
+- There is no free-text field: the row title is derived from `spec_ref` or
+  `expected`. Reasoning, notes and plans never go into a row.
 - `status`: `pending | in_progress | completed | blocked | cancelled`. A
   `completed` row needs `probe` + `expected` and a green run after the last
   edit. `blocked` needs a `reason`.
@@ -48,11 +53,12 @@ or masked probe, `completed` without probe/expected) is rejected alone.
 `spec_write` merges by `id`. Send only what changed:
 
 - add rows: `{"rows":[{"id":"S3","spec_ref":"...","expected":"...","probe":"...","kind":"error"}]}`
-- mark progress: `{"rows":[{"id":"S1","status":"completed"}]}`
-- fix one field: `{"rows":[{"id":"S2","probe":"python3 /tmp/probe-s2.py"}]}`
+- mark progress: `{"update":[{"id":"S1","status":"completed"}]}`
+- fix one field: `{"update":[{"id":"S2","probe":"python3 /tmp/probe-s2.py"}]}`
 - clear a field: send it as `""`; drop a row: `{"remove":["S4"]}`
 
-Resending the whole spec to flip one status wastes the budget the task needs.
+Resending rows that did not change is refused: it wastes the budget the task
+needs.
 
 ## Worked example (copy the shape, not the values)
 
@@ -65,7 +71,7 @@ Task sentence: "`parse_config(text, default=0)` returns `0` when the option valu
 1. `write_file` the asserting probe to `/tmp/probe-s1.py` (assert the value from `expected`).
 2. Before the fix: `run_probe` with the SAME probe text - `{"probe":"python3 /tmp/probe-s1.py","expect":"red"}`.
 3. After the fix: `run_probe` with the same text and the default `expect`
-   (`red_then_green`), then `{"rows":[{"id":"S1","status":"completed"}]}`.
+   (`red_then_green`), then `{"update":[{"id":"S1","status":"completed"}]}`.
 
 These rows are also the probe registry `candidate_select` consumes when
 `probes` is omitted - it runs each row's `probe` on every candidate and once

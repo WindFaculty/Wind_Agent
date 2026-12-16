@@ -312,7 +312,9 @@ async fn spec_write_rejects_blocked_without_reason_and_cuts_over_cap_fields() {
                 "id": "S1",
                 "status": "blocked",
                 "kind": "spec",
-                "spec_ref": "WHEN x THEN y must work"
+                "spec_ref": "WHEN x THEN y must work",
+                "expected": "y",
+                "probe": "cargo test -q case_blocked"
             },
             {
                 "id": "S2",
@@ -334,6 +336,82 @@ async fn spec_write_rejects_blocked_without_reason_and_cuts_over_cap_fields() {
     let pinned = context::pinned_state(&session.items().expect("items"));
     assert_eq!(pinned.spec.len(), 1, "{pinned:?}");
     assert_eq!(pinned.spec[0].text.chars().count(), 200);
+}
+
+#[tokio::test]
+async fn spec_write_new_rows_need_expected_and_probe_and_update_needs_a_known_id() {
+    let fixture = fixture(&[("README.md", "hello\n")]);
+    let session = autonomous_session(&fixture).await;
+
+    let (text, is_error) = run_tool(
+        &session,
+        "WHEN x THEN y must work",
+        &[(
+            "spec_write",
+            json!({
+                "rows": [
+                    {"id": "S1", "spec_ref": "WHEN x THEN y must work", "kind": "spec",
+                     "text": "WHEN x THEN y; expected y; probe later"},
+                    {"id": "S2", "expected": "y", "probe": "cargo test -q case_two",
+                     "kind": "regression"}
+                ],
+                "update": [{"id": "S9", "status": "completed"}]
+            }),
+        )],
+    )
+    .await;
+
+    assert!(!is_error, "{text}");
+    assert!(text.contains("Applied S2."), "{text}");
+    assert!(
+        text.contains("row S1 is new but lacks `expected` and `probe`"),
+        "{text}"
+    );
+    assert!(text.contains("update: no spec row `S9`"), "{text}");
+    let pinned = context::pinned_state(&session.items().expect("items"));
+    let ids: Vec<&str> = pinned.spec.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, vec!["S2"], "{pinned:?}");
+}
+
+#[tokio::test]
+async fn spec_write_refuses_a_resend_that_changes_nothing() {
+    let fixture = fixture(&[("README.md", "hello\n")]);
+    let session = autonomous_session(&fixture).await;
+    let long_text = "x".repeat(400);
+    let rows = json!({"rows": [{"id": "S1", "expected": "y", "probe": "cargo test -q case_one",
+                                "kind": "regression", "text": long_text}]});
+
+    let (text, is_error) = run_tool(
+        &session,
+        "WHEN x THEN y must work",
+        &[("spec_write", rows.clone()), ("spec_write", rows)],
+    )
+    .await;
+
+    assert!(is_error, "{text}");
+    assert!(text.contains("spec_write changed nothing"), "{text}");
+    assert!(text.contains("use `update`"), "{text}");
+    assert_eq!(accepted_results(&session, "spec_write").len(), 1, "{text}");
+}
+
+#[test]
+fn spec_write_schema_requires_the_verification_fields_inline() {
+    let registry = windagent_agent::ToolRegistry::m1();
+    let spec = registry
+        .specs_for(windagent_agent::tools::ToolProfile::Autonomous)
+        .into_iter()
+        .find(|spec| spec.name == "spec_write")
+        .expect("spec_write advertised");
+    let schema = spec.parameters.to_string();
+    assert!(!schema.contains("$ref"), "{schema}");
+    assert!(!schema.contains("$defs"), "{schema}");
+    let row = &spec.parameters["properties"]["rows"]["items"];
+    assert_eq!(row["required"], json!(["id", "expected", "probe", "kind"]));
+    assert!(row["properties"].get("text").is_none(), "{schema}");
+    assert!(
+        spec.parameters["properties"]["update"]["items"]["properties"]["status"].is_object(),
+        "{schema}"
+    );
 }
 
 #[tokio::test]

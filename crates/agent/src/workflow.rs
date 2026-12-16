@@ -316,6 +316,9 @@ pub struct SpecWriteParams {
     /// Rows to add (new id) or patch (existing id). Send only what changes.
     #[serde(default)]
     pub rows: Vec<SpecRowPatch>,
+    /// Patches of existing rows by id (status changes, field fixes).
+    #[serde(default)]
+    pub update: Vec<SpecRowPatch>,
     /// Ids of rows to delete.
     #[serde(default)]
     pub remove: Vec<String>,
@@ -414,10 +417,17 @@ fn spec_row_problems(row: &ChecklistRow) -> Vec<String> {
 /// dựng lại dùng chung để luôn ra cùng một spec). Trường quá trần bị cắt
 /// (probe thì không: cắt lệnh đổi nghĩa của nó); hàng có lỗi cứng bị từ
 /// chối và giữ bản cũ; hàng không có `text` nhận text suy từ `spec_ref`,
-/// `expected` hoặc chính id.
+/// `expected` hoặc chính id. Hàng MỚI (id chưa có) phải mang `expected` và
+/// `probe` ngay khi thêm; `update` chỉ vá hàng đã có (phân tích smoke run
+/// 2026-12-16: model bỏ sót trường tuỳ chọn và dồn kết quả vào `text`).
 pub fn apply_spec_patch(rows: &mut Vec<ChecklistRow>, patch: &SpecWriteParams) -> SpecApply {
     let mut report = SpecApply::default();
-    for (index, entry) in patch.rows.iter().enumerate() {
+    let entries = patch
+        .rows
+        .iter()
+        .map(|entry| (entry, false))
+        .chain(patch.update.iter().map(|entry| (entry, true)));
+    for (index, (entry, is_update)) in entries.enumerate() {
         let id = entry.id.trim();
         if id.is_empty() {
             report.rejected.push(format!(
@@ -436,6 +446,30 @@ pub fn apply_spec_patch(rows: &mut Vec<ChecklistRow>, patch: &SpecWriteParams) -
             continue;
         }
         let existing = rows.iter().position(|row| row.id == id);
+        if existing.is_none() && is_update {
+            report.rejected.push(format!(
+                "update: no spec row `{id}`: add it under `rows` with `id`, `expected`, `probe` and `kind` first."
+            ));
+            continue;
+        }
+        if existing.is_none() {
+            let filled =
+                |value: &Option<String>| value.as_deref().is_some_and(|v| !v.trim().is_empty());
+            let mut missing = Vec::new();
+            if !filled(&entry.expected) {
+                missing.push("`expected`");
+            }
+            if !filled(&entry.probe) {
+                missing.push("`probe`");
+            }
+            if !missing.is_empty() {
+                report.rejected.push(format!(
+                    "row {id} is new but lacks {}: a new row needs `id`, `expected` (the exact result, not in `text`), `probe` and `kind` in the same object.",
+                    missing.join(" and ")
+                ));
+                continue;
+            }
+        }
         if existing.is_none() && rows.len() >= MAX_ROWS {
             report.rejected.push(format!(
                 "row {id}: the spec already has {MAX_ROWS} rows: merge or remove rows before adding more."
@@ -1100,7 +1134,9 @@ fn kind_fix(row_id: &str, kind: RowKind) -> String {
             "mention a whitespace token (space / tab / whitespace / header / continuation / trim) in `text`, `expected` or `spec_ref`"
         }
         RowKind::Namespace => "mention eval / repr / namespace in `text`, `expected` or `spec_ref`",
-        RowKind::Interaction => "name at least two spec identifiers from the task in `text`",
+        RowKind::Interaction => {
+            "name at least two spec identifiers from the task in `spec_ref` or `expected`"
+        }
         RowKind::Regression => "set `probe` to a test command (it must contain `test`)",
     };
     format!("row {row_id} kind `{label}` is invalid: {fix}.")
@@ -1841,10 +1877,16 @@ fn kind_is_invalid(row: &ChecklistRow, task: Option<&str>, anchors: &[String]) -
         }
         RowKind::Namespace => !contains_any(&combined, &["eval", "repr", "namespace"]),
         RowKind::Interaction => {
+            let haystack = format!(
+                "{} {} {}",
+                row.text,
+                row.spec_ref.as_deref().unwrap_or_default(),
+                row.expected.as_deref().unwrap_or_default()
+            );
             task.is_some()
                 && anchors
                     .iter()
-                    .filter(|anchor| row.text.contains(anchor.as_str()))
+                    .filter(|anchor| haystack.contains(anchor.as_str()))
                     .count()
                     < 2
         }
@@ -1936,7 +1978,7 @@ impl WorkflowState {
                 key: Self::sorted_key("open", &self.open_rows),
                 text: format!(
                     "Open spec rows: {}. Run each probe green and unmasked, then mark \
-                     the row `completed` with `spec_write` (e.g. {{\"rows\":[{{\"id\":\"S1\",\"status\":\"completed\"}}]}}), \
+                     the row `completed` with `spec_write` (e.g. {{\"update\":[{{\"id\":\"S1\",\"status\":\"completed\"}}]}}), \
                      or `blocked` with a `reason`, or `cancelled`.",
                     entries.join(", ")
                 ),

@@ -957,8 +957,8 @@ _SPEC_FIELDS = ("text", "spec_ref", "expected", "probe", "kind", "status",
 
 
 def _spec_patch_rows(calls: dict, results: list) -> list[dict] | None:
-    """Replay every successful spec_write call (merge by id, an empty string
-    clears a field, `remove` drops ids), mirroring the runtime's
+    """Replay every successful spec_write call (`rows` then `update`, merged
+    by id; an empty string clears a field; `remove` drops ids), mirroring the runtime's
     apply_spec_patch closely enough for metrics and the selector: a row the
     runtime would reject (completed without probe/expected, blocked without
     reason, probe over 1,000 chars or masked) keeps its previous version.
@@ -971,12 +971,20 @@ def _spec_patch_rows(calls: dict, results: list) -> list[dict] | None:
         if tool != "spec_write" or res is None or res["is_error"]:
             continue
         seen = True
-        for entry in args.get("rows") or []:
+        entries = [(e, False) for e in args.get("rows") or []] + \
+                  [(e, True) for e in args.get("update") or []]
+        for entry, is_update in entries:
             if not isinstance(entry, dict):
                 continue
             row_id = str(entry.get("id") or "").strip()
             if not row_id or len(row_id) > 16:
                 continue
+            if row_id not in rows:
+                # `update` only patches existing rows; a new row must carry
+                # `expected` and `probe` (runtime apply_spec_patch).
+                if is_update or not str(entry.get("expected") or "").strip() \
+                        or not str(entry.get("probe") or entry.get("verify") or "").strip():
+                    continue
             row = dict(rows.get(row_id) or {"id": row_id, "status": "pending"})
             if "verify" in entry and "probe" not in entry:
                 entry = {**entry, "probe": entry["verify"]}

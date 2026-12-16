@@ -7,17 +7,99 @@
 //! `workflow::spec_rows` nên không cần lưu trữ mới.
 
 use futures_util::future::BoxFuture;
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::Value;
 use windagent_protocol::v3::ToolKind;
 
 use crate::tools::todo::task_text;
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tools::{
+    DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, inline_schema_refs, params_schema,
+};
 use crate::verification::{session_edited_paths, session_evidence_entries};
 use crate::workflow::{
-    ChecklistRow, SpecWriteParams, TodoEntry, apply_spec_patch, spec_rows, validate_rows,
+    ChecklistRow, RowKind, SpecWriteParams, TodoEntry, TodoStatus, apply_spec_patch, spec_rows,
+    validate_rows,
 };
 
 pub struct SpecWrite;
+
+// Một hàng spec mới như schema quảng bá: mọi trường kiểm chứng đều bắt buộc
+// ngay khi thêm. Phân tích smoke run 2026-12-16: schema xếp trường theo bảng
+// chữ cái và để `expected` tuỳ chọn, model mở đầu bằng `id` rồi không bao
+// giờ viết `expected`, dồn kết quả và cả suy nghĩ nháp vào `text`. (Comment
+// thường, không phải doc: doc của struct sẽ lọt vào schema gửi model.)
+#[allow(dead_code)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SpecNewRow {
+    /// Stable spec row id (S1, S2, ...).
+    #[schemars(length(max = 16))]
+    id: String,
+    /// The task sentence this row checks, quoted verbatim.
+    #[schemars(length(max = 200))]
+    #[serde(default)]
+    spec_ref: Option<String>,
+    /// The exact observable result, derived from the spec before running anything.
+    #[schemars(length(max = 300))]
+    expected: String,
+    /// The exact asserting command; it exits non-zero when the behaviour is wrong.
+    #[schemars(length(max = 1000))]
+    probe: String,
+    /// What the row checks: spec, falsy, whitespace, namespace, error, api, entry, unsupported, interaction or regression.
+    kind: RowKind,
+}
+
+// Bản vá một hàng đã có, theo id: chỉ các trường đổi.
+#[allow(dead_code)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SpecRowUpdate {
+    /// Id of an existing spec row.
+    id: String,
+    /// pending, in_progress, completed (needs a green probe run after the last edit), blocked (needs reason) or cancelled.
+    #[serde(default)]
+    status: Option<TodoStatus>,
+    /// Corrected exact result (empty string clears it).
+    #[schemars(length(max = 300))]
+    #[serde(default)]
+    expected: Option<String>,
+    /// Corrected asserting command.
+    #[schemars(length(max = 1000))]
+    #[serde(default)]
+    probe: Option<String>,
+    #[schemars(length(max = 200))]
+    #[serde(default)]
+    spec_ref: Option<String>,
+    /// Corrected row kind.
+    #[serde(default)]
+    kind: Option<RowKind>,
+    /// Required when the status is blocked.
+    #[schemars(length(max = 200))]
+    #[serde(default)]
+    reason: Option<String>,
+    /// Only when a failing probe is impossible: why, in one line.
+    #[schemars(length(max = 200))]
+    #[serde(default)]
+    exemption: Option<String>,
+}
+
+// Schema quảng bá của `spec_write` (parse vẫn dùng `SpecWriteParams`
+// khoan dung hơn, nhận cả `text` của lời gọi cũ).
+#[allow(dead_code)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SpecWriteSchema {
+    /// New rows, each complete.
+    #[serde(default)]
+    rows: Vec<SpecNewRow>,
+    /// Patches of existing rows by id, only the fields that change.
+    #[serde(default)]
+    update: Vec<SpecRowUpdate>,
+    /// Ids of rows to delete.
+    #[serde(default)]
+    remove: Vec<String>,
+}
 
 fn row_entry(row: &ChecklistRow) -> TodoEntry {
     TodoEntry {
@@ -38,8 +120,8 @@ impl Tool for SpecWrite {
         static MANIFEST: std::sync::OnceLock<ToolManifest> = std::sync::OnceLock::new();
         MANIFEST.get_or_init(|| ToolManifest {
             name: "spec_write".to_string(),
-            description: "Write the target spec: the behaviours this task must deliver, each one verifiable. Send only rows that change: a new `id` adds a row, an existing `id` patches just the fields you send (an empty string clears a field); `remove` deletes rows by id. Each row: `id` (S1, S2, ...), `spec_ref` one task sentence quoted verbatim (max 200 chars), `expected` the exact observable result derived from the spec before you run anything (max 300), `probe` the exact asserting command that exits non-zero when the behaviour is wrong (never masked by `| tail`, never print-only), `kind` spec | falsy | whitespace | namespace | error | api | entry | unsupported | interaction | regression, optional `text` WHEN <trigger> THEN <outcome> (max 200), `status` pending | in_progress | completed | blocked | cancelled (completed needs probe + expected and a green run after the last edit; blocked needs `reason`), `exemption` only when a red run is impossible. Over-long fields are cut and reported; a row with a hard problem is rejected alone while the others apply. Mark progress cheaply: {\"rows\":[{\"id\":\"S1\",\"status\":\"completed\"}]}. Evidence comes from run results, never from you. Short work steps belong in todo_write, not here.".to_string(),
-            parameters: params_schema::<SpecWriteParams>(),
+            description: "Write the target spec: the behaviours this task must deliver, each one verifiable. `rows` adds new rows; each new row needs, in this order, `id` (S1, S2, ...), `spec_ref` (one task sentence quoted verbatim, max 200 chars; omit only for regression rows), `expected` (the exact observable result derived from the spec before you run anything, max 300), `probe` (the exact asserting command that exits non-zero when the behaviour is wrong; never masked by `| tail`, never print-only) and `kind` (spec | falsy | whitespace | namespace | error | api | entry | unsupported | interaction | regression). A new row without `expected` or `probe` is rejected. `update` patches existing rows by id with only the fields that change, e.g. {\"update\":[{\"id\":\"S1\",\"status\":\"completed\"}]} (status pending | in_progress | completed | blocked | cancelled; completed needs a green run of the probe after the last edit; blocked needs `reason`; an empty string clears a field). `remove` deletes rows by id. Rows hold no free text: keep notes and reasoning out of them. Resending rows that did not change is refused. Evidence comes from run results, never from you. Short work steps belong in todo_write.".to_string(),
+            parameters: inline_schema_refs(params_schema::<SpecWriteSchema>()),
             kind: ToolKind::Other,
             default_policy: DefaultPolicy::Auto,
         })
@@ -51,18 +133,25 @@ impl Tool for SpecWrite {
                 Ok(patch) => patch,
                 Err(error) => {
                     return ToolOutcome::error(format!(
-                        "Invalid parameters: {error}. Send {{\"rows\": [{{\"id\": \"S1\", ...}}], \"remove\": [\"S9\"]}}."
+                        "Invalid parameters: {error}. Send {{\"rows\": [{{\"id\": \"S1\", \"spec_ref\": ..., \"expected\": ..., \"probe\": ..., \"kind\": ...}}], \"update\": [{{\"id\": \"S2\", \"status\": \"completed\"}}], \"remove\": [\"S9\"]}}."
                     ));
                 }
             };
-            if patch.rows.is_empty() && patch.remove.is_empty() {
+            if patch.rows.is_empty() && patch.update.is_empty() && patch.remove.is_empty() {
                 return ToolOutcome::error(
-                    "spec_write got no `rows` and no `remove`: send the rows to add or patch.",
+                    "spec_write got no `rows`, `update` or `remove`: send the rows to add or the fields to change.",
                 );
             }
             let items = ctx.session.items().unwrap_or_default();
             let mut rows = spec_rows(&items).unwrap_or_default();
+            let before = rows.clone();
             let report = apply_spec_patch(&mut rows, &patch);
+            if !report.changed_nothing() && report.removed.is_empty() && rows == before {
+                return ToolOutcome::error(format!(
+                    "spec_write changed nothing: rows {} already hold exactly these values (over-long fields are cut to the same text). Do not resend the spec; use `update` with only the fields that change.",
+                    report.applied.join(", ")
+                ));
+            }
             if report.changed_nothing() {
                 let mut text = String::from(
                     "spec_write changed nothing. Fix these and send the rows again:\n",

@@ -700,6 +700,62 @@ impl ToolRegistry {
     }
 }
 
+/// Inlines every local `#/$defs/<Name>` reference and drops `$defs` and the
+/// top-level description, so a weak model sees each nested object's fields
+/// where they are used (used for the autonomous-only spec schema).
+#[must_use]
+pub fn inline_schema_refs(mut schema: Value) -> Value {
+    fn resolve(value: &mut Value, defs: &serde_json::Map<String, Value>, depth: usize) {
+        match value {
+            Value::Object(map) => {
+                if let Some(Value::String(reference)) = map.get("$ref")
+                    && let Some(name) = reference.strip_prefix("#/$defs/")
+                    && let Some(def) = defs.get(name)
+                    && depth < 16
+                {
+                    let mut replacement = def.clone();
+                    resolve(&mut replacement, defs, depth + 1);
+                    map.remove("$ref");
+                    // A definition's own description is a Rust doc comment
+                    // written for maintainers; only the use site's
+                    // description reaches the model.
+                    if let Value::Object(fields) = replacement {
+                        for (key, field) in fields {
+                            if key != "description" {
+                                map.entry(key).or_insert(field);
+                            }
+                        }
+                    }
+                }
+                for field in map.values_mut() {
+                    resolve(field, defs, depth);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    resolve(item, defs, depth);
+                }
+            }
+            _ => {}
+        }
+    }
+    let defs = schema
+        .as_object_mut()
+        .and_then(|map| map.remove("$defs"))
+        .and_then(|defs| match defs {
+            Value::Object(map) => Some(map),
+            _ => None,
+        })
+        .unwrap_or_default();
+    if let Some(map) = schema.as_object_mut() {
+        map.remove("description");
+        map.remove("title");
+        map.remove("$schema");
+    }
+    resolve(&mut schema, &defs, 0);
+    schema
+}
+
 /// Generates a JSON Schema for a `deny_unknown_fields` params struct.
 #[must_use]
 pub fn params_schema<T: JsonSchema>() -> Value {

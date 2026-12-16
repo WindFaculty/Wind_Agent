@@ -656,18 +656,23 @@ class WorkflowUsageTest(unittest.TestCase):
             self._call("s1", "spec_write", {"rows": [
                 {"id": "S1", "spec_ref": "a", "expected": "x", "probe": p1, "kind": "spec"},
                 {"id": "S2", "spec_ref": "b", "expected": "y", "probe": p2, "kind": "falsy"},
-                {"id": "S3", "spec_ref": "c", "kind": "error"}]}),
+                {"id": "S3", "spec_ref": "c", "expected": "ValueError", "probe": "python3 /tmp/p3.py",
+                 "kind": "error"}]}),
             self._result("s1", "spec_write", "Spec updated: 3 rows."),
             # A rejected call changes nothing.
             self._call("s2", "spec_write", {"remove": ["S1"]}),
             self._result("s2", "spec_write", "spec_write rejected", is_error=True),
-            # Status-only patch, a row the runtime rejects (completed without
-            # probe), a masked probe (rejected), a cleared field and a remove.
-            self._call("s3", "spec_write", {"rows": [
+            # Status-only patch, a row the runtime rejects (blocked without
+            # reason), a masked probe (rejected), a cleared field, an update of
+            # an unknown id, a new row without `expected` and a remove.
+            self._call("s3", "spec_write", {"update": [
                 {"id": "S1", "status": "completed"},
-                {"id": "S3", "status": "completed"},
+                {"id": "S3", "status": "blocked"},
                 {"id": "S2", "probe": p2 + " | tail -5"},
-                {"id": "S2", "expected": ""}], "remove": ["S9"]}),
+                {"id": "S2", "expected": ""},
+                {"id": "S7", "status": "pending"}],
+                "rows": [{"id": "S8", "probe": "python3 /tmp/p8.py", "kind": "spec"}],
+                "remove": ["S9"]}),
             self._result("s3", "spec_write", "Spec updated: 3 rows."),
             # Later todo_write items never override the spec.
             self._call("t1", "todo_write", {"items": [
