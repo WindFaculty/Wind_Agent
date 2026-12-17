@@ -306,6 +306,20 @@ pub enum ClientMethod {
     VmOrphans,
     #[serde(rename = "vm/gui_template")]
     VmGuiTemplate,
+    #[serde(rename = "vm/exec_output")]
+    VmExecOutput,
+    #[serde(rename = "vm/exec_forget")]
+    VmExecForget,
+    #[serde(rename = "vm/terminal_open")]
+    VmTerminalOpen,
+    #[serde(rename = "vm/terminal_read")]
+    VmTerminalRead,
+    #[serde(rename = "vm/terminal_write")]
+    VmTerminalWrite,
+    #[serde(rename = "vm/terminal_resize")]
+    VmTerminalResize,
+    #[serde(rename = "vm/terminal_close")]
+    VmTerminalClose,
 }
 
 impl ClientMethod {
@@ -435,6 +449,13 @@ impl ClientMethod {
             Self::VmDisplayLease => VM_DISPLAY_LEASE,
             Self::VmOrphans => VM_ORPHANS,
             Self::VmGuiTemplate => VM_GUI_TEMPLATE,
+            Self::VmExecOutput => VM_EXEC_OUTPUT,
+            Self::VmExecForget => VM_EXEC_FORGET,
+            Self::VmTerminalOpen => VM_TERMINAL_OPEN,
+            Self::VmTerminalRead => VM_TERMINAL_READ,
+            Self::VmTerminalWrite => VM_TERMINAL_WRITE,
+            Self::VmTerminalResize => VM_TERMINAL_RESIZE,
+            Self::VmTerminalClose => VM_TERMINAL_CLOSE,
         }
     }
 
@@ -570,7 +591,14 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::VmDisplayTicket
         | ClientMethod::VmDisplayLease
         | ClientMethod::VmOrphans
-        | ClientMethod::VmGuiTemplate => "vm",
+        | ClientMethod::VmGuiTemplate
+        | ClientMethod::VmExecOutput
+        | ClientMethod::VmExecForget
+        | ClientMethod::VmTerminalOpen
+        | ClientMethod::VmTerminalRead
+        | ClientMethod::VmTerminalWrite
+        | ClientMethod::VmTerminalResize
+        | ClientMethod::VmTerminalClose => "vm",
     }
 }
 
@@ -704,6 +732,13 @@ mod tests {
             ClientMethod::VmDisplayLease,
             ClientMethod::VmOrphans,
             ClientMethod::VmGuiTemplate,
+            ClientMethod::VmExecOutput,
+            ClientMethod::VmExecForget,
+            ClientMethod::VmTerminalOpen,
+            ClientMethod::VmTerminalRead,
+            ClientMethod::VmTerminalWrite,
+            ClientMethod::VmTerminalResize,
+            ClientMethod::VmTerminalClose,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -720,6 +755,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 123);
+        assert_eq!(names.len(), 130);
     }
 }

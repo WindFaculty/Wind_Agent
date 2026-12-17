@@ -9,7 +9,7 @@
 //! workspace thật là hành động người dùng chủ động bấm nút.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,14 +24,14 @@ use windagent_agent::exec::{OutputPreview, PROGRESS_INTERVAL, TAIL_BYTES};
 use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
 use windagent_gateway::loopback::{LoopbackLease, LoopbackRun};
 use windagent_guestd_proto::{
-    ENV_ADDR, ENV_SESSION, ENV_TOKEN, ErrorCode as GuestdErrorCode, MAX_DIRTY_PATHS,
-    MAX_RUNNING_EXECS, SERVICE_NAME as GUESTD_SERVICE_NAME, SHARE_BINARY_REL, Signal, SpawnRequest,
-    Stream, SyncCopyRequest, SyncCopyResult,
+    ENV_ADDR, ENV_SESSION, ENV_TOKEN, ErrorCode as GuestdErrorCode, ExecState, MAX_DIRTY_PATHS,
+    MAX_RUNNING_EXECS, PtySize, SERVICE_NAME as GUESTD_SERVICE_NAME, SHARE_BINARY_REL, Signal,
+    SpawnRequest, Stream, SyncCopyRequest, SyncCopyResult,
 };
 use windagent_protocol::v3::{
     ErrorCode, HostSettings, ModelRef, SafeU64, SessionId, ToolCallId, TurnId, VmDiffResult,
-    VmExecInfo, VmFeature, VmFileChange, VmFileChangeKind, VmSettings, VmSyncDirection,
-    VmSyncEntry, VmSyncTrigger,
+    VmExecInfo, VmExecOutputResult, VmExecState, VmFeature, VmFileChange, VmFileChangeKind,
+    VmSettings, VmSyncDirection, VmSyncEntry, VmSyncTrigger,
 };
 use windagent_vm::gui_template::{
     CUA_DRIVER_ASSET, CUA_DRIVER_SHA256, CUA_DRIVER_URL, GuiTemplateManifest, TEMPLATE_VERSION,
@@ -48,7 +48,7 @@ use windagent_vm::{
 };
 
 use crate::actors::SessionActor;
-use crate::guestd::{ExecEvent, GuestdError, GuestdHub};
+use crate::guestd::{ExecEvent, GuestdBinding, GuestdError, GuestdHub};
 use crate::state::HostState;
 use crate::vm_display::DisplayHub;
 use crate::vm_gui::{GuiPoll, GuiSessionOps, GuiSessionState};
@@ -65,6 +65,19 @@ const GUESTD_BIN_ENV: &str = "WINDAGENT_GUESTD_BIN";
 const GUESTD_BINARY_NAME: &str = "windagent-guestd-linux-x86_64";
 /// Hạn chờ daemon guestd nối về host sau khi khởi động dịch vụ.
 const GUESTD_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Hạn chờ daemon cũ tự nối lại khi gắn lại VM đang chạy bằng token đã lưu.
+const GUESTD_REATTACH_TIMEOUT: Duration = Duration::from_secs(15);
+/// Tên tệp token phiên guestd trong thư mục phiên (không nằm trong `work\`).
+const GUESTD_TOKEN_FILE: &str = "guestd.token";
+/// Hạn lấy `ListExecs` từ guestd cho `vm/exec_list`.
+const GUESTD_LIST_TIMEOUT: Duration = Duration::from_secs(2);
+/// Giới hạn terminal theo phiên và kích thước bộ đệm vòng mỗi terminal.
+const TERMINAL_MAX_PER_SESSION: usize = 4;
+const TERMINAL_BUFFER_BYTES: usize = 1024 * 1024;
+const TERMINAL_TAG: &str = "terminal";
+/// Hạn chờ replay output khi lấy đuôi output của lệnh detached.
+const EXEC_OUTPUT_QUIET: Duration = Duration::from_millis(80);
+const EXEC_OUTPUT_LIMIT: Duration = Duration::from_millis(500);
 /// Thư mục con bị loại khỏi theo dõi inotify của guestd.
 const GUESTD_WATCH_EXCLUDES: &[&str] =
     &["target", "node_modules", ".windagent-cache", ".windagent"];
@@ -232,6 +245,9 @@ impl ExecRegistry {
             cwd_guest: new_exec.cwd_guest,
             started_ms: SafeU64::saturating(new_exec.started_ms),
             stdin_open: true,
+            state: VmExecState::Running,
+            exit_code: None,
+            detached: false,
         };
         inner.entries.insert(
             exec_id.clone(),
@@ -968,6 +984,176 @@ struct GuestdSessionState {
     reason: Option<String>,
     /// Đã thử và lỗi trong lần chạy VM hiện tại: fallback tới lần boot sau.
     failed_for_run: bool,
+    /// Listener dùng token đã lưu của phiên (VM có thể đang chạy daemon cũ):
+    /// chờ daemon tự nối lại trước khi quyết định dừng/chạy lại dịch vụ.
+    reused_token: bool,
+}
+
+/// Token phiên guestd chỉ gồm 64 ký tự hex như `random_token`.
+fn valid_guestd_token(token: &str) -> bool {
+    token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Đọc token phiên đã lưu; tệp hỏng/sai dạng trả `None` và không log nội dung.
+fn read_guestd_token(manager: &VmManager, session_id: &str) -> Option<String> {
+    let paths = manager.paths(session_id).ok()?;
+    let token = std::fs::read_to_string(paths.dir().join(GUESTD_TOKEN_FILE)).ok()?;
+    let token = token.trim().to_string();
+    valid_guestd_token(&token).then_some(token)
+}
+
+/// Lưu token phiên nguyên tử vào `<session_dir>/guestd.token`.
+///
+/// Mô hình tin cậy: token là bí mật xác thực listener loopback guestd của
+/// phiên; tệp nằm trong thư mục phiên riêng tư của người dùng (AppData, ACL
+/// chỉ chủ sở hữu trên Windows), ngoài thư mục chia sẻ `work\` nên guest không
+/// đọc được. Mọi tiến trình chạy cùng tài khoản người dùng vẫn đọc được — đó
+/// là biên tin cậy của hồ sơ người dùng; tệp bị xóa khi xóa phiên VM.
+fn write_guestd_token(manager: &VmManager, session_id: &str, token: &str) -> Result<(), String> {
+    if !valid_guestd_token(token) {
+        return Err("token guestd không hợp lệ".to_string());
+    }
+    let paths = manager
+        .paths(session_id)
+        .map_err(|error| error.to_string())?;
+    paths.create_dirs().map_err(|error| error.to_string())?;
+    let path = paths.dir().join(GUESTD_TOKEN_FILE);
+    if std::fs::read_to_string(&path)
+        .ok()
+        .is_some_and(|existing| existing.trim() == token)
+    {
+        return Ok(());
+    }
+    windagent_vm::saved::write_atomic(&path, token.as_bytes())
+        .map_err(|error| format!("không ghi được tệp token guestd: {error}"))
+}
+
+fn remove_guestd_token(manager: &VmManager, session_id: &str) {
+    if let Ok(paths) = manager.paths(session_id) {
+        let _ = std::fs::remove_file(paths.dir().join(GUESTD_TOKEN_FILE));
+    }
+}
+
+/// Bộ đệm vòng byte theo offset tuyệt đối cho terminal PTY.
+struct TerminalBuffer {
+    data: VecDeque<u8>,
+    capacity: usize,
+    /// Offset tuyệt đối của `data[0]` (số byte đã bị bỏ khỏi đầu).
+    start: u64,
+    exited: bool,
+    exit_code: Option<i32>,
+}
+
+impl TerminalBuffer {
+    fn new(capacity: usize) -> Self {
+        Self {
+            data: VecDeque::new(),
+            capacity,
+            start: 0,
+            exited: false,
+            exit_code: None,
+        }
+    }
+
+    fn total(&self) -> u64 {
+        self.start.saturating_add(self.data.len() as u64)
+    }
+
+    fn push(&mut self, bytes: &[u8]) {
+        if self.capacity == 0 || bytes.is_empty() {
+            return;
+        }
+        if bytes.len() >= self.capacity {
+            let keep = &bytes[bytes.len() - self.capacity..];
+            let dropped = self.data.len() as u64 + (bytes.len() - self.capacity) as u64;
+            self.start = self.start.saturating_add(dropped);
+            self.data.clear();
+            self.data.extend(keep.iter().copied());
+            return;
+        }
+        self.data.extend(bytes.iter().copied());
+        while self.data.len() > self.capacity {
+            self.data.pop_front();
+            self.start = self.start.saturating_add(1);
+        }
+    }
+
+    /// Đọc tối đa `max_bytes` từ offset tuyệt đối `offset`; offset cũ hơn
+    /// phần còn giữ được kẹp về đầu bộ đệm, offset vượt quá cuối trả rỗng ở
+    /// `total()`.
+    fn read(&self, offset: u64, max_bytes: usize) -> (Vec<u8>, u64) {
+        let total = self.total();
+        if offset >= total {
+            return (Vec::new(), total);
+        }
+        let start = offset.max(self.start);
+        let index = (start - self.start) as usize;
+        let take = max_bytes.min(self.data.len().saturating_sub(index));
+        let bytes = self
+            .data
+            .iter()
+            .skip(index)
+            .take(take)
+            .copied()
+            .collect::<Vec<u8>>();
+        let next = start.saturating_add(bytes.len() as u64);
+        (bytes, next)
+    }
+
+    fn mark_exited(&mut self, exit_code: Option<i32>) {
+        self.exited = true;
+        self.exit_code = exit_code;
+    }
+}
+
+/// Kết quả đọc một khúc terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalReadChunk {
+    pub data: Vec<u8>,
+    pub next_offset: u64,
+    pub exited: bool,
+    pub exit_code: Option<i32>,
+}
+
+struct TerminalSlot {
+    exec_id: Option<String>,
+    buffer: Arc<StdMutex<TerminalBuffer>>,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+/// Chờ terminal hết hạn/đóng: đọc event của guestd vào bộ đệm vòng.
+async fn terminal_reader(
+    mut handle: crate::guestd::ExecHandle,
+    buffer: Arc<StdMutex<TerminalBuffer>>,
+) {
+    while let Some(event) = handle.next_event().await {
+        match event {
+            ExecEvent::Output { data, .. } => {
+                buffer
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(&data);
+            }
+            ExecEvent::Exit(exit) => {
+                buffer
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .mark_exited(exit.code);
+                return;
+            }
+            ExecEvent::Lost { .. } => {
+                buffer
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .mark_exited(None);
+                return;
+            }
+        }
+    }
+    buffer
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .mark_exited(None);
 }
 
 /// Ghi tệp tải về qua tệp tạm rồi rename; SHA256 sai thì xóa và báo lỗi.
@@ -1154,6 +1340,8 @@ pub struct VmService {
     guestd: GuestdHub,
     /// Theo dõi thay đổi/trạng thái đồng bộ guestd theo phiên.
     guestd_sessions: StdMutex<HashMap<String, GuestdSessionState>>,
+    /// Terminal PTY theo phiên (`session_id` → `terminal_id`); tối đa 4/phiên.
+    terminals: StdMutex<HashMap<String, HashMap<String, TerminalSlot>>>,
 }
 
 /// Số mục tối đa của nhật ký đồng bộ mỗi phiên.
@@ -1396,6 +1584,7 @@ impl VmService {
             gui_sessions: StdMutex::new(HashMap::new()),
             guestd: GuestdHub::new(),
             guestd_sessions: StdMutex::new(HashMap::new()),
+            terminals: StdMutex::new(HashMap::new()),
         }
     }
 
@@ -1633,7 +1822,8 @@ impl VmService {
             .remove(session_id);
     }
 
-    fn guestd_connected(&self, session_id: &str) -> bool {
+    /// Daemon guestd của phiên đang nối với host.
+    pub fn guestd_connected(&self, session_id: &str) -> bool {
         self.guestd.status(session_id).connected
     }
 
@@ -1656,6 +1846,78 @@ impl VmService {
         match guestd_binary_path(self.manager.root()) {
             Err(reason) => (None, Some(reason)),
             Ok(_) => (Some(false), self.guestd_state(session_id).reason),
+        }
+    }
+
+    /// Cấp listener guestd cho phiên: dùng lại token đã lưu nếu có cổng cố
+    /// định (VM đang chạy sau khi host khởi động lại cần daemon cũ nối lại
+    /// được), nếu không thì cấp cổng/token mới. Token luôn được lưu vào
+    /// `<session_dir>/guestd.token` (ghi nguyên tử, không log).
+    async fn bind_guestd_session(
+        &self,
+        session_id: &str,
+        preferred_port: Option<u16>,
+    ) -> std::io::Result<GuestdBinding> {
+        if let Some(existing) = self.guestd.binding(session_id) {
+            return Ok(existing);
+        }
+        if let Some(port) = preferred_port
+            && let Some(token) = read_guestd_token(&self.manager, session_id)
+        {
+            match self.guestd.bind_session_with(session_id, port, token).await {
+                Ok(binding) => {
+                    self.update_guestd_state(session_id, |state| state.reused_token = true);
+                    if let Err(error) =
+                        write_guestd_token(&self.manager, session_id, &binding.token)
+                    {
+                        eprintln!(
+                            "windagent-runtime-host: lưu token guestd cho {session_id} lỗi: {error}"
+                        );
+                    }
+                    return Ok(binding);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
+                    eprintln!(
+                        "windagent-runtime-host: token guestd đã lưu của phiên {session_id} không hợp lệ; cấp token mới"
+                    );
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let binding = self
+            .guestd
+            .bind_session_at(session_id, preferred_port)
+            .await?;
+        self.update_guestd_state(session_id, |state| state.reused_token = false);
+        if let Err(error) = write_guestd_token(&self.manager, session_id, &binding.token) {
+            eprintln!("windagent-runtime-host: lưu token guestd cho {session_id} lỗi: {error}");
+        }
+        Ok(binding)
+    }
+
+    /// Chờ daemon cũ tự nối lại (token đã lưu) trong `timeout`. Trả `false`
+    /// ngay nếu listener không dùng token tái sử dụng; hết hạn thì để caller
+    /// quay về đường dừng/chạy lại dịch vụ.
+    async fn wait_guestd_reused_token(&self, session_id: &str, timeout: Duration) -> bool {
+        if !self.guestd_state(session_id).reused_token {
+            return false;
+        }
+        match self.guestd.wait_connected(session_id, timeout).await {
+            Ok(()) => {
+                self.update_guestd_state(session_id, |state| {
+                    state.reason = None;
+                    state.failed_for_run = false;
+                });
+                true
+            }
+            Err(error) => {
+                eprintln!(
+                    "windagent-runtime-host: daemon guestd của {session_id} chưa tự nối lại trong {} giây: {error}; khởi động lại dịch vụ",
+                    timeout.as_secs()
+                );
+                self.update_guestd_state(session_id, |state| state.reused_token = false);
+                false
+            }
         }
     }
 
@@ -1691,7 +1953,7 @@ impl VmService {
         if saved.is_some() && preferred.is_none() {
             return;
         }
-        match self.guestd.bind_session_at(session_id, preferred).await {
+        match self.bind_guestd_session(session_id, preferred).await {
             Ok(binding) => {
                 spec.guestd_port = Some(binding.port);
                 if let Some(record) = saved
@@ -1719,7 +1981,10 @@ impl VmService {
         was_running: bool,
     ) -> bool {
         if !was_running {
-            self.update_guestd_state(session_id, |state| state.failed_for_run = false);
+            self.update_guestd_state(session_id, |state| {
+                state.failed_for_run = false;
+                state.reused_token = false;
+            });
         }
         if spec.network != VmNetworkPreset::Default {
             self.update_guestd_state(session_id, |state| {
@@ -1759,7 +2024,7 @@ impl VmService {
         } else {
             spec.guestd_port
         };
-        match self.guestd.bind_session_at(session_id, preferred).await {
+        match self.bind_guestd_session(session_id, preferred).await {
             Ok(binding) => {
                 if spec.guestd_port != Some(binding.port) {
                     spec.guestd_port = Some(binding.port);
@@ -2239,6 +2504,16 @@ impl VmService {
         if self.guestd_state(session_id).failed_for_run {
             return;
         }
+        // Gắn lại VM đang chạy sau khi host khởi động lại: daemon cũ mang
+        // token đã lưu nên có thể chỉ đang chờ nối lại. Chờ trước khi dừng/
+        // chạy lại dịch vụ để không giết các lệnh đang chạy trong guest.
+        if self
+            .wait_guestd_reused_token(session_id, GUESTD_REATTACH_TIMEOUT)
+            .await
+        {
+            self.start_guestd_watch_and_baseline(session_id).await;
+            return;
+        }
         let source = match guestd_binary_path(self.manager.root()) {
             Ok(path) => path,
             Err(reason) => {
@@ -2249,11 +2524,7 @@ impl VmService {
                 return;
             }
         };
-        let binding = match self
-            .guestd
-            .bind_session_at(session_id, spec.guestd_port)
-            .await
-        {
+        let binding = match self.bind_guestd_session(session_id, spec.guestd_port).await {
             Ok(binding) => binding,
             Err(error) => {
                 let message = format!("Không cấp được cổng daemon guest: {error}");
@@ -2748,6 +3019,7 @@ impl VmService {
         session_id: &str,
     ) -> tokio::sync::OwnedMutexGuard<()> {
         self.stop_autoscale(session_id).await;
+        self.close_all_terminals(session_id).await;
         self.guestd.unregister_session(session_id).await;
         self.reset_guestd_state(session_id);
         self.lock_resources(session_id).await
@@ -2932,8 +3204,10 @@ impl VmService {
     pub async fn cleanup_session(&self, session_id: &str) {
         self.display.unregister_session(session_id).await;
         self.reset_gui_session(session_id);
+        self.close_all_terminals(session_id).await;
         self.guestd.unregister_session(session_id).await;
         self.reset_guestd_state(session_id);
+        remove_guestd_token(&self.manager, session_id);
         if let Some(token) = self.quota_tasks.lock().await.remove(session_id) {
             token.cancel();
         }
@@ -3010,8 +3284,207 @@ impl VmService {
         self.exec_registry.list(owner_session_id)
     }
 
+    async fn guestd_list_execs(
+        &self,
+        owner_session_id: &str,
+    ) -> Result<Vec<windagent_guestd_proto::ExecRecord>, String> {
+        match tokio::time::timeout(
+            GUESTD_LIST_TIMEOUT,
+            self.guestd.list_execs(owner_session_id),
+        )
+        .await
+        {
+            Ok(Ok(records)) => Ok(records),
+            Ok(Err(error)) => Err(error.to_string()),
+            Err(_) => Err("hết hạn chờ danh sách lệnh từ daemon guest".to_string()),
+        }
+    }
+
+    /// Danh sách exec cho `vm/exec_list`: exec do host hiện tại theo dõi +
+    /// exec "mồ côi" (guestd biết nhưng host hiện tại không có kênh điều
+    /// khiển — thường là lệnh từ lần host chạy trước) với `detached = true`.
+    /// Terminal và script đồng bộ nội bộ không hiện ở đây.
+    pub async fn list_execs_all(&self, owner_session_id: &str) -> Vec<VmExecInfo> {
+        let mut execs = self.exec_registry.list(owner_session_id);
+        if !self.guestd_connected(owner_session_id) {
+            return execs;
+        }
+        let records = match self.guestd_list_execs(owner_session_id).await {
+            Ok(records) => records,
+            Err(error) => {
+                eprintln!(
+                    "windagent-runtime-host: lấy danh sách lệnh guestd cho {owner_session_id} lỗi: {error}"
+                );
+                return execs;
+            }
+        };
+        let local_requests: HashSet<&str> = execs
+            .iter()
+            .filter_map(|entry| entry.tool_call_id.as_ref().map(ToolCallId::as_str))
+            .collect();
+        let mut detached = Vec::new();
+        for record in records {
+            if record
+                .tag
+                .as_deref()
+                .is_some_and(|tag| tag == "sync" || tag == TERMINAL_TAG)
+            {
+                continue;
+            }
+            if local_requests.contains(record.request_id.as_str()) {
+                continue;
+            }
+            let (state, exit_code) = match record.state {
+                ExecState::Running => (VmExecState::Running, None),
+                ExecState::Exited(exit) => (VmExecState::Exited, exit.code),
+            };
+            detached.push(VmExecInfo {
+                exec_id: record.exec_id,
+                session_id: SessionId::from(owner_session_id),
+                tool_call_id: None,
+                command: record.command,
+                cwd_guest: record.cwd,
+                started_ms: SafeU64::saturating(record.started_ms),
+                stdin_open: state == VmExecState::Running && record.stdin_open,
+                state,
+                exit_code,
+                detached: true,
+            });
+        }
+        execs.extend(detached);
+        execs.sort_by_key(|entry| entry.started_ms.get());
+        execs
+    }
+
+    /// Đuôi output của một lệnh guestd (stdout + stderr theo thứ tự tới),
+    /// tối đa `max_bytes` byte. Dùng `Attach` từ offset gần cuối của mỗi
+    /// luồng để không phát lại cả ring.
+    pub async fn exec_output(
+        &self,
+        owner_session_id: &str,
+        exec_id: &str,
+        max_bytes: usize,
+    ) -> Result<VmExecOutputResult, VmOperationError> {
+        if !self.guestd_connected(owner_session_id) {
+            return Err(VmOperationError::new(
+                ErrorCode::InvalidParams,
+                "Daemon guest chưa kết nối.",
+            ));
+        }
+        let records = self
+            .guestd_list_execs(owner_session_id)
+            .await
+            .map_err(|error| {
+                VmOperationError::new(
+                    ErrorCode::Internal,
+                    format!("Không lấy được danh sách lệnh trong máy ảo: {error}"),
+                )
+            })?;
+        let Some(record) = records.into_iter().find(|record| record.exec_id == exec_id) else {
+            return Err(VmOperationError::new(
+                ErrorCode::NotFound,
+                "Không tìm thấy lệnh trong máy ảo.",
+            ));
+        };
+        let (state, exit_code) = match record.state {
+            ExecState::Running => (VmExecState::Running, None),
+            ExecState::Exited(exit) => (VmExecState::Exited, exit.code),
+        };
+        let max_bytes_u64 = u64::try_from(max_bytes).unwrap_or(u64::MAX);
+        let stdout_start = record.stdout_len.saturating_sub(max_bytes_u64);
+        let stderr_start = record.stderr_len.saturating_sub(max_bytes_u64);
+        let mut handle = self
+            .guestd
+            .attach_from(owner_session_id, exec_id, stdout_start, stderr_start)
+            .await
+            .map_err(|error| match error {
+                GuestdError::Rejected(op) if op.code == GuestdErrorCode::NotFound => {
+                    VmOperationError::new(ErrorCode::NotFound, "Không tìm thấy lệnh trong máy ảo.")
+                }
+                GuestdError::Rejected(op) => VmOperationError::new(
+                    ErrorCode::InvalidParams,
+                    format!("Không đọc được output lệnh: {}", op.message),
+                ),
+                other => VmOperationError::new(
+                    ErrorCode::Internal,
+                    format!("Không đọc được output lệnh trong máy ảo: {other}"),
+                ),
+            })?;
+        let mut ring = TerminalBuffer::new(max_bytes);
+        let deadline = Instant::now() + EXEC_OUTPUT_LIMIT;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            let wait = remaining.min(EXEC_OUTPUT_QUIET);
+            match tokio::time::timeout(wait, handle.next_event()).await {
+                Ok(Some(ExecEvent::Output { data, .. })) => ring.push(&data),
+                Ok(Some(ExecEvent::Exit(_))) | Ok(Some(ExecEvent::Lost { .. })) | Ok(None) => {
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+        let (bytes, _) = ring.read(0, max_bytes);
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let truncated =
+            record.stdout_len.saturating_add(record.stderr_len) > max_bytes_u64 || ring.start > 0;
+        Ok(VmExecOutputResult {
+            text,
+            truncated,
+            state,
+            exit_code,
+        })
+    }
+
+    /// Bỏ một exec đã kết thúc khỏi sổ guestd (chỉ exec đã thoát).
+    pub async fn exec_forget(
+        &self,
+        owner_session_id: &str,
+        exec_id: &str,
+    ) -> Result<bool, VmOperationError> {
+        if !self.guestd_connected(owner_session_id) {
+            return Err(VmOperationError::new(
+                ErrorCode::InvalidParams,
+                "Daemon guest chưa kết nối.",
+            ));
+        }
+        let records = self
+            .guestd_list_execs(owner_session_id)
+            .await
+            .map_err(|error| {
+                VmOperationError::new(
+                    ErrorCode::Internal,
+                    format!("Không lấy được danh sách lệnh trong máy ảo: {error}"),
+                )
+            })?;
+        let Some(record) = records.into_iter().find(|record| record.exec_id == exec_id) else {
+            return Err(VmOperationError::new(
+                ErrorCode::NotFound,
+                "Không tìm thấy lệnh trong máy ảo.",
+            ));
+        };
+        if matches!(record.state, ExecState::Running) {
+            return Err(VmOperationError::new(
+                ErrorCode::InvalidParams,
+                "Lệnh đang chạy, chỉ bỏ được lệnh đã kết thúc.",
+            ));
+        }
+        match self.guestd.forget(owner_session_id, exec_id).await {
+            Ok(()) => Ok(true),
+            Err(GuestdError::Rejected(op)) if op.code == GuestdErrorCode::NotFound => Ok(false),
+            Err(error) => Err(VmOperationError::new(
+                ErrorCode::Internal,
+                format!("Không bỏ được lệnh khỏi sổ guest: {error}"),
+            )),
+        }
+    }
+
     /// Hủy riêng một lệnh đang chạy. `NotFound` nếu không có exec đó hoặc
     /// thuộc VM khác; `false` nếu lệnh đã kết thúc trước khi yêu cầu tới.
+    /// Lệnh detached (không có kênh điều khiển trên host) hủy qua guestd:
+    /// `Signal Term`, sau đó `Signal Kill` nếu chưa thoát.
     pub async fn cancel_exec(
         &self,
         owner_session_id: &str,
@@ -3021,7 +3494,47 @@ impl VmService {
             if self.exec_registry.was_ended(owner_session_id, exec_id) {
                 return Ok(false);
             }
-            return Err(ErrorCode::NotFound);
+            if !self.guestd_connected(owner_session_id) {
+                return Err(ErrorCode::NotFound);
+            }
+            let records = self
+                .guestd_list_execs(owner_session_id)
+                .await
+                .map_err(|error| {
+                    eprintln!(
+                        "windagent-runtime-host: lấy danh sách lệnh guestd để hủy lỗi: {error}"
+                    );
+                    ErrorCode::Internal
+                })?;
+            let Some(record) = records.into_iter().find(|record| record.exec_id == exec_id) else {
+                return Err(ErrorCode::NotFound);
+            };
+            if !matches!(record.state, ExecState::Running) {
+                return Ok(false);
+            }
+            return match self
+                .guestd
+                .signal(owner_session_id, exec_id, Signal::Term)
+                .await
+            {
+                Ok(()) => {
+                    let guestd = self.guestd.clone();
+                    let owner = owner_session_id.to_string();
+                    let target = exec_id.to_string();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(GUESTD_KILL_DELAY).await;
+                        let _ = guestd.signal(&owner, &target, Signal::Kill).await;
+                    });
+                    Ok(true)
+                }
+                Err(GuestdError::Rejected(op))
+                    if op.code == GuestdErrorCode::InvalidArgument
+                        || op.code == GuestdErrorCode::NotFound =>
+                {
+                    Ok(false)
+                }
+                Err(_) => Err(ErrorCode::Internal),
+            };
         };
         let (reply, rx) = oneshot::channel();
         if control.send(ExecRequest::Cancel { reply }).is_err() {
@@ -3079,6 +3592,276 @@ impl VmService {
             }
             Err(_) => Err(ErrorCode::Internal),
         }
+    }
+
+    fn terminal_not_found() -> VmOperationError {
+        VmOperationError::new(ErrorCode::NotFound, "Không tìm thấy terminal.")
+    }
+
+    fn terminal_guestd_error(error: GuestdError) -> VmOperationError {
+        match error {
+            GuestdError::NotBound | GuestdError::NotConnected => VmOperationError::new(
+                ErrorCode::InvalidParams,
+                "Terminal cần daemon guest (phiên root, mạng Default)",
+            ),
+            GuestdError::Rejected(op) if op.code == GuestdErrorCode::NotFound => {
+                VmOperationError::new(ErrorCode::NotFound, "Không tìm thấy terminal.")
+            }
+            GuestdError::Rejected(op) if op.code == GuestdErrorCode::InvalidArgument => {
+                VmOperationError::new(ErrorCode::InvalidParams, "Terminal đã đóng.")
+            }
+            GuestdError::Rejected(op) if op.code == GuestdErrorCode::Busy => VmOperationError::new(
+                ErrorCode::InvalidParams,
+                guestd_spawn_error(GuestdError::Rejected(op)),
+            ),
+            other => VmOperationError::new(
+                ErrorCode::Internal,
+                format!("Lỗi terminal trong máy ảo: {other}"),
+            ),
+        }
+    }
+
+    fn terminal_buffer(
+        &self,
+        session_id: &str,
+        terminal_id: &str,
+    ) -> Option<Arc<StdMutex<TerminalBuffer>>> {
+        self.terminals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(session_id)
+            .and_then(|map| map.get(terminal_id))
+            .map(|slot| Arc::clone(&slot.buffer))
+    }
+
+    fn terminal_exec_id(&self, session_id: &str, terminal_id: &str) -> Option<String> {
+        self.terminals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(session_id)
+            .and_then(|map| map.get(terminal_id))
+            .and_then(|slot| slot.exec_id.clone())
+    }
+
+    fn take_terminal_slot(&self, session_id: &str, terminal_id: &str) -> Option<TerminalSlot> {
+        let mut all = self
+            .terminals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let removed = all
+            .get_mut(session_id)
+            .and_then(|map| map.remove(terminal_id));
+        if all.get(session_id).is_some_and(HashMap::is_empty) {
+            all.remove(session_id);
+        }
+        removed
+    }
+
+    async fn close_terminal_slot(&self, session_id: &str, slot: TerminalSlot) {
+        if let Some(task) = slot.task {
+            task.abort();
+        }
+        let Some(exec_id) = slot.exec_id else {
+            return;
+        };
+        if !self.guestd_connected(session_id) {
+            return;
+        }
+        let _ = self.guestd.signal(session_id, &exec_id, Signal::Term).await;
+        let guestd = self.guestd.clone();
+        let sid = session_id.to_string();
+        tokio::spawn(async move {
+            tokio::time::sleep(GUESTD_KILL_DELAY).await;
+            let _ = guestd.signal(&sid, &exec_id, Signal::Kill).await;
+        });
+    }
+
+    /// Đóng mọi terminal của phiên (khi VM dừng/xóa phiên).
+    pub async fn close_all_terminals(&self, session_id: &str) {
+        let removed = self
+            .terminals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(session_id);
+        if let Some(map) = removed {
+            for (_, slot) in map {
+                self.close_terminal_slot(session_id, slot).await;
+            }
+        }
+    }
+
+    /// Mở terminal PTY trong guest (`/bin/bash -l`, thiếu bash thì
+    /// `/bin/sh -l`, cwd `/tmp/work`, env như lệnh agent). Tối đa 4
+    /// terminal/phiên; không đi qua đồng bộ work hay `exec_list` của agent.
+    pub async fn terminal_open(
+        &self,
+        session_id: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<String, VmOperationError> {
+        if cols == 0 || rows == 0 {
+            return Err(VmOperationError::new(
+                ErrorCode::InvalidParams,
+                "Kích thước terminal không hợp lệ.",
+            ));
+        }
+        if !self.guestd_connected(session_id) {
+            return Err(VmOperationError::new(
+                ErrorCode::InvalidParams,
+                "Terminal cần daemon guest (phiên root, mạng Default)",
+            ));
+        }
+        let gui = self
+            .manager
+            .record(session_id)
+            .ok()
+            .flatten()
+            .is_some_and(|record| record.spec.gui);
+        let terminal_id = format!("term-{}", uuid::Uuid::new_v4().simple());
+        let request_id = format!("terminal-{}", uuid::Uuid::new_v4());
+        let buffer = Arc::new(StdMutex::new(TerminalBuffer::new(TERMINAL_BUFFER_BYTES)));
+        {
+            let mut all = self
+                .terminals
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let map = all.entry(session_id.to_string()).or_default();
+            if map.len() >= TERMINAL_MAX_PER_SESSION {
+                return Err(VmOperationError::new(
+                    ErrorCode::InvalidParams,
+                    format!("Mỗi phiên chỉ mở được tối đa {TERMINAL_MAX_PER_SESSION} terminal."),
+                ));
+            }
+            map.insert(
+                terminal_id.clone(),
+                TerminalSlot {
+                    exec_id: None,
+                    buffer: Arc::clone(&buffer),
+                    task: None,
+                },
+            );
+        }
+        let request = SpawnRequest {
+            request_id,
+            command: "if [ -x /bin/bash ]; then exec /bin/bash -l; else exec /bin/sh -l; fi"
+                .to_string(),
+            cwd: "/tmp/work".to_string(),
+            env: guestd_spawn_env(gui),
+            stdin: true,
+            pty: Some(PtySize { rows, cols }),
+            timeout_ms: None,
+            tag: Some(TERMINAL_TAG.to_string()),
+        };
+        let handle = match self.guestd.spawn(session_id, request).await {
+            Ok(handle) => handle,
+            Err(error) => {
+                self.take_terminal_slot(session_id, &terminal_id);
+                return Err(Self::terminal_guestd_error(error));
+            }
+        };
+        let exec_id = handle.exec_id.clone();
+        let mut task = Some(tokio::spawn(terminal_reader(handle, Arc::clone(&buffer))));
+        let attached = {
+            let mut all = self
+                .terminals
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(slot) = all
+                .get_mut(session_id)
+                .and_then(|map| map.get_mut(&terminal_id))
+            {
+                slot.exec_id = Some(exec_id.clone());
+                slot.task = task.take();
+                true
+            } else {
+                false
+            }
+        };
+        if !attached {
+            if let Some(task) = task {
+                task.abort();
+            }
+            let _ = self.guestd.signal(session_id, &exec_id, Signal::Term).await;
+            return Err(VmOperationError::new(
+                ErrorCode::InvalidParams,
+                "Terminal đã đóng trong lúc mở.",
+            ));
+        }
+        Ok(terminal_id)
+    }
+
+    /// Đọc tối đa 64 KiB từ bộ đệm vòng 1 MiB của terminal từ offset tuyệt đối.
+    pub async fn terminal_read(
+        &self,
+        session_id: &str,
+        terminal_id: &str,
+        offset: u64,
+    ) -> Result<TerminalReadChunk, VmOperationError> {
+        let Some(buffer) = self.terminal_buffer(session_id, terminal_id) else {
+            return Err(Self::terminal_not_found());
+        };
+        let guard = buffer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (data, next_offset) = guard.read(offset, 64 * 1024);
+        Ok(TerminalReadChunk {
+            data,
+            next_offset,
+            exited: guard.exited,
+            exit_code: guard.exit_code,
+        })
+    }
+
+    /// Gửi phím/dữ liệu vào PTY của terminal.
+    pub async fn terminal_write(
+        &self,
+        session_id: &str,
+        terminal_id: &str,
+        data: &[u8],
+    ) -> Result<(), VmOperationError> {
+        let Some(exec_id) = self.terminal_exec_id(session_id, terminal_id) else {
+            return Err(Self::terminal_not_found());
+        };
+        self.guestd
+            .write_stdin(session_id, &exec_id, data, false)
+            .await
+            .map_err(Self::terminal_guestd_error)
+    }
+
+    /// Đổi kích thước PTY của terminal.
+    pub async fn terminal_resize(
+        &self,
+        session_id: &str,
+        terminal_id: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), VmOperationError> {
+        if cols == 0 || rows == 0 {
+            return Err(VmOperationError::new(
+                ErrorCode::InvalidParams,
+                "Kích thước terminal không hợp lệ.",
+            ));
+        }
+        let Some(exec_id) = self.terminal_exec_id(session_id, terminal_id) else {
+            return Err(Self::terminal_not_found());
+        };
+        self.guestd
+            .resize(session_id, &exec_id, rows, cols)
+            .await
+            .map_err(Self::terminal_guestd_error)
+    }
+
+    /// Đóng terminal: gửi SIGTERM cho shell (sau 2 s SIGKILL), bỏ bộ đệm.
+    pub async fn terminal_close(
+        &self,
+        session_id: &str,
+        terminal_id: &str,
+    ) -> Result<(), VmOperationError> {
+        let Some(slot) = self.take_terminal_slot(session_id, terminal_id) else {
+            return Err(Self::terminal_not_found());
+        };
+        self.close_terminal_slot(session_id, slot).await;
+        Ok(())
     }
 
     /// Đổi (hoặc chỉ đọc khi `online_cpus == None`) số vCPU online của VM.
@@ -3842,10 +4625,11 @@ impl VmService {
         }
     }
 
-    async fn start_quota_watch(&self, session_id: &str, limit_mib: u64) {
+    async fn start_quota_watch(self: &Arc<Self>, session_id: &str, limit_mib: u64) {
         let sid = session_id.to_string();
         let manager = Arc::clone(&self.manager);
         let guestd = self.guestd.clone();
+        let service = Arc::downgrade(self);
         let token = CancellationToken::new();
         {
             let mut map = self.quota_tasks.lock().await;
@@ -3884,6 +4668,9 @@ impl VmService {
                         );
                         let sid3 = sid.clone();
                         let _ = tokio::task::spawn_blocking(move || manager.kill(&sid3)).await;
+                        if let Some(service) = service.upgrade() {
+                            service.close_all_terminals(&sid).await;
+                        }
                         guestd.unregister_session(&sid).await;
                         break;
                     }
@@ -7719,5 +8506,572 @@ mod tests {
             Some("thiếu thư viện X11 khi kiểm cua-driver")
         );
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn guestd_token_luu_doc_nguyen_tu_va_bo_file_hong() {
+        let tmp = test_tmp("guestd-token");
+        let manager = VmManager::new(VmRoot::new(tmp.join("data")));
+        let token = "ab".repeat(32);
+        write_guestd_token(&manager, "s1", &token).expect("ghi token");
+        let path = manager
+            .paths("s1")
+            .expect("paths")
+            .dir()
+            .join(GUESTD_TOKEN_FILE);
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("đọc token").trim(),
+            token
+        );
+        assert!(
+            !std::fs::read_dir(path.parent().expect("parent"))
+                .expect("read dir")
+                .filter_map(Result::ok)
+                .any(|entry| entry.file_name().to_string_lossy().contains(".tmp")),
+            "ghi nguyên tử không để lại tệp tạm"
+        );
+        assert_eq!(
+            read_guestd_token(&manager, "s1").as_deref(),
+            Some(token.as_str())
+        );
+        std::fs::write(&path, "khong-phai-token").expect("ghi file hỏng");
+        assert_eq!(read_guestd_token(&manager, "s1"), None);
+        assert!(write_guestd_token(&manager, "s1", "ngan").is_err());
+        remove_guestd_token(&manager, "s1");
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn guestd_gan_lai_dung_token_cu_va_cho_noi_lai_khong_doi_dich_vu() {
+        let tmp = test_tmp("guestd-reattach");
+        let root = VmRoot::new(tmp.join("data"));
+        let first_service = VmService::new(root.clone());
+        let first = first_service
+            .bind_guestd_session("s1", None)
+            .await
+            .expect("bind lần đầu");
+        assert_eq!(
+            read_guestd_token(&first_service.manager, "s1").as_deref(),
+            Some(first.token.as_str())
+        );
+        first_service.guestd.unregister_session("s1").await;
+
+        let service = VmService::new(root.clone());
+        let restored = service
+            .bind_guestd_session("s1", Some(first.port))
+            .await
+            .expect("bind lại bằng token đã lưu");
+        assert_eq!(restored.port, first.port);
+        assert_eq!(restored.token, first.token, "phải dùng lại đúng token cũ");
+        assert!(service.guestd_state("s1").reused_token);
+
+        let port = restored.port;
+        let token = restored.token.clone();
+        let guest = tokio::spawn(async move {
+            let _wire = handshake_ok(port, "s1", &token, "boot-1", 1).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        });
+        assert!(
+            service.wait_guestd_reused_token("s1", WAIT).await,
+            "daemon nối lại kịp thì không được khởi động lại dịch vụ"
+        );
+        assert!(service.guestd_connected("s1"));
+        guest.abort();
+        service.guestd.unregister_session("s1").await;
+
+        // Token tệp bị xóa khi dọn phiên VM.
+        let path = service
+            .manager
+            .paths("s1")
+            .expect("paths")
+            .dir()
+            .join(GUESTD_TOKEN_FILE);
+        assert!(path.exists());
+        service.cleanup_session("s1").await;
+        assert!(!path.exists(), "cleanup_session phải xóa token guestd");
+
+        // Quá hạn thì trả false và tắt cờ tái sử dụng để caller chạy lại dịch vụ.
+        let service = VmService::new(root);
+        write_guestd_token(&service.manager, "s1", &first.token).expect("ghi lại token");
+        let restored = service
+            .bind_guestd_session("s1", Some(first.port))
+            .await
+            .expect("bind lại lần nữa");
+        assert!(service.guestd_state("s1").reused_token);
+        assert!(
+            !service
+                .wait_guestd_reused_token("s1", Duration::from_millis(50))
+                .await
+        );
+        assert!(!service.guestd_state("s1").reused_token);
+        assert_eq!(restored.token, first.token);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    fn sample_record(
+        exec_id: &str,
+        request_id: &str,
+        tag: Option<&str>,
+        command: &str,
+        started_ms: u64,
+        state: ExecState,
+        stdout_len: u64,
+        stderr_len: u64,
+    ) -> windagent_guestd_proto::ExecRecord {
+        windagent_guestd_proto::ExecRecord {
+            exec_id: exec_id.to_string(),
+            request_id: request_id.to_string(),
+            tag: tag.map(str::to_string),
+            pid: 42,
+            command: command.to_string(),
+            cwd: "/tmp/work".to_string(),
+            started_ms,
+            state,
+            stdout_len,
+            stderr_len,
+            pty: false,
+            stdin_open: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn guestd_exec_detached_hien_trong_list_doc_output_va_forget() {
+        let service = Arc::new(test_service("guestd-detached"));
+        let sid = "s1";
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let records = vec![
+            sample_record(
+                "e-running",
+                "old-run",
+                Some("call-old-run"),
+                "sleep 30",
+                100,
+                ExecState::Running,
+                5,
+                2,
+            ),
+            sample_record(
+                "e-exited",
+                "old-done",
+                Some("call-old-done"),
+                "echo hi",
+                200,
+                ExecState::Exited(exit_info(Some(0), None)),
+                3,
+                0,
+            ),
+            sample_record(
+                "e-term",
+                "old-term",
+                Some(TERMINAL_TAG),
+                "bash",
+                300,
+                ExecState::Running,
+                0,
+                0,
+            ),
+            sample_record(
+                "e-sync",
+                "old-sync",
+                Some("sync"),
+                "rsync",
+                400,
+                ExecState::Exited(exit_info(Some(0), None)),
+                0,
+                0,
+            ),
+        ];
+        let guest_records = records.clone();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 1).await;
+            for _ in 0..6 {
+                let (id, op, _) = wire.expect_request(WAIT).await;
+                match op {
+                    Op::ListExecs => {
+                        wire.reply_ok(
+                            id,
+                            Reply::Execs {
+                                execs: guest_records.clone(),
+                            },
+                        )
+                        .await;
+                    }
+                    Op::Attach {
+                        exec_id,
+                        stdout_offset,
+                        stderr_offset,
+                    } => {
+                        assert_eq!(exec_id, "e-exited");
+                        assert_eq!((stdout_offset, stderr_offset), (1, 0));
+                        wire.reply_ok(
+                            id,
+                            Reply::Attached {
+                                state: ExecState::Exited(exit_info(Some(0), None)),
+                                dropped_stdout: 0,
+                                dropped_stderr: 0,
+                            },
+                        )
+                        .await;
+                        wire.send(
+                            Frame::Event(Event::Output {
+                                exec_id: "e-exited".into(),
+                                stream: Stream::Stdout,
+                                offset: 1,
+                            }),
+                            b"i\n",
+                        )
+                        .await;
+                        wire.send(
+                            Frame::Event(Event::Exit {
+                                exec_id: "e-exited".into(),
+                                exit: exit_info(Some(0), None),
+                            }),
+                            &[],
+                        )
+                        .await;
+                    }
+                    Op::Forget { exec_id } => {
+                        assert_eq!(exec_id, "e-exited");
+                        wire.reply_ok(id, Reply::Done).await;
+                    }
+                    other => panic!("op bất ngờ: {other:?}"),
+                }
+            }
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+
+        let listed = service.list_execs_all(sid).await;
+        assert_eq!(listed.len(), 2, "{listed:?}");
+        assert!(listed.iter().all(|entry| entry.detached));
+        assert!(!listed.iter().any(|entry| entry.exec_id == "e-term"));
+        assert!(!listed.iter().any(|entry| entry.exec_id == "e-sync"));
+        let running = listed
+            .iter()
+            .find(|entry| entry.exec_id == "e-running")
+            .expect("e-running");
+        assert_eq!(running.state, VmExecState::Running);
+        assert_eq!(running.exit_code, None);
+        assert!(running.stdin_open);
+        let exited = listed
+            .iter()
+            .find(|entry| entry.exec_id == "e-exited")
+            .expect("e-exited");
+        assert_eq!(exited.state, VmExecState::Exited);
+        assert_eq!(exited.exit_code, Some(0));
+        assert!(!exited.stdin_open);
+
+        let output = service
+            .exec_output(sid, "e-exited", 2)
+            .await
+            .expect("exec_output");
+        assert_eq!(output.text, "i\n");
+        assert!(output.truncated, "3 byte > max_bytes 2");
+        assert_eq!(output.state, VmExecState::Exited);
+        assert_eq!(output.exit_code, Some(0));
+
+        let error = service
+            .exec_forget(sid, "e-running")
+            .await
+            .expect_err("lệnh đang chạy không được bỏ");
+        assert_eq!(error.code, ErrorCode::InvalidParams, "{}", error.message);
+        assert!(service.exec_forget(sid, "e-exited").await.expect("forget"));
+        guest.await.expect("guest không panic");
+        service.guestd.unregister_session(sid).await;
+    }
+
+    #[tokio::test]
+    async fn guestd_huy_exec_detached_gui_signal_term_roi_kill() {
+        let service = Arc::new(test_service("guestd-detached-cancel"));
+        let sid = "s1";
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 1).await;
+            let record = sample_record(
+                "e-detached",
+                "old-1",
+                Some("call-old"),
+                "sleep 30",
+                100,
+                ExecState::Running,
+                0,
+                0,
+            );
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            assert!(matches!(op, Op::ListExecs), "{op:?}");
+            wire.reply_ok(
+                id,
+                Reply::Execs {
+                    execs: vec![record],
+                },
+            )
+            .await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            assert!(
+                matches!(
+                    op,
+                    Op::Signal {
+                        signal: Signal::Term,
+                        ..
+                    }
+                ),
+                "{op:?}"
+            );
+            wire.reply_ok(id, Reply::Done).await;
+            let (id, op, _) = wire.expect_request(Duration::from_secs(4)).await;
+            assert!(
+                matches!(
+                    op,
+                    Op::Signal {
+                        signal: Signal::Kill,
+                        ..
+                    }
+                ),
+                "{op:?}"
+            );
+            wire.reply_ok(id, Reply::Done).await;
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+        assert!(
+            service
+                .cancel_exec(sid, "e-detached")
+                .await
+                .expect("cancel")
+        );
+        guest.await.expect("guest không panic");
+        service.guestd.unregister_session(sid).await;
+    }
+
+    #[tokio::test]
+    async fn terminal_loi_khi_khong_co_guestd_va_khong_tim_thay() {
+        let service = test_service("terminal-noguestd");
+        let error = service
+            .terminal_open("s1", 80, 24)
+            .await
+            .expect_err("chưa có guestd");
+        assert_eq!(error.code, ErrorCode::InvalidParams);
+        assert!(
+            error
+                .message
+                .contains("Terminal cần daemon guest (phiên root, mạng Default)"),
+            "{}",
+            error.message
+        );
+        assert_eq!(
+            service
+                .terminal_read("s1", "missing", 0)
+                .await
+                .expect_err("không có terminal")
+                .code,
+            ErrorCode::NotFound
+        );
+    }
+
+    #[tokio::test]
+    async fn terminal_mo_doc_ghi_resize_dong_va_gioi_han_bon() {
+        let service = Arc::new(test_service("terminal-flow"));
+        let sid = "s1";
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 1).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            let Op::Spawn(request) = op else {
+                panic!("mong đợi Spawn, nhận {op:?}");
+            };
+            assert_eq!(request.cwd, "/tmp/work");
+            assert!(
+                request.command.contains("/bin/bash -l") && request.command.contains("/bin/sh -l"),
+                "{}",
+                request.command
+            );
+            assert_eq!(request.pty, Some(PtySize { rows: 24, cols: 80 }));
+            assert!(request.stdin);
+            assert_eq!(request.tag.as_deref(), Some(TERMINAL_TAG));
+            assert!(request.env.iter().any(|(key, _)| key == "PATH"));
+            wire.reply_ok(
+                id,
+                Reply::Spawned {
+                    exec_id: "term-e1".into(),
+                    pid: 77,
+                    existing: false,
+                },
+            )
+            .await;
+            wire.send(
+                Frame::Event(Event::Output {
+                    exec_id: "term-e1".into(),
+                    stream: Stream::Stdout,
+                    offset: 0,
+                }),
+                b"hello\r\n",
+            )
+            .await;
+            let (id, op, payload) = wire.expect_request(WAIT).await;
+            match op {
+                Op::WriteStdin { exec_id, close } => {
+                    assert_eq!(exec_id, "term-e1");
+                    assert!(!close);
+                    assert_eq!(payload, b"ls\n");
+                }
+                other => panic!("mong đợi WriteStdin, nhận {other:?}"),
+            }
+            wire.reply_ok(id, Reply::Done).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            match op {
+                Op::Resize {
+                    exec_id,
+                    rows,
+                    cols,
+                } => {
+                    assert_eq!(exec_id, "term-e1");
+                    assert_eq!((rows, cols), (40, 120));
+                }
+                other => panic!("mong đợi Resize, nhận {other:?}"),
+            }
+            wire.reply_ok(id, Reply::Done).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            match op {
+                Op::Signal { exec_id, signal } => {
+                    assert_eq!(exec_id, "term-e1");
+                    assert_eq!(signal, Signal::Term);
+                }
+                other => panic!("mong đợi Signal, nhận {other:?}"),
+            }
+            wire.reply_ok(id, Reply::Done).await;
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+        let terminal_id = service.terminal_open(sid, 80, 24).await.expect("open");
+        let deadline = Instant::now() + WAIT;
+        let chunk = loop {
+            let chunk = service
+                .terminal_read(sid, &terminal_id, 0)
+                .await
+                .expect("read");
+            if !chunk.data.is_empty() {
+                break chunk;
+            }
+            assert!(Instant::now() < deadline, "chưa nhận output terminal");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        assert_eq!(chunk.data, b"hello\r\n");
+        assert_eq!(chunk.next_offset, 7);
+        assert!(!chunk.exited);
+        let empty = service
+            .terminal_read(sid, &terminal_id, 7)
+            .await
+            .expect("read cuối");
+        assert!(empty.data.is_empty());
+        assert_eq!(empty.next_offset, 7);
+        service
+            .terminal_write(sid, &terminal_id, b"ls\n")
+            .await
+            .expect("write");
+        service
+            .terminal_resize(sid, &terminal_id, 120, 40)
+            .await
+            .expect("resize");
+        service
+            .terminal_close(sid, &terminal_id)
+            .await
+            .expect("close");
+        assert_eq!(
+            service
+                .terminal_read(sid, &terminal_id, 0)
+                .await
+                .expect_err("đã đóng")
+                .code,
+            ErrorCode::NotFound
+        );
+        guest.await.expect("guest không panic");
+        service.guestd.unregister_session(sid).await;
+
+        // Giới hạn tối đa 4 terminal mỗi phiên (terminal thứ 5 bị từ chối
+        // trước khi gửi Spawn tới guest).
+        let service = Arc::new(test_service("terminal-limit"));
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 1).await;
+            for index in 0..4 {
+                let (id, op, _) = wire.expect_request(WAIT).await;
+                assert!(matches!(op, Op::Spawn(_)), "{op:?}");
+                wire.reply_ok(
+                    id,
+                    Reply::Spawned {
+                        exec_id: format!("term-{index}"),
+                        pid: 100 + index,
+                        existing: false,
+                    },
+                )
+                .await;
+            }
+            let _ = release_rx.await;
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+        for _ in 0..4 {
+            service
+                .terminal_open(sid, 80, 24)
+                .await
+                .expect("mở 4 terminal");
+        }
+        let error = service
+            .terminal_open(sid, 80, 24)
+            .await
+            .expect_err("terminal thứ 5 phải bị từ chối");
+        assert!(
+            error.message.contains("tối đa 4 terminal"),
+            "{}",
+            error.message
+        );
+        let _ = release_tx.send(());
+        guest.await.expect("guest không panic");
+        service.guestd.unregister_session(sid).await;
+    }
+
+    #[test]
+    fn bo_dem_terminal_vong_offset_tuyet_doi_va_kep_offset() {
+        let mut buffer = TerminalBuffer::new(8);
+        assert_eq!(buffer.total(), 0);
+        buffer.push(b"abc");
+        assert_eq!(buffer.total(), 3);
+        assert_eq!(buffer.read(0, 2), (b"ab".to_vec(), 2));
+        assert_eq!(buffer.read(2, 10), (b"c".to_vec(), 3));
+        assert_eq!(buffer.read(3, 10), (Vec::new(), 3));
+        assert_eq!(buffer.read(99, 10), (Vec::new(), 3));
+        buffer.push(b"defgh");
+        assert_eq!(buffer.total(), 8);
+        assert_eq!(buffer.read(0, 100), (b"abcdefgh".to_vec(), 8));
+        buffer.push(b"ijkl");
+        // Vòng 8 byte giữ 4 byte cuối: offset tuyệt đối vẫn tăng tới 12.
+        assert_eq!(buffer.total(), 12);
+        assert_eq!(buffer.read(0, 100), (b"efghijkl".to_vec(), 12));
+        assert_eq!(buffer.read(5, 2), (b"fg".to_vec(), 7));
+        buffer.mark_exited(Some(0));
+        assert!(buffer.exited);
+        assert_eq!(buffer.exit_code, Some(0));
     }
 }

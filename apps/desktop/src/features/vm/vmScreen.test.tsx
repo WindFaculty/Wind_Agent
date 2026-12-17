@@ -190,6 +190,50 @@ describe("phần trình bày màn hình", () => {
     expect(markup).toMatch(/data-testid="vm-stdin-eof"[^>]*disabled/);
   });
 
+  it("lệnh detached có nhãn từ lần chạy trước, trạng thái, xem output và bỏ khi đã thoát", () => {
+    const running = renderToStaticMarkup(
+      <VmExecCard
+        sessionId="s1"
+        exec={exec({
+          exec_id: "guest-e1",
+          detached: true,
+          state: "running",
+          stdin_open: true,
+        })}
+        output={undefined}
+        now={66_000}
+      />,
+    );
+    expect(running).toContain(vmScreenText.detachedBadge);
+    expect(running).toContain(vmScreenText.detachedRunning);
+    expect(running).toContain(vmScreenText.viewOutput);
+    expect(running).toContain('data-testid="vm-exec-output-load"');
+    expect(running).toContain('data-testid="vm-exec-cancel"');
+    expect(running).not.toMatch(/data-testid="vm-exec-cancel"[^>]*disabled/);
+    expect(running).not.toContain('data-testid="vm-exec-forget"');
+    expect(running).not.toContain('data-testid="vm-stdin-input"');
+
+    const exited = renderToStaticMarkup(
+      <VmExecCard
+        sessionId="s1"
+        exec={exec({
+          exec_id: "guest-e2",
+          detached: true,
+          state: "exited",
+          exit_code: 7,
+          stdin_open: false,
+        })}
+        output={undefined}
+        now={66_000}
+      />,
+    );
+    expect(exited).toContain(vmScreenText.detachedBadge);
+    expect(exited).toContain(vmScreenText.detachedExited(7));
+    expect(exited).toContain('data-testid="vm-exec-forget"');
+    expect(exited).toContain(vmScreenText.forgetExec);
+    expect(exited).toMatch(/data-testid="vm-exec-cancel"[^>]*disabled/);
+  });
+
   it("bảng tiến trình sắp CPU giảm dần và lọc được", () => {
     const markup = renderToStaticMarkup(<VmProcessTable processes={PROCESSES} filter="" />);
     expect(markup).toContain("55.0%");
@@ -317,6 +361,19 @@ describe("vm/exec_list, exec_cancel, exec_stdin, processes, console (host giả 
       })).cancelled,
     ).toBe(false);
     expect((await host.call("vm/exec_list", { session_id: session.session_id })).execs).toEqual([]);
+
+    const output = await host.call("vm/exec_output", {
+      session_id: session.session_id,
+      exec_id: current.exec_id,
+      max_bytes: 1024,
+    });
+    expect(output.text).toContain(current.exec_id);
+    expect(output.state).toBe("exited");
+    const forgotten = await host.call("vm/exec_forget", {
+      session_id: session.session_id,
+      exec_id: current.exec_id,
+    });
+    expect(forgotten.forgotten).toBe(true);
 
     const hostSession = await host.call("session/new", {
       workspace_id: workspace.workspace_id,

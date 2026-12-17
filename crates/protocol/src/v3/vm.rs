@@ -565,6 +565,20 @@ pub struct VmExecInfo {
     pub started_ms: SafeU64,
     /// Stdin của lệnh còn mở (chưa gửi EOF).
     pub stdin_open: bool,
+    /// Trạng thái lệnh (mặc định đang chạy khi vắng — tương thích bản cũ).
+    #[serde(default)]
+    pub state: VmExecState,
+    /// Mã thoát khi lệnh đã kết thúc; vắng nếu còn chạy hoặc chết vì tín hiệu.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub exit_code: Option<i32>,
+    /// `true` khi lệnh được phát hiện lại từ sổ của guestd sau khi host khởi
+    /// động lại (host hiện tại không có kênh điều khiển lệnh này).
+    #[serde(default)]
+    pub detached: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1134,4 +1148,149 @@ mod tests {
         let back: VmResourcesResult = serde_json::from_value(value).expect("deserialize");
         assert_eq!(back, result);
     }
+}
+
+// ---- G6 agent-vm · Lệnh mồ côi sau khi nối lại + terminal PTY ----
+
+pub const VM_EXEC_OUTPUT: &str = "vm/exec_output";
+pub const VM_EXEC_FORGET: &str = "vm/exec_forget";
+pub const VM_TERMINAL_OPEN: &str = "vm/terminal_open";
+pub const VM_TERMINAL_READ: &str = "vm/terminal_read";
+pub const VM_TERMINAL_WRITE: &str = "vm/terminal_write";
+pub const VM_TERMINAL_RESIZE: &str = "vm/terminal_resize";
+pub const VM_TERMINAL_CLOSE: &str = "vm/terminal_close";
+
+/// Trạng thái một lệnh trong guest.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VmExecState {
+    #[default]
+    Running,
+    Exited,
+}
+
+/// Đọc đuôi output của một lệnh guestd (dùng cho lệnh mồ côi sau nối lại).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmExecOutputParams {
+    pub session_id: SessionId,
+    pub exec_id: String,
+    /// Mặc định 64 KiB, tối đa 128 KiB.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub max_bytes: Option<SafeU64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmExecOutputResult {
+    /// Đuôi output (stdout + stderr theo thứ tự tới, giải mã UTF-8 thay thế).
+    pub text: String,
+    /// Output dài hơn `max_bytes` nên chỉ trả phần cuối.
+    pub truncated: bool,
+    pub state: VmExecState,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub exit_code: Option<i32>,
+}
+
+/// Bỏ một lệnh đã kết thúc khỏi sổ của guestd.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmExecForgetParams {
+    pub session_id: SessionId,
+    pub exec_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmExecForgetResult {
+    pub forgotten: bool,
+}
+
+/// Mở một terminal PTY trong guest (tối đa 4 terminal mỗi phiên).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmTerminalOpenParams {
+    pub session_id: SessionId,
+    pub cols: SafeU64,
+    pub rows: SafeU64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmTerminalOpenResult {
+    pub terminal_id: String,
+}
+
+/// Đọc từ bộ đệm vòng của terminal từ offset tuyệt đối.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmTerminalReadParams {
+    pub session_id: SessionId,
+    pub terminal_id: String,
+    pub offset: SafeU64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmTerminalReadResult {
+    pub data_base64: String,
+    pub next_offset: SafeU64,
+    pub exited: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub exit_code: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmTerminalWriteParams {
+    pub session_id: SessionId,
+    pub terminal_id: String,
+    pub data_base64: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmTerminalWriteResult {
+    pub accepted_bytes: SafeU64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmTerminalResizeParams {
+    pub session_id: SessionId,
+    pub terminal_id: String,
+    pub cols: SafeU64,
+    pub rows: SafeU64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmTerminalResizeResult {
+    pub cols: SafeU64,
+    pub rows: SafeU64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmTerminalCloseParams {
+    pub session_id: SessionId,
+    pub terminal_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmTerminalCloseResult {
+    pub terminal_id: String,
 }

@@ -8,6 +8,8 @@ import { VmScreen } from "./VmScreen";
 import { vmScreenText } from "./vmScreenText";
 import { VmSyncView } from "./VmSyncView";
 import { vmSyncText } from "./vmSyncText";
+import { VmTerminal } from "./VmTerminal";
+import { vmTerminalText } from "./vmTerminalText";
 import { useVmResources } from "./useVmResources";
 import { VCPU_OPTIONS } from "./VmSessionFields";
 import { vmText } from "./vmText";
@@ -50,15 +52,16 @@ const PRESET_LABEL: Record<VmNetworkPreset, string> = {
   offline: vmText.presetOffline,
 };
 
-type VmPanelView = "overview" | "screen" | "sync";
+type VmPanelView = "overview" | "screen" | "terminal" | "sync";
 
 const PANEL_VIEWS: { view: VmPanelView; label: string }[] = [
   { view: "overview", label: vmText.overviewTab },
   { view: "screen", label: vmScreenText.tab },
+  { view: "terminal", label: vmTerminalText.tab },
   { view: "sync", label: vmSyncText.tab },
 ];
 
-/** Bảng máy ảo của phiên, chia ba tab con: Tổng quan, Màn hình, Tệp đồng bộ. */
+/** Bảng máy ảo của phiên, chia bốn tab con: Tổng quan, Màn hình, Terminal, Tệp đồng bộ. */
 export function VmPanel({ sessionId }: { sessionId: string }) {
   const [view, setView] = useState<VmPanelView>("overview");
   return (
@@ -74,7 +77,8 @@ export function VmPanel({ sessionId }: { sessionId: string }) {
       </div>
       {view === "overview" ? <VmOverview sessionId={sessionId} />
         : view === "screen" ? <VmScreen sessionId={sessionId} />
-          : <VmSyncView sessionId={sessionId} />}
+          : view === "terminal" ? <VmTerminal sessionId={sessionId} />
+            : <VmSyncView sessionId={sessionId} />}
     </div>
   );
 }

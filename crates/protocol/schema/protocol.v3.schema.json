@@ -1507,7 +1507,14 @@
         "vm/display_ticket",
         "vm/display_lease",
         "vm/orphans",
-        "vm/gui_template"
+        "vm/gui_template",
+        "vm/exec_output",
+        "vm/exec_forget",
+        "vm/terminal_open",
+        "vm/terminal_read",
+        "vm/terminal_write",
+        "vm/terminal_resize",
+        "vm/terminal_close"
       ],
       "type": "string"
     },
@@ -7801,6 +7808,35 @@
       ],
       "type": "object"
     },
+    "VmExecForgetParams": {
+      "additionalProperties": false,
+      "description": "Bỏ một lệnh đã kết thúc khỏi sổ của guestd.",
+      "properties": {
+        "exec_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "exec_id"
+      ],
+      "type": "object"
+    },
+    "VmExecForgetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "forgotten": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "forgotten"
+      ],
+      "type": "object"
+    },
     "VmExecInfo": {
       "additionalProperties": false,
       "description": "Một lệnh đang chạy trong guest.",
@@ -7812,9 +7848,19 @@
           "description": "Thư mục làm việc phía guest.",
           "type": "string"
         },
+        "detached": {
+          "default": false,
+          "description": "`true` khi lệnh được phát hiện lại từ sổ của guestd sau khi host khởi\nđộng lại (host hiện tại không có kênh điều khiển lệnh này).",
+          "type": "boolean"
+        },
         "exec_id": {
           "description": "Mã do host cấp, duy nhất trong vòng đời host.",
           "type": "string"
+        },
+        "exit_code": {
+          "description": "Mã thoát khi lệnh đã kết thúc; vắng nếu còn chạy hoặc chết vì tín hiệu.",
+          "format": "int32",
+          "type": "integer"
         },
         "session_id": {
           "description": "Phiên đã chạy lệnh (phiên gốc hoặc sub-agent của nó).",
@@ -7822,6 +7868,11 @@
         },
         "started_ms": {
           "$ref": "#/$defs/SafeU64"
+        },
+        "state": {
+          "$ref": "#/$defs/VmExecState",
+          "default": "running",
+          "description": "Trạng thái lệnh (mặc định đang chạy khi vắng — tương thích bản cũ)."
         },
         "stdin_open": {
           "description": "Stdin của lệnh còn mở (chưa gửi EOF).",
@@ -7869,6 +7920,60 @@
         "execs"
       ],
       "type": "object"
+    },
+    "VmExecOutputParams": {
+      "additionalProperties": false,
+      "description": "Đọc đuôi output của một lệnh guestd (dùng cho lệnh mồ côi sau nối lại).",
+      "properties": {
+        "exec_id": {
+          "type": "string"
+        },
+        "max_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "exec_id"
+      ],
+      "type": "object"
+    },
+    "VmExecOutputResult": {
+      "additionalProperties": false,
+      "properties": {
+        "exit_code": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/VmExecState"
+        },
+        "text": {
+          "description": "Đuôi output (stdout + stderr theo thứ tự tới, giải mã UTF-8 thay thế).",
+          "type": "string"
+        },
+        "truncated": {
+          "description": "Output dài hơn `max_bytes` nên chỉ trả phần cuối.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "truncated",
+        "state"
+      ],
+      "type": "object"
+    },
+    "VmExecState": {
+      "description": "Trạng thái một lệnh trong guest.",
+      "enum": [
+        "running",
+        "exited"
+      ],
+      "type": "string"
     },
     "VmExecStdinParams": {
       "additionalProperties": false,
@@ -8911,6 +9016,184 @@
         "user"
       ],
       "type": "string"
+    },
+    "VmTerminalCloseParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "terminal_id"
+      ],
+      "type": "object"
+    },
+    "VmTerminalCloseResult": {
+      "additionalProperties": false,
+      "properties": {
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "terminal_id"
+      ],
+      "type": "object"
+    },
+    "VmTerminalOpenParams": {
+      "additionalProperties": false,
+      "description": "Mở một terminal PTY trong guest (tối đa 4 terminal mỗi phiên).",
+      "properties": {
+        "cols": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "rows": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "cols",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "VmTerminalOpenResult": {
+      "additionalProperties": false,
+      "properties": {
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "terminal_id"
+      ],
+      "type": "object"
+    },
+    "VmTerminalReadParams": {
+      "additionalProperties": false,
+      "description": "Đọc từ bộ đệm vòng của terminal từ offset tuyệt đối.",
+      "properties": {
+        "offset": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "terminal_id",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "VmTerminalReadResult": {
+      "additionalProperties": false,
+      "properties": {
+        "data_base64": {
+          "type": "string"
+        },
+        "exit_code": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "exited": {
+          "type": "boolean"
+        },
+        "next_offset": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "data_base64",
+        "next_offset",
+        "exited"
+      ],
+      "type": "object"
+    },
+    "VmTerminalResizeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "cols": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "rows": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "terminal_id",
+        "cols",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "VmTerminalResizeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "cols": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "rows": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "cols",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "VmTerminalWriteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "data_base64": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "terminal_id",
+        "data_base64"
+      ],
+      "type": "object"
+    },
+    "VmTerminalWriteResult": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "accepted_bytes"
+      ],
+      "type": "object"
     },
     "WebSearchSettings": {
       "additionalProperties": false,

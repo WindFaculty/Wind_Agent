@@ -194,6 +194,20 @@ import type {
   VmExecCancelResult,
   VmExecStdinParams,
   VmExecStdinResult,
+  VmExecOutputParams,
+  VmExecOutputResult,
+  VmExecForgetParams,
+  VmExecForgetResult,
+  VmTerminalOpenParams,
+  VmTerminalOpenResult,
+  VmTerminalReadParams,
+  VmTerminalReadResult,
+  VmTerminalWriteParams,
+  VmTerminalWriteResult,
+  VmTerminalResizeParams,
+  VmTerminalResizeResult,
+  VmTerminalCloseParams,
+  VmTerminalCloseResult,
   VmProcessesParams,
   VmProcessesResult,
   VmConsoleParams,
@@ -433,6 +447,13 @@ export interface MethodTypes {
   "vm/display_lease": { params: VmDisplayLeaseParams; result: VmDisplayLeaseResult };
   "vm/orphans": { params: VmOrphansParams; result: VmOrphansResult };
   "vm/gui_template": { params: VmGuiTemplateParams; result: VmGuiTemplateResult };
+  "vm/exec_output": { params: VmExecOutputParams; result: VmExecOutputResult };
+  "vm/exec_forget": { params: VmExecForgetParams; result: VmExecForgetResult };
+  "vm/terminal_open": { params: VmTerminalOpenParams; result: VmTerminalOpenResult };
+  "vm/terminal_read": { params: VmTerminalReadParams; result: VmTerminalReadResult };
+  "vm/terminal_write": { params: VmTerminalWriteParams; result: VmTerminalWriteResult };
+  "vm/terminal_resize": { params: VmTerminalResizeParams; result: VmTerminalResizeResult };
+  "vm/terminal_close": { params: VmTerminalCloseParams; result: VmTerminalCloseResult };
   "session/steer": { params: SessionSteerParams; result: SessionSteerResult };
 }
 

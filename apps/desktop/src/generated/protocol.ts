@@ -258,7 +258,14 @@ export type ClientMethod =
   | "vm/display_ticket"
   | "vm/display_lease"
   | "vm/orphans"
-  | "vm/gui_template";
+  | "vm/gui_template"
+  | "vm/exec_output"
+  | "vm/exec_forget"
+  | "vm/terminal_open"
+  | "vm/terminal_read"
+  | "vm/terminal_write"
+  | "vm/terminal_resize"
+  | "vm/terminal_close";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ContentBlock".
@@ -920,6 +927,13 @@ export type VmDisplayLeaseHolder = "agent" | "human";
  * via the `definition` "VmDisplayState".
  */
 export type VmDisplayState = "starting" | "connected";
+/**
+ * Trạng thái một lệnh trong guest.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExecState".
+ */
+export type VmExecState = "running" | "exited";
 /**
  * Tên tính năng máy ảo được báo trong `VmStatusResult.features`.
  *
@@ -3735,6 +3749,23 @@ export interface VmExecCancelResult {
   cancelled: boolean;
 }
 /**
+ * Bỏ một lệnh đã kết thúc khỏi sổ của guestd.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExecForgetParams".
+ */
+export interface VmExecForgetParams {
+  exec_id: string;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExecForgetResult".
+ */
+export interface VmExecForgetResult {
+  forgotten: boolean;
+}
+/**
  * Một lệnh đang chạy trong guest.
  *
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -3747,14 +3778,27 @@ export interface VmExecInfo {
    */
   cwd_guest: string;
   /**
+   * `true` khi lệnh được phát hiện lại từ sổ của guestd sau khi host khởi
+   * động lại (host hiện tại không có kênh điều khiển lệnh này).
+   */
+  detached?: boolean;
+  /**
    * Mã do host cấp, duy nhất trong vòng đời host.
    */
   exec_id: string;
+  /**
+   * Mã thoát khi lệnh đã kết thúc; vắng nếu còn chạy hoặc chết vì tín hiệu.
+   */
+  exit_code?: number;
   /**
    * Phiên đã chạy lệnh (phiên gốc hoặc sub-agent của nó).
    */
   session_id: string;
   started_ms: SafeU64;
+  /**
+   * Trạng thái lệnh (mặc định đang chạy khi vắng — tương thích bản cũ).
+   */
+  state?: "running" | "exited";
   /**
    * Stdin của lệnh còn mở (chưa gửi EOF).
    */
@@ -3780,6 +3824,33 @@ export interface VmExecListResult {
    * Cũ trước.
    */
   execs: VmExecInfo[];
+}
+/**
+ * Đọc đuôi output của một lệnh guestd (dùng cho lệnh mồ côi sau nối lại).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExecOutputParams".
+ */
+export interface VmExecOutputParams {
+  exec_id: string;
+  max_bytes?: SafeU64;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExecOutputResult".
+ */
+export interface VmExecOutputResult {
+  exit_code?: number;
+  state: VmExecState;
+  /**
+   * Đuôi output (stdout + stderr theo thứ tự tới, giải mã UTF-8 thay thế).
+   */
+  text: string;
+  /**
+   * Output dài hơn `max_bytes` nên chỉ trả phần cuối.
+   */
+  truncated: boolean;
 }
 /**
  * Gửi dữ liệu vào stdin của một lệnh đang chạy; `close` gửi EOF sau dữ liệu.
@@ -4232,6 +4303,94 @@ export interface VmSyncLogResult {
    * Mới trước. Giữ trong bộ nhớ host (tối đa 500 mục mỗi phiên).
    */
   entries: VmSyncEntry[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmTerminalCloseParams".
+ */
+export interface VmTerminalCloseParams {
+  session_id: string;
+  terminal_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmTerminalCloseResult".
+ */
+export interface VmTerminalCloseResult {
+  terminal_id: string;
+}
+/**
+ * Mở một terminal PTY trong guest (tối đa 4 terminal mỗi phiên).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmTerminalOpenParams".
+ */
+export interface VmTerminalOpenParams {
+  cols: SafeU64;
+  rows: SafeU64;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmTerminalOpenResult".
+ */
+export interface VmTerminalOpenResult {
+  terminal_id: string;
+}
+/**
+ * Đọc từ bộ đệm vòng của terminal từ offset tuyệt đối.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmTerminalReadParams".
+ */
+export interface VmTerminalReadParams {
+  offset: SafeU64;
+  session_id: string;
+  terminal_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmTerminalReadResult".
+ */
+export interface VmTerminalReadResult {
+  data_base64: string;
+  exit_code?: number;
+  exited: boolean;
+  next_offset: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmTerminalResizeParams".
+ */
+export interface VmTerminalResizeParams {
+  cols: SafeU64;
+  rows: SafeU64;
+  session_id: string;
+  terminal_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmTerminalResizeResult".
+ */
+export interface VmTerminalResizeResult {
+  cols: SafeU64;
+  rows: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmTerminalWriteParams".
+ */
+export interface VmTerminalWriteParams {
+  data_base64: string;
+  session_id: string;
+  terminal_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmTerminalWriteResult".
+ */
+export interface VmTerminalWriteResult {
+  accepted_bytes: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

@@ -1464,3 +1464,77 @@
 .vm-orphans-table tr.is-cleaned {
   opacity: 0.65;
 }
+
+/* G6 agent-vm · P9: terminal PTY trong panel máy ảo. */
+.vm-terminal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vm-terminal h5 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.vm-terminal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vm-terminal-status {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.vm-terminal-status-open {
+  color: var(--success, #67df95);
+}
+
+.vm-terminal-status-error {
+  color: var(--danger, #f87171);
+}
+
+.vm-terminal-error {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.vm-terminal-error p {
+  margin: 0;
+}
+
+.vm-terminal-screen {
+  width: 100%;
+  min-height: 320px;
+  height: 48vh;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #101418;
+  overflow: hidden;
+}
+
+.vm-screen-badge-detached {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+}
+
+.vm-screen-detached-chip {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  background: color-mix(in srgb, var(--text-muted) 16%, transparent);
+  color: var(--text-muted);
+}
+
+.vm-screen-detached-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}

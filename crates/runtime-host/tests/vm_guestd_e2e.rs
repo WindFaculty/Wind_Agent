@@ -357,3 +357,196 @@ async fn vm_guestd_dong_thoi_sync_va_huy_lenh() {
 
     state.vm.cleanup_session(&sid).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "E2E WHP thật: cần Hypervisor Platform + gói runtime pkg-g8 + binary guestd musl"]
+async fn vm_guestd_terminal_pty_echo_tra_42() {
+    let pkg = PathBuf::from(
+        std::env::var("WINDAGENT_VM_G6_PKG")
+            .unwrap_or_else(|_| r"D:\data\agent-research\runtime-test\pkg-g8".to_string()),
+    );
+    let guestd_bin = std::env::var("WINDAGENT_GUESTD_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            panic!("cần đặt WINDAGENT_GUESTD_BIN trỏ binary windagent-guestd musl release")
+        });
+    assert!(
+        guestd_bin.is_file(),
+        "WINDAGENT_GUESTD_BIN không trỏ tới tệp: {}",
+        guestd_bin.display()
+    );
+    let base = std::env::temp_dir().join(format!(
+        "windagent-vm-terminal-e2e-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let data_root = base.join("data");
+    let profile_dir = base.join("profile");
+    let workspace_dir = base.join("ws");
+    let config_dir = profile_dir.join("config");
+    let profile_data = profile_dir.join("data");
+    let profile_logs = profile_dir.join("logs");
+    for dir in [
+        &config_dir,
+        &profile_data,
+        &profile_logs,
+        &workspace_dir,
+        data_root.as_path(),
+    ] {
+        std::fs::create_dir_all(dir).expect("tạo thư mục test");
+    }
+    let root = VmRoot::with_runtime_root(data_root.clone(), pkg.clone());
+    let probe_manager = VmManager::new(root.clone());
+    if let windagent_vm::runtime::ProbeResult::Unavailable(reason) = probe_manager.probe() {
+        eprintln!("bỏ qua: {reason}");
+        let _ = std::fs::remove_dir_all(&base);
+        return;
+    }
+    let mut settings = default_settings();
+    settings.vm = Some(VmSettings {
+        processors: SafeU64::new(2),
+        ram_mib: SafeU64::new(2048),
+        scratch_gib: SafeU64::new(4),
+        root_workload: true,
+        network: VmNetworkPreset::Default,
+        data_root: Some(data_root.to_string_lossy().into_owned()),
+        runtime_root: Some(pkg.to_string_lossy().into_owned()),
+        ..VmSettings::default()
+    });
+    std::fs::write(
+        config_dir.join("settings.json"),
+        serde_json::to_vec_pretty(&settings).expect("serialize settings"),
+    )
+    .expect("ghi settings.json");
+    let host_paths = HostPaths::new(
+        Profile::Dev,
+        config_dir.clone(),
+        profile_data.clone(),
+        profile_logs.clone(),
+    )
+    .expect("HostPaths");
+    let state = HostState::new(host_paths).expect("HostState");
+    let workspace_id = WorkspaceId::from("ws-terminal-e2e");
+    state
+        .upsert_workspace_record(WorkspaceRecord {
+            workspace_id: workspace_id.clone(),
+            root: workspace_dir.to_string_lossy().into_owned(),
+            name: "vm-terminal-e2e".to_string(),
+            storage_mode: StorageMode::AppData,
+            last_opened: 0,
+        })
+        .await
+        .expect("ghi workspace record");
+    let workspace = state
+        .ensure_workspace(&workspace_id)
+        .await
+        .expect("mở workspace");
+    let real_id = workspace.workspace.id().clone();
+    let workspace = if real_id == workspace_id {
+        workspace
+    } else {
+        state
+            .upsert_workspace_record(WorkspaceRecord {
+                workspace_id: real_id.clone(),
+                root: workspace_dir.to_string_lossy().into_owned(),
+                name: "vm-terminal-e2e".to_string(),
+                storage_mode: StorageMode::AppData,
+                last_opened: 0,
+            })
+            .await
+            .expect("ghi workspace record (id thật)");
+        state
+            .ensure_workspace(&real_id)
+            .await
+            .expect("mở workspace (id thật)")
+    };
+    let actor = SessionActor::create(
+        Arc::clone(&state),
+        workspace,
+        ModelRef::auto(),
+        Some("vm-terminal-e2e".to_string()),
+        None,
+    )
+    .await
+    .expect("tạo session");
+    let sid = actor.session.id().as_str().to_string();
+    let _guard = Guard {
+        base: base.clone(),
+        root: root.clone(),
+        sid: sid.clone(),
+    };
+    state.register_session(Arc::clone(&actor));
+    let session_vm = VmSettings {
+        processors: SafeU64::new(2),
+        ram_mib: SafeU64::new(2048),
+        scratch_gib: SafeU64::new(4),
+        root_workload: true,
+        network: VmNetworkPreset::Default,
+        ..VmSettings::default()
+    };
+    state
+        .vm
+        .attach_session(&state, &actor, Some(&session_vm), &ModelRef::auto())
+        .await
+        .expect("attach_session VM");
+    let vm = actor.session.vm_exec().expect("vm_exec");
+    let boot = vm
+        .exec(
+            VmExecRequest {
+                command: "echo boot-ok".to_string(),
+                cwd_host: workspace_dir.clone(),
+                timeout: Duration::from_secs(120),
+                session_id: actor.session.id().clone(),
+                tool_call_id: ToolCallId::from("call-boot"),
+                progress: None,
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .expect("lệnh boot trong VM");
+    assert_eq!(boot.exit_code, Some(0), "lệnh boot lỗi: {boot:?}");
+
+    let terminal_id = state
+        .vm
+        .terminal_open(&sid, 80, 24)
+        .await
+        .expect("mở terminal PTY trong guest");
+    state
+        .vm
+        .terminal_write(&sid, &terminal_id, b"echo $((40+2))\n")
+        .await
+        .expect("ghi lệnh vào terminal");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut offset = 0u64;
+    let mut text = String::new();
+    loop {
+        let chunk = state
+            .vm
+            .terminal_read(&sid, &terminal_id, offset)
+            .await
+            .expect("đọc terminal");
+        if !chunk.data.is_empty() {
+            text.push_str(&String::from_utf8_lossy(&chunk.data));
+            offset = chunk.next_offset;
+        }
+        // PTY trả `\r\n` và chuỗi điều khiển bracketed paste (`\x1b[?2004l\r`)
+        // ngay trước output: tách theo cả `\r` lẫn `\n`.
+        if text.split(['\r', '\n']).any(|line| line.trim() == "42") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "không thấy 42 trong output terminal: {text:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    state
+        .vm
+        .terminal_close(&sid, &terminal_id)
+        .await
+        .expect("đóng terminal");
+    state.vm.cleanup_session(&sid).await;
+}

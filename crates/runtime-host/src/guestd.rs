@@ -202,6 +202,15 @@ impl GuestdHub {
         self.session_opt(session_id).ok_or(GuestdError::NotBound)
     }
 
+    /// Binding hiện có của phiên (nếu đã bind), không tạo listener mới.
+    #[must_use]
+    pub fn binding(&self, session_id: &str) -> Option<GuestdBinding> {
+        self.session_opt(session_id).map(|session| GuestdBinding {
+            port: session.port,
+            token: session.token.clone(),
+        })
+    }
+
     /// Cấp listener loopback cho phiên. Gọi lại khi phiên đã có thì giữ nguyên
     /// cổng và token cũ.
     pub async fn bind_session(&self, session_id: &str) -> std::io::Result<GuestdBinding> {
@@ -217,13 +226,51 @@ impl GuestdHub {
         session_id: &str,
         preferred_port: Option<u16>,
     ) -> std::io::Result<GuestdBinding> {
+        self.bind_session_inner(session_id, preferred_port, None)
+            .await
+    }
+
+    /// Bind phiên với đúng cổng và token cho trước (token phiên đã lưu qua
+    /// host khởi động lại để daemon cũ nối lại được). Token phải là 64 ký tự
+    /// hex; cổng khác 0. Phiên đã bind thì giữ nguyên cổng/token hiện có.
+    pub async fn bind_session_with(
+        &self,
+        session_id: &str,
+        port: u16,
+        token: String,
+    ) -> std::io::Result<GuestdBinding> {
+        if port == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "cổng guestd không hợp lệ",
+            ));
+        }
+        if !valid_session_token(&token) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "token guestd không hợp lệ",
+            ));
+        }
+        self.bind_session_inner(session_id, Some(port), Some(token))
+            .await
+    }
+
+    async fn bind_session_inner(
+        &self,
+        session_id: &str,
+        preferred_port: Option<u16>,
+        fixed_token: Option<String>,
+    ) -> std::io::Result<GuestdBinding> {
         if let Some(existing) = self.session_opt(session_id) {
             return Ok(GuestdBinding {
                 port: existing.port,
                 token: existing.token.clone(),
             });
         }
-        let token = random_token().map_err(|error| std::io::Error::other(error.to_string()))?;
+        let token = match fixed_token {
+            Some(token) => token,
+            None => random_token().map_err(|error| std::io::Error::other(error.to_string()))?,
+        };
         let listener = match preferred_port {
             Some(port) => TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?,
             None => TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,
@@ -417,6 +464,18 @@ impl GuestdHub {
 
     /// Gắn lại một exec đã tồn tại trong guest theo `exec_id`.
     pub async fn attach(&self, session_id: &str, exec_id: &str) -> Result<ExecHandle, GuestdError> {
+        self.attach_from(session_id, exec_id, 0, 0).await
+    }
+
+    /// Gắn exec theo `exec_id` từ offset tuyệt đối chỉ định của mỗi luồng
+    /// (phát lại phần còn trong ring rồi stream tiếp).
+    pub async fn attach_from(
+        &self,
+        session_id: &str,
+        exec_id: &str,
+        stdout_offset: u64,
+        stderr_offset: u64,
+    ) -> Result<ExecHandle, GuestdError> {
         let session = self.session(session_id)?;
         if session.has_handle(exec_id) {
             return Err(GuestdError::Protocol(
@@ -432,8 +491,8 @@ impl GuestdHub {
             &conn,
             Op::Attach {
                 exec_id: exec_id.to_string(),
-                stdout_offset: 0,
-                stderr_offset: 0,
+                stdout_offset,
+                stderr_offset,
             },
             Vec::new(),
             timeout,
@@ -562,6 +621,11 @@ impl GuestdHub {
         let timeout = self.inner.request_timeout;
         send_on_conn(&session, &conn, op, payload, timeout, PendingKind::Normal).await
     }
+}
+
+/// Token phiên guestd: 64 ký tự hex (khớp [`random_token`]).
+fn valid_session_token(token: &str) -> bool {
+    token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn unexpected_reply(op: &str, reply: &Reply) -> GuestdError {
@@ -2339,6 +2403,125 @@ pub(crate) mod tests {
             other => panic!("mong đợi Lost, nhận {other:?}"),
         }
         guest2.await.expect("guest 2 không panic");
+        hub.unregister_session("s1").await;
+    }
+
+    #[tokio::test]
+    async fn bind_session_with_dung_cong_token_va_tu_choi_token_hong() {
+        let probe = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .expect("cổng tạm");
+        let port = probe.local_addr().expect("addr").port();
+        drop(probe);
+        let token = "ab".repeat(32);
+        let hub = GuestdHub::new();
+        let binding = hub
+            .bind_session_with("s1", port, token.clone())
+            .await
+            .expect("bind với token cho trước");
+        assert_eq!(binding.port, port);
+        assert_eq!(binding.token, token);
+        assert_eq!(hub.binding("s1"), Some(binding.clone()));
+        assert_eq!(
+            hub.bind_session_with("s1", 1, "cd".repeat(32))
+                .await
+                .expect("phiên đã bind giữ nguyên"),
+            binding
+        );
+        assert_eq!(hub.binding("s2"), None);
+
+        let error = hub
+            .bind_session_with("s2", port + 1, "khong-phai-token".to_string())
+            .await
+            .expect_err("token sai dạng phải lỗi");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        let error = hub
+            .bind_session_with("s2", 0, token.clone())
+            .await
+            .expect_err("cổng 0 phải lỗi");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+
+        // Token cũ được chấp nhận; token khác bị từ chối.
+        let _guest = handshake_ok(port, "s1", &token, "boot-1", 0).await;
+        hub.wait_connected("s1", WAIT).await.expect("đã kết nối");
+        let other_port = {
+            let probe = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+                .await
+                .expect("cổng tạm 2");
+            let value = probe.local_addr().expect("addr").port();
+            drop(probe);
+            value
+        };
+        let other = hub
+            .bind_session_with("s3", other_port, "cd".repeat(32))
+            .await
+            .expect("bind phiên khác");
+        let mut wrong = Wire::connect(other.port).await;
+        wrong
+            .send(
+                Frame::Hello(make_hello("s3", &token, "boot-1", 0, "0.1")),
+                &[],
+            )
+            .await;
+        expect_rejected_and_closed(&mut wrong).await;
+        handshake_ok(other.port, "s3", &other.token, "boot-1", 0).await;
+        hub.unregister_session("s1").await;
+        hub.unregister_session("s3").await;
+    }
+
+    #[tokio::test]
+    async fn attach_from_gui_offset_chi_dinh() {
+        let hub = GuestdHub::with_timeouts(Duration::from_millis(800), Duration::from_millis(300));
+        let binding = hub.bind_session("s1").await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, "s1", &token, "boot-1", 1).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            match op {
+                Op::Attach {
+                    exec_id,
+                    stdout_offset,
+                    stderr_offset,
+                } => {
+                    assert_eq!(exec_id, "e9");
+                    assert_eq!((stdout_offset, stderr_offset), (5, 2));
+                }
+                other => panic!("mong đợi Attach, nhận {other:?}"),
+            }
+            wire.reply_ok(
+                id,
+                Reply::Attached {
+                    state: ExecState::Running,
+                    dropped_stdout: 0,
+                    dropped_stderr: 0,
+                },
+            )
+            .await;
+            wire.send(
+                Frame::Event(Event::Output {
+                    exec_id: "e9".into(),
+                    stream: Stream::Stdout,
+                    offset: 5,
+                }),
+                b"x",
+            )
+            .await;
+        });
+        let mut handle = hub
+            .attach_from("s1", "e9", 5, 2)
+            .await
+            .expect("attach_from");
+        assert_eq!(handle.exec_id, "e9");
+        assert_eq!(
+            next_event(&mut handle).await,
+            ExecEvent::Output {
+                stream: Stream::Stdout,
+                offset: 5,
+                data: b"x".to_vec(),
+            }
+        );
+        guest.await.expect("guest không panic");
         hub.unregister_session("s1").await;
     }
 }

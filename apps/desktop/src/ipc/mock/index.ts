@@ -132,6 +132,8 @@ interface MockState {
       holder: VmDisplayLeaseHolder;
     }
   >;
+  vmTerminals: Map<string, { sessionId: string; buffer: string }>;
+  terminalCounter: number;
   vmGuiTemplate: "missing" | "building" | "ready";
   settings: HostSettings;
   providers: ProviderInfo[];
@@ -345,6 +347,22 @@ function emitBrowserUpdate(state: MockState, run: MockBrowserRun): void {
 
 function mockError(message: string, data: ErrorCode, code = -32010): RpcCallError {
   return new RpcCallError({ code, message, data });
+}
+
+function encodeBase64Text(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function decodeBase64Text(data: string): string {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 function slug(text: string): string {
@@ -1403,6 +1421,8 @@ export function createMockHost(): HostClient {
     blobs: new Map(),
     browserRuns: new Map(),
     vmDisplays: new Map(),
+    vmTerminals: new Map(),
+    terminalCounter: 0,
     vmGuiTemplate: "missing",
     settings: {
       default_model: MODEL_REF,
@@ -2357,9 +2377,70 @@ export function createMockHost(): HostClient {
             cwd_guest: "/work",
             started_ms: startedMs,
             stdin_open: !(store.vmStdinClosed?.has(execId) ?? false),
+            state: "running" as const,
+            detached: false,
           },
         ],
       };
+    },
+    "vm/exec_output": ({ exec_id }) => ({
+      text: `output giả lập của ${exec_id}\n`,
+      truncated: false,
+      state: "exited" as const,
+      exit_code: 0,
+    }),
+    "vm/exec_forget": () => ({ forgotten: true }),
+    "vm/terminal_open": ({ session_id, cols, rows }) => {
+      const session = state.sessions.get(session_id);
+      if (!session || session.execution !== "vm") {
+        throw mockError("Phiên này không chạy trong máy ảo nên không mở được terminal.", {
+          code: "invalid_params",
+        });
+      }
+      if (!session.vmRootWorkload) {
+        throw mockError("Terminal cần daemon guest (phiên root, mạng Default)", {
+          code: "invalid_params",
+        });
+      }
+      if (state.vmTerminals.size >= 4) {
+        throw mockError("Mỗi phiên chỉ mở được tối đa 4 terminal.", { code: "invalid_params" });
+      }
+      const terminalId = `term-mock-${++state.terminalCounter}`;
+      const buffer = `Máy ảo giả lập (${cols}x${rows})\r\n$ `;
+      state.vmTerminals.set(terminalId, { sessionId: session_id, buffer });
+      return { terminal_id: terminalId };
+    },
+    "vm/terminal_read": ({ terminal_id, offset }) => {
+      const terminal = state.vmTerminals.get(terminal_id);
+      if (!terminal) {
+        throw mockError("Không tìm thấy terminal.", { code: "not_found" });
+      }
+      const start = Math.max(0, Math.min(Number(offset), terminal.buffer.length));
+      const chunk = terminal.buffer.slice(start);
+      return {
+        data_base64: encodeBase64Text(chunk),
+        next_offset: terminal.buffer.length,
+        exited: false,
+      };
+    },
+    "vm/terminal_write": ({ terminal_id, data_base64 }) => {
+      const terminal = state.vmTerminals.get(terminal_id);
+      if (!terminal) {
+        throw mockError("Không tìm thấy terminal.", { code: "not_found" });
+      }
+      const text = decodeBase64Text(data_base64);
+      terminal.buffer += text.replace(/\r/g, "");
+      return { accepted_bytes: new TextEncoder().encode(text).length };
+    },
+    "vm/terminal_resize": ({ terminal_id, cols, rows }) => {
+      if (!state.vmTerminals.has(terminal_id)) {
+        throw mockError("Không tìm thấy terminal.", { code: "not_found" });
+      }
+      return { cols, rows };
+    },
+    "vm/terminal_close": ({ terminal_id }) => {
+      state.vmTerminals.delete(terminal_id);
+      return { terminal_id };
     },
     "vm/exec_cancel": ({ session_id, exec_id }) => {
       const session = state.sessions.get(session_id);
