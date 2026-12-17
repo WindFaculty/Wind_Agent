@@ -7,7 +7,7 @@
   <meta name="winddoc:type" content="design">
   <meta name="winddoc:status" content="in-review">
   <meta name="winddoc:owner" content="architecture">
-  <meta name="winddoc:revision" content="3">
+  <meta name="winddoc:revision" content="7">
   <title>Giao diện desktop M2 · Tài liệu WindAgent V2</title>
   <link rel="stylesheet" href="../assets/docs.css">
 </head>
@@ -212,7 +212,7 @@
             <div><dt>Loại</dt><dd>design</dd></div>
             <div><dt>Trạng thái</dt><dd><span class="chip" data-state="in-review">In review</span></dd></div>
             <div><dt>Owner</dt><dd>architecture</dd></div>
-            <div><dt>Revision</dt><dd>3</dd></div>
+            <div><dt>Revision</dt><dd>7</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
@@ -327,7 +327,7 @@
                 <li><strong>Thành phần:</strong>
                   <ul>
                     <li>Một thanh tab cho cả nhóm: tab phiên (icon agent, chấm trạng thái chạy / chờ duyệt / xong / lỗi), tab tệp (icon tệp, chấm dirty), tab duyệt, tab model, tab cài đặt.</li>
-                    <li>Split phải bằng Ctrl+\ tạo nhóm thứ hai, ví dụ agent bên trái và tệp bên phải.</li>
+                    <li>Nhấn Ctrl+\ để chia đôi vùng làm việc. Nút × ở cuối thanh tab của mỗi khung đóng khung đó và chuyển các tab sang khung còn lại. Khi khung đang chọn trống, Ctrl+W cũng đóng khung. Khi có tab, Ctrl+W đóng tab hiện tại.</li>
                     <li>Khi nhóm trống, biểu tượng gió và nút <strong>Phiên mới</strong> nằm giữa màn hình. <strong>Mở tệp</strong> đưa con trỏ vào ô lọc. <strong>Lịch sử phiên</strong> mở danh sách phiên. Tối đa năm phiên gần đây xuất hiện bên dưới hai thao tác này. Nút <strong>Mở tab mới</strong> tạo phiên trong nhóm đang chọn.</li>
                   </ul>
                 </li>
@@ -608,9 +608,12 @@
                 <li><strong>Mục đích:</strong> quản lý provider, model cục bộ, mức dùng và ngân sách trong tab của nhóm trung tâm, thay trang model dày của M1 (U16, U17).</li>
                 <li><strong>Thành phần:</strong>
                   <ul>
-                    <li>Provider dạng hàng gọn: chấm trạng thái, trạng thái khóa, số model; hành động gom trong menu overflow "Nhập khóa / Kiểm tra / Xóa khóa".</li>
+                    <li>Thanh bên mở hai trang riêng là Provider và Model. Trang Provider gồm danh sách provider và Ollama. Mỗi hàng provider hiển thị logo đóng gói trong ứng dụng, chấm sức khỏe, trạng thái khóa và số model. Provider tùy chỉnh dùng biểu tượng chung. Gemini và Exa thuộc nhóm Tìm kiếm web, không có số model. Menu dấu ba chấm chứa các thao tác quản lý khóa và danh mục.</li>
+                    <li>Trang Model đặt danh sách model cạnh mục Model tự động và xếp dọc khi khung hẹp. Người dùng có thể tìm theo tên hoặc mã, lọc theo provider và trạng thái bật/tắt, xem 12 model mỗi trang. Công tắc lưu ngay cho từng cặp provider và model. Model đã tắt vẫn hiện trong danh sách để bật lại và giữ vị trí đã lưu trong các hạng, nhưng không còn được chọn cho yêu cầu mới.</li>
                     <li>Mục local (Ollama): mức phù hợp GPU/VRAM và trạng thái đã nạp; dữ liệu từ <code>ollama/status</code> (running, version, gpu gồm name, vram_total_mib, vram_used_mib, và loaded gồm model, size_vram_mib, until_ms); kéo model qua <code>ollama/pull</code> với tiến độ phát qua <code>host/update</code>.</li>
-                    <li>Cài đặt auto model: model classifier, thứ tự decision backend và công tắc free-first (lưu trong cài đặt <code>auto_model</code> và <code>routing</code>).</li>
+                    <li>Model miễn phí và cục bộ mặc định bật. Model trả phí hoặc chưa rõ giá mặc định tắt, kể cả khi mới được thêm vào danh mục. Nút “Chọn tất cả model miễn phí” bật lại toàn bộ model miễn phí và cục bộ trên mọi trang, không phụ thuộc bộ lọc và giữ nguyên lựa chọn trả phí của người dùng.</li>
+                    <li>Trong mục Model tự động, người dùng chọn quy tắc có sẵn hoặc model phân loại, đặt thời gian chờ từ 50 đến 5000 ms và bật hoặc tắt ưu tiên model miễn phí hoặc cục bộ. Ba hạng nhẹ, tiêu chuẩn, mạnh và chuỗi dự phòng có danh sách ưu tiên riêng. Nếu cả ba hạng để trống, WindAgent xét các model đủ điều kiện ở hạng tiêu chuẩn.</li>
+                    <li>Hộp chọn lọc theo provider, tên và mã model. Dùng phím mũi tên lên, xuống để di chuyển, Enter để chọn và Esc để đóng. Model đã có trong cùng danh sách được ẩn khỏi kết quả thêm mới. Bản nháp được giữ khi chuyển sang Chi phí hoặc đóng, mở khung bên. Nút Hủy khôi phục cấu hình đã lưu. Nút Lưu cấu hình ghi vào <code>auto_model</code> và <code>routing</code>.</li>
                     <li>Mức dùng: thanh theo provider chia theo ngày, kèm token và chi phí; chi phí từ <code>cost_usd</code> của <code>usage/summary</code>.</li>
                     <li>Ngân sách: tắt mặc định; chủ dự án nhập hạn ngày/tháng theo provider hoặc cho tổng; ứng dụng hiển thị đúng văn bản hành vi khi vượt: "chuyển sang model miễn phí/cục bộ, chặn khi hết". Trạng thái mỗi ngân sách từ <code>budgets/status</code>: scope total/provider, period day/month, limit_usd, spent_usd, reserved_usd, state ok/warn/exceeded.</li>
                     <li>Khóa vẫn nhập trong hộp thoại Windows native; UI hiển thị kết quả kiểm tra: cắt khoảng trắng thừa, kiểm tra định dạng theo provider và gọi thử trực tiếp (<code>providers/test</code> trả ok, latency_ms, error_code khi lỗi). Yêu cầu này xuất phát từ phát hiện trong P3: khóa Gemini lưu trong Credential Manager bị dán đôi, 78 ký tự gồm hai nửa 39 ký tự giống nhau (khóa Google đúng 39 ký tự, bắt đầu bằng "AIza").</li>
@@ -778,7 +781,7 @@
           <a class="prev" href="sandbox-m2.html"><span>← Trước</span>Sandbox và bảo mật M2</a>
           <a class="next" href="implementation-plan.html"><span>Tiếp →</span>Kế hoạch triển khai M2</a>
         </nav>
-        <footer class="doc-foot"><code>DOC-G4-008</code> · rev 3 · Nguồn: <code>docs/G4/desktop-ui-m2.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <footer class="doc-foot"><code>DOC-G4-008</code> · rev 7 · Nguồn: <code>docs/G4/desktop-ui-m2.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->
       </article>
     </main>

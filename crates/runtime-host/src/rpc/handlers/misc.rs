@@ -695,6 +695,10 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     }
     crate::state::save_settings(&state.profile_root, &params.settings)
         .map_err(|_| ErrorCode::Internal)?;
+    state.gateway.configure_model_selection(
+        &params.settings.disabled_models,
+        &params.settings.enabled_paid_models,
+    );
     state.gateway.configure(
         params.settings.routing.clone(),
         params.settings.budgets.clone(),

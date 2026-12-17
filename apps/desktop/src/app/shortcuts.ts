@@ -1,7 +1,10 @@
+import { useUiStore } from "../state/uiStore";
+
 export type ShellAction =
   | "toggle-side"
   | "toggle-info"
   | "show-explorer"
+  | "find-file"
   | "show-sessions"
   | "show-review"
   | "focus-composer"
@@ -32,8 +35,27 @@ export function shortcutAction(event: ShortcutEvent): ShellAction | null {
     return null;
   }
   if (key === "l") return "focus-composer";
+  if (key === "p") return "find-file";
   if (key === "n") return "new-session";
   if (key === "\\" || key === "|") return "split-right";
   if (key === "w") return "close-tab";
   return null;
+}
+
+/** The explorer may need to mount before its controls can receive focus. */
+export function focusExplorer(target: "filter" | "workspace") {
+  useUiStore.getState().showActivity("explorer");
+  requestAnimationFrame(() => {
+    if (target === "workspace") {
+      const switcher = document.querySelector<HTMLSelectElement>(".workspace-switcher select");
+      switcher?.focus();
+      if (switcher && !switcher.disabled && navigator.userActivation.isActive) {
+        switcher.showPicker?.();
+      }
+    } else {
+      const filter = document.querySelector<HTMLInputElement>(".file-tree input");
+      filter?.focus();
+      filter?.select();
+    }
+  });
 }

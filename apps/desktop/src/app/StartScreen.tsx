@@ -2,6 +2,7 @@ import { useState } from "react";
 import { vi } from "../i18n/vi";
 import { activeHost, openWorkspace } from "../state/runtime";
 import { useWorkspaceStore } from "../state/workspaceStore";
+import { WindMark } from "./Welcome";
 
 export function StartScreen() {
   const recent = useWorkspaceStore((state) => state.recent);
@@ -36,6 +37,7 @@ export function StartScreen() {
   return (
     <main className="start-screen" data-testid="start-screen">
       <div className="start-card">
+        <WindMark />
         <h1>{vi.app.title}</h1>
         <h2>{vi.start.heading}</h2>
         <p className="muted">{vi.start.lead}</p>

@@ -2,6 +2,7 @@
 // Đặt tại đây để lượt tích hợp sau chuyển vào i18n/vi.ts theo quy ước chung.
 export const vmText = {
   tab: "Máy ảo",
+  overviewTab: "Tổng quan",
   title: "Máy ảo của phiên",
   notCreated:
     "Phiên này chưa có máy ảo. Tạo phiên mới và chọn thực thi trong Máy ảo để bắt đầu (máy ảo boot ở lần chạy lệnh đầu tiên).",
@@ -53,6 +54,39 @@ export const vmText = {
   rootWorkloadHint:
     "Cần gói nvx biến thể đã vá (tools/vm-patch). Root vẫn bị giam trong máy ảo.",
   scratchGib: "Scratch (GiB)",
+  // Khung bên "Máy ảo" ở thanh hoạt động: tạo và theo dõi agent.
+  agentsLabel: "Agent trong máy ảo",
+  createTitle: "Tạo agent trong máy ảo",
+  createName: "Tên agent",
+  createNamePlaceholder: "Để trống để đặt tên tự động",
+  createTask: "Nhiệm vụ",
+  createTaskPlaceholder:
+    "Mô tả việc agent cần làm trong máy ảo. Để trống để chỉ mở phiên rồi nhập sau.",
+  createSpec: "Cấu hình máy ảo",
+  createSubmit: "Tạo agent",
+  creating_: "Đang tạo agent…",
+  createFailed:
+    "Không tạo được agent trong máy ảo. Kiểm tra Windows Hypervisor Platform và gói nvx.",
+  promptFailed: "Đã tạo phiên nhưng không gửi được nhiệm vụ.",
+  listTitle: (count: number) => `Agent đang có (${count})`,
+  listEmpty: "Chưa có agent nào chạy trong máy ảo ở workspace này.",
+  listFailed: "Không tải được danh sách máy ảo.",
+  refresh: "Làm mới",
+  openSession: "Mở phiên",
+  openVmPanel: "Bảng máy ảo",
+  stopTurn: "Dừng lượt",
+  agentUnknown: "Đang tải hoạt động…",
+  agentIdle: "Chưa nhận nhiệm vụ",
+  agentThinking: "Đang suy nghĩ",
+  agentWriting: "Đang viết trả lời",
+  agentTool: "Đang chạy công cụ",
+  agentSubagent: "Sub-agent đang làm",
+  agentWaiting: "Đang chờ bạn cấp quyền",
+  agentDone: "Đã xong lượt",
+  agentFailed: "Lượt lỗi",
+  agentInterrupted: "Lượt bị dừng",
+  todoProgress: (done: number, total: number) => `Việc: ${done}/${total}`,
+  vmShort: (state: string) => `Máy ảo: ${state}`,
 } as const;
 
 export type VmStateLabel = keyof typeof vmText;

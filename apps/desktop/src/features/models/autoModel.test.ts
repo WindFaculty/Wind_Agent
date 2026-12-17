@@ -4,9 +4,13 @@ import {
   DEFAULT_ROUTING,
   addModel,
   autoModelForm,
+  classifierChoices,
   classifierOptions,
+  filterChoices,
+  modelChoices,
   moveModel,
   parseClassifierValue,
+  parseModelRefKey,
   removeModel,
   serializeAutoModel,
   serializeRouting,
@@ -120,4 +124,37 @@ test("tier list helpers add, move and remove without duplicates", () => {
   expect(moveModel([a, b], 0, -1)).toEqual([a, b]);
   expect(moveModel([a, b], 1, 1)).toEqual([a, b]);
   expect(removeModel([a, b], 0)).toEqual([b]);
+});
+
+test("model search combines provider, id and display name in any case or order", () => {
+  const choices = modelChoices([
+    model({ provider_id: "nvidia", model_id: "org/a", display_name: "Atlas One", free: true }),
+    model({ provider_id: "openrouter", model_id: "org/a", display_name: "Atlas One" }),
+  ], []);
+  expect(filterChoices(choices, " One  NVIDIA org/a ")).toEqual([choices[0]!]);
+  expect(filterChoices(choices, "org/a")).toHaveLength(2);
+  expect(filterChoices(choices, "openrouter/org/a")).toEqual([choices[1]!]);
+  expect(filterChoices(choices, "missing")).toEqual([]);
+  expect(filterChoices(choices, " ")).toEqual(choices);
+  expect(choices[0]?.free).toBe(true);
+});
+
+test("only exact provider/model pairs in the current list are omitted", () => {
+  const models = [model({}), model({ provider_id: "custom", model_id: "m", local: true })];
+  const choices = modelChoices(models, [{ provider_id: "openrouter", model_id: "m" }]);
+  expect(choices).toHaveLength(1);
+  expect(choices[0]).toMatchObject({ provider: "custom", local: true });
+  expect(parseModelRefKey(choices[0]!.value)).toEqual({ provider_id: "custom", model_id: "m" });
+  expect(modelChoices(models, [])).toHaveLength(2);
+  expect(modelChoices([], [])).toEqual([]);
+});
+
+test("classifier search keeps built-in rules and decision defaults outside the chat catalogue", () => {
+  const choices = classifierChoices([model({ provider_id: "nvidia" })]);
+  expect(choices[0]?.value).toBe("");
+  expect(filterChoices(choices, "nvidia")).toEqual([]);
+  expect(filterChoices(choices, "openrouter decider")).toHaveLength(1);
+  expect(parseClassifierValue(filterChoices(choices, "gemini")[0]!.value)).toEqual({
+    backend: "gemini", model: "gemini-decision-1",
+  });
 });

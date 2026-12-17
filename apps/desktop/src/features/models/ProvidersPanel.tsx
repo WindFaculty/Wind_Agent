@@ -1,4 +1,6 @@
-import { MoreHorizontal, RefreshCw } from "lucide-react";
+import {
+  Check, ChevronDown, Globe, HardDrive, KeyRound, MoreHorizontal, Plus, RefreshCw, Server,
+} from "lucide-react";
 import { useState, type MouseEvent } from "react";
 import type {
   AuthKind,
@@ -10,6 +12,7 @@ import type {
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
 import { healthDotClass } from "./picker";
+import { ProviderLogo } from "./ProviderLogo";
 import {
   SEARCH_PROVIDER_IDS,
   credentialErrorLabel,
@@ -67,11 +70,15 @@ export function ProvidersPanel({
   credentials,
   models,
   onReload,
+  selectedProviderId = null,
+  onSelectProvider,
 }: {
   providers: ProviderInfo[];
   credentials: CredentialStatus[];
   models: ModelCatalogEntry[];
   onReload: () => void;
+  selectedProviderId?: string | null;
+  onSelectProvider?: (id: string | null) => void;
 }) {
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [message, setMessage] = useState<
@@ -220,47 +227,71 @@ export function ProvidersPanel({
 
   function providerItem(row: ProviderRow, search: boolean) {
     const entry = message[row.id];
+    const KeyIcon = row.noAuth ? HardDrive : row.hasKey ? Check : KeyRound;
+    const selectable = !search && onSelectProvider !== undefined;
+    const selected = selectable && selectedProviderId === row.id;
     return (
       <li
         key={row.id}
-        className="provider-row"
+        className={`provider-row${selectable ? " is-selectable" : ""}${selected ? " is-selected" : ""}`}
         data-testid="provider-card"
         data-provider-id={row.id}
         data-search={search ? "true" : undefined}
+        onClick={(event) => {
+          if (!selectable) return;
+          const target = event.target as HTMLElement | null;
+          if (target?.closest("details, button, a, input, select")) return;
+          onSelectProvider(selected ? null : row.id);
+        }}
       >
-        <span
-          className={`health-dot ${healthDotClass(row.health)}`}
-          data-testid="provider-health"
-          data-health={row.health}
-          title={vi.chat.health[row.health]}
-          aria-label={vi.chat.health[row.health]}
-          role="img"
-        />
-        <span className="provider-row-main">
+        <span className="provider-identity">
+          <ProviderLogo id={row.id} />
+          <span
+            className={`health-dot ${healthDotClass(row.health)}`}
+            data-testid="provider-health"
+            data-health={row.health}
+            title={vi.chat.health[row.health]}
+            aria-label={vi.chat.health[row.health]}
+            role="img"
+          />
+        </span>
+        <span className="provider-row-main" title={[row.id, row.baseUrl].filter(Boolean).join(" · ")}>
           <strong>{row.name}</strong>
-          <code className="muted" title={row.baseUrl || undefined}>
-            {row.id}
-          </code>
+          {!search && (
+            <span className="provider-count">
+              {!row.builtin && <>{row.id} · </>}
+              <span data-testid="provider-model-count">{vi.models.modelCount(row.modelCount)}</span>
+            </span>
+          )}
         </span>
         <span
-          className={`key-state${row.hasKey || row.noAuth ? " has-key" : ""}`}
+          className="key-state"
           data-testid="key-state"
           data-has-key={row.hasKey}
+          data-auth={row.noAuth ? "none" : row.hasKey ? "stored" : "missing"}
         >
+          <KeyIcon size={13} aria-hidden="true" />
           {row.noAuth
             ? vi.models.authKinds.none
             : row.hasKey
               ? vi.models.keyPresent
               : vi.models.keyMissing}
         </span>
-        {search ? null : (
-          <span className="provider-count" data-testid="provider-model-count">
-            {vi.models.modelCount(row.modelCount)}
-          </span>
-        )}
-        <details className="provider-menu" data-testid="provider-menu">
-          <summary aria-label={vi.models.actions} title={vi.models.actions}>
-            <MoreHorizontal size={15} aria-hidden="true" />
+        <details
+          className="provider-menu"
+          data-testid="provider-menu"
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector("summary")?.focus();
+            }
+          }}
+        >
+          <summary aria-label={`${vi.models.actions} · ${row.name}`} title={vi.models.actions}>
+            <MoreHorizontal size={17} aria-hidden="true" />
           </summary>
           <div className="provider-menu-list">
             <button
@@ -367,7 +398,7 @@ export function ProvidersPanel({
   return (
     <section className="panel providers-panel" data-testid="providers-panel">
       <div className="panel-heading">
-        <h2>{vi.models.providersPanel}</h2>
+        <h2><Server size={17} aria-hidden="true" />{vi.models.providersPanel}</h2>
         <button
           type="button"
           className="ghost icon-button"
@@ -384,13 +415,16 @@ export function ProvidersPanel({
       ) : (
         <ul className="provider-list">{mainRows.map((row) => providerItem(row, false))}</ul>
       )}
-      <h3 className="provider-group-title">{vi.models.searchGroup}</h3>
+      <h3 className="provider-group-title"><Globe size={16} aria-hidden="true" />{vi.models.searchGroup}</h3>
       <ul className="provider-list">
         {searchRows.map((row) => providerItem(row, true))}
       </ul>
 
       <details className="provider-add" data-testid="add-provider">
-        <summary>{vi.models.addProvider}</summary>
+        <summary>
+          <Plus size={16} aria-hidden="true" />{vi.models.addProvider}
+          <ChevronDown size={14} aria-hidden="true" />
+        </summary>
         <form
           className="provider-form"
           onSubmit={(event) => {

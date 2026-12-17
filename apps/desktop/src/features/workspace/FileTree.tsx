@@ -1,35 +1,41 @@
-import { ChevronDown, ChevronRight, File, FileCode, FileJson, FileText, Folder } from "lucide-react";
+import { ChevronDown, ChevronRight, File, FileCode, FileJson, FileText, Folder, FolderOpen, GitBranch, Search, Settings } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { vi } from "../../i18n/vi";
 import { activeHost, ensureTree } from "../../state/runtime";
-import { useEditorStore } from "../../state/editorStore";
+import { editorTabId, useEditorStore } from "../../state/editorStore";
 import { useUiStore } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { openFile } from "../editor/editorActions";
 import { flattenTree, type TreeRow } from "./tree";
 
-function fileIcon(row: TreeRow) {
+function fileIcon(row: TreeRow, expanded: boolean) {
   if (row.kind === "directory") {
-    return <Folder size={14} aria-hidden="true" />;
+    const Icon = expanded ? FolderOpen : Folder;
+    return <Icon size={15} fill="currentColor" />;
   }
   const name = row.name.toLowerCase();
   const extension = name.includes(".") ? name.split(".").pop() : "";
+  if (name.startsWith(".git")) return <GitBranch size={14} className="icon-git" />;
+  if (["toml", "lock", "ini", "yaml", "yml"].includes(extension ?? "")) {
+    return <Settings size={14} />;
+  }
   if (extension === "json" || extension === "jsonc") {
-    return <FileJson size={14} aria-hidden="true" />;
+    return <FileJson size={14} className="icon-json" />;
   }
   if (
     ["ts", "tsx", "js", "jsx", "rs", "py", "sh", "css", "html"].includes(extension ?? "")
   ) {
-    return <FileCode size={14} aria-hidden="true" />;
+    return <FileCode size={14} className="icon-code" />;
   }
   if (["md", "txt"].includes(extension ?? "")) {
-    return <FileText size={14} aria-hidden="true" />;
+    return <FileText size={14} className="icon-text" />;
   }
   return <File size={14} aria-hidden="true" />;
 }
 
 export function FileTree({ workspaceId }: { workspaceId: string }) {
   const workspace = useWorkspaceStore((state) => state.workspaces[workspaceId]);
+  const tabs = useEditorStore((state) => state.tabs);
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -145,12 +151,27 @@ export function FileTree({ workspaceId }: { workspaceId: string }) {
     <div className="file-tree" data-testid="file-tree">
       <label className="tree-filter">
         <span className="visually-hidden">{vi.workspace.filter}</span>
+        <Search size={15} aria-hidden="true" />
         <input
           type="search"
+          aria-keyshortcuts="Control+p"
           value={filter}
           placeholder={vi.workspace.filterPlaceholder}
           onChange={(event) => setFilter(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "ArrowDown" && rows[0]) {
+              event.preventDefault();
+              setFocusedPath(rows[0].path);
+              rowRefs.current.get(rows[0].path)?.focus();
+            }
+            if (event.key === "Enter" && filter.trim()) {
+              const firstFile = rows.find((row) => row.kind === "file");
+              if (firstFile) void open(firstFile);
+            }
+          }}
         />
+        <kbd aria-hidden="true">{"Ctrl+P"}</kbd>
       </label>
       {workspace.treeError[""] ? (
         <p className="error-text">{vi.workspace.treeError}</p>
@@ -161,7 +182,8 @@ export function FileTree({ workspaceId }: { workspaceId: string }) {
       ) : (
         <div role="tree" aria-label={vi.workspace.files} className="tree">
           {rows.map((row) => {
-            const expanded = row.kind === "directory" && workspace.expanded[row.path];
+            const expanded = row.kind === "directory" && Boolean(workspace.expanded[row.path] || filter.trim());
+            const dirty = tabs[editorTabId(workspaceId, row.path)]?.dirty;
             return (
               <button
                 key={row.path}
@@ -169,7 +191,7 @@ export function FileTree({ workspaceId }: { workspaceId: string }) {
                 role="treeitem"
                 data-testid="tree-row"
                 data-path={row.path}
-                aria-expanded={row.kind === "directory" ? Boolean(expanded) : undefined}
+                aria-expanded={row.kind === "directory" ? expanded : undefined}
                 aria-level={row.depth + 1}
                 tabIndex={row.path === (focusedPath ?? rows[0]?.path) ? 0 : -1}
                 ref={(node) => {
@@ -197,9 +219,10 @@ export function FileTree({ workspaceId }: { workspaceId: string }) {
                   ) : null}
                 </span>
                 <span className="tree-icon" aria-hidden="true">
-                  {fileIcon(row)}
+                  {fileIcon(row, expanded)}
                 </span>
                 <span className="tree-name">{row.name}</span>
+                {dirty ? <span className="dirty-dot" role="img" aria-label={vi.editor.unsaved} title={vi.editor.unsaved} /> : null}
                 {row.isSecret ? <span className="badge badge-secret">{vi.workspace.secret}</span> : null}
               </button>
             );

@@ -75,6 +75,7 @@ interface MockSession {
   events: SessionItem[];
   nextSeq: number;
   activeTurnId?: string;
+  execution?: "host" | "vm";
 }
 
 interface MockStream {
@@ -137,6 +138,7 @@ const MODELS: ModelCatalogEntry[] = [
     provider_id: "nvidia",
     model_id: "minimaxai/minimax-m3.1-flash",
     display_name: "MiniMax M3.1 Flash",
+    free: true,
     protocol: "openai_chat",
     context_window: 262_144,
     supports_tools: true,
@@ -192,6 +194,7 @@ const MODELS: ModelCatalogEntry[] = [
     provider_id: "nvidia",
     model_id: "deepseek-ai/deepseek-v4",
     display_name: "DeepSeek V4",
+    free: true,
     protocol: "openai_chat",
     supports_tools: true,
     supports_reasoning: false,
@@ -1668,6 +1671,7 @@ export function createMockHost(): HostClient {
         updatedMs: Date.now(),
         events: [],
         nextSeq: 1,
+        ...(params.execution === "vm" ? { execution: "vm" as const } : {}),
       });
       return { session_id: sessionId };
     },
@@ -2080,6 +2084,330 @@ export function createMockHost(): HostClient {
       preset: "default" as const,
       root: false,
     }),
+    "vm/list": ({ workspace_id }) => {
+      workspaceById(workspace_id);
+      const sessions = [...state.sessions.values()]
+        .filter((session) => session.workspaceId === workspace_id && session.execution === "vm")
+        .sort((left, right) => right.updatedMs - left.updatedMs)
+        .map((session) => ({
+          session_id: session.sessionId,
+          ...(session.title === undefined ? {} : { title: session.title }),
+          updated_ms: session.updatedMs,
+          status: {
+            session_id: session.sessionId,
+            state: session.activeTurnId ? ("running" as const) : ("stopped" as const),
+            preset: "default" as const,
+            root: false,
+          },
+        }));
+      return { sessions };
+    },
+    // --- G6 V6-A (màn hình, can thiệp lệnh): dữ liệu giả lập đầy đủ.
+    "vm/exec_list": ({ session_id }) => {
+      const session = state.sessions.get(session_id);
+      if (!session || session.execution !== "vm" || !session.activeTurnId) {
+        return { execs: [] };
+      }
+      const store = state as MockState & {
+        vmExecCancelled?: Set<string>;
+        vmExecStartedMs?: Map<string, number>;
+        vmStdinClosed?: Set<string>;
+      };
+      const cancelled = (store.vmExecCancelled ??= new Set<string>());
+      const execId = `exec-mock-${session.sessionId}-${session.activeTurnId}`;
+      if (cancelled.has(execId)) return { execs: [] };
+      const started = (store.vmExecStartedMs ??= new Map<string, number>());
+      let startedMs = started.get(execId);
+      if (startedMs === undefined) {
+        startedMs = Date.now() - 2_500;
+        started.set(execId, startedMs);
+      }
+      const statuses = new Map<string, string>();
+      for (const event of session.events) {
+        const update = event.update;
+        if (update.type === "tool_call") {
+          statuses.set(update.tool_call_id, "pending");
+        } else if (update.type === "tool_call_update") {
+          statuses.set(update.tool_call_id, update.status);
+        }
+      }
+      let toolCallId: string | undefined;
+      for (const [id, status] of statuses) {
+        if (status === "pending" || status === "running") toolCallId = id;
+      }
+      return {
+        execs: [
+          {
+            exec_id: execId,
+            session_id: session.sessionId,
+            ...(toolCallId === undefined ? {} : { tool_call_id: toolCallId }),
+            command: "cargo test --workspace",
+            cwd_guest: "/work",
+            started_ms: startedMs,
+            stdin_open: !(store.vmStdinClosed?.has(execId) ?? false),
+          },
+        ],
+      };
+    },
+    "vm/exec_cancel": ({ session_id, exec_id }) => {
+      const session = state.sessions.get(session_id);
+      const store = state as MockState & { vmExecCancelled?: Set<string> };
+      const cancelled = (store.vmExecCancelled ??= new Set<string>());
+      if (!session || session.execution !== "vm" || !session.activeTurnId) {
+        return { cancelled: false };
+      }
+      const current = `exec-mock-${session.sessionId}-${session.activeTurnId}`;
+      if (exec_id !== current || cancelled.has(exec_id)) return { cancelled: false };
+      cancelled.add(exec_id);
+      return { cancelled: true };
+    },
+    "vm/exec_stdin": ({ exec_id, data, close }) => {
+      const store = state as MockState & { vmStdinClosed?: Set<string> };
+      const closed = (store.vmStdinClosed ??= new Set<string>());
+      if (closed.has(exec_id)) return { accepted_bytes: 0, stdin_open: false };
+      const accepted = new TextEncoder().encode(data).length;
+      if (close) closed.add(exec_id);
+      return { accepted_bytes: accepted, stdin_open: !close };
+    },
+    "vm/processes": ({ session_id }) => {
+      const session = state.sessions.get(session_id);
+      const processes =
+        session?.execution === "vm"
+          ? [
+              {
+                pid: 1,
+                ppid: 0,
+                user: "root",
+                cpu_percent_x100: 18,
+                rss_bytes: 3_145_728,
+                elapsed_s: 42,
+                command: "/sbin/init",
+              },
+              {
+                pid: 148,
+                ppid: 1,
+                user: "root",
+                cpu_percent_x100: 7,
+                rss_bytes: 4_194_304,
+                elapsed_s: 40,
+                command: "sshd: agent@pts/0",
+              },
+              {
+                pid: 236,
+                ppid: 148,
+                user: "agent",
+                cpu_percent_x100: 12_340,
+                rss_bytes: 48_234_496,
+                elapsed_s: 17,
+                command: "cargo test --workspace",
+              },
+              {
+                pid: 251,
+                ppid: 236,
+                user: "agent",
+                cpu_percent_x100: 3_510,
+                rss_bytes: 94_371_840,
+                elapsed_s: 4,
+                command: "rustc --crate-name windagent_vm",
+              },
+            ]
+          : [];
+      return { processes, sampled_ms: Date.now(), busy: false };
+    },
+    "vm/console": ({ session_id }) => {
+      const session = state.sessions.get(session_id);
+      if (session?.execution !== "vm") return { text: "", truncated: false };
+      return {
+        text: [
+          "[0.000] NVX guest: Linux 6.6 (microVM)",
+          "[0.284] virtio-blk: work shared mounted at /work",
+          "[0.512] virtio-net: interface eth0 up",
+          "[1.045] agent: ready",
+        ].join("\n"),
+        truncated: false,
+      };
+    },
+    // --- hết V6-A.
+    // --- G6 V6-C (tệp đồng bộ): khung, đợt V6-C thay bằng dữ liệu giả lập đầy đủ.
+    "vm/changes": () => ({
+      files: [
+        { path: "assets/logo.png", change: "added" as const, conflict: false, guest_size: 20_480 },
+        { path: "src/sync.ts", change: "modified" as const, conflict: true, guest_size: 1_248 },
+        { path: "src/util.ts", change: "added" as const, conflict: false, guest_size: 512 },
+        { path: "tests/old.test.ts", change: "deleted" as const, conflict: false },
+      ],
+      computed_ms: 8,
+    }),
+    "vm/diff": ({ path }) => {
+      const diffs: Record<
+        string,
+        { host_text?: string; guest_text?: string; binary: boolean; too_large: boolean }
+      > = {
+        "src/sync.ts": {
+          host_text:
+            'import { Queue } from "./queue";\n\nexport function sync(queue: Queue<string>): string[] {\n  return queue.drain();\n}\n',
+          guest_text:
+            'import { Queue } from "./queue";\n\nexport function sync(queue: Queue<string>): string[] {\n  const items = queue.drain();\n  return items.filter((item) => item.length > 0);\n}\n',
+          binary: false,
+          too_large: false,
+        },
+        "src/util.ts": {
+          guest_text:
+            'export function slugify(value: string): string {\n  return value.trim().toLowerCase().replace(/\\s+/g, "-");\n}\n',
+          binary: false,
+          too_large: false,
+        },
+        "tests/old.test.ts": {
+          host_text:
+            'import { test } from "bun:test";\n\ntest("queue", () => {\n  // removed in guest\n});\n',
+          binary: false,
+          too_large: false,
+        },
+        "assets/logo.png": {
+          binary: true,
+          too_large: false,
+        },
+      };
+      const found = diffs[path];
+      if (!found) return { path, binary: false, too_large: false };
+      return { path, ...found };
+    },
+    "vm/sync_log": ({ limit }) => {
+      const base = 1_800_000_000_000;
+      const entries = [
+        {
+          at_ms: base + 120_000,
+          direction: "import" as const,
+          trigger: "user" as const,
+          files_changed: 2,
+          files_deleted: 1,
+          conflicts: ["src/sync.ts"],
+          duration_ms: 184,
+        },
+        {
+          at_ms: base + 114_000,
+          direction: "resolve" as const,
+          trigger: "user" as const,
+          files_changed: 1,
+          files_deleted: 0,
+          conflicts: [],
+          duration_ms: 42,
+        },
+        {
+          at_ms: base + 108_000,
+          direction: "export" as const,
+          trigger: "user" as const,
+          files_changed: 3,
+          files_deleted: 0,
+          conflicts: [],
+          duration_ms: 210,
+        },
+        {
+          at_ms: base + 102_000,
+          direction: "vm_to_work" as const,
+          trigger: "exec" as const,
+          files_changed: 1,
+          files_deleted: 0,
+          conflicts: [],
+          duration_ms: 96,
+        },
+        {
+          at_ms: base + 96_000,
+          direction: "host_to_vm" as const,
+          trigger: "exec" as const,
+          files_changed: 0,
+          files_deleted: 0,
+          conflicts: [],
+          duration_ms: 58,
+        },
+        {
+          at_ms: base + 90_000,
+          direction: "vm_to_work" as const,
+          trigger: "turn_end" as const,
+          files_changed: 2,
+          files_deleted: 1,
+          conflicts: [],
+          duration_ms: 132,
+        },
+        {
+          at_ms: base + 84_000,
+          direction: "host_to_vm" as const,
+          trigger: "turn_start" as const,
+          files_changed: 1,
+          files_deleted: 0,
+          conflicts: [],
+          duration_ms: 74,
+        },
+        {
+          at_ms: base + 78_000,
+          direction: "import" as const,
+          trigger: "user" as const,
+          files_changed: 1,
+          files_deleted: 0,
+          conflicts: ["src/sync.ts"],
+          duration_ms: 155,
+        },
+        {
+          at_ms: base + 72_000,
+          direction: "resolve" as const,
+          trigger: "user" as const,
+          files_changed: 1,
+          files_deleted: 0,
+          conflicts: [],
+          duration_ms: 39,
+        },
+        {
+          at_ms: base + 66_000,
+          direction: "export" as const,
+          trigger: "user" as const,
+          files_changed: 0,
+          files_deleted: 0,
+          conflicts: [],
+          duration_ms: 61,
+          error: "Không kết nối được tiến trình máy ảo.",
+        },
+        {
+          at_ms: base + 60_000,
+          direction: "vm_to_work" as const,
+          trigger: "exec" as const,
+          files_changed: 4,
+          files_deleted: 2,
+          conflicts: [],
+          duration_ms: 118,
+        },
+        {
+          at_ms: base + 54_000,
+          direction: "host_to_vm" as const,
+          trigger: "turn_start" as const,
+          files_changed: 3,
+          files_deleted: 0,
+          conflicts: [],
+          duration_ms: 81,
+        },
+      ];
+      const capped = Math.max(1, Math.min(500, Math.floor(limit ?? 100)));
+      return { entries: entries.slice(0, capped) };
+    },
+    // --- hết V6-C.
+    // --- G6 V6-B (chỉ dẫn giữa lượt): khung, đợt V6-B hiện thực.
+    "session/steer": (params) => {
+      const session = sessionById(params.session_id);
+      const stream = state.streams.get(session.sessionId);
+      const active =
+        session.activeTurnId !== undefined &&
+        session.activeTurnId === params.turn_id &&
+        stream !== undefined &&
+        stream.turnId === params.turn_id &&
+        !stream.cancelled;
+      if (!active) return { accepted: false };
+      emitSession(state, session, {
+        type: "user_message",
+        item_id: `item-${params.turn_id}-steer-${session.nextSeq}`,
+        content: params.content,
+      });
+      return { accepted: true };
+    },
+    // --- hết V6-B.
     "vm/stop": ({ session_id }) => ({ session_id, state: "stopped" as const }),
     "vm/kill": ({ session_id }) => ({ session_id, state: "stopped" as const }),
     "vm/resize": ({ session_id }) => ({ session_id, state: "stopped" as const }),

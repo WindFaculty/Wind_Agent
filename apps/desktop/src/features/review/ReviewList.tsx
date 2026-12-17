@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
-import { useReviewStore } from "../../state/reviewStore";
+import { selectReviewSummaries, useReviewStore } from "../../state/reviewStore";
 import { useSessionStore } from "../../state/sessionStore";
 import { useUiStore } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -10,13 +10,11 @@ import { groupReviewSummaries } from "./reviewGroups";
 import { sourceLabel } from "./stateLabels";
 
 export function ReviewList({ workspaceId }: { workspaceId: string }) {
-  const summaries = useReviewStore((state) => state.summaries[workspaceId] ?? []);
+  const summaries = useReviewStore((state) => selectReviewSummaries(state, workspaceId));
   const loading = useReviewStore((state) => state.loading[workspaceId] ?? false);
-  const sessions = useWorkspaceStore(
-    (state) => state.workspaces[workspaceId]?.sessions ?? [],
-  );
+  const sessions = useWorkspaceStore((state) => state.workspaces[workspaceId]?.sessions);
   const records = useSessionStore((state) => state.sessions);
-  const groups = groupReviewSummaries(summaries, sessions, records);
+  const groups = groupReviewSummaries(summaries, sessions ?? [], records);
   const now = Date.now();
 
   useEffect(() => {

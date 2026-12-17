@@ -98,6 +98,8 @@ pub enum ClientMethod {
     SessionPrompt,
     #[serde(rename = "session/cancel")]
     SessionCancel,
+    #[serde(rename = "session/steer")]
+    SessionSteer,
     #[serde(rename = "session/set_model")]
     SessionSetModel,
     #[serde(rename = "session/resume")]
@@ -268,6 +270,24 @@ pub enum ClientMethod {
     VmLog,
     #[serde(rename = "vm/resolve_conflict")]
     VmResolveConflict,
+    #[serde(rename = "vm/list")]
+    VmList,
+    #[serde(rename = "vm/exec_list")]
+    VmExecList,
+    #[serde(rename = "vm/exec_cancel")]
+    VmExecCancel,
+    #[serde(rename = "vm/exec_stdin")]
+    VmExecStdin,
+    #[serde(rename = "vm/processes")]
+    VmProcesses,
+    #[serde(rename = "vm/console")]
+    VmConsole,
+    #[serde(rename = "vm/changes")]
+    VmChanges,
+    #[serde(rename = "vm/diff")]
+    VmDiff,
+    #[serde(rename = "vm/sync_log")]
+    VmSyncLog,
 }
 
 impl ClientMethod {
@@ -293,6 +313,7 @@ impl ClientMethod {
             Self::SessionLoad => SESSION_LOAD,
             Self::SessionPrompt => SESSION_PROMPT,
             Self::SessionCancel => SESSION_CANCEL,
+            Self::SessionSteer => SESSION_STEER,
             Self::SessionSetModel => SESSION_SET_MODEL,
             Self::SessionResume => SESSION_RESUME,
             Self::SessionCompact => SESSION_COMPACT,
@@ -378,6 +399,15 @@ impl ClientMethod {
             Self::VmDelete => VM_DELETE,
             Self::VmLog => VM_LOG,
             Self::VmResolveConflict => VM_RESOLVE_CONFLICT,
+            Self::VmList => VM_LIST,
+            Self::VmExecList => VM_EXEC_LIST,
+            Self::VmExecCancel => VM_EXEC_CANCEL,
+            Self::VmExecStdin => VM_EXEC_STDIN,
+            Self::VmProcesses => VM_PROCESSES,
+            Self::VmConsole => VM_CONSOLE,
+            Self::VmChanges => VM_CHANGES,
+            Self::VmDiff => VM_DIFF,
+            Self::VmSyncLog => VM_SYNC_LOG,
         }
     }
 
@@ -411,6 +441,7 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::SessionLoad
         | ClientMethod::SessionPrompt
         | ClientMethod::SessionCancel
+        | ClientMethod::SessionSteer
         | ClientMethod::SessionSetModel
         | ClientMethod::SessionResume
         | ClientMethod::SessionCompact
@@ -494,7 +525,16 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::VmExport
         | ClientMethod::VmDelete
         | ClientMethod::VmLog
-        | ClientMethod::VmResolveConflict => "vm",
+        | ClientMethod::VmResolveConflict
+        | ClientMethod::VmList
+        | ClientMethod::VmExecList
+        | ClientMethod::VmExecCancel
+        | ClientMethod::VmExecStdin
+        | ClientMethod::VmProcesses
+        | ClientMethod::VmConsole
+        | ClientMethod::VmChanges
+        | ClientMethod::VmDiff
+        | ClientMethod::VmSyncLog => "vm",
     }
 }
 
@@ -524,6 +564,7 @@ mod tests {
             ClientMethod::SessionLoad,
             ClientMethod::SessionPrompt,
             ClientMethod::SessionCancel,
+            ClientMethod::SessionSteer,
             ClientMethod::SessionSetModel,
             ClientMethod::SessionResume,
             ClientMethod::SessionCompact,
@@ -609,6 +650,15 @@ mod tests {
             ClientMethod::VmDelete,
             ClientMethod::VmLog,
             ClientMethod::VmResolveConflict,
+            ClientMethod::VmList,
+            ClientMethod::VmExecList,
+            ClientMethod::VmExecCancel,
+            ClientMethod::VmExecStdin,
+            ClientMethod::VmProcesses,
+            ClientMethod::VmConsole,
+            ClientMethod::VmChanges,
+            ClientMethod::VmDiff,
+            ClientMethod::VmSyncLog,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -625,6 +675,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 104);
+        assert_eq!(names.len(), 114);
     }
 }

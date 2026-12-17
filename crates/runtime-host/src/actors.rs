@@ -358,6 +358,8 @@ pub struct SessionActor {
     pub session: Arc<Session>,
     pub workspace_id: WorkspaceId,
     prompt_ids: Mutex<HashMap<String, TurnId>>,
+    /// Kết quả đã trả cho từng `client_request_id` của `session/steer` (G6 V6-B).
+    steer_ids: Mutex<HashMap<String, bool>>,
     index_notify: Arc<tokio::sync::Notify>,
     indexer: Mutex<Option<JoinHandle<()>>>,
     last_indexed: Arc<AtomicU64>,
@@ -532,6 +534,7 @@ impl SessionActor {
             session,
             workspace_id: workspace.id().clone(),
             prompt_ids: Mutex::new(HashMap::new()),
+            steer_ids: Mutex::new(HashMap::new()),
             index_notify: Arc::new(tokio::sync::Notify::new()),
             indexer: Mutex::new(None),
             last_indexed: Arc::new(AtomicU64::new(0)),
@@ -622,6 +625,7 @@ impl SessionActor {
             session,
             workspace_id: workspace.workspace.id().clone(),
             prompt_ids: Mutex::new(HashMap::new()),
+            steer_ids: Mutex::new(HashMap::new()),
             index_notify: Arc::new(tokio::sync::Notify::new()),
             indexer: Mutex::new(None),
             last_indexed: Arc::new(AtomicU64::new(0)),
@@ -765,6 +769,27 @@ impl SessionActor {
             .lock()
             .ok()
             .and_then(|ids| ids.get(client_request_id).cloned())
+    }
+
+    /// Chạy `steer` đúng một lần cho mỗi `client_request_id` (G6 V6-B): giữ
+    /// khóa bảng id suốt lời gọi (đồng bộ, không await) để hai yêu cầu trùng
+    /// id chạy song song không cùng xếp hàng chỉ dẫn. Lần lặp lại trả kết quả
+    /// đầu tiên; lỗi không được ghi nhớ.
+    pub fn steer_once<E>(
+        &self,
+        client_request_id: &str,
+        steer: impl FnOnce() -> Result<bool, E>,
+    ) -> Result<bool, E> {
+        let mut ids = self
+            .steer_ids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(accepted) = ids.get(client_request_id) {
+            return Ok(*accepted);
+        }
+        let accepted = steer()?;
+        ids.insert(client_request_id.to_string(), accepted);
+        Ok(accepted)
     }
 }
 

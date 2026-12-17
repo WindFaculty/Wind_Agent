@@ -87,13 +87,16 @@ export function StatusBarView({
 
   return (
     <footer className="status-bar" data-testid="status-bar">
-      <span className={`status-dot status-${phase}`} aria-hidden="true" />
-      <span>
+      <span className="status-item">
+        <span className={`status-dot status-${phase}`} aria-hidden="true" />
         {vi.status.host}: {hostLabel}
         {mode === "mock" ? ` (${vi.status.mockMode})` : ""}
       </span>
-      <span>{vi.status.lock}: {locked ? vi.status.locked : vi.status.unlocked}</span>
-      <span data-testid="status-model" title={modelTitle}>
+      <span className="status-item">
+        <span className={`status-dot ${locked ? "status-starting" : "status-ready"}`} aria-hidden="true" />
+        {vi.status.lock}: {locked ? vi.status.locked : vi.status.unlocked}
+      </span>
+      <span className="status-model" data-testid="status-model" title={modelTitle}>
         {vi.status.model}: {modelLabel}
       </span>
       <span title={vi.status.context}>

@@ -342,15 +342,46 @@ impl VmManager {
         Ok(diff_trees(&manifest.base, &work_now))
     }
 
+    /// Ảnh chụp chữ ký cây `work\` hiện tại. `cache` (mặc định: cơ sở của
+    /// manifest) cho phép tái dùng hash khi size+mtime không đổi, nên hai lần
+    /// chụp liên tiếp quanh một lần đồng bộ chỉ băm các tệp vừa đổi.
+    pub fn work_tree_sig(
+        &self,
+        session_id: &str,
+        cache: Option<&BTreeMap<String, FileSig>>,
+    ) -> VmResult<BTreeMap<String, FileSig>> {
+        let paths = self.paths(session_id)?;
+        match cache {
+            Some(cache) => Ok(tree_sig(&paths.work_dir(), Some(cache))),
+            None => {
+                let manifest = self.load_manifest(&paths);
+                Ok(tree_sig(&paths.work_dir(), Some(&manifest.base)))
+            }
+        }
+    }
+
     /// Kế hoạch nhập ba chiều (R2-1): chỉ chép/xóa các đường dẫn guest đổi
     /// mà host không đổi so với cơ sở; cả hai cùng đổi khác nhau (kể cả một
     /// phía xóa khi phía kia sửa) → xung đột, không ghi.
     pub fn import_plan(&self, session_id: &str, workspace_root: &Path) -> VmResult<ImportPlan> {
+        self.import_plan_with_changes(session_id, workspace_root)
+            .map(|(plan, _)| plan)
+    }
+
+    /// Như [`Self::import_plan`] nhưng trả kèm thay đổi của `work\` so với cơ
+    /// sở, tính trong cùng một lần băm cây (dùng cho `vm/changes` để không
+    /// băm `work\` hai lần mỗi lần poll).
+    pub fn import_plan_with_changes(
+        &self,
+        session_id: &str,
+        workspace_root: &Path,
+    ) -> VmResult<(ImportPlan, Vec<WorkChange>)> {
         let paths = self.paths(session_id)?;
         let manifest = self.load_manifest(&paths);
         let base = &manifest.base;
         let work_now = tree_sig(&paths.work_dir(), Some(base));
         let host_now = tree_sig(workspace_root, Some(base));
+        let work_changes = diff_trees(base, &work_now);
         let mut plan = ImportPlan::default();
         let mut keys: std::collections::BTreeSet<&String> = base.keys().collect();
         keys.extend(work_now.keys());
@@ -371,7 +402,7 @@ impl VmManager {
                 plan.to_copy.push(path.clone());
             }
         }
-        Ok(plan)
+        Ok((plan, work_changes))
     }
 
     /// Ghi thêm các xung đột phát hiện lúc nhập vào manifest (hợp nhất với cũ).

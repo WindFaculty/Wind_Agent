@@ -1,3 +1,4 @@
+import { ChartColumn, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type {
   CredentialStatus,
@@ -6,25 +7,33 @@ import type {
   ProviderInfo,
 } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
-import { useCatalogStore } from "../../state/catalogStore";
+import { useCatalogStore, useDisabledKeys } from "../../state/catalogStore";
+import { modelRefKey } from "./autoModel";
+import { ModelCatalog } from "./ModelCatalog";
 import { useHostStore } from "../../state/hostStore";
 import { activeHost } from "../../state/runtime";
 import { AutoModelPanel } from "./AutoModelPanel";
 import { OllamaPanel } from "./OllamaPanel";
+import { ProviderDashboardPanel } from "./ProviderDashboardPanel";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { UsageView } from "./UsageView";
+import { isSearchProvider } from "./providers";
 
-export function ModelsView() {
+export function ModelsView({ page }: { page: "models" | "providers" }) {
+  const isProviderPage = page === "providers";
+  const title = isProviderPage ? vi.models.providerTitle : vi.models.title;
+  const disabled = useDisabledKeys();
   const catalogRevision = useHostStore((state) => state.catalogRevision);
   const credentialRevision = useHostStore((state) => state.credentialRevision);
   const setCatalog = useCatalogStore((state) => state.setModels);
-  const [tab, setTab] = useState<"providers" | "usage">("providers");
+  const [tab, setTab] = useState<"config" | "usage">("config");
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [credentials, setCredentials] = useState<CredentialStatus[]>([]);
   const [models, setModels] = useState<ModelCatalogEntry[]>([]);
   const [ollama, setOllama] = useState<OllamaStatusResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -54,21 +63,27 @@ export function ModelsView() {
   }, [load, catalogRevision, credentialRevision]);
 
   return (
-    <section className="page models-view" aria-label={vi.models.ariaLabel} data-testid="models-view">
+    <section key={page} className="page models-view" aria-label={title} data-testid={page + "-view"}>
       <header className="page-header">
         <div>
-          <h1>{vi.models.title}</h1>
-          <p className="muted">{vi.models.hint}</p>
+          <h1>{title}</h1>
+          <p className="muted">
+            {loading && !providers.length
+              ? vi.common.loading
+              : isProviderPage
+                ? vi.models.summary(providers.filter(({ id }) => !isSearchProvider(id)).length, models.length)
+                : vi.models.enabledCount(models.filter(m => !disabled.has(modelRefKey(m))).length, models.length)}
+          </p>
         </div>
-        <div className="segmented" role="group" aria-label={vi.models.title}>
+        {!isProviderPage && <div className="segmented" role="group" aria-label={title}>
           <button
             type="button"
-            className={`ghost small${tab === "providers" ? " is-active" : ""}`}
-            data-testid="providers-tab"
-            aria-pressed={tab === "providers"}
-            onClick={() => setTab("providers")}
+            className={`ghost small${tab === "config" ? " is-active" : ""}`}
+            data-testid="config-tab"
+            aria-pressed={tab === "config"}
+            onClick={() => setTab("config")}
           >
-            {vi.models.providersTab}
+            <SlidersHorizontal size={15} aria-hidden="true" />{vi.models.providersTab}
           </button>
           <button
             type="button"
@@ -77,35 +92,45 @@ export function ModelsView() {
             aria-pressed={tab === "usage"}
             onClick={() => setTab("usage")}
           >
-            {vi.models.usageTab}
+            <ChartColumn size={15} aria-hidden="true" />{vi.models.usageTab}
           </button>
-        </div>
+        </div>}
       </header>
 
       {error ? <p className="error-text">{error}</p> : null}
-      {loading && providers.length === 0 ? (
-        <p className="muted">{vi.common.loading}</p>
-      ) : null}
-
-      {tab === "usage" ? (
+      {!isProviderPage && tab === "usage" ? (
         <UsageView providers={providers} />
-      ) : (
-        <>
-          <ProvidersPanel
+      ) : null}
+      <div className={`model-configuration ${page}-layout`} hidden={!isProviderPage && tab === "usage"}>
+        {isProviderPage ? <>
+          <div className="providers-column" data-testid="providers-left-column">
+            <ProvidersPanel
+              providers={providers}
+              credentials={credentials}
+              models={models}
+              onReload={load}
+              selectedProviderId={selectedProviderId}
+              onSelectProvider={setSelectedProviderId}
+            />
+            <OllamaPanel
+              status={ollama}
+              models={models}
+              loading={loading}
+              onReload={load}
+            />
+          </div>
+          <ProviderDashboardPanel
             providers={providers}
             credentials={credentials}
             models={models}
-            onReload={load}
+            selectedProviderId={selectedProviderId}
+            onSelectProvider={setSelectedProviderId}
           />
-          <OllamaPanel
-            status={ollama}
-            models={models}
-            loading={loading}
-            onReload={load}
-          />
+        </> : <>
+          <ModelCatalog models={models} providers={providers} loading={loading} reload={load} />
           <AutoModelPanel />
-        </>
-      )}
+        </>}
+      </div>
     </section>
   );
 }

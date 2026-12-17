@@ -466,6 +466,12 @@ impl Default for TraySettings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HostSettings {
+    /// Provider-scoped exclusions. Keep entries in the catalog for re-enabling.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_models: Vec<ModelRef>,
+    /// Explicit opt-ins for paid models and models without known pricing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enabled_paid_models: Vec<ModelRef>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

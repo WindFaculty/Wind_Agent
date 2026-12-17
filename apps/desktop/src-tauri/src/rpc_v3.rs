@@ -268,6 +268,26 @@ pub fn prepare_params(
         ClientMethod::VmResolveConflict => {
             typed_params::<windagent_protocol::v3::VmResolveConflictParams>(params)
         }
+        ClientMethod::VmList => typed_params::<windagent_protocol::v3::VmListParams>(params),
+        ClientMethod::VmExecList => {
+            typed_params::<windagent_protocol::v3::VmExecListParams>(params)
+        }
+        ClientMethod::VmExecCancel => {
+            typed_params::<windagent_protocol::v3::VmExecCancelParams>(params)
+        }
+        ClientMethod::VmExecStdin => {
+            typed_params::<windagent_protocol::v3::VmExecStdinParams>(params)
+        }
+        ClientMethod::VmProcesses => {
+            typed_params::<windagent_protocol::v3::VmProcessesParams>(params)
+        }
+        ClientMethod::VmConsole => typed_params::<windagent_protocol::v3::VmConsoleParams>(params),
+        ClientMethod::VmChanges => typed_params::<windagent_protocol::v3::VmChangesParams>(params),
+        ClientMethod::VmDiff => typed_params::<windagent_protocol::v3::VmDiffParams>(params),
+        ClientMethod::VmSyncLog => typed_params::<windagent_protocol::v3::VmSyncLogParams>(params),
+        ClientMethod::SessionSteer => {
+            typed_params::<windagent_protocol::v3::SessionSteerParams>(params)
+        }
     }
 }
 

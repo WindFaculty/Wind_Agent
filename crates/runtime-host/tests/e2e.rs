@@ -927,6 +927,36 @@ fn review_survives_a_host_restart() {
 }
 
 #[test]
+fn disabled_models_survive_restart_and_can_be_reenabled() {
+    let profile = ProfileFixture::new();
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
+    let disabled = json!([{"provider_id":"openrouter", "model_id":"example/model"}]);
+    settings["disabled_models"] = disabled.clone();
+    let paid = json!([{"provider_id":"openrouter", "model_id":"example/paid"}]);
+    settings["enabled_paid_models"] = paid.clone();
+    let updated = host.request("settings/update", json!({ "settings": settings }));
+    assert!(updated.get("error").is_none(), "{updated}");
+    assert_eq!(host.shutdown().code(), Some(0));
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let mut saved = host.request("settings/get", json!({}))["result"]["settings"].clone();
+    assert_eq!(saved["disabled_models"], disabled);
+    assert_eq!(saved["enabled_paid_models"], paid);
+    saved["disabled_models"] = json!([]);
+    let updated = host.request("settings/update", json!({ "settings": saved }));
+    assert!(updated.get("error").is_none(), "{updated}");
+    let result = host.request("settings/get", json!({}));
+    assert!(
+        result["result"]["settings"]
+            .get("disabled_models")
+            .is_none()
+    );
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
 fn settings_get_update_persists_and_validates() {
     let profile = ProfileFixture::new();
     let mut host = HostProcess::spawn(&profile);

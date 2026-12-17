@@ -1,12 +1,13 @@
-import { FolderPlus, X } from "lucide-react";
+import { FolderPlus, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 import { vi } from "../i18n/vi";
-import { activeHost, closeWorkspace, openWorkspace } from "../state/runtime";
+import { activeHost, closeWorkspace, ensureTree, openWorkspace } from "../state/runtime";
 import { useUiStore, type ActivityView } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { BrowserSideView } from "../features/browser/BrowserSideView";
 import { ManagerView } from "../features/manager/ManagerView";
 import { ReviewList } from "../features/review/ReviewList";
+import { VmAgentsView } from "../features/vm/VmAgentsView";
 import { FileTree } from "../features/workspace/FileTree";
 import { SessionsView } from "../features/workspace/SessionsView";
 
@@ -16,16 +17,31 @@ const TITLES: Partial<Record<ActivityView, string>> = {
   review: vi.shell.activity.review,
   browser: vi.shell.activity.browser,
   manager: vi.manager.title,
+  vm: vi.shell.activity.vm,
 };
 
 function WorkspaceSwitcher({ workspaceId }: { workspaceId: string }) {
   const workspaces = useWorkspaceStore((state) => state.workspaces);
   const order = useWorkspaceStore((state) => state.order);
   const recent = useWorkspaceStore((state) => state.recent);
+  const explorer = useUiStore((state) => state.activity === "explorer");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const openIds = new Set(order);
   const closedRecent = recent.filter((workspace) => !openIds.has(workspace.workspace_id));
+
+  async function refresh() {
+    setBusy(true);
+    try {
+      const expanded = useWorkspaceStore.getState().workspaces[workspaceId]?.expanded ?? {};
+      await ensureTree(workspaceId, "");
+      for (const path of Object.keys(expanded)) {
+        if (path && expanded[path]) await ensureTree(workspaceId, path);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function choose(value: string) {
     setError(null);
@@ -114,8 +130,14 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string }) {
         disabled={busy}
         onClick={() => void choose("__open__")}
       >
-        <FolderPlus size={14} aria-hidden="true" />
+        <FolderPlus size={16} aria-hidden="true" />
       </button>
+      {explorer ? (
+        <button type="button" className="ghost icon-button" disabled={busy}
+          aria-label={vi.workspace.refresh} title={vi.workspace.refresh} onClick={() => void refresh()}>
+          <RefreshCw size={15} aria-hidden="true" />
+        </button>
+      ) : null}
       <button
         type="button"
         className="ghost icon-button"
@@ -142,7 +164,9 @@ export function SideView({ workspaceId }: { workspaceId: string }) {
       data-activity={activity}
     >
       <header className="side-header">
-        <h2 className="side-title">{TITLES[activity] ?? vi.shell.activityLabel}</h2>
+        <h2 className={activity === "explorer" ? "visually-hidden" : "side-title"}>
+          {TITLES[activity] ?? vi.shell.activityLabel}
+        </h2>
         <WorkspaceSwitcher workspaceId={workspaceId} />
       </header>
       <div className="side-content">
@@ -156,6 +180,8 @@ export function SideView({ workspaceId }: { workspaceId: string }) {
           <BrowserSideView key={workspaceId} workspaceId={workspaceId} />
         ) : activity === "manager" ? (
           <ManagerView host={activeHost()} />
+        ) : activity === "vm" ? (
+          <VmAgentsView key={workspaceId} workspaceId={workspaceId} />
         ) : null}
       </div>
     </aside>

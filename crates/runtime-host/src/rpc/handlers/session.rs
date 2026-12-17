@@ -14,8 +14,9 @@ use windagent_protocol::v3::{
     SessionLoadParams, SessionLoadResult, SessionMode, SessionNewParams, SessionNewResult,
     SessionPromptParams, SessionPromptResult, SessionRenameParams, SessionRenameResult,
     SessionResumeParams, SessionResumeResult, SessionSetModeParams, SessionSetModeResult,
-    SessionSetModelParams, SessionSetModelResult, SessionSummary, SpecGetParams, SpecGetResult,
-    SpecTaskStatus, SpecUpdateTaskParams, SpecUpdateTaskResult, TurnState,
+    SessionSetModelParams, SessionSetModelResult, SessionSteerParams, SessionSteerResult,
+    SessionSummary, SpecGetParams, SpecGetResult, SpecTaskStatus, SpecUpdateTaskParams,
+    SpecUpdateTaskResult, TurnState,
 };
 use windagent_store::index::IndexReader;
 
@@ -41,6 +42,11 @@ pub(crate) fn register(router: &mut Router) {
     router.register(SESSION_CANCEL, "session", |ctx, params| {
         Box::pin(cancel(ctx, params))
     });
+    router.register(
+        windagent_protocol::v3::SESSION_STEER,
+        "session",
+        |ctx, params| Box::pin(steer(ctx, params)),
+    );
     router.register(SESSION_SET_MODEL, "session", |ctx, params| {
         Box::pin(set_model(ctx, params))
     });
@@ -259,6 +265,29 @@ async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     actor.index_now().await;
     spawn_turn(Arc::clone(state), Arc::clone(&actor), turn_id.clone());
     to_value(SessionPromptResult { turn_id })
+}
+
+/// `session/steer` (G6 V6-B): gửi thêm chỉ dẫn cho lượt đang chạy. Lặp lại cùng
+/// `client_request_id` trả kết quả đầu tiên và không xếp hàng lần nữa.
+async fn steer(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: SessionSteerParams = parse(params)?;
+    let state = ctx.state();
+    let actor = require_session(state, &params.session_id).await?;
+    let SessionSteerParams {
+        turn_id,
+        client_request_id,
+        content,
+        ..
+    } = params;
+    let accepted = actor
+        .steer_once(client_request_id.as_str(), || {
+            actor.session.steer(&turn_id, content)
+        })
+        .map_err(|error| error.code())?;
+    if accepted {
+        actor.index_now().await;
+    }
+    to_value(SessionSteerResult { accepted })
 }
 
 async fn cancel(ctx: Arc<HostContext>, params: Value) -> HandlerResult {

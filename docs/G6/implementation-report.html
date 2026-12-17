@@ -286,6 +286,31 @@
             </div>
           </section>
 
+          <section id="khung-may-ao">
+            <h2>Khung bên Máy ảo trên thanh hoạt động</h2>
+            <p>Thanh hoạt động bên trái có thêm mục <strong>Máy ảo</strong> (sau Chạy nền), mở khung bên gồm hai phần:</p>
+            <ul>
+              <li><strong>Tạo agent trong máy ảo.</strong> Nhập tên (tùy chọn), nhiệm vụ và cấu hình máy ảo (preset mạng, vCPU, RAM, scratch, root). Nút Tạo agent gọi <code>session/new</code> với <code>execution: "vm"</code>, mở tab phiên, rồi gửi nhiệm vụ bằng <code>session/prompt</code> nếu có. Thiếu WHP hoặc gói nvx thì báo lỗi ngay trong form.</li>
+              <li><strong>Agent đang có.</strong> Mỗi agent là một thẻ: chấm trạng thái, tên, trạng thái máy ảo, việc đang làm (đang suy nghĩ, đang viết, công cụ đang chạy kèm tên lệnh, sub-agent, chờ cấp quyền, xong/lỗi/dừng kèm câu trả lời hoặc lỗi cuối), tiến độ danh sách việc, CPU/RAM của OpenVMM và thời điểm cập nhật. Nút Mở phiên, Bảng máy ảo (mở tab Máy ảo ở pane thông tin) và Dừng lượt khi agent đang bận. Agent đang bận được xếp lên đầu.</li>
+            </ul>
+            <p>Danh sách lấy từ phương thức mới <code>vm/list</code> (capability <code>vm</code>; tổng số method sau đợt V6 là 114): tham số <code>workspace_id</code>, trả về các phiên gốc của workspace có backend máy ảo đang gắn trong bộ nhớ hoặc có <code>vm.json</code> trên đĩa, kèm <code>VmStatusResult</code>, mới cập nhật trước. Phương thức không boot máy ảo nào. Khung poll mỗi 3 giây khi đang hiển thị. Việc đang làm được suy ra ở frontend từ sự kiện <code>session/update</code> của mọi phiên; phiên chưa có bản ghi được nạp lịch sử một lần.</p>
+            <p>Giới hạn: phiên tạo trong máy ảo nhưng chưa chạy lệnh nào chưa có <code>vm.json</code>, nên sau khi khởi động lại host sẽ không còn trong danh sách (cùng hành vi gắn lại hiện có của <code>attach_loaded_session</code>).</p>
+          </section>
+
+          <section id="v6-truc-tiep">
+            <h2>V6 · Theo dõi và điều khiển máy ảo trực tiếp</h2>
+            <p>Bảng máy ảo ở pane thông tin chia ba tab con: <strong>Tổng quan</strong> (bảng cũ), <strong>Màn hình</strong> và <strong>Tệp đồng bộ</strong>. Mọi phương thức mới đều thuộc capability <code>vm</code>, trừ <code>session/steer</code> thuộc <code>session</code>; tất cả kiểm tra phiên và không boot máy ảo.</p>
+            <ul>
+              <li><strong>Output trực tiếp.</strong> <code>run_command</code> trong máy ảo phát <code>tool_call_update</code> trạng thái <code>running</code> kèm <code>output_preview</code> (đuôi 32 KiB, nhịp 250 ms) giống đường chạy trên host. Thẻ agent ở khung Máy ảo hiện hai dòng output cuối.</li>
+              <li><strong>Lệnh đang chạy.</strong> <code>vm/exec_list</code> liệt kê lệnh đang chạy của máy ảo (sub-agent quy về máy ảo của phiên gốc). <code>vm/exec_cancel</code> hủy riêng một lệnh: công cụ trả lỗi rõ ràng cho agent, lượt vẫn chạy tiếp. <code>vm/exec_stdin</code> gửi dữ liệu vào stdin, có tùy chọn đóng stdin.</li>
+              <li><strong>Tiến trình.</strong> <code>vm/processes</code> đọc <code>/proc</code> trong guest bằng một script chỉ đọc, timeout 5 giây. Guest chỉ chạy một execution một lúc và mở phiên điều khiển thứ hai có thể kết thúc lệnh đang chạy (nvx, mục 4.4.3), nên host chỉ đọc khi lấy được ngay khóa máy ảo. Khi máy ảo đang chạy lệnh hoặc đồng bộ, kết quả có <code>busy: true</code> và tab giữ ảnh chụp lần trước.</li>
+              <li><strong>Nhật ký máy ảo.</strong> <code>vm/console</code> trả phần cuối <code>openvmm.log</code> (mặc định 64 KiB, tối đa 128 KiB để vừa khung RPC 1 MiB). Console serial của guest vẫn để <code>Disconnected</code>: theo nvx (3.3 Consoles), console dạng listener giữ output của guest cho tới khi có client đọc, nên khi không có ai đọc (host khởi động lại, luồng đọc lỗi) guest có thể phải chờ.</li>
+              <li><strong>Chỉ dẫn giữa lượt.</strong> <code>session/steer</code> nhận thêm chỉ dẫn cho lượt đang chạy, ghi như tin nhắn người dùng trước lần gọi model kế tiếp. Nếu model vừa trả lời xong mà còn chỉ dẫn chờ, lượt chạy thêm một bước. Khi vòng lặp đã quyết định kết thúc lượt, chỉ dẫn mới bị từ chối (<code>accepted: false</code>) và ô nhập gửi thành prompt mới. Lặp lại cùng <code>client_request_id</code> không xếp hàng lần hai. Ô chat và thẻ agent đang bận đều có chỗ gửi chỉ dẫn.</li>
+              <li><strong>Tệp đồng bộ.</strong> <code>vm/changes</code> chạy khô kế hoạch nhập (không ghi, không đồng bộ) để liệt kê tệp thêm/sửa/xóa và xung đột. <code>vm/diff</code> trả nội dung hai phía, chặn đường dẫn vượt gốc, <code>.git</code> ở mọi cấp, symlink/junction ở mọi thành phần, tệp nhị phân và tệp lớn hơn 1 MiB. <code>vm/sync_log</code> trả nhật ký đồng bộ trong bộ nhớ (500 mục mỗi phiên) cho mọi điểm đồng bộ: đầu/cuối lượt, trước/sau exec, nhập, xuất, giải quyết xung đột. Số tệp của chiều máy ảo → <code>work\</code> là thay đổi của chính lần đồng bộ đó.</li>
+            </ul>
+            <p>Chưa làm trong đợt này: màn hình đồ họa (máy ảo microVM không có framebuffer; hướng khả thi là Xvfb trong guest và chụp ảnh định kỳ) và đổi tài nguyên khi đang chạy (RAM cần fork OpenVMM; vCPU cần boot sẵn 8 nhân và quyền root trong guest). Các hướng này đang chờ chủ dự án quyết định.</p>
+          </section>
+
           <section id="smoke-whp">
             <h2>Kết quả smoke WHP thật (2026-12-13)</h2>
             <p>Chạy qua test tích hợp <code>crates/vm/tests/vm_e2e.rs</code> (đánh dấu <code>#[ignore]</code>, cần máy có WHP + gói nvx đã ghim):</p>
@@ -310,6 +335,8 @@
               <li><strong>Đợt tĩnh.</strong> Chạy <code>bun run check</code> và <code>bun run test</code> ở gốc repo (lockfile, TypeScript, oxlint, fmt, Clippy <code>-D warnings</code>, test frontend + security + workspace Rust).</li>
               <li><strong>Harness máy ảo.</strong> Chạy <code>windagent-vmctl --data-root &lt;Root_Agent&gt; --session g6-smoke up</code> rồi <code>exec -- id</code>, <code>status</code>, <code>stop</code> để kiểm chứng vòng đời không qua UI.</li>
               <li><strong>Qua app.</strong> Mở workspace, tạo phiên mới chọn Máy ảo ở màn hình chào, chạy một lệnh như <code>id &amp;&amp; pwd &amp;&amp; ls</code>, sửa tệp trong guest, xem tab Máy ảo, bấm Nhập thay đổi và kiểm tra workspace thật.</li>
+              <li><strong>Theo dõi trực tiếp (V6).</strong> Cho agent chạy một lệnh dài trong máy ảo (ví dụ <code>for i in $(seq 30); do echo $i; sleep 1; done</code>): tab Màn hình hiện output chạy dần và nút hủy lệnh; gửi một chỉ dẫn từ ô chat trong lúc lượt chạy; tab Tệp đồng bộ liệt kê tệp guest vừa sửa, mở được diff và có nhật ký đồng bộ. Test máy ảo thật: <code>cargo test -p windagent-runtime-host --test vm_e2e -- --ignored tc_g6_v6_live_output_exec_cancel_stdin</code>.</li>
+              <li><strong>Khung Máy ảo.</strong> Bấm Máy ảo trên thanh hoạt động, nhập nhiệm vụ rồi Tạo agent; thẻ agent mới xuất hiện, cập nhật việc đang làm theo từng bước công cụ, và nút Bảng máy ảo mở đúng tab Máy ảo của phiên.</li>
             </ol>
           </section>
 
@@ -334,6 +361,8 @@
         <li><a href="#dot-v3">V3 · Bảng điều khiển desktop</a></li>
         <li><a href="#dot-v4">V4 · Gateway, mạng và sub-agent</a></li>
         <li><a href="#dot-v5">V5 · Gia cố</a></li>
+        <li><a href="#khung-may-ao">Khung bên Máy ảo trên thanh hoạt động</a></li>
+        <li><a href="#v6-truc-tiep">V6 · Theo dõi và điều khiển máy ảo trực tiếp</a></li>
         <li><a href="#smoke-whp">Kết quả smoke WHP thật (2026-12-13)</a></li>
         <li><a href="#kiem-chung">Cách kiểm chứng</a></li>
       </ul>

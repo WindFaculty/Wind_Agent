@@ -11,6 +11,7 @@ pub const SESSION_LIST: &str = "session/list";
 pub const SESSION_LOAD: &str = "session/load";
 pub const SESSION_PROMPT: &str = "session/prompt";
 pub const SESSION_CANCEL: &str = "session/cancel";
+pub const SESSION_STEER: &str = "session/steer";
 pub const SESSION_SET_MODEL: &str = "session/set_model";
 pub const SESSION_RESUME: &str = "session/resume";
 pub const SESSION_COMPACT: &str = "session/compact";
@@ -399,4 +400,23 @@ pub struct SpecUpdateTaskParams {
 #[serde(deny_unknown_fields)]
 pub struct SpecUpdateTaskResult {
     pub tasks: Vec<SpecTask>,
+}
+
+/// Chỉ dẫn thêm cho agent khi lượt `turn_id` đang chạy. Agent đưa chỉ dẫn vào
+/// như một tin nhắn người dùng trước lần gọi model kế tiếp; nếu lượt sắp kết
+/// thúc mà chỉ dẫn chưa được đọc, lượt tiếp tục thêm một lần gọi model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionSteerParams {
+    pub session_id: SessionId,
+    pub turn_id: TurnId,
+    pub client_request_id: ClientRequestId,
+    pub content: Vec<ContentBlock>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionSteerResult {
+    /// `false` khi lượt đã kết thúc: UI gửi lại bằng `session/prompt`.
+    pub accepted: bool,
 }

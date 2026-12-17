@@ -155,6 +155,7 @@ export type ClientMethod =
   | "session/load"
   | "session/prompt"
   | "session/cancel"
+  | "session/steer"
   | "session/set_model"
   | "session/resume"
   | "session/compact"
@@ -239,7 +240,16 @@ export type ClientMethod =
   | "vm/export"
   | "vm/delete"
   | "vm/log"
-  | "vm/resolve_conflict";
+  | "vm/resolve_conflict"
+  | "vm/list"
+  | "vm/exec_list"
+  | "vm/exec_cancel"
+  | "vm/exec_stdin"
+  | "vm/processes"
+  | "vm/console"
+  | "vm/changes"
+  | "vm/diff"
+  | "vm/sync_log";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ContentBlock".
@@ -867,6 +877,13 @@ export type StorageMode = "app_data" | "workspace";
  */
 export type UsageGroupBy = "day" | "provider" | "model";
 /**
+ * Loại thay đổi của một tệp trong `work\` so với workspace.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmFileChangeKind".
+ */
+export type VmFileChangeKind = "added" | "modified" | "deleted";
+/**
  * Lựa chọn giữ bản nào khi một đường dẫn xung đột đồng bộ ba chiều.
  *
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -887,6 +904,20 @@ export type VmState = "creating" | "running" | "stopped" | "attaching" | "error"
  * via the `definition` "VmNetworkPreset".
  */
 export type VmNetworkPreset = "default" | "proxy_only" | "offline";
+/**
+ * Hướng của một lần đồng bộ.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmSyncDirection".
+ */
+export type VmSyncDirection = "host_to_vm" | "vm_to_work" | "import" | "export" | "resolve";
+/**
+ * Lý do kích hoạt đồng bộ.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmSyncTrigger".
+ */
+export type VmSyncTrigger = "exec" | "turn_start" | "turn_end" | "user";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "WorkspaceUpdate".
@@ -1901,6 +1932,14 @@ export interface HostSettings {
   checkpoints?: CheckpointSettings;
   command_timeout_s: SafeU64;
   default_model?: ModelRef;
+  /**
+   * Provider-scoped exclusions. Keep entries in the catalog for re-enabling.
+   */
+  disabled_models?: ModelRef[];
+  /**
+   * Explicit opt-ins for paid models and models without known pricing.
+   */
+  enabled_paid_models?: ModelRef[];
   external_agents: ExternalAgentSetting[];
   hooks?: HooksSettings;
   lsp?: LspSettings;
@@ -3152,6 +3191,30 @@ export interface SessionSetModelParams {
  */
 export interface SessionSetModelResult {}
 /**
+ * Chỉ dẫn thêm cho agent khi lượt `turn_id` đang chạy. Agent đưa chỉ dẫn vào
+ * như một tin nhắn người dùng trước lần gọi model kế tiếp; nếu lượt sắp kết
+ * thúc mà chỉ dẫn chưa được đọc, lượt tiếp tục thêm một lần gọi model.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SessionSteerParams".
+ */
+export interface SessionSteerParams {
+  client_request_id: string;
+  content: ContentBlock[];
+  session_id: string;
+  turn_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "SessionSteerResult".
+ */
+export interface SessionSteerResult {
+  /**
+   * `false` khi lượt đã kết thúc: UI gửi lại bằng `session/prompt`.
+   */
+  accepted: boolean;
+}
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "SessionUpdateNotification".
  */
@@ -3387,6 +3450,61 @@ export interface UsageSummaryResult {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmChangesParams".
+ */
+export interface VmChangesParams {
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmChangesResult".
+ */
+export interface VmChangesResult {
+  computed_ms: SafeU64;
+  /**
+   * Sắp theo đường dẫn.
+   */
+  files: VmFileChange[];
+}
+/**
+ * Một tệp agent đã đổi trong máy ảo mà workspace thật chưa có.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmFileChange".
+ */
+export interface VmFileChange {
+  change: VmFileChangeKind;
+  /**
+   * Cả host và guest cùng đổi khác nhau (xung đột ba chiều).
+   */
+  conflict: boolean;
+  guest_size?: SafeU64;
+  /**
+   * Đường dẫn tương đối, dùng `/`.
+   */
+  path: string;
+}
+/**
+ * Phần cuối nhật ký OpenVMM của máy ảo (console serial của guest để ngắt
+ * kết nối, xem `VmManager::console_tail`).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmConsoleParams".
+ */
+export interface VmConsoleParams {
+  max_bytes?: SafeU64;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmConsoleResult".
+ */
+export interface VmConsoleResult {
+  text: string;
+  truncated: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "VmDeleteParams".
  */
 export interface VmDeleteParams {
@@ -3403,6 +3521,125 @@ export interface VmDeleteParams {
 export interface VmDeleteResult {
   ok: boolean;
   state: VmState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDiffParams".
+ */
+export interface VmDiffParams {
+  path: string;
+  session_id: string;
+}
+/**
+ * Nội dung hai phía để UI dựng diff. Văn bản > 1 MiB hoặc nhị phân thì
+ * không gửi nội dung.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDiffResult".
+ */
+export interface VmDiffResult {
+  binary: boolean;
+  /**
+   * Bản trong `work\`; vắng khi tệp đã bị xóa trong guest.
+   */
+  guest_text?: string;
+  /**
+   * Bản trong workspace thật; vắng khi tệp không có ở host.
+   */
+  host_text?: string;
+  path: string;
+  too_large: boolean;
+}
+/**
+ * Hủy riêng một lệnh: agent nhận kết quả "người dùng đã hủy lệnh" và lượt
+ * vẫn tiếp tục (khác `session/cancel` hủy cả lượt).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExecCancelParams".
+ */
+export interface VmExecCancelParams {
+  exec_id: string;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExecCancelResult".
+ */
+export interface VmExecCancelResult {
+  /**
+   * `false` khi lệnh đã kết thúc trước đó.
+   */
+  cancelled: boolean;
+}
+/**
+ * Một lệnh đang chạy trong guest.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExecInfo".
+ */
+export interface VmExecInfo {
+  command: string;
+  /**
+   * Thư mục làm việc phía guest.
+   */
+  cwd_guest: string;
+  /**
+   * Mã do host cấp, duy nhất trong vòng đời host.
+   */
+  exec_id: string;
+  /**
+   * Phiên đã chạy lệnh (phiên gốc hoặc sub-agent của nó).
+   */
+  session_id: string;
+  started_ms: SafeU64;
+  /**
+   * Stdin của lệnh còn mở (chưa gửi EOF).
+   */
+  stdin_open: boolean;
+  tool_call_id?: string;
+}
+/**
+ * Các lệnh đang chạy trong máy ảo của một phiên (kể cả lệnh của sub-agent
+ * dùng chung máy ảo đó).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExecListParams".
+ */
+export interface VmExecListParams {
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExecListResult".
+ */
+export interface VmExecListResult {
+  /**
+   * Cũ trước.
+   */
+  execs: VmExecInfo[];
+}
+/**
+ * Gửi dữ liệu vào stdin của một lệnh đang chạy; `close` gửi EOF sau dữ liệu.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExecStdinParams".
+ */
+export interface VmExecStdinParams {
+  close?: boolean;
+  /**
+   * Văn bản UTF-8 gửi nguyên văn (UI tự thêm `\n` khi người dùng nhấn Enter).
+   */
+  data: string;
+  exec_id: string;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmExecStdinResult".
+ */
+export interface VmExecStdinResult {
+  accepted_bytes: SafeU64;
+  stdin_open: boolean;
 }
 /**
  * Đưa thay đổi từ guest về thư mục chia sẻ `work\` của host (chưa áp vào
@@ -3465,6 +3702,60 @@ export interface VmKillResult {
   state: VmState;
 }
 /**
+ * Liệt kê các phiên chạy trong máy ảo của một workspace (khung bên
+ * "Máy ảo" ở thanh hoạt động). Chỉ phiên gốc; sub-agent dùng chung máy ảo
+ * của phiên cha nên không có mục riêng.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmListParams".
+ */
+export interface VmListParams {
+  workspace_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmListResult".
+ */
+export interface VmListResult {
+  /**
+   * Mới cập nhật trước.
+   */
+  sessions: VmSessionSummary[];
+}
+/**
+ * Một phiên chạy trong máy ảo cùng trạng thái máy ảo hiện tại.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmSessionSummary".
+ */
+export interface VmSessionSummary {
+  session_id: string;
+  status: VmStatusResult;
+  title?: string;
+  updated_ms: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmStatusResult".
+ */
+export interface VmStatusResult {
+  /**
+   * Đường dẫn đang xung đột đồng bộ ba chiều (để UI hiện lựa chọn
+   * giữ bản host/bản guest). Rỗng khi không có xung đột.
+   */
+  conflicts?: string[];
+  cpu_percent_x100?: SafeU64;
+  message?: string;
+  pid?: SafeU64;
+  preset: VmNetworkPreset;
+  ram_bytes?: SafeU64;
+  root: boolean;
+  scratch_used_bytes?: SafeU64;
+  session_id: string;
+  state: VmState;
+  work_used_bytes?: SafeU64;
+}
+/**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "VmLogParams".
  */
@@ -3478,6 +3769,42 @@ export interface VmLogParams {
  */
 export interface VmLogResult {
   lines: string[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmProcess".
+ */
+export interface VmProcess {
+  command: string;
+  cpu_percent_x100?: SafeU64;
+  elapsed_s?: SafeU64;
+  pid: SafeU64;
+  ppid?: SafeU64;
+  rss_bytes?: SafeU64;
+  user?: string;
+}
+/**
+ * Danh sách tiến trình trong guest (chụp một lần, không boot máy ảo).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmProcessesParams".
+ */
+export interface VmProcessesParams {
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmProcessesResult".
+ */
+export interface VmProcessesResult {
+  /**
+   * Máy ảo đang chạy một lệnh hoặc đồng bộ tệp nên không lấy được danh
+   * sách tiến trình lúc này (guest chỉ chạy một execution một lúc; mở phiên
+   * điều khiển thứ hai có thể kết thúc lệnh đang chạy). `processes` rỗng.
+   */
+  busy?: boolean;
+  processes: VmProcess[];
+  sampled_ms: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
@@ -3543,27 +3870,6 @@ export interface VmStatusParams {
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
- * via the `definition` "VmStatusResult".
- */
-export interface VmStatusResult {
-  /**
-   * Đường dẫn đang xung đột đồng bộ ba chiều (để UI hiện lựa chọn
-   * giữ bản host/bản guest). Rỗng khi không có xung đột.
-   */
-  conflicts?: string[];
-  cpu_percent_x100?: SafeU64;
-  message?: string;
-  pid?: SafeU64;
-  preset: VmNetworkPreset;
-  ram_bytes?: SafeU64;
-  root: boolean;
-  scratch_used_bytes?: SafeU64;
-  session_id: string;
-  state: VmState;
-  work_used_bytes?: SafeU64;
-}
-/**
- * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "VmStopParams".
  */
 export interface VmStopParams {
@@ -3580,6 +3886,38 @@ export interface VmStopParams {
 export interface VmStopResult {
   session_id: string;
   state: VmState;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmSyncEntry".
+ */
+export interface VmSyncEntry {
+  at_ms: SafeU64;
+  conflicts?: string[];
+  direction: VmSyncDirection;
+  duration_ms: SafeU64;
+  error?: string;
+  files_changed: SafeU64;
+  files_deleted: SafeU64;
+  trigger: VmSyncTrigger;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmSyncLogParams".
+ */
+export interface VmSyncLogParams {
+  limit?: SafeU64;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmSyncLogResult".
+ */
+export interface VmSyncLogResult {
+  /**
+   * Mới trước. Giữ trong bộ nhớ host (tối đa 500 mục mỗi phiên).
+   */
+  entries: VmSyncEntry[];
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

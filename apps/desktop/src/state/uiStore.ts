@@ -8,7 +8,9 @@ export type ActivityView =
   | "review"
   | "browser"
   | "manager"
+  | "vm"
   | "models"
+  | "providers"
   | "settings";
 
 export type InfoTab = "changes" | "plan" | "subagents" | "browser" | "context" | "checkpoints" | "vm";
@@ -19,6 +21,7 @@ export type CentreTabKind =
   | "review"
   | "output"
   | "models"
+  | "providers"
   | "settings";
 
 export type SettingsSection = "general" | "skills" | "mcp" | "hooks" | "memory" | "lsp" | "background";
@@ -45,7 +48,12 @@ export interface OutputEntry {
   content: string;
 }
 
+// Keep the surviving React subtree mounted when the right pane moves left.
+// Symbol keys are omitted from the persisted JSON layout.
+export const groupViewKey = Symbol("groupViewKey");
+
 export interface CentreGroup {
+  [groupViewKey]?: number;
   tabs: CentreTab[];
   activeTabId?: string;
 }
@@ -56,6 +64,7 @@ export interface WorkspaceLayout {
   sideSize: number;
   infoVisible: boolean;
   infoSize: number;
+  autoSize?: boolean;
   infoTab: InfoTab;
   groups: CentreGroup[];
   focusedGroup: number;
@@ -71,6 +80,7 @@ export interface PersistedUiLayout {
 }
 
 export interface UiStoreState extends WorkspaceLayout {
+  foregroundPane: "side" | "info";
   theme: ThemeSetting;
   density: DensitySetting;
   activeWorkspaceId?: string;
@@ -98,6 +108,7 @@ export interface UiStoreState extends WorkspaceLayout {
   openReview(target: ReviewTarget): void;
   openOutputTab(workspaceId: string, title: string, content: string): void;
   openModelsTab(): void;
+  openProvidersTab(): void;
   openSettingsTab(): void;
   setSettingsSection(section: SettingsSection): void;
   openSettingsSection(section: SettingsSection): void;
@@ -106,6 +117,7 @@ export interface UiStoreState extends WorkspaceLayout {
   closeSessionTab(workspaceId: string, sessionId: string): void;
   closeFileTab(workspaceId: string, path: string): void;
   splitRight(): void;
+  closeGroup(index: number): void;
   hydrate(json: string | undefined): void;
   serialize(): string;
 }
@@ -132,7 +144,9 @@ const ACTIVITIES: ActivityView[] = [
   "sessions",
   "review",
   "browser",
+  "vm",
   "models",
+  "providers",
   "settings",
 ];
 const INFO_TABS: InfoTab[] = ["changes", "plan", "subagents", "browser", "context", "checkpoints", "vm"];
@@ -142,6 +156,7 @@ const TAB_KINDS: CentreTabKind[] = [
   "review",
   "output",
   "models",
+  "providers",
   "settings",
 ];
 const THEMES: ThemeSetting[] = ["system", "dark", "light"];
@@ -164,6 +179,7 @@ export function defaultWorkspaceLayout(): WorkspaceLayout {
     sideSize: SIDE_DEFAULT,
     infoVisible: true,
     infoSize: INFO_DEFAULT,
+    autoSize: true,
     infoTab: "changes",
     groups: [{ tabs: [] }],
     focusedGroup: 0,
@@ -173,7 +189,7 @@ export function defaultWorkspaceLayout(): WorkspaceLayout {
 export function defaultPersistedLayout(): PersistedUiLayout {
   return {
     version: UI_LAYOUT_VERSION,
-    theme: "system",
+    theme: "dark",
     density: "compact",
     workspaces: {},
   };
@@ -193,7 +209,7 @@ function normalizeTab(value: unknown): CentreTab | null {
     return null;
   }
   const ref = stringValue(value.ref);
-  if (value.kind !== "review" && value.kind !== "output" && ref === undefined) return null;
+  if ((value.kind === "session" || value.kind === "file") && ref === undefined) return null;
   const generated = ref === undefined ? value.kind : `${value.kind}:${ref}`;
   const id = stringValue(value.id) ?? generated;
   return {
@@ -241,6 +257,7 @@ export function normalizeWorkspaceLayout(value: unknown): WorkspaceLayout {
     infoVisible:
       typeof value.infoVisible === "boolean" ? value.infoVisible : base.infoVisible,
     infoSize: clampInfoSize(typeof value.infoSize === "number" ? value.infoSize : base.infoSize),
+    autoSize: value.autoSize === true,
     infoTab: INFO_TABS.includes(value.infoTab as InfoTab)
       ? (value.infoTab as InfoTab)
       : base.infoTab,
@@ -290,6 +307,7 @@ function layoutOf(state: UiStoreState): WorkspaceLayout {
     sideSize: state.sideSize,
     infoVisible: state.infoVisible,
     infoSize: state.infoSize,
+    autoSize: state.autoSize,
     infoTab: state.infoTab,
     groups: state.groups,
     focusedGroup: state.focusedGroup,
@@ -431,7 +449,8 @@ export function useResolvedTheme(): "dark" | "light" {
 
 export const useUiStore = create<UiStoreState>()((set, get) => ({
   ...defaultWorkspaceLayout(),
-  theme: "system",
+  foregroundPane: "side",
+  theme: "dark",
   density: "compact",
   layouts: {},
   hydrated: false,
@@ -444,7 +463,7 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
   },
 
   showActivity(view) {
-    set(withLayout(get(), { activity: view, sideVisible: true }));
+    set({ ...withLayout(get(), { activity: view, sideVisible: true }), foregroundPane: "side" });
   },
 
   toggleSide() {
@@ -456,7 +475,7 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
   },
 
   setSideSize(size) {
-    set(withLayout(get(), { sideSize: clampSideSize(size) }));
+    set(withLayout(get(), { sideSize: clampSideSize(size), autoSize: false }));
   },
 
   toggleInfo() {
@@ -464,11 +483,11 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
   },
 
   setInfoVisible(visible) {
-    set(withLayout(get(), { infoVisible: visible }));
+    set({ ...withLayout(get(), { infoVisible: visible }), foregroundPane: "info" });
   },
 
   setInfoSize(size) {
-    set(withLayout(get(), { infoSize: clampInfoSize(size) }));
+    set(withLayout(get(), { infoSize: clampInfoSize(size), autoSize: false }));
   },
 
   setInfoTab(tab) {
@@ -494,6 +513,7 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
       .find((tab) => tab.kind === "review" && tab.ref);
     set({
       ...next,
+      foregroundPane: "side",
       activeWorkspaceId: workspaceId,
       layouts,
       reviewTarget: reviewTab?.ref ? { changesetId: reviewTab.ref } : null,
@@ -546,7 +566,11 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
   },
 
   openModelsTab() {
-    set(withOpenTab(get(), { id: "models", kind: "models" }));
+    set(withOpenTab(get(), { id: "models", kind: "models" }, { activity: "models" }));
+  },
+
+  openProvidersTab() {
+    set(withOpenTab(get(), { id: "providers", kind: "providers" }, { activity: "providers" }));
   },
 
   openSettingsTab() {
@@ -575,6 +599,7 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
       withLayout(get(), {
         groups,
         focusedGroup: groupIndex,
+        ...(tab?.kind === "models" || tab?.kind === "providers" ? { activity: tab.kind } : {}),
         ...(tab?.kind === "session" && tab.ref ? { lastSessionId: tab.ref } : {}),
       }),
     );
@@ -617,7 +642,25 @@ export const useUiStore = create<UiStoreState>()((set, get) => ({
       set(withLayout(state, { focusedGroup: 1 }));
       return;
     }
-    set(withLayout(state, { groups: [...state.groups, { tabs: [] }], focusedGroup: 1 }));
+    const key = state.groups[0]?.[groupViewKey] ?? 0;
+    set(withLayout(state, { groups: [...state.groups, { tabs: [], [groupViewKey]: 1 - key }], focusedGroup: 1 }));
+  },
+
+  closeGroup(index) {
+    const state = get();
+    const closing = state.groups[index];
+    const other = state.groups[1 - index];
+    if (state.groups.length !== 2 || !closing || !other) return;
+    const keep = other.tabs.length ? other : closing;
+    const ids = new Set(other.tabs.map(tab => tab.id));
+    const tabs = [...other.tabs, ...closing.tabs.filter(tab => !ids.has(tab.id))];
+    const merged = {
+      ...keep,
+      [groupViewKey]: keep[groupViewKey] ?? state.groups.indexOf(keep),
+      tabs,
+    };
+    set(withLayout(state, { groups: [merged], focusedGroup: 0 }));
+    if (merged.activeTabId) get().activateTab(0, merged.activeTabId);
   },
 
   hydrate(json) {

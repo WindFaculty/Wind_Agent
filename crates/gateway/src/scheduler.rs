@@ -253,6 +253,12 @@ pub struct Gateway {
     inner: Arc<Inner>,
 }
 
+#[derive(Default)]
+struct ModelSelection {
+    disabled: HashSet<(ProviderId, ModelId)>,
+    paid: HashSet<(ProviderId, ModelId)>,
+}
+
 struct Inner {
     catalog: RwLock<ModelCatalog>,
     clients: Mutex<HashMap<ProviderId, reqwest::Client>>,
@@ -262,6 +268,7 @@ struct Inner {
     breakers: Mutex<HashMap<(ProviderId, ModelId), Breaker>>,
     routing: RwLock<RoutingConfig>,
     auto_model: RwLock<Option<AutoModelSettings>>,
+    selection: RwLock<Option<ModelSelection>>,
     budgets: RwLock<Vec<Budget>>,
     ledger: Arc<dyn BudgetLedger>,
     prices: PriceTable,
@@ -343,6 +350,7 @@ impl Gateway {
                 breakers: Mutex::new(HashMap::new()),
                 routing: RwLock::new(routing),
                 auto_model: RwLock::new(config.auto_model),
+                selection: RwLock::default(),
                 budgets: RwLock::new(config.budgets),
                 ledger: config.ledger,
                 prices: config.prices,
@@ -381,6 +389,23 @@ impl Gateway {
             .budgets
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = budgets;
+    }
+
+    pub fn configure_model_selection(&self, disabled: &[ModelRef], paid: &[ModelRef]) {
+        let keys = |models: &[ModelRef]| {
+            models
+                .iter()
+                .map(|m| (m.provider_id.clone(), m.model_id.clone()))
+                .collect()
+        };
+        *self
+            .inner
+            .selection
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ModelSelection {
+            disabled: keys(disabled),
+            paid: keys(paid),
+        });
     }
 
     /// Applies `settings.auto_model` after an update and tracks any Ollama
@@ -617,6 +642,9 @@ impl Gateway {
             }
         };
 
+        if self.inner.decision_disabled(&driver) {
+            return Err("Model điều khiển trình duyệt đã tắt.".to_string());
+        }
         match driver.backend {
             DecisionBackend::Ollama => {
                 self.track_decision_model(&driver.model);
@@ -1361,6 +1389,34 @@ impl Inner {
         }
     }
 
+    fn disabled(&self, reference: &ModelRef, free: bool) -> bool {
+        self.selection
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|selection| {
+                let key = (reference.provider_id.clone(), reference.model_id.clone());
+                selection.disabled.contains(&key) || (!free && !selection.paid.contains(&key))
+            })
+    }
+
+    fn decision_disabled(&self, decision: &DecisionBackendRef) -> bool {
+        let provider = match decision.backend {
+            DecisionBackend::Ollama => "ollama",
+            DecisionBackend::Openrouter => "openrouter",
+            DecisionBackend::Gemini => "gemini",
+        };
+        let reference = ModelRef {
+            provider_id: ProviderId::from(provider),
+            model_id: ModelId::from(decision.model.as_str()),
+        };
+        // Gemini is a separate decision backend outside the model catalog.
+        if provider == "openrouter" {
+            return self.candidate(&reference).is_err();
+        }
+        self.disabled(&reference, true)
+    }
+
     fn candidate(&self, reference: &ModelRef) -> Result<Candidate, GatewayError> {
         let (resolved, has_key, owner_raised_context) = {
             let catalog = self
@@ -1424,6 +1480,13 @@ impl Inner {
             Some(resolved.provider.protocol),
             resolved.model.price.as_ref(),
         );
+        if self.disabled(reference, free || local) {
+            return Err(GatewayError::Client {
+                status: 403,
+                body: "Model đã tắt. Hãy chọn model khác hoặc bật lại trong trang Model."
+                    .to_string(),
+            });
+        }
         Ok(Candidate {
             reference: reference.clone(),
             resolved,
@@ -1884,7 +1947,7 @@ impl Inner {
                 Some(cfg) => cfg.classifier.clone(),
                 None => default_classifier(&discovered_ollama),
             };
-            match classifier_ref {
+            match classifier_ref.filter(|model| !self.decision_disabled(model)) {
                 None => None,
                 Some(backend_ref) => match backend_ref.backend {
                     DecisionBackend::Ollama => {

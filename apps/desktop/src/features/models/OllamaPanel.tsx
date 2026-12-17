@@ -1,4 +1,4 @@
-import { RefreshCw } from "lucide-react";
+import { Monitor, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { ModelCatalogEntry, OllamaStatusResult } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
@@ -52,7 +52,8 @@ export function OllamaPanel({
   return (
     <section className="panel ollama-panel" data-testid="ollama-section">
       <div className="panel-heading">
-        <h2>{vi.models.ollama.title}</h2>
+        <h2><Monitor size={17} aria-hidden="true" />{vi.models.ollama.title}</h2>
+        {status && !status.running && <span className="ollama-offline">{vi.models.ollama.offline}</span>}
         <button
           type="button"
           className="ghost icon-button"

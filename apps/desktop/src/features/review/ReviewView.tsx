@@ -1,18 +1,16 @@
 import { Columns2, GitPullRequest, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { ChangeSetSummary, Hunk, ReviewConflict } from "../../generated/protocol";
+import type { Hunk, ReviewConflict } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import type { HostClient } from "../../ipc/host";
 import { activeHost } from "../../state/runtime";
-import { reviewChangeSet, useReviewStore } from "../../state/reviewStore";
+import { reviewChangeSet, selectReviewSummaries, useReviewStore } from "../../state/reviewStore";
 import { useSessionStore } from "../../state/sessionStore";
 import { useUiStore } from "../../state/uiStore";
 import { relativeTime } from "../workspace/sessionGroups";
 import { FileDiff } from "./FileDiff";
 import { reviewTurnTitle } from "./reviewGroups";
 import { fileStatusLetter, renameLabel, sourceLabel, reviewStateLabel } from "./stateLabels";
-
-const EMPTY_SUMMARIES: ChangeSetSummary[] = [];
 
 function formatTime(ms: number): string {
   return new Date(Number(ms)).toLocaleString("vi-VN");
@@ -21,7 +19,7 @@ function formatTime(ms: number): string {
 export function ReviewView({ workspaceId, changesetId, host }: {
   workspaceId: string; changesetId?: string; host?: HostClient;
 }) {
-  const summaries = useReviewStore((state) => state.summaries[workspaceId] ?? EMPTY_SUMMARIES);
+  const summaries = useReviewStore((state) => selectReviewSummaries(state, workspaceId));
   const loading = useReviewStore((state) => state.loading[workspaceId] ?? false);
   const error = useReviewStore((state) => state.error[changesetId ?? workspaceId]);
   const target = useUiStore((state) => state.reviewTarget);

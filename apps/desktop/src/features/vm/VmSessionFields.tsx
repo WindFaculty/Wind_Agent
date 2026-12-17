@@ -1,3 +1,4 @@
+import { ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import type { VmNetworkPreset } from "./useVmStatus";
 import { vmText } from "./vmText";
@@ -34,8 +35,8 @@ export function VmSessionFields({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="vm-fields">
-      <label>
+    <div className={`vm-fields${open ? " is-open" : ""}`}>
+      <label className="vm-toggle-row">
         <input
           type="checkbox"
           checked={open}
@@ -46,73 +47,102 @@ export function VmSessionFields({
               execution: e.target.checked ? "vm" : "host",
             });
           }}
-        />{" "}
-        {vmText.executionVm}
+        />
+        <span>{vmText.executionVm}</span>
       </label>
       {open ? (
-        <div className="vm-fields-body">
-          <p className="muted">{vmText.executionHost} — {vmText.executionVm}</p>
-          <label>
-            {vmText.preset}
-            <select
-              value={value.preset}
-              onChange={(e) =>
-                onChange({ ...value, preset: e.target.value as VmNetworkPreset })
-              }
-            >
-              <option value="default">{vmText.presetDefault}</option>
-              <option value="proxy_only">{vmText.presetProxyOnly}</option>
-              <option value="offline">{vmText.presetOffline}</option>
-            </select>
-          </label>
-          <label>
-            {vmText.vcpu}
-            <input
-              type="number"
-              min={1}
-              max={64}
-              value={value.processors}
-              onChange={(e) =>
-                onChange({ ...value, processors: Number(e.target.value) })
-              }
-            />
-          </label>
-          <label>
-            {vmText.ramGib}
-            <input
-              type="number"
-              min={1}
-              max={256}
-              value={Math.round(value.ramMib / 1024)}
-              onChange={(e) =>
-                onChange({ ...value, ramMib: Number(e.target.value) * 1024 })
-              }
-            />
-          </label>
-          <label>
-            {vmText.scratchGib}
-            <input
-              type="number"
-              min={1}
-              max={1024}
-              value={value.scratchGib}
-              onChange={(e) =>
-                onChange({ ...value, scratchGib: Number(e.target.value) })
-              }
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={value.rootWorkload}
-              onChange={(e) =>
-                onChange({ ...value, rootWorkload: e.target.checked })
-              }
-            />{" "}
-            {vmText.rootWorkload}
-          </label>
-          {value.rootWorkload ? <p className="muted">{vmText.rootWorkloadHint}</p> : null}
+        <div className="vm-fields-card">
+          <VmSpecFields value={value} onChange={onChange} />
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Các trường cấu hình máy ảo (mạng, vCPU, RAM, scratch, root) dùng chung. */
+export function VmSpecFields({
+  value,
+  onChange,
+}: {
+  value: VmSessionChoice;
+  onChange: (next: VmSessionChoice) => void;
+}) {
+  const ramGib = Math.max(1, Math.round(value.ramMib / 1024));
+  return (
+    <div className="vm-fields-body">
+      <label className="vm-field">
+        <span className="vm-field-label">{vmText.preset}</span>
+        <select
+          className="vm-select"
+          value={value.preset}
+          onChange={(e) =>
+            onChange({ ...value, preset: e.target.value as VmNetworkPreset })
+          }
+        >
+          <option value="default">{vmText.presetDefault}</option>
+          <option value="proxy_only">{vmText.presetProxyOnly}</option>
+          <option value="offline">{vmText.presetOffline}</option>
+        </select>
+      </label>
+
+      <div className="vm-resource-grid">
+        <label className="vm-field">
+          <span className="vm-field-label">{vmText.vcpu}</span>
+          <input
+            className="vm-input vm-input-num"
+            type="number"
+            min={1}
+            max={64}
+            value={value.processors}
+            onChange={(e) =>
+              onChange({ ...value, processors: Number(e.target.value) })
+            }
+          />
+        </label>
+        <label className="vm-field">
+          <span className="vm-field-label">{vmText.ramGib}</span>
+          <input
+            className="vm-input vm-input-num"
+            type="number"
+            min={1}
+            max={256}
+            value={ramGib}
+            onChange={(e) =>
+              onChange({ ...value, ramMib: Number(e.target.value) * 1024 })
+            }
+          />
+        </label>
+        <label className="vm-field">
+          <span className="vm-field-label">{vmText.scratchGib}</span>
+          <input
+            className="vm-input vm-input-num"
+            type="number"
+            min={1}
+            max={1024}
+            value={value.scratchGib}
+            onChange={(e) =>
+              onChange({ ...value, scratchGib: Number(e.target.value) })
+            }
+          />
+        </label>
+      </div>
+
+      <label className={`vm-root-toggle${value.rootWorkload ? " is-active" : ""}`}>
+        <input
+          type="checkbox"
+          checked={value.rootWorkload}
+          onChange={(e) =>
+            onChange({ ...value, rootWorkload: e.target.checked })
+          }
+        />
+        <span>{vmText.rootWorkload}</span>
+      </label>
+
+      {value.rootWorkload ? (
+        <p className="vm-root-hint">
+          <ShieldAlert size={13} aria-hidden="true" />
+          <span>{vmText.rootWorkloadHint}</span>
+        </p>
       ) : null}
     </div>
   );

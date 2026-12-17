@@ -19,6 +19,15 @@ pub const VM_EXPORT: &str = "vm/export";
 pub const VM_DELETE: &str = "vm/delete";
 pub const VM_LOG: &str = "vm/log";
 pub const VM_RESOLVE_CONFLICT: &str = "vm/resolve_conflict";
+pub const VM_LIST: &str = "vm/list";
+pub const VM_EXEC_LIST: &str = "vm/exec_list";
+pub const VM_EXEC_CANCEL: &str = "vm/exec_cancel";
+pub const VM_EXEC_STDIN: &str = "vm/exec_stdin";
+pub const VM_PROCESSES: &str = "vm/processes";
+pub const VM_CONSOLE: &str = "vm/console";
+pub const VM_CHANGES: &str = "vm/changes";
+pub const VM_DIFF: &str = "vm/diff";
+pub const VM_SYNC_LOG: &str = "vm/sync_log";
 
 /// Nơi một phiên thực thi công cụ chạy lệnh của agent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -338,4 +347,324 @@ pub struct VmResolveConflictResult {
     pub session_id: SessionId,
     pub path: String,
     pub resolved: bool,
+}
+
+/// Liệt kê các phiên chạy trong máy ảo của một workspace (khung bên
+/// "Máy ảo" ở thanh hoạt động). Chỉ phiên gốc; sub-agent dùng chung máy ảo
+/// của phiên cha nên không có mục riêng.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmListParams {
+    pub workspace_id: WorkspaceId,
+}
+
+/// Một phiên chạy trong máy ảo cùng trạng thái máy ảo hiện tại.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmSessionSummary {
+    pub session_id: SessionId,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub title: Option<String>,
+    pub updated_ms: SafeU64,
+    pub status: VmStatusResult,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmListResult {
+    /// Mới cập nhật trước.
+    pub sessions: Vec<VmSessionSummary>,
+}
+
+// ---- G6 V6 · Theo dõi và can thiệp trực tiếp (DOC-G6-004 mục V6) ----
+
+/// Các lệnh đang chạy trong máy ảo của một phiên (kể cả lệnh của sub-agent
+/// dùng chung máy ảo đó).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmExecListParams {
+    pub session_id: SessionId,
+}
+
+/// Một lệnh đang chạy trong guest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmExecInfo {
+    /// Mã do host cấp, duy nhất trong vòng đời host.
+    pub exec_id: String,
+    /// Phiên đã chạy lệnh (phiên gốc hoặc sub-agent của nó).
+    pub session_id: SessionId,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub tool_call_id: Option<ToolCallId>,
+    pub command: String,
+    /// Thư mục làm việc phía guest.
+    pub cwd_guest: String,
+    pub started_ms: SafeU64,
+    /// Stdin của lệnh còn mở (chưa gửi EOF).
+    pub stdin_open: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmExecListResult {
+    /// Cũ trước.
+    pub execs: Vec<VmExecInfo>,
+}
+
+/// Hủy riêng một lệnh: agent nhận kết quả "người dùng đã hủy lệnh" và lượt
+/// vẫn tiếp tục (khác `session/cancel` hủy cả lượt).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmExecCancelParams {
+    pub session_id: SessionId,
+    pub exec_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmExecCancelResult {
+    /// `false` khi lệnh đã kết thúc trước đó.
+    pub cancelled: bool,
+}
+
+/// Gửi dữ liệu vào stdin của một lệnh đang chạy; `close` gửi EOF sau dữ liệu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmExecStdinParams {
+    pub session_id: SessionId,
+    pub exec_id: String,
+    /// Văn bản UTF-8 gửi nguyên văn (UI tự thêm `\n` khi người dùng nhấn Enter).
+    pub data: String,
+    #[serde(default)]
+    pub close: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmExecStdinResult {
+    pub accepted_bytes: SafeU64,
+    pub stdin_open: bool,
+}
+
+/// Danh sách tiến trình trong guest (chụp một lần, không boot máy ảo).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmProcessesParams {
+    pub session_id: SessionId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmProcess {
+    pub pid: SafeU64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub ppid: Option<SafeU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub user: Option<String>,
+    /// % CPU nhân 100.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub cpu_percent_x100: Option<SafeU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub rss_bytes: Option<SafeU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub elapsed_s: Option<SafeU64>,
+    pub command: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmProcessesResult {
+    pub processes: Vec<VmProcess>,
+    pub sampled_ms: SafeU64,
+    /// Máy ảo đang chạy một lệnh hoặc đồng bộ tệp nên không lấy được danh
+    /// sách tiến trình lúc này (guest chỉ chạy một execution một lúc; mở phiên
+    /// điều khiển thứ hai có thể kết thúc lệnh đang chạy). `processes` rỗng.
+    #[serde(default)]
+    pub busy: bool,
+}
+
+/// Phần cuối nhật ký OpenVMM của máy ảo (console serial của guest để ngắt
+/// kết nối, xem `VmManager::console_tail`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmConsoleParams {
+    pub session_id: SessionId,
+    /// Mặc định 64 KiB, tối đa 128 KiB.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub max_bytes: Option<SafeU64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmConsoleResult {
+    pub text: String,
+    pub truncated: bool,
+}
+
+/// Loại thay đổi của một tệp trong `work\` so với workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VmFileChangeKind {
+    Added,
+    Modified,
+    Deleted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmChangesParams {
+    pub session_id: SessionId,
+}
+
+/// Một tệp agent đã đổi trong máy ảo mà workspace thật chưa có.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmFileChange {
+    /// Đường dẫn tương đối, dùng `/`.
+    pub path: String,
+    pub change: VmFileChangeKind,
+    /// Cả host và guest cùng đổi khác nhau (xung đột ba chiều).
+    pub conflict: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub guest_size: Option<SafeU64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmChangesResult {
+    /// Sắp theo đường dẫn.
+    pub files: Vec<VmFileChange>,
+    pub computed_ms: SafeU64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDiffParams {
+    pub session_id: SessionId,
+    pub path: String,
+}
+
+/// Nội dung hai phía để UI dựng diff. Văn bản > 1 MiB hoặc nhị phân thì
+/// không gửi nội dung.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDiffResult {
+    pub path: String,
+    /// Bản trong workspace thật; vắng khi tệp không có ở host.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub host_text: Option<String>,
+    /// Bản trong `work\`; vắng khi tệp đã bị xóa trong guest.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub guest_text: Option<String>,
+    pub binary: bool,
+    pub too_large: bool,
+}
+
+/// Hướng của một lần đồng bộ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VmSyncDirection {
+    /// Workspace → `work\` → guest (trước exec, đầu lượt).
+    HostToVm,
+    /// Guest → `work\` (sau exec, cuối lượt).
+    VmToWork,
+    /// `work\` → workspace qua ChangeSet (nút Nhập).
+    Import,
+    /// Guest → `work\` theo yêu cầu (nút Xuất).
+    Export,
+    /// Người dùng chọn bản giữ cho một xung đột.
+    Resolve,
+}
+
+/// Lý do kích hoạt đồng bộ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VmSyncTrigger {
+    Exec,
+    TurnStart,
+    TurnEnd,
+    User,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmSyncEntry {
+    pub at_ms: SafeU64,
+    pub direction: VmSyncDirection,
+    pub trigger: VmSyncTrigger,
+    pub files_changed: SafeU64,
+    pub files_deleted: SafeU64,
+    #[serde(default)]
+    pub conflicts: Vec<String>,
+    pub duration_ms: SafeU64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmSyncLogParams {
+    pub session_id: SessionId,
+    /// Mặc định 100, tối đa 500.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub limit: Option<SafeU64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmSyncLogResult {
+    /// Mới trước. Giữ trong bộ nhớ host (tối đa 500 mục mỗi phiên).
+    pub entries: Vec<VmSyncEntry>,
 }

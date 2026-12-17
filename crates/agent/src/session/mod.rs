@@ -272,6 +272,9 @@ pub struct Session {
     summary_model: Mutex<Option<ModelRef>>,
     protocol: Mutex<Protocol>,
     active: Mutex<Option<ActiveTurn>>,
+    /// Hàng đợi chỉ dẫn giữa lượt (G6 V6-B): chờ được đọc trước lần gọi model
+    /// kế tiếp.
+    steers: Mutex<SteerQueue>,
     /// Set when the host stops the turn because the app is closing: the turn
     /// then ends `interrupted` (resumable) instead of `cancelled`.
     shutting_down: AtomicBool,
@@ -350,6 +353,7 @@ impl Session {
             summary_model: Mutex::new(params.summary_model),
             protocol: Mutex::new(Protocol::OpenaiChat),
             active: Mutex::new(None),
+            steers: Mutex::new(SteerQueue::default()),
             shutting_down: AtomicBool::new(false),
             tokens: Mutex::new(TokenState::default()),
             versions: Mutex::new(HashMap::new()),
@@ -589,6 +593,7 @@ impl Session {
             summary_model: Mutex::new(None),
             protocol: Mutex::new(Protocol::OpenaiChat),
             active: Mutex::new(None),
+            steers: Mutex::new(SteerQueue::default()),
             shutting_down: AtomicBool::new(false),
             tokens: Mutex::new(token_state),
             versions: Mutex::new(HashMap::new()),
@@ -2009,6 +2014,92 @@ impl Session {
             .map(|turn| turn.turn_id.clone()))
     }
 
+    /// Đưa thêm một chỉ dẫn cho lượt đang chạy (G6 V6-B). Trả `false` (không
+    /// lỗi) khi `turn_id` không phải lượt đang chạy, đang bị yêu cầu hủy hoặc
+    /// vòng lặp đã quyết định kết thúc lượt. Đã trả `true` thì chỉ dẫn chắc
+    /// chắn được đọc, trừ khi lượt bị hủy, lỗi, hết bước hoặc bị hook dừng
+    /// trước lần gọi model kế tiếp (khi đó chỉ dẫn bị bỏ và ghi log).
+    pub fn steer(
+        &self,
+        turn_id: &TurnId,
+        content: Vec<ContentBlock>,
+    ) -> Result<bool, SessionError> {
+        let content = normalize_steer_content(content)?;
+        let active = self.lock(&self.active)?;
+        let Some(active_turn) = active.as_ref() else {
+            return Ok(false);
+        };
+        if &active_turn.turn_id != turn_id || active_turn.cancel.is_cancelled() {
+            return Ok(false);
+        }
+        let state = self.turn(turn_id)?.map(|turn| turn.state);
+        if !matches!(state, Some(TurnState::Queued | TurnState::Running)) {
+            return Ok(false);
+        }
+        let mut queue = self.lock(&self.steers)?;
+        if queue.closed.as_ref() == Some(turn_id) {
+            return Ok(false);
+        }
+        queue.items.push((turn_id.clone(), content));
+        Ok(true)
+    }
+
+    /// Gọi khi model vừa trả lời xong mà không gọi công cụ. Còn chỉ dẫn chờ
+    /// đọc thì trả `true` (lượt chạy tiếp); không còn thì đóng hàng đợi của
+    /// lượt trong cùng một lần khóa, để `steer` sau đó trả `false` thay vì nhận
+    /// một chỉ dẫn sẽ không bao giờ được đọc.
+    pub(crate) fn steers_pending_or_close(&self, turn_id: &TurnId) -> Result<bool, SessionError> {
+        let mut queue = self.lock(&self.steers)?;
+        if queue
+            .items
+            .iter()
+            .any(|(queued_turn, _)| queued_turn == turn_id)
+        {
+            return Ok(true);
+        }
+        queue.closed = Some(turn_id.clone());
+        Ok(false)
+    }
+
+    /// Lấy hết chỉ dẫn đang chờ của một lượt, theo thứ tự gửi.
+    pub(crate) fn take_steers(
+        &self,
+        turn_id: &TurnId,
+    ) -> Result<Vec<Vec<ContentBlock>>, SessionError> {
+        let mut queue = self.lock(&self.steers)?;
+        let queued = std::mem::take(&mut queue.items);
+        let mut taken = Vec::new();
+        for (queued_turn, content) in queued {
+            if &queued_turn == turn_id {
+                taken.push(content);
+            } else {
+                queue.items.push((queued_turn, content));
+            }
+        }
+        Ok(taken)
+    }
+
+    /// Bỏ các chỉ dẫn chưa được đọc của lượt khi lượt kết thúc (hủy, lỗi, hết
+    /// bước); ghi log theo quy ước.
+    fn drop_steers(&self, turn_id: &TurnId) {
+        let dropped = match self.steers.lock() {
+            Ok(mut queue) => {
+                let before = queue.items.len();
+                queue
+                    .items
+                    .retain(|(queued_turn, _)| queued_turn != turn_id);
+                if queue.closed.as_ref() == Some(turn_id) {
+                    queue.closed = None;
+                }
+                before - queue.items.len()
+            }
+            Err(_) => 0,
+        };
+        if dropped > 0 {
+            eprintln!("windagent: bỏ {dropped} chỉ dẫn chưa đọc khi lượt {turn_id} kết thúc");
+        }
+    }
+
     pub fn estimated_tokens(&self) -> Result<u64, SessionError> {
         Ok(self.lock(&self.tokens)?.tokens())
     }
@@ -2419,6 +2510,7 @@ impl Session {
             if let Some(active) = self.take_active_turn(turn_id)? {
                 active.cancel.cancel();
             }
+            self.drop_steers(turn_id);
             return Ok(existing);
         }
         // Clear any unconsumed turn plan tracker and hook stop for this turn.
@@ -2481,6 +2573,7 @@ impl Session {
         if let Some(turn) = self.take_active_turn(turn_id)? {
             turn.cancel.cancel();
         }
+        self.drop_steers(turn_id);
         if let Some(ready) = checkpoint_finished {
             let _ = ready.send(seq);
         }
@@ -3135,6 +3228,37 @@ fn current_year() -> u16 {
     // 1970-01-01 + 365.2425 days per year; good enough for the log directory.
     let year = 1970 + seconds / 31_556_952;
     u16::try_from(year).unwrap_or(u16::MAX)
+}
+
+/// Hàng đợi chỉ dẫn giữa lượt của một phiên (G6 V6-B).
+#[derive(Default)]
+struct SteerQueue {
+    items: Vec<(TurnId, Vec<ContentBlock>)>,
+    /// Lượt mà vòng lặp đã quyết định kết thúc: không nhận thêm chỉ dẫn.
+    closed: Option<TurnId>,
+}
+
+/// Chuẩn hóa nội dung chỉ dẫn giống nội dung prompt: bỏ khối văn bản rỗng,
+/// cắt khoảng trắng thừa; không có gì để gửi thì trả `InvalidParams`.
+fn normalize_steer_content(content: Vec<ContentBlock>) -> Result<Vec<ContentBlock>, SessionError> {
+    let mut normalized = Vec::with_capacity(content.len());
+    for block in content {
+        match block {
+            ContentBlock::Text { text } => {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    normalized.push(ContentBlock::Text {
+                        text: trimmed.to_string(),
+                    });
+                }
+            }
+            block @ ContentBlock::File { .. } => normalized.push(block),
+        }
+    }
+    if normalized.is_empty() {
+        return Err(SessionError::Code(ErrorCode::InvalidParams));
+    }
+    Ok(normalized)
 }
 
 fn preview_of(content: &[ContentBlock]) -> String {

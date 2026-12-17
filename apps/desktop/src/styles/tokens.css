@@ -1,17 +1,21 @@
 :root {
-  color-scheme: light dark;
-  --bg: light-dark(#f6f7f9, #17191c);
-  --panel: light-dark(#ffffff, #1f2227);
-  --panel-alt: light-dark(#eef1f4, #25282e);
-  --border: light-dark(#d5dae0, #343a41);
-  --text: light-dark(#1a1d21, #e6e9ee);
-  --text-muted: light-dark(#5f6975, #9aa3ad);
-  --accent: light-dark(#1d4ed8, #7aa2ff);
+  color-scheme: dark;
+  --bg: light-dark(#f8faff, #0a0e18);
+  --panel: light-dark(#ffffff, #171f30);
+  --panel-alt: light-dark(#f1f5fb, #101724);
+  --raised: light-dark(#e2eaf7, #212d40);
+  --border: light-dark(#d3dce9, #303b4f);
+  --text: light-dark(#172237, #e8edf5);
+  --text-muted: light-dark(#50627a, #9cacc1);
+  --accent: light-dark(#2456c7, #71a6ff);
+  --spark: light-dark(#545bd4, #818bff);
+  --primary-fill: linear-gradient(115deg, #2866df, #5c50db);
+  --shadow-glow: light-dark(rgb(56 100 215 / 15%), rgb(72 111 255 / 26%));
   --accent-contrast: light-dark(#ffffff, #0b1220);
   --danger: light-dark(#b42318, #ff9b90);
   --warn-bg: light-dark(#fff6e5, #3a2d17);
   --warn-border: light-dark(#d97706, #f0b45b);
-  --success: light-dark(#17633a, #83e0a7);
+  --success: light-dark(#146334, #67df95);
   --radius: 6px;
   --space-1: 4px;
   --space-2: 8px;
@@ -23,11 +27,11 @@
   --font-16: 16px;
   --font-mono: "Cascadia Mono", Consolas, "Courier New", monospace;
   --row-height: 22px;
-  --tab-height: 34px;
+  --tab-height: 36px;
 }
 
-:root[data-theme="dark"] {
-  color-scheme: dark;
+:root[data-theme="system"] {
+  color-scheme: light dark;
 }
 
 :root[data-theme="light"] {

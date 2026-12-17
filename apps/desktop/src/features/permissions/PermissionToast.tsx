@@ -18,13 +18,13 @@ export function PermissionToast({ workspaceId }: { workspaceId: string }) {
   const sessions = useSessionStore((state) => state.sessions);
   const groups = useUiStore((state) => state.groups);
   const workspaceSessions = useWorkspaceStore(
-    (state) => state.workspaces[workspaceId]?.sessions ?? [],
+    (state) => state.workspaces[workspaceId]?.sessions,
   );
   const [toasts, setToasts] = useState<ToastEntry[]>([]);
   const notified = useRef(new Set<string>());
 
   useEffect(() => {
-    const known = new Set(workspaceSessions.map((session) => session.session_id));
+    const known = new Set(workspaceSessions?.map((session) => session.session_id));
     setToasts((current) => {
       const active = new Set<string>();
       const next = [...current];

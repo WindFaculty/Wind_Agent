@@ -304,6 +304,23 @@ async fn auto_tier_fallback_goes_up_then_down_and_returns_vietnamese_error_when_
     assert_eq!(up.tier, ModelTier::Strong);
     assert_eq!(up.chosen, model_ref("p", "strong-model"));
 
+    let resolve = || AutoResolveInput {
+        user_prompt: "Write a unit test for parsing".to_string(),
+        context_summary: String::new(),
+        has_tools: true,
+        estimated_tokens: 100,
+    };
+    gateway.configure_model_selection(&[], &[]);
+    let enabled = gateway.resolve_auto(resolve()).await.unwrap();
+    assert_eq!(enabled.chosen, model_ref("p", "light-free:free"));
+    gateway.configure_model_selection(&[], &[model_ref("p", "strong-model")]);
+    assert_eq!(
+        gateway.resolve_auto(resolve()).await.unwrap().chosen,
+        up.chosen
+    );
+    gateway.configure_model_selection(&[model_ref("p", "light-free:free")], &[]);
+    assert!(gateway.resolve_auto(resolve()).await.is_err());
+
     // Strong empty, standard empty, only light populated -> strong falls back DOWN to light.
     let gateway_down = Gateway::new(
         GatewayConfig::new(path.clone(), windagent_protocol::Profile::Dev).with_auto_model(Some(

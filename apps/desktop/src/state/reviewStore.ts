@@ -25,6 +25,14 @@ export interface ReviewStoreState {
   ): Promise<ChangesetReviewResult>;
 }
 
+// React compares consecutive Zustand snapshots by reference. During startup
+// and failed loads the workspace has no entry yet, so reuse one empty array.
+const EMPTY_SUMMARIES: ChangeSetSummary[] = [];
+
+export function selectReviewSummaries(state: ReviewStoreState, workspaceId: string) {
+  return state.summaries[workspaceId] ?? EMPTY_SUMMARIES;
+}
+
 export const useReviewStore = create<ReviewStoreState>()((set, get) => ({
   summaries: {},
   details: {},

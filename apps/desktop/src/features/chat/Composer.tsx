@@ -2,9 +2,10 @@ import { FileText, Paperclip, Send, Square } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 import type { ContentBlock, ModelRef } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
-import { useCatalogStore } from "../../state/catalogStore";
+import { useDisabledKeys, useEnabledModels } from "../../state/catalogStore";
+import { modelRefKey } from "../models/autoModel";
 import { useEditorStore } from "../../state/editorStore";
-import { cancelSession, sendPrompt, setSessionModel } from "../../state/runtime";
+import { cancelSession, sendPrompt, setSessionModel, steerSession } from "../../state/runtime";
 import { latestUsage, useSessionStore } from "../../state/sessionStore";
 import { contextUsagePercent } from "../workspace/StatusBar";
 import { healthDotClass, pickerEntry, pickerGroups } from "../models/picker";
@@ -21,6 +22,18 @@ interface Attachment {
   path: string;
   startLine: number;
   endLine: number;
+}
+
+export type ComposerSubmitAction = "prompt" | "steer" | "none";
+
+/** Quyết định gửi prompt mới hay chỉ dẫn giữa lượt khi bấm gửi / nhấn Enter. */
+export function composerSubmitAction(
+  streaming: boolean,
+  hasContent: boolean,
+  busy: boolean,
+): ComposerSubmitAction {
+  if (busy || !hasContent) return "none";
+  return streaming ? "steer" : "prompt";
 }
 
 function ContextRing({ percent }: { percent: number | null }) {
@@ -56,7 +69,8 @@ function ContextRing({ percent }: { percent: number | null }) {
 }
 
 export function Composer({ sessionId, workspaceId }: { sessionId: string; workspaceId: string }) {
-  const models = useCatalogStore((state) => state.models);
+  const models = useEnabledModels();
+  const disabled = useDisabledKeys();
   const modelRef = useSessionStore((state) => state.sessions[sessionId]?.modelRef);
   const session = useSessionStore((state) => state.sessions[sessionId]);
   const streaming = session?.currentTurnId !== undefined;
@@ -69,6 +83,7 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const groups = pickerGroups(models);
+  const inactive = modelRef && disabled.has(modelRefKey(modelRef));
   const value = modelRef ? modelOptionValue(modelRef) : autoModelOptionValue();
   const current = pickerEntry(groups, value);
   const entry =
@@ -92,7 +107,6 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
   }
 
   async function send() {
-    if (busy || streaming) return;
     const content: ContentBlock[] = [];
     if (text.trim().length > 0) content.push({ type: "text", text: text.trim() });
     if (attachment) {
@@ -102,10 +116,23 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
         range: { start_line: attachment.startLine, end_line: attachment.endLine },
       });
     }
-    if (content.length === 0) return;
+    const action = composerSubmitAction(streaming, content.length > 0, busy);
+    if (action === "none") return;
     setBusy(true);
     setError(null);
     try {
+      if (action === "steer") {
+        const accepted = await steerSession(sessionId, content).catch(() => false);
+        if (accepted) {
+          setText("");
+          setAttachment(null);
+          return;
+        }
+      }
+      if (inactive) {
+        setError(vi.models.inactive);
+        return;
+      }
       await sendPrompt(sessionId, content, modelRef ?? AUTO_MODEL);
       setText("");
       setAttachment(null);
@@ -166,7 +193,13 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
       <textarea
         className="composer-input"
         value={text}
-        placeholder={mode && mode !== "normal" ? vi.planning.placeholder : vi.chat.placeholder}
+        placeholder={
+          streaming
+            ? vi.chat.steerPlaceholder
+            : mode && mode !== "normal"
+              ? vi.planning.placeholder
+              : vi.chat.placeholder
+        }
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
         rows={3}
@@ -205,7 +238,7 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
               if (event.key === "Escape") setPickerOpen(false);
             }}
           >
-            {current?.label ?? vi.chat.noModel}
+            {inactive ? vi.models.disabled : current?.label ?? vi.chat.noModel}
           </button>
           {pickerOpen ? (
             <div
@@ -280,19 +313,18 @@ export function Composer({ sessionId, workspaceId }: { sessionId: string; worksp
           >
             <Square size={14} aria-hidden="true" />
           </button>
-        ) : (
-          <button
-            type="button"
-            className="primary icon-button"
-            data-testid="composer-send"
-            onClick={() => void send()}
-            disabled={busy || (text.trim().length === 0 && !attachment)}
-            aria-label={busy ? vi.chat.sending : vi.chat.send}
-            title={busy ? vi.chat.sending : vi.chat.send}
-          >
-            <Send size={14} aria-hidden="true" />
-          </button>
-        )}
+        ) : null}
+        <button
+          type="button"
+          className="primary icon-button"
+          data-testid="composer-send"
+          onClick={() => void send()}
+          disabled={busy || (text.trim().length === 0 && !attachment)}
+          aria-label={busy ? vi.chat.sending : streaming ? vi.chat.steer : vi.chat.send}
+          title={busy ? vi.chat.sending : streaming ? vi.chat.steer : vi.chat.send}
+        >
+          <Send size={14} aria-hidden="true" />
+        </button>
       </div>
     </div>
   );

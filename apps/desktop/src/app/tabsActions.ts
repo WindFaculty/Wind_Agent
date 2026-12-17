@@ -21,6 +21,14 @@ export function activateCentreTab(
   }
 }
 
+export function closeCentreGroup(workspaceId: string, groupIndex: number): void {
+  useUiStore.getState().closeGroup(groupIndex);
+  const active = activeTabOf();
+  if (active?.kind === "file" && active.ref) {
+    useEditorStore.getState().setActiveTab(workspaceId, editorTabId(workspaceId, active.ref));
+  }
+}
+
 export function closeCentreTab(
   workspaceId: string,
   groupIndex: number,

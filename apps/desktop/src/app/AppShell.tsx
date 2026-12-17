@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
 import { vi } from "../i18n/vi";
 import { PermissionToast } from "../features/permissions/PermissionToast";
@@ -19,11 +19,12 @@ import { useWorkspaceStore } from "../state/workspaceStore";
 import { ActivityBar } from "./ActivityBar";
 import { CentreGroups } from "./CentreGroups";
 import { InfoPane } from "./InfoPane";
+import { ShellHeader } from "./ShellHeader";
 import { SideView } from "./SideView";
-import { shortcutAction } from "./shortcuts";
-import { closeCentreTab, restoreWorkspaceTabs } from "./tabsActions";
+import { focusExplorer, shortcutAction } from "./shortcuts";
+import { closeCentreGroup, closeCentreTab, restoreWorkspaceTabs } from "./tabsActions";
 
-const SIDE_VIEWS: ActivityView[] = ["explorer", "sessions", "review", "browser", "manager"];
+const SIDE_VIEWS: ActivityView[] = ["explorer", "sessions", "review", "browser", "manager", "vm"];
 
 function saveLayout(json: string): void {
   let host: ReturnType<typeof activeHost>;
@@ -46,15 +47,15 @@ export function AppShell() {
   const activeSession = useWorkspaceStore((state) =>
     workspaceId ? state.activeSessionByWorkspace[workspaceId] : undefined,
   );
-  const settingsLoaded = useSettingsStore((state) => state.loaded);
   const hydrated = useUiStore((state) => state.hydrated);
   const activity = useUiStore((state) => state.activity);
   const sideVisible = useUiStore((state) => state.sideVisible);
   const sideSize = useUiStore((state) => state.sideSize);
   const infoVisible = useUiStore((state) => state.infoVisible);
   const infoSize = useUiStore((state) => state.infoSize);
-  const theme = useUiStore((state) => state.theme);
-  const density = useUiStore((state) => state.density);
+  const autoSize = useUiStore((state) => state.autoSize);
+  const foregroundPane = useUiStore((state) => state.foregroundPane);
+  const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 879px)").matches);
   const savedRef = useRef<string | null>(null);
   const sidePanelRef = usePanelRef();
   const infoPanelRef = usePanelRef();
@@ -69,11 +70,11 @@ export function AppShell() {
   }, [workspaceId]);
 
   useEffect(() => {
-    if (!settingsLoaded || useUiStore.getState().hydrated) return;
-    const ui = useUiStore.getState();
-    ui.hydrate(useSettingsStore.getState().settings.ui_layout);
-    if (ui.activity === "manager" && ui.sideVisible) ui.showActivity("manager");
-  }, [settingsLoaded]);
+    const query = window.matchMedia("(max-width: 879px)");
+    const update = () => setNarrow(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     if (!workspaceId || !hydrated) return;
@@ -88,10 +89,19 @@ export function AppShell() {
     void restoreWorkspaceTabs(workspaceId);
   }, [hydrated, workspaceId]);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.dataset.density = density;
-  }, [theme, density]);
+  // Below the combined panel minima, share the available space between the
+  // two tool panes without overwriting the user's wide-window layout.
+  const sideOpen = sideVisible && SIDE_VIEWS.includes(activity);
+  const showInfo = infoVisible && (!narrow || !sideOpen || foregroundPane === "info");
+  const showSide = sideOpen && (!narrow || !showInfo);
+  const toggleSide = useCallback(() => {
+    const ui = useUiStore.getState();
+    if (showSide) ui.setSideVisible(false);
+    else ui.showActivity(SIDE_VIEWS.includes(activity) ? activity : "explorer");
+  }, [showSide, activity]);
+  const toggleInfo = useCallback(() => {
+    useUiStore.getState().setInfoVisible(!showInfo);
+  }, [showInfo]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -122,10 +132,13 @@ export function AppShell() {
       const ui = useUiStore.getState();
       switch (action) {
         case "toggle-side":
-          ui.toggleSide();
+          toggleSide();
           break;
         case "toggle-info":
-          ui.toggleInfo();
+          toggleInfo();
+          break;
+        case "find-file":
+          focusExplorer("filter");
           break;
         case "show-explorer":
           ui.showActivity("explorer");
@@ -152,19 +165,18 @@ export function AppShell() {
         case "close-tab": {
           const group = ui.groups[ui.focusedGroup];
           if (group?.activeTabId) closeCentreTab(workspaceId, ui.focusedGroup, group.activeTabId);
+          else if (ui.groups.length > 1) closeCentreGroup(workspaceId, ui.focusedGroup);
           break;
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [workspaceId]);
+  }, [workspaceId, toggleSide, toggleInfo]);
 
   if (!workspaceId || !exists) {
     return <p className="empty-state">{vi.common.loading}</p>;
   }
-
-  const showSide = sideVisible && SIDE_VIEWS.includes(activity);
 
   return (
     <div
@@ -172,8 +184,10 @@ export function AppShell() {
       data-testid="app-shell"
       data-active-session={activeSession ?? ""}
     >
+      <ShellHeader workspaceId={workspaceId} showSide={showSide} showInfo={showInfo}
+        onToggleSide={toggleSide} onToggleInfo={toggleInfo} />
       <div className="shell-main" data-testid="workspace-view">
-        <ActivityBar workspaceId={workspaceId} />
+        <ActivityBar workspaceId={workspaceId} visible={showSide} />
         <Group
           orientation="horizontal"
           className="shell-panels"
@@ -189,10 +203,10 @@ export function AppShell() {
             <Panel
               id="side"
               className="side-panel"
-              defaultSize={sideSize}
+              defaultSize={autoSize ? "21%" : sideSize}
               minSize={SIDE_MIN}
               maxSize={SIDE_MAX}
-              groupResizeBehavior="preserve-pixel-size"
+              groupResizeBehavior={autoSize ? "preserve-relative-size" : "preserve-pixel-size"}
               panelRef={sidePanelRef}
             >
               <SideView workspaceId={workspaceId} />
@@ -203,19 +217,19 @@ export function AppShell() {
             id="centre"
             className="centre-panel-host"
             groupResizeBehavior="preserve-relative-size"
-            minSize={320}
+            minSize={narrow ? 296 : 320}
           >
             <CentreGroups workspaceId={workspaceId} />
           </Panel>
-          {infoVisible ? <Separator className="resize-handle" /> : null}
-          {infoVisible ? (
+          {showInfo ? <Separator className="resize-handle" /> : null}
+          {showInfo ? (
             <Panel
               id="info"
               className="info-panel-host"
-              defaultSize={infoSize}
+              defaultSize={autoSize ? "26%" : infoSize}
               minSize={INFO_MIN}
               maxSize={INFO_MAX}
-              groupResizeBehavior="preserve-pixel-size"
+              groupResizeBehavior={autoSize ? "preserve-relative-size" : "preserve-pixel-size"}
               panelRef={infoPanelRef}
             >
               <InfoPane workspaceId={workspaceId} />

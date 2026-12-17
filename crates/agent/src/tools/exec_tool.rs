@@ -334,14 +334,34 @@ async fn execute_in_vm(
         Some(seconds) => seconds.clamp(1, 1800),
         None => ctx.session.command_timeout_s().clamp(1, 1800),
     });
+    let (progress_tx, mut progress_rx) = tokio::sync::mpsc::channel::<OutputPreview>(1);
+    let session = ctx.session.clone();
+    let turn_id = ctx.turn_id.clone();
+    let tool_call_id = ctx.tool_call_id.clone();
+    let emitter = tokio::spawn(async move {
+        while let Some(preview) = progress_rx.recv().await {
+            let update = windagent_protocol::v3::SessionUpdate::ToolCallUpdate {
+                tool_call_id: tool_call_id.clone(),
+                status: ToolStatus::Running,
+                output_preview: Some(preview.tail),
+                content_ref: None,
+                citations: None,
+            };
+            let _ = session.emit_internal(update, Some(&turn_id)).await;
+        }
+    });
     let request = VmExecRequest {
         command: params.command,
         cwd_host: cwd,
         timeout,
+        session_id: ctx.session.id().clone(),
+        tool_call_id: ctx.tool_call_id.clone(),
+        progress: Some(progress_tx),
     };
     let _run_guard = ctx.workspace.enter_command_run();
     let result = vm.exec(request, ctx.cancel.clone()).await;
     drop(_run_guard);
+    let _ = emitter.await;
     let (outcome, error_text) = match result {
         Ok(outcome) => (Some(outcome), None),
         Err(message) => (None, Some(message)),
@@ -349,7 +369,7 @@ async fn execute_in_vm(
     if let Some(audit) = ctx.workspace.audit() {
         let (exit_code, status) = match &outcome {
             Some(o) if o.timed_out => (o.exit_code, "timed_out"),
-            Some(o) if o.cancelled => (o.exit_code, "cancelled"),
+            Some(o) if o.cancelled || o.user_cancelled => (o.exit_code, "cancelled"),
             Some(o) => (o.exit_code, "exited"),
             None => (None, "spawn_failed"),
         };
@@ -395,6 +415,7 @@ async fn execute_in_vm(
     let status_line = match outcome.exit_code {
         Some(code) => format!("exit code: {code}"),
         None if outcome.timed_out => "exit code: (hết thời gian)".to_string(),
+        None if outcome.user_cancelled => "exit code: (người dùng đã hủy)".to_string(),
         None => "exit code: (không rõ)".to_string(),
     };
     let mut output = format!(
@@ -410,6 +431,9 @@ async fn execute_in_vm(
     output.push_str(&combined);
     if output.len() > 16 * 1024 {
         output = crate::tools::head_tail(&output, 16 * 1024);
+    }
+    if outcome.user_cancelled {
+        return ToolOutcome::error(format!("Lệnh trong máy ảo đã bị người dùng hủy.\n{output}"));
     }
     if outcome.timed_out {
         return ToolOutcome::error(format!(

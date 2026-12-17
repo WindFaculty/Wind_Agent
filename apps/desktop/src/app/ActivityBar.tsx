@@ -1,5 +1,7 @@
 import {
+  Boxes,
   Cpu,
+  Server,
   CalendarClock,
   Files,
   GitPullRequest,
@@ -18,16 +20,18 @@ const ITEMS: { view: ActivityView; label: string; icon: typeof Files }[] = [
   { view: "review", label: vi.shell.activity.review, icon: GitPullRequest },
   { view: "browser", label: vi.shell.activity.browser, icon: Globe },
   { view: "manager", label: vi.manager.title, icon: CalendarClock },
+  { view: "vm", label: vi.shell.activity.vm, icon: Boxes },
 ];
 
 const BOTTOM_ITEMS: { view: ActivityView; label: string; icon: typeof Files }[] = [
   { view: "models", label: vi.shell.activity.models, icon: Cpu },
+  { view: "providers", label: vi.shell.activity.providers, icon: Server },
   { view: "settings", label: vi.shell.activity.settings, icon: Settings },
 ];
 
-export function ActivityBar({ workspaceId }: { workspaceId?: string }) {
+export function ActivityBar({ workspaceId, visible }: { workspaceId?: string; visible?: boolean }) {
   const activity = useUiStore((state) => state.activity);
-  const sideVisible = useUiStore((state) => state.sideVisible);
+  const sideVisible = useUiStore((state) => visible ?? state.sideVisible);
   const reviewCount = useReviewStore(
     (state) => (workspaceId ? state.summaries[workspaceId]?.length ?? 0 : 0),
   );
@@ -36,8 +40,11 @@ export function ActivityBar({ workspaceId }: { workspaceId?: string }) {
   function select(view: ActivityView) {
     const store = useUiStore.getState();
     if (view === "models") {
-      store.setActivity("models");
       store.openModelsTab();
+      return;
+    }
+    if (view === "providers") {
+      store.openProvidersTab();
       return;
     }
     if (view === "settings") {
@@ -45,7 +52,7 @@ export function ActivityBar({ workspaceId }: { workspaceId?: string }) {
       store.openSettingsTab();
       return;
     }
-    if (store.activity === view && store.sideVisible) {
+    if (store.activity === view && sideVisible) {
       store.setSideVisible(false);
       return;
     }
@@ -62,7 +69,7 @@ export function ActivityBarView({ activity, sideVisible, hasWorkspace, reviewCou
 }) {
   function button(item: { view: ActivityView; label: string; icon: typeof Files }) {
     const Icon = item.icon;
-    const active = activity === item.view && (sideVisible || item.view === "models" || item.view === "settings");
+    const active = activity === item.view && (sideVisible || BOTTOM_ITEMS.includes(item));
     const approvalBadge = item.view === "manager" && pendingCount > 0;
     const label = approvalBadge ? `${item.label} · ${vi.manager.badge(pendingCount)}` : item.label;
     return (
@@ -77,6 +84,10 @@ export function ActivityBarView({ activity, sideVisible, hasWorkspace, reviewCou
         onClick={() => onSelect(item.view)}
       >
         <Icon size={20} aria-hidden="true" />
+        <span className="activity-label" aria-hidden="true">
+          {item.view === "browser" || item.view === "models" || item.view === "manager"
+            ? vi.shell.compactLabels[item.view] : item.label}
+        </span>
         {item.view === "review" && reviewCount > 0 ? (
           <span className="activity-badge" aria-label={vi.review.badgeLabel(reviewCount)}>
             {vi.review.badge(reviewCount)}

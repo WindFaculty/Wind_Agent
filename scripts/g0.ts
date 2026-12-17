@@ -9,6 +9,10 @@ const target = "x86_64-pc-windows-msvc";
 const env = { ...process.env };
 delete env.TAURI_CONFIG;
 delete env.CARGO_TARGET_DIR;
+// Dọn đầu ra cargo: tắt thanh tiến trình và chỉ hiện cảnh báo/lỗi,
+// tránh ngập terminal (và nhật ký agent) bởi hàng trăm dòng Compiling/Finished.
+env.CARGO_TERM_PROGRESS_WHEN = "never";
+env.CARGO_TERM_QUIET = "true";
 
 export async function run(command: string[], cwd = root) {
   console.log(`> ${command.map((part) => part === bun ? "bun" : part).join(" ")}`);

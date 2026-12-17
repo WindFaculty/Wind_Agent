@@ -2,7 +2,7 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { BackgroundSettings, ModelCatalogEntry, Schedule, WorkspaceSummary } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import type { HostClient } from "../../ipc/host";
-import { useCatalogStore } from "../../state/catalogStore";
+import { useEnabledModels } from "../../state/catalogStore";
 import { DEFAULT_HOST_SETTINGS, useSettingsStore } from "../../state/settingsStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { ModalDialog } from "../extensions/ModalDialog";
@@ -142,7 +142,7 @@ export function ScheduleEditor({ host, schedule, close, onSave }: {
   const recent = useWorkspaceStore((state) => state.recent);
   const open = useWorkspaceStore((state) => state.workspaces);
   const active = useWorkspaceStore((state) => state.activeWorkspaceId);
-  const models = useCatalogStore((state) => state.models);
+  const models = useEnabledModels();
   const background = useSettingsStore((state) => state.settings.background);
   const shared = useSettingsStore((state) => state.settings.checkpoints?.enabled !== false);
   const [draft, setDraft] = useState(() => makeScheduleDraft(schedule, active));

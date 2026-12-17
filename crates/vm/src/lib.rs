@@ -20,7 +20,10 @@ pub mod winproc;
 
 pub use error::{VmError, VmResult};
 pub use export::ShareSpec;
-pub use manager::{ExecOutcome, VmManager};
+pub use manager::{
+    ExecCommand, ExecCommandResult, ExecHooks, ExecOutcome, ProcessInfo, VmManager,
+    parse_process_probe,
+};
 pub use manifest::{FileSig, HostManifest, MergeReport, WorkChange, WorkChangeKind};
 pub use paths::{SessionPaths, VmRoot};
 pub use saved::{SavedFile, load_saved_vm, save_saved_vm};

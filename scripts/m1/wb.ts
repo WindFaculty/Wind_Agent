@@ -950,8 +950,8 @@ async function wb09ModelManagement(ctx: ScenarioContext): Promise<void> {
   try {
     const app = requireApp(ctx);
     await steps.run("both Dev keys report has_key", async () => {
-      await app.cdp.click('[data-testid="activity-models"]');
-      await app.cdp.waitForSelector('[data-testid="models-view"]', 30_000);
+      await app.cdp.click('[data-testid="activity-providers"]');
+      await app.cdp.waitForSelector('[data-testid="providers-view"]', 30_000);
       const status = await rpcOk<{ provider_id: string; has_key: boolean }[]>(
         app,
         "credentials/status",
@@ -1006,6 +1006,8 @@ async function wb09ModelManagement(ctx: ScenarioContext): Promise<void> {
         return "catalogue refreshed";
       });
       await steps.run("usage screen shows the calls made by earlier scenarios", async () => {
+        await app.cdp.click('[data-testid="activity-models"]');
+        await app.cdp.waitForSelector('[data-testid="usage-tab"]');
         await app.cdp.click('[data-testid="usage-tab"]');
         await app.cdp.waitForSelector('[data-testid="usage-view"]', 30_000);
         await app.cdp.waitForSelector(

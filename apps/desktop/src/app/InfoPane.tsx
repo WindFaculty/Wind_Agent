@@ -12,6 +12,7 @@ import { pendingPlanCount, PlanPanel } from "../features/planning/PlanPanel";
 import { reviewTurnTitle } from "../features/review/reviewGroups";
 import { fileStatusLetter } from "../features/review/stateLabels";
 import { contextUsagePercent } from "../features/workspace/StatusBar";
+import { EmptyInfo } from "./Welcome";
 
 const TABS: { key: InfoTab; label: string }[] = [
   { key: "changes", label: vi.info.tabs.changes },
@@ -23,14 +24,13 @@ const TABS: { key: InfoTab; label: string }[] = [
   { key: "vm", label: vmText.tab },
 ];
 
-function ChangesPanel({ sessionId, workspaceId }: { sessionId?: string; workspaceId: string }) {
+function ChangesPanel({ sessionId, workspaceId }: { sessionId: string; workspaceId: string }) {
   const changesets = useSessionStore((state) =>
-    sessionId ? state.sessions[sessionId]?.changesets : undefined,
+    state.sessions[sessionId]?.changesets,
   );
   const record = useSessionStore((state) =>
-    sessionId ? state.sessions[sessionId] : undefined,
+    state.sessions[sessionId],
   );
-  if (!sessionId) return <p className="muted">{vi.info.noSession}</p>;
   const list = changesets ?? [];
   if (list.length === 0) return <p className="muted">{vi.info.noChanges}</p>;
   const byTurn = new Map<string, AppliedChangeSet[]>();
@@ -93,16 +93,15 @@ function SubagentsPanel({
   sessionId,
   workspaceId,
 }: {
-  sessionId?: string;
+  sessionId: string;
   workspaceId: string;
 }) {
   const items = useSessionStore((state) =>
-    sessionId ? state.sessions[sessionId]?.items : undefined,
+    state.sessions[sessionId]?.items,
   );
   const modelRef = useSessionStore((state) =>
-    sessionId ? state.sessions[sessionId]?.modelRef : undefined,
+    state.sessions[sessionId]?.modelRef,
   );
-  if (!sessionId) return <p className="muted">{vi.info.noSession}</p>;
   const subagents = Object.values(items ?? {})
     .filter((item) => item.kind === "subagent" && item.subagent)
     .sort((left, right) => left.seq - right.seq);
@@ -215,21 +214,20 @@ export function InfoPane({ workspaceId }: { workspaceId: string }) {
         ))}
       </div>
       <div className="info-content">
-        {tab === "changes" ? (
+        {!sessionId ? (
+          <EmptyInfo key={workspaceId} workspaceId={workspaceId} />
+        ) : tab === "changes" ? (
           <ChangesPanel workspaceId={workspaceId} sessionId={sessionId} />
         ) : tab === "plan" ? (
-          sessionId ? <PlanPanel key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
-            : <p className="muted">{vi.info.noSession}</p>
+          <PlanPanel key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
         ) : tab === "subagents" ? (
           <SubagentsPanel workspaceId={workspaceId} sessionId={sessionId} />
         ) : tab === "browser" ? (
           <BrowserInfoTab sessionId={sessionId} />
         ) : tab === "checkpoints" ? (
-          sessionId ? <CheckpointPanel key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
-            : <p className="muted">{vi.info.noSession}</p>
+          <CheckpointPanel key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
         ) : tab === "vm" ? (
-          sessionId ? <VmPanel key={sessionId} sessionId={sessionId} />
-            : <p className="muted">{vi.info.noSession}</p>
+          <VmPanel key={sessionId} sessionId={sessionId} />
         ) : (
           <ContextPanel sessionId={sessionId} />
         )}

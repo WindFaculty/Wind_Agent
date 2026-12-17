@@ -6,19 +6,24 @@ use std::time::Duration;
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    ErrorCode, VM_DELETE, VM_EXPORT, VM_IMPORT, VM_KILL, VM_LOG, VM_RESIZE, VM_RESOLVE_CONFLICT,
-    VM_SET_NETWORK, VM_STATUS, VM_STOP, VmConflictChoice, VmDeleteParams, VmDeleteResult,
-    VmExportParams, VmExportResult, VmImportParams, VmImportResult, VmKillParams, VmKillResult,
-    VmLogParams, VmLogResult, VmResizeParams, VmResizeResult, VmResolveConflictParams,
-    VmResolveConflictResult, VmSetNetworkParams, VmSetNetworkResult, VmStatusParams,
-    VmStatusResult, VmStopParams, VmStopResult,
+    ErrorCode, SessionId, VM_DELETE, VM_EXPORT, VM_IMPORT, VM_KILL, VM_LIST, VM_LOG, VM_RESIZE,
+    VM_RESOLVE_CONFLICT, VM_SET_NETWORK, VM_STATUS, VM_STOP, VmConflictChoice, VmDeleteParams,
+    VmDeleteResult, VmExportParams, VmExportResult, VmImportParams, VmImportResult, VmKillParams,
+    VmKillResult, VmListParams, VmListResult, VmLogParams, VmLogResult, VmResizeParams,
+    VmResizeResult, VmResolveConflictParams, VmResolveConflictResult, VmSessionSummary,
+    VmSetNetworkParams, VmSetNetworkResult, VmStatusParams, VmStatusResult, VmStopParams,
+    VmStopResult,
 };
 use windagent_vm::{VmManager, VmStatus};
 
-use super::{HandlerResult, HostContext, parse, require_session, safe, to_value};
+use super::{
+    HandlerResult, HostContext, parse, require_session, require_workspace, safe, to_value,
+};
+use crate::actors::SessionActor;
 use crate::rpc::Router;
 use crate::state::HostState;
 use crate::vm::{protocol_preset, protocol_state};
+use windagent_store::index::IndexReader;
 
 pub(crate) fn register(router: &mut Router) {
     router.register(VM_STATUS, "vm", |ctx, params| Box::pin(status(ctx, params)));
@@ -35,6 +40,7 @@ pub(crate) fn register(router: &mut Router) {
     router.register(VM_RESOLVE_CONFLICT, "vm", |ctx, params| {
         Box::pin(resolve_conflict(ctx, params))
     });
+    router.register(VM_LIST, "vm", |ctx, params| Box::pin(list(ctx, params)));
 }
 
 fn manager(state: &HostState) -> Arc<VmManager> {
@@ -196,15 +202,11 @@ async fn export(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmExportParams = parse(params)?;
     let state = ctx.state();
     let _actor = require_session(state, &params.session_id).await?;
-    let mgr = manager(state);
-    let sid = params.session_id.as_str().to_string();
-    let changed = tokio::task::spawn_blocking(move || -> Result<u64, windagent_vm::VmError> {
-        mgr.sync_guest_to_work(&sid)?;
-        Ok(mgr.changed_files_in_work(&sid).len() as u64)
-    })
-    .await
-    .map_err(|_| ErrorCode::Internal)?
-    .map_err(vm_error)?;
+    let changed = state
+        .vm
+        .export_to_work(params.session_id.as_str())
+        .await
+        .map_err(vm_error)?;
     to_value(VmExportResult {
         session_id: params.session_id,
         files_changed: safe(changed),
@@ -292,4 +294,65 @@ async fn log(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .map_err(|_| ErrorCode::Internal)?
         .map_err(vm_error)?;
     to_value(VmLogResult { lines })
+}
+
+/// `vm/list`: các phiên gốc của workspace đang chạy trong máy ảo, mới cập
+/// nhật trước, kèm trạng thái máy ảo (không boot gì).
+async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
+    let params: VmListParams = parse(params)?;
+    let state = ctx.state();
+    let _workspace = require_workspace(state, &params.workspace_id).await?;
+    let loaded: Vec<Arc<SessionActor>> = state
+        .sessions
+        .read()
+        .map(|sessions| {
+            sessions
+                .values()
+                .filter(|actor| actor.workspace_id == params.workspace_id)
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    for actor in &loaded {
+        actor.index_now().await;
+    }
+    let workspace_id = params.workspace_id.clone();
+    let rows = state
+        .index
+        .reader(move |reader: &IndexReader| reader.sessions(&workspace_id))
+        .await?;
+    let attached = |id: &SessionId| {
+        loaded
+            .iter()
+            .any(|actor| actor.session.id() == id && actor.session.vm_exec().is_some())
+    };
+    let mut entries: Vec<(SessionId, Option<String>, u64)> = Vec::new();
+    let mut candidates = Vec::new();
+    for row in rows {
+        if row.parent_session_id.is_some() {
+            continue;
+        }
+        candidates.push((row.id.as_str().to_string(), attached(&row.id)));
+        entries.push((
+            row.id,
+            (!row.title.is_empty()).then_some(row.title),
+            row.updated.max(0) as u64,
+        ));
+    }
+    let statuses = state.vm.list_sessions(candidates).await;
+    let sessions = statuses
+        .iter()
+        .filter_map(|st| {
+            let (session_id, title, updated) = entries
+                .iter()
+                .find(|(id, _, _)| id.as_str() == st.session_id)?;
+            Some(VmSessionSummary {
+                session_id: session_id.clone(),
+                title: title.clone(),
+                updated_ms: safe(*updated),
+                status: status_result(session_id, st),
+            })
+        })
+        .collect();
+    to_value(VmListResult { sessions })
 }

@@ -18,7 +18,7 @@ import {
   type SessionRow,
 } from "./sessionGroups";
 import { useHostStore } from "../../state/hostStore";
-import { useReviewStore } from "../../state/reviewStore";
+import { selectReviewSummaries, useReviewStore } from "../../state/reviewStore";
 import { selectSession } from "../../state/runtime";
 import { useSessionStore } from "../../state/sessionStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -31,7 +31,7 @@ export function SessionsView({ workspaceId }: { workspaceId: string }) {
   const records = useSessionStore((state) => state.sessions);
   const indexState = useHostStore((state) => state.index);
   const reviewSummaries = useReviewStore(
-    (state) => state.summaries[workspaceId] ?? [],
+    (state) => selectReviewSummaries(state, workspaceId),
   );
   const [sessions, setSessions] = useState<SessionSummary[]>(
     workspace?.sessions ?? [],

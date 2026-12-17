@@ -483,6 +483,8 @@ impl HostState {
             Arc::new(HostUsageSink { tx: usage_tx }),
         )
         .map_err(|error| io::Error::other(error.to_string()))?;
+        // Apply persisted exclusions before any session can start.
+        gateway.configure_model_selection(&settings.disabled_models, &settings.enabled_paid_models);
         if let Some(driver) = settings
             .browser
             .as_ref()
@@ -1331,6 +1333,8 @@ fn test_index_delay_ms() -> Option<u64> {
 
 pub fn default_settings() -> HostSettings {
     HostSettings {
+        disabled_models: Vec::new(),
+        enabled_paid_models: Vec::new(),
         default_model: None,
         summary_model: None,
         max_steps: SafeU64::new(windagent_agent::DEFAULT_MAX_STEPS as u64),

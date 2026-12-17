@@ -5,6 +5,7 @@ import { ManagerView } from "../features/manager/ManagerView";
 import { useHostStore } from "../state/hostStore";
 import { useManagerStore } from "../state/managerStore";
 import { activeHost, startRuntime } from "../state/runtime";
+import { useSettingsStore } from "../state/settingsStore";
 import { useUiStore } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { ActivityBar } from "./ActivityBar";
@@ -16,10 +17,25 @@ export default function App() {
   const error = useHostStore((state) => state.error);
   const hasWorkspace = useWorkspaceStore((state) => state.order.length > 0);
   const showManager = useUiStore((state) => state.activity === "manager" && state.sideVisible);
+  const settingsLoaded = useSettingsStore((state) => state.loaded);
+  const theme = useUiStore((state) => state.theme);
+  const density = useUiStore((state) => state.density);
 
   useEffect(() => {
     void startRuntime();
   }, []);
+
+  useEffect(() => {
+    const ui = useUiStore.getState();
+    if (!settingsLoaded || ui.hydrated) return;
+    ui.hydrate(useSettingsStore.getState().settings.ui_layout);
+    if (ui.activity === "manager" && ui.sideVisible) ui.showActivity("manager");
+  }, [settingsLoaded]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.density = density;
+  }, [theme, density]);
 
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;

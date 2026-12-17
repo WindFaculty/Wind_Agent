@@ -10,6 +10,9 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
+use windagent_protocol::v3::{SessionId, ToolCallId};
+
+use crate::exec::OutputPreview;
 
 /// Một yêu cầu chạy lệnh trong guest.
 #[derive(Debug, Clone)]
@@ -20,6 +23,14 @@ pub struct VmExecRequest {
     /// sang đường dẫn guest tương ứng.
     pub cwd_host: PathBuf,
     pub timeout: Duration,
+    /// Phiên gọi lệnh (phiên gốc hoặc sub-agent dùng chung máy ảo).
+    pub session_id: SessionId,
+    /// Lượt gọi công cụ tương ứng (để `vm/exec_list` hiển thị).
+    pub tool_call_id: ToolCallId,
+    /// Kênh phát đuôi output trực tiếp trong lúc lệnh chạy (cùng dạng
+    /// preview với đường host). Kênh có sức chứa 1 và bên gửi dùng
+    /// `try_send`: preview cũ bị bỏ khi bên phát chậm, chỉ đuôi mới nhất có ích.
+    pub progress: Option<tokio::sync::mpsc::Sender<OutputPreview>>,
 }
 
 /// Kết quả chạy lệnh trong guest (đủ thông tin để `exec_tool` định dạng
@@ -31,7 +42,12 @@ pub struct VmExecOutcome {
     pub stderr: Vec<u8>,
     pub truncated: bool,
     pub timed_out: bool,
+    /// Lượt bị hủy (`cancel` của lượt) — không phải người dùng hủy riêng
+    /// lệnh qua `vm/exec_cancel`.
     pub cancelled: bool,
+    /// Người dùng hủy riêng lệnh qua `vm/exec_cancel`: agent nhận kết quả
+    /// rõ ràng nhưng lượt vẫn tiếp tục bình thường.
+    pub user_cancelled: bool,
     pub rejected: bool,
     pub duration: Duration,
 }

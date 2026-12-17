@@ -26,6 +26,43 @@ function reset(): void {
 
 beforeEach(reset);
 
+test("model and provider pages open independently and activate their own tabs", () => {
+  const ui = useUiStore.getState();
+  ui.openModelsTab();
+  ui.openProvidersTab();
+  ui.openProvidersTab();
+  expect(useUiStore.getState().groups[0]?.tabs.map(t => t.id)).toEqual(["models", "providers"]);
+  ui.activateTab(0, "models");
+  expect(useUiStore.getState().activity).toBe("models");
+});
+
+test("fresh layouts use dark and proportional panes, saved preferences keep their sizes and theme", () => {
+  const store = useUiStore.getState();
+  store.hydrate(undefined);
+  expect(useUiStore.getState().theme).toBe("dark");
+  expect(useUiStore.getState().autoSize).toBe(true);
+  store.hydrate(JSON.stringify({
+    theme: "system", activeWorkspaceId: "ws-1",
+    workspaces: { "ws-1": { sideSize: 260, infoSize: 340 } },
+  }));
+  const restored = useUiStore.getState();
+  expect(restored.theme).toBe("system");
+  expect(restored.autoSize).toBe(false);
+  expect(restored.sideSize).toBe(260);
+  expect(restored.infoSize).toBe(340);
+});
+
+test("switching compact panes keeps the other pane available at desktop width", () => {
+  const store = useUiStore.getState();
+  store.setInfoVisible(true);
+  expect(useUiStore.getState().foregroundPane).toBe("info");
+  expect(useUiStore.getState().sideVisible).toBe(true);
+  store.showActivity("explorer");
+  expect(useUiStore.getState().foregroundPane).toBe("side");
+  expect(useUiStore.getState().infoVisible).toBe(true);
+  expect(store.serialize()).not.toContain("foregroundPane");
+});
+
 test("open, focus and close centre tabs keep one tab per ref", () => {
   const store = useUiStore.getState();
   store.openSessionTab("ws-1", "s1");
@@ -67,6 +104,36 @@ test("split right creates a second group and routes new tabs to it", () => {
   expect(useUiStore.getState().focusedGroup).toBe(1);
 });
 
+test("closing an empty split restores the full pane and persists that layout", () => {
+  const store = useUiStore.getState();
+  store.openModelsTab();
+  store.splitRight();
+  store.closeGroup(1);
+  expect(useUiStore.getState().focusedGroup).toBe(0);
+  const json = useUiStore.getState().serialize();
+  reset();
+  store.hydrate(json);
+  expect(useUiStore.getState().groups).toHaveLength(1);
+  expect(useUiStore.getState().groups[0]?.activeTabId).toBe("models");
+  store.closeGroup(0);
+  expect(useUiStore.getState().groups).toHaveLength(1);
+});
+
+test("closing either occupied pane keeps file and session tabs and activates the other pane", () => {
+  const store = useUiStore.getState();
+  store.openFileTab("ws-1", "draft.ts");
+  store.splitRight();
+  store.openSessionTab("ws-1", "s1");
+  store.closeGroup(0);
+  expect(useUiStore.getState().groups[0]?.activeTabId).toBe("session:s1");
+  store.splitRight();
+  store.openModelsTab();
+  store.closeGroup(1);
+  const [group] = useUiStore.getState().groups;
+  expect(group?.tabs.map(t => t.id)).toEqual(["session:s1", "file:draft.ts", "models"]);
+  expect(group?.activeTabId).toBe("session:s1");
+});
+
 test("serialize and hydrate round-trip layout, sizes, groups and theme", () => {
   const store = useUiStore.getState();
   store.setActivity("sessions");
@@ -87,6 +154,7 @@ test("serialize and hydrate round-trip layout, sizes, groups and theme", () => {
   expect(state.activity).toBe("sessions");
   expect(state.sideSize).toBe(312);
   expect(state.infoSize).toBe(421);
+  expect(state.autoSize).toBe(false);
   expect(state.infoTab).toBe("plan");
   expect(state.groups[0]?.tabs.map((tab) => tab.id)).toEqual([
     "session:s1",
@@ -168,7 +236,7 @@ test("hydrate drops unknown tab kinds and extra groups and clamps persisted size
   expect(state.groups[0]?.tabs.map((tab) => tab.id)).toEqual(["session:s1"]);
   expect(state.groups[0]?.activeTabId).toBe("session:s1");
   expect(state.focusedGroup).toBe(1);
-  expect(state.theme).toBe("system");
+  expect(state.theme).toBe("dark");
   expect(state.density).toBe("compact");
 });
 

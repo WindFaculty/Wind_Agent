@@ -186,9 +186,43 @@ export function moveModel(list: readonly ModelRef[], index: number, delta: -1 | 
   return next;
 }
 
-export function modelLabel(ref: ModelRef, models: readonly ModelCatalogEntry[]): string {
-  const entry = models.find(
-    (model) => model.provider_id === ref.provider_id && model.model_id === ref.model_id,
-  );
-  return `${ref.provider_id}/${entry?.display_name ?? ref.model_id}`;
+export interface ModelChoice {
+  value: string;
+  label: string;
+  provider: string;
+  local?: boolean;
+  free?: boolean;
+}
+
+export function modelChoices(
+  models: readonly ModelCatalogEntry[],
+  list: readonly ModelRef[],
+): ModelChoice[] {
+  const added = new Set(list.map(modelRefKey));
+  return models
+    .filter((model) => !added.has(modelRefKey(model)))
+    .map((model) => ({
+      value: modelRefKey(model),
+      label: model.display_name,
+      provider: model.provider_id,
+      local: model.local,
+      free: model.free,
+    }));
+}
+
+export function classifierChoices(models: readonly ModelCatalogEntry[]): ModelChoice[] {
+  return [
+    { value: "", label: vi.models.auto.classifierNone, provider: "" },
+    ...classifierOptions(models).flatMap(({ backend, entries }) =>
+      entries.map((entry) => ({ ...entry, provider: backend })),
+    ),
+  ];
+}
+
+export function filterChoices(choices: readonly ModelChoice[], query: string) {
+  const terms = query.trim().toLowerCase().split(/\s+/);
+  return choices.filter(({ label, value }) => {
+    const text = `${label} ${value.replace("|", "/")}`.toLowerCase();
+    return terms.every((term) => text.includes(term));
+  });
 }

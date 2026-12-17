@@ -1,7 +1,7 @@
 import type { ModelRef } from "../../generated/protocol";
 import { vi } from "../../i18n/vi";
 import { activeHost } from "../../state/runtime";
-import { useCatalogStore } from "../../state/catalogStore";
+import { useEnabledModels, useDisabledKeys } from "../../state/catalogStore";
 import { useSettingsStore } from "../../state/settingsStore";
 
 export function modelKey(model: ModelRef): string {
@@ -16,11 +16,12 @@ export function parseModelKey(value: string): ModelRef | null {
 }
 
 export function ModelSelectors() {
-  const models = useCatalogStore((state) => state.models);
+  const models = useEnabledModels();
+  const disabled = useDisabledKeys();
   const settings = useSettingsStore((state) => state.settings);
   const save = useSettingsStore((state) => state.save);
 
-  const defaultValue = settings.default_model
+  const defaultValue = settings.default_model && !disabled.has(modelKey(settings.default_model))
     ? modelKey(settings.default_model)
     : models[0]
       ? modelKey(models[0])
@@ -69,6 +70,11 @@ export function ModelSelectors() {
           disabled={models.length === 0}
         >
           <option value="">{vi.settings.summaryModelCurrent}</option>
+          {settings.summary_model && disabled.has(modelKey(settings.summary_model)) && (
+            <option disabled value={modelKey(settings.summary_model)}>
+              {settings.summary_model.model_id} · {vi.models.disabled}
+            </option>
+          )}
           {models.map((model) => (
             <option key={modelKey(model)} value={modelKey(model)}>
               {model.display_name}

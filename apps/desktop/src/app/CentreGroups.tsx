@@ -1,17 +1,17 @@
-import { Bot, Columns2, Cpu, File, GitPullRequest, Save, Settings, Terminal, X } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { Bot, Columns2, Cpu, File, GitPullRequest, Save, Server, Settings, Terminal, X } from "lucide-react";
+import { lazy, Suspense } from "react";
 import type { SessionSummary } from "../generated/protocol";
 import { vi } from "../i18n/vi";
 import { useEditorStore } from "../state/editorStore";
-import { createSession, selectSession } from "../state/runtime";
 import { useSessionStore } from "../state/sessionStore";
-import { useUiStore, type CentreTab } from "../state/uiStore";
+import { groupViewKey, useUiStore, type CentreTab } from "../state/uiStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { ChatPanel } from "../features/chat/ChatPanel";
 import { ModelsView } from "../features/models/ModelsView";
 import { SettingsView } from "../features/settings/SettingsView";
 import { sessionStatus, sessionTitle, statusLabel } from "../features/workspace/sessionGroups";
-import { activateCentreTab, closeCentreTab } from "./tabsActions";
+import { activateCentreTab, closeCentreGroup, closeCentreTab } from "./tabsActions";
+import { EmptyCentre, NewSessionButton } from "./Welcome";
 
 const EditorPane = lazy(() =>
   import("../features/editor/EditorPane").then((module) => ({ default: module.EditorPane })),
@@ -19,67 +19,6 @@ const EditorPane = lazy(() =>
 const ReviewView = lazy(() =>
   import("../features/review/ReviewView").then((module) => ({ default: module.ReviewView })),
 );
-
-function EmptyCentre({ workspaceId }: { workspaceId: string }) {
-  const sessions = useWorkspaceStore(
-    (state) => state.workspaces[workspaceId]?.sessions ?? [],
-  );
-  const records = useSessionStore((state) => state.sessions);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const recent = [...sessions]
-    .sort((left, right) => Number(right.updated_ms) - Number(left.updated_ms))
-    .slice(0, 5);
-
-  async function create() {
-    setBusy(true);
-    setError(null);
-    try {
-      await createSession(workspaceId);
-    } catch {
-      setError(vi.workspace.newSessionFailed);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="centre-empty" data-testid="centre-empty">
-      <h3>{vi.tabs.emptyTitle}</h3>
-      <p className="muted">{vi.tabs.emptyHint}</p>
-      <button
-        type="button"
-        className="primary"
-        data-testid="new-session"
-        disabled={busy}
-        onClick={() => void create()}
-      >
-        {vi.tabs.newSession}
-      </button>
-      {error ? <p className="error-text">{error}</p> : null}
-      {recent.length > 0 ? (
-        <>
-          <h4>{vi.tabs.recentSessions}</h4>
-          <ul className="centre-recent">
-            {recent.map((session) => (
-              <li key={session.session_id}>
-                <button
-                  type="button"
-                  className="ghost small"
-                  data-testid="recent-session"
-                  data-session-id={session.session_id}
-                  onClick={() => void selectSession(workspaceId, session.session_id)}
-                >
-                  {sessionTitle(session, records[session.session_id])}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-    </div>
-  );
-}
 
 function SessionTabLabel({
   workspaceId,
@@ -177,11 +116,12 @@ function TabLabel({ workspaceId, tab }: { workspaceId: string; tab: CentreTab })
       </>
     );
   }
-  if (tab.kind === "models") {
+  if (tab.kind === "models" || tab.kind === "providers") {
+    const Icon = tab.kind === "models" ? Cpu : Server;
     return (
       <>
-        <Cpu size={14} aria-hidden="true" />
-        <span className="centre-tab-text">{vi.tabs.models}</span>
+        <Icon size={14} aria-hidden="true" />
+        <span className="centre-tab-text">{vi.tabs[tab.kind]}</span>
       </>
     );
   }
@@ -212,8 +152,8 @@ function CentreTabButton({
       ? tab.ref.split("/").pop() ?? tab.ref
       : tab.kind === "review"
         ? vi.tabs.review
-        : tab.kind === "models"
-          ? vi.tabs.models
+        : tab.kind === "models" || tab.kind === "providers"
+          ? vi.tabs[tab.kind]
           : tab.kind === "settings"
             ? vi.tabs.settings
             : tab.kind;
@@ -289,16 +229,19 @@ function CentreGroupView({
       aria-label={vi.tabs.group(groupIndex + 1)}
       onMouseDown={() => useUiStore.getState().focusGroup(groupIndex)}
     >
-      <div className="centre-tabs" role="tablist" aria-label={vi.tabs.group(groupIndex + 1)}>
-        {group.tabs.map((tab) => (
-          <CentreTabButton
-            key={tab.id}
-            workspaceId={workspaceId}
-            groupIndex={groupIndex}
-            tab={tab}
-            active={tab.id === group.activeTabId}
-          />
-        ))}
+      <div className="centre-tab-bar">
+        <div className="centre-tabs" role={group.tabs.length ? "tablist" : "group"} aria-label={vi.tabs.group(groupIndex + 1)}>
+          {group.tabs.length === 0 ? <NewSessionButton workspaceId={workspaceId} placement="tab" /> : null}
+          {group.tabs.map((tab) => (
+            <CentreTabButton
+              key={tab.id}
+              workspaceId={workspaceId}
+              groupIndex={groupIndex}
+              tab={tab}
+              active={tab.id === group.activeTabId}
+            />
+          ))}
+        </div>
         {active?.kind === "file" ? (
           <button
             type="button"
@@ -323,10 +266,22 @@ function CentreGroupView({
           >
             <Columns2 size={14} aria-hidden="true" />
           </button>
-        ) : null}
+        ) : (
+          <button
+            type="button"
+            className="ghost icon-button centre-toolbar-button close-group"
+            data-testid="close-group"
+            aria-label={vi.tabs.closeGroup(groupIndex)}
+            title={vi.tabs.closeGroup(groupIndex)}
+            onMouseDown={event => event.stopPropagation()}
+            onClick={() => closeCentreGroup(workspaceId, groupIndex)}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        )}
       </div>
       <div className="centre-content" data-testid="centre-content">
-        {group.tabs.length === 0 ? <EmptyCentre workspaceId={workspaceId} /> : null}
+        {group.tabs.length === 0 ? <EmptyCentre key={workspaceId} workspaceId={workspaceId} /> : null}
         {sessionTabs.map((tab) => (
           <div
             key={tab.id}
@@ -354,9 +309,9 @@ function CentreGroupView({
             </Suspense>
           </div>
         ) : null}
-        {active?.kind === "models" ? (
+        {active?.kind === "models" || active?.kind === "providers" ? (
           <div className="centre-panel" data-testid="centre-tab-panel">
-            <ModelsView />
+            <ModelsView page={active.kind} />
           </div>
         ) : null}
         {active?.kind === "settings" ? (
@@ -388,9 +343,9 @@ export function CentreGroups({ workspaceId }: { workspaceId: string }) {
       : groups.findIndex((_, index) => activeOf(index)?.kind === "file");
   return (
     <div className="centre-groups" data-testid="centre-groups">
-      {groups.map((_, index) => (
+      {groups.map((group, index) => (
         <CentreGroupView
-          key={index}
+          key={group[groupViewKey] ?? index}
           workspaceId={workspaceId}
           groupIndex={index}
           fileGroup={fileGroup}

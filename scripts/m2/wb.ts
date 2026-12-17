@@ -315,7 +315,7 @@ async function wbBrowser(ctx: Context): Promise<void> {
 
 async function wbModels(ctx: Context): Promise<void> {
   await start(ctx);
-  await app(ctx).cdp.click('[data-testid="activity-models"]');
+  await app(ctx).cdp.click('[data-testid="activity-providers"]');
   await app(ctx).cdp.waitForSelector('[data-testid="ollama-section"]', 30_000);
   await app(ctx).cdp.waitForSelector('[data-testid="ollama-status"]', 30_000);
   await sleep(1_500);

@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { activeHost } from "../../state/runtime";
 import { formatBytes, useVmStatus, type VmAction, type VmNetworkPreset } from "./useVmStatus";
+import { VmScreen } from "./VmScreen";
+import { vmScreenText } from "./vmScreenText";
+import { VmSyncView } from "./VmSyncView";
+import { vmSyncText } from "./vmSyncText";
 import { vmText } from "./vmText";
 import "./vm.css";
 
@@ -41,7 +45,36 @@ const PRESET_LABEL: Record<VmNetworkPreset, string> = {
   offline: vmText.presetOffline,
 };
 
+type VmPanelView = "overview" | "screen" | "sync";
+
+const PANEL_VIEWS: { view: VmPanelView; label: string }[] = [
+  { view: "overview", label: vmText.overviewTab },
+  { view: "screen", label: vmScreenText.tab },
+  { view: "sync", label: vmSyncText.tab },
+];
+
+/** Bảng máy ảo của phiên, chia ba tab con: Tổng quan, Màn hình, Tệp đồng bộ. */
 export function VmPanel({ sessionId }: { sessionId: string }) {
+  const [view, setView] = useState<VmPanelView>("overview");
+  return (
+    <div className="vm-panel-shell">
+      <div className="vm-panel-tabs" role="tablist" aria-label={vmText.title}>
+        {PANEL_VIEWS.map((entry) => (
+          <button key={entry.view} type="button" role="tab" aria-selected={view === entry.view}
+            className={`vm-panel-tab${view === entry.view ? " is-active" : ""}`}
+            data-testid={`vm-panel-tab-${entry.view}`} onClick={() => setView(entry.view)}>
+            {entry.label}
+          </button>
+        ))}
+      </div>
+      {view === "overview" ? <VmOverview sessionId={sessionId} />
+        : view === "screen" ? <VmScreen sessionId={sessionId} />
+          : <VmSyncView sessionId={sessionId} />}
+    </div>
+  );
+}
+
+function VmOverview({ sessionId }: { sessionId: string }) {
   const { status, error, cpuHistory, ramHistory, reload } = useVmStatus(sessionId);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
@@ -273,26 +306,30 @@ export function VmPanel({ sessionId }: { sessionId: string }) {
 
           <div className="vm-resize">
             <h5>{vmText.resize}</h5>
-            <label>
-              {vmText.vcpu}
-              <input
-                type="number"
-                min={1}
-                max={64}
-                value={vcpu}
-                onChange={(e) => setVcpu(Number(e.target.value))}
-              />
-            </label>
-            <label>
-              {vmText.ramGib}
-              <input
-                type="number"
-                min={1}
-                max={256}
-                value={ramGib}
-                onChange={(e) => setRamGib(Number(e.target.value))}
-              />
-            </label>
+            <div className="vm-resize-grid">
+              <label className="vm-field">
+                <span className="vm-field-label">{vmText.vcpu}</span>
+                <input
+                  className="vm-input vm-input-num"
+                  type="number"
+                  min={1}
+                  max={64}
+                  value={vcpu}
+                  onChange={(e) => setVcpu(Number(e.target.value))}
+                />
+              </label>
+              <label className="vm-field">
+                <span className="vm-field-label">{vmText.ramGib}</span>
+                <input
+                  className="vm-input vm-input-num"
+                  type="number"
+                  min={1}
+                  max={256}
+                  value={ramGib}
+                  onChange={(e) => setRamGib(Number(e.target.value))}
+                />
+              </label>
+            </div>
             <button
               type="button"
               className="small"
@@ -309,9 +346,10 @@ export function VmPanel({ sessionId }: { sessionId: string }) {
             >
               {vmText.applyResize}
             </button>
-            <label>
-              {vmText.preset}
+            <label className="vm-field">
+              <span className="vm-field-label">{vmText.preset}</span>
               <select
+                className="vm-select"
                 value={preset}
                 onChange={(e) => setPreset(e.target.value as VmNetworkPreset)}
               >

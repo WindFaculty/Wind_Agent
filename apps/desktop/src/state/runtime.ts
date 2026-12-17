@@ -9,7 +9,8 @@ import type { HostClient } from "../ipc/host";
 import { getHost } from "../ipc/host";
 import { vi } from "../i18n/vi";
 import { useBrowserStore } from "./browserStore";
-import { useCatalogStore } from "./catalogStore";
+import { disabledKeys, useCatalogStore } from "./catalogStore";
+import { modelRefKey } from "../features/models/autoModel";
 import { useHostStore } from "./hostStore";
 import { useManagerStore } from "./managerStore";
 import { useReviewStore } from "./reviewStore";
@@ -219,9 +220,13 @@ export async function ensureTree(workspaceId: string, path: string): Promise<voi
 }
 
 function defaultModel(): ModelRef | null {
-  const preferred = useSettingsStore.getState().settings.default_model;
-  if (preferred) return preferred;
-  const model = useCatalogStore.getState().models[0];
+  const settings = useSettingsStore.getState().settings;
+  const preferred = settings.default_model;
+  const models = useCatalogStore.getState().models;
+  const disabled = disabledKeys(models, settings);
+  if (preferred && !disabled.has(modelRefKey(preferred)) &&
+    (preferred.provider_id === "auto" || models.some(m => modelRefKey(m) === modelRefKey(preferred)))) return preferred;
+  const model = models.find(m => !disabled.has(modelRefKey(m)));
   return model ? { provider_id: model.provider_id, model_id: model.model_id } : null;
 }
 
@@ -296,6 +301,22 @@ export async function sendPrompt(
     ...(modelRef === undefined ? {} : { model_ref: modelRef }),
   });
   return result.turn_id;
+}
+
+export async function steerSession(
+  sessionId: string,
+  content: ContentBlock[],
+): Promise<boolean> {
+  const session = useSessionStore.getState().sessions[sessionId];
+  const turnId = session?.currentTurnId;
+  if (!turnId) return false;
+  const result = await activeHost().call("session/steer", {
+    session_id: sessionId,
+    turn_id: turnId,
+    client_request_id: crypto.randomUUID(),
+    content,
+  });
+  return result.accepted;
 }
 
 export async function cancelSession(sessionId: string): Promise<void> {

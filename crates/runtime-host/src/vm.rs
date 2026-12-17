@@ -8,20 +8,27 @@
 //! guest qua `.windagent/gateway.json` trong `work\`); nhập thay đổi về
 //! workspace thật là hành động người dùng chủ động bấm nút.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::future::BoxFuture;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, oneshot};
 use tokio_util::sync::CancellationToken;
+use windagent_agent::exec::{OutputPreview, PROGRESS_INTERVAL, TAIL_BYTES};
 use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
 use windagent_gateway::loopback::{LoopbackLease, LoopbackRun};
-use windagent_protocol::v3::{ErrorCode, HostSettings, ModelRef, SessionId, TurnId, VmSettings};
+use windagent_protocol::v3::{
+    ErrorCode, HostSettings, ModelRef, SafeU64, SessionId, ToolCallId, TurnId, VmDiffResult,
+    VmExecInfo, VmFileChange, VmFileChangeKind, VmSettings, VmSyncDirection, VmSyncEntry,
+    VmSyncTrigger,
+};
 use windagent_vm::{
-    QuotaDecision, ShareSpec, VmManager, VmNetworkPreset, VmRoot, VmSpec, VmState,
-    saved::GUEST_WORK_TARGET,
+    ExecCommand, ExecCommandResult, ExecHooks, QuotaDecision, ShareSpec, VmManager,
+    VmNetworkPreset, VmRoot, VmSpec, VmState, VmStatus, WorkChangeKind, saved::GUEST_WORK_TARGET,
 };
 
 use crate::actors::SessionActor;
@@ -33,6 +40,235 @@ pub const GUEST_GATEWAY_HOST: &str = "10.0.0.1";
 /// Thư mục/thân cây bị bỏ qua khi mirror workspace → `work\` (build nặng
 /// nằm ở scratch phía guest; `.git` chỉ chép ở lần staged đầu tiên).
 const MIRROR_SKIP_DIRS: &[&str] = &["target", "node_modules", ".windagent"];
+/// Hạn chờ phản hồi điều khiển exec (hủy/stdin) từ vòng blocking.
+const EXEC_CONTROL_TIMEOUT: Duration = Duration::from_secs(15);
+/// Hạn tối đa cho yêu cầu ghi stdin (tôn trọng flow control của guest).
+const EXEC_STDIN_DEADLINE: Duration = Duration::from_secs(10);
+
+/// Yêu cầu điều khiển gửi từ handler async vào vòng exec đang chạy.
+enum ExecRequest {
+    Cancel {
+        reply: oneshot::Sender<bool>,
+    },
+    Stdin {
+        data: Vec<u8>,
+        close: bool,
+        deadline: Instant,
+        reply: oneshot::Sender<Result<(usize, bool), String>>,
+    },
+}
+
+/// Giữ phản hồi của yêu cầu điều khiển cho tới khi vòng exec trả kết quả.
+enum PendingReply {
+    Cancel(oneshot::Sender<bool>),
+    Stdin(oneshot::Sender<Result<(usize, bool), String>>),
+}
+
+/// Dữ liệu đăng ký một exec mới.
+struct NewExec {
+    owner_session_id: String,
+    session_id: SessionId,
+    tool_call_id: Option<ToolCallId>,
+    command: String,
+    cwd_guest: String,
+    started_ms: u64,
+}
+
+#[derive(Clone)]
+struct VmExecEntry {
+    owner_session_id: String,
+    seq: u64,
+    info: VmExecInfo,
+    control: tokio::sync::mpsc::UnboundedSender<ExecRequest>,
+}
+
+/// Sổ đăng ký exec đang chạy theo VM (phiên sở hữu máy ảo).
+#[derive(Clone)]
+struct ExecRegistry {
+    inner: Arc<StdMutex<ExecRegistryInner>>,
+}
+
+struct ExecRegistryInner {
+    next_seq: u64,
+    entries: HashMap<String, VmExecEntry>,
+    /// Mã các exec đã kết thúc gần đây (giới hạn nhỏ) để `exec_cancel`/
+    /// `exec_stdin` trả "đã kết thúc" thay vì `NotFound` cho id hợp lệ.
+    ended: VecDeque<(String, String)>,
+}
+
+const ENDED_EXEC_HISTORY: usize = 1024;
+
+/// RAII gỡ đăng ký khi vòng exec kết thúc (kể cả panic/error).
+struct ExecGuard {
+    registry: ExecRegistry,
+    exec_id: String,
+}
+
+impl Drop for ExecGuard {
+    fn drop(&mut self) {
+        self.registry.remove(&self.exec_id);
+    }
+}
+
+impl ExecRegistry {
+    fn new() -> Self {
+        Self {
+            inner: Arc::new(StdMutex::new(ExecRegistryInner {
+                next_seq: 0,
+                entries: HashMap::new(),
+                ended: VecDeque::new(),
+            })),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, ExecRegistryInner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn register(
+        &self,
+        new_exec: NewExec,
+    ) -> (
+        String,
+        tokio::sync::mpsc::UnboundedReceiver<ExecRequest>,
+        ExecGuard,
+    ) {
+        let (control, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let mut inner = self.lock();
+        inner.next_seq += 1;
+        let seq = inner.next_seq;
+        let exec_id = format!("exec-{}-{seq}", std::process::id());
+        let info = VmExecInfo {
+            exec_id: exec_id.clone(),
+            session_id: new_exec.session_id,
+            tool_call_id: new_exec.tool_call_id,
+            command: new_exec.command,
+            cwd_guest: new_exec.cwd_guest,
+            started_ms: SafeU64::saturating(new_exec.started_ms),
+            stdin_open: true,
+        };
+        inner.entries.insert(
+            exec_id.clone(),
+            VmExecEntry {
+                owner_session_id: new_exec.owner_session_id,
+                seq,
+                info,
+                control,
+            },
+        );
+        (
+            exec_id.clone(),
+            receiver,
+            ExecGuard {
+                registry: self.clone(),
+                exec_id,
+            },
+        )
+    }
+
+    fn remove(&self, exec_id: &str) {
+        let mut inner = self.lock();
+        if let Some(entry) = inner.entries.remove(exec_id) {
+            inner
+                .ended
+                .push_back((entry.info.exec_id, entry.owner_session_id));
+            while inner.ended.len() > ENDED_EXEC_HISTORY {
+                inner.ended.pop_front();
+            }
+        }
+    }
+
+    fn was_ended(&self, owner_session_id: &str, exec_id: &str) -> bool {
+        self.lock()
+            .ended
+            .iter()
+            .any(|(id, owner)| id == exec_id && owner == owner_session_id)
+    }
+
+    fn list(&self, owner_session_id: &str) -> Vec<VmExecInfo> {
+        let inner = self.lock();
+        let mut entries: Vec<&VmExecEntry> = inner
+            .entries
+            .values()
+            .filter(|entry| entry.owner_session_id == owner_session_id)
+            .collect();
+        entries.sort_by_key(|entry| (entry.info.started_ms.get(), entry.seq));
+        entries
+            .into_iter()
+            .map(|entry| entry.info.clone())
+            .collect()
+    }
+
+    fn find_control(
+        &self,
+        owner_session_id: &str,
+        exec_id: &str,
+    ) -> Option<tokio::sync::mpsc::UnboundedSender<ExecRequest>> {
+        self.lock()
+            .entries
+            .get(exec_id)
+            .filter(|entry| entry.owner_session_id == owner_session_id)
+            .map(|entry| entry.control.clone())
+    }
+
+    fn set_stdin_open(&self, owner_session_id: &str, exec_id: &str, stdin_open: bool) {
+        let mut inner = self.lock();
+        if let Some(entry) = inner.entries.get_mut(exec_id)
+            && entry.owner_session_id == owner_session_id
+        {
+            entry.info.stdin_open = stdin_open;
+        }
+    }
+}
+
+/// Đuôi output gần nhất cho preview trực tiếp (cùng kích thước `TAIL_BYTES`
+/// và nhịp `PROGRESS_INTERVAL` với đường host).
+struct LiveTail {
+    tail: VecDeque<u8>,
+    total_bytes: u64,
+    next_emit: Instant,
+}
+
+impl LiveTail {
+    fn new(now: Instant) -> Self {
+        Self {
+            tail: VecDeque::with_capacity(TAIL_BYTES),
+            total_bytes: 0,
+            next_emit: now + PROGRESS_INTERVAL,
+        }
+    }
+
+    fn push(&mut self, bytes: &[u8]) {
+        self.total_bytes = self.total_bytes.saturating_add(bytes.len() as u64);
+        for byte in bytes {
+            if self.tail.len() == TAIL_BYTES {
+                self.tail.pop_front();
+            }
+            self.tail.push_back(*byte);
+        }
+    }
+
+    fn tick(&mut self, now: Instant) -> Option<OutputPreview> {
+        if now < self.next_emit {
+            return None;
+        }
+        self.next_emit = now + PROGRESS_INTERVAL;
+        let bytes: Vec<u8> = self.tail.iter().copied().collect();
+        Some(OutputPreview {
+            tail: String::from_utf8_lossy(&bytes).into_owned(),
+            total_bytes: self.total_bytes,
+        })
+    }
+}
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
 
 /// Dịch vụ máy ảo dùng chung cho toàn host.
 pub struct VmService {
@@ -47,6 +283,46 @@ pub struct VmService {
     /// tệp của nhau qua đồng bộ. Hệ quả đã ghi tài liệu: lệnh trong một VM
     /// chạy tuần tự.
     exec_locks: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    /// Sổ đăng ký các lệnh đang chạy trong VM (V6): dùng mutex đồng bộ vì
+    /// vòng exec blocking đăng ký/gỡ trực tiếp.
+    exec_registry: ExecRegistry,
+    /// Nhật ký đồng bộ trong bộ nhớ theo phiên (tối đa 500 mục, mới nhất giữ).
+    sync_logs: SyncLog,
+}
+
+/// Số mục tối đa của nhật ký đồng bộ mỗi phiên.
+const SYNC_LOG_CAP: usize = 500;
+
+/// Vòng đệm nhật ký đồng bộ theo phiên (mới nhất ở cuối, đọc ra mới trước).
+#[derive(Default)]
+struct SyncLog {
+    by_session: std::sync::Mutex<HashMap<String, VecDeque<VmSyncEntry>>>,
+}
+
+impl SyncLog {
+    fn push(&self, session_id: &str, entry: VmSyncEntry) {
+        let mut map = self.by_session.lock().expect("sync log poisoned");
+        let ring = map.entry(session_id.to_string()).or_default();
+        if ring.len() >= SYNC_LOG_CAP {
+            ring.pop_front();
+        }
+        ring.push_back(entry);
+    }
+
+    fn entries(&self, session_id: &str, limit: usize) -> Vec<VmSyncEntry> {
+        let map = self.by_session.lock().expect("sync log poisoned");
+        let Some(ring) = map.get(session_id) else {
+            return Vec::new();
+        };
+        ring.iter().rev().take(limit).cloned().collect()
+    }
+
+    fn clear(&self, session_id: &str) {
+        self.by_session
+            .lock()
+            .expect("sync log poisoned")
+            .remove(session_id);
+    }
 }
 
 impl VmService {
@@ -58,6 +334,8 @@ impl VmService {
             quota_tasks: Mutex::new(HashMap::new()),
             notices: Arc::new(Mutex::new(HashMap::new())),
             exec_locks: Arc::new(Mutex::new(HashMap::new())),
+            sync_logs: SyncLog::default(),
+            exec_registry: ExecRegistry::new(),
         }
     }
 
@@ -91,6 +369,30 @@ impl VmService {
     #[must_use]
     pub fn manager(&self) -> &Arc<VmManager> {
         &self.manager
+    }
+
+    /// Danh sách tiến trình trong guest cho `vm/processes`. Guest chỉ chạy
+    /// một execution một lúc và mở phiên điều khiển thứ hai có thể kết thúc
+    /// lệnh đang chạy (nvx `4.4.3 Session Semantics`), nên chỉ probe khi lấy
+    /// được ngay khóa VM (không có exec hay đồng bộ nào đang chạy) và giữ khóa
+    /// suốt lần probe. Khóa đang bận → `Ok(None)`.
+    pub async fn probe_processes(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<Vec<windagent_vm::ProcessInfo>>, windagent_vm::VmError> {
+        let lock = self.vm_lock(session_id).await;
+        let Ok(_guard) = lock.try_lock() else {
+            return Ok(None);
+        };
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        tokio::task::spawn_blocking(move || manager.probe_processes(&sid))
+            .await
+            .map_err(|e| windagent_vm::VmError::Nvx {
+                kind: None,
+                message: format!("tác vụ probe tiến trình bị hủy: {e}"),
+            })?
+            .map(Some)
     }
 
     /// Đặc tả hiệu lực cho một phiên: ghi đè của phiên thắng cấu hình host.
@@ -278,13 +580,11 @@ impl VmService {
         let sid = actor.session.id().as_str().to_string();
         let lock = self.vm_lock(&sid).await;
         let _guard = lock.lock().await;
-        let manager = Arc::clone(&self.manager);
-        let ws_root = ws_root.to_path_buf();
-        let result =
-            tokio::task::spawn_blocking(move || merge_and_push_sync(&manager, &sid, &ws_root))
-                .await;
-        if let Err(e) = result {
-            eprintln!("windagent-runtime-host: đồng bộ đầu lượt vào VM lỗi: {e:?}");
+        if let Err(e) = self
+            .sync_host_to_vm(&sid, &ws_root, VmSyncTrigger::TurnStart)
+            .await
+        {
+            eprintln!("windagent-runtime-host: đồng bộ đầu lượt vào VM lỗi: {e}");
         }
     }
 
@@ -297,13 +597,8 @@ impl VmService {
         let sid = actor.session.id().as_str().to_string();
         let lock = self.vm_lock(&sid).await;
         let _guard = lock.lock().await;
-        let manager = Arc::clone(&self.manager);
-        let result = tokio::task::spawn_blocking(move || {
-            manager.sync_guest_to_work(&sid).map_err(|e| e.to_string())
-        })
-        .await;
-        if let Err(e) = result {
-            eprintln!("windagent-runtime-host: đồng bộ cuối lượt từ VM lỗi: {e:?}");
+        if let Err(e) = self.sync_vm_to_work(&sid, VmSyncTrigger::TurnEnd).await {
+            eprintln!("windagent-runtime-host: đồng bộ cuối lượt từ VM lỗi: {e}");
         }
     }
 
@@ -347,14 +642,139 @@ impl VmService {
         self.notices.lock().await.remove(session_id);
         // P4: gỡ cả mục khóa exec để map không rò rỉ theo thời gian.
         self.exec_locks.lock().await.remove(session_id);
+        self.sync_logs.clear(session_id);
         if let Some(lease) = self.leases.lock().await.remove(session_id) {
             lease.release().await;
         }
     }
 
+    /// Trạng thái máy ảo của các phiên ứng viên, giữ nguyên thứ tự (khung
+    /// "Máy ảo" của thanh hoạt động). Một phiên được coi là chạy trong máy ảo
+    /// khi backend VM đang gắn trong bộ nhớ (`attached`, kể cả máy ảo chưa
+    /// boot) hoặc đã có bản ghi `vm.json` trên đĩa; phiên khác bị bỏ qua.
+    /// Không boot gì; lỗi đọc trạng thái thành mục `Error` có thông điệp.
+    pub async fn list_sessions(&self, candidates: Vec<(String, bool)>) -> Vec<VmStatus> {
+        let manager = Arc::clone(&self.manager);
+        let statuses = tokio::task::spawn_blocking(move || {
+            candidates
+                .into_iter()
+                .filter_map(|(sid, attached)| {
+                    let has_record = manager.record(&sid).ok().flatten().is_some();
+                    if !attached && !has_record {
+                        return None;
+                    }
+                    Some(manager.status(&sid).unwrap_or_else(|e| VmStatus {
+                        session_id: sid.clone(),
+                        state: VmState::Error,
+                        pid: None,
+                        cpu_percent: None,
+                        ram_bytes: None,
+                        scratch_used_bytes: None,
+                        work_used_bytes: None,
+                        preset: VmNetworkPreset::Default,
+                        root: false,
+                        message: Some(e.to_string()),
+                    }))
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        let notices = self.notices.lock().await;
+        statuses
+            .into_iter()
+            .map(|mut st| {
+                if let Some(notice) = notices.get(&st.session_id) {
+                    st.message = Some(match st.message.take() {
+                        Some(existing) => format!("{notice} ({existing})"),
+                        None => notice.clone(),
+                    });
+                }
+                st
+            })
+            .collect()
+    }
+
     /// Thông báo nghiệp vụ hiện tại của phiên (quota kill…), nếu có.
     pub async fn notice(&self, session_id: &str) -> Option<String> {
         self.notices.lock().await.get(session_id).cloned()
+    }
+
+    /// Danh sách exec đang chạy của VM thuộc `owner_session_id`, cũ trước.
+    #[must_use]
+    pub fn list_execs(&self, owner_session_id: &str) -> Vec<VmExecInfo> {
+        self.exec_registry.list(owner_session_id)
+    }
+
+    /// Hủy riêng một lệnh đang chạy. `NotFound` nếu không có exec đó hoặc
+    /// thuộc VM khác; `false` nếu lệnh đã kết thúc trước khi yêu cầu tới.
+    pub async fn cancel_exec(
+        &self,
+        owner_session_id: &str,
+        exec_id: &str,
+    ) -> Result<bool, ErrorCode> {
+        let Some(control) = self.exec_registry.find_control(owner_session_id, exec_id) else {
+            if self.exec_registry.was_ended(owner_session_id, exec_id) {
+                return Ok(false);
+            }
+            return Err(ErrorCode::NotFound);
+        };
+        let (reply, rx) = oneshot::channel();
+        if control.send(ExecRequest::Cancel { reply }).is_err() {
+            return Ok(false);
+        }
+        match tokio::time::timeout(EXEC_CONTROL_TIMEOUT, rx).await {
+            Ok(Ok(cancelled)) => Ok(cancelled),
+            Ok(Err(_)) => Ok(false),
+            Err(_) => Err(ErrorCode::Internal),
+        }
+    }
+
+    /// Ghi dữ liệu UTF-8 vào stdin của một lệnh đang chạy (và gửi EOF nếu
+    /// `close`). Trả `(số byte đã nhận, stdin còn mở)`.
+    pub async fn exec_stdin(
+        &self,
+        owner_session_id: &str,
+        exec_id: &str,
+        data: String,
+        close: bool,
+    ) -> Result<(u64, bool), ErrorCode> {
+        let Some(control) = self.exec_registry.find_control(owner_session_id, exec_id) else {
+            if self.exec_registry.was_ended(owner_session_id, exec_id) {
+                return Ok((0, false));
+            }
+            return Err(ErrorCode::NotFound);
+        };
+        let deadline = Instant::now() + EXEC_STDIN_DEADLINE;
+        let (reply, rx) = oneshot::channel();
+        if control
+            .send(ExecRequest::Stdin {
+                data: data.into_bytes(),
+                close,
+                deadline,
+                reply,
+            })
+            .is_err()
+        {
+            return Ok((0, false));
+        }
+        match tokio::time::timeout(EXEC_CONTROL_TIMEOUT, rx).await {
+            Ok(Ok(Ok((accepted, stdin_open)))) => {
+                self.exec_registry
+                    .set_stdin_open(owner_session_id, exec_id, stdin_open);
+                Ok((accepted as u64, stdin_open))
+            }
+            Ok(Ok(Err(error))) => {
+                eprintln!("windagent-runtime-host: ghi stdin VM lỗi: {error}");
+                Err(ErrorCode::Internal)
+            }
+            Ok(Err(_)) => {
+                self.exec_registry
+                    .set_stdin_open(owner_session_id, exec_id, false);
+                Ok((0, false))
+            }
+            Err(_) => Err(ErrorCode::Internal),
+        }
     }
 
     /// Đồng bộ trước mỗi exec (H2): hợp nhất host→work theo manifest rồi
@@ -364,26 +784,137 @@ impl VmService {
         session_id: &str,
         workspace_root: &Path,
     ) -> Result<(), String> {
-        let manager = Arc::clone(&self.manager);
-        let sid = session_id.to_string();
-        let ws_root = workspace_root.to_path_buf();
-        tokio::task::spawn_blocking(move || merge_and_push_sync(&manager, &sid, &ws_root))
+        self.sync_host_to_vm(session_id, workspace_root, VmSyncTrigger::Exec)
             .await
-            .map_err(|e| format!("tác vụ đồng bộ trước exec bị hủy: {e}"))?
     }
 
     /// Đồng bộ sau mỗi exec (H2): guest → `work\` để host nhìn thấy thay đổi
     /// mới nhất ngay trong cùng lượt (vm/status, import, lượt kế tiếp).
     async fn sync_after_exec(&self, session_id: &str) {
+        if let Err(e) = self.sync_vm_to_work(session_id, VmSyncTrigger::Exec).await {
+            eprintln!("windagent-runtime-host: đồng bộ sau exec từ VM lỗi: {e}");
+        }
+    }
+
+    /// Hợp nhất host→work→guest và ghi nhật ký đồng bộ (kể cả khi lỗi).
+    async fn sync_host_to_vm(
+        &self,
+        session_id: &str,
+        workspace_root: &Path,
+        trigger: VmSyncTrigger,
+    ) -> Result<(), String> {
+        let started = Instant::now();
         let manager = Arc::clone(&self.manager);
         let sid = session_id.to_string();
-        let result = tokio::task::spawn_blocking(move || {
-            manager.sync_guest_to_work(&sid).map_err(|e| e.to_string())
+        let ws_root = workspace_root.to_path_buf();
+        let result: Result<SyncOutcome, String> = match tokio::task::spawn_blocking(move || {
+            merge_and_push_sync(&manager, &sid, &ws_root)
         })
-        .await;
-        if let Err(e) = result {
-            eprintln!("windagent-runtime-host: đồng bộ sau exec từ VM lỗi: {e:?}");
+        .await
+        {
+            Ok(inner) => inner,
+            Err(e) => Err(format!("tác vụ đồng bộ vào VM bị hủy: {e}")),
+        };
+        match &result {
+            Ok(outcome) => self.record_sync(
+                session_id,
+                VmSyncDirection::HostToVm,
+                trigger,
+                outcome.files_changed,
+                outcome.files_deleted,
+                outcome.conflicts.clone(),
+                started.elapsed(),
+                None,
+            ),
+            Err(error) => self.record_sync(
+                session_id,
+                VmSyncDirection::HostToVm,
+                trigger,
+                0,
+                0,
+                Vec::new(),
+                started.elapsed(),
+                Some(error.clone()),
+            ),
         }
+        result.map(|_| ())
+    }
+
+    /// Đồng bộ guest→`work\` và ghi nhật ký đồng bộ (kể cả khi lỗi).
+    async fn sync_vm_to_work(
+        &self,
+        session_id: &str,
+        trigger: VmSyncTrigger,
+    ) -> Result<(), String> {
+        let started = Instant::now();
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let result: Result<SyncOutcome, String> = match tokio::task::spawn_blocking(move || {
+            sync_guest_to_work_with_counts(&manager, &sid)
+        })
+        .await
+        {
+            Ok(inner) => inner,
+            Err(e) => Err(format!("tác vụ đồng bộ từ VM bị hủy: {e}")),
+        };
+        match &result {
+            Ok(outcome) => self.record_sync(
+                session_id,
+                VmSyncDirection::VmToWork,
+                trigger,
+                outcome.files_changed,
+                outcome.files_deleted,
+                outcome.conflicts.clone(),
+                started.elapsed(),
+                None,
+            ),
+            Err(error) => self.record_sync(
+                session_id,
+                VmSyncDirection::VmToWork,
+                trigger,
+                0,
+                0,
+                Vec::new(),
+                started.elapsed(),
+                Some(error.clone()),
+            ),
+        }
+        result.map(|_| ())
+    }
+
+    /// Ghi một mục nhật ký đồng bộ cho phiên.
+    #[allow(clippy::too_many_arguments)]
+    fn record_sync(
+        &self,
+        session_id: &str,
+        direction: VmSyncDirection,
+        trigger: VmSyncTrigger,
+        files_changed: u64,
+        files_deleted: u64,
+        conflicts: Vec<String>,
+        duration: Duration,
+        error: Option<String>,
+    ) {
+        self.sync_logs.push(
+            session_id,
+            VmSyncEntry {
+                at_ms: SafeU64::saturating(now_ms()),
+                direction,
+                trigger,
+                files_changed: SafeU64::saturating(files_changed),
+                files_deleted: SafeU64::saturating(files_deleted),
+                conflicts,
+                duration_ms: SafeU64::saturating(duration_ms(duration)),
+                error,
+            },
+        );
+    }
+
+    /// Nhật ký đồng bộ của phiên, mới trước; `limit` được kẹp về 1..=500.
+    #[must_use]
+    pub fn sync_log(&self, session_id: &str, limit: u64) -> Vec<VmSyncEntry> {
+        let capped = usize::try_from(limit.clamp(1, SYNC_LOG_CAP as u64)).unwrap_or(100);
+        self.sync_logs.entries(session_id, capped)
     }
 
     fn write_gateway_file(&self, session_id: &SessionId) {
@@ -485,6 +1016,38 @@ impl VmService {
         session_id: &str,
         workspace: &Arc<windagent_workspace::Workspace>,
     ) -> Result<(u64, u64, Vec<String>), String> {
+        let started = Instant::now();
+        let result = self.import_from_work_inner(session_id, workspace).await;
+        match &result {
+            Ok((changed, deleted, conflicts)) => self.record_sync(
+                session_id,
+                VmSyncDirection::Import,
+                VmSyncTrigger::User,
+                *changed,
+                *deleted,
+                conflicts.clone(),
+                started.elapsed(),
+                None,
+            ),
+            Err(error) => self.record_sync(
+                session_id,
+                VmSyncDirection::Import,
+                VmSyncTrigger::User,
+                0,
+                0,
+                Vec::new(),
+                started.elapsed(),
+                Some(error.clone()),
+            ),
+        }
+        result
+    }
+
+    async fn import_from_work_inner(
+        &self,
+        session_id: &str,
+        workspace: &Arc<windagent_workspace::Workspace>,
+    ) -> Result<(u64, u64, Vec<String>), String> {
         let manager = Arc::clone(&self.manager);
         let sid = session_id.to_string();
         let sid_for_mark = sid.clone();
@@ -552,6 +1115,42 @@ impl VmService {
         path: &str,
         keep_guest: bool,
     ) -> Result<bool, String> {
+        let started = Instant::now();
+        let result = self
+            .resolve_conflict_inner(session_id, workspace, path, keep_guest)
+            .await;
+        match &result {
+            Ok(outcome) => self.record_sync(
+                session_id,
+                VmSyncDirection::Resolve,
+                VmSyncTrigger::User,
+                outcome.files_changed,
+                outcome.files_deleted,
+                Vec::new(),
+                started.elapsed(),
+                None,
+            ),
+            Err(error) => self.record_sync(
+                session_id,
+                VmSyncDirection::Resolve,
+                VmSyncTrigger::User,
+                0,
+                0,
+                Vec::new(),
+                started.elapsed(),
+                Some(error.clone()),
+            ),
+        }
+        result.map(|outcome| outcome.resolved)
+    }
+
+    async fn resolve_conflict_inner(
+        &self,
+        session_id: &str,
+        workspace: &Arc<windagent_workspace::Workspace>,
+        path: &str,
+        keep_guest: bool,
+    ) -> Result<ResolveOutcome, String> {
         if !safe_relative_path(path) {
             return Err(format!("đường dẫn xung đột không hợp lệ: {path}"));
         }
@@ -596,8 +1195,14 @@ impl VmService {
                 ..
             } = built;
             if copied.is_empty() && deleted.is_empty() {
-                return Ok(false);
+                return Ok(ResolveOutcome {
+                    resolved: false,
+                    files_changed: 0,
+                    files_deleted: 0,
+                });
             }
+            let files_changed = copied.len() as u64;
+            let files_deleted = deleted.len() as u64;
             let changeset = draft.build().map_err(|e| e.to_string())?;
             workspace
                 .commit(changeset)
@@ -611,7 +1216,11 @@ impl VmService {
             })
             .await
             .map_err(|e| format!("tác vụ đánh dấu giải quyết xung đột bị hủy: {e}"))??;
-            Ok(true)
+            Ok(ResolveOutcome {
+                resolved: true,
+                files_changed,
+                files_deleted,
+            })
         } else {
             // Giữ bản host: chép workspace → work\ (hoặc xóa work nếu host không có).
             let path_owned = path.to_string();
@@ -651,6 +1260,8 @@ impl VmService {
             })
             .await
             .map_err(|e| format!("tác vụ giữ bản host bị hủy: {e}"))??;
+            let files_changed = result.len() as u64;
+            let files_deleted = u64::from(result.is_empty());
             let manager2 = Arc::clone(&self.manager);
             let sid2 = session_id.to_string();
             let rel2 = path.to_string();
@@ -667,9 +1278,235 @@ impl VmService {
             })
             .await
             .map_err(|e| format!("tác vụ đánh dấu giữ bản host bị hủy: {e}"))??;
-            Ok(true)
+            Ok(ResolveOutcome {
+                resolved: true,
+                files_changed,
+                files_deleted,
+            })
         }
     }
+
+    /// Xuất thay đổi guest → `work\` theo yêu cầu người dùng, trả số mục
+    /// thay đổi trong `work\` và ghi nhật ký đồng bộ (kể cả khi lỗi).
+    pub async fn export_to_work(&self, session_id: &str) -> Result<u64, windagent_vm::VmError> {
+        let started = Instant::now();
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let result = tokio::task::spawn_blocking(
+            move || -> Result<(u64, u64, u64, Vec<String>), windagent_vm::VmError> {
+                manager.sync_guest_to_work(&sid)?;
+                let changes = manager.work_changes(&sid).unwrap_or_default();
+                let total = changes.len() as u64;
+                let files_deleted = changes
+                    .iter()
+                    .filter(|change| change.kind == WorkChangeKind::Deleted)
+                    .count() as u64;
+                let files_changed = total.saturating_sub(files_deleted);
+                let conflicts = manager.manifest_conflicts(&sid);
+                Ok((total, files_changed, files_deleted, conflicts))
+            },
+        )
+        .await;
+        match &result {
+            Ok(Ok((_, changed, deleted, conflicts))) => self.record_sync(
+                session_id,
+                VmSyncDirection::Export,
+                VmSyncTrigger::User,
+                *changed,
+                *deleted,
+                conflicts.clone(),
+                started.elapsed(),
+                None,
+            ),
+            Ok(Err(e)) => {
+                let message = e.to_string();
+                eprintln!("windagent-runtime-host: xuất thay đổi VM về work lỗi: {message}");
+                self.record_sync(
+                    session_id,
+                    VmSyncDirection::Export,
+                    VmSyncTrigger::User,
+                    0,
+                    0,
+                    Vec::new(),
+                    started.elapsed(),
+                    Some(message),
+                );
+            }
+            Err(e) => {
+                let message = format!("tác vụ xuất VM bị hủy: {e}");
+                eprintln!("windagent-runtime-host: xuất thay đổi VM về work lỗi: {message}");
+                self.record_sync(
+                    session_id,
+                    VmSyncDirection::Export,
+                    VmSyncTrigger::User,
+                    0,
+                    0,
+                    Vec::new(),
+                    started.elapsed(),
+                    Some(message),
+                );
+            }
+        }
+        match result {
+            Ok(inner) => inner.map(|(total, _, _, _)| total),
+            Err(e) => Err(windagent_vm::VmError::Nvx {
+                kind: None,
+                message: format!("tác vụ xuất VM bị hủy: {e}"),
+            }),
+        }
+    }
+
+    /// Liệt kê thay đổi `work\` như một lần Import sẽ mang vào workspace, kèm
+    /// xung đột — chạy khô `import_plan` + `build_import_draft`, không ghi gì
+    /// và KHÔNG boot/đồng bộ máy ảo (đọc `work\` như lần đồng bộ gần nhất).
+    pub async fn changes_preview(
+        &self,
+        session_id: &str,
+        workspace: &Arc<windagent_workspace::Workspace>,
+    ) -> Result<Vec<VmFileChange>, String> {
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let sid_typed = windagent_protocol::v3::SessionId::from(session_id);
+        let ws_root = workspace.root().to_path_buf();
+        let ws_clone = Arc::clone(workspace);
+        tokio::task::spawn_blocking(move || -> Result<Vec<VmFileChange>, String> {
+            let paths = manager.paths(&sid).map_err(|e| e.to_string())?;
+            let work_dir = paths.work_dir();
+            if !work_dir.is_dir() {
+                return Ok(Vec::new());
+            }
+            let (plan, work_changes) = manager
+                .import_plan_with_changes(&sid, &ws_root)
+                .map_err(|e| e.to_string())?;
+            let work_kinds: HashMap<String, WorkChangeKind> = work_changes
+                .into_iter()
+                .map(|change| (change.path, change.kind))
+                .collect();
+            let built = build_import_draft(
+                &ws_clone,
+                sid_typed,
+                &work_dir,
+                &plan.to_copy,
+                &plan.to_delete,
+                plan.conflicts,
+            )?;
+            let host_exists = |rel: &str| {
+                ws_root
+                    .join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))
+                    .symlink_metadata()
+                    .map(|meta| {
+                        meta.is_file() && !meta.file_type().is_symlink() && !is_reparse(&meta)
+                    })
+                    .unwrap_or(false)
+            };
+            let guest_size = |rel: &str| -> Option<u64> {
+                let meta = std::fs::symlink_metadata(
+                    work_dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR)),
+                )
+                .ok()?;
+                if meta.file_type().is_symlink() || is_reparse(&meta) || !meta.is_file() {
+                    None
+                } else {
+                    Some(meta.len())
+                }
+            };
+            let mut files: Vec<VmFileChange> = Vec::new();
+            for rel in &built.copied {
+                let change = if host_exists(rel) {
+                    VmFileChangeKind::Modified
+                } else {
+                    VmFileChangeKind::Added
+                };
+                files.push(VmFileChange {
+                    path: rel.clone(),
+                    change,
+                    conflict: false,
+                    guest_size: guest_size(rel).map(SafeU64::saturating),
+                });
+            }
+            for rel in &built.deleted {
+                files.push(VmFileChange {
+                    path: rel.clone(),
+                    change: VmFileChangeKind::Deleted,
+                    conflict: false,
+                    guest_size: None,
+                });
+            }
+            for rel in &built.conflicts {
+                let change = match work_kinds.get(rel) {
+                    Some(WorkChangeKind::Added) => VmFileChangeKind::Added,
+                    Some(WorkChangeKind::Modified) => VmFileChangeKind::Modified,
+                    Some(WorkChangeKind::Deleted) => VmFileChangeKind::Deleted,
+                    None if guest_size(rel).is_some() => VmFileChangeKind::Modified,
+                    None => VmFileChangeKind::Deleted,
+                };
+                files.push(VmFileChange {
+                    path: rel.clone(),
+                    change,
+                    conflict: true,
+                    guest_size: guest_size(rel).map(SafeU64::saturating),
+                });
+            }
+            files.sort_by(|a, b| a.path.cmp(&b.path));
+            Ok(files)
+        })
+        .await
+        .map_err(|e| format!("tác vụ tính thay đổi VM bị hủy: {e}"))?
+    }
+
+    /// Nội dung hai phía cho một đường dẫn tương đối (workspace thật và
+    /// `work\`) để UI dựng diff; không đi theo symlink/reparse, cắt ở 1 MiB
+    /// hoặc báo nhị phân.
+    pub async fn diff_files(
+        &self,
+        session_id: &str,
+        workspace_root: &Path,
+        path: &str,
+    ) -> Result<VmDiffResult, ErrorCode> {
+        if !valid_diff_path(path) {
+            return Err(ErrorCode::InvalidParams);
+        }
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let ws_root = workspace_root.to_path_buf();
+        let rel = path.to_string();
+        tokio::task::spawn_blocking(move || build_vm_diff(&manager, &sid, &ws_root, &rel))
+            .await
+            .map_err(|e| {
+                eprintln!("windagent-runtime-host: tác vụ đọc diff VM bị hủy: {e}");
+                ErrorCode::Internal
+            })?
+            .map_err(|e| {
+                eprintln!("windagent-runtime-host: đọc diff VM lỗi: {e}");
+                ErrorCode::Internal
+            })
+    }
+}
+
+/// Kết quả một lần đồng bộ để ghi nhật ký.
+#[derive(Default)]
+struct SyncOutcome {
+    files_changed: u64,
+    files_deleted: u64,
+    conflicts: Vec<String>,
+}
+
+/// Kết quả giải quyết xung đột (kèm số mục đã đổi để ghi nhật ký).
+struct ResolveOutcome {
+    resolved: bool,
+    files_changed: u64,
+    files_deleted: u64,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+fn duration_ms(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Hợp nhất ba chiều host→`work\` rồi đẩy xuống guest, kèm xóa tường minh
@@ -680,10 +1517,15 @@ fn merge_and_push_sync(
     manager: &VmManager,
     session_id: &str,
     workspace_root: &Path,
-) -> Result<(), String> {
+) -> Result<SyncOutcome, String> {
     let report = manager
         .merge_host_into_work(session_id, workspace_root)
         .map_err(|e| e.to_string())?;
+    let outcome = SyncOutcome {
+        files_changed: report.copied_to_work.len() as u64,
+        files_deleted: report.deleted_from_work.len() as u64,
+        conflicts: report.conflicts.clone(),
+    };
     manager
         .sync_work_to_guest(session_id)
         .map_err(|e| e.to_string())?;
@@ -692,7 +1534,178 @@ fn merge_and_push_sync(
             .delete_in_guest(session_id, &report.deleted_from_work)
             .map_err(|e| e.to_string())?;
     }
-    Ok(())
+    Ok(outcome)
+}
+
+/// Đồng bộ guest → `work\` rồi đếm đúng những gì CHÍNH lần đồng bộ này đổi
+/// trong `work\` (chênh lệch hai ảnh chụp trước/sau), không phải tổng thay
+/// đổi đang chờ nhập — nên exec không đổi gì ghi 0. Xung đột chỉ phát sinh khi
+/// hợp nhất/nhập nên chiều này không ghi xung đột.
+fn sync_guest_to_work_with_counts(
+    manager: &VmManager,
+    session_id: &str,
+) -> Result<SyncOutcome, String> {
+    let before = manager
+        .work_tree_sig(session_id, None)
+        .map_err(|e| e.to_string())?;
+    manager
+        .sync_guest_to_work(session_id)
+        .map_err(|e| e.to_string())?;
+    let after = manager
+        .work_tree_sig(session_id, Some(&before))
+        .map_err(|e| e.to_string())?;
+    let mut files_changed = 0u64;
+    let mut files_deleted = 0u64;
+    for change in windagent_vm::manifest::diff_trees(&before, &after) {
+        match change.kind {
+            WorkChangeKind::Deleted => files_deleted += 1,
+            WorkChangeKind::Added | WorkChangeKind::Modified => files_changed += 1,
+        }
+    }
+    Ok(SyncOutcome {
+        files_changed,
+        files_deleted,
+        conflicts: Vec::new(),
+    })
+}
+
+/// Đường dẫn hợp lệ cho `vm/diff`: dùng luật `safe_relative_path` hiện có và
+/// chặn thêm đường dẫn tuyệt đối/ổ đĩa, đoạn rỗng hay `.`, mọi đoạn `.git`
+/// (cả submodule) và `target`/`node_modules` ở gốc — không phân biệt hoa
+/// thường vì NTFS mặc định không phân biệt.
+fn valid_diff_path(name: &str) -> bool {
+    if name.is_empty()
+        || Path::new(name).is_absolute()
+        || name.starts_with('/')
+        || name.contains(':')
+        || !safe_relative_path(name)
+    {
+        return false;
+    }
+    name.split('/').enumerate().all(|(index, part)| {
+        !part.is_empty()
+            && part != "."
+            && !part.eq_ignore_ascii_case(".git")
+            && !(index == 0
+                && (part.eq_ignore_ascii_case("target")
+                    || part.eq_ignore_ascii_case("node_modules")))
+    })
+}
+
+/// Gốc và mọi thư mục trung gian từ `root` tới tệp `rel` đều là thư mục thật
+/// (không symlink/junction/reparse) — nếu không, đường dẫn có thể dẫn ra
+/// ngoài gốc (`work\` do guest kiểm soát). Thành phần chưa tồn tại thì dừng:
+/// phía đó coi như thiếu tệp.
+fn ancestors_are_plain_dirs(root: &Path, rel: &str) -> bool {
+    let mut current = root.to_path_buf();
+    let parts: Vec<&str> = rel.split('/').collect();
+    let mut dirs = vec![current.clone()];
+    for part in &parts[..parts.len().saturating_sub(1)] {
+        current.push(part);
+        dirs.push(current.clone());
+    }
+    for dir in dirs {
+        match std::fs::symlink_metadata(&dir) {
+            Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() && !is_reparse(&meta) => {}
+            Ok(_) => return false,
+            Err(_) => return true,
+        }
+    }
+    true
+}
+
+/// Giới hạn đọc nội dung một phía khi dựng diff (1 MiB).
+const DIFF_MAX_BYTES: u64 = 1024 * 1024;
+
+enum DiffSide {
+    Missing,
+    TooLarge,
+    Binary,
+    Text(String),
+}
+
+fn read_diff_side(path: &Path) -> Result<DiffSide, String> {
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(_) => return Ok(DiffSide::Missing),
+    };
+    if meta.file_type().is_symlink() || is_reparse(&meta) || !meta.is_file() {
+        return Ok(DiffSide::Missing);
+    }
+    if meta.len() > DIFF_MAX_BYTES {
+        return Ok(DiffSide::TooLarge);
+    }
+    let mut file = std::fs::File::open(path).map_err(|e| format!("mở tệp diff lỗi: {e}"))?;
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(DIFF_MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("đọc tệp diff lỗi: {e}"))?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > DIFF_MAX_BYTES {
+        return Ok(DiffSide::TooLarge);
+    }
+    if bytes.contains(&0) {
+        return Ok(DiffSide::Binary);
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(DiffSide::Text(text)),
+        Err(_) => Ok(DiffSide::Binary),
+    }
+}
+
+fn build_vm_diff(
+    manager: &VmManager,
+    session_id: &str,
+    workspace_root: &Path,
+    rel: &str,
+) -> Result<VmDiffResult, String> {
+    let paths = manager.paths(session_id).map_err(|e| e.to_string())?;
+    let work_dir = paths.work_dir();
+    let host_path = workspace_root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let guest_path = work_dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let host = if ancestors_are_plain_dirs(workspace_root, rel) {
+        read_diff_side(&host_path)?
+    } else {
+        DiffSide::Missing
+    };
+    let guest = if ancestors_are_plain_dirs(&work_dir, rel) {
+        read_diff_side(&guest_path)?
+    } else {
+        DiffSide::Missing
+    };
+    if matches!(host, DiffSide::TooLarge) || matches!(guest, DiffSide::TooLarge) {
+        return Ok(VmDiffResult {
+            path: rel.to_string(),
+            host_text: None,
+            guest_text: None,
+            binary: false,
+            too_large: true,
+        });
+    }
+    if matches!(host, DiffSide::Binary) || matches!(guest, DiffSide::Binary) {
+        return Ok(VmDiffResult {
+            path: rel.to_string(),
+            host_text: None,
+            guest_text: None,
+            binary: true,
+            too_large: false,
+        });
+    }
+    let host_text = match host {
+        DiffSide::Text(text) => Some(text),
+        _ => None,
+    };
+    let guest_text = match guest {
+        DiffSide::Text(text) => Some(text),
+        _ => None,
+    };
+    Ok(VmDiffResult {
+        path: rel.to_string(),
+        host_text,
+        guest_text,
+        binary: false,
+        too_large: false,
+    })
 }
 
 fn map_preset(p: windagent_protocol::v3::VmNetworkPreset) -> VmNetworkPreset {
@@ -762,22 +1775,103 @@ impl VmExec for VmSessionExec {
             self.service
                 .sync_before_exec(&self.session_id, &self.workspace_root)
                 .await?;
+            let service = Arc::clone(&self.service);
             let manager = Arc::clone(&self.service.manager);
+            let owner_session_id = self.session_id.clone();
+            let caller_session_id = request.session_id;
+            let tool_call_id = Some(request.tool_call_id);
+            let progress = request.progress;
             let sid = self.session_id.clone();
             let cwd_guest = self.guest_cwd(&request.cwd_host);
-            let command = request.command.clone();
+            let command = request.command;
             let timeout = request.timeout;
             // R2-4: sync_after chạy trên MỌI nhánh sau khi exec đã bắt đầu
             // (kể cả lỗi/cancel) để thay đổi guest không bị kẹt tới lượt sau.
-            let result = tokio::task::spawn_blocking(move || {
+            let result = tokio::task::spawn_blocking(move || -> Result<_, String> {
+                // A2: đăng ký exec đang chạy; `_registration` là RAII nên gỡ
+                // trên mọi đường thoát, kể cả panic.
+                let (_exec_id, mut receiver, _registration) =
+                    service.exec_registry.register(NewExec {
+                        owner_session_id,
+                        session_id: caller_session_id,
+                        tool_call_id,
+                        command: command.clone(),
+                        cwd_guest: cwd_guest.clone(),
+                        started_ms: now_epoch_ms(),
+                    });
                 let cancel2 = cancel.clone();
-                manager.exec(&sid, &command, &cwd_guest, timeout, &|| {
-                    cancel2.is_cancelled()
-                })
+                let cancelled = || cancel2.is_cancelled();
+                let live = RefCell::new(LiveTail::new(Instant::now()));
+                let replies: RefCell<HashMap<u64, PendingReply>> = RefCell::new(HashMap::new());
+                let mut next_control_id = 0u64;
+                let mut on_output = |_stderr: bool, chunk: &[u8]| {
+                    live.borrow_mut().push(chunk);
+                };
+                let mut on_tick = || {
+                    if let Some(preview) = live.borrow_mut().tick(Instant::now())
+                        && let Some(tx) = &progress
+                    {
+                        let _ = tx.try_send(preview);
+                    }
+                };
+                let mut poll_control = || -> Option<(u64, ExecCommand)> {
+                    match receiver.try_recv() {
+                        Ok(ExecRequest::Cancel { reply }) => {
+                            next_control_id += 1;
+                            let id = next_control_id;
+                            replies.borrow_mut().insert(id, PendingReply::Cancel(reply));
+                            Some((id, ExecCommand::Cancel))
+                        }
+                        Ok(ExecRequest::Stdin {
+                            data,
+                            close,
+                            deadline,
+                            reply,
+                        }) => {
+                            next_control_id += 1;
+                            let id = next_control_id;
+                            replies.borrow_mut().insert(id, PendingReply::Stdin(reply));
+                            Some((
+                                id,
+                                ExecCommand::Stdin {
+                                    data,
+                                    close,
+                                    deadline,
+                                },
+                            ))
+                        }
+                        Err(_) => None,
+                    }
+                };
+                let mut on_control_result = |id: u64, result: ExecCommandResult| {
+                    let pending = replies.borrow_mut().remove(&id);
+                    match (pending, result) {
+                        (
+                            Some(PendingReply::Cancel(reply)),
+                            ExecCommandResult::Cancel { cancelled },
+                        ) => {
+                            let _ = reply.send(cancelled);
+                        }
+                        (Some(PendingReply::Stdin(reply)), ExecCommandResult::Stdin { result }) => {
+                            let _ = reply.send(result);
+                        }
+                        _ => {}
+                    }
+                };
+                let mut hooks = ExecHooks {
+                    cancelled: &cancelled,
+                    on_output: &mut on_output,
+                    on_tick: &mut on_tick,
+                    poll_control: &mut poll_control,
+                    on_control_result: &mut on_control_result,
+                };
+                manager
+                    .exec_with(&sid, &command, &cwd_guest, timeout, &mut hooks)
+                    .map_err(|e| e.to_string())
             })
             .await
             .map_err(|e| format!("tác vụ exec VM bị hủy: {e}"))
-            .and_then(|r| r.map_err(|e| e.to_string()));
+            .and_then(|r| r);
             self.service.sync_after_exec(&self.session_id).await;
             let outcome = result?;
             Ok(VmExecOutcome {
@@ -787,6 +1881,7 @@ impl VmExec for VmSessionExec {
                 truncated: outcome.truncated,
                 timed_out: outcome.timed_out,
                 cancelled: outcome.cancelled,
+                user_cancelled: outcome.user_cancelled,
                 rejected: outcome.rejected,
                 duration: outcome.duration,
             })
@@ -1229,6 +2324,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn probe_tien_trinh_khong_mo_phien_dieu_khien_khi_vm_dang_ban() {
+        // Guest chỉ chạy một execution một lúc; mở phiên điều khiển thứ hai
+        // có thể kết thúc lệnh đang chạy. Khóa VM đang bị giữ (exec/đồng bộ)
+        // thì probe trả `None` ngay, không chạm tới VM.
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-vm-probe-busy-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let service = VmService::new(VmRoot::new(tmp.join("data")));
+        let sid = "g6probe1";
+        let lock = service.vm_lock(sid).await;
+        let guard = lock.lock().await;
+        assert!(
+            service.probe_processes(sid).await.expect("probe").is_none(),
+            "đang giữ khóa VM thì không được probe"
+        );
+        drop(guard);
+        // Rảnh: VM chưa từng chạy nên probe trả danh sách rỗng, không boot.
+        assert_eq!(
+            service.probe_processes(sid).await.expect("probe"),
+            Some(Vec::new())
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
     async fn delete_session_vm_xoa_thu_muc_vm_khi_phien_bi_xoa() {
         // G6 rò rỉ VM: xóa phiên phải kill + gỡ thư mục máy ảo (gồm scratch)
         // và dọn map theo phiên. Không cần WHP: bản ghi vm.json giả, không có
@@ -1283,5 +2408,654 @@ mod tests {
         // Không còn bản ghi: gọi lại là no-op, không lỗi.
         service.delete_session_vm(sid).await;
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn list_sessions_chi_giu_phien_co_ban_ghi_hoac_dang_gan_vm() {
+        // Khung "Máy ảo": phiên có vm.json (đã boot ít nhất một lần) hoặc
+        // đang gắn backend VM trong bộ nhớ được liệt kê, giữ thứ tự ứng
+        // viên; phiên chạy trên host bị bỏ qua. Không cần WHP: không có
+        // saved-vm.json nên trạng thái là NotCreated, không boot gì.
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-vm-list-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = VmRoot::new(tmp.join("data"));
+        let service = VmService::new(root.clone());
+        let recorded = "g6list1";
+        let paths = root.session_paths(recorded).expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let record = windagent_vm::VmSessionRecord {
+            session_id: recorded.to_string(),
+            spec: VmSpec {
+                root_workload: true,
+                network: VmNetworkPreset::Offline,
+                ..VmSpec::default()
+            },
+            network_desc: String::new(),
+            shares: Vec::new(),
+            share_specs: Vec::new(),
+            scratch_resized: false,
+        };
+        std::fs::write(
+            paths.vm_json(),
+            serde_json::to_vec_pretty(&record).expect("serialize record"),
+        )
+        .expect("write vm.json");
+        service
+            .notices
+            .lock()
+            .await
+            .insert(recorded.to_string(), "VM bị kill do vượt hạn".to_string());
+
+        let listed = service
+            .list_sessions(vec![
+                ("g6host".to_string(), false),
+                ("g6attached".to_string(), true),
+                (recorded.to_string(), false),
+            ])
+            .await;
+
+        let ids: Vec<&str> = listed.iter().map(|s| s.session_id.as_str()).collect();
+        assert_eq!(ids, ["g6attached", recorded]);
+        assert_eq!(listed[0].state, VmState::NotCreated);
+        assert_eq!(listed[1].state, VmState::NotCreated);
+        assert!(listed[1].root, "spec trong vm.json phải được phản ánh");
+        assert_eq!(listed[1].preset, VmNetworkPreset::Offline);
+        assert_eq!(
+            listed[1].message.as_deref(),
+            Some("VM bị kill do vượt hạn"),
+            "thông báo nghiệp vụ của phiên phải đi kèm"
+        );
+        assert!(
+            service.list_sessions(Vec::new()).await.is_empty(),
+            "không có ứng viên thì danh sách rỗng"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    fn test_tmp(tag: &str) -> PathBuf {
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-vm-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        tmp
+    }
+
+    fn sample_sync_entry(stamp: u64) -> VmSyncEntry {
+        VmSyncEntry {
+            at_ms: SafeU64::new(stamp),
+            direction: VmSyncDirection::HostToVm,
+            trigger: VmSyncTrigger::TurnStart,
+            files_changed: SafeU64::new(stamp),
+            files_deleted: SafeU64::new(0),
+            conflicts: Vec::new(),
+            duration_ms: SafeU64::new(1),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn sync_log_ring_giu_500_muc_moi_nhat_va_xoa_theo_phien() {
+        let log = SyncLog::default();
+        for i in 0..505u64 {
+            log.push("s1", sample_sync_entry(i));
+        }
+        let all = log.entries("s1", SYNC_LOG_CAP);
+        assert_eq!(all.len(), 500, "vòng đệm chỉ giữ 500 mục");
+        assert_eq!(all[0].at_ms.get(), 504, "mục mới nhất đứng đầu");
+        assert_eq!(all[499].at_ms.get(), 5, "mục cũ nhất còn lại");
+        log.push("s2", sample_sync_entry(1));
+        assert_eq!(log.entries("s2", 10).len(), 1);
+        log.clear("s1");
+        assert!(log.entries("s1", 10).is_empty());
+        assert_eq!(log.entries("s2", 10).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn sync_log_gioi_han_limit_va_cleanup_xoa_bo_dem() {
+        let tmp = test_tmp("sync-log-cleanup");
+        let service = VmService::new(VmRoot::new(tmp.clone()));
+        for i in 0..3u64 {
+            service.record_sync(
+                "s1",
+                VmSyncDirection::HostToVm,
+                VmSyncTrigger::TurnStart,
+                i,
+                0,
+                Vec::new(),
+                Duration::from_millis(3),
+                None,
+            );
+        }
+        assert_eq!(service.sync_log("s1", 100).len(), 3);
+        assert_eq!(service.sync_log("s1", 0).len(), 1, "limit kẹp dưới 1");
+        assert_eq!(service.sync_log("s1", 2).len(), 2);
+        assert_eq!(service.sync_log("s1", 1000).len(), 3);
+        let newest = service.sync_log("s1", 10);
+        assert_eq!(newest[0].files_changed.get(), 2);
+        service.cleanup_session("s1").await;
+        assert!(service.sync_log("s1", 10).is_empty());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn cac_diem_dong_bo_deu_ghi_nhat_ky_khong_can_whp() {
+        let tmp = test_tmp("sync-points");
+        let root = VmRoot::new(tmp.join("data"));
+        let service = VmService::new(root.clone());
+        let ws = tmp.join("ws");
+        std::fs::create_dir_all(&ws).expect("mkdir ws");
+        std::fs::write(ws.join("a.rs"), b"host-v1").expect("write ws");
+        let workspace = open_test_workspace(&ws, &tmp.join("profile"));
+        let paths = root.session_paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        mirror_tree(&ws, &paths.work_dir(), true).expect("mirror");
+        service.manager().stage_manifest("s1", &ws).expect("stage");
+        std::thread::sleep(Duration::from_millis(10));
+
+        // Không có saved-vm.json → mọi lần đẩy/đồng bộ guest đều lỗi nhưng
+        // nhật ký vẫn phải ghi đủ mục với direction/trigger đúng.
+        assert!(service.sync_before_exec("s1", &ws).await.is_err());
+        service.sync_after_exec("s1").await;
+        assert!(
+            service
+                .sync_host_to_vm("s1", &ws, VmSyncTrigger::TurnStart)
+                .await
+                .is_err()
+        );
+        assert!(
+            service
+                .sync_vm_to_work("s1", VmSyncTrigger::TurnEnd)
+                .await
+                .is_err()
+        );
+        assert!(service.import_from_work("s1", &workspace).await.is_err());
+        assert!(service.export_to_work("s1").await.is_err());
+        assert!(
+            service
+                .resolve_conflict("s1", &workspace, "a.rs", false)
+                .await
+                .expect("giữ bản host không cần VM")
+        );
+        assert!(
+            service
+                .resolve_conflict("s1", &workspace, "../evil", true)
+                .await
+                .is_err()
+        );
+
+        let entries = service.sync_log("s1", 100);
+        assert_eq!(entries.len(), 8, "{entries:?}");
+        let has = |direction: VmSyncDirection, trigger: VmSyncTrigger, failed: bool| {
+            entries.iter().any(|entry| {
+                entry.direction == direction
+                    && entry.trigger == trigger
+                    && entry.error.is_some() == failed
+            })
+        };
+        assert!(has(
+            VmSyncDirection::HostToVm,
+            VmSyncTrigger::TurnStart,
+            true
+        ));
+        assert!(has(VmSyncDirection::VmToWork, VmSyncTrigger::TurnEnd, true));
+        assert!(has(VmSyncDirection::HostToVm, VmSyncTrigger::Exec, true));
+        assert!(has(VmSyncDirection::VmToWork, VmSyncTrigger::Exec, true));
+        assert!(has(VmSyncDirection::Import, VmSyncTrigger::User, true));
+        assert!(has(VmSyncDirection::Export, VmSyncTrigger::User, true));
+        let resolved_ok = entries
+            .iter()
+            .find(|entry| entry.direction == VmSyncDirection::Resolve && entry.error.is_none())
+            .expect("giải quyết giữ bản host phải ghi nhật ký thành công");
+        assert_eq!(resolved_ok.trigger, VmSyncTrigger::User);
+        assert_eq!(resolved_ok.files_changed.get(), 1);
+        assert!(has(VmSyncDirection::Resolve, VmSyncTrigger::User, true));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn changes_preview_them_sua_xoa_va_xung_dot_khong_ghi_dia() {
+        let tmp = test_tmp("changes-preview");
+        let root = VmRoot::new(tmp.join("data"));
+        let service = VmService::new(root.clone());
+        let ws = tmp.join("ws");
+        std::fs::create_dir_all(&ws).expect("mkdir ws");
+        for (name, text) in [
+            ("keep.rs", "keep"),
+            ("mod.rs", "v1"),
+            ("del.rs", "v1"),
+            ("conflict.rs", "v1"),
+        ] {
+            std::fs::write(ws.join(name), text).expect("write ws");
+        }
+        let workspace = open_test_workspace(&ws, &tmp.join("profile"));
+        let paths = root.session_paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let work = paths.work_dir();
+        mirror_tree(&ws, &work, true).expect("mirror");
+        service.manager().stage_manifest("s1", &ws).expect("stage");
+        std::thread::sleep(Duration::from_millis(10));
+
+        std::fs::write(work.join("mod.rs"), b"v2-guest").expect("sửa guest");
+        std::fs::write(work.join("added.rs"), b"new-guest").expect("thêm guest");
+        std::fs::remove_file(work.join("del.rs")).expect("xóa guest");
+        std::fs::write(ws.join("conflict.rs"), b"host-edit").expect("sửa host");
+        std::fs::write(work.join("conflict.rs"), b"guest-edit").expect("sửa guest");
+
+        let files = service
+            .changes_preview("s1", &workspace)
+            .await
+            .expect("preview");
+        let names: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(
+            names,
+            ["added.rs", "conflict.rs", "del.rs", "mod.rs"],
+            "phải sắp theo đường dẫn"
+        );
+        let get = |name: &str| {
+            files
+                .iter()
+                .find(|file| file.path == name)
+                .unwrap_or_else(|| panic!("thiếu {name}"))
+        };
+        let added = get("added.rs");
+        assert_eq!(added.change, VmFileChangeKind::Added);
+        assert!(!added.conflict);
+        assert_eq!(added.guest_size.map(SafeU64::get), Some(9));
+        let modified = get("mod.rs");
+        assert_eq!(modified.change, VmFileChangeKind::Modified);
+        assert!(!modified.conflict);
+        assert_eq!(modified.guest_size.map(SafeU64::get), Some(8));
+        let deleted = get("del.rs");
+        assert_eq!(deleted.change, VmFileChangeKind::Deleted);
+        assert!(!deleted.conflict);
+        assert_eq!(deleted.guest_size, None);
+        let conflict = get("conflict.rs");
+        assert!(conflict.conflict);
+        assert_eq!(conflict.change, VmFileChangeKind::Modified);
+        assert_eq!(conflict.guest_size.map(SafeU64::get), Some(10));
+
+        // Chạy khô: workspace thật không bị đổi.
+        assert_eq!(
+            std::fs::read(ws.join("conflict.rs")).expect("read"),
+            b"host-edit"
+        );
+        assert_eq!(std::fs::read(ws.join("mod.rs")).expect("read"), b"v1");
+        assert!(ws.join("del.rs").is_file());
+        assert!(!ws.join("added.rs").exists());
+
+        let empty = service
+            .changes_preview("khong-co-vm", &workspace)
+            .await
+            .expect("phiên chưa có VM phải rỗng");
+        assert!(empty.is_empty());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn diff_khong_di_qua_junction_o_thu_muc_trung_gian() {
+        // `work\` do guest kiểm soát: một junction ở thư mục trung gian không
+        // được dẫn `vm/diff` ra đọc tệp ngoài gốc.
+        let tmp = test_tmp("diff-junction");
+        let root = VmRoot::new(tmp.join("data"));
+        let service = VmService::new(root.clone());
+        let ws = tmp.join("ws");
+        std::fs::create_dir_all(&ws).expect("mkdir ws");
+        let paths = root.session_paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let outside = tmp.join("outside");
+        std::fs::create_dir_all(&outside).expect("outside dir");
+        std::fs::write(outside.join("secret.txt"), "secret").expect("outside file");
+        let link = paths.work_dir().join("sub");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let status = std::process::Command::new("cmd")
+                .creation_flags(0x0800_0000)
+                .args([
+                    "/d",
+                    "/s",
+                    "/c",
+                    "mklink",
+                    "/J",
+                    &link.to_string_lossy(),
+                    &outside.to_string_lossy(),
+                ])
+                .status()
+                .expect("run mklink");
+            assert!(status.success(), "mklink /J must succeed on Windows");
+        }
+        #[cfg(not(windows))]
+        std::os::unix::fs::symlink(&outside, &link).expect("symlink");
+        let result = service
+            .diff_files("s1", &ws, "sub/secret.txt")
+            .await
+            .expect("diff");
+        assert!(
+            result.guest_text.is_none(),
+            "không được đọc tệp qua junction: {:?}",
+            result.guest_text
+        );
+        let _ = std::fs::remove_dir(&link);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn diff_tu_choi_duong_dan_xau_va_cat_nhi_phan_qua_lon_thieu_phia() {
+        let tmp = test_tmp("diff");
+        let root = VmRoot::new(tmp.join("data"));
+        let service = VmService::new(root.clone());
+        let ws = tmp.join("ws");
+        std::fs::create_dir_all(&ws).expect("mkdir ws");
+        let paths = root.session_paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let work = paths.work_dir();
+
+        std::fs::write(ws.join("normal.txt"), "host\n").expect("write");
+        std::fs::write(work.join("normal.txt"), "guest\n").expect("write");
+        std::fs::write(ws.join("only-host.txt"), "host-only").expect("write");
+        std::fs::write(work.join("only-work.txt"), "guest-only").expect("write");
+        std::fs::write(ws.join("nul.txt"), b"a\0b").expect("write");
+        std::fs::write(work.join("nul.txt"), b"a\0b").expect("write");
+        std::fs::write(work.join("raw.bin"), [0xffu8, 0xfe]).expect("write");
+        std::fs::write(ws.join("big.txt"), b"small").expect("write");
+        std::fs::write(work.join("big.txt"), vec![b'a'; 1024 * 1024 + 1]).expect("write big");
+
+        for bad in [
+            "../evil",
+            "a/../b",
+            ".git/config",
+            "/etc/passwd",
+            "C:/windows/win.ini",
+            "a//b",
+            "a/./b",
+            "target/x",
+            ".GIT/config",
+            "sub/.git/config",
+            "Node_Modules/x",
+            "",
+        ] {
+            assert!(
+                matches!(
+                    service.diff_files("s1", &ws, bad).await,
+                    Err(ErrorCode::InvalidParams)
+                ),
+                "phải từ chối đường dẫn: {bad:?}"
+            );
+        }
+
+        let normal = service
+            .diff_files("s1", &ws, "normal.txt")
+            .await
+            .expect("diff");
+        assert_eq!(normal.host_text.as_deref(), Some("host\n"));
+        assert_eq!(normal.guest_text.as_deref(), Some("guest\n"));
+        assert!(!normal.binary && !normal.too_large);
+
+        let host_only = service
+            .diff_files("s1", &ws, "only-host.txt")
+            .await
+            .expect("diff");
+        assert_eq!(host_only.host_text.as_deref(), Some("host-only"));
+        assert_eq!(host_only.guest_text, None);
+        let guest_only = service
+            .diff_files("s1", &ws, "only-work.txt")
+            .await
+            .expect("diff");
+        assert_eq!(guest_only.host_text, None);
+        assert_eq!(guest_only.guest_text.as_deref(), Some("guest-only"));
+
+        let nul = service
+            .diff_files("s1", &ws, "nul.txt")
+            .await
+            .expect("diff");
+        assert!(nul.binary);
+        assert!(!nul.too_large);
+        assert!(nul.host_text.is_none() && nul.guest_text.is_none());
+        let raw = service
+            .diff_files("s1", &ws, "raw.bin")
+            .await
+            .expect("diff");
+        assert!(raw.binary);
+        assert!(raw.host_text.is_none() && raw.guest_text.is_none());
+
+        let big = service
+            .diff_files("s1", &ws, "big.txt")
+            .await
+            .expect("diff");
+        assert!(big.too_large);
+        assert!(!big.binary);
+        assert!(big.host_text.is_none() && big.guest_text.is_none());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    fn test_service(name: &str) -> VmService {
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-vm-{name}-{}-{}",
+            std::process::id(),
+            now_epoch_ms()
+        ));
+        VmService::new(VmRoot::new(tmp))
+    }
+
+    fn register_fake(
+        service: &VmService,
+        owner: &str,
+        session: &str,
+        command: &str,
+        started_ms: u64,
+    ) -> (
+        String,
+        tokio::sync::mpsc::UnboundedReceiver<ExecRequest>,
+        ExecGuard,
+    ) {
+        service.exec_registry.register(NewExec {
+            owner_session_id: owner.to_string(),
+            session_id: SessionId::from(session),
+            tool_call_id: Some(ToolCallId::from("call-1")),
+            command: command.to_string(),
+            cwd_guest: "/tmp/work".to_string(),
+            started_ms,
+        })
+    }
+
+    #[tokio::test]
+    async fn exec_registry_dang_ky_danh_sach_va_go_dung_chu() {
+        let service = test_service("reg-list");
+        let (id_a, _rx_a, guard_a) = register_fake(&service, "s1", "s1", "sleep 2", 100);
+        let (id_b, _rx_b, _guard_b) = register_fake(&service, "s1", "sub-1", "sleep 1", 50);
+        let (_id_c, _rx_c, _guard_c) = register_fake(&service, "s2", "s2", "echo c", 10);
+        assert_ne!(id_a, id_b, "exec_id phải duy nhất");
+        let listed = service.list_execs("s1");
+        assert_eq!(listed.len(), 2, "{listed:?}");
+        assert_eq!(listed[0].exec_id, id_b, "cũ trước (started_ms nhỏ hơn)");
+        assert_eq!(listed[0].session_id, SessionId::from("sub-1"));
+        assert_eq!(listed[0].tool_call_id, Some(ToolCallId::from("call-1")));
+        assert_eq!(listed[0].cwd_guest, "/tmp/work");
+        assert!(listed.iter().all(|entry| entry.stdin_open));
+        assert_eq!(service.list_execs("s2").len(), 1);
+        drop(guard_a);
+        let listed = service.list_execs("s1");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].exec_id, id_b);
+    }
+
+    #[test]
+    fn exec_registry_go_dang_ky_khi_panic() {
+        let service = test_service("reg-panic");
+        let registry = service.exec_registry.clone();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _entry = registry.register(NewExec {
+                owner_session_id: "p1".to_string(),
+                session_id: SessionId::from("p1"),
+                tool_call_id: None,
+                command: "sleep 100".to_string(),
+                cwd_guest: "/tmp/work".to_string(),
+                started_ms: 1,
+            });
+            panic!("exec loop panics");
+        }));
+        assert!(result.is_err());
+        assert!(
+            service.list_execs("p1").is_empty(),
+            "guard RAII phải gỡ đăng ký khi panic"
+        );
+    }
+
+    #[tokio::test]
+    async fn exec_cancel_dinh_tuyen_dung_exec_va_bao_not_found() {
+        let service = test_service("cancel");
+        let (id1, mut rx1, _g1) = register_fake(&service, "s1", "s1", "cmd1", 1);
+        let (id2, mut rx2, _g2) = register_fake(&service, "s1", "s1", "cmd2", 2);
+        let (id_other, _rxo, _go) = register_fake(&service, "s2", "s2", "cmd3", 3);
+
+        let responder = tokio::spawn(async move {
+            match rx2.recv().await {
+                Some(ExecRequest::Cancel { reply }) => {
+                    let _ = reply.send(true);
+                }
+                _ => panic!("expected cancel on exec2"),
+            }
+        });
+        assert_eq!(service.cancel_exec("s1", &id2).await, Ok(true));
+        responder.await.expect("responder");
+        assert!(rx1.try_recv().is_err(), "exec1 không được nhận lệnh hủy");
+
+        // Sai VM / không tồn tại -> NotFound.
+        assert_eq!(
+            service.cancel_exec("s2", &id1).await,
+            Err(ErrorCode::NotFound)
+        );
+        assert_eq!(
+            service.cancel_exec("s1", &id_other).await,
+            Err(ErrorCode::NotFound)
+        );
+        assert_eq!(
+            service.cancel_exec("s1", "missing-exec").await,
+            Err(ErrorCode::NotFound)
+        );
+
+        // Exec đã chết (kênh đóng) -> cancelled:false.
+        let (id_dead, rx_dead, _gdead) = register_fake(&service, "s1", "s1", "dead", 4);
+        drop(rx_dead);
+        assert_eq!(service.cancel_exec("s1", &id_dead).await, Ok(false));
+
+        // Vòng exec đóng phản hồi giữa chừng -> cancelled:false.
+        let (id_closed, mut rx_closed, _gclosed) = register_fake(&service, "s1", "s1", "closed", 5);
+        let closer = tokio::spawn(async move {
+            match rx_closed.recv().await {
+                Some(ExecRequest::Cancel { reply }) => drop(reply),
+                _ => panic!("expected cancel"),
+            }
+        });
+        assert_eq!(service.cancel_exec("s1", &id_closed).await, Ok(false));
+        closer.await.expect("closer");
+
+        // Exec đã kết thúc và đã gỡ khỏi sổ: id hợp lệ -> cancelled:false,
+        // nhưng hỏi từ VM khác vẫn NotFound.
+        let (id_ended, rx_ended, guard_ended) = register_fake(&service, "s1", "s1", "ended", 6);
+        drop(rx_ended);
+        drop(guard_ended);
+        assert_eq!(service.cancel_exec("s1", &id_ended).await, Ok(false));
+        assert_eq!(
+            service.cancel_exec("s2", &id_ended).await,
+            Err(ErrorCode::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn exec_stdin_dinh_tuyen_va_cap_nhat_stdin_open() {
+        let service = test_service("stdin");
+        let (id1, mut rx1, _g1) = register_fake(&service, "s1", "s1", "cmd1", 1);
+        let (id2, mut rx2, _g2) = register_fake(&service, "s1", "s1", "cmd2", 2);
+        let responder = tokio::spawn(async move {
+            match rx2.recv().await {
+                Some(ExecRequest::Stdin {
+                    data, close, reply, ..
+                }) => {
+                    assert_eq!(data, b"hello\n");
+                    assert!(close);
+                    let _ = reply.send(Ok((data.len(), false)));
+                }
+                _ => panic!("expected stdin on exec2"),
+            }
+        });
+        assert_eq!(
+            service
+                .exec_stdin("s1", &id2, "hello\n".to_string(), true)
+                .await,
+            Ok((6, false))
+        );
+        responder.await.expect("responder");
+        assert!(rx1.try_recv().is_err(), "exec1 không được nhận stdin");
+        let listed = service.list_execs("s1");
+        let entry1 = listed
+            .iter()
+            .find(|entry| entry.exec_id == id1)
+            .expect("exec1");
+        let entry2 = listed
+            .iter()
+            .find(|entry| entry.exec_id == id2)
+            .expect("exec2");
+        assert!(entry1.stdin_open, "stdin exec1 còn mở");
+        assert!(!entry2.stdin_open, "stdin exec2 đã đóng");
+
+        assert_eq!(
+            service.exec_stdin("s2", &id1, "x".to_string(), false).await,
+            Err(ErrorCode::NotFound)
+        );
+        assert_eq!(
+            service
+                .exec_stdin("s1", "missing-exec", "x".to_string(), false)
+                .await,
+            Err(ErrorCode::NotFound)
+        );
+    }
+
+    #[test]
+    fn live_tail_chen_output_theo_thu_tu_va_gio_hoa_nhip() {
+        let start = Instant::now();
+        let mut tail = LiveTail::new(start);
+        tail.push(b"out-1\n");
+        tail.push(b"err-1\n");
+        tail.push(b"out-2\n");
+        assert!(
+            tail.tick(start + Duration::from_millis(100)).is_none(),
+            "chưa tới nhịp 250 ms"
+        );
+        let preview = tail
+            .tick(start + PROGRESS_INTERVAL)
+            .expect("phát preview đúng nhịp");
+        assert_eq!(preview.tail, "out-1\nerr-1\nout-2\n");
+        assert_eq!(preview.total_bytes, 18);
+        assert!(
+            tail.tick(start + PROGRESS_INTERVAL + Duration::from_millis(100))
+                .is_none(),
+            "không phát dày hơn 250 ms"
+        );
+        let later = tail.tick(start + PROGRESS_INTERVAL * 2).expect("chu kỳ kế");
+        assert_eq!(later.total_bytes, 18);
+    }
+
+    #[test]
+    fn live_tail_giu_dung_kich_thuoc_tail_bytes() {
+        let start = Instant::now();
+        let mut tail = LiveTail::new(start);
+        let big = vec![b'a'; TAIL_BYTES + 100];
+        tail.push(&big);
+        let preview = tail.tick(start + PROGRESS_INTERVAL).expect("preview");
+        assert_eq!(preview.tail.len(), TAIL_BYTES);
+        assert_eq!(preview.total_bytes, (TAIL_BYTES + 100) as u64);
     }
 }

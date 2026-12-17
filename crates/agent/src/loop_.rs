@@ -294,6 +294,12 @@ impl Session {
                     self.max_steps()
                 )));
             }
+            // G6 V6-B: chỉ dẫn người dùng gửi giữa lượt được ghi như tin nhắn
+            // người dùng bình thường trước lần gọi model kế tiếp.
+            for content in self.take_steers(turn_id)? {
+                self.persist_user_message(new_item_id(), turn_id, content)
+                    .await?;
+            }
             let tokens = self.estimated_tokens()?;
             let thresholds = self.thresholds();
             if tokens >= thresholds.prepare && tokens < thresholds.compact {
@@ -450,6 +456,13 @@ impl Session {
                     }
                     if end.tool_calls.is_empty() {
                         if !end.text_empty && !end.truncated {
+                            if self.steers_pending_or_close(turn_id)? {
+                                // Có chỉ dẫn chờ đọc: chưa kết thúc lượt, ghi lại
+                                // và gọi model thêm một bước như bình thường.
+                                empty_or_truncated_streak = 0;
+                                step += 1;
+                                continue;
+                            }
                             if let Some(plan) = self.take_turn_plan(turn_id) {
                                 self.record_plan_proposed(plan, Some(turn_id)).await?;
                             }

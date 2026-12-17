@@ -18,6 +18,8 @@ test("shell shortcut map covers the M2 keys", () => {
   expect(shortcutAction(key("h", { shiftKey: true }))).toBe("show-sessions");
   expect(shortcutAction(key("r", { shiftKey: true }))).toBe("show-review");
   expect(shortcutAction(key("l"))).toBe("focus-composer");
+  expect(shortcutAction(key("p"))).toBe("find-file");
+  expect(shortcutAction(key("p", { shiftKey: true }))).toBeNull();
   expect(shortcutAction(key("n"))).toBe("new-session");
   expect(shortcutAction(key("\\"))).toBe("split-right");
   expect(shortcutAction(key("w"))).toBe("close-tab");

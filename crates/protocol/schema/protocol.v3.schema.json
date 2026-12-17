@@ -1404,6 +1404,7 @@
         "session/load",
         "session/prompt",
         "session/cancel",
+        "session/steer",
         "session/set_model",
         "session/resume",
         "session/compact",
@@ -1488,7 +1489,16 @@
         "vm/export",
         "vm/delete",
         "vm/log",
-        "vm/resolve_conflict"
+        "vm/resolve_conflict",
+        "vm/list",
+        "vm/exec_list",
+        "vm/exec_cancel",
+        "vm/exec_stdin",
+        "vm/processes",
+        "vm/console",
+        "vm/changes",
+        "vm/diff",
+        "vm/sync_log"
       ],
       "type": "string"
     },
@@ -2690,6 +2700,20 @@
         },
         "default_model": {
           "$ref": "#/$defs/ModelRef"
+        },
+        "disabled_models": {
+          "description": "Provider-scoped exclusions. Keep entries in the catalog for re-enabling.",
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "enabled_paid_models": {
+          "description": "Explicit opt-ins for paid models and models without known pricing.",
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
         },
         "external_agents": {
           "items": {
@@ -5746,6 +5770,47 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "SessionSteerParams": {
+      "additionalProperties": false,
+      "description": "Chỉ dẫn thêm cho agent khi lượt `turn_id` đang chạy. Agent đưa chỉ dẫn vào\nnhư một tin nhắn người dùng trước lần gọi model kế tiếp; nếu lượt sắp kết\nthúc mà chỉ dẫn chưa được đọc, lượt tiếp tục thêm một lần gọi model.",
+      "properties": {
+        "client_request_id": {
+          "type": "string"
+        },
+        "content": {
+          "items": {
+            "$ref": "#/$defs/ContentBlock"
+          },
+          "type": "array"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "turn_id",
+        "client_request_id",
+        "content"
+      ],
+      "type": "object"
+    },
+    "SessionSteerResult": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted": {
+          "description": "`false` khi lượt đã kết thúc: UI gửi lại bằng `session/prompt`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "accepted"
+      ],
+      "type": "object"
+    },
     "SessionSummary": {
       "additionalProperties": false,
       "properties": {
@@ -7343,6 +7408,38 @@
       ],
       "type": "object"
     },
+    "VmChangesParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmChangesResult": {
+      "additionalProperties": false,
+      "properties": {
+        "computed_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "files": {
+          "description": "Sắp theo đường dẫn.",
+          "items": {
+            "$ref": "#/$defs/VmFileChange"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "files",
+        "computed_ms"
+      ],
+      "type": "object"
+    },
     "VmConflictChoice": {
       "description": "Lựa chọn giữ bản nào khi một đường dẫn xung đột đồng bộ ba chiều.",
       "oneOf": [
@@ -7357,6 +7454,38 @@
           "type": "string"
         }
       ]
+    },
+    "VmConsoleParams": {
+      "additionalProperties": false,
+      "description": "Phần cuối nhật ký OpenVMM của máy ảo (console serial của guest để ngắt\nkết nối, xem `VmManager::console_tail`).",
+      "properties": {
+        "max_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmConsoleResult": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "truncated"
+      ],
+      "type": "object"
     },
     "VmDeleteParams": {
       "additionalProperties": false,
@@ -7391,6 +7520,192 @@
       ],
       "type": "object"
     },
+    "VmDiffParams": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "VmDiffResult": {
+      "additionalProperties": false,
+      "description": "Nội dung hai phía để UI dựng diff. Văn bản > 1 MiB hoặc nhị phân thì\nkhông gửi nội dung.",
+      "properties": {
+        "binary": {
+          "type": "boolean"
+        },
+        "guest_text": {
+          "description": "Bản trong `work\\`; vắng khi tệp đã bị xóa trong guest.",
+          "type": "string"
+        },
+        "host_text": {
+          "description": "Bản trong workspace thật; vắng khi tệp không có ở host.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "too_large": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "binary",
+        "too_large"
+      ],
+      "type": "object"
+    },
+    "VmExecCancelParams": {
+      "additionalProperties": false,
+      "description": "Hủy riêng một lệnh: agent nhận kết quả \"người dùng đã hủy lệnh\" và lượt\nvẫn tiếp tục (khác `session/cancel` hủy cả lượt).",
+      "properties": {
+        "exec_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "exec_id"
+      ],
+      "type": "object"
+    },
+    "VmExecCancelResult": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelled": {
+          "description": "`false` khi lệnh đã kết thúc trước đó.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cancelled"
+      ],
+      "type": "object"
+    },
+    "VmExecInfo": {
+      "additionalProperties": false,
+      "description": "Một lệnh đang chạy trong guest.",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "cwd_guest": {
+          "description": "Thư mục làm việc phía guest.",
+          "type": "string"
+        },
+        "exec_id": {
+          "description": "Mã do host cấp, duy nhất trong vòng đời host.",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "Phiên đã chạy lệnh (phiên gốc hoặc sub-agent của nó).",
+          "type": "string"
+        },
+        "started_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "stdin_open": {
+          "description": "Stdin của lệnh còn mở (chưa gửi EOF).",
+          "type": "boolean"
+        },
+        "tool_call_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exec_id",
+        "session_id",
+        "command",
+        "cwd_guest",
+        "started_ms",
+        "stdin_open"
+      ],
+      "type": "object"
+    },
+    "VmExecListParams": {
+      "additionalProperties": false,
+      "description": "Các lệnh đang chạy trong máy ảo của một phiên (kể cả lệnh của sub-agent\ndùng chung máy ảo đó).",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmExecListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "execs": {
+          "description": "Cũ trước.",
+          "items": {
+            "$ref": "#/$defs/VmExecInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "execs"
+      ],
+      "type": "object"
+    },
+    "VmExecStdinParams": {
+      "additionalProperties": false,
+      "description": "Gửi dữ liệu vào stdin của một lệnh đang chạy; `close` gửi EOF sau dữ liệu.",
+      "properties": {
+        "close": {
+          "default": false,
+          "type": "boolean"
+        },
+        "data": {
+          "description": "Văn bản UTF-8 gửi nguyên văn (UI tự thêm `\\n` khi người dùng nhấn Enter).",
+          "type": "string"
+        },
+        "exec_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "exec_id",
+        "data"
+      ],
+      "type": "object"
+    },
+    "VmExecStdinResult": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "stdin_open": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "accepted_bytes",
+        "stdin_open"
+      ],
+      "type": "object"
+    },
     "VmExportParams": {
       "additionalProperties": false,
       "description": "Đưa thay đổi từ guest về thư mục chia sẻ `work\\` của host (chưa áp vào\nworkspace thật — dùng `vm/import` cho bước đó).",
@@ -7420,6 +7735,41 @@
         "files_changed"
       ],
       "type": "object"
+    },
+    "VmFileChange": {
+      "additionalProperties": false,
+      "description": "Một tệp agent đã đổi trong máy ảo mà workspace thật chưa có.",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/VmFileChangeKind"
+        },
+        "conflict": {
+          "description": "Cả host và guest cùng đổi khác nhau (xung đột ba chiều).",
+          "type": "boolean"
+        },
+        "guest_size": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "path": {
+          "description": "Đường dẫn tương đối, dùng `/`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "change",
+        "conflict"
+      ],
+      "type": "object"
+    },
+    "VmFileChangeKind": {
+      "description": "Loại thay đổi của một tệp trong `work\\` so với workspace.",
+      "enum": [
+        "added",
+        "modified",
+        "deleted"
+      ],
+      "type": "string"
     },
     "VmImportParams": {
       "additionalProperties": false,
@@ -7490,6 +7840,35 @@
       ],
       "type": "object"
     },
+    "VmListParams": {
+      "additionalProperties": false,
+      "description": "Liệt kê các phiên chạy trong máy ảo của một workspace (khung bên\n\"Máy ảo\" ở thanh hoạt động). Chỉ phiên gốc; sub-agent dùng chung máy ảo\ncủa phiên cha nên không có mục riêng.",
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "type": "object"
+    },
+    "VmListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "sessions": {
+          "description": "Mới cập nhật trước.",
+          "items": {
+            "$ref": "#/$defs/VmSessionSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sessions"
+      ],
+      "type": "object"
+    },
     "VmLogParams": {
       "additionalProperties": false,
       "properties": {
@@ -7539,6 +7918,74 @@
           "type": "string"
         }
       ]
+    },
+    "VmProcess": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "cpu_percent_x100": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "elapsed_s": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "pid": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "ppid": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "rss_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pid",
+        "command"
+      ],
+      "type": "object"
+    },
+    "VmProcessesParams": {
+      "additionalProperties": false,
+      "description": "Danh sách tiến trình trong guest (chụp một lần, không boot máy ảo).",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmProcessesResult": {
+      "additionalProperties": false,
+      "properties": {
+        "busy": {
+          "default": false,
+          "description": "Máy ảo đang chạy một lệnh hoặc đồng bộ tệp nên không lấy được danh\nsách tiến trình lúc này (guest chỉ chạy một execution một lúc; mở phiên\nđiều khiển thứ hai có thể kết thúc lệnh đang chạy). `processes` rỗng.",
+          "type": "boolean"
+        },
+        "processes": {
+          "items": {
+            "$ref": "#/$defs/VmProcess"
+          },
+          "type": "array"
+        },
+        "sampled_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "processes",
+        "sampled_ms"
+      ],
+      "type": "object"
     },
     "VmResizeParams": {
       "additionalProperties": false,
@@ -7614,6 +8061,30 @@
         "session_id",
         "path",
         "resolved"
+      ],
+      "type": "object"
+    },
+    "VmSessionSummary": {
+      "additionalProperties": false,
+      "description": "Một phiên chạy trong máy ảo cùng trạng thái máy ảo hiện tại.",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/VmStatusResult"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "$ref": "#/$defs/SafeU64"
+        }
+      },
+      "required": [
+        "session_id",
+        "updated_ms",
+        "status"
       ],
       "type": "object"
     },
@@ -7806,6 +8277,119 @@
         "state"
       ],
       "type": "object"
+    },
+    "VmSyncDirection": {
+      "description": "Hướng của một lần đồng bộ.",
+      "oneOf": [
+        {
+          "const": "host_to_vm",
+          "description": "Workspace → `work\\` → guest (trước exec, đầu lượt).",
+          "type": "string"
+        },
+        {
+          "const": "vm_to_work",
+          "description": "Guest → `work\\` (sau exec, cuối lượt).",
+          "type": "string"
+        },
+        {
+          "const": "import",
+          "description": "`work\\` → workspace qua ChangeSet (nút Nhập).",
+          "type": "string"
+        },
+        {
+          "const": "export",
+          "description": "Guest → `work\\` theo yêu cầu (nút Xuất).",
+          "type": "string"
+        },
+        {
+          "const": "resolve",
+          "description": "Người dùng chọn bản giữ cho một xung đột.",
+          "type": "string"
+        }
+      ]
+    },
+    "VmSyncEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "at_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "conflicts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "direction": {
+          "$ref": "#/$defs/VmSyncDirection"
+        },
+        "duration_ms": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "error": {
+          "type": "string"
+        },
+        "files_changed": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "files_deleted": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "trigger": {
+          "$ref": "#/$defs/VmSyncTrigger"
+        }
+      },
+      "required": [
+        "at_ms",
+        "direction",
+        "trigger",
+        "files_changed",
+        "files_deleted",
+        "duration_ms"
+      ],
+      "type": "object"
+    },
+    "VmSyncLogParams": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmSyncLogResult": {
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "description": "Mới trước. Giữ trong bộ nhớ host (tối đa 500 mục mỗi phiên).",
+          "items": {
+            "$ref": "#/$defs/VmSyncEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "type": "object"
+    },
+    "VmSyncTrigger": {
+      "description": "Lý do kích hoạt đồng bộ.",
+      "enum": [
+        "exec",
+        "turn_start",
+        "turn_end",
+        "user"
+      ],
+      "type": "string"
     },
     "WebSearchSettings": {
       "additionalProperties": false,

@@ -186,6 +186,26 @@ import type {
   VmImportResult,
   VmKillParams,
   VmKillResult,
+  VmListParams,
+  VmListResult,
+  VmExecListParams,
+  VmExecListResult,
+  VmExecCancelParams,
+  VmExecCancelResult,
+  VmExecStdinParams,
+  VmExecStdinResult,
+  VmProcessesParams,
+  VmProcessesResult,
+  VmConsoleParams,
+  VmConsoleResult,
+  VmChangesParams,
+  VmChangesResult,
+  VmDiffParams,
+  VmDiffResult,
+  VmSyncLogParams,
+  VmSyncLogResult,
+  SessionSteerParams,
+  SessionSteerResult,
   VmLogParams,
   VmLogResult,
   VmResizeParams,
@@ -378,6 +398,16 @@ export interface MethodTypes {
     params: VmResolveConflictParams;
     result: VmResolveConflictResult;
   };
+  "vm/list": { params: VmListParams; result: VmListResult };
+  "vm/exec_list": { params: VmExecListParams; result: VmExecListResult };
+  "vm/exec_cancel": { params: VmExecCancelParams; result: VmExecCancelResult };
+  "vm/exec_stdin": { params: VmExecStdinParams; result: VmExecStdinResult };
+  "vm/processes": { params: VmProcessesParams; result: VmProcessesResult };
+  "vm/console": { params: VmConsoleParams; result: VmConsoleResult };
+  "vm/changes": { params: VmChangesParams; result: VmChangesResult };
+  "vm/diff": { params: VmDiffParams; result: VmDiffResult };
+  "vm/sync_log": { params: VmSyncLogParams; result: VmSyncLogResult };
+  "session/steer": { params: SessionSteerParams; result: SessionSteerResult };
 }
 
 export type Method = keyof MethodTypes;
