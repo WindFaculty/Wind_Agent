@@ -53,6 +53,13 @@ use crate::winproc::{
 pub const MAX_COLLECT_BYTES: usize = 50 * 1024 * 1024;
 const BOOT_READY_TIMEOUT: Duration = Duration::from_secs(180);
 const EXEC_SLICE: Duration = Duration::from_millis(250);
+/// Spec dịch vụ nền của WindAgent: luôn chung namespace PID/UTS/mount với exec
+/// nvx. VM là ranh giới an toàn; namespace riêng trong guest chỉ khiến dịch vụ
+/// (phiên GUI, màn hình, guestd) không thấy tiến trình và cửa sổ của lệnh agent.
+pub fn service_spec(name: &str, script: &str) -> ServiceSpec {
+    ServiceSpec::new(name, script).with_shared_namespaces()
+}
+
 /// PATH cho mọi lệnh exec trong guest (chuẩn Debian, có `/usr/local/bin`).
 pub const GUEST_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// Chuỗi đánh dấu dòng lệnh của probe tiến trình để loại chính nó khỏi kết quả.
@@ -447,9 +454,10 @@ impl VmManager {
 
     /// Chạy dịch vụ nền trong guest ngoài exec slot (guest service của fork
     /// nvx): cùng người dùng/root fs/mạng với exec nhưng sống tới khi dừng hoặc
-    /// VM tắt. Người gọi phải giữ khoá VM (không có exec đang chạy).
+    /// VM tắt. Người gọi phải giữ khoá VM (không có exec đang chạy). Dịch vụ
+    /// luôn chạy chung namespace PID/mount với exec (xem [`service_spec`]).
     pub fn start_service(&self, session_id: &str, name: &str, script: &str) -> VmResult<()> {
-        let request = ServiceRequest::start(ServiceSpec::new(name, script));
+        let request = ServiceRequest::start(service_spec(name, script));
         if let ServiceReply::State(state) =
             self.apply_service_request(session_id, &request, SERVICE_TIMEOUT)?
         {

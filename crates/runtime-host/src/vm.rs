@@ -34,10 +34,9 @@ use windagent_vm::gui_template::{
 };
 use windagent_vm::{
     AdmissionPolicy, ExecCommand, ExecCommandResult, ExecHooks, MemoryAction, MemoryChange,
-    MemoryPlanStep, MemoryState, QuotaDecision, ServiceReply, ServiceRequest, ServiceSpec,
-    ShareSpec, VmManager, VmNetworkPreset, VmRequest, VmResourceState, VmRoot, VmSpec, VmState,
-    VmStatus, WorkChangeKind, admission_decision, host_memory, memory_plan,
-    saved::GUEST_WORK_TARGET,
+    MemoryPlanStep, MemoryState, QuotaDecision, ServiceReply, ServiceRequest, ShareSpec, VmManager,
+    VmNetworkPreset, VmRequest, VmResourceState, VmRoot, VmSpec, VmState, VmStatus, WorkChangeKind,
+    admission_decision, host_memory, memory_plan, saved::GUEST_WORK_TARGET,
 };
 
 use crate::actors::SessionActor;
@@ -2276,7 +2275,7 @@ impl VmService {
         name: &str,
         script: &str,
     ) -> Result<(), VmOperationError> {
-        let request = ServiceRequest::start(ServiceSpec::new(name, script));
+        let request = ServiceRequest::start(windagent_vm::service_spec(name, script));
         let reply = self
             .apply_service_waiting(owner_session_id, request, VM_RESOURCES_LOCK_WAIT)
             .await?;
