@@ -9,6 +9,7 @@
 
 pub mod error;
 pub mod export;
+pub mod gui_template;
 pub mod manager;
 pub mod manifest;
 pub mod network;
