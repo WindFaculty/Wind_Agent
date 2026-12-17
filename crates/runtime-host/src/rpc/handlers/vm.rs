@@ -9,11 +9,11 @@ use windagent_protocol::v3::{
     ErrorCode, RpcError, SessionId, VM_DELETE, VM_EXPORT, VM_IMPORT, VM_KILL, VM_LIST, VM_LOG,
     VM_RESIZE, VM_RESOLVE_CONFLICT, VM_RESOURCES, VM_RESOURCES_SET, VM_SET_NETWORK, VM_STATUS,
     VM_STOP, VmConflictChoice, VmDeleteParams, VmDeleteResult, VmExportParams, VmExportResult,
-    VmImportParams, VmImportResult, VmKillParams, VmKillResult, VmListParams, VmListResult,
-    VmLogParams, VmLogResult, VmResizeParams, VmResizeResult, VmResolveConflictParams,
-    VmResolveConflictResult, VmResourcesParams, VmResourcesResult, VmResourcesSetParams,
-    VmSessionSummary, VmSetNetworkParams, VmSetNetworkResult, VmStatusParams, VmStatusResult,
-    VmStopParams, VmStopResult,
+    VmFeature, VmImportParams, VmImportResult, VmKillParams, VmKillResult, VmListParams,
+    VmListResult, VmLogParams, VmLogResult, VmResizeParams, VmResizeResult,
+    VmResolveConflictParams, VmResolveConflictResult, VmResourcesParams, VmResourcesResult,
+    VmResourcesSetParams, VmSessionSummary, VmSetNetworkParams, VmSetNetworkResult, VmStatusParams,
+    VmStatusResult, VmStopParams, VmStopResult,
 };
 use windagent_vm::{VmManager, VmStatus};
 
@@ -54,7 +54,11 @@ fn manager(state: &HostState) -> Arc<VmManager> {
     Arc::clone(state.vm.manager())
 }
 
-fn status_result(session_id: &windagent_protocol::v3::SessionId, st: &VmStatus) -> VmStatusResult {
+fn status_result(
+    session_id: &windagent_protocol::v3::SessionId,
+    st: &VmStatus,
+    features: Vec<VmFeature>,
+) -> VmStatusResult {
     VmStatusResult {
         session_id: session_id.clone(),
         state: protocol_state(st.state),
@@ -67,7 +71,7 @@ fn status_result(session_id: &windagent_protocol::v3::SessionId, st: &VmStatus) 
         root: st.root,
         message: st.message.clone(),
         conflicts: Vec::new(),
-        features: Vec::new(),
+        features,
     }
 }
 
@@ -108,7 +112,8 @@ async fn status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     .await
     .map_err(|_| ErrorCode::Internal)?
     .map_err(vm_error)?;
-    let mut result = status_result(&params.session_id, &st);
+    let features = state.vm.session_features(&sid, &st);
+    let mut result = status_result(&params.session_id, &st, features);
     result.conflicts = conflicts;
     if let Some(notice) = state.vm.notice(params.session_id.as_str()).await {
         result.message = Some(match result.message {
@@ -513,7 +518,11 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 session_id: session_id.clone(),
                 title: title.clone(),
                 updated_ms: safe(*updated),
-                status: status_result(session_id, st),
+                status: status_result(
+                    session_id,
+                    st,
+                    state.vm.session_features(st.session_id.as_str(), st),
+                ),
             })
         })
         .collect();

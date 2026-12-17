@@ -2,6 +2,7 @@ import { useState } from "react";
 import { activeHost } from "../../state/runtime";
 import { formatBytes, useVmStatus, type VmAction, type VmNetworkPreset } from "./useVmStatus";
 import { VmDisplaySection } from "./VmDisplayPanel";
+import { VmFeaturesList } from "./VmFeaturesList";
 import { VmResourcesPanel } from "./VmResourcesPanel";
 import { VmScreen } from "./VmScreen";
 import { vmScreenText } from "./vmScreenText";
@@ -438,6 +439,8 @@ function VmOverview({ sessionId }: { sessionId: string }) {
           ) : null}
         </>
       )}
+
+      <VmFeaturesList features={status.features} />
 
       <p className="muted vm-note">{vmText.guestNote}</p>
       {notice ? <p role="status">{notice}</p> : null}

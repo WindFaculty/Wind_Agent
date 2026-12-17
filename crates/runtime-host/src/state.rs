@@ -628,6 +628,15 @@ impl HostState {
             vm: vm_service,
         });
         state.open_index_if_ready();
+        // Quét máy ảo mồ côi một lần khi khởi động (chỉ liệt kê + ghi log,
+        // không xóa gì tự động — dọn phải do người dùng xác nhận).
+        {
+            let sweep_state = Arc::clone(&state);
+            tokio::spawn(async move {
+                let live = crate::vm::live_session_ids(&sweep_state).await;
+                sweep_state.vm.sweep_orphans_dry_run(&live).await;
+            });
+        }
         // Wire the real background executor (H2) and reconcile worktrees
         // left by a previous host against the registry (DES-G5-307).
         background_executor.attach(&state);

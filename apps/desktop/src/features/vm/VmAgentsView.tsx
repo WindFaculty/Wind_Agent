@@ -26,6 +26,7 @@ import {
   vmCreateOptions,
   vmStateLabel,
 } from "./vmAgents";
+import { VmOrphansSection } from "./VmOrphansPanel";
 import { VmSpecFields, defaultVmSessionChoice, type VmSessionChoice } from "./VmSessionFields";
 import { vmText } from "./vmText";
 import "./vm.css";
@@ -86,6 +87,8 @@ export function VmAgentsView({ workspaceId }: { workspaceId: string }) {
           </ul>
         ) : null}
       </div>
+
+      <VmOrphansSection />
 
       <div className="vm-security-note">
         <ShieldCheck size={15} aria-hidden="true" />

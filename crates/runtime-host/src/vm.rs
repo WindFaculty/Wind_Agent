@@ -25,18 +25,19 @@ use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
 use windagent_gateway::loopback::{LoopbackLease, LoopbackRun};
 use windagent_protocol::v3::{
     ErrorCode, HostSettings, ModelRef, SafeU64, SessionId, ToolCallId, TurnId, VmDiffResult,
-    VmExecInfo, VmFileChange, VmFileChangeKind, VmSettings, VmSyncDirection, VmSyncEntry,
-    VmSyncTrigger,
+    VmExecInfo, VmFeature, VmFileChange, VmFileChangeKind, VmSettings, VmSyncDirection,
+    VmSyncEntry, VmSyncTrigger,
 };
 use windagent_vm::gui_template::{
     CUA_DRIVER_ASSET, CUA_DRIVER_SHA256, CUA_DRIVER_URL, GuiTemplateManifest, TEMPLATE_VERSION,
     build_template, read_manifest, template_path, template_ready,
 };
 use windagent_vm::{
-    ExecCommand, ExecCommandResult, ExecHooks, MemoryAction, MemoryChange, MemoryPlanStep,
-    MemoryState, QuotaDecision, ServiceReply, ServiceRequest, ServiceSpec, ShareSpec, VmManager,
-    VmNetworkPreset, VmResourceState, VmRoot, VmSpec, VmState, VmStatus, WorkChangeKind,
-    memory_plan, saved::GUEST_WORK_TARGET,
+    AdmissionPolicy, ExecCommand, ExecCommandResult, ExecHooks, MemoryAction, MemoryChange,
+    MemoryPlanStep, MemoryState, QuotaDecision, ServiceReply, ServiceRequest, ServiceSpec,
+    ShareSpec, VmManager, VmNetworkPreset, VmRequest, VmResourceState, VmRoot, VmSpec, VmState,
+    VmStatus, WorkChangeKind, admission_decision, host_memory, memory_plan,
+    saved::GUEST_WORK_TARGET,
 };
 
 use crate::actors::SessionActor;
@@ -688,13 +689,42 @@ async fn autoscale_loop(
         );
         memory_policy = next_state;
         if let Some(next_mib) = decision {
-            match service.set_memory(&session_id, next_mib).await {
-                Ok(()) => eprintln!(
-                    "windagent-runtime-host: VM {session_id} tự tăng RAM {current_mib} -> {next_mib} MiB (còn trống {percent:.0}%)"
+            // Kiểm soát nạp: chỉ tăng khi host còn đủ RAM sau khi cấp thêm;
+            // thiếu thì bỏ lượt tăng (không lỗi).
+            let extra_mib = next_mib.saturating_sub(current_mib);
+            let admission = {
+                let mgr = Arc::clone(&manager);
+                let sid = session_id.clone();
+                tokio::task::spawn_blocking(move || {
+                    let running = mgr.running_usages(Some(&sid));
+                    admission_decision(
+                        host_memory(),
+                        &running,
+                        VmRequest {
+                            memory_mib: extra_mib,
+                            vcpus: 0,
+                        },
+                        AdmissionPolicy::from_env(),
+                    )
+                })
+                .await
+            };
+            match admission {
+                Ok(Ok(())) => match service.set_memory(&session_id, next_mib).await {
+                    Ok(()) => eprintln!(
+                        "windagent-runtime-host: VM {session_id} tự tăng RAM {current_mib} -> {next_mib} MiB (còn trống {percent:.0}%)"
+                    ),
+                    Err(error) => eprintln!(
+                        "windagent-runtime-host: VM {session_id} tăng RAM tự động sang {next_mib} MiB lỗi ({:?}): {}",
+                        error.code, error.message
+                    ),
+                },
+                Ok(Err(refusal)) => eprintln!(
+                    "windagent-runtime-host: VM {session_id} bỏ lượt tự tăng RAM {current_mib} -> {next_mib} MiB: {}",
+                    refusal.message
                 ),
                 Err(error) => eprintln!(
-                    "windagent-runtime-host: VM {session_id} tăng RAM tự động sang {next_mib} MiB lỗi ({:?}): {}",
-                    error.code, error.message
+                    "windagent-runtime-host: VM {session_id} kiểm soát nạp RAM tự động bị hủy: {error}"
                 ),
             }
         }
@@ -824,6 +854,94 @@ async fn download_cua_driver(root: &VmRoot) -> Result<PathBuf, String> {
         .await
         .map_err(|error| format!("đọc dữ liệu cua-driver thất bại: {error}"))?;
     store_download(&dir, CUA_DRIVER_ASSET, &bytes, CUA_DRIVER_SHA256)
+}
+
+/// Mã các phiên còn sống dùng cho dọn máy ảo mồ côi: mọi phiên đang nạp
+/// trong bộ nhớ (bất kể có VM hay không, gồm cả phiên đang gắn VM), phiên
+/// còn log trong store trên đĩa, và phiên trong chỉ mục nếu đã sẵn sàng.
+pub async fn live_session_ids(state: &Arc<HostState>) -> std::collections::HashSet<String> {
+    let mut ids = std::collections::HashSet::new();
+    if let Ok(sessions) = state.sessions.read() {
+        for (id, actor) in sessions.iter() {
+            ids.insert(id.as_str().to_string());
+            if actor.session.vm_exec().is_some() {
+                ids.insert(id.as_str().to_string());
+            }
+        }
+    }
+    let sessions_dir = state.profile_root.sessions_dir();
+    let from_logs = tokio::task::spawn_blocking(move || session_ids_from_logs(&sessions_dir))
+        .await
+        .unwrap_or_default();
+    ids.extend(from_logs);
+    if let Some(access) = state.index.try_access().await {
+        let mut workspaces: Vec<windagent_protocol::v3::WorkspaceId> = state
+            .records()
+            .into_iter()
+            .map(|record| record.workspace_id)
+            .collect();
+        if let Ok(loaded) = state.workspaces.read() {
+            for id in loaded.keys() {
+                if !workspaces.contains(id) {
+                    workspaces.push(id.clone());
+                }
+            }
+        }
+        if !workspaces.is_empty() {
+            let path = access.path.clone();
+            let from_index = tokio::task::spawn_blocking(move || {
+                let Ok(reader) = windagent_store::index::IndexReader::open(&path) else {
+                    return Vec::new();
+                };
+                let mut found = Vec::new();
+                for workspace in workspaces {
+                    if let Ok(rows) = reader.sessions(&workspace) {
+                        found.extend(rows.into_iter().map(|row| row.id.as_str().to_string()));
+                    }
+                }
+                found
+            })
+            .await
+            .unwrap_or_default();
+            ids.extend(from_index);
+        }
+    }
+    ids
+}
+
+/// Quét thư mục log phiên của store (`sessions/<yyyy>/<id>.jsonl`), không
+/// đi theo liên kết tượng trưng/reparse point.
+fn session_ids_from_logs(dir: &Path) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(read) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in read.flatten() {
+            let path = entry.path();
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if windagent_vm::winproc::is_link_or_reparse(&meta) {
+                continue;
+            }
+            if meta.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            let Some(stem) = name.strip_suffix(".jsonl") else {
+                continue;
+            };
+            if windagent_vm::paths::valid_session_id(stem) {
+                ids.push(stem.to_string());
+            }
+        }
+    }
+    ids
 }
 
 /// Dịch vụ máy ảo dùng chung cho toàn host.
@@ -1062,6 +1180,76 @@ impl VmService {
     #[must_use]
     pub fn display(&self) -> &DisplayHub {
         &self.display
+    }
+
+    /// Danh sách khả năng/giới hạn của từng tính năng máy ảo cho phiên
+    /// (`VmStatusResult.features`), luôn đủ 9 mục theo thứ tự enum.
+    #[must_use]
+    pub fn session_features(&self, session_id: &str, status: &VmStatus) -> Vec<VmFeature> {
+        let record = self.manager.record(session_id).ok().flatten();
+        let spec = record.map(|record| record.spec).unwrap_or_default();
+        let inputs = crate::vm_features::FeatureInputs {
+            state: status.state,
+            root: status.root,
+            processors: spec.processors,
+            memory_mib: spec.memory_mib,
+            memory_capacity_mib: spec.memory_capacity_mib,
+            gui: spec.gui,
+            gui_template_ready: windagent_vm::gui_template::template_ready(self.manager.root()),
+            display_connected: self.display.status(session_id).guest_connected,
+            guestd: None,
+            network: status.preset,
+        };
+        crate::vm_features::vm_features(&inputs)
+    }
+
+    /// Quét máy ảo mồ côi một lần khi host khởi động: chỉ liệt kê (dry-run),
+    /// không xóa gì tự động; ghi log tóm tắt.
+    pub async fn sweep_orphans_dry_run(
+        self: &Arc<Self>,
+        live_session_ids: &std::collections::HashSet<String>,
+    ) {
+        let manager = Arc::clone(&self.manager);
+        let live = live_session_ids.clone();
+        let result = tokio::task::spawn_blocking(move || manager.find_orphans(&live, false)).await;
+        match result {
+            Ok(Ok(orphans)) if orphans.is_empty() => {
+                eprintln!(
+                    "windagent-runtime-host: quét máy ảo mồ côi khi khởi động (dry-run): không có mục nào"
+                );
+            }
+            Ok(Ok(orphans)) => {
+                let bytes: u64 = orphans.iter().filter_map(|orphan| orphan.bytes).sum();
+                let summary = orphans
+                    .iter()
+                    .map(|orphan| {
+                        let label = orphan
+                            .session_id
+                            .clone()
+                            .unwrap_or_else(|| match orphan.pid {
+                                Some(pid) => format!("pid {pid}"),
+                                None => "mục".to_string(),
+                            });
+                        format!("{:?} {} ({})", orphan.kind, label, orphan.reason)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                eprintln!(
+                    "windagent-runtime-host: quét máy ảo mồ côi khi khởi động (dry-run): {} mục, ~{} MiB — {}",
+                    orphans.len(),
+                    bytes >> 20,
+                    summary
+                );
+            }
+            Ok(Err(error)) => {
+                eprintln!("windagent-runtime-host: quét máy ảo mồ côi khi khởi động lỗi: {error}");
+            }
+            Err(error) => {
+                eprintln!(
+                    "windagent-runtime-host: tác vụ quét máy ảo mồ côi khi khởi động bị hủy: {error}"
+                );
+            }
+        }
     }
 
     /// Danh sách tiến trình trong guest cho `vm/processes`. Guest chỉ chạy

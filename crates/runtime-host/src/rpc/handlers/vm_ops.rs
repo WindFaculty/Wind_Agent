@@ -1,16 +1,15 @@
 //! G6 agent-vm · Vận hành máy ảo: `vm/orphans` (dọn máy ảo mồ côi) và
 //! `vm/gui_template` (template scratch GUI).
-//!
-//! STUB của lead (hợp đồng cố định): giai đoạn P3 hiện thực `vm/orphans`,
-//! giai đoạn P4 hiện thực `vm/gui_template`.
 
 use std::sync::Arc;
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    ErrorCode, RpcError, VM_GUI_TEMPLATE, VM_ORPHANS, VmGuiTemplateParams, VmGuiTemplateResult,
-    VmGuiTemplateState, VmOrphansParams,
+    ErrorCode, RpcError, SessionId, VM_GUI_TEMPLATE, VM_ORPHANS, VmGuiTemplateParams,
+    VmGuiTemplateResult, VmGuiTemplateState, VmOrphan, VmOrphanKind, VmOrphansParams,
+    VmOrphansResult,
 };
+use windagent_vm::{OrphanKind, VmError};
 
 use super::{HostContext, parse, safe, to_value};
 use crate::rpc::Router;
@@ -25,17 +24,54 @@ pub(crate) fn register(router: &mut Router) {
     });
 }
 
-fn not_implemented(method: &str) -> RpcError {
-    RpcError {
-        code: ErrorCode::Internal.rpc_code(),
-        message: format!("{method} chưa được triển khai"),
-        data: ErrorCode::Internal,
+fn map_orphan_kind(kind: OrphanKind) -> VmOrphanKind {
+    match kind {
+        OrphanKind::Process => VmOrphanKind::Process,
+        OrphanKind::SessionDir => VmOrphanKind::SessionDir,
+        OrphanKind::TempDir => VmOrphanKind::TempDir,
     }
 }
 
-async fn orphans(_ctx: std::sync::Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let _params: VmOrphansParams = parse(params).map_err(RpcError::from_code)?;
-    Err(not_implemented(VM_ORPHANS))
+async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: VmOrphansParams = parse(params).map_err(RpcError::from_code)?;
+    let state = ctx.state();
+    let live = crate::vm::live_session_ids(state).await;
+    let manager = Arc::clone(state.vm.manager());
+    let apply = params.apply;
+    let found = tokio::task::spawn_blocking(move || manager.find_orphans(&live, apply))
+        .await
+        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
+        .map_err(|error| {
+            eprintln!("windagent-runtime-host: quét máy ảo mồ côi lỗi: {error}");
+            let code = match error {
+                VmError::NotFound(_) => ErrorCode::NotFound,
+                VmError::InvalidConfig(_) => ErrorCode::InvalidParams,
+                _ => ErrorCode::Internal,
+            };
+            RpcError::from_code(code)
+        })?;
+    let freed_bytes: u64 = found
+        .iter()
+        .filter(|orphan| orphan.cleaned)
+        .filter_map(|orphan| orphan.bytes)
+        .sum();
+    let orphans = found
+        .into_iter()
+        .map(|orphan| VmOrphan {
+            kind: map_orphan_kind(orphan.kind),
+            session_id: orphan.session_id.map(SessionId::from),
+            pid: orphan.pid.map(|pid| safe(u64::from(pid))),
+            path: orphan.path.map(|path| path.to_string_lossy().into_owned()),
+            bytes: orphan.bytes.map(safe),
+            reason: orphan.reason,
+            cleaned: orphan.cleaned,
+        })
+        .collect();
+    to_value(VmOrphansResult {
+        orphans,
+        freed_bytes: safe(freed_bytes),
+    })
+    .map_err(RpcError::from_code)
 }
 
 async fn gui_template(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {

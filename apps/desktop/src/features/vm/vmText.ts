@@ -159,6 +159,49 @@ export const vmText = {
   displayHint:
     "Màn hình cần phiên máy ảo bật root trong guest. Có thể chuyển giữa Chỉ xem và Điều khiển; nút Đóng sẽ tắt màn hình.",
   displayViewerLabel: "Màn hình máy ảo",
+  // G6 agent-vm · Khả năng/giới hạn của máy ảo
+  featuresTitle: "Khả năng máy ảo",
+  featureStatusActive: "Đang dùng",
+  featureStatusReady: "Sẵn sàng",
+  featureStatusUnsupported: "Không hỗ trợ",
+  featureNames: {
+    guestd: "Daemon guest",
+    concurrent_exec: "Chạy lệnh đồng thời",
+    memory_grow: "Tăng RAM khi đang chạy",
+    memory_shrink: "Giảm RAM khi đang chạy",
+    cpu_hotplug: "Cắm nóng vCPU",
+    display: "Màn hình trực tiếp",
+    gui_tools: "Công cụ GUI cho agent",
+    vsock: "Kênh virtio-vsock",
+    root: "Root trong guest",
+  },
+  // G6 agent-vm · Dọn máy ảo mồ côi
+  orphansTitle: "Máy ảo mồ côi",
+  orphansScan: "Quét máy ảo mồ côi",
+  orphansScanning: "Đang quét…",
+  orphansEmpty: "Không tìm thấy máy ảo mồ côi nào.",
+  orphansFailed: "Không quét được máy ảo mồ côi",
+  orphansDryNote: "Quét chỉ liệt kê; chưa xóa gì cho tới khi bạn xác nhận Dọn.",
+  orphansTableKind: "Loại",
+  orphansTableSession: "Phiên",
+  orphansTablePath: "Đường dẫn",
+  orphansTableBytes: "Dung lượng",
+  orphansTableReason: "Lý do",
+  orphansTableCleaned: "Đã dọn",
+  orphansNone: "—",
+  orphanKindProcess: "Tiến trình",
+  orphanKindSessionDir: "Thư mục phiên",
+  orphanKindTempDir: "Thư mục tạm",
+  orphansClean: "Dọn",
+  orphansConfirmTitle: "Xác nhận dọn máy ảo mồ côi",
+  orphansConfirmNote: "Các mục sau sẽ bị dừng/xóa:",
+  orphansConfirmApply: "Xác nhận dọn",
+  orphansConfirmCancel: "Hủy",
+  orphansConfirmProcess: (sessionId: string, pid: number) =>
+    `Tiến trình OpenVMM của phiên ${sessionId} (pid ${pid})`,
+  orphansConfirmPath: (path: string) => `Thư mục ${path}`,
+  orphansCleaned: (count: number, freed: string) =>
+    `Đã dọn ${count} mục, giải phóng ${freed}.`,
 } as const;
 
 export type VmStateLabel = keyof typeof vmText;

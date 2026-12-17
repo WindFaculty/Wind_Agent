@@ -28,6 +28,8 @@ import type {
   SessionUpdate,
   TurnState,
   VersionToken,
+  VmFeature,
+  VmFeatureName,
 } from "../../generated/protocol";
 import { RpcCallError, type Method, type MethodTypes, type UpdateEnvelope } from "../client";
 import type { HostClient } from "../host";
@@ -1302,6 +1304,86 @@ function budgetSpent(
   return spent;
 }
 
+interface MockVmFeatureInput {
+  running: boolean;
+  root: boolean;
+  processors: number;
+  memoryMib: number;
+  capacityMib: number;
+  gui: boolean;
+  guiTemplateReady: boolean;
+  displayConnected: boolean;
+  network: "default" | "proxy_only" | "offline";
+}
+
+function mockVmFeature(
+  name: VmFeatureName,
+  supported: boolean,
+  active: boolean,
+  limitation?: string,
+): VmFeature {
+  return limitation === undefined
+    ? { name, supported, active }
+    : { name, supported, active, limitation };
+}
+
+function mockVmFeatures(input: MockVmFeatureInput): VmFeature[] {
+  const networkBlocksGuestd = input.network === "offline" || input.network === "proxy_only";
+  // Bản này chưa bật daemon guest nên guestd/concurrent_exec chưa hỗ trợ.
+  const guestdSupported = false;
+  const growSupported = input.capacityMib > input.memoryMib;
+  const hotplugSupported = input.processors > 1;
+  const guiSupported = input.gui && input.guiTemplateReady;
+  const guiLimitation = !input.gui
+    ? "Phiên chưa bật GUI"
+    : !input.guiTemplateReady
+      ? "Chưa build template GUI (vm/gui_template)"
+      : "Công cụ GUI cho agent chưa được bật trong bản này";
+  return [
+    mockVmFeature(
+      "guestd",
+      guestdSupported,
+      false,
+      networkBlocksGuestd
+        ? "Preset mạng này chặn kênh daemon guest"
+        : "Daemon guest chưa được bật trong bản này",
+    ),
+    mockVmFeature(
+      "concurrent_exec",
+      guestdSupported,
+      false,
+      "Lệnh trong VM chạy tuần tự (chưa có daemon guest)",
+    ),
+    mockVmFeature(
+      "memory_grow",
+      growSupported,
+      growSupported && input.running,
+      growSupported ? undefined : "Phiên không dự trữ RAM mở rộng (ram_max_mib)",
+    ),
+    mockVmFeature(
+      "memory_shrink",
+      false,
+      false,
+      "Kernel guest chưa bật CONFIG_MEMORY_HOTREMOVE nên chưa giảm được RAM khi đang chạy",
+    ),
+    mockVmFeature(
+      "cpu_hotplug",
+      hotplugSupported,
+      hotplugSupported && input.running,
+      hotplugSupported ? undefined : "Máy ảo chỉ có 1 vCPU nên không bật/tắt nóng được",
+    ),
+    mockVmFeature(
+      "display",
+      input.root,
+      input.root && input.displayConnected && input.running,
+      input.root ? undefined : "Màn hình cần root trong guest",
+    ),
+    mockVmFeature("gui_tools", guiSupported, false, guiLimitation),
+    mockVmFeature("vsock", false, false, "Kernel guest chưa bật CONFIG_VSOCKETS"),
+    mockVmFeature("root", true, input.root && input.running),
+  ];
+}
+
 export function createMockHost(): HostClient {
   const state: MockState = {
     workspaces: new Map(),
@@ -2154,28 +2236,65 @@ export function createMockHost(): HostClient {
       }),
     }),
 
-    "vm/status": ({ session_id }) => ({
-      session_id,
-      state: "not_created" as const,
-      preset: "default" as const,
-      root: false,
-    }),
+    "vm/status": ({ session_id }) => {
+      const session = state.sessions.get(session_id);
+      const root = session?.vmRootWorkload ?? false;
+      const running = session?.execution === "vm" && session.activeTurnId !== undefined;
+      const memoryMib = session?.vmMemoryMib ?? session?.vmRamMib ?? 4096;
+      const capacityMib = Math.max(memoryMib, session?.vmRamMaxMib ?? memoryMib * 4);
+      const features = mockVmFeatures({
+        running,
+        root,
+        processors: session?.vmProcessors ?? 2,
+        memoryMib,
+        capacityMib,
+        gui: false,
+        guiTemplateReady: false,
+        displayConnected: state.vmDisplays.get(session_id)?.guestConnected ?? false,
+        network: "default",
+      });
+      return {
+        session_id,
+        state: "not_created" as const,
+        preset: "default" as const,
+        root,
+        features,
+      };
+    },
     "vm/list": ({ workspace_id }) => {
       workspaceById(workspace_id);
       const sessions = [...state.sessions.values()]
         .filter((session) => session.workspaceId === workspace_id && session.execution === "vm")
         .sort((left, right) => right.updatedMs - left.updatedMs)
-        .map((session) => ({
-          session_id: session.sessionId,
-          ...(session.title === undefined ? {} : { title: session.title }),
-          updated_ms: session.updatedMs,
-          status: {
+        .map((session) => {
+          const root = session.vmRootWorkload ?? false;
+          const running = session.activeTurnId !== undefined;
+          const memoryMib = session.vmMemoryMib ?? session.vmRamMib ?? 4096;
+          const capacityMib = Math.max(memoryMib, session.vmRamMaxMib ?? memoryMib * 4);
+          const features = mockVmFeatures({
+            running,
+            root,
+            processors: session.vmProcessors ?? 2,
+            memoryMib,
+            capacityMib,
+            gui: false,
+            guiTemplateReady: false,
+            displayConnected: state.vmDisplays.get(session.sessionId)?.guestConnected ?? false,
+            network: "default",
+          });
+          return {
             session_id: session.sessionId,
-            state: session.activeTurnId ? ("running" as const) : ("stopped" as const),
-            preset: "default" as const,
-            root: false,
-          },
-        }));
+            ...(session.title === undefined ? {} : { title: session.title }),
+            updated_ms: session.updatedMs,
+            status: {
+              session_id: session.sessionId,
+              state: running ? ("running" as const) : ("stopped" as const),
+              preset: "default" as const,
+              root,
+              features,
+            },
+          };
+        });
       return { sessions };
     },
     // --- G6 V6-A (màn hình, can thiệp lệnh): dữ liệu giả lập đầy đủ.
@@ -2581,8 +2700,54 @@ export function createMockHost(): HostClient {
       };
     },
     // --- hết G6 D2.
-    // --- G6 agent-vm: P3 thay vm/orphans, P4 vm/gui_template (Missing → Building → Ready).
-    "vm/orphans": () => ({ orphans: [], freed_bytes: 0 }),
+    // --- G6 agent-vm: P3 vm/orphans, P4 vm/gui_template (Missing → Building → Ready).
+    "vm/orphans": ({ apply }) => {
+      const store = state as MockState & {
+        vmOrphans?: {
+          kind: "process" | "session_dir" | "temp_dir";
+          session_id?: string;
+          pid?: number;
+          path?: string;
+          bytes?: number;
+          reason: string;
+          cleaned: boolean;
+        }[];
+      };
+      const current = (store.vmOrphans ??= [
+        {
+          kind: "process" as const,
+          session_id: "old-session-remote",
+          pid: 4242,
+          path: "D:\\Root_Agent\\sessions\\old-session-remote",
+          reason: "Tiến trình OpenVMM của phiên old-session-remote không còn trong danh sách phiên sống",
+          cleaned: false,
+        },
+        {
+          kind: "session_dir" as const,
+          session_id: "dead-session-0001",
+          path: "D:\\Root_Agent\\sessions\\dead-session-0001",
+          bytes: 73_400_320,
+          reason: "Thư mục phiên không có phiên sống, không có tiến trình dùng và cũ hơn 10 phút",
+          cleaned: false,
+        },
+        {
+          kind: "temp_dir" as const,
+          path: "C:\\Users\\user\\AppData\\Local\\Temp\\windagent-vm-poc",
+          bytes: 1_048_576,
+          reason: "Thư mục tạm windagent-vm- cũ hơn 1 giờ và không có tiến trình dùng",
+          cleaned: false,
+        },
+      ]);
+      const orphans = current.map((orphan) => ({
+        ...orphan,
+        cleaned: apply ? true : orphan.cleaned,
+      }));
+      const freed_bytes = apply
+        ? current.reduce((sum, orphan) => sum + Number(orphan.bytes ?? 0), 0)
+        : 0;
+      if (apply) store.vmOrphans = [];
+      return { orphans, freed_bytes };
+    },
     "vm/gui_template": ({ build }) => {
       if (build && state.vmGuiTemplate === "missing") {
         state.vmGuiTemplate = "building";

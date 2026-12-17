@@ -32,9 +32,11 @@ use nvx::protocol::root::{Journal, OverlayMode, RootImage};
 use nvx::protocol::view::{MachineIdMode, View};
 use nvx::uuid::Uuid;
 
+use crate::admission::{AdmissionPolicy, VmRequest, VmUsage, admission_decision};
 use crate::error::{VmError, VmResult};
 use crate::export::{ShareSpec, build_export_plan, create_private_session_dir, create_share_dirs};
 use crate::network::build_network;
+use crate::orphans::{Orphan, OrphanHost, scan_orphans};
 use crate::paths::{SessionPaths, VmRoot};
 use crate::runtime::{IMAGE_UUID, boot_command_line, build_runtime, probe};
 use crate::saved::{
@@ -42,7 +44,10 @@ use crate::saved::{
     save_saved_vm, write_atomic,
 };
 use crate::spec::{VmNetworkPreset, VmSessionRecord, VmSpec, VmState, VmStatus};
-use crate::winproc::{ProcHandle, QuotaDecision, dir_size_bytes, disk_free_bytes, quota_decision};
+use crate::winproc::{
+    HostProcess, ProcHandle, QuotaDecision, dir_size_bytes, disk_free_bytes, host_memory,
+    list_processes, quota_decision, terminate_process,
+};
 
 /// Giới hạn thu thập output trong một exec VM (khớp sink 50 MiB của host).
 pub const MAX_COLLECT_BYTES: usize = 50 * 1024 * 1024;
@@ -602,6 +607,21 @@ impl VmManager {
             crate::runtime::ProbeResult::Unavailable(m) => {
                 return Err(VmError::unavailable(m));
             }
+        }
+        // Kiểm soát nạp trước khi boot mới (không áp dụng khi chỉ gắn lại
+        // VM đang chạy — nhánh trên đã trả về sớm).
+        let running = self.running_usages(Some(session_id));
+        let request = VmRequest {
+            memory_mib: spec.memory_mib,
+            vcpus: spec.online_processors.unwrap_or(spec.processors),
+        };
+        if let Err(refusal) = admission_decision(
+            host_memory(),
+            &running,
+            request,
+            AdmissionPolicy::from_env(),
+        ) {
+            return Err(VmError::InvalidConfig(refusal.message));
         }
         // Validate mạng + share TRƯỚC khi tạo thư mục nào (như vmctl).
         let network = build_network(spec)?;
@@ -1446,6 +1466,108 @@ impl VmManager {
             .expect("work_size_cache poisoned")
             .insert(session_id.to_string(), (Instant::now(), used));
         used
+    }
+
+    /// Các VM đang chạy của data root này (bỏ qua `exclude`), kèm RAM đang
+    /// cấp và số vCPU online lấy từ bản ghi + trạng thái đã có.
+    #[must_use]
+    pub fn running_usages(&self, exclude: Option<&str>) -> Vec<VmUsage> {
+        let mut usages = Vec::new();
+        let Ok(entries) = std::fs::read_dir(self.root.sessions_dir()) else {
+            return usages;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(session_id) = name.to_str() else {
+                continue;
+            };
+            if !crate::paths::valid_session_id(session_id) || exclude == Some(session_id) {
+                continue;
+            }
+            let Ok(status) = self.status(session_id) else {
+                continue;
+            };
+            if status.state != VmState::Running {
+                continue;
+            }
+            let spec = self
+                .record(session_id)
+                .ok()
+                .flatten()
+                .map(|record| record.spec)
+                .unwrap_or_default();
+            usages.push(VmUsage {
+                session_id: session_id.to_string(),
+                memory_mib: self.allocated_memory_mib(session_id, &spec),
+                vcpus: spec.online_processors.unwrap_or(spec.processors),
+            });
+        }
+        usages.sort_by(|left, right| left.session_id.cmp(&right.session_id));
+        usages
+    }
+
+    /// RAM đang cấp của phiên: tổng phần đã cắm nếu query được qua cổng
+    /// quản lý OpenVMM, ngược lại là `memory_mib` trong bản ghi.
+    fn allocated_memory_mib(&self, session_id: &str, spec: &VmSpec) -> u64 {
+        if spec
+            .memory_capacity_mib
+            .is_some_and(|capacity| capacity > spec.memory_mib)
+            && let Ok(memory) = self.query_memory(session_id, Duration::from_secs(1))
+        {
+            return memory.active_bytes.saturating_add(memory.plugged_bytes) >> 20;
+        }
+        spec.memory_mib
+    }
+
+    /// Quét (và tùy chọn dọn) máy ảo mồ côi của data root này. Mặc định
+    /// `apply = false` chỉ liệt kê; `apply = true` mới kill/xóa mục có đủ
+    /// bằng chứng sở hữu.
+    pub fn find_orphans(
+        &self,
+        live_session_ids: &std::collections::HashSet<String>,
+        apply: bool,
+    ) -> VmResult<Vec<Orphan>> {
+        let host = ManagerOrphanHost {
+            manager: self,
+            processes: list_processes(),
+        };
+        Ok(scan_orphans(
+            &host,
+            &self.root.data_root,
+            &std::env::temp_dir(),
+            live_session_ids,
+            apply,
+        ))
+    }
+
+    fn saved_vm_pid(&self, session_id: &str) -> Option<u32> {
+        let paths = self.paths(session_id).ok()?;
+        if !paths.saved_vm_json().is_file() {
+            return None;
+        }
+        let (file, _saved) = load_saved_vm(&paths).ok()?;
+        Some(file.process.pid)
+    }
+}
+
+/// Nguồn bằng chứng thật cho dọn mồ côi: bảng tiến trình Win32, bản ghi VM
+/// (`saved-vm.json`) và `TerminateProcess`.
+struct ManagerOrphanHost<'a> {
+    manager: &'a VmManager,
+    processes: Vec<HostProcess>,
+}
+
+impl OrphanHost for ManagerOrphanHost<'_> {
+    fn processes(&self) -> &[HostProcess] {
+        &self.processes
+    }
+
+    fn record_pid(&self, session_id: &str) -> Option<u32> {
+        self.manager.saved_vm_pid(session_id)
+    }
+
+    fn terminate(&self, pid: u32) -> bool {
+        terminate_process(pid)
     }
 }
 

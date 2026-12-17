@@ -590,7 +590,7 @@ async fn close_with_reason(socket: &mut WebSocket, code: u16, reason: &str) {
 }
 
 /// Token 32 byte ngẫu nhiên dạng hex thường (64 ký tự).
-fn random_token() -> Result<String, getrandom::Error> {
+pub(crate) fn random_token() -> Result<String, getrandom::Error> {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes)?;
@@ -603,7 +603,7 @@ fn random_token() -> Result<String, getrandom::Error> {
 }
 
 /// So sánh hằng thời gian cho token độ dài cố định (64 hex).
-fn token_matches(expected: &str, provided: &str) -> bool {
+pub(crate) fn token_matches(expected: &str, provided: &str) -> bool {
     let expected = expected.as_bytes();
     let provided = provided.as_bytes();
     if expected.len() != provided.len() {
