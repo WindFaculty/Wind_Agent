@@ -75,6 +75,22 @@ export class VmTerminalConnection {
   private polling = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private phaseValue: VmTerminalPhase = "idle";
+  private visibilityListener: (() => void) | undefined;
+
+  private readonly onVisibilityChange = (): void => {
+    if (this.stopped || this.phaseValue !== "open" || !this.terminalId) return;
+    if (this.isHidden()) {
+      this.clearTimer();
+      return;
+    }
+    if (!(this.options.autoPoll ?? true)) return;
+    this.clearTimer();
+    void this.pollOnce().then(() => {
+      if (!this.stopped && this.phaseValue === "open" && this.terminalId && !this.isHidden()) {
+        this.schedulePoll();
+      }
+    });
+  };
 
   constructor(options: VmTerminalConnectionOptions) {
     this.options = options;
@@ -104,7 +120,10 @@ export class VmTerminalConnection {
       }
       this.terminalId = id;
       this.setPhase("open");
-      if (this.options.autoPoll ?? true) this.schedulePoll();
+      if (this.options.autoPoll ?? true) {
+        this.attachVisibilityListener();
+        this.schedulePoll();
+      }
     } catch (error) {
       if (generation !== this.generation || this.stopped) return;
       this.setPhase("error", messageOf(error));
@@ -122,8 +141,11 @@ export class VmTerminalConnection {
       this.offset = Math.max(0, Number(result.next_offset));
       const bytes = decodeBase64Bytes(result.data_base64);
       if (bytes.length > 0) this.options.onData(bytes);
-      if (result.exited) {
+      // Chỉ coi là thoát khi đã đọc rỗng: lần đọc còn dữ liệu thì phải poll
+      // tiếp cho tới khi hết phần output còn lại rồi mới chuyển `exited`.
+      if (result.exited && bytes.length === 0) {
         this.clearTimer();
+        this.detachVisibilityListener();
         this.setPhase(
           "exited",
           result.exit_code === undefined ? undefined : String(result.exit_code),
@@ -132,6 +154,7 @@ export class VmTerminalConnection {
     } catch (error) {
       if (generation !== this.generation || this.stopped) return;
       this.clearTimer();
+      this.detachVisibilityListener();
       this.setPhase("error", messageOf(error));
     } finally {
       this.polling = false;
@@ -169,6 +192,7 @@ export class VmTerminalConnection {
     this.stopped = true;
     this.generation += 1;
     this.clearTimer();
+    this.detachVisibilityListener();
     const id = this.terminalId;
     this.terminalId = undefined;
     this.setPhase("closed");
@@ -186,12 +210,42 @@ export class VmTerminalConnection {
     const interval = this.options.pollIntervalMs ?? TERMINAL_POLL_INTERVAL_MS;
     this.timer = setTimeout(() => {
       this.timer = undefined;
+      if (this.stopped || this.phaseValue !== "open" || !this.terminalId) return;
+      if (this.isHidden()) {
+        // Không đọc khi tab ẩn; nếu không có listener sự kiện thì tiếp tục
+        // hẹn giờ để tự phục vụ ngay khi tab hiện lại.
+        if (this.visibilityListener === undefined) this.schedulePoll();
+        return;
+      }
       void this.pollOnce().then(() => {
-        if (!this.stopped && this.phaseValue === "open" && this.terminalId) {
-          this.schedulePoll();
-        }
+        if (this.stopped || this.phaseValue !== "open" || !this.terminalId) return;
+        if (!this.isHidden() || this.visibilityListener === undefined) this.schedulePoll();
       });
     }, interval);
+  }
+
+  private isHidden(): boolean {
+    return typeof document !== "undefined" && document.visibilityState === "hidden";
+  }
+
+  private attachVisibilityListener(): void {
+    if (
+      this.visibilityListener !== undefined ||
+      typeof document === "undefined" ||
+      typeof document.addEventListener !== "function"
+    ) {
+      return;
+    }
+    this.visibilityListener = this.onVisibilityChange;
+    document.addEventListener("visibilitychange", this.visibilityListener);
+  }
+
+  private detachVisibilityListener(): void {
+    if (this.visibilityListener === undefined) return;
+    if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+      document.removeEventListener("visibilitychange", this.visibilityListener);
+    }
+    this.visibilityListener = undefined;
   }
 
   private clearTimer(): void {

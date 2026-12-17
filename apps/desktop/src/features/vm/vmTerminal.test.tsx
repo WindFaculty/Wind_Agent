@@ -49,10 +49,11 @@ function baseApi(overrides: Partial<VmTerminalApi> = {}): {
 }
 
 describe("VmTerminalConnection", () => {
-  it("mở terminal, poll theo offset tuyệt đối, nhận dữ liệu và dừng khi lệnh thoát", async () => {
+  it("mở terminal, poll theo offset tuyệt đối, nhận hết dữ liệu rồi mới dừng khi lệnh thoát", async () => {
     const replies: VmTerminalReadReply[] = [
       { data_base64: encodeText("hel"), next_offset: 3, exited: false },
       { data_base64: encodeText("lo"), next_offset: 5, exited: true, exit_code: 0 },
+      { data_base64: "", next_offset: 5, exited: true, exit_code: 0 },
       { data_base64: encodeText("không đọc nữa"), next_offset: 99, exited: false },
     ];
     const { api, calls } = baseApi({
@@ -84,17 +85,22 @@ describe("VmTerminalConnection", () => {
     expect(chunks).toEqual(["hel", "lo"]);
     expect(connection.currentOffset).toBe(5);
     expect(calls[2]).toEqual(["read", "term-1", "3"]);
+    expect(connection.phase).toBe("open");
+    expect(phases).not.toContain("exited:0");
+
+    await connection.pollOnce();
+    expect(calls[3]).toEqual(["read", "term-1", "5"]);
     expect(connection.phase).toBe("exited");
     expect(phases).toContain("exited:0");
 
     await connection.pollOnce();
-    expect(calls.filter((call) => call[0] === "read")).toHaveLength(2);
+    expect(calls.filter((call) => call[0] === "read")).toHaveLength(3);
 
     await connection.close();
     expect(connection.phase).toBe("closed");
     expect(calls.at(-1)).toEqual(["close", "term-1"]);
     await connection.pollOnce();
-    expect(calls.filter((call) => call[0] === "read")).toHaveLength(2);
+    expect(calls.filter((call) => call[0] === "read")).toHaveLength(3);
   });
 
   it("gửi phím base64, resize một lần theo kích thước và đóng đúng terminal", async () => {
@@ -124,6 +130,65 @@ describe("VmTerminalConnection", () => {
     await connection.write("sau khi đóng");
     expect(calls.filter((call) => call[0] === "write")).toHaveLength(2);
     expect(calls.filter((call) => call[0] === "close")).toEqual([["close", "term-1"]]);
+  });
+
+  it("dừng poll khi tab ẩn và poll bù một lần khi hiện lại", async () => {
+    const listeners = new Set<() => void>();
+    const fakeDocument = {
+      visibilityState: "visible" as "visible" | "hidden",
+      addEventListener: (_event: string, listener: () => void) => {
+        listeners.add(listener);
+      },
+      removeEventListener: (_event: string, listener: () => void) => {
+        listeners.delete(listener);
+      },
+    };
+    const original = (globalThis as { document?: unknown }).document;
+    Object.defineProperty(globalThis, "document", {
+      value: fakeDocument,
+      configurable: true,
+      writable: true,
+    });
+    const changeVisibility = (state: "visible" | "hidden") => {
+      fakeDocument.visibilityState = state;
+      for (const listener of listeners) listener();
+    };
+    let reads = 0;
+    const { api } = baseApi({
+      read: async (_sessionId, _terminalId, offset) => {
+        reads += 1;
+        return { data_base64: "", next_offset: offset, exited: false };
+      },
+    });
+    const connection = new VmTerminalConnection({
+      api,
+      sessionId: "s1",
+      pollIntervalMs: 10,
+      onData: () => {},
+      onPhase: () => {},
+    });
+    try {
+      await connection.open(80, 24);
+      await new Promise((resolve) => setTimeout(resolve, 35));
+      expect(reads).toBeGreaterThan(0);
+
+      changeVisibility("hidden");
+      const hiddenReads = reads;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(reads).toBe(hiddenReads);
+
+      changeVisibility("visible");
+      expect(reads).toBe(hiddenReads + 1);
+      await new Promise((resolve) => setTimeout(resolve, 35));
+      expect(reads).toBeGreaterThan(hiddenReads + 1);
+    } finally {
+      await connection.close();
+      Object.defineProperty(globalThis, "document", {
+        value: original,
+        configurable: true,
+        writable: true,
+      });
+    }
   });
 
   it("lỗi mở terminal đi vào trạng thái error kèm lời nhắn RPC", async () => {

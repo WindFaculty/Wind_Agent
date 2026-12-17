@@ -75,6 +75,8 @@ const GUESTD_LIST_TIMEOUT: Duration = Duration::from_secs(2);
 const TERMINAL_MAX_PER_SESSION: usize = 4;
 const TERMINAL_BUFFER_BYTES: usize = 1024 * 1024;
 const TERMINAL_TAG: &str = "terminal";
+/// Dữ liệu tối đa một lần ghi stdin/terminal gửi xuống guestd (sau giải mã).
+const MAX_GUESTD_INPUT_BYTES: usize = 64 * 1024;
 /// Hạn chờ replay output khi lấy đuôi output của lệnh detached.
 const EXEC_OUTPUT_QUIET: Duration = Duration::from_millis(80);
 const EXEC_OUTPUT_LIMIT: Duration = Duration::from_millis(500);
@@ -965,6 +967,10 @@ fn guestd_spawn_env(gui: bool) -> Vec<(String, String)> {
     env
 }
 
+fn new_guestd_request_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
 fn guestd_spawn_error(error: GuestdError) -> String {
     match error {
         GuestdError::Rejected(ref op) if op.code == GuestdErrorCode::Busy => format!(
@@ -1849,19 +1855,21 @@ impl VmService {
         }
     }
 
-    /// Cấp listener guestd cho phiên: dùng lại token đã lưu nếu có cổng cố
-    /// định (VM đang chạy sau khi host khởi động lại cần daemon cũ nối lại
-    /// được), nếu không thì cấp cổng/token mới. Token luôn được lưu vào
-    /// `<session_dir>/guestd.token` (ghi nguyên tử, không log).
+    /// Cấp listener guestd cho phiên: chỉ dùng lại token đã lưu khi VM ĐÃ đang
+    /// chạy trước lần gắn này (`reuse_saved_token = true`, cần daemon cũ nối
+    /// lại được sau host restart); VM vừa boot mới luôn nhận token mới. Token
+    /// luôn được lưu vào `<session_dir>/guestd.token` (ghi nguyên tử, không log).
     async fn bind_guestd_session(
         &self,
         session_id: &str,
         preferred_port: Option<u16>,
+        reuse_saved_token: bool,
     ) -> std::io::Result<GuestdBinding> {
         if let Some(existing) = self.guestd.binding(session_id) {
             return Ok(existing);
         }
-        if let Some(port) = preferred_port
+        if reuse_saved_token
+            && let Some(port) = preferred_port
             && let Some(token) = read_guestd_token(&self.manager, session_id)
         {
             match self.guestd.bind_session_with(session_id, port, token).await {
@@ -1930,6 +1938,7 @@ impl VmService {
         session_id: &str,
         spec: &mut VmSpec,
         saved: Option<&windagent_vm::VmSessionRecord>,
+        was_running: bool,
     ) {
         if spec.network != VmNetworkPreset::Default {
             self.update_guestd_state(session_id, |state| {
@@ -1953,7 +1962,10 @@ impl VmService {
         if saved.is_some() && preferred.is_none() {
             return;
         }
-        match self.bind_guestd_session(session_id, preferred).await {
+        match self
+            .bind_guestd_session(session_id, preferred, was_running)
+            .await
+        {
             Ok(binding) => {
                 spec.guestd_port = Some(binding.port);
                 if let Some(record) = saved
@@ -2024,7 +2036,10 @@ impl VmService {
         } else {
             spec.guestd_port
         };
-        match self.bind_guestd_session(session_id, preferred).await {
+        match self
+            .bind_guestd_session(session_id, preferred, was_running)
+            .await
+        {
             Ok(binding) => {
                 if spec.guestd_port != Some(binding.port) {
                     spec.guestd_port = Some(binding.port);
@@ -2098,9 +2113,7 @@ impl VmService {
         command: &str,
         timeout: Duration,
     ) -> Result<(), String> {
-        static SYNC_SEQ: AtomicU64 = AtomicU64::new(0);
-        let seq = SYNC_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
-        let request_id = format!("sync-{session_id}-{}-{seq}", std::process::id());
+        let request_id = new_guestd_request_id();
         let timeout_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
         let request = SpawnRequest {
             request_id,
@@ -2493,12 +2506,7 @@ impl VmService {
             });
             return;
         }
-        if self.guestd_connected(session_id) {
-            self.update_guestd_state(session_id, |state| {
-                state.reason = None;
-                state.failed_for_run = false;
-            });
-            self.start_guestd_watch_and_baseline(session_id).await;
+        if self.adopt_connected_guestd(session_id).await {
             return;
         }
         if self.guestd_state(session_id).failed_for_run {
@@ -2524,7 +2532,10 @@ impl VmService {
                 return;
             }
         };
-        let binding = match self.bind_guestd_session(session_id, spec.guestd_port).await {
+        let binding = match self
+            .bind_guestd_session(session_id, spec.guestd_port, false)
+            .await
+        {
             Ok(binding) => binding,
             Err(error) => {
                 let message = format!("Không cấp được cổng daemon guest: {error}");
@@ -2594,6 +2605,11 @@ impl VmService {
                 return;
             }
         };
+        // Daemon có thể nối lại ngay sau hạn chờ (trong lúc kiểm tra dịch vụ):
+        // dùng luôn kết nối đó thay vì dừng rồi chạy lại dịch vụ.
+        if self.adopt_connected_guestd(session_id).await {
+            return;
+        }
         if was_running {
             // Daemon đang chạy có thể mang token cũ của host trước (gắn lại
             // VM sau khi host khởi động lại): dừng để khởi động lại với token
@@ -2658,6 +2674,20 @@ impl VmService {
             }
         }
         self.start_guestd_watch_and_baseline(session_id).await;
+    }
+
+    /// Nếu daemon guestd đã kết nối thì dùng ngay: xóa lý do lỗi cũ và bật
+    /// watch + baseline. Trả `false` khi chưa kết nối.
+    async fn adopt_connected_guestd(&self, session_id: &str) -> bool {
+        if !self.guestd_connected(session_id) {
+            return false;
+        }
+        self.update_guestd_state(session_id, |state| {
+            state.reason = None;
+            state.failed_for_run = false;
+        });
+        self.start_guestd_watch_and_baseline(session_id).await;
+        true
     }
 
     /// Bật watch nếu chưa có cho lần kết nối/boot này; nếu vừa bật watch mới
@@ -2885,6 +2915,14 @@ impl VmService {
         let mut spec = Self::effective_spec(settings.vm.as_ref(), session_vm);
         let session_id = actor.session.id().clone();
         let saved_record = self.manager.record(session_id.as_str()).ok().flatten();
+        // Chỉ tái dùng token guestd đã lưu khi VM đã chạy TRƯỚC lần gắn này
+        // (daemon cũ còn sống sau khi host khởi động lại). VM vừa dừng/boot
+        // lại thì cấp token mới để không chờ 15 s daemon không tồn tại.
+        let vm_was_running = self
+            .manager
+            .status(session_id.as_str())
+            .map(|status| status.state == VmState::Running)
+            .unwrap_or(false);
         let workspace_root = workspace_root_of(state, actor)
             .ok_or(ErrorCode::NotFound)?
             .to_path_buf();
@@ -2916,8 +2954,13 @@ impl VmService {
         {
             eprintln!("windagent-runtime-host: lưu cổng màn hình VM lỗi: {error}");
         }
-        self.attach_guestd_binding(session_id.as_str(), &mut spec, saved_record.as_ref())
-            .await;
+        self.attach_guestd_binding(
+            session_id.as_str(),
+            &mut spec,
+            saved_record.as_ref(),
+            vm_was_running,
+        )
+        .await;
         // Cổng gateway của phiên: token loopback chỉ cấp cho guest này; khóa
         // thật không rời host. Cổng được mở xuyên host-loopback qua preset.
         let turn_id = TurnId::from(format!("vm-gateway-{}", session_id.as_str()));
@@ -3557,6 +3600,9 @@ impl VmService {
         data: String,
         close: bool,
     ) -> Result<(u64, bool), ErrorCode> {
+        if data.len() > MAX_GUESTD_INPUT_BYTES {
+            return Err(ErrorCode::InvalidParams);
+        }
         let Some(control) = self.exec_registry.find_control(owner_session_id, exec_id) else {
             if self.exec_registry.was_ended(owner_session_id, exec_id) {
                 return Ok((0, false));
@@ -3691,6 +3737,36 @@ impl VmService {
         }
     }
 
+    /// Đóng mọi terminal của mọi phiên (khi ứng dụng tắt); caller bọc timeout
+    /// ngắn. Gỡ và hủy task đọc của tất cả slot trước, rồi gửi SIGTERM song
+    /// song cho phần còn kết nối — best-effort trong hạn tổng.
+    pub async fn close_all_terminals_all_sessions(&self) {
+        let removed: Vec<(String, HashMap<String, TerminalSlot>)> = self
+            .terminals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain()
+            .collect();
+        let mut signals = Vec::new();
+        for (session_id, map) in removed {
+            for (_, mut slot) in map {
+                if let Some(task) = slot.task.take() {
+                    task.abort();
+                }
+                if let Some(exec_id) = slot.exec_id.take()
+                    && self.guestd_connected(&session_id)
+                {
+                    let guestd = self.guestd.clone();
+                    let sid = session_id.clone();
+                    signals.push(async move {
+                        let _ = guestd.signal(&sid, &exec_id, Signal::Term).await;
+                    });
+                }
+            }
+        }
+        let _ = futures_util::future::join_all(signals).await;
+    }
+
     /// Mở terminal PTY trong guest (`/bin/bash -l`, thiếu bash thì
     /// `/bin/sh -l`, cwd `/tmp/work`, env như lệnh agent). Tối đa 4
     /// terminal/phiên; không đi qua đồng bộ work hay `exec_list` của agent.
@@ -3820,6 +3896,14 @@ impl VmService {
         terminal_id: &str,
         data: &[u8],
     ) -> Result<(), VmOperationError> {
+        if data.len() > MAX_GUESTD_INPUT_BYTES {
+            return Err(VmOperationError::new(
+                ErrorCode::InvalidParams,
+                format!(
+                    "Dữ liệu terminal vượt quá giới hạn {MAX_GUESTD_INPUT_BYTES} byte mỗi lần ghi."
+                ),
+            ));
+        }
         let Some(exec_id) = self.terminal_exec_id(session_id, terminal_id) else {
             return Err(Self::terminal_not_found());
         };
@@ -5532,7 +5616,9 @@ impl VmExec for VmSessionExec {
                 let progress = request.progress;
                 let timeout_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
                 let spawn = SpawnRequest {
-                    request_id: call_id.clone(),
+                    // request_id phải mới cho mỗi lần spawn (khóa idempotency
+                    // của guestd); tool_call_id chỉ là tag/hiển thị.
+                    request_id: new_guestd_request_id(),
                     command: command.clone(),
                     cwd: cwd_guest.clone(),
                     // GUI theo bản ghi VM (đúng cả sau khi host khởi động lại);
@@ -7002,6 +7088,107 @@ mod tests {
                 .await,
             Err(ErrorCode::NotFound)
         );
+    }
+
+    #[tokio::test]
+    async fn gioi_han_ghi_stdin_va_terminal_toi_da_64_kib() {
+        let service = test_service("input-limit");
+        let big = vec![b'x'; MAX_GUESTD_INPUT_BYTES + 1];
+        let error = service
+            .terminal_write("s1", "missing", &big)
+            .await
+            .expect_err("terminal_write quá 64 KiB phải lỗi");
+        assert_eq!(error.code, ErrorCode::InvalidParams);
+        assert!(
+            error.message.contains(&MAX_GUESTD_INPUT_BYTES.to_string()),
+            "thông điệp phải nêu giới hạn: {}",
+            error.message
+        );
+        let at_limit = vec![b'x'; MAX_GUESTD_INPUT_BYTES];
+        assert_eq!(
+            service
+                .terminal_write("s1", "missing", &at_limit)
+                .await
+                .expect_err("đúng giới hạn thì đi tiếp tới bước tìm terminal")
+                .code,
+            ErrorCode::NotFound
+        );
+
+        let big_stdin = "x".repeat(MAX_GUESTD_INPUT_BYTES + 1);
+        assert_eq!(
+            service
+                .exec_stdin("s1", "missing-exec", big_stdin, false)
+                .await,
+            Err(ErrorCode::InvalidParams)
+        );
+        let at_limit_stdin = "x".repeat(MAX_GUESTD_INPUT_BYTES);
+        assert_eq!(
+            service
+                .exec_stdin("s1", "missing-exec", at_limit_stdin, false)
+                .await,
+            Err(ErrorCode::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn guestd_script_sinh_request_id_moi_va_giu_tag_sync() {
+        let service = Arc::new(test_service("guestd-sync-reqid"));
+        let sid = "s1";
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let (ids_tx, ids_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
+            let mut ids = Vec::new();
+            for index in 0..2 {
+                let (id, op, _) = wire.expect_request(WAIT).await;
+                let Op::Spawn(request) = op else {
+                    panic!("mong đợi Spawn, nhận {op:?}");
+                };
+                assert_eq!(request.tag.as_deref(), Some("sync"));
+                ids.push(request.request_id.clone());
+                wire.reply_ok(
+                    id,
+                    Reply::Spawned {
+                        exec_id: format!("sync-{index}"),
+                        pid: 30 + index,
+                        existing: false,
+                    },
+                )
+                .await;
+                wire.send(
+                    Frame::Event(Event::Exit {
+                        exec_id: format!("sync-{index}"),
+                        exit: exit_info(Some(0), None),
+                    }),
+                    &[],
+                )
+                .await;
+            }
+            let _ = ids_tx.send(ids);
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+        service
+            .run_guestd_script(sid, "echo a", Duration::from_secs(5))
+            .await
+            .expect("script 1");
+        service
+            .run_guestd_script(sid, "echo b", Duration::from_secs(5))
+            .await
+            .expect("script 2");
+        let ids = ids_rx.await.expect("ids");
+        assert_eq!(ids.len(), 2);
+        assert_ne!(ids[0], ids[1], "request_id mỗi lần spawn phải khác nhau");
+        for id in &ids {
+            assert!(uuid::Uuid::parse_str(id).is_ok(), "{id}");
+        }
+        guest.await.expect("guest không panic");
+        service.guestd.unregister_session(sid).await;
     }
 
     #[test]
@@ -8590,7 +8777,7 @@ mod tests {
         let root = VmRoot::new(tmp.join("data"));
         let first_service = VmService::new(root.clone());
         let first = first_service
-            .bind_guestd_session("s1", None)
+            .bind_guestd_session("s1", None, false)
             .await
             .expect("bind lần đầu");
         assert_eq!(
@@ -8601,7 +8788,7 @@ mod tests {
 
         let service = VmService::new(root.clone());
         let restored = service
-            .bind_guestd_session("s1", Some(first.port))
+            .bind_guestd_session("s1", Some(first.port), true)
             .await
             .expect("bind lại bằng token đã lưu");
         assert_eq!(restored.port, first.port);
@@ -8611,7 +8798,7 @@ mod tests {
         let port = restored.port;
         let token = restored.token.clone();
         let guest = tokio::spawn(async move {
-            let _wire = handshake_ok(port, "s1", &token, "boot-1", 1).await;
+            let _wire = handshake_ok(port, "s1", &token, "boot-1", 0).await;
             tokio::time::sleep(Duration::from_millis(200)).await;
         });
         assert!(
@@ -8637,7 +8824,7 @@ mod tests {
         let service = VmService::new(root);
         write_guestd_token(&service.manager, "s1", &first.token).expect("ghi lại token");
         let restored = service
-            .bind_guestd_session("s1", Some(first.port))
+            .bind_guestd_session("s1", Some(first.port), true)
             .await
             .expect("bind lại lần nữa");
         assert!(service.guestd_state("s1").reused_token);
@@ -8649,6 +8836,120 @@ mod tests {
         assert!(!service.guestd_state("s1").reused_token);
         assert_eq!(restored.token, first.token);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn guestd_vm_boot_moi_cap_token_moi_va_khong_cho_15_giay() {
+        let tmp = test_tmp("guestd-fresh-boot");
+        let root = VmRoot::new(tmp.join("data"));
+        let first_service = VmService::new(root.clone());
+        let first = first_service
+            .bind_guestd_session("s1", None, false)
+            .await
+            .expect("bind lần đầu");
+        first_service.guestd.unregister_session("s1").await;
+
+        // VM vừa dừng/boot lại (was_running = false): không đọc token đã lưu.
+        let service = VmService::new(root.clone());
+        let fresh = service
+            .bind_guestd_session("s1", Some(first.port), false)
+            .await
+            .expect("bind sau boot mới");
+        assert_eq!(fresh.port, first.port, "giữ cổng đã mở trong firewall");
+        assert_ne!(fresh.token, first.token, "VM boot mới phải nhận token mới");
+        assert!(!service.guestd_state("s1").reused_token);
+        assert_eq!(
+            read_guestd_token(&service.manager, "s1").as_deref(),
+            Some(fresh.token.as_str()),
+            "tệp token phải được cập nhật token mới"
+        );
+        let started = Instant::now();
+        assert!(
+            !service
+                .wait_guestd_reused_token("s1", Duration::from_secs(15))
+                .await
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(100),
+            "không được chờ daemon cũ khi VM vừa boot mới: {:?}",
+            started.elapsed()
+        );
+        service.guestd.unregister_session("s1").await;
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn guestd_ket_noi_lai_sau_han_duoc_dung_luon_khong_dung_dich_vu() {
+        let service = Arc::new(test_service("guestd-adopt"));
+        let sid = "s1";
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        service.update_guestd_state(sid, |state| {
+            state.reused_token = true;
+            state.reason = Some("lỗi cũ".to_string());
+            state.failed_for_run = true;
+        });
+        assert!(
+            !service
+                .wait_guestd_reused_token(sid, Duration::from_millis(30))
+                .await
+        );
+        let guest = tokio::spawn(async move {
+            let _wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+        service.update_guestd_state(sid, |state| {
+            state.watch_id = Some("w1".to_string());
+            state.boot_id = Some("boot-1".to_string());
+            state.failed_for_run = true;
+        });
+        assert!(
+            service.adopt_connected_guestd(sid).await,
+            "daemon vừa nối lại phải được dùng luôn"
+        );
+        let state = service.guestd_state(sid);
+        assert_eq!(state.reason, None);
+        assert!(!state.failed_for_run);
+        guest.abort();
+        service.guestd.unregister_session(sid).await;
+    }
+
+    #[tokio::test]
+    async fn dong_moi_terminal_cua_moi_phien_khi_host_tat() {
+        let service = test_service("close-all-terminals");
+        for sid in ["s1", "s2"] {
+            service.terminals.lock().expect("terminals").insert(
+                sid.to_string(),
+                HashMap::from([(
+                    format!("term-{sid}"),
+                    TerminalSlot {
+                        exec_id: None,
+                        buffer: Arc::new(StdMutex::new(TerminalBuffer::new(64))),
+                        task: None,
+                    },
+                )]),
+            );
+        }
+        service.close_all_terminals_all_sessions().await;
+        assert!(
+            service.terminals.lock().expect("terminals").is_empty(),
+            "mọi terminal của mọi phiên phải được đóng"
+        );
+    }
+
+    #[test]
+    fn guestd_request_id_moi_la_uuid_cho_moi_lan_spawn() {
+        let first = new_guestd_request_id();
+        let second = new_guestd_request_id();
+        assert_ne!(first, second);
+        assert!(uuid::Uuid::parse_str(&first).is_ok(), "{first}");
+        assert!(uuid::Uuid::parse_str(&second).is_ok(), "{second}");
     }
 
     fn sample_record(
@@ -8728,7 +9029,7 @@ mod tests {
         ];
         let guest_records = records.clone();
         let guest = tokio::spawn(async move {
-            let mut wire = handshake_ok(port, sid, &token, "boot-1", 1).await;
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
             for _ in 0..6 {
                 let (id, op, _) = wire.expect_request(WAIT).await;
                 match op {
@@ -8836,7 +9137,7 @@ mod tests {
         let port = binding.port;
         let token = binding.token.clone();
         let guest = tokio::spawn(async move {
-            let mut wire = handshake_ok(port, sid, &token, "boot-1", 1).await;
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
             let record = sample_record(
                 "e-detached",
                 "old-1",
@@ -8929,7 +9230,7 @@ mod tests {
         let port = binding.port;
         let token = binding.token.clone();
         let guest = tokio::spawn(async move {
-            let mut wire = handshake_ok(port, sid, &token, "boot-1", 1).await;
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
             let (id, op, _) = wire.expect_request(WAIT).await;
             let Op::Spawn(request) = op else {
                 panic!("mong đợi Spawn, nhận {op:?}");
@@ -9053,7 +9354,7 @@ mod tests {
         let token = binding.token.clone();
         let (release_tx, release_rx) = oneshot::channel();
         let guest = tokio::spawn(async move {
-            let mut wire = handshake_ok(port, sid, &token, "boot-1", 1).await;
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
             for index in 0..4 {
                 let (id, op, _) = wire.expect_request(WAIT).await;
                 assert!(matches!(op, Op::Spawn(_)), "{op:?}");

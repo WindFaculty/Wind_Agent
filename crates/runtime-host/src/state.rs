@@ -1310,6 +1310,13 @@ impl HostState {
             futures_util::future::join_all(flushes),
         )
         .await;
+        // Terminal PTY của mọi phiên phải được đóng trước khi host thoát (tổng
+        // hạn ngắn, best-effort; terminal sót trong guest sẽ bị dọn khi nối lại).
+        let _ = tokio::time::timeout(
+            Duration::from_millis(1000),
+            self.vm.close_all_terminals_all_sessions(),
+        )
+        .await;
         let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;
         self.lsp.shutdown().await;
         let _ = tokio::time::timeout(Duration::from_millis(500), self.mcp.shutdown()).await;

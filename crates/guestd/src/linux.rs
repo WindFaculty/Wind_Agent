@@ -1,7 +1,7 @@
 //! Phần Linux của `windagent-guestd`: spawn tiến trình/PTY, waitpid +
 //! timeout, gửi tín hiệu, inotify đệ quy, `SyncCopy`, `Health`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -24,14 +24,189 @@ use windagent_guestd_proto::{
 use crate::backend::{Backend, ExecObserver, WatchObserver};
 use crate::sync_copy::{CopyOutcome, SyncCopyFs, run_sync_copy};
 
+/// Giới hạn byte chờ trong hàng đợi ghi stdin/PTY của mỗi exec.
+const MAX_PENDING_STDIN_BYTES: usize = 1024 * 1024;
+
 struct ExecIo {
-    stdin: Option<ChildStdin>,
     master: Option<File>,
+}
+
+enum StdinWrite {
+    Data(Vec<u8>),
+    Close,
+}
+
+struct StdinQueueState {
+    queued: VecDeque<StdinWrite>,
+    pending_bytes: usize,
+    accepting: bool,
+    writer_done: bool,
+    writer_error: Option<String>,
+}
+
+/// Hàng đợi ghi stdin/PTY của một exec: vòng đọc kết nối chỉ đẩy dữ liệu vào
+/// đây rồi trả lời ngay, một luồng riêng thực hiện ghi (có thể chặn).
+struct StdinQueue {
+    state: Mutex<StdinQueueState>,
+    ready: Condvar,
+}
+
+impl StdinQueue {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(StdinQueueState {
+                queued: VecDeque::new(),
+                pending_bytes: 0,
+                accepting: true,
+                writer_done: false,
+                writer_error: None,
+            }),
+            ready: Condvar::new(),
+        }
+    }
+
+    fn enqueue(&self, data: &[u8], close: bool) -> Result<(), OpError> {
+        let mut state = lock(&self.state);
+        if let Some(error) = &state.writer_error {
+            return Err(backend_error(
+                ErrorCode::Internal,
+                format!("ghi stdin lỗi trước đó: {error}"),
+            ));
+        }
+        if state.writer_done || !state.accepting {
+            return Err(backend_error(
+                ErrorCode::InvalidArgument,
+                "stdin của exec đã đóng".to_string(),
+            ));
+        }
+        if state.pending_bytes.saturating_add(data.len()) > MAX_PENDING_STDIN_BYTES {
+            return Err(backend_error(
+                ErrorCode::Busy,
+                format!(
+                    "hàng đợi ghi stdin đã đầy (tối đa {MAX_PENDING_STDIN_BYTES} byte đang chờ)"
+                ),
+            ));
+        }
+        if !data.is_empty() {
+            state.queued.push_back(StdinWrite::Data(data.to_vec()));
+            state.pending_bytes += data.len();
+        }
+        if close {
+            state.queued.push_back(StdinWrite::Close);
+            state.accepting = false;
+        }
+        drop(state);
+        self.ready.notify_one();
+        Ok(())
+    }
+
+    fn stop(&self) {
+        let mut state = lock(&self.state);
+        state.accepting = false;
+        state.queued.clear();
+        state.pending_bytes = 0;
+        self.ready.notify_all();
+    }
+
+    fn finish(&self, error: Option<String>) {
+        let mut state = lock(&self.state);
+        state.accepting = false;
+        state.writer_done = true;
+        state.pending_bytes = 0;
+        if error.is_some() {
+            state.writer_error = error;
+        }
+        self.ready.notify_all();
+    }
+}
+
+enum StdinTarget {
+    Pipe(Option<ChildStdin>),
+    Pty(File),
+}
+
+impl StdinTarget {
+    fn write_all(&mut self, data: &[u8]) -> io::Result<()> {
+        match self {
+            StdinTarget::Pipe(stdin) => match stdin.as_mut() {
+                Some(stdin) => stdin.write_all(data),
+                None => Err(io::Error::new(io::ErrorKind::InvalidInput, "stdin đã đóng")),
+            },
+            StdinTarget::Pty(master) => master.write_all(data),
+        }
+    }
+
+    fn close(&mut self) -> io::Result<()> {
+        match self {
+            // Đóng pipe => tiến trình đọc stdin thấy EOF.
+            StdinTarget::Pipe(stdin) => {
+                *stdin = None;
+                Ok(())
+            }
+            // PTY không có nửa ống stdin riêng; gửi Ctrl-D để báo EOF.
+            StdinTarget::Pty(master) => master.write_all(&[0x04]),
+        }
+    }
+}
+
+fn spawn_stdin_writer(queue: Arc<StdinQueue>, mut target: StdinTarget) {
+    thread::spawn(move || {
+        let mut error = None;
+        loop {
+            let next = {
+                let mut state = lock(&queue.state);
+                loop {
+                    if let Some(item) = state.queued.pop_front() {
+                        break Some(item);
+                    }
+                    if !state.accepting {
+                        break None;
+                    }
+                    state = match queue.ready.wait(state) {
+                        Ok(guard) => guard,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                }
+            };
+            let Some(item) = next else {
+                break;
+            };
+            match item {
+                StdinWrite::Data(data) => {
+                    let result = target.write_all(&data);
+                    {
+                        let mut state = lock(&queue.state);
+                        state.pending_bytes = state.pending_bytes.saturating_sub(data.len());
+                    }
+                    if let Err(e) = result {
+                        error = Some(format!("ghi stdin: {e}"));
+                        break;
+                    }
+                }
+                StdinWrite::Close => {
+                    if let Err(e) = target.close() {
+                        error = Some(format!("gửi EOF stdin: {e}"));
+                    }
+                    break;
+                }
+            }
+        }
+        queue.finish(error);
+    });
 }
 
 struct ExecHandle {
     pgid: i32,
     io: Arc<Mutex<ExecIo>>,
+    stdin: Option<Arc<StdinQueue>>,
+}
+
+impl Drop for ExecHandle {
+    fn drop(&mut self) {
+        if let Some(queue) = &self.stdin {
+            queue.stop();
+        }
+    }
 }
 
 struct LinuxWatch {
@@ -304,13 +479,21 @@ impl Backend for LinuxBackend {
         let timeout_ms = request.timeout_ms;
 
         if let Some(size) = request.pty {
-            let (child, master, reader_master) = spawn_pty(request, size)?;
+            let (child, master, reader_master, writer_master) = spawn_pty(request, size)?;
             let pid = child.id() as i32;
             let io = Arc::new(Mutex::new(ExecIo {
-                stdin: None,
                 master: Some(master),
             }));
-            lock(&self.execs).insert(exec_id.to_string(), ExecHandle { pgid: pid, io });
+            let stdin = Arc::new(StdinQueue::new());
+            spawn_stdin_writer(Arc::clone(&stdin), StdinTarget::Pty(writer_master));
+            lock(&self.execs).insert(
+                exec_id.to_string(),
+                ExecHandle {
+                    pgid: pid,
+                    io,
+                    stdin: Some(stdin),
+                },
+            );
 
             let reader_handle = {
                 let exec_id = exec_id.to_string();
@@ -351,14 +534,23 @@ impl Backend for LinuxBackend {
         }
         let mut child = cmd.spawn().map_err(spawn_error)?;
         let pid = child.id() as i32;
-        let stdin = child.stdin.take();
+        let child_stdin = child.stdin.take();
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
-        let io = Arc::new(Mutex::new(ExecIo {
-            stdin,
-            master: None,
-        }));
-        lock(&self.execs).insert(exec_id.to_string(), ExecHandle { pgid: pid, io });
+        let io = Arc::new(Mutex::new(ExecIo { master: None }));
+        let stdin = child_stdin.map(|child_stdin| {
+            let queue = Arc::new(StdinQueue::new());
+            spawn_stdin_writer(Arc::clone(&queue), StdinTarget::Pipe(Some(child_stdin)));
+            queue
+        });
+        lock(&self.execs).insert(
+            exec_id.to_string(),
+            ExecHandle {
+                pgid: pid,
+                io,
+                stdin,
+            },
+        );
 
         let mut readers = Vec::new();
         if let Some(stdout) = stdout {
@@ -396,7 +588,7 @@ impl Backend for LinuxBackend {
     }
 
     fn write_stdin(&self, exec_id: &str, data: &[u8], close: bool) -> Result<(), OpError> {
-        let io = {
+        let queue = {
             let execs = lock(&self.execs);
             let Some(handle) = execs.get(exec_id) else {
                 return Err(backend_error(
@@ -404,39 +596,15 @@ impl Backend for LinuxBackend {
                     format!("không có exec '{exec_id}'"),
                 ));
             };
-            Arc::clone(&handle.io)
+            handle.stdin.clone()
         };
-        let mut guard = lock(&io);
-        if let Some(master) = guard.master.as_mut() {
-            if !data.is_empty() {
-                master.write_all(data).map_err(|e| {
-                    backend_error(ErrorCode::Internal, format!("ghi stdin pty: {e}"))
-                })?;
-            }
-            if close {
-                // PTY không có nửa ống stdin riêng; gửi Ctrl-D để báo EOF.
-                master
-                    .write_all(&[0x04])
-                    .map_err(|e| backend_error(ErrorCode::Internal, format!("gửi EOF pty: {e}")))?;
-            }
-            return Ok(());
-        }
-        let Some(stdin) = guard.stdin.as_mut() else {
+        let Some(queue) = queue else {
             return Err(backend_error(
                 ErrorCode::InvalidArgument,
                 format!("exec '{exec_id}' không mở stdin"),
             ));
         };
-        if !data.is_empty() {
-            stdin
-                .write_all(data)
-                .map_err(|e| backend_error(ErrorCode::Internal, format!("ghi stdin: {e}")))?;
-        }
-        if close {
-            // Đóng pipe => tiến trình đọc stdin thấy EOF.
-            guard.stdin = None;
-        }
-        Ok(())
+        queue.enqueue(data, close)
     }
 
     fn signal(&self, exec_id: &str, signal: Signal) -> Result<(), OpError> {
@@ -662,7 +830,7 @@ impl Backend for LinuxBackend {
 fn spawn_pty(
     request: &SpawnRequest,
     size: PtySize,
-) -> Result<(std::process::Child, File, File), OpError> {
+) -> Result<(std::process::Child, File, File, File), OpError> {
     let mut master_fd: libc::c_int = -1;
     let mut slave_fd: libc::c_int = -1;
     let ws = libc::winsize {
@@ -691,6 +859,18 @@ fn spawn_pty(
     // SAFETY: master_fd/slave_fd vừa mở hợp lệ.
     let master = unsafe { File::from_raw_fd(master_fd) };
     let reader_master = match master.try_clone() {
+        Ok(f) => f,
+        Err(e) => {
+            unsafe {
+                libc::close(slave_fd);
+            }
+            return Err(backend_error(
+                ErrorCode::Internal,
+                format!("không nhân bản được fd pty: {e}"),
+            ));
+        }
+    };
+    let writer_master = match master.try_clone() {
         Ok(f) => f,
         Err(e) => {
             unsafe {
@@ -754,7 +934,7 @@ fn spawn_pty(
         libc::close(slave_fd);
     }
     drop(cmd);
-    Ok((child, master, reader_master))
+    Ok((child, master, reader_master, writer_master))
 }
 
 // ---------------------------------------------------------------- watch
@@ -1404,6 +1584,114 @@ mod tests {
         let (out, exit) = collect_until_exit(&rx, Duration::from_secs(5));
         assert_eq!(stdout_text(&out), "got:abc\n");
         assert_eq!(exit.code, Some(0));
+    }
+
+    #[test]
+    fn ghi_stdin_lon_khong_chan_dispatch_va_request_khac() {
+        use windagent_guestd_proto::{Frame, FrameDecoder, Op, OpResult, Reply};
+
+        let core = Arc::new(Core::new());
+        let backend: Arc<dyn Backend> = Arc::new(LinuxBackend::new());
+        let (tx, rx) = channel();
+        let conn_id = core.register_connection(tx);
+        let tmp = TempDir::new("stdin-nonblock");
+        let mut req = request("exec sleep 30", &tmp.path_str());
+        req.stdin = true;
+
+        let drain = |rx: &Receiver<Vec<u8>>| -> Vec<(Frame, Vec<u8>)> {
+            let mut decoder = FrameDecoder::new();
+            let mut out = Vec::new();
+            while let Ok(bytes) = rx.try_recv() {
+                decoder.push(&bytes);
+                while let Some(frame) = decoder.next_frame().expect("khung hợp lệ") {
+                    out.push(frame);
+                }
+            }
+            out
+        };
+
+        crate::dispatch::handle_request(&core, &backend, conn_id, 1, Op::Spawn(req), b"");
+        let frames = drain(&rx);
+        let exec_id = match &frames[0].0 {
+            Frame::Response {
+                result: OpResult::Ok(Reply::Spawned { exec_id, .. }),
+                ..
+            } => exec_id.clone(),
+            other => panic!("không phải Spawned: {other:?}"),
+        };
+
+        // Tiến trình không đọc stdin: ghi 1 MiB phải trả lời ngay, không chặn
+        // vòng dispatch để request khác (ListExecs) vẫn được phục vụ < 1 s.
+        let payload = vec![b'x'; 1024 * 1024];
+        let started = Instant::now();
+        crate::dispatch::handle_request(
+            &core,
+            &backend,
+            conn_id,
+            2,
+            Op::WriteStdin {
+                exec_id: exec_id.clone(),
+                close: false,
+            },
+            &payload,
+        );
+        let frames = drain(&rx);
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "WriteStdin 1 MiB làm treo dispatch: {:?}",
+            started.elapsed()
+        );
+        assert!(
+            matches!(
+                &frames[0].0,
+                Frame::Response {
+                    result: OpResult::Ok(Reply::Done),
+                    ..
+                }
+            ),
+            "mong đợi Done: {:?}",
+            frames[0].0
+        );
+
+        let started = Instant::now();
+        crate::dispatch::handle_request(&core, &backend, conn_id, 3, Op::ListExecs, b"");
+        let frames = drain(&rx);
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "ListExecs bị chặn bởi ghi stdin: {:?}",
+            started.elapsed()
+        );
+        match &frames[0].0 {
+            Frame::Response {
+                result: OpResult::Ok(Reply::Execs { execs }),
+                ..
+            } => assert!(execs.iter().any(|record| record.exec_id == exec_id)),
+            other => panic!("không phải Execs: {other:?}"),
+        }
+
+        // Dọn tiến trình ngủ.
+        crate::dispatch::handle_request(
+            &core,
+            &backend,
+            conn_id,
+            4,
+            Op::Signal {
+                exec_id,
+                signal: Signal::Kill,
+            },
+            b"",
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if core
+                .ledger_snapshot()
+                .iter()
+                .any(|record| matches!(record.state, ExecState::Exited(_)))
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]

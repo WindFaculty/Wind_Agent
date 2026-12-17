@@ -25,9 +25,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use windagent_guestd_proto::{
-    Capability, ErrorCode, Event, ExitInfo, Frame, FrameDecoder, HELLO_TIMEOUT_MS, Hello, HelloAck,
-    Op, OpError, OpResult, PROTO_VERSION, Reply, Signal, Stream, SyncCopyRequest, SyncCopyResult,
-    encode_frame,
+    Capability, ErrorCode, Event, ExecState, ExitInfo, Frame, FrameDecoder, HELLO_TIMEOUT_MS,
+    Hello, HelloAck, OUTPUT_CHUNK_BYTES, Op, OpError, OpResult, PROTO_VERSION, Reply, Signal,
+    Stream, SyncCopyRequest, SyncCopyResult, encode_frame,
 };
 
 use crate::vm_display::{random_token, token_matches};
@@ -41,6 +41,24 @@ const WRITE_QUEUE_FRAMES: usize = 64;
 const READ_BUFFER_BYTES: usize = 64 * 1024;
 const HANDSHAKE_READ_BUFFER: usize = 8 * 1024;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(50);
+/// Tổng byte output đang chờ trong hàng đợi của một handle trước khi bị coi
+/// là tràn và bỏ bớt output (Exit vẫn phải tới được).
+const MAX_HANDLE_PENDING_BYTES: u64 = 8 * 1024 * 1024;
+/// Số khúc output tối đa đang chờ của một handle (chặn guest gửi hàng triệu
+/// khúc 1 byte dù tổng byte chưa vượt giới hạn).
+const MAX_HANDLE_PENDING_EVENTS: u64 = 4096;
+/// Tổng byte event đệm cho exec chưa có handle (giữa `Spawned` và lúc host
+/// đăng ký handle); vượt thì bỏ output và đánh dấu bị cắt.
+const MAX_BUFFERED_EVENT_BYTES: usize = 8 * 1024 * 1024;
+/// Số event tối đa đệm cho một exec chưa có handle (chặn Output rỗng/Exit lặp).
+const MAX_BUFFERED_EVENT_COUNT: usize = 1024;
+/// Nhãn exec của terminal PTY do host mở; không terminal nào sống qua restart.
+const TERMINAL_TAG: &str = "terminal";
+
+fn truncated_marker(dropped_bytes: u64) -> Vec<u8> {
+    format!("[... output bị cắt do vượt giới hạn hàng đợi host: bỏ {dropped_bytes} byte ...]\n")
+        .into_bytes()
+}
 
 const REASON_HELLO_TIMEOUT: &str = "Hết hạn chờ khung Hello.";
 const REASON_FIRST_NOT_HELLO: &str = "Khung đầu tiên phải là Hello.";
@@ -124,13 +142,26 @@ pub struct ExecHandle {
     pub pid: u32,
     pub existing: bool,
     events: mpsc::Receiver<ExecEvent>,
+    pending_bytes: Arc<AtomicU64>,
+    pending_events: Arc<AtomicU64>,
     _guard: HandleGuard,
 }
 
 impl ExecHandle {
     pub async fn next_event(&mut self) -> Option<ExecEvent> {
-        self.events.recv().await
+        let event = self.events.recv().await?;
+        if let ExecEvent::Output { data, .. } = &event {
+            release_pending_bytes(&self.pending_bytes, data.len() as u64);
+            release_pending_bytes(&self.pending_events, 1);
+        }
+        Some(event)
     }
+}
+
+fn release_pending_bytes(counter: &AtomicU64, bytes: u64) {
+    let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+        Some(value.saturating_sub(bytes))
+    });
 }
 
 impl Drop for HandleGuard {
@@ -397,7 +428,23 @@ impl GuestdHub {
         else {
             return Err(unexpected_reply("spawn", &reply));
         };
-        let (handle, entry_id) = create_handle(&session, exec_id.clone(), pid, existing);
+        // Host luôn sinh request_id mới (uuid) cho mỗi lần spawn: guest trả
+        // `existing: true` nghĩa là nó đang dùng lại request_id cũ hoặc
+        // ledger lệch → coi là lỗi giao thức, không tạo handle.
+        if existing {
+            return Err(GuestdError::Protocol(format!(
+                "guest báo exec '{exec_id}' đã tồn tại cho spawn mới"
+            )));
+        }
+        let (handle, entry_id) = match create_handle(&session, exec_id.clone(), pid, existing) {
+            Ok(created) => created,
+            Err(error) => {
+                let mut state = session.lock_state();
+                state.pending_handle_ids.remove(&exec_id);
+                state.buffered_events.remove(&exec_id);
+                return Err(error);
+            }
+        };
         claim_buffered_events(&session, &exec_id, entry_id);
         Ok(handle)
     }
@@ -484,7 +531,7 @@ impl GuestdHub {
         }
         let deadline = Instant::now() + self.inner.request_timeout;
         let conn = wait_for_connection(&session, deadline).await?;
-        let (handle, entry_id) = create_handle(&session, exec_id.to_string(), 0, true);
+        let (handle, entry_id) = create_handle(&session, exec_id.to_string(), 0, true)?;
         let timeout = self.inner.request_timeout;
         let result = send_on_conn(
             &session,
@@ -652,9 +699,21 @@ struct SessionState {
     next_conn_id: u64,
     next_handle_id: u64,
     /// `exec_id` có Response `Spawned` đã tới nhưng người gọi chưa kịp đăng
-    /// ký handle; event tới sớm được giữ lại ở đây.
+    /// ký handle; event tới sớm được giữ lại ở đây (có giới hạn byte).
     pending_handle_ids: HashSet<String>,
-    buffered_events: HashMap<String, Vec<(Event, Vec<u8>)>>,
+    buffered_events: HashMap<String, BufferedEvents>,
+    /// Đã phát hiện reconnect sau host restart nhưng chưa dọn xong terminal
+    /// mồ côi; nối lại tiếp theo sẽ thử lại.
+    pending_terminal_cleanup: bool,
+}
+
+#[derive(Default)]
+struct BufferedEvents {
+    events: Vec<(Event, Vec<u8>)>,
+    bytes: usize,
+    overflowed: bool,
+    dropped_bytes: u64,
+    saw_exit: bool,
 }
 
 struct ConnInfo {
@@ -759,6 +818,13 @@ struct HandleEntry {
     stdout_next: u64,
     stderr_next: u64,
     exited: bool,
+    /// Tổng byte output đã đẩy vào hàng đợi của handle nhưng người đọc chưa
+    /// lấy ra (gồm cả event còn trong kênh nội bộ và kênh người dùng).
+    pending_bytes: Arc<AtomicU64>,
+    pending_events: Arc<AtomicU64>,
+    /// Đã từng bỏ output vì vượt giới hạn hàng đợi; lần đầu gửi marker báo cắt.
+    overflowed: bool,
+    dropped_bytes: u64,
 }
 
 struct ReattachItem {
@@ -871,6 +937,9 @@ async fn run_guest_connection(session: Arc<Session>, stream: TcpStream) {
     for item in outcome.reattach {
         spawn_reattach(&session, &conn, item);
     }
+    if outcome.cleanup_orphan_terminals {
+        spawn_orphan_terminal_cleanup(Arc::clone(&session), Arc::clone(&conn));
+    }
     run_connection_reader(session, conn, read_half, decoder).await;
 }
 
@@ -959,12 +1028,28 @@ struct InstallOutcome {
     old_conn: Option<Arc<Conn>>,
     reattach: Vec<ReattachItem>,
     lost_entries: Vec<HandleEntry>,
+    cleanup_orphan_terminals: bool,
 }
 
 fn install_connection(session: &Session, conn: &Arc<Conn>, hello: &Hello) -> InstallOutcome {
     let mut state = session.lock_state();
     let old_conn = state.active.replace(Arc::clone(conn));
     let previous_boot = state.info.as_ref().map(|info| info.boot_id.clone());
+    let rebooted = previous_boot
+        .as_deref()
+        .is_some_and(|boot_id| boot_id != hello.boot_id);
+    // Lần kết nối đầu tiên của hub với daemon đã phải nối lại (reconnects > 0):
+    // host vừa khởi động lại còn daemon/ledger cũ vẫn sống trong guest. Nếu
+    // lần dọn trước bị đứt giữa chừng thì nối lại sẽ thử tiếp.
+    let cleanup_orphan_terminals = if rebooted {
+        state.pending_terminal_cleanup = false;
+        false
+    } else if hello.reconnects > 0 && (previous_boot.is_none() || state.pending_terminal_cleanup) {
+        state.pending_terminal_cleanup = true;
+        true
+    } else {
+        false
+    };
     state.info = Some(ConnInfo {
         boot_id: hello.boot_id.clone(),
         guestd_version: hello.guestd_version.clone(),
@@ -972,7 +1057,6 @@ fn install_connection(session: &Session, conn: &Arc<Conn>, hello: &Hello) -> Ins
         capabilities: hello.capabilities.clone(),
     });
     state.last_error = None;
-    let rebooted = previous_boot.is_some_and(|boot_id| boot_id != hello.boot_id);
     let mut reattach = Vec::new();
     let mut lost_entries = Vec::new();
     if rebooted {
@@ -997,6 +1081,7 @@ fn install_connection(session: &Session, conn: &Arc<Conn>, hello: &Hello) -> Ins
         old_conn,
         reattach,
         lost_entries,
+        cleanup_orphan_terminals,
     }
 }
 
@@ -1095,6 +1180,9 @@ fn handle_incoming(
             true
         }
         Frame::Event(event) => {
+            if matches!(event, Event::Output { .. }) && payload.len() > OUTPUT_CHUNK_BYTES {
+                return false;
+            }
             handle_event(session, conn, event, payload);
             true
         }
@@ -1108,7 +1196,11 @@ fn handle_response(session: &Session, conn: &Conn, id: u64, result: OpResult) {
         return;
     };
     if matches!(pending.kind, PendingKind::Spawn)
-        && let OpResult::Ok(Reply::Spawned { exec_id, .. }) = &result
+        && let OpResult::Ok(Reply::Spawned {
+            exec_id,
+            existing: false,
+            ..
+        }) = &result
     {
         session
             .lock_state()
@@ -1167,12 +1259,17 @@ fn handle_event(session: &Session, conn: &Conn, event: Event, payload: Vec<u8>) 
                 if !entry.exited {
                     deliver_output(entry, stream, offset, payload);
                 }
-            } else if state.pending_handle_ids.contains(&exec_id) {
-                state
-                    .buffered_events
-                    .entry(exec_id.clone())
-                    .or_default()
-                    .push((
+            } else if state.pending_handle_ids.contains(&exec_id) && !payload.is_empty() {
+                let buffered = state.buffered_events.entry(exec_id.clone()).or_default();
+                if buffered.bytes.saturating_add(payload.len()) > MAX_BUFFERED_EVENT_BYTES
+                    || buffered.events.len() >= MAX_BUFFERED_EVENT_COUNT
+                {
+                    buffered.overflowed = true;
+                    buffered.dropped_bytes =
+                        buffered.dropped_bytes.saturating_add(payload.len() as u64);
+                } else {
+                    buffered.bytes += payload.len();
+                    buffered.events.push((
                         Event::Output {
                             exec_id,
                             stream,
@@ -1180,6 +1277,7 @@ fn handle_event(session: &Session, conn: &Conn, event: Event, payload: Vec<u8>) 
                         },
                         payload,
                     ));
+                }
             }
         }
         Event::Exit { exec_id, exit } => {
@@ -1189,17 +1287,21 @@ fn handle_event(session: &Session, conn: &Conn, event: Event, payload: Vec<u8>) 
                     let _ = entry.tx.send(ExecEvent::Exit(exit));
                 }
             } else if state.pending_handle_ids.contains(&exec_id) {
-                state
-                    .buffered_events
-                    .entry(exec_id.clone())
-                    .or_default()
-                    .push((Event::Exit { exec_id, exit }, Vec::new()));
+                let buffered = state.buffered_events.entry(exec_id.clone()).or_default();
+                if !buffered.saw_exit {
+                    buffered.saw_exit = true;
+                    buffered
+                        .events
+                        .push((Event::Exit { exec_id, exit }, Vec::new()));
+                }
             }
         }
     }
 }
 
 /// Ghi một khúc output vào handle, bỏ phần đã giao và cập nhật offset kế tiếp.
+/// Nếu tổng byte đang chờ của handle vượt giới hạn thì bỏ khúc đó, đánh dấu
+/// tràn và gửi một marker báo cắt; `Exit` vẫn đi qua đường riêng nên không mất.
 fn deliver_output(entry: &mut HandleEntry, stream: Stream, offset: u64, data: Vec<u8>) {
     let next = match stream {
         Stream::Stdout => &mut entry.stdout_next,
@@ -1217,7 +1319,29 @@ fn deliver_output(entry: &mut HandleEntry, stream: Stream, offset: u64, data: Ve
     if data.is_empty() {
         return;
     }
-    *next = adjusted_offset.saturating_add(data.len() as u64);
+    let end = adjusted_offset.saturating_add(data.len() as u64);
+    let pending = entry.pending_bytes.load(Ordering::Relaxed);
+    let pending_events = entry.pending_events.load(Ordering::Relaxed);
+    if pending.saturating_add(data.len() as u64) > MAX_HANDLE_PENDING_BYTES
+        || pending_events >= MAX_HANDLE_PENDING_EVENTS
+    {
+        entry.dropped_bytes = entry.dropped_bytes.saturating_add(data.len() as u64);
+        *next = end;
+        if !entry.overflowed {
+            entry.overflowed = true;
+            let _ = entry.tx.send(ExecEvent::Output {
+                stream,
+                offset: adjusted_offset,
+                data: truncated_marker(entry.dropped_bytes),
+            });
+        }
+        return;
+    }
+    *next = end;
+    entry
+        .pending_bytes
+        .fetch_add(data.len() as u64, Ordering::Relaxed);
+    entry.pending_events.fetch_add(1, Ordering::Relaxed);
     let _ = entry.tx.send(ExecEvent::Output {
         stream,
         offset: adjusted_offset,
@@ -1296,6 +1420,77 @@ fn spawn_reattach(session: &Arc<Session>, conn: &Arc<Conn>, item: ReattachItem) 
     });
 }
 
+/// Khi daemon nối lại sau khi host khởi động lại: mọi exec tag `terminal`
+/// còn chạy trong ledger mà host không còn handle đều bị giết rồi quên (không
+/// terminal nào sống qua restart). Không đụng exec tag khác hay exec host đang giữ.
+fn spawn_orphan_terminal_cleanup(session: Arc<Session>, conn: Arc<Conn>) {
+    tokio::spawn(async move {
+        let timeout = session.request_timeout;
+        let reply = send_on_conn(
+            &session,
+            &conn,
+            Op::ListExecs,
+            Vec::new(),
+            timeout,
+            PendingKind::Normal,
+        )
+        .await;
+        let Ok(Reply::Execs { execs }) = reply else {
+            return;
+        };
+        let mut disconnected = false;
+        for record in execs {
+            if record.tag.as_deref() != Some(TERMINAL_TAG)
+                || !matches!(record.state, ExecState::Running)
+                || session.has_handle(&record.exec_id)
+            {
+                continue;
+            }
+            let kill = send_on_conn(
+                &session,
+                &conn,
+                Op::Signal {
+                    exec_id: record.exec_id.clone(),
+                    signal: Signal::Kill,
+                },
+                Vec::new(),
+                timeout,
+                PendingKind::Normal,
+            )
+            .await;
+            if matches!(kill, Err(GuestdError::Disconnected)) {
+                disconnected = true;
+                break;
+            }
+            let forget = send_on_conn(
+                &session,
+                &conn,
+                Op::Forget {
+                    exec_id: record.exec_id,
+                },
+                Vec::new(),
+                timeout,
+                PendingKind::Normal,
+            )
+            .await;
+            if matches!(forget, Err(GuestdError::Disconnected)) {
+                disconnected = true;
+                break;
+            }
+        }
+        if !disconnected {
+            let mut state = session.lock_state();
+            if state
+                .active
+                .as_ref()
+                .is_some_and(|active| active.id == conn.id)
+            {
+                state.pending_terminal_cleanup = false;
+            }
+        }
+    });
+}
+
 // ---------------------------------------------------------------- request
 
 async fn wait_for_connection(
@@ -1338,6 +1533,8 @@ async fn send_on_conn(
         encode_frame(&frame, &payload).map_err(|error| GuestdError::Protocol(error.to_string()))?;
     let (tx, rx) = oneshot::channel();
     conn.pending_lock().insert(id, PendingReq { tx, kind });
+    // RAII: future bị hủy từ bên ngoài (vd. timeout bọc ngoài) vẫn gỡ pending.
+    let _guard = PendingGuard { conn, id };
     let send = tokio::select! {
         () = conn.cancel.cancelled() => Err(GuestdError::Disconnected),
         result = tokio::time::timeout(timeout, conn.write_tx.send(bytes)) => match result {
@@ -1346,11 +1543,8 @@ async fn send_on_conn(
             Err(_) => Err(GuestdError::Timeout),
         },
     };
-    if let Err(error) = send {
-        conn.pending_lock().remove(&id);
-        return Err(error);
-    }
-    let outcome = tokio::select! {
+    send?;
+    tokio::select! {
         biased;
         result = tokio::time::timeout(timeout, rx) => match result {
             Ok(Ok(result)) => result,
@@ -1358,11 +1552,18 @@ async fn send_on_conn(
             Err(_) => Err(GuestdError::Timeout),
         },
         () = conn.cancel.cancelled() => Err(GuestdError::Disconnected),
-    };
-    if outcome.is_err() {
-        conn.pending_lock().remove(&id);
     }
-    outcome
+}
+
+struct PendingGuard<'a> {
+    conn: &'a Conn,
+    id: u64,
+}
+
+impl Drop for PendingGuard<'_> {
+    fn drop(&mut self) {
+        self.conn.pending_lock().remove(&self.id);
+    }
 }
 
 // ---------------------------------------------------------------- handle
@@ -1372,12 +1573,18 @@ fn create_handle(
     exec_id: String,
     pid: u32,
     existing: bool,
-) -> (ExecHandle, u64) {
+) -> Result<(ExecHandle, u64), GuestdError> {
     let (user_tx, user_rx) = mpsc::channel(EVENT_QUEUE_CHUNKS);
     let (internal_tx, internal_rx) = mpsc::unbounded_channel();
-    tokio::spawn(forward_events(internal_rx, user_tx));
+    let pending_bytes = Arc::new(AtomicU64::new(0));
+    let pending_events = Arc::new(AtomicU64::new(0));
     let entry_id = {
         let mut state = session.lock_state();
+        if state.handles.contains_key(&exec_id) {
+            return Err(GuestdError::Protocol(format!(
+                "exec '{exec_id}' đã có handle sống trên hub"
+            )));
+        }
         state.next_handle_id = state.next_handle_id.wrapping_add(1);
         let id = state.next_handle_id;
         state.handles.insert(
@@ -1388,22 +1595,29 @@ fn create_handle(
                 stdout_next: 0,
                 stderr_next: 0,
                 exited: false,
+                pending_bytes: Arc::clone(&pending_bytes),
+                pending_events: Arc::clone(&pending_events),
+                overflowed: false,
+                dropped_bytes: 0,
             },
         );
         id
     };
+    tokio::spawn(forward_events(internal_rx, user_tx));
     let handle = ExecHandle {
         exec_id: exec_id.clone(),
         pid,
         existing,
         events: user_rx,
+        pending_bytes,
+        pending_events,
         _guard: HandleGuard {
             session: Arc::clone(session),
             exec_id,
             entry_id,
         },
     };
-    (handle, entry_id)
+    Ok((handle, entry_id))
 }
 
 async fn forward_events(mut rx: mpsc::UnboundedReceiver<ExecEvent>, tx: mpsc::Sender<ExecEvent>) {
@@ -1427,7 +1641,8 @@ fn claim_buffered_events(session: &Session, exec_id: &str, entry_id: u64) {
     if entry.id != entry_id {
         return;
     }
-    for (event, payload) in buffered {
+    let mut marker_sent = false;
+    for (event, payload) in buffered.events {
         match event {
             Event::Output { stream, offset, .. } => {
                 if !entry.exited {
@@ -1436,12 +1651,27 @@ fn claim_buffered_events(session: &Session, exec_id: &str, entry_id: u64) {
             }
             Event::Exit { exit, .. } => {
                 if !entry.exited {
+                    if buffered.overflowed && !marker_sent {
+                        send_truncated_marker(entry, buffered.dropped_bytes);
+                        marker_sent = true;
+                    }
                     entry.exited = true;
                     let _ = entry.tx.send(ExecEvent::Exit(exit));
                 }
             }
         }
     }
+    if buffered.overflowed && !marker_sent && !entry.exited {
+        send_truncated_marker(entry, buffered.dropped_bytes);
+    }
+}
+
+fn send_truncated_marker(entry: &mut HandleEntry, dropped_bytes: u64) {
+    let _ = entry.tx.send(ExecEvent::Output {
+        stream: Stream::Stdout,
+        offset: entry.stdout_next,
+        data: truncated_marker(dropped_bytes),
+    });
 }
 
 #[cfg(test)]
@@ -2476,7 +2706,7 @@ pub(crate) mod tests {
         let port = binding.port;
         let token = binding.token.clone();
         let guest = tokio::spawn(async move {
-            let mut wire = handshake_ok(port, "s1", &token, "boot-1", 1).await;
+            let mut wire = handshake_ok(port, "s1", &token, "boot-1", 0).await;
             let (id, op, _) = wire.expect_request(WAIT).await;
             match op {
                 Op::Attach {
@@ -2521,6 +2751,372 @@ pub(crate) mod tests {
                 data: b"x".to_vec(),
             }
         );
+        guest.await.expect("guest không panic");
+        hub.unregister_session("s1").await;
+    }
+
+    #[tokio::test]
+    async fn spawn_moi_ma_guest_tra_existing_bi_coi_la_loi_giao_thuc() {
+        let hub = GuestdHub::with_timeouts(Duration::from_millis(500), Duration::from_millis(300));
+        let binding = hub.bind_session("s1").await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, "s1", &token, "boot-1", 0).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            assert!(matches!(op, Op::Spawn(_)), "mong đợi Spawn: {op:?}");
+            wire.reply_ok(
+                id,
+                Reply::Spawned {
+                    exec_id: "e-cu".into(),
+                    pid: 3,
+                    existing: true,
+                },
+            )
+            .await;
+            let _ = wire.recv(Duration::from_millis(200)).await;
+        });
+        hub.wait_connected("s1", WAIT).await.expect("connected");
+        let error = hub
+            .spawn("s1", spawn_req("id-moi"))
+            .await
+            .err()
+            .expect("existing=true cho spawn mới phải lỗi");
+        assert!(matches!(error, GuestdError::Protocol(_)), "nhận {error:?}");
+        assert!(!hub.has_handle("s1", "e-cu"), "không được tạo handle");
+        guest.await.expect("guest không panic");
+        hub.unregister_session("s1").await;
+    }
+
+    #[tokio::test]
+    async fn create_handle_duplicate_tra_loi_va_khong_ghi_de_handle_song() {
+        let hub = GuestdHub::with_timeouts(Duration::from_millis(800), Duration::from_millis(300));
+        let binding = hub.bind_session("s1").await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, "s1", &token, "boot-1", 0).await;
+            for request in 0..2 {
+                let (id, op, _) = wire.expect_request(WAIT).await;
+                assert!(matches!(op, Op::Spawn(_)), "mong đợi Spawn: {op:?}");
+                wire.reply_ok(
+                    id,
+                    Reply::Spawned {
+                        exec_id: "e-trung".into(),
+                        pid: 10 + request,
+                        existing: false,
+                    },
+                )
+                .await;
+            }
+            wire.send(
+                Frame::Event(Event::Output {
+                    exec_id: "e-trung".into(),
+                    stream: Stream::Stdout,
+                    offset: 0,
+                }),
+                b"ok",
+            )
+            .await;
+            wire.send(
+                Frame::Event(Event::Exit {
+                    exec_id: "e-trung".into(),
+                    exit: exit_code(0),
+                }),
+                &[],
+            )
+            .await;
+        });
+        hub.wait_connected("s1", WAIT).await.expect("connected");
+        let mut first = hub.spawn("s1", spawn_req("r1")).await.expect("spawn 1");
+        let error = hub
+            .spawn("s1", spawn_req("r2"))
+            .await
+            .err()
+            .expect("trùng exec_id sống phải lỗi");
+        assert!(matches!(error, GuestdError::Protocol(_)), "nhận {error:?}");
+        let (outs, exit) = collect_until_exit(&mut first).await;
+        assert_eq!(outs, vec![(Stream::Stdout, 0, b"ok".to_vec())]);
+        assert_eq!(exit.code, Some(0));
+        guest.await.expect("guest không panic");
+        hub.unregister_session("s1").await;
+    }
+
+    #[tokio::test]
+    async fn timeout_ngoai_go_pending_khoi_conn() {
+        let hub = GuestdHub::with_timeouts(Duration::from_secs(5), Duration::from_millis(300));
+        let binding = hub.bind_session("s1").await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, "s1", &token, "boot-1", 0).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            assert!(matches!(op, Op::Health), "mong đợi Health: {op:?}");
+            // Không trả lời request đầu để future bị timeout bên ngoài hủy.
+            let (id2, op2, _) = wire.expect_request(WAIT).await;
+            assert!(matches!(op2, Op::Health), "mong đợi Health 2: {op2:?}");
+            wire.reply_ok(id2, Reply::Health(sample_health())).await;
+            let _ = id;
+        });
+        hub.wait_connected("s1", WAIT).await.expect("connected");
+        let timed = tokio::time::timeout(Duration::from_millis(50), hub.health("s1")).await;
+        assert!(timed.is_err(), "request đầu phải bị timeout ngoài hủy");
+        let session = hub.session_opt("s1").expect("session");
+        let conn = session.active_conn().expect("còn kết nối");
+        assert_eq!(
+            conn.pending_lock().len(),
+            0,
+            "future bị hủy phải gỡ mục pending"
+        );
+        assert_eq!(
+            hub.health("s1").await.expect("request sau"),
+            sample_health()
+        );
+        guest.await.expect("guest không panic");
+        hub.unregister_session("s1").await;
+    }
+
+    #[tokio::test]
+    async fn event_output_qua_gioi_han_chunk_dong_ket_noi() {
+        let hub = GuestdHub::with_timeouts(Duration::from_millis(500), Duration::from_millis(300));
+        let binding = hub.bind_session("s1").await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let mut wire = handshake_ok(port, "s1", &token, "boot-1", 0).await;
+        hub.wait_connected("s1", WAIT).await.expect("connected");
+        let too_big = vec![b'x'; windagent_guestd_proto::OUTPUT_CHUNK_BYTES + 1];
+        wire.send(
+            Frame::Event(Event::Output {
+                exec_id: "e1".into(),
+                stream: Stream::Stdout,
+                offset: 0,
+            }),
+            &too_big,
+        )
+        .await;
+        assert!(
+            wire.expect_closed(WAIT).await,
+            "guest gửi Output quá chunk phải bị đóng kết nối"
+        );
+        hub.unregister_session("s1").await;
+    }
+
+    #[tokio::test]
+    async fn hang_doi_output_qua_gioi_han_bi_cat_nhung_exit_van_toi() {
+        let hub = GuestdHub::with_timeouts(Duration::from_secs(5), Duration::from_millis(500));
+        let binding = hub.bind_session("s1").await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let (sent_tx, sent_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, "s1", &token, "boot-1", 0).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            assert!(matches!(op, Op::Spawn(_)), "mong đợi Spawn: {op:?}");
+            wire.reply_ok(
+                id,
+                Reply::Spawned {
+                    exec_id: "e1".into(),
+                    pid: 8,
+                    existing: false,
+                },
+            )
+            .await;
+            let chunk = vec![b'a'; windagent_guestd_proto::OUTPUT_CHUNK_BYTES];
+            for index in 0..130u64 {
+                wire.send(
+                    Frame::Event(Event::Output {
+                        exec_id: "e1".into(),
+                        stream: Stream::Stdout,
+                        offset: index * windagent_guestd_proto::OUTPUT_CHUNK_BYTES as u64,
+                    }),
+                    &chunk,
+                )
+                .await;
+            }
+            wire.send(
+                Frame::Event(Event::Exit {
+                    exec_id: "e1".into(),
+                    exit: exit_code(0),
+                }),
+                &[],
+            )
+            .await;
+            let _ = sent_tx.send(());
+            let _ = wire.recv(Duration::from_millis(200)).await;
+        });
+        hub.wait_connected("s1", WAIT).await.expect("connected");
+        let mut handle = hub.spawn("s1", spawn_req("r1")).await.expect("spawn");
+        sent_rx.await.expect("guest gửi xong");
+        let session = hub.session_opt("s1").expect("session");
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let (overflowed, exited) = session
+                .lock_state()
+                .handles
+                .get("e1")
+                .map_or((false, false), |entry| (entry.overflowed, entry.exited));
+            if overflowed && exited {
+                break;
+            }
+            assert!(Instant::now() < deadline, "host chưa xử lý hết output/exit");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let mut data_bytes = 0usize;
+        let mut saw_marker = false;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let event = tokio::time::timeout_at(deadline, handle.next_event())
+                .await
+                .expect("hết hạn chờ event")
+                .expect("còn event");
+            match event {
+                ExecEvent::Output { data, .. } => {
+                    let text = String::from_utf8_lossy(&data);
+                    if text.contains("bị cắt") {
+                        saw_marker = true;
+                    } else {
+                        data_bytes += data.len();
+                    }
+                }
+                ExecEvent::Exit(exit) => {
+                    assert_eq!(exit.code, Some(0));
+                    break;
+                }
+                ExecEvent::Lost { reason } => panic!("Lost bất ngờ: {reason}"),
+            }
+        }
+        assert!(saw_marker, "phải có marker báo output bị cắt");
+        assert!(
+            data_bytes <= MAX_HANDLE_PENDING_BYTES as usize,
+            "output đang chờ vượt giới hạn: {data_bytes}"
+        );
+        assert_eq!(
+            data_bytes, MAX_HANDLE_PENDING_BYTES as usize,
+            "chỉ phần trong giới hạn được giao"
+        );
+        guest.await.expect("guest không panic");
+        hub.unregister_session("s1").await;
+    }
+
+    #[tokio::test]
+    async fn buffered_events_bi_gioi_han_byte_va_giu_exit() {
+        let hub = GuestdHub::with_timeouts(Duration::from_millis(500), Duration::from_millis(300));
+        let binding = hub.bind_session("s1").await.expect("bind");
+        let _guest = handshake_ok(binding.port, "s1", &binding.token, "boot-1", 0).await;
+        hub.wait_connected("s1", WAIT).await.expect("connected");
+        let session = hub.session_opt("s1").expect("session");
+        let conn = session.active_conn().expect("conn");
+        {
+            let mut state = session.lock_state();
+            state.pending_handle_ids.insert("e-pending".into());
+        }
+        let chunk = vec![b'b'; windagent_guestd_proto::OUTPUT_CHUNK_BYTES];
+        for index in 0..130u64 {
+            handle_event(
+                session.as_ref(),
+                conn.as_ref(),
+                Event::Output {
+                    exec_id: "e-pending".into(),
+                    stream: Stream::Stdout,
+                    offset: index * windagent_guestd_proto::OUTPUT_CHUNK_BYTES as u64,
+                },
+                chunk.clone(),
+            );
+        }
+        handle_event(
+            session.as_ref(),
+            conn.as_ref(),
+            Event::Exit {
+                exec_id: "e-pending".into(),
+                exit: exit_code(0),
+            },
+            Vec::new(),
+        );
+        let state = session.lock_state();
+        let buffered = state
+            .buffered_events
+            .get("e-pending")
+            .expect("có event đệm");
+        assert!(buffered.bytes <= MAX_BUFFERED_EVENT_BYTES);
+        assert!(buffered.overflowed, "phải đánh dấu tràn");
+        assert!(buffered.dropped_bytes > 0);
+        assert!(
+            buffered
+                .events
+                .iter()
+                .any(|(event, _)| matches!(event, Event::Exit { .. })),
+            "Exit phải được giữ lại"
+        );
+        drop(state);
+        hub.unregister_session("s1").await;
+    }
+
+    #[tokio::test]
+    async fn noi_lai_sau_host_restart_kill_forget_terminal_khong_so_huu() {
+        let hub = GuestdHub::with_timeouts(Duration::from_millis(800), Duration::from_millis(300));
+        let binding = hub.bind_session("s1").await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, "s1", &token, "boot-1", 3).await;
+            let running_term = ExecRecord {
+                exec_id: "e-term".into(),
+                request_id: "t1".into(),
+                tag: Some("terminal".into()),
+                pid: 21,
+                command: "bash".into(),
+                cwd: "/tmp/work".into(),
+                started_ms: 10,
+                state: ExecState::Running,
+                stdout_len: 0,
+                stderr_len: 0,
+                pty: true,
+                stdin_open: true,
+            };
+            let exited_term = ExecRecord {
+                exec_id: "e-term-xong".into(),
+                request_id: "t2".into(),
+                tag: Some("terminal".into()),
+                state: ExecState::Exited(exit_code(0)),
+                ..running_term.clone()
+            };
+            let other = ExecRecord {
+                exec_id: "e-call".into(),
+                request_id: "r1".into(),
+                tag: Some("call-1".into()),
+                state: ExecState::Running,
+                ..running_term.clone()
+            };
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            assert!(matches!(op, Op::ListExecs), "mong đợi ListExecs: {op:?}");
+            wire.reply_ok(
+                id,
+                Reply::Execs {
+                    execs: vec![other, exited_term, running_term],
+                },
+            )
+            .await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            match op {
+                Op::Signal { exec_id, signal } => {
+                    assert_eq!(exec_id, "e-term");
+                    assert_eq!(signal, Signal::Kill);
+                }
+                other => panic!("mong đợi Signal Kill, nhận {other:?}"),
+            }
+            wire.reply_ok(id, Reply::Done).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            match op {
+                Op::Forget { exec_id } => assert_eq!(exec_id, "e-term"),
+                other => panic!("mong đợi Forget, nhận {other:?}"),
+            }
+            wire.reply_ok(id, Reply::Done).await;
+            assert!(
+                wire.recv(Duration::from_millis(200)).await.is_none(),
+                "không được đụng exec tag khác hay terminal đã kết thúc"
+            );
+        });
+        hub.wait_connected("s1", WAIT).await.expect("connected");
         guest.await.expect("guest không panic");
         hub.unregister_session("s1").await;
     }
