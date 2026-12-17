@@ -84,6 +84,7 @@ interface MockSession {
   vmOnlineVcpu?: number;
   vmAutoscaleCpu?: boolean;
   vmAutoscaleMemory?: boolean;
+  vmGui?: boolean;
 }
 
 interface MockStream {
@@ -119,6 +120,7 @@ interface MockState {
   blobs: Map<string, string | Uint8Array>;
   browserRuns: Map<string, MockBrowserRun>;
   vmDisplays: Map<string, { wsUrl: string; guestConnected: boolean; viewerConnected: boolean }>;
+  vmGuiTemplate: "missing" | "building" | "ready";
   settings: HostSettings;
   providers: ProviderInfo[];
   credentials: Record<string, boolean>;
@@ -1309,6 +1311,7 @@ export function createMockHost(): HostClient {
     blobs: new Map(),
     browserRuns: new Map(),
     vmDisplays: new Map(),
+    vmGuiTemplate: "missing",
     settings: {
       default_model: MODEL_REF,
       summary_model: MODEL_REF,
@@ -1742,6 +1745,7 @@ export function createMockHost(): HostClient {
               vmOnlineVcpu: Number(params.vm.processors),
               vmAutoscaleCpu: true,
               vmAutoscaleMemory: true,
+              vmGui: params.vm.gui ?? false,
             }
           : {}),
       });
@@ -2577,9 +2581,28 @@ export function createMockHost(): HostClient {
       };
     },
     // --- hết G6 D2.
-    // --- G6 agent-vm (stub của lead): P3 thay vm/orphans, P4 thay vm/gui_template.
+    // --- G6 agent-vm: P3 thay vm/orphans, P4 vm/gui_template (Missing → Building → Ready).
     "vm/orphans": () => ({ orphans: [], freed_bytes: 0 }),
-    "vm/gui_template": () => ({ state: "missing" }),
+    "vm/gui_template": ({ build }) => {
+      if (build && state.vmGuiTemplate === "missing") {
+        state.vmGuiTemplate = "building";
+        setTimeout(() => {
+          state.vmGuiTemplate = "ready";
+        }, 50);
+      }
+      if (state.vmGuiTemplate === "building") {
+        return { state: "building" as const, message: "đang cài gói trong máy ảo tạm…" };
+      }
+      if (state.vmGuiTemplate === "ready") {
+        return {
+          state: "ready" as const,
+          version: "gui-1+cua-driver-0.76.7",
+          path: "mock/templates/gui-1+cua-driver-0.76.7.ext4",
+          size_bytes: 16 * 1024 * 1024 * 1024,
+        };
+      }
+      return { state: "missing" as const };
+    },
     // --- hết G6 agent-vm.
     "vm/import": ({ session_id }) => ({
       session_id,

@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::future::BoxFuture;
+use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, oneshot};
 use tokio_util::sync::CancellationToken;
 use windagent_agent::exec::{OutputPreview, PROGRESS_INTERVAL, TAIL_BYTES};
@@ -26,6 +27,10 @@ use windagent_protocol::v3::{
     ErrorCode, HostSettings, ModelRef, SafeU64, SessionId, ToolCallId, TurnId, VmDiffResult,
     VmExecInfo, VmFileChange, VmFileChangeKind, VmSettings, VmSyncDirection, VmSyncEntry,
     VmSyncTrigger,
+};
+use windagent_vm::gui_template::{
+    CUA_DRIVER_ASSET, CUA_DRIVER_SHA256, CUA_DRIVER_URL, GuiTemplateManifest, TEMPLATE_VERSION,
+    build_template, read_manifest, template_path, template_ready,
 };
 use windagent_vm::{
     ExecCommand, ExecCommandResult, ExecHooks, MemoryAction, MemoryChange, MemoryPlanStep,
@@ -703,6 +708,124 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Trạng thái build template scratch GUI trong bộ nhớ host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GuiTemplateState {
+    Missing,
+    Building { message: String },
+    Ready,
+    Failed { message: String },
+}
+
+/// Trạng thái template GUI trả cho handler `vm/gui_template`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuiTemplateInfo {
+    pub state: GuiTemplateState,
+    pub version: Option<String>,
+    pub path: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub message: Option<String>,
+}
+
+/// Tác vụ tải tarball cua-driver + build template GUI; tách trait để test
+/// chuyển trạng thái và chống build đồng thời bằng bản giả.
+pub trait GuiTemplateOps: Send + Sync {
+    fn download<'a>(&'a self, root: &'a VmRoot) -> BoxFuture<'a, Result<PathBuf, String>>;
+    fn build(
+        &self,
+        manager: &VmManager,
+        tarball: &Path,
+        progress: &dyn Fn(&str),
+    ) -> Result<GuiTemplateManifest, String>;
+}
+
+struct RealGuiTemplateOps;
+
+impl GuiTemplateOps for RealGuiTemplateOps {
+    fn download<'a>(&'a self, root: &'a VmRoot) -> BoxFuture<'a, Result<PathBuf, String>> {
+        Box::pin(download_cua_driver(root))
+    }
+
+    fn build(
+        &self,
+        manager: &VmManager,
+        tarball: &Path,
+        progress: &dyn Fn(&str),
+    ) -> Result<GuiTemplateManifest, String> {
+        build_template(manager, tarball, progress).map_err(|error| error.to_string())
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn file_matches_sha256(path: &Path, expected: &str) -> bool {
+    std::fs::read(path)
+        .map(|bytes| sha256_hex(&bytes) == expected)
+        .unwrap_or(false)
+}
+
+/// Ghi tệp tải về qua tệp tạm rồi rename; SHA256 sai thì xóa và báo lỗi.
+/// Tách khỏi phần mạng để test được kiểm hash và dọn tệp tạm.
+pub(crate) fn store_download(
+    dir: &Path,
+    asset: &str,
+    bytes: &[u8],
+    expected_sha256: &str,
+) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir)
+        .map_err(|error| format!("không tạo được thư mục tải về {}: {error}", dir.display()))?;
+    let path = dir.join(asset);
+    let tmp = dir.join(format!("{asset}.tmp"));
+    std::fs::write(&tmp, bytes)
+        .map_err(|error| format!("không ghi được tệp tạm {}: {error}", tmp.display()))?;
+    let actual = sha256_hex(bytes);
+    if actual != expected_sha256 {
+        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(&path);
+        return Err(format!(
+            "SHA256 của {asset} không khớp: mong đợi {expected_sha256}, nhận {actual}; đã xóa tệp tải về"
+        ));
+    }
+    std::fs::rename(&tmp, &path)
+        .map_err(|error| format!("không đặt được tệp {}: {error}", path.display()))?;
+    Ok(path)
+}
+
+/// Tải `cua-driver` về `<data_root>/downloads/<asset>` (không proxy/không
+/// credential). Đã có tệp đúng hash thì bỏ qua tải lại.
+async fn download_cua_driver(root: &VmRoot) -> Result<PathBuf, String> {
+    let dir = root.data_root.join("downloads");
+    let path = dir.join(CUA_DRIVER_ASSET);
+    if file_matches_sha256(&path, CUA_DRIVER_SHA256) {
+        return Ok(path);
+    }
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(300))
+        .user_agent("windagent")
+        .build()
+        .map_err(|error| format!("không tạo được client tải cua-driver: {error}"))?;
+    let response = client
+        .get(CUA_DRIVER_URL)
+        .send()
+        .await
+        .map_err(|error| format!("tải cua-driver thất bại: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "tải cua-driver thất bại: HTTP {}",
+            response.status()
+        ));
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| format!("đọc dữ liệu cua-driver thất bại: {error}"))?;
+    store_download(&dir, CUA_DRIVER_ASSET, &bytes, CUA_DRIVER_SHA256)
+}
+
 /// Dịch vụ máy ảo dùng chung cho toàn host.
 pub struct VmService {
     manager: Arc<VmManager>,
@@ -727,6 +850,9 @@ pub struct VmService {
     /// Task nền tự co giãn vCPU theo phiên; một vòng cho mỗi VM đang chạy.
     autoscale_tasks: Mutex<HashMap<String, (u64, CancellationToken)>>,
     next_autoscale_id: AtomicU64,
+    /// Trạng thái build template GUI (một build tại một thời điểm).
+    gui_template_state: Arc<StdMutex<GuiTemplateState>>,
+    gui_template_ops: Arc<dyn GuiTemplateOps>,
 }
 
 /// Số mục tối đa của nhật ký đồng bộ mỗi phiên.
@@ -767,6 +893,11 @@ impl SyncLog {
 impl VmService {
     #[must_use]
     pub fn new(root: VmRoot) -> Self {
+        let initial_gui_template = if template_ready(&root) {
+            GuiTemplateState::Ready
+        } else {
+            GuiTemplateState::Missing
+        };
         Self {
             manager: Arc::new(VmManager::new(root)),
             leases: Mutex::new(HashMap::new()),
@@ -778,7 +909,122 @@ impl VmService {
             exec_registry: ExecRegistry::new(),
             autoscale_tasks: Mutex::new(HashMap::new()),
             next_autoscale_id: AtomicU64::new(0),
+            gui_template_state: Arc::new(StdMutex::new(initial_gui_template)),
+            gui_template_ops: Arc::new(RealGuiTemplateOps),
         }
+    }
+
+    /// Trạng thái/ kích hoạt build template GUI. `build = true` chạy tác vụ
+    /// nền và trả ngay trạng thái đang build (không chặn handler); đang build
+    /// hoặc đã sẵn sàng thì không khởi động thêm.
+    pub async fn gui_template(self: &Arc<Self>, build: bool) -> GuiTemplateInfo {
+        let root = self.manager.root().clone();
+        {
+            let mut state = self
+                .gui_template_state
+                .lock()
+                .expect("gui_template_state poisoned");
+            if matches!(*state, GuiTemplateState::Missing) && template_ready(&root) {
+                *state = GuiTemplateState::Ready;
+            }
+        }
+        if build {
+            let mut state = self
+                .gui_template_state
+                .lock()
+                .expect("gui_template_state poisoned");
+            if matches!(
+                *state,
+                GuiTemplateState::Missing | GuiTemplateState::Failed { .. }
+            ) {
+                *state = GuiTemplateState::Building {
+                    message: "đang chuẩn bị tải cua-driver…".to_string(),
+                };
+                drop(state);
+                self.spawn_gui_template_build();
+            }
+        }
+        self.gui_template_info(&root)
+    }
+
+    fn gui_template_info(&self, root: &VmRoot) -> GuiTemplateInfo {
+        let state = self
+            .gui_template_state
+            .lock()
+            .expect("gui_template_state poisoned")
+            .clone();
+        let (version, path, size_bytes, message) = match &state {
+            GuiTemplateState::Missing => (None, None, None, None),
+            GuiTemplateState::Building { message } | GuiTemplateState::Failed { message } => {
+                (None, None, None, Some(message.clone()))
+            }
+            GuiTemplateState::Ready => {
+                let manifest = read_manifest(root);
+                let path = template_path(root);
+                let size_bytes = manifest
+                    .as_ref()
+                    .map(|m| m.size_bytes)
+                    .or_else(|| std::fs::metadata(&path).ok().map(|meta| meta.len()));
+                let version = manifest
+                    .map(|m| m.version)
+                    .unwrap_or_else(|| TEMPLATE_VERSION.to_string());
+                (
+                    Some(version),
+                    Some(path.display().to_string()),
+                    size_bytes,
+                    None,
+                )
+            }
+        };
+        GuiTemplateInfo {
+            state,
+            version,
+            path,
+            size_bytes,
+            message,
+        }
+    }
+
+    fn spawn_gui_template_build(self: &Arc<Self>) {
+        let manager = Arc::clone(&self.manager);
+        let ops = Arc::clone(&self.gui_template_ops);
+        let state = Arc::clone(&self.gui_template_state);
+        tokio::spawn(async move {
+            let root = manager.root().clone();
+            let result: Result<(), String> = async {
+                let tarball = ops.download(&root).await?;
+                {
+                    let mut guard = state.lock().expect("gui_template_state poisoned");
+                    *guard = GuiTemplateState::Building {
+                        message: "đang build template GUI trong máy ảo tạm…".to_string(),
+                    };
+                }
+                let manager_block = Arc::clone(&manager);
+                let ops_block = Arc::clone(&ops);
+                let state_block = Arc::clone(&state);
+                tokio::task::spawn_blocking(move || {
+                    let progress = |message: &str| {
+                        let mut guard = state_block.lock().expect("gui_template_state poisoned");
+                        if matches!(*guard, GuiTemplateState::Building { .. }) {
+                            *guard = GuiTemplateState::Building {
+                                message: message.to_string(),
+                            };
+                        }
+                    };
+                    ops_block
+                        .build(&manager_block, &tarball, &progress)
+                        .map(|_| ())
+                })
+                .await
+                .map_err(|error| format!("tác vụ build template GUI bị hủy: {error}"))?
+            }
+            .await;
+            let mut guard = state.lock().expect("gui_template_state poisoned");
+            *guard = match result {
+                Ok(()) => GuiTemplateState::Ready,
+                Err(message) => GuiTemplateState::Failed { message },
+            };
+        });
     }
 
     /// Dựng từ cấu hình host: `settings.vm.data_root/runtime_root` thắng,
@@ -4504,5 +4750,190 @@ mod tests {
         let preview = tail.tick(start + PROGRESS_INTERVAL).expect("preview");
         assert_eq!(preview.tail.len(), TAIL_BYTES);
         assert_eq!(preview.total_bytes, (TAIL_BYTES + 100) as u64);
+    }
+
+    #[test]
+    fn store_download_kiem_sha256_va_xoa_tep_sai() {
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-guitpl-download-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let good_hash = sha256_hex(b"cua-driver-bytes");
+        let path = store_download(&tmp, "asset.tgz", b"cua-driver-bytes", &good_hash)
+            .expect("hash khớp phải ghi tệp");
+        assert_eq!(std::fs::read(&path).expect("read"), b"cua-driver-bytes");
+        assert!(!tmp.join("asset.tgz.tmp").exists());
+        assert!(file_matches_sha256(&path, &good_hash));
+        assert!(!file_matches_sha256(&path, "00"));
+
+        let bad = store_download(&tmp, "asset.tgz", b"khac", &good_hash);
+        let message = bad.expect_err("hash sai phải báo lỗi");
+        assert!(message.contains("SHA256"), "{message}");
+        assert!(message.contains("không khớp"), "{message}");
+        assert!(!tmp.join("asset.tgz").exists(), "tệp sai phải bị xóa");
+        assert!(!tmp.join("asset.tgz.tmp").exists(), "tệp tạm phải bị xóa");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    struct FakeGuiTemplateOps {
+        downloads: AtomicU64,
+        builds: AtomicU64,
+        gate: StdMutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+        fail: Option<String>,
+    }
+
+    impl FakeGuiTemplateOps {
+        fn new() -> Self {
+            Self {
+                downloads: AtomicU64::new(0),
+                builds: AtomicU64::new(0),
+                gate: StdMutex::new(None),
+                fail: None,
+            }
+        }
+    }
+
+    impl GuiTemplateOps for FakeGuiTemplateOps {
+        fn download<'a>(&'a self, root: &'a VmRoot) -> BoxFuture<'a, Result<PathBuf, String>> {
+            Box::pin(async move {
+                self.downloads.fetch_add(1, Ordering::SeqCst);
+                let receiver = self.gate.lock().expect("gate poisoned").take();
+                if let Some(receiver) = receiver {
+                    let _ = receiver.await;
+                }
+                Ok(root.data_root.join("fake-cua-driver.tar.gz"))
+            })
+        }
+
+        fn build(
+            &self,
+            manager: &VmManager,
+            _tarball: &Path,
+            progress: &dyn Fn(&str),
+        ) -> Result<GuiTemplateManifest, String> {
+            self.builds.fetch_add(1, Ordering::SeqCst);
+            progress("đang cài gói giả");
+            if let Some(message) = &self.fail {
+                return Err(message.clone());
+            }
+            let root = manager.root();
+            std::fs::create_dir_all(windagent_vm::gui_template::templates_dir(root))
+                .map_err(|e| e.to_string())?;
+            std::fs::write(template_path(root), b"fake-template").map_err(|e| e.to_string())?;
+            let manifest = GuiTemplateManifest {
+                version: TEMPLATE_VERSION.to_string(),
+                cua_driver_version: windagent_vm::gui_template::CUA_DRIVER_VERSION.to_string(),
+                cua_driver_sha256: CUA_DRIVER_SHA256.to_string(),
+                created_ms: 1,
+                size_bytes: 13,
+            };
+            let bytes = serde_json::to_vec(&manifest).map_err(|e| e.to_string())?;
+            std::fs::write(windagent_vm::gui_template::manifest_path(root), bytes)
+                .map_err(|e| e.to_string())?;
+            Ok(manifest)
+        }
+    }
+
+    async fn wait_gui_template(
+        service: &Arc<VmService>,
+        done: impl Fn(&GuiTemplateState) -> bool,
+    ) -> GuiTemplateInfo {
+        for _ in 0..400 {
+            let info = service.gui_template(false).await;
+            if done(&info.state) {
+                return info;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("chờ template GUI quá lâu");
+    }
+
+    #[tokio::test]
+    async fn gui_template_chay_nen_chuyen_missing_building_ready_va_khong_build_dong_thoi() {
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-guitpl-service-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = VmRoot::new(tmp.join("data"));
+        let (release, gate) = tokio::sync::oneshot::channel();
+        let fake = Arc::new(FakeGuiTemplateOps::new());
+        *fake.gate.lock().expect("gate poisoned") = Some(gate);
+        let mut service = VmService::new(root.clone());
+        service.gui_template_ops = fake.clone();
+        let service = Arc::new(service);
+
+        let initial = service.gui_template(false).await;
+        assert_eq!(initial.state, GuiTemplateState::Missing);
+        assert!(initial.version.is_none() && initial.path.is_none());
+
+        let started = service.gui_template(true).await;
+        assert!(matches!(started.state, GuiTemplateState::Building { .. }));
+        for _ in 0..100 {
+            if fake.downloads.load(Ordering::SeqCst) == 1 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(fake.downloads.load(Ordering::SeqCst), 1);
+
+        // Lần gọi build thứ hai khi đang build trả trạng thái hiện tại, không tải/build thêm.
+        let again = service.gui_template(true).await;
+        assert!(matches!(again.state, GuiTemplateState::Building { .. }));
+        assert_eq!(fake.downloads.load(Ordering::SeqCst), 1);
+        let _ = release.send(());
+        let ready = wait_gui_template(&service, |state| *state == GuiTemplateState::Ready).await;
+        assert_eq!(fake.builds.load(Ordering::SeqCst), 1);
+        assert_eq!(ready.version.as_deref(), Some(TEMPLATE_VERSION));
+        assert_eq!(ready.size_bytes, Some(13));
+        assert!(ready.path.is_some());
+
+        // Đã Ready thì build=true không chạy lại.
+        let ready_again = service.gui_template(true).await;
+        assert_eq!(ready_again.state, GuiTemplateState::Ready);
+        assert_eq!(fake.builds.load(Ordering::SeqCst), 1);
+        assert_eq!(fake.downloads.load(Ordering::SeqCst), 1);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn gui_template_build_loi_di_vao_trang_thai_failed_tieng_viet() {
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-guitpl-fail-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = VmRoot::new(tmp.join("data"));
+        let fake = Arc::new(FakeGuiTemplateOps {
+            fail: Some("thiếu thư viện X11 khi kiểm cua-driver".to_string()),
+            ..FakeGuiTemplateOps::new()
+        });
+        let mut service = VmService::new(root);
+        service.gui_template_ops = fake;
+        let service = Arc::new(service);
+        let started = service.gui_template(true).await;
+        assert!(matches!(started.state, GuiTemplateState::Building { .. }));
+        let failed = wait_gui_template(&service, |state| {
+            matches!(state, GuiTemplateState::Failed { .. })
+        })
+        .await;
+        assert_eq!(
+            failed.message.as_deref(),
+            Some("thiếu thư viện X11 khi kiểm cua-driver")
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -19,8 +19,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use nvx::host::agent::{
-    Agent, AgentErrorKind, ExecEvent, Execution, MemoryAction, MemoryChange, ResourceRequest,
-    ServiceReply, ServiceRequest, ServiceSpec, Workload,
+    Agent, AgentErrorKind, Environment, ExecEvent, Execution, MemoryAction, MemoryChange,
+    ResourceRequest, ServiceReply, ServiceRequest, ServiceSpec, Workload,
 };
 use nvx::host::config::{
     Boot, ConsoleAttachment, LayeredRoot, RootConfig, UpperConfig, VmConfig as NvxVmConfig,
@@ -48,6 +48,8 @@ use crate::winproc::{ProcHandle, QuotaDecision, dir_size_bytes, disk_free_bytes,
 pub const MAX_COLLECT_BYTES: usize = 50 * 1024 * 1024;
 const BOOT_READY_TIMEOUT: Duration = Duration::from_secs(180);
 const EXEC_SLICE: Duration = Duration::from_millis(250);
+/// PATH cho mọi lệnh exec trong guest (chuẩn Debian, có `/usr/local/bin`).
+pub const GUEST_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// Chuỗi đánh dấu dòng lệnh của probe tiến trình để loại chính nó khỏi kết quả.
 pub const PROCESS_PROBE_MARKER: &str = "WINDAGENT_PROC_PROBE";
 /// Kích thước một khối RAM của guest (OpenVMM hotplug dùng bội 128 MiB).
@@ -836,7 +838,11 @@ impl VmManager {
         } else {
             format!("cd {} || exit 126; {}", shell_quote(cwd_guest), command)
         };
-        let workload = Workload::new(["/bin/sh", "-c", script.as_str()]);
+        let mut workload = Workload::new(["/bin/sh", "-c", script.as_str()]);
+        // PATH mặc định của agent nvx thiếu /usr/local/bin (nơi template GUI
+        // đặt cua-driver); dùng PATH chuẩn Debian như một shell đăng nhập.
+        workload.environment =
+            Environment::Layered(vec![("PATH".to_owned(), GUEST_PATH.to_owned())]);
         let mut execn = agent.exec(&workload, deadline)?;
         let mut out: Vec<u8> = Vec::new();
         let mut err_out: Vec<u8> = Vec::new();
@@ -1829,24 +1835,31 @@ fn ensure_scratch(paths: &SessionPaths, spec: &VmSpec, root: &VmRoot) -> VmResul
         }
         return Ok(false);
     }
-    let template = spec
-        .scratch_template
-        .clone()
-        .filter(|p| p.is_file())
+    let template = crate::gui_template::template_for(root, spec.gui)
+        .or_else(|| spec.scratch_template.clone().filter(|p| p.is_file()))
         .or_else(|| {
             let pkg_template = root.runtime_root.join("guest/ubuntu-smoke-scratch.ext4");
             pkg_template.is_file().then_some(pkg_template)
         });
     let needs_resize = if let Some(tpl) = template {
-        std::fs::copy(&tpl, &scratch)?;
-        std::fs::metadata(&tpl)?.len() < target
+        let template_len = std::fs::metadata(&tpl)?.len();
+        crate::sparse::copy_sparse(&tpl, &scratch)?;
+        if template_len < target {
+            let f = std::fs::OpenOptions::new().write(true).open(&scratch)?;
+            mark_sparse(&f, &scratch);
+            f.set_len(target)?;
+            true
+        } else {
+            // Template đã lớn bằng/hơn yêu cầu (vd. template GUI 16 GiB):
+            // không cắt bớt làm hỏng filesystem đã được nới sẵn trong ảnh.
+            false
+        }
     } else {
-        std::fs::File::create(&scratch)?;
+        let f = std::fs::File::create(&scratch)?;
+        mark_sparse(&f, &scratch);
+        f.set_len(target)?;
         true
     };
-    let f = std::fs::OpenOptions::new().write(true).open(&scratch)?;
-    mark_sparse(&f, &scratch);
-    f.set_len(target)?;
     Ok(needs_resize)
 }
 
@@ -2154,6 +2167,97 @@ mod tests {
             })
             .sum();
         assert_eq!(total, 1536 << 20);
+    }
+
+    #[test]
+    fn ensure_scratch_chon_template_gui_roi_scratch_rieng_roi_mau_goi() {
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-vm-ensure-scratch-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = VmRoot::with_runtime_root(tmp.clone(), tmp.join("runtime"));
+        std::fs::create_dir_all(root.runtime_root.join("guest")).expect("runtime guest");
+        std::fs::write(
+            root.runtime_root.join("guest/ubuntu-smoke-scratch.ext4"),
+            b"package-template",
+        )
+        .expect("package template");
+        let gui_dir = crate::gui_template::templates_dir(&root);
+        std::fs::create_dir_all(&gui_dir).expect("templates dir");
+        std::fs::write(crate::gui_template::template_path(&root), b"gui-template")
+            .expect("gui template");
+        let manifest = crate::gui_template::GuiTemplateManifest {
+            version: crate::gui_template::TEMPLATE_VERSION.to_string(),
+            cua_driver_version: crate::gui_template::CUA_DRIVER_VERSION.to_string(),
+            cua_driver_sha256: crate::gui_template::CUA_DRIVER_SHA256.to_string(),
+            created_ms: 1,
+            size_bytes: 12,
+        };
+        std::fs::write(
+            crate::gui_template::manifest_path(&root),
+            serde_json::to_vec(&manifest).expect("manifest"),
+        )
+        .expect("write manifest");
+        let custom = tmp.join("custom.ext4");
+        std::fs::write(&custom, b"custom-template").expect("custom template");
+        let manager = VmManager::new(root.clone());
+        let paths = manager.paths("s1").expect("paths");
+        paths.create_dirs().expect("session dirs");
+        let read_head = |len: usize| {
+            let mut file = std::fs::File::open(paths.scratch_img()).expect("open scratch");
+            let mut buf = vec![0u8; len];
+            file.read_exact(&mut buf).expect("read head");
+            buf
+        };
+
+        // gui=true + template GUI sẵn sàng → dùng template GUI (thắng custom/package).
+        let spec_gui = VmSpec {
+            gui: true,
+            scratch_gib: 1,
+            scratch_template: Some(custom.clone()),
+            ..VmSpec::default()
+        };
+        ensure_scratch(&paths, &spec_gui, &root).expect("ensure gui");
+        assert_eq!(read_head(b"gui-template".len()), b"gui-template");
+
+        // gui=false → template riêng của spec thắng mẫu của gói.
+        std::fs::remove_file(paths.scratch_img()).expect("remove scratch");
+        let spec_custom = VmSpec {
+            gui: false,
+            scratch_gib: 1,
+            scratch_template: Some(custom),
+            ..VmSpec::default()
+        };
+        ensure_scratch(&paths, &spec_custom, &root).expect("ensure custom");
+        assert_eq!(read_head(b"custom-template".len()), b"custom-template");
+
+        // Không có template riêng → mẫu của gói nvx.
+        std::fs::remove_file(paths.scratch_img()).expect("remove scratch");
+        let spec_plain = VmSpec {
+            gui: false,
+            scratch_gib: 1,
+            scratch_template: None,
+            ..VmSpec::default()
+        };
+        ensure_scratch(&paths, &spec_plain, &root).expect("ensure package");
+        assert_eq!(read_head(b"package-template".len()), b"package-template");
+
+        // Phiên đã có scratch.img: giữ nguyên hành vi cũ (không ghi đè template).
+        std::fs::remove_file(paths.scratch_img()).expect("remove scratch");
+        std::fs::write(paths.scratch_img(), b"existing").expect("existing scratch");
+        let spec_existing = VmSpec {
+            gui: true,
+            scratch_gib: 1,
+            ..VmSpec::default()
+        };
+        ensure_scratch(&paths, &spec_existing, &root).expect("ensure existing");
+        assert_eq!(read_head(b"existing".len()), b"existing");
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

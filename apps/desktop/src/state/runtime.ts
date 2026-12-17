@@ -237,6 +237,7 @@ export interface CreateSessionVmOptions {
   ram_mib: number;
   ram_max_mib?: number;
   scratch_gib: number;
+  gui?: boolean;
 }
 
 export async function createSession(
@@ -265,6 +266,7 @@ export async function createSession(
             scratch_gib: vmOptions.scratch_gib,
             root_workload: vmOptions.root_workload,
             network: vmOptions.preset,
+            gui: vmOptions.gui ?? false,
           },
         }
       : {}),

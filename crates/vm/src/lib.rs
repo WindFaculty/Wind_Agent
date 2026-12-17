@@ -16,6 +16,7 @@ pub mod network;
 pub mod paths;
 pub mod runtime;
 pub mod saved;
+pub mod sparse;
 pub mod spec;
 pub mod winproc;
 

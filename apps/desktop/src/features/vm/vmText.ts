@@ -89,6 +89,24 @@ export const vmText = {
   rootWorkloadHint:
     "Cần gói nvx biến thể đã vá (tools/vm-patch). Root vẫn bị giam trong máy ảo.",
   scratchGib: "Scratch (GiB)",
+  // G6 agent-vm · GUI desktop + template scratch GUI
+  guiEnabled: "Bật GUI cho agent (desktop + điều khiển ứng dụng)",
+  guiTemplateTitle: "Template GUI",
+  guiTemplateMissing: "Chưa có",
+  guiTemplateBuilding: (message: string) =>
+    message ? `Đang build: ${message}` : "Đang build…",
+  guiTemplateReady: (version: string, size: string) =>
+    `Sẵn sàng (${version}, ${size})`,
+  guiTemplateFailed: (reason: string) =>
+    reason ? `Lỗi: ${reason}` : "Lỗi: build template GUI thất bại",
+  guiTemplateBuild: "Build template GUI",
+  guiTemplateConfirm:
+    "Build template GUI sẽ tải khoảng vài chục MB (cua-driver) và cài khoảng 800 MB gói trong một máy ảo tạm (có thể mất vài phút). Tiếp tục?",
+  guiTemplateConfirmYes: "Xác nhận build",
+  guiTemplateConfirmNo: "Hủy",
+  guiTemplateError: "Không đọc được trạng thái template GUI",
+  guiSessionWarning:
+    "Phiên vẫn chạy nhưng công cụ GUI sẽ không dùng được cho đến khi build template GUI.",
   // Khung bên "Máy ảo" ở thanh hoạt động: tạo và theo dõi agent.
   agentsLabel: "Agent trong máy ảo",
   createTitle: "Tạo agent trong máy ảo",

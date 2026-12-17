@@ -171,5 +171,6 @@ export function vmCreateOptions(choice: VmSessionChoice): CreateSessionVmOptions
     ram_mib: choice.ramMib,
     ...(choice.ramMaxMib > 0 ? { ram_max_mib: choice.ramMaxMib } : {}),
     scratch_gib: choice.scratchGib,
+    ...(choice.gui ? { gui: true } : {}),
   };
 }

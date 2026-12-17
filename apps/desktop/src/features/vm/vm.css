@@ -147,6 +147,39 @@
   margin-top: 1px;
 }
 
+/* G6 agent-vm: GUI cho agent + template scratch GUI. */
+.vm-gui-template {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  width: 100%;
+}
+
+.vm-gui-template-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.vm-gui-template-status {
+  font-size: var(--font-12, 12px);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.vm-gui-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+  border: 1px solid var(--warn-border);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--warn-bg) 55%, transparent);
+  width: 100%;
+}
+
 /* ───────── Welcome Screen VM Toggle ───────── */
 .vm-fields {
   display: flex;

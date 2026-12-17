@@ -1,6 +1,8 @@
 import { ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import type { VmNetworkPreset } from "./useVmStatus";
+import { useVmGuiTemplate } from "./useVmGuiTemplate";
+import { VmGuiTemplateField } from "./VmGuiTemplateField";
 import { vmText } from "./vmText";
 import "./vm.css";
 
@@ -13,6 +15,8 @@ export interface VmSessionChoice {
   /** RAM tối đa (MiB) cho hotplug; 0 = để host tự tính theo RAM vật lý. */
   ramMaxMib: number;
   scratchGib: number;
+  /** Bật desktop GUI + công cụ GUI cho agent (cần template GUI). */
+  gui: boolean;
 }
 
 /** nvx chỉ nhận số vCPU tối đa 1/2/4/8; vCPU online có thể đổi trực tiếp sau. */
@@ -26,6 +30,7 @@ export const defaultVmSessionChoice: VmSessionChoice = {
   ramMib: 4096,
   ramMaxMib: 0,
   scratchGib: 8,
+  gui: false,
 };
 
 /**
@@ -74,6 +79,7 @@ export function VmSpecFields({
   onChange: (next: VmSessionChoice) => void;
 }) {
   const ramGib = Math.max(1, Math.round(value.ramMib / 1024));
+  const guiTemplate = useVmGuiTemplate();
   return (
     <div className="vm-fields-body">
       <label className="vm-field">
@@ -171,6 +177,15 @@ export function VmSpecFields({
           <span>{vmText.rootWorkloadHint}</span>
         </p>
       ) : null}
+
+      <VmGuiTemplateField
+        gui={value.gui}
+        onGuiChange={(gui) => onChange({ ...value, gui })}
+        template={guiTemplate.template}
+        error={guiTemplate.error}
+        building={guiTemplate.busy}
+        onBuild={() => void guiTemplate.build()}
+      />
     </div>
   );
 }
