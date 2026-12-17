@@ -311,7 +311,7 @@
           <section id="quy-trinh-lam-viec">
             <h2>Quy trình làm việc</h2>
             <p>Worker opencode (DeepSeek V4.1 Flash) làm từng giai đoạn trong worktree riêng; SubQ Savant 1.4 review chỉ đọc; lead kiểm diff, chạy lại kiểm tra và e2e WHP thật, commit cục bộ trên nhánh <code>feat/g6-agent-vm</code> (chưa gộp main, chưa push).</p>
-            <p>Review đã tìm và sửa: rv-p5 (7/8 mục), rv-p7p8 (8 mục), rv-p9 (10 mục, đang sửa).</p>
+            <p>Review đã tìm và sửa: rv-p5 (7/8 mục), rv-p7p8 (8 mục), rv-p9 (10 mục: <code>request_id</code> duy nhất mỗi lần spawn, giới hạn hàng đợi output từ guest, ghi stdin/PTY không chặn daemon, dọn terminal khi tắt host và sau khi gắn lại; kiểm lại bằng toàn bộ e2e WHP ở mục cuối).</p>
           </section>
 
           <section id="gioi-han-con-lai">
