@@ -252,10 +252,13 @@ fn execute_op(
                 }
             }
         }
-        Op::DrainChanges { watch_id } => match core.drain_watch(watch_id) {
-            Some((paths, overflow)) => ok(Reply::Changes { paths, overflow }),
-            None => err(ErrorCode::NotFound, format!("không có watch '{watch_id}'")),
-        },
+        Op::DrainChanges { watch_id } => {
+            backend.watch_flush(watch_id);
+            match core.drain_watch(watch_id) {
+                Some((paths, overflow)) => ok(Reply::Changes { paths, overflow }),
+                None => err(ErrorCode::NotFound, format!("không có watch '{watch_id}'")),
+            }
+        }
         Op::WatchStop { watch_id } => {
             if !core.has_watch(watch_id) {
                 return err(ErrorCode::NotFound, format!("không có watch '{watch_id}'"));

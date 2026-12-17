@@ -452,6 +452,20 @@ impl VmManager {
         Ok(())
     }
 
+    /// Cập nhật cổng listener guestd của phiên vào `vm.json` nếu bản ghi đã
+    /// có (chưa boot thì đặc tả lần boot đầu đã mang cổng mới).
+    pub fn set_guestd_port(&self, session_id: &str, port: u16) -> VmResult<()> {
+        let _guard = self
+            .record_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.read_record(session_id)?.is_none() {
+            return Ok(());
+        }
+        self.update_spec_locked(session_id, |spec| spec.guestd_port = Some(port))?;
+        Ok(())
+    }
+
     /// Chạy dịch vụ nền trong guest ngoài exec slot (guest service của fork
     /// nvx): cùng người dùng/root fs/mạng với exec nhưng sống tới khi dừng hoặc
     /// VM tắt. Người gọi phải giữ khoá VM (không có exec đang chạy). Dịch vụ
@@ -1949,15 +1963,15 @@ fn parse_elapsed(raw: &str) -> Option<u64> {
 /// Loại trừ khi đồng bộ hai chiều (R2-2): thư mục build nặng không qua
 /// virtio-fs; nhờ không có `--exclude` kèm `--delete-excluded`, các thư mục
 /// này trong guest cũng được giữ nguyên khi đồng bộ ngược.
-const RSYNC_EXCLUDES: &str = "--exclude=/target/ --exclude=target/ --exclude=/node_modules/ --exclude=node_modules/ --exclude=.windagent-cache/";
+const RSYNC_EXCLUDES: &str = "--exclude=/target/ --exclude=target/ --exclude=/node_modules/ --exclude=node_modules/ --exclude=.windagent-cache/ --exclude=/.windagent/";
 
-fn sync_guest_to_work_script() -> String {
+pub fn sync_guest_to_work_script() -> String {
     format!(
         "if command -v rsync >/dev/null 2>&1; then rsync -a --delete {RSYNC_EXCLUDES} {GUEST_SANDBOX_WORKDIR}/ {GUEST_WORK_TARGET}/; else (cd {GUEST_SANDBOX_WORKDIR} && cp -a . {GUEST_WORK_TARGET}/); fi"
     )
 }
 
-fn sync_work_to_guest_script() -> String {
+pub fn sync_work_to_guest_script() -> String {
     format!(
         "mkdir -p {GUEST_SANDBOX_WORKDIR}; if command -v rsync >/dev/null 2>&1; then rsync -a {RSYNC_EXCLUDES} {GUEST_WORK_TARGET}/ {GUEST_SANDBOX_WORKDIR}/; else (cd {GUEST_WORK_TARGET} && cp -a . {GUEST_SANDBOX_WORKDIR}/); fi"
     )
@@ -2154,6 +2168,7 @@ mod tests {
             assert!(script.contains("--exclude=/target/"), "{script}");
             assert!(script.contains("--exclude=node_modules/"), "{script}");
             assert!(script.contains(".windagent-cache"), "{script}");
+            assert!(script.contains("--exclude=/.windagent/"), "{script}");
         }
         assert!(down.contains("rsync -a --delete"), "{down}");
         assert!(!up.contains("--delete"), "{up}");

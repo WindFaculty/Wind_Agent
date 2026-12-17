@@ -47,6 +47,10 @@ pub trait Backend: Send + Sync {
         observer: Arc<dyn WatchObserver>,
     ) -> Result<(), OpError>;
     fn watch_stop(&self, watch_id: &str) -> Result<(), OpError>;
+    /// Chờ watch xử lý hết sự kiện đã nằm trong hàng đợi kernel trước lời gọi
+    /// này (rào chắn cho `DrainChanges`: tệp ghi trước khi exec thoát phải có
+    /// mặt trong tập dirty). Mặc định không làm gì.
+    fn watch_flush(&self, _watch_id: &str) {}
 
     fn sync_copy(&self, request: &SyncCopyRequest) -> SyncCopyResult;
 

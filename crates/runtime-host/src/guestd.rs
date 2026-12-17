@@ -205,6 +205,18 @@ impl GuestdHub {
     /// Cấp listener loopback cho phiên. Gọi lại khi phiên đã có thì giữ nguyên
     /// cổng và token cũ.
     pub async fn bind_session(&self, session_id: &str) -> std::io::Result<GuestdBinding> {
+        self.bind_session_at(session_id, None).await
+    }
+
+    /// Như [`Self::bind_session`] nhưng có thể buộc dùng đúng `preferred_port`
+    /// (gắn lại VM đang chạy sau khi host khởi động lại phải trùng cổng mà
+    /// chính sách mạng đã mở). Cổng bận → lỗi; phiên đã có listener thì giữ
+    /// nguyên cổng/token cũ.
+    pub async fn bind_session_at(
+        &self,
+        session_id: &str,
+        preferred_port: Option<u16>,
+    ) -> std::io::Result<GuestdBinding> {
         if let Some(existing) = self.session_opt(session_id) {
             return Ok(GuestdBinding {
                 port: existing.port,
@@ -212,7 +224,10 @@ impl GuestdHub {
             });
         }
         let token = random_token().map_err(|error| std::io::Error::other(error.to_string()))?;
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let listener = match preferred_port {
+            Some(port) => TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?,
+            None => TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,
+        };
         let port = listener.local_addr()?.port();
         let cancel = CancellationToken::new();
         let (gen_tx, _gen_rx) = watch::channel(0u64);
@@ -252,6 +267,12 @@ impl GuestdHub {
         if let Some(session) = removed {
             session.shutdown().await;
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_handle(&self, session_id: &str, exec_id: &str) -> bool {
+        self.session_opt(session_id)
+            .is_some_and(|session| session.has_handle(exec_id))
     }
 
     #[must_use]
@@ -1360,22 +1381,22 @@ fn claim_buffered_events(session: &Session, exec_id: &str, entry_id: u64) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use tokio::net::TcpStream;
     use windagent_guestd_proto::{
         ExecRecord, ExecState, HealthInfo, MAX_HEADER_BYTES, SpawnRequest,
     };
 
-    const WAIT: Duration = Duration::from_secs(2);
+    pub(crate) const WAIT: Duration = Duration::from_secs(2);
 
-    struct Wire {
+    pub(crate) struct Wire {
         stream: TcpStream,
         decoder: FrameDecoder,
     }
 
     impl Wire {
-        async fn connect(port: u16) -> Self {
+        pub(crate) async fn connect(port: u16) -> Self {
             let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
                 .await
                 .expect("nối cổng guestd");
@@ -1385,13 +1406,13 @@ mod tests {
             }
         }
 
-        async fn send(&mut self, frame: Frame, payload: &[u8]) {
+        pub(crate) async fn send(&mut self, frame: Frame, payload: &[u8]) {
             let bytes = encode_frame(&frame, payload).expect("mã hóa khung");
             self.stream.write_all(&bytes).await.expect("ghi khung");
             self.stream.flush().await.expect("flush khung");
         }
 
-        async fn recv(&mut self, wait: Duration) -> Option<(Frame, Vec<u8>)> {
+        pub(crate) async fn recv(&mut self, wait: Duration) -> Option<(Frame, Vec<u8>)> {
             let deadline = Instant::now() + wait;
             loop {
                 match self.decoder.next_frame() {
@@ -1410,18 +1431,18 @@ mod tests {
             }
         }
 
-        async fn expect_frame(&mut self, wait: Duration) -> (Frame, Vec<u8>) {
+        pub(crate) async fn expect_frame(&mut self, wait: Duration) -> (Frame, Vec<u8>) {
             self.recv(wait).await.expect("hết hạn chờ khung từ hub")
         }
 
-        async fn expect_request(&mut self, wait: Duration) -> (u64, Op, Vec<u8>) {
+        pub(crate) async fn expect_request(&mut self, wait: Duration) -> (u64, Op, Vec<u8>) {
             match self.expect_frame(wait).await {
                 (Frame::Request { id, op }, payload) => (id, op, payload),
                 (other, _) => panic!("mong đợi Request, nhận {other:?}"),
             }
         }
 
-        async fn reply_ok(&mut self, id: u64, reply: Reply) {
+        pub(crate) async fn reply_ok(&mut self, id: u64, reply: Reply) {
             self.send(
                 Frame::Response {
                     id,
@@ -1432,7 +1453,7 @@ mod tests {
             .await;
         }
 
-        async fn reply_err(&mut self, id: u64, error: OpError) {
+        pub(crate) async fn reply_err(&mut self, id: u64, error: OpError) {
             self.send(
                 Frame::Response {
                     id,
@@ -1443,7 +1464,7 @@ mod tests {
             .await;
         }
 
-        async fn expect_closed(&mut self, wait: Duration) -> bool {
+        pub(crate) async fn expect_closed(&mut self, wait: Duration) -> bool {
             let mut buf = [0u8; 64];
             match tokio::time::timeout(wait, self.stream.read(&mut buf)).await {
                 Ok(Ok(0)) | Ok(Err(_)) => true,
@@ -1476,7 +1497,7 @@ mod tests {
         }
     }
 
-    async fn handshake_ok(
+    pub(crate) async fn handshake_ok(
         port: u16,
         session_id: &str,
         token: &str,
@@ -1581,6 +1602,32 @@ mod tests {
                 ExecEvent::Lost { reason } => panic!("nhận Lost bất ngờ: {reason}"),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn bind_cong_co_dinh_giu_nguyen_va_bao_loi_khi_cong_ban() {
+        let probe = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .expect("cổng tạm");
+        let port = probe.local_addr().expect("addr").port();
+        drop(probe);
+        let hub = GuestdHub::new();
+        let binding = hub
+            .bind_session_at("s1", Some(port))
+            .await
+            .expect("bind cổng cố định");
+        assert_eq!(binding.port, port);
+        assert_eq!(
+            hub.bind_session_at("s1", None).await.expect("bind lại"),
+            binding,
+            "phiên đã có listener thì giữ nguyên cổng/token cũ"
+        );
+        let other = GuestdHub::new();
+        assert!(
+            other.bind_session_at("s2", Some(port)).await.is_err(),
+            "cổng đã bị giữ thì bind cố định phải lỗi"
+        );
+        hub.unregister_session("s1").await;
     }
 
     #[tokio::test]

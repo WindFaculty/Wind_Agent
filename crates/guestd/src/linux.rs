@@ -12,7 +12,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -37,6 +37,50 @@ struct ExecHandle {
 struct LinuxWatch {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    flush: Arc<WatchFlush>,
+}
+
+/// Rào chắn đồng bộ giữa `DrainChanges` và luồng đọc inotify: `requested`
+/// tăng mỗi lần drain, luồng đặt `completed` khi đã đọc cạn hàng đợi (EAGAIN)
+/// sau thời điểm yêu cầu, tức mọi sự kiện có trước drain đã vào tập dirty.
+#[derive(Default)]
+struct WatchFlush {
+    state: Mutex<(u64, u64)>,
+    done: Condvar,
+}
+
+/// Thời gian chờ tối đa của rào chắn (luồng watch bị kẹt thì vẫn trả lời).
+const WATCH_FLUSH_TIMEOUT: Duration = Duration::from_millis(500);
+
+impl WatchFlush {
+    fn requested(&self) -> u64 {
+        lock(&self.state).0
+    }
+
+    fn complete(&self, generation: u64) {
+        let mut state = lock(&self.state);
+        if state.1 < generation {
+            state.1 = generation;
+            self.done.notify_all();
+        }
+    }
+
+    fn wait(&self) {
+        let mut state = lock(&self.state);
+        state.0 += 1;
+        let target = state.0;
+        let deadline = Instant::now() + WATCH_FLUSH_TIMEOUT;
+        while state.1 < target {
+            let now = Instant::now();
+            if now >= deadline {
+                return;
+            }
+            state = match self.done.wait_timeout(state, deadline - now) {
+                Ok((guard, _)) => guard,
+                Err(poisoned) => poisoned.into_inner().0,
+            };
+        }
+    }
 }
 
 pub struct LinuxBackend {
@@ -93,6 +137,15 @@ fn dup_fd(fd: libc::c_int) -> io::Result<File> {
 fn build_command(request: &SpawnRequest) -> Command {
     let mut cmd = Command::new("/bin/sh");
     cmd.arg("-c").arg(&request.command);
+    // Thông tin kết nối của daemon (có token phiên) không bao giờ lọt vào
+    // môi trường của lệnh agent.
+    for name in [
+        windagent_guestd_proto::ENV_ADDR,
+        windagent_guestd_proto::ENV_TOKEN,
+        windagent_guestd_proto::ENV_SESSION,
+    ] {
+        cmd.env_remove(name);
+    }
     if !request.cwd.is_empty() {
         cmd.current_dir(&request.cwd);
     }
@@ -482,7 +535,16 @@ impl Backend for LinuxBackend {
         if fd < 0 {
             // Không tạo được inotify: báo overflow để host đồng bộ toàn cây.
             observer.overflow(watch_id);
-            lock(&self.watches).insert(watch_id.to_string(), LinuxWatch { stop, thread: None });
+            let flush = Arc::new(WatchFlush::default());
+            flush.complete(u64::MAX);
+            lock(&self.watches).insert(
+                watch_id.to_string(),
+                LinuxWatch {
+                    stop,
+                    thread: None,
+                    flush,
+                },
+            );
             return Ok(());
         }
 
@@ -500,6 +562,8 @@ impl Backend for LinuxBackend {
             &mut ignored,
         );
 
+        let flush = Arc::new(WatchFlush::default());
+        let thread_flush = Arc::clone(&flush);
         let thread_stop = Arc::clone(&stop);
         let thread_observer = observer;
         let thread_watch_id = watch_id.to_string();
@@ -513,7 +577,10 @@ impl Backend for LinuxBackend {
                 thread_watch_id,
                 thread_observer,
                 thread_stop,
+                &thread_flush,
             );
+            // Luồng đã dừng: không để drain nào chờ nữa.
+            thread_flush.complete(u64::MAX);
             unsafe {
                 libc::close(fd);
             }
@@ -524,6 +591,7 @@ impl Backend for LinuxBackend {
             LinuxWatch {
                 stop,
                 thread: Some(handle),
+                flush,
             },
         );
         Ok(())
@@ -542,6 +610,15 @@ impl Backend for LinuxBackend {
             let _ = handle.join();
         }
         Ok(())
+    }
+
+    fn watch_flush(&self, watch_id: &str) {
+        let flush = lock(&self.watches)
+            .get(watch_id)
+            .map(|watch| Arc::clone(&watch.flush));
+        if let Some(flush) = flush {
+            flush.wait();
+        }
     }
 
     fn sync_copy(&self, request: &SyncCopyRequest) -> SyncCopyResult {
@@ -775,6 +852,7 @@ fn add_dir_watch(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn watch_loop(
     fd: libc::c_int,
     root: PathBuf,
@@ -783,14 +861,22 @@ fn watch_loop(
     watch_id: String,
     observer: Arc<dyn WatchObserver>,
     stop: Arc<AtomicBool>,
+    flush: &WatchFlush,
 ) {
     let mut buf = [0u8; 16 * 1024];
     while !stop.load(Ordering::SeqCst) {
+        // Thế hệ rào chắn đọc TRƯỚC read: EAGAIN sau đó nghĩa là mọi sự kiện
+        // xếp hàng trước yêu cầu này đã được xử lý ở các vòng trước.
+        let generation = flush.requested();
         let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
         if n < 0 {
             let err = io::Error::last_os_error();
-            if err.raw_os_error() == Some(libc::EAGAIN) || err.raw_os_error() == Some(libc::EINTR) {
+            if err.raw_os_error() == Some(libc::EAGAIN) {
+                flush.complete(generation);
                 thread::sleep(Duration::from_millis(25));
+                continue;
+            }
+            if err.raw_os_error() == Some(libc::EINTR) {
                 continue;
             }
             observer.overflow(&watch_id);
@@ -1379,6 +1465,40 @@ mod tests {
             thread::sleep(Duration::from_millis(30));
         }
         panic!("không thấy thay đổi mong đợi; đã thấy: {seen:?}");
+    }
+
+    #[test]
+    fn watch_flush_dua_tep_vua_ghi_vao_drain_ngay() {
+        let backend = LinuxBackend::new();
+        let tmp = TempDir::new("flush");
+        let core = Arc::new(Core::new());
+        core.insert_watch("wf".into());
+        let observer: Arc<dyn WatchObserver> = Arc::clone(&core) as Arc<dyn WatchObserver>;
+        backend
+            .watch_start("wf", &tmp.path_str(), &[], observer)
+            .expect("watch_start");
+        // Lặp nhiều lần: ghi rồi drain NGAY (không ngủ) như sync_after sau
+        // khi exec thoát; rào chắn phải đưa tệp vào kết quả mọi lần.
+        for round in 0..20 {
+            let name = format!("f{round}.txt");
+            fs::write(tmp.path.join(&name), b"x").unwrap();
+            backend.watch_flush("wf");
+            let (paths, overflow) = core.drain_watch("wf").expect("drain");
+            assert!(!overflow, "không được overflow");
+            assert!(
+                paths.contains(&name),
+                "vòng {round}: thiếu {name} trong {paths:?}"
+            );
+        }
+        // Watch không tồn tại: flush trả về ngay.
+        let started = Instant::now();
+        backend.watch_flush("khong-co");
+        assert!(started.elapsed() < Duration::from_millis(100));
+        backend.watch_stop("wf").expect("watch_stop");
+        // Sau stop, flush không chờ (watch đã bị gỡ).
+        let started = Instant::now();
+        backend.watch_flush("wf");
+        assert!(started.elapsed() < Duration::from_millis(100));
     }
 
     #[test]

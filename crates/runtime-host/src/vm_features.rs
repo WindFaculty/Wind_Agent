@@ -27,8 +27,10 @@ pub struct FeatureInputs {
     /// x11vnc trong guest đang nối reverse về relay màn hình.
     pub display_connected: bool,
     /// `Some(true)` = daemon guest đã nối; `Some(false)` = bật nhưng chưa nối;
-    /// `None` = chưa bật trong bản này (P5 sẽ nối).
+    /// `None` = không bật được trong bản này (thiếu binary daemon…).
     pub guestd: Option<bool>,
+    /// Lý do tiếng Việt cụ thể khi guestd không bật/chưa nối (thay lý do mặc định).
+    pub guestd_limitation: Option<String>,
     pub network: VmNetworkPreset,
 }
 
@@ -57,18 +59,37 @@ pub fn vm_features(input: &FeatureInputs) -> Vec<VmFeature> {
         VmNetworkPreset::Offline | VmNetworkPreset::ProxyOnly
     );
     let (guestd_supported, guestd_active, guestd_limitation) = if network_blocks_guestd {
-        (false, false, Some("Preset mạng này chặn kênh daemon guest"))
+        (
+            false,
+            false,
+            Some("Preset mạng này chặn kênh daemon guest".to_string()),
+        )
     } else {
         match input.guestd {
             None => (
                 false,
                 false,
-                Some("Daemon guest chưa được bật trong bản này"),
+                Some(
+                    input
+                        .guestd_limitation
+                        .clone()
+                        .unwrap_or_else(|| "Daemon guest chưa được bật trong bản này".to_string()),
+                ),
             ),
-            Some(false) => (true, false, Some("Daemon guest chưa nối về host")),
+            Some(false) => (
+                true,
+                false,
+                Some(
+                    input
+                        .guestd_limitation
+                        .clone()
+                        .unwrap_or_else(|| "Daemon guest chưa nối về host".to_string()),
+                ),
+            ),
             Some(true) => (true, running, None),
         }
     };
+    let guestd_limitation = guestd_limitation.as_deref();
 
     let concurrent_limitation =
         (!guestd_active).then_some("Lệnh trong VM chạy tuần tự (chưa có daemon guest)");
@@ -187,6 +208,7 @@ mod tests {
             gui_session: GuiSessionState::Off,
             display_connected: false,
             guestd: None,
+            guestd_limitation: None,
             network: VmNetworkPreset::Default,
         }
     }

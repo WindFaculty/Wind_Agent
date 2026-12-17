@@ -23,6 +23,11 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::exec::{OutputPreview, PROGRESS_INTERVAL, TAIL_BYTES};
 use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
 use windagent_gateway::loopback::{LoopbackLease, LoopbackRun};
+use windagent_guestd_proto::{
+    ENV_ADDR, ENV_SESSION, ENV_TOKEN, ErrorCode as GuestdErrorCode, MAX_DIRTY_PATHS,
+    MAX_RUNNING_EXECS, SERVICE_NAME as GUESTD_SERVICE_NAME, SHARE_BINARY_REL, Signal, SpawnRequest,
+    Stream, SyncCopyRequest, SyncCopyResult,
+};
 use windagent_protocol::v3::{
     ErrorCode, HostSettings, ModelRef, SafeU64, SessionId, ToolCallId, TurnId, VmDiffResult,
     VmExecInfo, VmFeature, VmFileChange, VmFileChangeKind, VmSettings, VmSyncDirection,
@@ -32,6 +37,9 @@ use windagent_vm::gui_template::{
     CUA_DRIVER_ASSET, CUA_DRIVER_SHA256, CUA_DRIVER_URL, GuiTemplateManifest, TEMPLATE_VERSION,
     build_template, read_manifest, template_path, template_ready,
 };
+use windagent_vm::manager::{
+    GUEST_PATH, MAX_COLLECT_BYTES, sync_guest_to_work_script, sync_work_to_guest_script,
+};
 use windagent_vm::{
     AdmissionPolicy, ExecCommand, ExecCommandResult, ExecHooks, MemoryAction, MemoryChange,
     MemoryPlanStep, MemoryState, QuotaDecision, ServiceReply, ServiceRequest, ShareSpec, VmManager,
@@ -40,6 +48,7 @@ use windagent_vm::{
 };
 
 use crate::actors::SessionActor;
+use crate::guestd::{ExecEvent, GuestdError, GuestdHub};
 use crate::state::HostState;
 use crate::vm_display::DisplayHub;
 use crate::vm_gui::{GuiPoll, GuiSessionOps, GuiSessionState};
@@ -50,6 +59,22 @@ pub const GUEST_GATEWAY_HOST: &str = "10.0.0.1";
 /// Thư mục/thân cây bị bỏ qua khi mirror workspace → `work\` (build nặng
 /// nằm ở scratch phía guest; `.git` chỉ chép ở lần staged đầu tiên).
 const MIRROR_SKIP_DIRS: &[&str] = &["target", "node_modules", ".windagent"];
+/// Biến môi trường trỏ tệp binary guestd Linux dùng trong máy ảo.
+const GUESTD_BIN_ENV: &str = "WINDAGENT_GUESTD_BIN";
+/// Tên tệp binary guestd đặt cạnh tiến trình host (bản musl tĩnh).
+const GUESTD_BINARY_NAME: &str = "windagent-guestd-linux-x86_64";
+/// Hạn chờ daemon guestd nối về host sau khi khởi động dịch vụ.
+const GUESTD_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Thư mục con bị loại khỏi theo dõi inotify của guestd.
+const GUESTD_WATCH_EXCLUDES: &[&str] =
+    &["target", "node_modules", ".windagent-cache", ".windagent"];
+/// Thời gian chờ giữa SIGTERM và SIGKILL khi hủy lệnh guestd.
+/// Lý do tắt guestd khi phiên không chạy root: dịch vụ cần ghi
+/// `/run/windagent` (người dùng workload không ghi được).
+const GUESTD_NEEDS_ROOT: &str = "Daemon guest cần root trong máy ảo";
+const GUESTD_KILL_DELAY: Duration = Duration::from_secs(2);
+/// Hạn an toàn chờ exit sau khi đã gửi SIGKILL cho lệnh guestd.
+const GUESTD_GIVE_UP: Duration = Duration::from_secs(5);
 /// Hạn chờ phản hồi điều khiển exec (hủy/stdin) từ vòng blocking.
 const EXEC_CONTROL_TIMEOUT: Duration = Duration::from_secs(15);
 /// Hạn tối đa cho yêu cầu ghi stdin (tôn trọng flow control của guest).
@@ -127,6 +152,9 @@ struct NewExec {
     command: String,
     cwd_guest: String,
     started_ms: u64,
+    /// `true` = lệnh chạy qua daemon guestd (không chiếm slot exec nvx);
+    /// định tuyến tài nguyên/dịch vụ không được gửi qua control của nó.
+    guestd: bool,
 }
 
 #[derive(Clone)]
@@ -135,6 +163,7 @@ struct VmExecEntry {
     seq: u64,
     info: VmExecInfo,
     control: tokio::sync::mpsc::UnboundedSender<ExecRequest>,
+    guestd: bool,
 }
 
 /// Sổ đăng ký exec đang chạy theo VM (phiên sở hữu máy ảo).
@@ -211,6 +240,7 @@ impl ExecRegistry {
                 seq,
                 info,
                 control,
+                guestd: new_exec.guestd,
             },
         );
         (
@@ -276,7 +306,7 @@ impl ExecRegistry {
         inner
             .entries
             .values()
-            .filter(|entry| entry.owner_session_id == owner_session_id)
+            .filter(|entry| entry.owner_session_id == owner_session_id && !entry.guestd)
             .max_by_key(|entry| (entry.info.started_ms.get(), entry.seq))
             .map(|entry| entry.control.clone())
     }
@@ -828,6 +858,118 @@ fn file_matches_sha256(path: &Path, expected: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Tìm binary `windagent-guestd` của host theo thứ tự: biến môi trường →
+/// `<runtime_root>/guest/windagent-guestd` → cạnh tiến trình host. Thiếu thì
+/// trả lý do tiếng Việt để tính năng guestd báo `supported = false`.
+fn guestd_binary_path_with(root: &VmRoot, env_path: Option<PathBuf>) -> Result<PathBuf, String> {
+    if let Some(path) = env_path
+        && path.is_file()
+    {
+        return Ok(path);
+    }
+    let runtime = root.runtime_root.join("guest").join("windagent-guestd");
+    if runtime.is_file() {
+        return Ok(runtime);
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let beside = dir.join(GUESTD_BINARY_NAME);
+        if beside.is_file() {
+            return Ok(beside);
+        }
+    }
+    Err(format!(
+        "Không tìm thấy binary windagent-guestd cho máy ảo (đã tìm {GUESTD_BIN_ENV}, {} và {GUESTD_BINARY_NAME} cạnh tiến trình host)",
+        runtime.display()
+    ))
+}
+
+fn guestd_binary_path(root: &VmRoot) -> Result<PathBuf, String> {
+    let env_path = std::env::var_os(GUESTD_BIN_ENV)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    guestd_binary_path_with(root, env_path)
+}
+
+/// Lệnh dịch vụ nvx chạy daemon guestd trong guest (ngắn dưới 4096 byte).
+/// Token chỉ đi vào guest qua script này, không ghi tệp.
+fn guestd_service_command(port: u16, token: &str, session_id: &str) -> String {
+    format!(
+        "mkdir -p /run/windagent && cp {GUEST_WORK_TARGET}/{SHARE_BINARY_REL} /run/windagent/guestd && chmod 755 /run/windagent/guestd && exec env {ENV_ADDR}=10.0.0.1:{port} {ENV_TOKEN}={token} {ENV_SESSION}={session_id} /run/windagent/guestd"
+    )
+}
+
+fn redact_guestd_secret(text: &str, secret: &str) -> String {
+    if secret.is_empty() {
+        return text.to_string();
+    }
+    text.replace(secret, "***")
+}
+
+/// Chép binary guestd vào `<work>/.windagent/bin/windagent-guestd` (bỏ qua
+/// nếu cùng kích thước + SHA256) để script dịch vụ dùng bản trong share.
+fn install_guestd_binary(work_dir: &Path, source: &Path) -> Result<(), String> {
+    let dest = work_dir.join(SHARE_BINARY_REL);
+    let src_meta = source
+        .metadata()
+        .map_err(|error| format!("không đọc được binary {}: {error}", source.display()))?;
+    if let Ok(dst_meta) = dest.metadata()
+        && dst_meta.len() == src_meta.len()
+    {
+        let src_bytes = std::fs::read(source)
+            .map_err(|error| format!("không đọc được binary {}: {error}", source.display()))?;
+        if let Ok(dst_bytes) = std::fs::read(&dest)
+            && sha256_hex(&src_bytes) == sha256_hex(&dst_bytes)
+        {
+            return Ok(());
+        }
+    }
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("không tạo được thư mục {}: {error}", parent.display()))?;
+    }
+    std::fs::copy(source, &dest).map_err(|error| {
+        format!(
+            "không chép được binary guestd {} -> {}: {error}",
+            source.display(),
+            dest.display()
+        )
+    })?;
+    Ok(())
+}
+
+/// Biến môi trường cho lệnh con của guestd giống `VmManager::exec_with`:
+/// `PATH` chuẩn Debian và env phiên GUI khi bật `gui`.
+fn guestd_spawn_env(gui: bool) -> Vec<(String, String)> {
+    let mut env = vec![("PATH".to_string(), GUEST_PATH.to_string())];
+    if gui {
+        env.extend(windagent_vm::gui_session::gui_exec_env());
+    }
+    env
+}
+
+fn guestd_spawn_error(error: GuestdError) -> String {
+    match error {
+        GuestdError::Rejected(ref op) if op.code == GuestdErrorCode::Busy => format!(
+            "Máy ảo đang chạy quá nhiều lệnh đồng thời (tối đa {MAX_RUNNING_EXECS} lệnh): {}",
+            op.message
+        ),
+        other => format!("Không chạy được lệnh trong máy ảo qua daemon guest: {other}"),
+    }
+}
+
+/// Trạng thái đồng bộ/khả dụng guestd của một phiên (bộ nhớ host).
+#[derive(Debug, Clone, Default)]
+struct GuestdSessionState {
+    watch_id: Option<String>,
+    boot_id: Option<String>,
+    /// Lý do tiếng Việt gần nhất khi guestd không bật/chưa nối.
+    reason: Option<String>,
+    /// Đã thử và lỗi trong lần chạy VM hiện tại: fallback tới lần boot sau.
+    failed_for_run: bool,
+}
+
 /// Ghi tệp tải về qua tệp tạm rồi rename; SHA256 sai thì xóa và báo lỗi.
 /// Tách khỏi phần mạng để test được kiểm hash và dọn tệp tạm.
 pub(crate) fn store_download(
@@ -1008,6 +1150,10 @@ pub struct VmService {
     gui_template_ops: Arc<dyn GuiTemplateOps>,
     /// Trạng thái phiên GUI (Xvfb/D-Bus/AT-SPI/openbox/cua-driver) theo phiên.
     gui_sessions: StdMutex<HashMap<String, GuiSessionState>>,
+    /// Kênh daemon guestd theo phiên (listener loopback + kết nối ngược).
+    guestd: GuestdHub,
+    /// Theo dõi thay đổi/trạng thái đồng bộ guestd theo phiên.
+    guestd_sessions: StdMutex<HashMap<String, GuestdSessionState>>,
 }
 
 /// Số mục tối đa của nhật ký đồng bộ mỗi phiên.
@@ -1248,6 +1394,8 @@ impl VmService {
             gui_template_state: Arc::new(StdMutex::new(initial_gui_template)),
             gui_template_ops: Arc::new(RealGuiTemplateOps),
             gui_sessions: StdMutex::new(HashMap::new()),
+            guestd: GuestdHub::new(),
+            guestd_sessions: StdMutex::new(HashMap::new()),
         }
     }
 
@@ -1424,6 +1572,7 @@ impl VmService {
         } else {
             GuiSessionState::Off
         };
+        let (guestd, guestd_limitation) = self.guestd_feature_state(session_id, &spec);
         let inputs = crate::vm_features::FeatureInputs {
             state: status.state,
             root: status.root,
@@ -1434,7 +1583,8 @@ impl VmService {
             gui_template_ready: windagent_vm::gui_template::template_ready(self.manager.root()),
             gui_session,
             display_connected: self.display.status(session_id).guest_connected,
-            guestd: None,
+            guestd,
+            guestd_limitation,
             network: status.preset,
         };
         crate::vm_features::vm_features(&inputs)
@@ -1457,6 +1607,823 @@ impl VmService {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(session_id);
+    }
+
+    fn guestd_state(&self, session_id: &str) -> GuestdSessionState {
+        self.guestd_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(session_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn update_guestd_state(&self, session_id: &str, update: impl FnOnce(&mut GuestdSessionState)) {
+        let mut sessions = self
+            .guestd_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        update(sessions.entry(session_id.to_string()).or_default());
+    }
+
+    fn reset_guestd_state(&self, session_id: &str) {
+        self.guestd_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(session_id);
+    }
+
+    fn guestd_connected(&self, session_id: &str) -> bool {
+        self.guestd.status(session_id).connected
+    }
+
+    /// Trạng thái đầu vào tính năng guestd: `(connected, lý do)`; `None` khi
+    /// chưa bật được (thiếu binary). Preset chặn mạng do `vm_features` báo.
+    fn guestd_feature_state(
+        &self,
+        session_id: &str,
+        spec: &VmSpec,
+    ) -> (Option<bool>, Option<String>) {
+        if spec.network != VmNetworkPreset::Default {
+            return (None, None);
+        }
+        if !spec.root_workload {
+            return (None, Some(GUESTD_NEEDS_ROOT.to_string()));
+        }
+        if self.guestd_connected(session_id) {
+            return (Some(true), None);
+        }
+        match guestd_binary_path(self.manager.root()) {
+            Err(reason) => (None, Some(reason)),
+            Ok(_) => (Some(false), self.guestd_state(session_id).reason),
+        }
+    }
+
+    /// Cấp listener guestd khi gắn phiên: phiên mới lấy cổng động; phiên đã
+    /// có bản ghi dùng đúng cổng đã lưu (VM đang chạy sau khi host khởi động
+    /// lại phải trùng cổng mà chính sách mạng đã mở). Lỗi → fallback, không
+    /// làm hỏng `attach_session`.
+    async fn attach_guestd_binding(
+        &self,
+        session_id: &str,
+        spec: &mut VmSpec,
+        saved: Option<&windagent_vm::VmSessionRecord>,
+    ) {
+        if spec.network != VmNetworkPreset::Default {
+            self.update_guestd_state(session_id, |state| {
+                state.reason = Some("Preset mạng này chặn kênh daemon guest".to_string());
+            });
+            return;
+        }
+        if !spec.root_workload {
+            self.update_guestd_state(session_id, |state| {
+                state.reason = Some(GUESTD_NEEDS_ROOT.to_string());
+            });
+            return;
+        }
+        if let Err(reason) = guestd_binary_path(self.manager.root()) {
+            self.update_guestd_state(session_id, |state| state.reason = Some(reason));
+            return;
+        }
+        let preferred = saved.and_then(|record| record.spec.guestd_port);
+        // Bản ghi cũ chưa có cổng guestd: để ensure_running quyết định theo
+        // trạng thái chạy (VM đang chạy không mở được cổng mới ngoài firewall).
+        if saved.is_some() && preferred.is_none() {
+            return;
+        }
+        match self.guestd.bind_session_at(session_id, preferred).await {
+            Ok(binding) => {
+                spec.guestd_port = Some(binding.port);
+                if let Some(record) = saved
+                    && record.spec.guestd_port != Some(binding.port)
+                    && let Err(error) = self.manager.set_guestd_port(session_id, binding.port)
+                {
+                    eprintln!("windagent-runtime-host: lưu cổng guestd VM lỗi: {error}");
+                }
+                self.update_guestd_state(session_id, |state| state.reason = None);
+            }
+            Err(error) => {
+                let message = format!("Không cấp được cổng daemon guest: {error}");
+                eprintln!("windagent-runtime-host: {message}");
+                self.update_guestd_state(session_id, |state| state.reason = Some(message));
+            }
+        }
+    }
+
+    /// Cấp listener guestd + đưa cổng vào đặc tả trước khi boot VM (hoặc gắn
+    /// lại VM đang chạy). Trả `true` nếu phiên có listener guestd để dùng.
+    async fn prepare_guestd_binding(
+        &self,
+        session_id: &str,
+        spec: &mut VmSpec,
+        was_running: bool,
+    ) -> bool {
+        if !was_running {
+            self.update_guestd_state(session_id, |state| state.failed_for_run = false);
+        }
+        if spec.network != VmNetworkPreset::Default {
+            self.update_guestd_state(session_id, |state| {
+                state.reason = Some("Preset mạng này chặn kênh daemon guest".to_string());
+            });
+            return false;
+        }
+        if !spec.root_workload {
+            self.update_guestd_state(session_id, |state| {
+                state.reason = Some(GUESTD_NEEDS_ROOT.to_string());
+                state.failed_for_run = true;
+            });
+            return false;
+        }
+        if self.guestd_state(session_id).failed_for_run && !self.guestd_connected(session_id) {
+            return false;
+        }
+        if let Err(reason) = guestd_binary_path(self.manager.root()) {
+            self.update_guestd_state(session_id, |state| {
+                state.reason = Some(reason);
+                state.failed_for_run = true;
+            });
+            return false;
+        }
+        let preferred = if was_running {
+            match spec.guestd_port {
+                Some(port) => Some(port),
+                None => {
+                    let message = "Máy ảo đang chạy chưa có cổng daemon guest; hãy khởi động lại máy ảo để bật".to_string();
+                    self.update_guestd_state(session_id, |state| {
+                        state.reason = Some(message);
+                        state.failed_for_run = true;
+                    });
+                    return false;
+                }
+            }
+        } else {
+            spec.guestd_port
+        };
+        match self.guestd.bind_session_at(session_id, preferred).await {
+            Ok(binding) => {
+                if spec.guestd_port != Some(binding.port) {
+                    spec.guestd_port = Some(binding.port);
+                    if let Err(error) = self.manager.set_guestd_port(session_id, binding.port) {
+                        eprintln!("windagent-runtime-host: lưu cổng guestd VM lỗi: {error}");
+                    }
+                }
+                self.update_guestd_state(session_id, |state| state.reason = None);
+                true
+            }
+            Err(error) => {
+                let message = format!("Không cấp được cổng daemon guest: {error}");
+                eprintln!("windagent-runtime-host: {message}");
+                self.update_guestd_state(session_id, |state| {
+                    state.reason = Some(message);
+                    state.failed_for_run = true;
+                });
+                false
+            }
+        }
+    }
+
+    /// Bật theo dõi thay đổi `/tmp/work` trong guest dưới giao thức guestd.
+    /// Trả `true` nếu vừa bật watch mới (cần đồng bộ nền một lần).
+    async fn start_guestd_watch(&self, session_id: &str) -> Result<bool, String> {
+        let boot_id = self.guestd.status(session_id).boot_id;
+        let state = self.guestd_state(session_id);
+        if state.watch_id.is_some() && state.boot_id.is_some() && state.boot_id == boot_id {
+            return Ok(false);
+        }
+        if let Some(old) = state.watch_id {
+            let _ = self.guestd.watch_stop(session_id, &old).await;
+        }
+        let excludes: Vec<String> = GUESTD_WATCH_EXCLUDES
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
+        let watch_id = self
+            .guestd
+            .watch_start(session_id, "/tmp/work", &excludes)
+            .await
+            .map_err(|error| error.to_string())?;
+        self.update_guestd_state(session_id, |state| {
+            state.watch_id = Some(watch_id);
+            state.boot_id = boot_id;
+        });
+        Ok(true)
+    }
+
+    async fn restart_guestd_watch(&self, session_id: &str) {
+        let old = self.guestd_state(session_id).watch_id;
+        self.update_guestd_state(session_id, |state| {
+            state.watch_id = None;
+            state.boot_id = None;
+        });
+        if let Some(old) = old {
+            let _ = self.guestd.watch_stop(session_id, &old).await;
+        }
+        if let Err(error) = self.start_guestd_watch(session_id).await {
+            eprintln!(
+                "windagent-runtime-host: bật lại theo dõi thay đổi guestd cho {session_id} lỗi: {error}"
+            );
+        }
+    }
+
+    /// Chạy một script shell ngắn trong guest qua `hub.spawn` (không dùng exec
+    /// nvx để không đụng slot exec đang được agent chiếm), chờ exit 0.
+    async fn run_guestd_script(
+        &self,
+        session_id: &str,
+        command: &str,
+        timeout: Duration,
+    ) -> Result<(), String> {
+        static SYNC_SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SYNC_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
+        let request_id = format!("sync-{session_id}-{}-{seq}", std::process::id());
+        let timeout_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
+        let request = SpawnRequest {
+            request_id,
+            command: command.to_string(),
+            cwd: "/".to_string(),
+            env: guestd_spawn_env(false),
+            stdin: false,
+            pty: None,
+            timeout_ms: Some(timeout_ms),
+            tag: Some("sync".to_string()),
+        };
+        let mut handle = self
+            .guestd
+            .spawn(session_id, request)
+            .await
+            .map_err(guestd_spawn_error)?;
+        let mut stderr = Vec::new();
+        loop {
+            match handle.next_event().await {
+                Some(ExecEvent::Output {
+                    stream: Stream::Stderr,
+                    data,
+                    ..
+                }) => {
+                    let room = 16 * 1024usize.saturating_sub(stderr.len());
+                    stderr.extend_from_slice(&data[..data.len().min(room)]);
+                }
+                Some(ExecEvent::Output { .. }) => {}
+                Some(ExecEvent::Exit(exit)) if exit.code == Some(0) => return Ok(()),
+                Some(ExecEvent::Exit(exit)) => {
+                    return Err(format!(
+                        "lệnh đồng bộ trong máy ảo lỗi (mã {:?}): {}",
+                        exit.code,
+                        String::from_utf8_lossy(&stderr)
+                    ));
+                }
+                Some(ExecEvent::Lost { reason }) => {
+                    return Err(format!(
+                        "mất kết nối daemon guest khi chạy lệnh đồng bộ: {reason}"
+                    ));
+                }
+                None => {
+                    return Err("mất kết nối daemon guest khi chạy lệnh đồng bộ".to_string());
+                }
+            }
+        }
+    }
+
+    /// Đồng bộ toàn cây guest → `work\` qua hub.spawn (đường overflow/lỗi
+    /// watch/baseline) và đếm thay đổi đúng như đường cũ.
+    async fn full_sync_guest_to_work_guestd(
+        &self,
+        session_id: &str,
+    ) -> Result<SyncOutcome, String> {
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let before = tokio::task::spawn_blocking(move || manager.work_tree_sig(&sid, None))
+            .await
+            .map_err(|error| format!("tác vụ đồng bộ từ VM bị hủy: {error}"))?
+            .map_err(|error| error.to_string())?;
+        self.run_guestd_script(
+            session_id,
+            &sync_guest_to_work_script(),
+            Duration::from_secs(600),
+        )
+        .await?;
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let before_after = before.clone();
+        let after =
+            tokio::task::spawn_blocking(move || manager.work_tree_sig(&sid, Some(&before_after)))
+                .await
+                .map_err(|error| format!("tác vụ đồng bộ từ VM bị hủy: {error}"))?
+                .map_err(|error| error.to_string())?;
+        let mut files_changed = 0u64;
+        let mut files_deleted = 0u64;
+        for change in windagent_vm::manifest::diff_trees(&before, &after) {
+            match change.kind {
+                WorkChangeKind::Deleted => files_deleted += 1,
+                WorkChangeKind::Added | WorkChangeKind::Modified => files_changed += 1,
+            }
+        }
+        Ok(SyncOutcome {
+            files_changed,
+            files_deleted,
+            conflicts: Vec::new(),
+        })
+    }
+
+    /// Chạy `SyncCopy` theo lô ≤ `MAX_DIRTY_PATHS`; lỗi từng mục làm lỗi cả lần.
+    async fn guestd_sync_copy_batched(
+        &self,
+        session_id: &str,
+        src_root: &str,
+        dst_root: &str,
+        paths: &[String],
+        delete: &[String],
+    ) -> Result<SyncCopyResult, String> {
+        if paths.is_empty() && delete.is_empty() {
+            return Ok(SyncCopyResult::default());
+        }
+        let path_batches: Vec<Vec<String>> = if paths.is_empty() {
+            Vec::new()
+        } else {
+            paths
+                .chunks(MAX_DIRTY_PATHS.max(1))
+                .map(|chunk| chunk.to_vec())
+                .collect()
+        };
+        let delete_batches: Vec<Vec<String>> = if delete.is_empty() {
+            Vec::new()
+        } else {
+            delete
+                .chunks(MAX_DIRTY_PATHS.max(1))
+                .map(|chunk| chunk.to_vec())
+                .collect()
+        };
+        let batch_count = path_batches.len().max(delete_batches.len()).max(1);
+        let mut total = SyncCopyResult::default();
+        for index in 0..batch_count {
+            let request = SyncCopyRequest {
+                src_root: src_root.to_string(),
+                dst_root: dst_root.to_string(),
+                paths: path_batches.get(index).cloned().unwrap_or_default(),
+                delete: delete_batches.get(index).cloned().unwrap_or_default(),
+            };
+            let result = self
+                .guestd
+                .sync_copy(session_id, request)
+                .await
+                .map_err(|error| format!("SyncCopy qua daemon guest lỗi: {error}"))?;
+            total.copied = total.copied.saturating_add(result.copied);
+            total.deleted = total.deleted.saturating_add(result.deleted);
+            if !result.errors.is_empty() {
+                let detail = result
+                    .errors
+                    .iter()
+                    .take(5)
+                    .map(|(path, error)| format!("{path}: {error}"))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                return Err(format!(
+                    "SyncCopy qua daemon guest có {} mục lỗi: {detail}",
+                    result.errors.len()
+                ));
+            }
+            total.errors.extend(result.errors);
+        }
+        Ok(total)
+    }
+
+    /// Đẩy các đường dẫn guest báo đổi từ `/tmp/work` về `/work` và đếm thay
+    /// đổi ở `work\` (cùng cách đếm `work_tree_sig` trước/sau).
+    async fn apply_guestd_paths_to_work(
+        &self,
+        session_id: &str,
+        paths: &[String],
+    ) -> Result<SyncOutcome, String> {
+        if paths.is_empty() {
+            return Ok(SyncOutcome::default());
+        }
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let before = tokio::task::spawn_blocking(move || manager.work_tree_sig(&sid, None))
+            .await
+            .map_err(|error| format!("tác vụ đồng bộ từ VM bị hủy: {error}"))?
+            .map_err(|error| error.to_string())?;
+        self.guestd_sync_copy_batched(session_id, "/tmp/work", "/work", paths, &[])
+            .await?;
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let before_after = before.clone();
+        let after =
+            tokio::task::spawn_blocking(move || manager.work_tree_sig(&sid, Some(&before_after)))
+                .await
+                .map_err(|error| format!("tác vụ đồng bộ từ VM bị hủy: {error}"))?
+                .map_err(|error| error.to_string())?;
+        let mut files_changed = 0u64;
+        let mut files_deleted = 0u64;
+        for change in windagent_vm::manifest::diff_trees(&before, &after) {
+            match change.kind {
+                WorkChangeKind::Deleted => files_deleted += 1,
+                WorkChangeKind::Added | WorkChangeKind::Modified => files_changed += 1,
+            }
+        }
+        Ok(SyncOutcome {
+            files_changed,
+            files_deleted,
+            conflicts: Vec::new(),
+        })
+    }
+
+    /// Kéo thay đổi guest về `work\` theo đường tăng dần (DrainChanges +
+    /// SyncCopy); overflow/lỗi watch/thiếu watch → rsync toàn cây qua
+    /// hub.spawn rồi bật lại watch.
+    async fn pull_guest_changes_guestd(&self, session_id: &str) -> Result<SyncOutcome, String> {
+        let status = self.guestd.status(session_id);
+        if !status.connected {
+            return Err("daemon guest chưa kết nối về host".to_string());
+        }
+        let state = self.guestd_state(session_id);
+        let watch_valid =
+            state.watch_id.is_some() && state.boot_id.is_some() && state.boot_id == status.boot_id;
+        if !watch_valid {
+            if let Err(error) = self.start_guestd_watch(session_id).await {
+                eprintln!(
+                    "windagent-runtime-host: bật theo dõi thay đổi guestd cho {session_id} lỗi: {error}"
+                );
+                return self.full_sync_guest_to_work_guestd(session_id).await;
+            }
+            // Nền ban đầu: đồng bộ đầy đủ một lần sau WatchStart.
+            return self.full_sync_guest_to_work_guestd(session_id).await;
+        }
+        let watch_id = state.watch_id.unwrap_or_default();
+        // Watch mới được bật TRƯỚC khi rsync toàn cây: thay đổi phát sinh trong
+        // lúc rsync nằm trong watch mới, không mất cùng watch cũ.
+        match self.guestd.drain_changes(session_id, &watch_id).await {
+            Ok((paths, false)) => match self.apply_guestd_paths_to_work(session_id, &paths).await {
+                Ok(outcome) => Ok(outcome),
+                Err(error) => {
+                    // Tập dirty đã bị drain: copy lỗi thì phải đồng bộ toàn cây,
+                    // nếu không các đường dẫn này không bao giờ về work.
+                    eprintln!(
+                        "windagent-runtime-host: SyncCopy guestd cho {session_id} lỗi: {error}; đồng bộ toàn cây"
+                    );
+                    self.restart_guestd_watch(session_id).await;
+                    self.full_sync_guest_to_work_guestd(session_id).await
+                }
+            },
+            Ok((_, true)) => {
+                self.restart_guestd_watch(session_id).await;
+                self.full_sync_guest_to_work_guestd(session_id).await
+            }
+            Err(error) => {
+                eprintln!(
+                    "windagent-runtime-host: DrainChanges guestd cho {session_id} lỗi: {error}; đồng bộ toàn cây"
+                );
+                self.restart_guestd_watch(session_id).await;
+                self.full_sync_guest_to_work_guestd(session_id).await
+            }
+        }
+    }
+
+    /// Đồng bộ đầu lượt qua guestd: kéo guest→work trước (bất biến không đẩy
+    /// đè đường dẫn guest đã đổi), hợp nhất ba chiều rồi đẩy tăng dần các
+    /// đường dẫn vừa đổi sang `/tmp/work`.
+    async fn sync_host_to_vm_guestd_inner(
+        &self,
+        session_id: &str,
+        workspace_root: &Path,
+    ) -> Result<SyncOutcome, String> {
+        let _ = self.pull_guest_changes_guestd(session_id).await?;
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let ws_root = workspace_root.to_path_buf();
+        let report =
+            tokio::task::spawn_blocking(move || manager.merge_host_into_work(&sid, &ws_root))
+                .await
+                .map_err(|error| format!("tác vụ đồng bộ vào VM bị hủy: {error}"))?
+                .map_err(|error| error.to_string())?;
+        let outcome = SyncOutcome {
+            files_changed: report.copied_to_work.len() as u64,
+            files_deleted: report.deleted_from_work.len() as u64,
+            conflicts: report.conflicts.clone(),
+        };
+        let mut pushed = Ok(SyncCopyResult::default());
+        if !report.copied_to_work.is_empty() {
+            pushed = self
+                .guestd_sync_copy_batched(
+                    session_id,
+                    "/work",
+                    "/tmp/work",
+                    &report.copied_to_work,
+                    &[],
+                )
+                .await;
+        }
+        if pushed.is_ok() && !report.deleted_from_work.is_empty() {
+            pushed = self
+                .guestd_sync_copy_batched(
+                    session_id,
+                    "/work",
+                    "/tmp/work",
+                    &report.deleted_from_work,
+                    &[],
+                )
+                .await;
+        }
+        if let Err(error) = pushed {
+            // Manifest đã ghi base mới: đẩy tăng dần lỗi thì phải đẩy toàn cây
+            // (rsync không xóa), nếu không guest giữ bản cũ mãi.
+            eprintln!(
+                "windagent-runtime-host: đẩy tăng dần vào guest cho {session_id} lỗi: {error}; đẩy toàn cây"
+            );
+            self.run_guestd_script(
+                session_id,
+                &sync_work_to_guest_script(),
+                Duration::from_secs(600),
+            )
+            .await?;
+            if !report.deleted_from_work.is_empty() {
+                self.guestd_sync_copy_batched(
+                    session_id,
+                    "/work",
+                    "/tmp/work",
+                    &report.deleted_from_work,
+                    &[],
+                )
+                .await?;
+            }
+        }
+        Ok(outcome)
+    }
+
+    async fn sync_host_to_vm_guestd(
+        &self,
+        session_id: &str,
+        workspace_root: &Path,
+        trigger: VmSyncTrigger,
+    ) -> Result<(), String> {
+        let started = Instant::now();
+        let result = self
+            .sync_host_to_vm_guestd_inner(session_id, workspace_root)
+            .await;
+        match &result {
+            Ok(outcome) => self.record_sync(
+                session_id,
+                VmSyncDirection::HostToVm,
+                trigger,
+                outcome.files_changed,
+                outcome.files_deleted,
+                outcome.conflicts.clone(),
+                started.elapsed(),
+                None,
+            ),
+            Err(error) => self.record_sync(
+                session_id,
+                VmSyncDirection::HostToVm,
+                trigger,
+                0,
+                0,
+                Vec::new(),
+                started.elapsed(),
+                Some(error.clone()),
+            ),
+        }
+        result.map(|_| ())
+    }
+
+    async fn sync_vm_to_work_guestd(
+        &self,
+        session_id: &str,
+        trigger: VmSyncTrigger,
+    ) -> Result<(), String> {
+        let started = Instant::now();
+        let result = self.pull_guest_changes_guestd(session_id).await;
+        match &result {
+            Ok(outcome) => self.record_sync(
+                session_id,
+                VmSyncDirection::VmToWork,
+                trigger,
+                outcome.files_changed,
+                outcome.files_deleted,
+                outcome.conflicts.clone(),
+                started.elapsed(),
+                None,
+            ),
+            Err(error) => self.record_sync(
+                session_id,
+                VmSyncDirection::VmToWork,
+                trigger,
+                0,
+                0,
+                Vec::new(),
+                started.elapsed(),
+                Some(error.clone()),
+            ),
+        }
+        result.map(|_| ())
+    }
+
+    /// Chép binary guestd vào share, bật dịch vụ nvx `guestd` nếu chưa chạy,
+    /// chờ daemon nối về (có hạn) rồi bật watch + đồng bộ nền. Gọi khi đang
+    /// giữ khóa VM.
+    async fn ensure_guestd_service(&self, session_id: &str, spec: &VmSpec) {
+        if !spec.root_workload {
+            self.update_guestd_state(session_id, |state| {
+                state.reason = Some(GUESTD_NEEDS_ROOT.to_string());
+                state.failed_for_run = true;
+            });
+            return;
+        }
+        if self.guestd_connected(session_id) {
+            self.update_guestd_state(session_id, |state| {
+                state.reason = None;
+                state.failed_for_run = false;
+            });
+            self.start_guestd_watch_and_baseline(session_id).await;
+            return;
+        }
+        if self.guestd_state(session_id).failed_for_run {
+            return;
+        }
+        let source = match guestd_binary_path(self.manager.root()) {
+            Ok(path) => path,
+            Err(reason) => {
+                self.update_guestd_state(session_id, |state| {
+                    state.reason = Some(reason);
+                    state.failed_for_run = true;
+                });
+                return;
+            }
+        };
+        let binding = match self
+            .guestd
+            .bind_session_at(session_id, spec.guestd_port)
+            .await
+        {
+            Ok(binding) => binding,
+            Err(error) => {
+                let message = format!("Không cấp được cổng daemon guest: {error}");
+                eprintln!("windagent-runtime-host: {message}");
+                self.update_guestd_state(session_id, |state| {
+                    state.reason = Some(message);
+                    state.failed_for_run = true;
+                });
+                return;
+            }
+        };
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let install = tokio::task::spawn_blocking(move || -> Result<(), String> {
+            let paths = manager.paths(&sid).map_err(|error| error.to_string())?;
+            install_guestd_binary(&paths.work_dir(), &source)
+        })
+        .await;
+        let install = match install {
+            Ok(inner) => inner,
+            Err(error) => Err(format!("tác vụ chép binary guestd bị hủy: {error}")),
+        };
+        if let Err(error) = install {
+            let message =
+                format!("Không chép được binary windagent-guestd vào thư mục chia sẻ: {error}");
+            eprintln!("windagent-runtime-host: {message}");
+            self.update_guestd_state(session_id, |state| {
+                state.reason = Some(message);
+                state.failed_for_run = true;
+            });
+            return;
+        }
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let running = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+            let reply = manager
+                .apply_service_request(&sid, &ServiceRequest::List, VM_RESOURCES_OP_TIMEOUT)
+                .map_err(|error| error.to_string())?;
+            match reply {
+                ServiceReply::States(states) => Ok(states
+                    .iter()
+                    .any(|state| state.name == GUESTD_SERVICE_NAME && state.running)),
+                _ => Err("guest trả lời danh sách dịch vụ không hợp lệ".to_string()),
+            }
+        })
+        .await;
+        let was_running = match running {
+            Ok(Ok(running)) => running,
+            Ok(Err(error)) => {
+                eprintln!(
+                    "windagent-runtime-host: kiểm tra dịch vụ guestd cho {session_id} lỗi: {error}"
+                );
+                self.update_guestd_state(session_id, |state| {
+                    state.reason = Some(format!("Không kiểm tra được dịch vụ guestd: {error}"));
+                    state.failed_for_run = true;
+                });
+                return;
+            }
+            Err(error) => {
+                eprintln!(
+                    "windagent-runtime-host: tác vụ kiểm tra dịch vụ guestd cho {session_id} bị hủy: {error}"
+                );
+                self.update_guestd_state(session_id, |state| {
+                    state.reason = Some("tác vụ kiểm tra dịch vụ guestd bị hủy".to_string());
+                    state.failed_for_run = true;
+                });
+                return;
+            }
+        };
+        if was_running {
+            // Daemon đang chạy có thể mang token cũ của host trước (gắn lại
+            // VM sau khi host khởi động lại): dừng để khởi động lại với token
+            // hiện tại của listener vừa bind.
+            let manager = Arc::clone(&self.manager);
+            let sid = session_id.to_string();
+            let stopped = tokio::task::spawn_blocking(move || {
+                manager.stop_service(&sid, GUESTD_SERVICE_NAME)
+            })
+            .await;
+            if let Ok(Err(error)) = stopped {
+                eprintln!(
+                    "windagent-runtime-host: dừng dịch vụ guestd cũ cho {session_id} lỗi (bỏ qua): {error}"
+                );
+            }
+        }
+        let script = guestd_service_command(binding.port, &binding.token, session_id);
+        let safe_script = redact_guestd_secret(&script, &binding.token);
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let started = tokio::task::spawn_blocking(move || {
+            manager.start_service(&sid, GUESTD_SERVICE_NAME, &script)
+        })
+        .await;
+        let failure = match started {
+            Ok(Ok(())) => None,
+            Ok(Err(error)) => Some(error.to_string()),
+            Err(error) => Some(format!("tác vụ dịch vụ VM bị hủy: {error}")),
+        };
+        if let Some(error) = failure {
+            eprintln!(
+                "windagent-runtime-host: khởi động dịch vụ guestd cho {session_id} lỗi: {error} (lệnh đã che token: {safe_script})"
+            );
+            self.update_guestd_state(session_id, |state| {
+                state.reason = Some(format!("Không khởi động được dịch vụ guestd: {error}"));
+                state.failed_for_run = true;
+            });
+            return;
+        }
+        match self
+            .guestd
+            .wait_connected(session_id, GUESTD_CONNECT_TIMEOUT)
+            .await
+        {
+            Ok(()) => {
+                self.update_guestd_state(session_id, |state| {
+                    state.reason = None;
+                    state.failed_for_run = false;
+                });
+            }
+            Err(error) => {
+                let message = format!(
+                    "Daemon guest chưa nối về host trong {} giây: {error}",
+                    GUESTD_CONNECT_TIMEOUT.as_secs()
+                );
+                eprintln!("windagent-runtime-host: {message}");
+                self.update_guestd_state(session_id, |state| {
+                    state.reason = Some(message);
+                    state.failed_for_run = true;
+                });
+                return;
+            }
+        }
+        self.start_guestd_watch_and_baseline(session_id).await;
+    }
+
+    /// Bật watch nếu chưa có cho lần kết nối/boot này; nếu vừa bật watch mới
+    /// thì đồng bộ đầy đủ một lần cả hai chiều bằng rsync qua hub.spawn.
+    async fn start_guestd_watch_and_baseline(&self, session_id: &str) {
+        let started_watch = match self.start_guestd_watch(session_id).await {
+            Ok(started) => started,
+            Err(error) => {
+                eprintln!(
+                    "windagent-runtime-host: bật theo dõi thay đổi guestd cho {session_id} lỗi: {error}"
+                );
+                return;
+            }
+        };
+        if !started_watch {
+            return;
+        }
+        // Chỉ đẩy work→guest khi đã kéo được guest→work: đẩy khi kéo lỗi sẽ
+        // ghi đè bản guest chưa kịp về host.
+        let synced = match self.full_sync_guest_to_work_guestd(session_id).await {
+            Ok(_) => self
+                .run_guestd_script(
+                    session_id,
+                    &sync_work_to_guest_script(),
+                    Duration::from_secs(600),
+                )
+                .await
+                .map(|_| ()),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = synced {
+            eprintln!("windagent-runtime-host: đồng bộ nền guestd cho {session_id} lỗi: {error}");
+            self.update_guestd_state(session_id, |state| {
+                state.watch_id = None;
+                state.boot_id = None;
+            });
+        }
     }
 
     /// Chờ ngắn phiên GUI đang `Starting` chuyển sang `Ready` (hoặc kết thúc
@@ -1677,6 +2644,8 @@ impl VmService {
         {
             eprintln!("windagent-runtime-host: lưu cổng màn hình VM lỗi: {error}");
         }
+        self.attach_guestd_binding(session_id.as_str(), &mut spec, saved_record.as_ref())
+            .await;
         // Cổng gateway của phiên: token loopback chỉ cấp cho guest này; khóa
         // thật không rời host. Cổng được mở xuyên host-loopback qua preset.
         let turn_id = TurnId::from(format!("vm-gateway-{}", session_id.as_str()));
@@ -1696,6 +2665,8 @@ impl VmService {
             }
             Err(e) => {
                 self.display.unregister_session(session_id.as_str()).await;
+                self.guestd.unregister_session(session_id.as_str()).await;
+                self.reset_guestd_state(session_id.as_str());
                 eprintln!("windagent-runtime-host: cấp cổng gateway VM lỗi: {e}");
                 return Err(ErrorCode::Internal);
             }
@@ -1774,6 +2745,8 @@ impl VmService {
         session_id: &str,
     ) -> tokio::sync::OwnedMutexGuard<()> {
         self.stop_autoscale(session_id).await;
+        self.guestd.unregister_session(session_id).await;
+        self.reset_guestd_state(session_id);
         self.lock_resources(session_id).await
     }
 
@@ -1820,31 +2793,46 @@ impl VmService {
         let sid = session_id.to_string();
         let ws_root = workspace_root.to_path_buf();
         let fallback = fallback_spec.clone();
-        let was_running = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+        let (was_running, mut spec) =
+            tokio::task::spawn_blocking(move || -> Result<(bool, VmSpec), String> {
+                let paths = manager.paths(&sid).map_err(|e| e.to_string())?;
+                let record = manager.record(&sid).map_err(|e| e.to_string())?;
+                let status = manager.status(&sid).map_err(|e| e.to_string())?;
+                let spec = record.map(|record| record.spec).unwrap_or(fallback);
+                if status.state == VmState::Running {
+                    return Ok((true, spec));
+                }
+                let work = paths.work_dir();
+                let staged = work.join(".git").exists() || work.join(".windagent-synced").exists();
+                if !staged {
+                    // Thư mục phiên phải được tạo RIÊNG TƯ trước khi chép staged:
+                    // nvx từ chối VmDir kế thừa ACE từ cha (đo thật qua E2E).
+                    paths.create_dirs().map_err(|e| e.to_string())?;
+                    mirror_tree(&ws_root, &work, true)?;
+                    // Cơ sở manifest cho hợp nhất ba chiều + diff không-dùng-git (C1/H1).
+                    manager
+                        .stage_manifest(&sid, &ws_root)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok((false, spec))
+            })
+            .await
+            .map_err(|e| format!("tác vụ máy ảo bị hủy: {e}"))??;
+        // Cổng guestd phải vào đặc tả TRƯỚC khi boot (firewall preset Default
+        // chỉ mở đúng cổng đó); VM đang chạy thì bind lại đúng cổng đã lưu.
+        let guestd_bound = self
+            .prepare_guestd_binding(session_id, &mut spec, was_running)
+            .await;
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let spec_for_boot = spec.clone();
+        tokio::task::spawn_blocking(move || -> Result<(), String> {
             let paths = manager.paths(&sid).map_err(|e| e.to_string())?;
-            let record = manager.record(&sid).map_err(|e| e.to_string())?;
-            let status = manager.status(&sid).map_err(|e| e.to_string())?;
-            if status.state == VmState::Running {
-                return Ok(true);
-            }
-            let spec = record.map(|r| r.spec).unwrap_or(fallback);
-            let work = paths.work_dir();
-            let staged = work.join(".git").exists() || work.join(".windagent-synced").exists();
-            if !staged {
-                // Thư mục phiên phải được tạo RIÊNG TƯ trước khi chép staged:
-                // nvx từ chối VmDir kế thừa ACE từ cha (đo thật qua E2E).
-                paths.create_dirs().map_err(|e| e.to_string())?;
-                mirror_tree(&ws_root, &work, true)?;
-                // Cơ sở manifest cho hợp nhất ba chiều + diff không-dùng-git (C1/H1).
-                manager
-                    .stage_manifest(&sid, &ws_root)
-                    .map_err(|e| e.to_string())?;
-            }
-            let shares = vec![ShareSpec::new(work, GUEST_WORK_TARGET)];
+            let shares = vec![ShareSpec::new(paths.work_dir(), GUEST_WORK_TARGET)];
             manager
-                .ensure_vm(&sid, &spec, &shares)
+                .ensure_vm(&sid, &spec_for_boot, &shares)
                 .map_err(|e| e.to_string())?;
-            Ok(false)
+            Ok(())
         })
         .await
         .map_err(|e| format!("tác vụ máy ảo bị hủy: {e}"))??;
@@ -1854,6 +2842,9 @@ impl VmService {
         // Chạy phiên GUI trong nền sau khi VM boot/gắn lại xong: không làm
         // chậm lệnh đầu tiên của agent.
         self.ensure_gui_session(session_id).await;
+        if guestd_bound && spec.network == VmNetworkPreset::Default {
+            self.ensure_guestd_service(session_id, &spec).await;
+        }
         Ok(())
     }
 
@@ -1870,10 +2861,14 @@ impl VmService {
         let sid = actor.session.id().as_str().to_string();
         let lock = self.vm_lock(&sid).await;
         let _guard = lock.lock().await;
-        if let Err(e) = self
-            .sync_host_to_vm(&sid, &ws_root, VmSyncTrigger::TurnStart)
-            .await
-        {
+        let result = if self.guestd_connected(&sid) {
+            self.sync_host_to_vm_guestd(&sid, &ws_root, VmSyncTrigger::TurnStart)
+                .await
+        } else {
+            self.sync_host_to_vm(&sid, &ws_root, VmSyncTrigger::TurnStart)
+                .await
+        };
+        if let Err(e) = result {
             eprintln!("windagent-runtime-host: đồng bộ đầu lượt vào VM lỗi: {e}");
         }
     }
@@ -1887,7 +2882,13 @@ impl VmService {
         let sid = actor.session.id().as_str().to_string();
         let lock = self.vm_lock(&sid).await;
         let _guard = lock.lock().await;
-        if let Err(e) = self.sync_vm_to_work(&sid, VmSyncTrigger::TurnEnd).await {
+        let result = if self.guestd_connected(&sid) {
+            self.sync_vm_to_work_guestd(&sid, VmSyncTrigger::TurnEnd)
+                .await
+        } else {
+            self.sync_vm_to_work(&sid, VmSyncTrigger::TurnEnd).await
+        };
+        if let Err(e) = result {
             eprintln!("windagent-runtime-host: đồng bộ cuối lượt từ VM lỗi: {e}");
         }
     }
@@ -1928,6 +2929,8 @@ impl VmService {
     pub async fn cleanup_session(&self, session_id: &str) {
         self.display.unregister_session(session_id).await;
         self.reset_gui_session(session_id);
+        self.guestd.unregister_session(session_id).await;
+        self.reset_guestd_state(session_id);
         if let Some(token) = self.quota_tasks.lock().await.remove(session_id) {
             token.cancel();
         }
@@ -2451,6 +3454,194 @@ impl VmService {
         }
     }
 
+    /// Chạy một lệnh qua daemon guestd (không giữ `vm_lock` trong lúc chạy):
+    /// nhận event output/exit, xử lý hủy (SIGTERM→SIGKILL sau 2 s), timeout,
+    /// stdin và yêu cầu điều khiển từ `ExecRegistry`.
+    async fn exec_via_guestd(
+        &self,
+        session_id: &str,
+        spawn: SpawnRequest,
+        timeout: Duration,
+        progress: Option<tokio::sync::mpsc::Sender<OutputPreview>>,
+        cancel: CancellationToken,
+        mut control: Option<tokio::sync::mpsc::UnboundedReceiver<ExecRequest>>,
+    ) -> Result<VmExecOutcome, String> {
+        let started = Instant::now();
+        let mut handle = self
+            .guestd
+            .spawn(session_id, spawn)
+            .await
+            .map_err(guestd_spawn_error)?;
+        let exec_id = handle.exec_id.clone();
+        let deadline = started + timeout;
+        let mut out: Vec<u8> = Vec::new();
+        let mut err_out: Vec<u8> = Vec::new();
+        let mut captured = 0usize;
+        let mut truncated = false;
+        let mut cancelled = false;
+        let mut user_cancelled = false;
+        let mut timed_out = false;
+        let mut kill_at: Option<Instant> = None;
+        let mut kill_sent = false;
+        let mut give_up_at: Option<Instant> = None;
+        let mut live = LiveTail::new(Instant::now());
+        let mut next_tick = Instant::now() + PROGRESS_INTERVAL;
+        loop {
+            if !cancelled && cancel.is_cancelled() {
+                cancelled = true;
+                let _ = self.guestd.signal(session_id, &exec_id, Signal::Term).await;
+                if kill_at.is_none() {
+                    kill_at = Some(Instant::now() + GUESTD_KILL_DELAY);
+                }
+            }
+            if !cancelled && !user_cancelled && !timed_out && Instant::now() >= deadline {
+                timed_out = true;
+                let _ = self.guestd.signal(session_id, &exec_id, Signal::Term).await;
+                if kill_at.is_none() {
+                    kill_at = Some(Instant::now() + GUESTD_KILL_DELAY);
+                }
+            }
+            if let Some(at) = kill_at
+                && !kill_sent
+                && Instant::now() >= at
+            {
+                let _ = self.guestd.signal(session_id, &exec_id, Signal::Kill).await;
+                kill_sent = true;
+                give_up_at = Some(Instant::now() + GUESTD_GIVE_UP);
+            }
+            if let Some(at) = give_up_at
+                && Instant::now() >= at
+            {
+                return Ok(VmExecOutcome {
+                    exit_code: None,
+                    stdout: out,
+                    stderr: err_out,
+                    truncated,
+                    timed_out,
+                    cancelled,
+                    user_cancelled,
+                    rejected: false,
+                    duration: started.elapsed(),
+                });
+            }
+            let control_req = async {
+                match control.as_mut() {
+                    Some(receiver) => receiver.recv().await,
+                    None => std::future::pending::<Option<ExecRequest>>().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                () = cancel.cancelled(), if !cancelled => {}
+                () = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)), if !cancelled && !user_cancelled && !timed_out => {}
+                request = control_req => {
+                    if let Some(request) = request {
+                        match request {
+                            ExecRequest::Cancel { reply } => {
+                                let ok = self
+                                    .guestd
+                                    .signal(session_id, &exec_id, Signal::Term)
+                                    .await
+                                    .is_ok();
+                                if ok {
+                                    user_cancelled = true;
+                                    if kill_at.is_none() {
+                                        kill_at = Some(Instant::now() + GUESTD_KILL_DELAY);
+                                    }
+                                }
+                                let _ = reply.send(ok);
+                            }
+                            ExecRequest::Stdin { data, close, deadline, reply } => {
+                                let result = if Instant::now() >= deadline {
+                                    Ok((0usize, true))
+                                } else {
+                                    let remaining = deadline.saturating_duration_since(Instant::now());
+                                    match tokio::time::timeout(
+                                        remaining,
+                                        self.guestd.write_stdin(session_id, &exec_id, &data, close),
+                                    ).await {
+                                        Err(_) => Ok((0usize, true)),
+                                        Ok(Ok(())) => Ok((data.len(), !close)),
+                                        Ok(Err(GuestdError::Rejected(error)))
+                                            if error.code == GuestdErrorCode::InvalidArgument =>
+                                        {
+                                            Ok((0usize, false))
+                                        }
+                                        Ok(Err(error)) => Err(error.to_string()),
+                                    }
+                                };
+                                let _ = reply.send(result);
+                            }
+                            ExecRequest::Resources { reply, .. } => {
+                                let _ = reply.send(Err(
+                                    "Lệnh đang chạy qua daemon guest; tài nguyên phải đổi qua đường rảnh, không qua exec này."
+                                        .to_string(),
+                                ));
+                            }
+                            ExecRequest::Service { reply, .. } => {
+                                let _ = reply.send(Err(
+                                    "Lệnh đang chạy qua daemon guest; dịch vụ phải gọi qua đường rảnh, không qua exec này."
+                                        .to_string(),
+                                ));
+                            }
+                        }
+                    }
+                }
+                event = handle.next_event() => {
+                    match event {
+                        Some(ExecEvent::Output { stream, data, .. }) => {
+                            live.push(&data);
+                            captured = captured.saturating_add(data.len());
+                            if captured <= MAX_COLLECT_BYTES {
+                                match stream {
+                                    Stream::Stdout => out.extend_from_slice(&data),
+                                    Stream::Stderr => err_out.extend_from_slice(&data),
+                                }
+                            } else {
+                                truncated = true;
+                            }
+                        }
+                        Some(ExecEvent::Exit(exit)) => {
+                            if exit.timed_out {
+                                timed_out = true;
+                            }
+                            return Ok(VmExecOutcome {
+                                exit_code: exit.code,
+                                stdout: out,
+                                stderr: err_out,
+                                truncated,
+                                timed_out,
+                                cancelled,
+                                user_cancelled,
+                                rejected: false,
+                                duration: started.elapsed(),
+                            });
+                        }
+                        Some(ExecEvent::Lost { reason }) => {
+                            return Err(format!(
+                                "Mất kết nối daemon guest trong máy ảo khi lệnh đang chạy: {reason}. Lệnh không được tự chạy lại."
+                            ));
+                        }
+                        None => {
+                            return Err(
+                                "Mất kết nối daemon guest trong máy ảo khi lệnh đang chạy. Lệnh không được tự chạy lại."
+                                    .to_string(),
+                            );
+                        }
+                    }
+                }
+                () = tokio::time::sleep_until(tokio::time::Instant::from_std(next_tick)) => {
+                    next_tick = Instant::now() + PROGRESS_INTERVAL;
+                    if let Some(preview) = live.tick(Instant::now())
+                        && let Some(tx) = &progress
+                    {
+                        let _ = tx.try_send(preview);
+                    }
+                }
+            }
+        }
+    }
+
     /// Đồng bộ trước mỗi exec (H2): hợp nhất host→work theo manifest rồi
     /// đẩy xuống guest để lệnh trong VM thấy các sửa đổi bằng công cụ tệp.
     async fn sync_before_exec(
@@ -2458,14 +3649,25 @@ impl VmService {
         session_id: &str,
         workspace_root: &Path,
     ) -> Result<(), String> {
-        self.sync_host_to_vm(session_id, workspace_root, VmSyncTrigger::Exec)
-            .await
+        if self.guestd_connected(session_id) {
+            self.sync_host_to_vm_guestd(session_id, workspace_root, VmSyncTrigger::Exec)
+                .await
+        } else {
+            self.sync_host_to_vm(session_id, workspace_root, VmSyncTrigger::Exec)
+                .await
+        }
     }
 
     /// Đồng bộ sau mỗi exec (H2): guest → `work\` để host nhìn thấy thay đổi
     /// mới nhất ngay trong cùng lượt (vm/status, import, lượt kế tiếp).
     async fn sync_after_exec(&self, session_id: &str) {
-        if let Err(e) = self.sync_vm_to_work(session_id, VmSyncTrigger::Exec).await {
+        let result = if self.guestd_connected(session_id) {
+            self.sync_vm_to_work_guestd(session_id, VmSyncTrigger::Exec)
+                .await
+        } else {
+            self.sync_vm_to_work(session_id, VmSyncTrigger::Exec).await
+        };
+        if let Err(e) = result {
             eprintln!("windagent-runtime-host: đồng bộ sau exec từ VM lỗi: {e}");
         }
     }
@@ -2627,6 +3829,7 @@ impl VmService {
     async fn start_quota_watch(&self, session_id: &str, limit_mib: u64) {
         let sid = session_id.to_string();
         let manager = Arc::clone(&self.manager);
+        let guestd = self.guestd.clone();
         let token = CancellationToken::new();
         {
             let mut map = self.quota_tasks.lock().await;
@@ -2665,6 +3868,7 @@ impl VmService {
                         );
                         let sid3 = sid.clone();
                         let _ = tokio::task::spawn_blocking(move || manager.kill(&sid3)).await;
+                        guestd.unregister_session(&sid).await;
                         break;
                     }
                     QuotaDecision::Warn(used) => {
@@ -3469,6 +4673,64 @@ impl VmExec for VmSessionExec {
             self.service
                 .sync_before_exec(&self.session_id, &self.workspace_root)
                 .await?;
+            if self.service.guestd_connected(&self.session_id) {
+                // Khóa VM chỉ quanh đồng bộ; exec guestd chạy nhiều lệnh
+                // đồng thời được trên cùng phiên.
+                drop(_guard);
+                let service = Arc::clone(&self.service);
+                let caller_session_id = request.session_id;
+                let tool_call_id = request.tool_call_id;
+                let call_id = tool_call_id.as_str().to_string();
+                let cwd_guest = self.guest_cwd(&request.cwd_host);
+                let command = request.command;
+                let timeout = request.timeout;
+                let progress = request.progress;
+                let timeout_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
+                let spawn = SpawnRequest {
+                    request_id: call_id.clone(),
+                    command: command.clone(),
+                    cwd: cwd_guest.clone(),
+                    // GUI theo bản ghi VM (đúng cả sau khi host khởi động lại);
+                    // chưa có bản ghi thì theo đặc tả lúc gắn.
+                    env: guestd_spawn_env(
+                        self.service
+                            .manager
+                            .record(&self.session_id)
+                            .ok()
+                            .flatten()
+                            .map_or(self.spec.gui, |record| record.spec.gui),
+                    ),
+                    stdin: true,
+                    pty: None,
+                    timeout_ms: Some(timeout_ms),
+                    tag: Some(call_id),
+                };
+                let (_exec_id, receiver, registration) = service.exec_registry.register(NewExec {
+                    owner_session_id: self.session_id.clone(),
+                    session_id: caller_session_id,
+                    tool_call_id: Some(tool_call_id),
+                    command,
+                    cwd_guest,
+                    started_ms: now_epoch_ms(),
+                    guestd: true,
+                });
+                let result = service
+                    .exec_via_guestd(
+                        &self.session_id,
+                        spawn,
+                        timeout,
+                        progress,
+                        cancel,
+                        Some(receiver),
+                    )
+                    .await;
+                drop(registration);
+                let lock = service.vm_lock(&self.session_id).await;
+                let guard = lock.lock().await;
+                service.sync_after_exec(&self.session_id).await;
+                drop(guard);
+                return result;
+            }
             let service = Arc::clone(&self.service);
             let manager = Arc::clone(&self.service.manager);
             let owner_session_id = self.session_id.clone();
@@ -3492,6 +4754,7 @@ impl VmExec for VmSessionExec {
                         command: command.clone(),
                         cwd_guest: cwd_guest.clone(),
                         started_ms: now_epoch_ms(),
+                        guestd: false,
                     });
                 let cancel2 = cancel.clone();
                 let cancelled = || cancel2.is_cancelled();
@@ -3856,6 +5119,8 @@ fn safe_relative_path(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::guestd::tests::{WAIT, handshake_ok};
+    use windagent_guestd_proto::{Event, ExitInfo, Frame, Op, Reply};
 
     #[test]
     fn mirror_va_import_khong_theo_symlink_o_muc_co_ban() {
@@ -4736,6 +6001,7 @@ mod tests {
             command: command.to_string(),
             cwd_guest: "/tmp/work".to_string(),
             started_ms,
+            guestd: false,
         })
     }
 
@@ -4772,6 +6038,7 @@ mod tests {
                 command: "sleep 100".to_string(),
                 cwd_guest: "/tmp/work".to_string(),
                 started_ms: 1,
+                guestd: false,
             });
             panic!("exec loop panics");
         }));
@@ -5607,6 +6874,794 @@ mod tests {
         assert_eq!(fake.builds.load(Ordering::SeqCst), 1);
         assert_eq!(fake.downloads.load(Ordering::SeqCst), 1);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    fn guestd_spawn_for_test(request_id: &str) -> SpawnRequest {
+        SpawnRequest {
+            request_id: request_id.to_string(),
+            command: "echo hi".to_string(),
+            cwd: "/tmp/work".to_string(),
+            env: Vec::new(),
+            stdin: false,
+            pty: None,
+            timeout_ms: Some(30_000),
+            tag: Some(request_id.to_string()),
+        }
+    }
+
+    fn exit_info(code: Option<i32>, signal: Option<i32>) -> ExitInfo {
+        ExitInfo {
+            code,
+            signal,
+            duration_ms: 1,
+            timed_out: false,
+        }
+    }
+
+    #[test]
+    fn guestd_script_dich_vu_du_env_va_che_token_khi_log() {
+        let token = "ab".repeat(32);
+        let script = guestd_service_command(45678, &token, "s1");
+        assert!(script.len() < 4096, "lệnh dịch vụ nvx tối đa 4096 byte");
+        assert!(script.contains(&format!("{ENV_ADDR}=10.0.0.1:45678")));
+        assert!(script.contains(&format!("{ENV_TOKEN}={token}")));
+        assert!(script.contains(&format!("{ENV_SESSION}=s1")));
+        assert!(
+            script.contains(&format!("{GUEST_WORK_TARGET}/{SHARE_BINARY_REL}")),
+            "{script}"
+        );
+        assert!(script.contains("exec env"));
+        let safe = redact_guestd_secret(&script, &token);
+        assert!(!safe.contains(&token), "log không được lộ token: {safe}");
+        assert!(safe.contains("***"), "{safe}");
+    }
+
+    #[test]
+    fn guestd_tim_binary_theo_thu_tu_va_bao_loi_tieng_viet() {
+        let tmp = test_tmp("guestd-bin");
+        let root = VmRoot::with_runtime_root(tmp.join("data"), tmp.join("runtime"));
+        let env_bin = tmp.join("env-guestd");
+        let runtime_bin = root.runtime_root.join("guest").join("windagent-guestd");
+        std::fs::create_dir_all(runtime_bin.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&env_bin, b"env").expect("write env");
+        std::fs::write(&runtime_bin, b"runtime").expect("write runtime");
+        assert_eq!(
+            guestd_binary_path_with(&root, Some(env_bin.clone())).expect("env wins"),
+            env_bin
+        );
+        assert_eq!(
+            guestd_binary_path_with(&root, None).expect("runtime"),
+            runtime_bin
+        );
+        std::fs::remove_file(&runtime_bin).expect("remove runtime");
+        let error = guestd_binary_path_with(&root, None).expect_err("không có binary");
+        assert!(error.contains("Không tìm thấy binary"), "{error}");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn guestd_chep_binary_vao_share_bo_qua_khi_cung_noi_dung() {
+        let tmp = test_tmp("guestd-copy");
+        let work = tmp.join("work");
+        std::fs::create_dir_all(&work).expect("mkdir");
+        let source = tmp.join("src-guestd");
+        std::fs::write(&source, b"guestd-binary-v1").expect("write src");
+        install_guestd_binary(&work, &source).expect("copy 1");
+        let dest = work.join(SHARE_BINARY_REL);
+        assert_eq!(
+            std::fs::read(&dest).expect("read dest"),
+            b"guestd-binary-v1"
+        );
+        // Cùng kích thước + nội dung: bỏ qua (không ghi đè dù đích chỉ đọc).
+        let mut perms = std::fs::metadata(&dest).expect("meta").permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&dest, perms).expect("set readonly");
+        install_guestd_binary(&work, &source).expect("skip same");
+        let mut perms = std::fs::metadata(&dest).expect("meta").permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        std::fs::set_permissions(&dest, perms).expect("set writable");
+        std::fs::write(&source, b"guestd-binary-v2").expect("write src 2");
+        install_guestd_binary(&work, &source).expect("copy 2");
+        assert_eq!(
+            std::fs::read(&dest).expect("read dest"),
+            b"guestd-binary-v2"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn guestd_bo_qua_preset_offline_va_thieu_binary_voi_ly_do() {
+        let tmp = test_tmp("guestd-fallback");
+        let root = VmRoot::new(tmp.join("data"));
+        let service = VmService::new(root.clone());
+        let mut offline = VmSpec {
+            network: VmNetworkPreset::Offline,
+            ..VmSpec::default()
+        };
+        assert!(
+            !service
+                .prepare_guestd_binding("s1", &mut offline, false)
+                .await
+        );
+        assert_eq!(offline.guestd_port, None);
+        assert!(!service.guestd.status("s1").connected);
+        assert_eq!(
+            service.guestd_state("s1").reason.as_deref(),
+            Some("Preset mạng này chặn kênh daemon guest")
+        );
+        for network in [VmNetworkPreset::Offline, VmNetworkPreset::ProxyOnly] {
+            let spec = VmSpec {
+                network,
+                ..VmSpec::default()
+            };
+            let (state, _) = service.guestd_feature_state("s1", &spec);
+            assert_eq!(state, None);
+            let features = crate::vm_features::vm_features(&crate::vm_features::FeatureInputs {
+                state: VmState::Running,
+                root: true,
+                processors: 2,
+                memory_mib: 2048,
+                memory_capacity_mib: Some(4096),
+                gui: false,
+                gui_template_ready: false,
+                gui_session: GuiSessionState::Off,
+                display_connected: false,
+                guestd: state,
+                guestd_limitation: None,
+                network,
+            });
+            let guestd = features
+                .iter()
+                .find(|feature| feature.name == windagent_protocol::v3::VmFeatureName::Guestd)
+                .expect("guestd feature");
+            assert!(!guestd.supported && !guestd.active);
+            assert_eq!(
+                guestd.limitation.as_deref(),
+                Some("Preset mạng này chặn kênh daemon guest")
+            );
+        }
+
+        let missing_binary = guestd_binary_path_with(&root, None).expect_err("không có binary");
+        assert!(
+            missing_binary.contains("Không tìm thấy binary"),
+            "{missing_binary}"
+        );
+        let features = crate::vm_features::vm_features(&crate::vm_features::FeatureInputs {
+            state: VmState::Running,
+            root: true,
+            processors: 2,
+            memory_mib: 2048,
+            memory_capacity_mib: Some(4096),
+            gui: false,
+            gui_template_ready: false,
+            gui_session: GuiSessionState::Off,
+            display_connected: false,
+            guestd: None,
+            guestd_limitation: Some(missing_binary),
+            network: VmNetworkPreset::Default,
+        });
+        let guestd = features
+            .iter()
+            .find(|feature| feature.name == windagent_protocol::v3::VmFeatureName::Guestd)
+            .expect("guestd feature");
+        assert!(!guestd.supported && !guestd.active);
+        assert!(
+            guestd
+                .limitation
+                .as_deref()
+                .unwrap_or_default()
+                .contains("Không tìm thấy binary")
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn guestd_hai_exec_dong_thoi_nhan_dung_output_va_exit() {
+        let service = Arc::new(test_service("guestd-concurrent"));
+        let sid = "s1";
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
+            for _ in 0..2 {
+                let (id, op, _) = wire.expect_request(WAIT).await;
+                let Op::Spawn(req) = op else {
+                    panic!("mong đợi Spawn, nhận {op:?}");
+                };
+                wire.reply_ok(
+                    id,
+                    Reply::Spawned {
+                        exec_id: format!("e-{}", req.request_id),
+                        pid: 10,
+                        existing: false,
+                    },
+                )
+                .await;
+            }
+            wire.send(
+                Frame::Event(Event::Output {
+                    exec_id: "e-r1".into(),
+                    stream: Stream::Stdout,
+                    offset: 0,
+                }),
+                b"one ",
+            )
+            .await;
+            wire.send(
+                Frame::Event(Event::Output {
+                    exec_id: "e-r2".into(),
+                    stream: Stream::Stderr,
+                    offset: 0,
+                }),
+                b"err",
+            )
+            .await;
+            wire.send(
+                Frame::Event(Event::Exit {
+                    exec_id: "e-r1".into(),
+                    exit: exit_info(Some(0), None),
+                }),
+                &[],
+            )
+            .await;
+            wire.send(
+                Frame::Event(Event::Exit {
+                    exec_id: "e-r2".into(),
+                    exit: exit_info(Some(7), None),
+                }),
+                &[],
+            )
+            .await;
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+        let (first, second) = tokio::join!(
+            service.exec_via_guestd(
+                sid,
+                guestd_spawn_for_test("r1"),
+                Duration::from_secs(10),
+                None,
+                CancellationToken::new(),
+                None,
+            ),
+            service.exec_via_guestd(
+                sid,
+                guestd_spawn_for_test("r2"),
+                Duration::from_secs(10),
+                None,
+                CancellationToken::new(),
+                None,
+            ),
+        );
+        let first = first.expect("exec r1");
+        let second = second.expect("exec r2");
+        assert_eq!(first.stdout, b"one ");
+        assert!(first.stderr.is_empty());
+        assert_eq!(first.exit_code, Some(0));
+        assert!(second.stdout.is_empty());
+        assert_eq!(second.stderr, b"err");
+        assert_eq!(second.exit_code, Some(7));
+        guest.await.expect("guest không panic");
+        service.guestd.unregister_session(sid).await;
+    }
+
+    #[tokio::test]
+    async fn guestd_cancel_gui_signal_term_va_tra_user_cancelled() {
+        let service = Arc::new(test_service("guestd-cancel"));
+        let sid = "s1";
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let (spawned_tx, spawned_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            assert!(matches!(op, Op::Spawn(_)), "mong đợi Spawn: {op:?}");
+            wire.reply_ok(
+                id,
+                Reply::Spawned {
+                    exec_id: "e1".into(),
+                    pid: 1,
+                    existing: false,
+                },
+            )
+            .await;
+            let _ = spawned_tx.send(());
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            match op {
+                Op::Signal { exec_id, signal } => {
+                    assert_eq!(exec_id, "e1");
+                    assert_eq!(signal, Signal::Term);
+                }
+                other => panic!("mong đợi Signal, nhận {other:?}"),
+            }
+            wire.reply_ok(id, Reply::Done).await;
+            wire.send(
+                Frame::Event(Event::Exit {
+                    exec_id: "e1".into(),
+                    exit: exit_info(None, Some(15)),
+                }),
+                &[],
+            )
+            .await;
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+        let (control_tx, control_rx) = tokio::sync::mpsc::unbounded_channel();
+        let exec_service = Arc::clone(&service);
+        let exec_task = tokio::spawn(async move {
+            exec_service
+                .exec_via_guestd(
+                    sid,
+                    guestd_spawn_for_test("r-cancel"),
+                    Duration::from_secs(10),
+                    None,
+                    CancellationToken::new(),
+                    Some(control_rx),
+                )
+                .await
+        });
+        spawned_rx.await.expect("spawned");
+        let (reply_tx, reply_rx) = oneshot::channel();
+        control_tx
+            .send(ExecRequest::Cancel { reply: reply_tx })
+            .expect("gửi cancel");
+        assert!(reply_rx.await.expect("cancel reply"));
+        let outcome = exec_task.await.expect("task").expect("outcome");
+        assert!(outcome.user_cancelled);
+        assert_eq!(outcome.exit_code, None);
+        guest.await.expect("guest không panic");
+        service.guestd.unregister_session(sid).await;
+    }
+
+    #[tokio::test]
+    async fn guestd_stdin_di_qua_write_stdin() {
+        let service = Arc::new(test_service("guestd-stdin"));
+        let sid = "s1";
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let (spawned_tx, spawned_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            assert!(matches!(op, Op::Spawn(_)), "mong đợi Spawn: {op:?}");
+            wire.reply_ok(
+                id,
+                Reply::Spawned {
+                    exec_id: "e1".into(),
+                    pid: 2,
+                    existing: false,
+                },
+            )
+            .await;
+            let _ = spawned_tx.send(());
+            let (id, op, payload) = wire.expect_request(WAIT).await;
+            match op {
+                Op::WriteStdin { exec_id, close } => {
+                    assert_eq!(exec_id, "e1");
+                    assert!(close);
+                    assert_eq!(payload, b"hi\n");
+                }
+                other => panic!("mong đợi WriteStdin, nhận {other:?}"),
+            }
+            wire.reply_ok(id, Reply::Done).await;
+            wire.send(
+                Frame::Event(Event::Exit {
+                    exec_id: "e1".into(),
+                    exit: exit_info(Some(0), None),
+                }),
+                &[],
+            )
+            .await;
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+        let (control_tx, control_rx) = tokio::sync::mpsc::unbounded_channel();
+        let exec_service = Arc::clone(&service);
+        let exec_task = tokio::spawn(async move {
+            exec_service
+                .exec_via_guestd(
+                    sid,
+                    guestd_spawn_for_test("r-stdin"),
+                    Duration::from_secs(10),
+                    None,
+                    CancellationToken::new(),
+                    Some(control_rx),
+                )
+                .await
+        });
+        spawned_rx.await.expect("spawned");
+        let (reply_tx, reply_rx) = oneshot::channel();
+        control_tx
+            .send(ExecRequest::Stdin {
+                data: b"hi\n".to_vec(),
+                close: true,
+                deadline: Instant::now() + Duration::from_secs(2),
+                reply: reply_tx,
+            })
+            .expect("gửi stdin");
+        assert_eq!(
+            reply_rx.await.expect("stdin reply"),
+            Ok((3, false)),
+            "stdin chấp nhận đủ byte và đóng"
+        );
+        let outcome = exec_task.await.expect("task").expect("outcome");
+        assert_eq!(outcome.exit_code, Some(0));
+        guest.await.expect("guest không panic");
+        service.guestd.unregister_session(sid).await;
+    }
+
+    #[tokio::test]
+    async fn guestd_tai_nguyen_va_dich_vu_tra_loi_duong_ranh() {
+        let service = Arc::new(test_service("guestd-control"));
+        let sid = "s1";
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let (spawned_tx, spawned_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            assert!(matches!(op, Op::Spawn(_)), "mong đợi Spawn: {op:?}");
+            wire.reply_ok(
+                id,
+                Reply::Spawned {
+                    exec_id: "e1".into(),
+                    pid: 5,
+                    existing: false,
+                },
+            )
+            .await;
+            let _ = spawned_tx.send(());
+            let _ = wire.recv(Duration::from_secs(3)).await;
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+        let (control_tx, control_rx) = tokio::sync::mpsc::unbounded_channel();
+        let exec_service = Arc::clone(&service);
+        let exec_task = tokio::spawn(async move {
+            exec_service
+                .exec_via_guestd(
+                    sid,
+                    guestd_spawn_for_test("r-control"),
+                    Duration::from_secs(10),
+                    None,
+                    CancellationToken::new(),
+                    Some(control_rx),
+                )
+                .await
+        });
+        spawned_rx.await.expect("spawned");
+        for _ in 0..100 {
+            if service.guestd.has_handle(sid, "e1") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let (reply_tx, reply_rx) = oneshot::channel();
+        control_tx
+            .send(ExecRequest::Resources {
+                online_cpus: Some(2),
+                memory: None,
+                deadline: Instant::now() + Duration::from_secs(2),
+                reply: reply_tx,
+            })
+            .expect("gửi resources");
+        let resources_error = reply_rx
+            .await
+            .expect("resources reply")
+            .expect_err("resources phải tra lời đường rảnh");
+        assert!(resources_error.contains("đường rảnh"), "{resources_error}");
+        let (reply_tx, reply_rx) = oneshot::channel();
+        control_tx
+            .send(ExecRequest::Service {
+                request: ServiceRequest::List,
+                deadline: Instant::now() + Duration::from_secs(2),
+                reply: reply_tx,
+            })
+            .expect("gửi service");
+        let service_error = reply_rx
+            .await
+            .expect("service reply")
+            .expect_err("service phải tra lời đường rảnh");
+        assert!(service_error.contains("đường rảnh"), "{service_error}");
+        service.guestd.unregister_session(sid).await;
+        let _ = exec_task.await;
+        guest.await.expect("guest không panic");
+    }
+
+    #[tokio::test]
+    async fn guestd_lost_tra_loi_ro_va_khong_tu_chay_lai() {
+        let service = Arc::new(test_service("guestd-lost"));
+        let sid = "s1";
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let (spawned_tx, spawned_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            assert!(matches!(op, Op::Spawn(_)), "mong đợi Spawn: {op:?}");
+            wire.reply_ok(
+                id,
+                Reply::Spawned {
+                    exec_id: "e1".into(),
+                    pid: 3,
+                    existing: false,
+                },
+            )
+            .await;
+            let _ = spawned_tx.send(());
+            let _ = wire.recv(Duration::from_secs(3)).await;
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+        let exec_service = Arc::clone(&service);
+        let exec_task = tokio::spawn(async move {
+            exec_service
+                .exec_via_guestd(
+                    sid,
+                    guestd_spawn_for_test("r-lost"),
+                    Duration::from_secs(10),
+                    None,
+                    CancellationToken::new(),
+                    None,
+                )
+                .await
+        });
+        spawned_rx.await.expect("spawned");
+        for _ in 0..100 {
+            if service.guestd.has_handle(sid, "e1") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            service.guestd.has_handle(sid, "e1"),
+            "handle phải đã được tạo"
+        );
+        service.guestd.unregister_session(sid).await;
+        let error = exec_task
+            .await
+            .expect("task")
+            .expect_err("Lost phải trả lỗi");
+        assert!(error.contains("Mất kết nối daemon guest"), "{error}");
+        assert!(error.contains("không được tự chạy lại"), "{error}");
+        guest.await.expect("guest không panic");
+    }
+
+    #[tokio::test]
+    async fn guestd_sync_before_khong_day_duong_dan_dang_dirty_len_guest() {
+        let tmp = test_tmp("guestd-sync-before");
+        let root = VmRoot::new(tmp.join("data"));
+        let service = Arc::new(VmService::new(root.clone()));
+        let sid = "s1";
+        let paths = root.session_paths(sid).expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let ws = tmp.join("ws");
+        std::fs::create_dir_all(&ws).expect("mkdir ws");
+        std::fs::write(ws.join("a.txt"), b"v1").expect("write ws");
+        std::fs::write(paths.work_dir().join("a.txt"), b"v1").expect("write work");
+        service.manager().stage_manifest(sid, &ws).expect("stage");
+        std::thread::sleep(Duration::from_millis(10));
+        std::fs::write(ws.join("a.txt"), b"host-edit").expect("host sửa");
+        std::fs::write(paths.work_dir().join("a.txt"), b"guest-edit").expect("guest sửa");
+
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            match op {
+                Op::DrainChanges { watch_id } => assert_eq!(watch_id, "w1"),
+                other => panic!("mong đợi DrainChanges, nhận {other:?}"),
+            }
+            wire.reply_ok(
+                id,
+                Reply::Changes {
+                    paths: vec!["a.txt".to_string()],
+                    overflow: false,
+                },
+            )
+            .await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            let Op::SyncCopy(request) = op else {
+                panic!("mong đợi SyncCopy, nhận {op:?}");
+            };
+            wire.reply_ok(
+                id,
+                Reply::Synced(SyncCopyResult {
+                    copied: 1,
+                    deleted: 0,
+                    errors: Vec::new(),
+                }),
+            )
+            .await;
+            request
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+        service.update_guestd_state(sid, |state| {
+            state.watch_id = Some("w1".to_string());
+            state.boot_id = Some("boot-1".to_string());
+        });
+        service
+            .sync_host_to_vm_guestd(sid, &ws, VmSyncTrigger::Exec)
+            .await
+            .expect("sync_before");
+        let pulled = guest.await.expect("guest");
+        assert_eq!(pulled.src_root, "/tmp/work");
+        assert_eq!(pulled.dst_root, "/work");
+        assert_eq!(pulled.paths, vec!["a.txt".to_string()]);
+        assert!(
+            pulled.dst_root != "/tmp/work",
+            "đường dẫn guest đang đổi không được đẩy ngược lại /tmp/work"
+        );
+        let entries = service.sync_log(sid, 10);
+        assert!(entries.iter().any(|entry| {
+            entry.direction == VmSyncDirection::HostToVm
+                && entry.trigger == VmSyncTrigger::Exec
+                && entry.error.is_none()
+        }));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn guestd_watch_overflow_chay_rsync_toan_cay_qua_spawn_va_bat_lai_watch() {
+        let tmp = test_tmp("guestd-overflow");
+        let root = VmRoot::new(tmp.join("data"));
+        let service = Arc::new(VmService::new(root.clone()));
+        let sid = "s1";
+        let paths = root.session_paths(sid).expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let binding = service.guestd.bind_session(sid).await.expect("bind");
+        let port = binding.port;
+        let token = binding.token.clone();
+        let guest = tokio::spawn(async move {
+            let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            match op {
+                Op::DrainChanges { watch_id } => assert_eq!(watch_id, "w1"),
+                other => panic!("mong đợi DrainChanges, nhận {other:?}"),
+            }
+            wire.reply_ok(
+                id,
+                Reply::Changes {
+                    paths: vec!["x".to_string()],
+                    overflow: true,
+                },
+            )
+            .await;
+            // Watch mới bật TRƯỚC rsync toàn cây (không mất thay đổi trong lúc rsync).
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            match op {
+                Op::WatchStop { watch_id } => assert_eq!(watch_id, "w1"),
+                other => panic!("mong đợi WatchStop, nhận {other:?}"),
+            }
+            wire.reply_ok(id, Reply::Done).await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            match op {
+                Op::WatchStart { root, exclude_dirs } => {
+                    assert_eq!(root, "/tmp/work");
+                    for name in ["target", "node_modules", ".windagent-cache", ".windagent"] {
+                        assert!(
+                            exclude_dirs.iter().any(|dir| dir == name),
+                            "thiếu exclude {name}: {exclude_dirs:?}"
+                        );
+                    }
+                }
+                other => panic!("mong đợi WatchStart, nhận {other:?}"),
+            }
+            wire.reply_ok(
+                id,
+                Reply::Watching {
+                    watch_id: "w2".into(),
+                },
+            )
+            .await;
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            let Op::Spawn(request) = op else {
+                panic!("mong đợi Spawn rsync, nhận {op:?}");
+            };
+            assert!(request.command.contains("rsync"), "{}", request.command);
+            wire.reply_ok(
+                id,
+                Reply::Spawned {
+                    exec_id: "sync-1".into(),
+                    pid: 4,
+                    existing: false,
+                },
+            )
+            .await;
+            wire.send(
+                Frame::Event(Event::Exit {
+                    exec_id: "sync-1".into(),
+                    exit: exit_info(Some(0), None),
+                }),
+                &[],
+            )
+            .await;
+        });
+        service
+            .guestd
+            .wait_connected(sid, WAIT)
+            .await
+            .expect("connected");
+        service.update_guestd_state(sid, |state| {
+            state.watch_id = Some("w1".to_string());
+            state.boot_id = Some("boot-1".to_string());
+        });
+        service
+            .sync_vm_to_work_guestd(sid, VmSyncTrigger::Exec)
+            .await
+            .expect("sync_after overflow");
+        guest.await.expect("guest không panic");
+        assert_eq!(
+            service.guestd_state(sid).watch_id.as_deref(),
+            Some("w2"),
+            "watch phải được bật lại khi đồng bộ toàn cây"
+        );
+        let entries = service.sync_log(sid, 10);
+        assert!(entries.iter().any(|entry| {
+            entry.direction == VmSyncDirection::VmToWork
+                && entry.trigger == VmSyncTrigger::Exec
+                && entry.error.is_none()
+        }));
+        service.guestd.unregister_session(sid).await;
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn dinh_tuyen_exec_moi_nhat_bo_qua_exec_guestd() {
+        let service = test_service("guestd-route");
+        let (_nvx_id, mut nvx_rx, _nvx_guard) = register_fake(&service, "s1", "s1", "nvx-cmd", 1);
+        let (_guestd_id, mut guestd_rx, _guestd_guard) = service.exec_registry.register(NewExec {
+            owner_session_id: "s1".to_string(),
+            session_id: SessionId::from("s1"),
+            tool_call_id: Some(ToolCallId::from("call-g")),
+            command: "guestd-cmd".to_string(),
+            cwd_guest: "/tmp/work".to_string(),
+            started_ms: 100,
+            guestd: true,
+        });
+        let control = service
+            .exec_registry
+            .latest_control("s1")
+            .expect("phải có exec nvx cũ");
+        let (reply_tx, _reply_rx) = oneshot::channel();
+        control
+            .send(ExecRequest::Cancel { reply: reply_tx })
+            .expect("gửi vào control nvx");
+        assert!(
+            matches!(nvx_rx.try_recv(), Ok(ExecRequest::Cancel { .. })),
+            "exec nvx phải nhận yêu cầu, không phải exec guestd mới hơn"
+        );
+        assert!(
+            guestd_rx.try_recv().is_err(),
+            "control của exec guestd không được dùng định tuyến tài nguyên/dịch vụ"
+        );
     }
 
     #[tokio::test]
