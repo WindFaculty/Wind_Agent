@@ -255,6 +255,8 @@ export type ClientMethod =
   | "vm/display_open"
   | "vm/display_close"
   | "vm/display_status"
+  | "vm/display_ticket"
+  | "vm/display_lease"
   | "vm/orphans"
   | "vm/gui_template";
 /**
@@ -904,6 +906,13 @@ export type VmConflictChoice = "host" | "guest";
  * via the `definition` "VmState".
  */
 export type VmState = "creating" | "running" | "stopped" | "attaching" | "error" | "not_created";
+/**
+ * Bên đang giữ quyền điều khiển (nhập liệu) màn hình máy ảo.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDisplayLeaseHolder".
+ */
+export type VmDisplayLeaseHolder = "agent" | "human";
 /**
  * Trạng thái kết nối màn hình ngay lúc mở.
  *
@@ -3613,6 +3622,24 @@ export interface VmDisplayCloseResult {
   session_id: string;
 }
 /**
+ * Đổi bên giữ quyền điều khiển màn hình (người ↔ agent).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDisplayLeaseParams".
+ */
+export interface VmDisplayLeaseParams {
+  holder: VmDisplayLeaseHolder;
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDisplayLeaseResult".
+ */
+export interface VmDisplayLeaseResult {
+  holder: VmDisplayLeaseHolder;
+  session_id: string;
+}
+/**
  * Mở màn hình trực tiếp của máy ảo: host bắt đầu dịch vụ Xvfb + x11vnc
  * reverse trong guest và trả URL WebSocket loopback kèm token cho viewer.
  *
@@ -3629,10 +3656,15 @@ export interface VmDisplayOpenParams {
  * via the `definition` "VmDisplayOpenResult".
  */
 export interface VmDisplayOpenResult {
+  /**
+   * Bên đang giữ quyền điều khiển (nhập liệu) màn hình máy ảo.
+   */
+  holder?: "agent" | "human";
   session_id: string;
   state: VmDisplayState;
   /**
-   * `ws://127.0.0.1:<port>/?token=<hex>` — chỉ loopback, token bắt buộc.
+   * `ws://127.0.0.1:<port>/?token=<hex>` — chỉ loopback, vé một lần dùng
+   * (TTL 30 giây); cần vé mới qua [`VM_DISPLAY_TICKET`] khi kết nối lại.
    */
   ws_url: string;
 }
@@ -3652,11 +3684,34 @@ export interface VmDisplayStatusResult {
    * x11vnc trong guest đang nối reverse tới listener màn hình của phiên.
    */
   guest_connected: boolean;
+  /**
+   * Bên đang giữ quyền điều khiển (nhập liệu) màn hình máy ảo.
+   */
+  holder?: "agent" | "human";
   session_id: string;
   /**
    * Có viewer WebSocket (noVNC) đang nối qua relay.
    */
   viewer_connected: boolean;
+}
+/**
+ * Xin vé WebSocket mới cho lần (tái) kết nối viewer của relay đang mở.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDisplayTicketParams".
+ */
+export interface VmDisplayTicketParams {
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDisplayTicketResult".
+ */
+export interface VmDisplayTicketResult {
+  /**
+   * `ws://127.0.0.1:<port>/?token=<hex>` — vé một lần dùng, TTL 30 giây.
+   */
+  ws_url: string;
 }
 /**
  * Hủy riêng một lệnh: agent nhận kết quả "người dùng đã hủy lệnh" và lượt

@@ -202,10 +202,14 @@ import type {
   VmChangesResult,
   VmDisplayCloseParams,
   VmDisplayCloseResult,
+  VmDisplayLeaseParams,
+  VmDisplayLeaseResult,
   VmDisplayOpenParams,
   VmDisplayOpenResult,
   VmDisplayStatusParams,
   VmDisplayStatusResult,
+  VmDisplayTicketParams,
+  VmDisplayTicketResult,
   VmOrphansParams,
   VmOrphansResult,
   VmGuiTemplateParams,
@@ -425,6 +429,8 @@ export interface MethodTypes {
   "vm/display_open": { params: VmDisplayOpenParams; result: VmDisplayOpenResult };
   "vm/display_close": { params: VmDisplayCloseParams; result: VmDisplayCloseResult };
   "vm/display_status": { params: VmDisplayStatusParams; result: VmDisplayStatusResult };
+  "vm/display_ticket": { params: VmDisplayTicketParams; result: VmDisplayTicketResult };
+  "vm/display_lease": { params: VmDisplayLeaseParams; result: VmDisplayLeaseResult };
   "vm/orphans": { params: VmOrphansParams; result: VmOrphansResult };
   "vm/gui_template": { params: VmGuiTemplateParams; result: VmGuiTemplateResult };
   "session/steer": { params: SessionSteerParams; result: SessionSteerResult };

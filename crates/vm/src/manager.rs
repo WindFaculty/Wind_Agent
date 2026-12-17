@@ -60,6 +60,17 @@ pub fn service_spec(name: &str, script: &str) -> ServiceSpec {
     ServiceSpec::new(name, script).with_shared_namespaces()
 }
 
+/// Như [`service_spec`] nhưng kèm biến môi trường riêng của dịch vụ (vd.
+/// token xác thực màn hình; không xuất hiện trong dòng lệnh).
+#[must_use]
+pub fn service_spec_with_env(name: &str, script: &str, env: &[(String, String)]) -> ServiceSpec {
+    let mut spec = service_spec(name, script);
+    for (key, value) in env {
+        spec = spec.with_env(key.clone(), value.clone());
+    }
+    spec
+}
+
 /// PATH cho mọi lệnh exec trong guest (chuẩn Debian, có `/usr/local/bin`).
 pub const GUEST_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// Chuỗi đánh dấu dòng lệnh của probe tiến trình để loại chính nó khỏi kết quả.
@@ -471,7 +482,19 @@ impl VmManager {
     /// VM tắt. Người gọi phải giữ khoá VM (không có exec đang chạy). Dịch vụ
     /// luôn chạy chung namespace PID/mount với exec (xem [`service_spec`]).
     pub fn start_service(&self, session_id: &str, name: &str, script: &str) -> VmResult<()> {
-        let request = ServiceRequest::start(service_spec(name, script));
+        self.start_service_with_env(session_id, name, script, &[])
+    }
+
+    /// Như [`Self::start_service`] nhưng truyền thêm biến môi trường cho tiến
+    /// trình dịch vụ trong guest (không đưa vào dòng lệnh/không log).
+    pub fn start_service_with_env(
+        &self,
+        session_id: &str,
+        name: &str,
+        script: &str,
+        env: &[(String, String)],
+    ) -> VmResult<()> {
+        let request = ServiceRequest::start(service_spec_with_env(name, script, env));
         if let ServiceReply::State(state) =
             self.apply_service_request(session_id, &request, SERVICE_TIMEOUT)?
         {
@@ -2599,6 +2622,29 @@ mod tests {
             manager
                 .set_memory("s1", 4096, Duration::from_secs(1))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn service_spec_with_env_them_bien_moi_truong_va_giu_chung_namespace() {
+        let spec = service_spec_with_env(
+            "display",
+            "echo hi",
+            &[("WINDAGENT_DISPLAY_TOKEN".to_string(), "tok".to_string())],
+        );
+        assert_eq!(spec.name, "display");
+        assert_eq!(spec.command, "echo hi");
+        assert_eq!(
+            spec.env,
+            vec![("WINDAGENT_DISPLAY_TOKEN".to_string(), "tok".to_string())]
+        );
+        assert!(
+            spec.shared_namespaces,
+            "dịch vụ màn hình dùng chung namespace"
+        );
+        assert!(
+            !spec.command.contains("tok"),
+            "token không nằm trong dòng lệnh"
         );
     }
 }

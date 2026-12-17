@@ -159,6 +159,10 @@ export const vmText = {
   displayHint:
     "Màn hình cần phiên máy ảo bật root trong guest. Có thể chuyển giữa Chỉ xem và Điều khiển; nút Đóng sẽ tắt màn hình.",
   displayViewerLabel: "Màn hình máy ảo",
+  displayOnlyAgent: "Chỉ xem — agent đang điều khiển",
+  displayTakeControl: "Giành quyền điều khiển",
+  displayReleaseControl: "Trả quyền cho agent",
+  displayLeaseFailed: "Không đổi được quyền điều khiển",
   // G6 agent-vm · Khả năng/giới hạn của máy ảo
   featuresTitle: "Khả năng máy ảo",
   featureStatusActive: "Đang dùng",

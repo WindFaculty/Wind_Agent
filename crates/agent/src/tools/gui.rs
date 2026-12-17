@@ -369,9 +369,13 @@ impl Tool for GuiAct {
     }
 }
 
-/// Móc chờ P7 (input lease): hiện luôn cho phép, sẽ trả `Err` khi P7 chặn input.
-fn gui_input_allowed(_ctx: &ToolContext) -> Result<(), String> {
-    Ok(())
+/// Quyền điều khiển thuộc về agent: trả lý do chặn khi người dùng đang giữ
+/// quyền điều khiển màn hình máy ảo (P7 input lease).
+fn gui_input_allowed(ctx: &ToolContext) -> Result<(), String> {
+    match ctx.session.gui_input_blocked() {
+        Some(reason) if !reason.trim().is_empty() => Err(reason),
+        _ => Ok(()),
+    }
 }
 
 struct DriverRun {
@@ -2075,5 +2079,38 @@ mod tests {
                 "{name} phải bị gỡ khi tắt GUI"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn nguoi_giu_quyen_dieu_khien_chan_gui_act_nhung_khong_chan_gui_observe() {
+        let reason = "Người dùng đang giữ quyền điều khiển màn hình máy ảo; chờ họ trả quyền";
+        let fake = FakeVm::with_replies(vec![FakeReply::ok(json!({ "windows": [] }))]);
+        let vm: Arc<dyn VmExec> = fake.clone();
+        let (_dir, session, ctx) = test_env(Some(vm)).await;
+        session.set_gui_input_blocked(Some(reason.to_string()));
+
+        let blocked = GuiAct
+            .execute(&ctx, json!({ "action": "launch_app", "app": "zenity" }))
+            .await;
+        assert!(blocked.is_error, "{}", blocked.text);
+        assert_eq!(blocked.text, reason);
+        assert!(
+            fake.commands().is_empty(),
+            "không được gọi driver khi bị chặn"
+        );
+
+        let observed = GuiObserve.execute(&ctx, json!({})).await;
+        assert!(!observed.is_error, "{}", observed.text);
+        assert_eq!(fake.commands().len(), 1);
+
+        session.set_gui_input_blocked(None);
+        let allowed = GuiAct
+            .execute(&ctx, json!({ "action": "launch_app", "app": "zenity" }))
+            .await;
+        assert!(!allowed.is_error, "{}", allowed.text);
+        assert!(
+            fake.commands().len() > 1,
+            "đã trả quyền thì gui_act chạy lại"
+        );
     }
 }

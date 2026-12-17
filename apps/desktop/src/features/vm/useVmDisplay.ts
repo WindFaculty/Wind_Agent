@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import type { VmDisplayLeaseHolder } from "../../generated/protocol";
 import { activeHost } from "../../state/runtime";
 import { VmDisplayConnection, type VmDisplayPhase } from "./vmDisplayCore";
 
@@ -8,11 +9,15 @@ export interface VmDisplayHook {
   phase: VmDisplayPhase;
   viewOnly: boolean;
   error: string | undefined;
+  leaseError: string | undefined;
   guestConnected: boolean;
+  /** Bên đang giữ quyền điều khiển màn hình (mặc định agent). */
+  holder: VmDisplayLeaseHolder;
   containerRef: RefObject<HTMLDivElement | null>;
   openDisplay: () => void;
   closeDisplay: () => void;
   setViewOnly: (value: boolean) => void;
+  setLease: (holder: VmDisplayLeaseHolder) => void;
 }
 
 const STATUS_POLL_MS = 2_000;
@@ -27,15 +32,19 @@ export function useVmDisplay(sessionId: string): VmDisplayHook {
   const [phase, setPhase] = useState<VmDisplayPhase>("idle");
   const [viewOnly, setViewOnlyState] = useState(true);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [leaseError, setLeaseError] = useState<string | undefined>(undefined);
   const [guestConnected, setGuestConnected] = useState(false);
+  const [holder, setHolderState] = useState<VmDisplayLeaseHolder>("agent");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const connectionRef = useRef<VmDisplayConnection | null>(null);
   const openingRef = useRef(false);
   const generationRef = useRef(0);
   const wsUrlRef = useRef<string | undefined>(undefined);
   const mountedRef = useRef(true);
+  const sessionRef = useRef(sessionId);
 
   wsUrlRef.current = wsUrl;
+  sessionRef.current = sessionId;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -49,7 +58,9 @@ export function useVmDisplay(sessionId: string): VmDisplayHook {
     setWsUrl(undefined);
     setPhase("idle");
     setError(undefined);
+    setLeaseError(undefined);
     setGuestConnected(false);
+    setHolderState("agent");
   }, [sessionId]);
 
   // Đổi phiên: dừng viewer cũ, đóng màn hình cũ nếu đang mở.
@@ -79,6 +90,12 @@ export function useVmDisplay(sessionId: string): VmDisplayHook {
     const connection = new VmDisplayConnection({
       target,
       url: wsUrl,
+      refreshUrl: async () => {
+        const ticket = await activeHost().call("vm/display_ticket", {
+          session_id: sessionId,
+        });
+        return ticket.ws_url;
+      },
       viewOnly,
       onPhase: (next, detail) => {
         if (!alive) return;
@@ -114,7 +131,10 @@ export function useVmDisplay(sessionId: string): VmDisplayHook {
         const status = await activeHost().call("vm/display_status", {
           session_id: sessionId,
         });
-        if (alive) setGuestConnected(status.guest_connected);
+        if (alive) {
+          setGuestConnected(status.guest_connected);
+          if (status.holder) setHolderState(status.holder);
+        }
       } catch {
         // Lỗi trạng thái không làm hỏng viewer.
       }
@@ -139,6 +159,7 @@ export function useVmDisplay(sessionId: string): VmDisplayHook {
     const generation = generationRef.current + 1;
     generationRef.current = generation;
     setError(undefined);
+    setLeaseError(undefined);
     setGuestConnected(false);
     setPhase("starting");
     void (async () => {
@@ -146,8 +167,20 @@ export function useVmDisplay(sessionId: string): VmDisplayHook {
         const result = await activeHost().call("vm/display_open", {
           session_id: sessionId,
         });
-        if (!mountedRef.current || generation !== generationRef.current) return;
+        if (!mountedRef.current || generation !== generationRef.current) {
+          // Mở về muộn sau khi đã đóng/đổi phiên: đóng bù phía host để
+          // không để lại relay/dịch vụ không ai biết.
+          try {
+            void activeHost()
+              .call("vm/display_close", { session_id: sessionId })
+              .catch(() => {});
+          } catch {
+            // Host chưa kết nối thì thôi.
+          }
+          return;
+        }
         if (result.state === "connected") setGuestConnected(true);
+        setHolderState(result.holder ?? "agent");
         setPhase("starting");
         setWsUrl(result.ws_url);
       } catch (e) {
@@ -168,7 +201,9 @@ export function useVmDisplay(sessionId: string): VmDisplayHook {
     setWsUrl(undefined);
     setPhase("idle");
     setError(undefined);
+    setLeaseError(undefined);
     setGuestConnected(false);
+    setHolderState("agent");
     try {
       void activeHost()
         .call("vm/display_close", { session_id: sessionId })
@@ -182,15 +217,39 @@ export function useVmDisplay(sessionId: string): VmDisplayHook {
     setViewOnlyState(value);
   }, []);
 
+  const setLease = useCallback(
+    (next: VmDisplayLeaseHolder) => {
+      setLeaseError(undefined);
+      void (async () => {
+        try {
+          const result = await activeHost().call("vm/display_lease", {
+            session_id: sessionId,
+            holder: next,
+          });
+          if (!mountedRef.current || sessionRef.current !== sessionId) return;
+          setHolderState(result.holder);
+          if (result.holder === "human") setViewOnlyState(false);
+        } catch (e) {
+          if (!mountedRef.current || sessionRef.current !== sessionId) return;
+          setLeaseError(messageOf(e));
+        }
+      })();
+    },
+    [sessionId],
+  );
+
   return {
     viewerActive: wsUrl !== undefined,
     phase,
     viewOnly,
     error,
+    leaseError,
     guestConnected,
+    holder,
     containerRef,
     openDisplay,
     closeDisplay,
     setViewOnly,
+    setLease,
   };
 }

@@ -307,6 +307,9 @@ pub struct Session {
     checkpoint_service: Mutex<Option<Arc<dyn CheckpointService>>>,
     /// Backend máy ảo của phiên (G6); `None` = chạy trên host như cũ.
     vm_exec: Mutex<Option<Arc<dyn crate::vm_exec::VmExec>>>,
+    /// Lý do chặn điều khiển GUI của agent (vd. người dùng đang giữ quyền
+    /// điều khiển màn hình máy ảo); `None` = cho phép `gui_act`.
+    gui_input_blocked: Mutex<Option<String>>,
     turn_checkpoint: Mutex<TurnCheckpointState>,
     checkpoint_shutdown: CancellationToken,
     context_window: AtomicU64,
@@ -383,6 +386,7 @@ impl Session {
             lsp_service: Mutex::new(None),
             checkpoint_service: Mutex::new(None),
             vm_exec: Mutex::new(None),
+            gui_input_blocked: Mutex::new(None),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(
@@ -623,6 +627,7 @@ impl Session {
             lsp_service: Mutex::new(None),
             checkpoint_service: Mutex::new(None),
             vm_exec: Mutex::new(None),
+            gui_input_blocked: Mutex::new(None),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
@@ -1646,6 +1651,22 @@ impl Session {
             tools.unregister_gui_tools();
         }
         Ok(())
+    }
+
+    /// Lý do đang chặn input GUI của agent (`gui_act`), `None` = cho phép.
+    pub fn set_gui_input_blocked(&self, reason: Option<String>) {
+        *self
+            .gui_input_blocked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = reason;
+    }
+
+    /// Lý do đang chặn input GUI của agent, nếu có.
+    pub fn gui_input_blocked(&self) -> Option<String> {
+        self.gui_input_blocked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// First external-agent use in this session (confirmed point 1).

@@ -32,7 +32,7 @@ pub use export::ShareSpec;
 pub use manager::{
     ExecCommand, ExecCommandResult, ExecHooks, ExecOutcome, MEMORY_BLOCK_BYTES, MemoryPlanStep,
     ProcessInfo, VmManager, VmResourceState, memory_plan, memory_plugged_target,
-    parse_process_probe, service_spec,
+    parse_process_probe, service_spec, service_spec_with_env,
 };
 pub use manifest::{FileSig, HostManifest, MergeReport, WorkChange, WorkChangeKind};
 pub use nvx::host::agent::{

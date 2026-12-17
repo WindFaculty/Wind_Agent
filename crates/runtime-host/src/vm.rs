@@ -2636,6 +2636,7 @@ impl VmService {
             }
         };
         spec.screen_port = Some(screen_port);
+        self.display.set_network(session_id.as_str(), spec.network);
         if let Some(record) = saved_record.as_ref()
             && record.spec.screen_port != Some(screen_port)
             && let Err(error) = self
@@ -3280,7 +3281,20 @@ impl VmService {
         name: &str,
         script: &str,
     ) -> Result<(), VmOperationError> {
-        let request = ServiceRequest::start(windagent_vm::service_spec(name, script));
+        self.start_service_with_env(owner_session_id, name, script, &[])
+            .await
+    }
+
+    /// Như [`Self::start_service`] nhưng kèm biến môi trường riêng của dịch vụ
+    /// (vd. token xác thực màn hình; không đưa vào dòng lệnh).
+    pub async fn start_service_with_env(
+        &self,
+        owner_session_id: &str,
+        name: &str,
+        script: &str,
+        env: &[(String, String)],
+    ) -> Result<(), VmOperationError> {
+        let request = ServiceRequest::start(windagent_vm::service_spec_with_env(name, script, env));
         let reply = self
             .apply_service_waiting(owner_session_id, request, VM_RESOURCES_LOCK_WAIT)
             .await?;
@@ -6431,6 +6445,10 @@ mod tests {
                 }) => {
                     assert_eq!(spec.name, "display");
                     assert_eq!(spec.command, "echo hi");
+                    assert_eq!(
+                        spec.env,
+                        vec![("WINDAGENT_DISPLAY_TOKEN".to_string(), "tok-abc".to_string())]
+                    );
                     assert!(deadline > Instant::now());
                     let _ = reply.send(Ok(ServiceReply::State(ServiceState {
                         name: spec.name,
@@ -6462,7 +6480,12 @@ mod tests {
             }
         });
         service
-            .start_service("s1", "display", "echo hi")
+            .start_service_with_env(
+                "s1",
+                "display",
+                "echo hi",
+                &[("WINDAGENT_DISPLAY_TOKEN".to_string(), "tok-abc".to_string())],
+            )
             .await
             .expect("start service via exec");
         service

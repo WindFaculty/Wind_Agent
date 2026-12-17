@@ -1504,6 +1504,8 @@
         "vm/display_open",
         "vm/display_close",
         "vm/display_status",
+        "vm/display_ticket",
+        "vm/display_lease",
         "vm/orphans",
         "vm/gui_template"
       ],
@@ -7596,6 +7598,54 @@
       ],
       "type": "object"
     },
+    "VmDisplayLeaseHolder": {
+      "description": "Bên đang giữ quyền điều khiển (nhập liệu) màn hình máy ảo.",
+      "oneOf": [
+        {
+          "const": "agent",
+          "description": "Agent giữ quyền điều khiển (mặc định): relay bỏ thông điệp nhập của viewer.",
+          "type": "string"
+        },
+        {
+          "const": "human",
+          "description": "Người dùng giữ quyền điều khiển: viewer nhập được, agent bị từ chối `gui_act`.",
+          "type": "string"
+        }
+      ]
+    },
+    "VmDisplayLeaseParams": {
+      "additionalProperties": false,
+      "description": "Đổi bên giữ quyền điều khiển màn hình (người ↔ agent).",
+      "properties": {
+        "holder": {
+          "$ref": "#/$defs/VmDisplayLeaseHolder"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "holder"
+      ],
+      "type": "object"
+    },
+    "VmDisplayLeaseResult": {
+      "additionalProperties": false,
+      "properties": {
+        "holder": {
+          "$ref": "#/$defs/VmDisplayLeaseHolder"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "holder"
+      ],
+      "type": "object"
+    },
     "VmDisplayOpenParams": {
       "additionalProperties": false,
       "description": "Mở màn hình trực tiếp của máy ảo: host bắt đầu dịch vụ Xvfb + x11vnc\nreverse trong guest và trả URL WebSocket loopback kèm token cho viewer.",
@@ -7618,6 +7668,11 @@
     "VmDisplayOpenResult": {
       "additionalProperties": false,
       "properties": {
+        "holder": {
+          "$ref": "#/$defs/VmDisplayLeaseHolder",
+          "default": "agent",
+          "description": "Bên đang giữ quyền điều khiển màn hình của phiên."
+        },
         "session_id": {
           "type": "string"
         },
@@ -7625,7 +7680,7 @@
           "$ref": "#/$defs/VmDisplayState"
         },
         "ws_url": {
-          "description": "`ws://127.0.0.1:<port>/?token=<hex>` — chỉ loopback, token bắt buộc.",
+          "description": "`ws://127.0.0.1:<port>/?token=<hex>` — chỉ loopback, vé một lần dùng\n(TTL 30 giây); cần vé mới qua [`VM_DISPLAY_TICKET`] khi kết nối lại.",
           "type": "string"
         }
       },
@@ -7670,6 +7725,11 @@
           "description": "x11vnc trong guest đang nối reverse tới listener màn hình của phiên.",
           "type": "boolean"
         },
+        "holder": {
+          "$ref": "#/$defs/VmDisplayLeaseHolder",
+          "default": "agent",
+          "description": "Bên đang giữ quyền điều khiển màn hình của phiên."
+        },
         "session_id": {
           "type": "string"
         },
@@ -7682,6 +7742,32 @@
         "session_id",
         "guest_connected",
         "viewer_connected"
+      ],
+      "type": "object"
+    },
+    "VmDisplayTicketParams": {
+      "additionalProperties": false,
+      "description": "Xin vé WebSocket mới cho lần (tái) kết nối viewer của relay đang mở.",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "VmDisplayTicketResult": {
+      "additionalProperties": false,
+      "properties": {
+        "ws_url": {
+          "description": "`ws://127.0.0.1:<port>/?token=<hex>` — vé một lần dùng, TTL 30 giây.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ws_url"
       ],
       "type": "object"
     },

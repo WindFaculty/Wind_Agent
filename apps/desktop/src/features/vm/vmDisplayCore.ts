@@ -24,6 +24,8 @@ const loadNoVnc: VmDisplayRfbLoader = () => import("@novnc/novnc");
 export interface VmDisplayConnectionOptions {
   target: HTMLElement;
   url: string;
+  /** Xin URL mới (vé một lần) trước mỗi lần kết nối/nối lại; thay cho `url` khi có. */
+  refreshUrl?: () => Promise<string>;
   viewOnly: boolean;
   onPhase: (phase: VmDisplayPhase, detail?: string) => void;
   loadRfb?: VmDisplayRfbLoader;
@@ -89,9 +91,20 @@ export class VmDisplayConnection {
       return;
     }
     if (this.stopped) return;
+    let url = this.options.url;
+    if (this.options.refreshUrl) {
+      try {
+        url = await this.options.refreshUrl();
+      } catch (error) {
+        if (this.stopped) return;
+        this.options.onPhase("error", error instanceof Error ? error.message : String(error));
+        return;
+      }
+      if (this.stopped) return;
+    }
     let rfb: VmDisplayRfb;
     try {
-      rfb = new Rfb(this.options.target, this.options.url);
+      rfb = new Rfb(this.options.target, url);
     } catch (error) {
       this.options.onPhase("error", error instanceof Error ? error.message : String(error));
       return;

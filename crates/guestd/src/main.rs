@@ -10,6 +10,27 @@ fn main() {
         return;
     }
 
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args.first().map(String::as_str) == Some("tunnel") {
+        match windagent_guestd::tunnel::parse_args(&raw_args[1..]) {
+            Ok(parsed) => {
+                let token =
+                    std::env::var(windagent_guestd::tunnel::DISPLAY_TOKEN_ENV).unwrap_or_default();
+                if let Err(error) =
+                    windagent_guestd::tunnel::run(&parsed.connect, &parsed.target, &token)
+                {
+                    eprintln!("windagent-guestd tunnel: {error}");
+                    std::process::exit(1);
+                }
+            }
+            Err(error) => {
+                eprintln!("windagent-guestd tunnel: {error}");
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
     #[cfg(not(target_os = "linux"))]
     {
         eprintln!("windagent-guestd chỉ chạy trong guest Linux");

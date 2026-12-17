@@ -5,7 +5,8 @@
 //! Chạy bằng:
 //! `cargo test -p windagent-runtime-host --test vm_g6_e2e -- --ignored --nocapture`
 //! Gói runtime lấy từ `WINDAGENT_VM_G6_PKG` (mặc định
-//! `D:\data\agent-research\runtime-test\pkg-g6`).
+//! `D:\data\agent-research\runtime-test\pkg-g6`); binary guestd Linux lấy từ
+//! `WINDAGENT_GUESTD_BIN` (mặc định `<pkg>/guest/windagent-guestd`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,9 +15,13 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use tokio::time::timeout;
 use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
+use windagent_guestd_proto::SHARE_BINARY_REL;
 use windagent_runtime_host::vm::VmService;
-use windagent_runtime_host::vm_display::{DISPLAY_SERVICE_NAME, display_guest_script};
+use windagent_runtime_host::vm_display::{
+    DISPLAY_SERVICE_NAME, DisplayLeaseHolder, display_guest_script,
+};
 use windagent_vm::{ShareSpec, VmRoot, VmSpec};
 
 struct Guard {
@@ -59,6 +64,14 @@ async fn vm_g6_root_capacity_memory_va_man_hinh_reverse_vnc() {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     ));
+    let guestd_bin = std::env::var("WINDAGENT_GUESTD_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| pkg.join("guest").join("windagent-guestd"));
+    assert!(
+        guestd_bin.is_file(),
+        "cần binary windagent-guestd Linux (đặt WINDAGENT_GUESTD_BIN): {}",
+        guestd_bin.display()
+    );
     let root = VmRoot::with_runtime_root(data_root, pkg);
     let service = VmService::new(root.clone());
     if let windagent_vm::runtime::ProbeResult::Unavailable(reason) = service.manager().probe() {
@@ -73,6 +86,12 @@ async fn vm_g6_root_capacity_memory_va_man_hinh_reverse_vnc() {
     let manager = Arc::clone(service.manager());
     let paths = manager.paths(sid).expect("paths");
     paths.create_dirs().expect("dirs");
+    // Dịch vụ màn hình dùng binary guestd đã chép vào share để chạy `tunnel`.
+    let shared_guestd = paths.work_dir().join(SHARE_BINARY_REL);
+    if let Some(parent) = shared_guestd.parent() {
+        std::fs::create_dir_all(parent).expect("tạo thư mục share guestd");
+    }
+    std::fs::copy(&guestd_bin, &shared_guestd).expect("chép binary guestd vào share");
     let screen_port = service
         .display()
         .bind_session(sid, None, true)
@@ -156,12 +175,8 @@ async fn vm_g6_root_capacity_memory_va_man_hinh_reverse_vnc() {
         "guest chưa thấy RAM mới: MemTotal {kib} kB"
     );
 
-    // Mở màn hình: dịch vụ guest + relay WebSocket loopback có token.
-    let script = display_guest_script(1280, 720, screen_port, false);
-    service
-        .start_service(sid, DISPLAY_SERVICE_NAME, &script)
-        .await
-        .expect("start service màn hình");
+    // Mở màn hình: relay WebSocket loopback có vé một lần + dịch vụ guest
+    // chạy tunnel xác thực preface về cổng màn hình.
     let opened = service
         .display()
         .open(sid)
@@ -169,12 +184,31 @@ async fn vm_g6_root_capacity_memory_va_man_hinh_reverse_vnc() {
         .expect("mở relay màn hình");
     assert!(
         opened.ws_url.starts_with("ws://127.0.0.1:") && opened.ws_url.contains("/?token="),
-        "ws_url phải là loopback kèm token: {}",
+        "ws_url phải là loopback kèm vé: {}",
         opened.ws_url
     );
+    let script = display_guest_script(1280, 720, screen_port, false);
+    service
+        .start_service_with_env(
+            sid,
+            DISPLAY_SERVICE_NAME,
+            &script,
+            &[(
+                "WINDAGENT_DISPLAY_TOKEN".to_string(),
+                opened.guest_token.clone(),
+            )],
+        )
+        .await
+        .expect("start service màn hình");
     let (mut ws, _) = connect_async(&opened.ws_url)
         .await
-        .expect("kết nối WebSocket với token");
+        .expect("kết nối WebSocket với vé");
+    // Vé dùng một lần: nối lại bằng URL cũ bị từ chối 403.
+    let reused = connect_async(&opened.ws_url).await.expect_err("vé một lần");
+    match reused {
+        WsError::Http(response) => assert_eq!(response.status().as_u16(), 403),
+        other => panic!("mong đợi HTTP 403, nhận {other:?}"),
+    }
     let mut banner = Vec::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
     let mut saw_rfb = false;
@@ -210,6 +244,63 @@ async fn vm_g6_root_capacity_memory_va_man_hinh_reverse_vnc() {
         String::from_utf8_lossy(&banner).trim_end()
     );
 
+    // Bắt tay RFB 3.8 đầy đủ qua relay để kiểm bộ lọc input đếm đúng 14 byte
+    // handshake: chế độ mặc định (agent giữ quyền) PointerEvent bị bỏ nhưng
+    // FramebufferUpdateRequest vẫn qua; sau khi người dùng giữ quyền vẫn chạy.
+    let start = banner
+        .windows(12)
+        .position(|w| w == b"RFB 003.008\n")
+        .expect("banner đủ 12 byte");
+    let mut rfb = RfbReader {
+        pending: banner[start + 12..].to_vec(),
+    };
+    ws_send(&mut ws, b"RFB 003.008\n").await;
+    let count = rfb.read(&mut ws, 1).await[0];
+    let types = rfb.read(&mut ws, usize::from(count)).await;
+    assert!(
+        types.contains(&1),
+        "x11vnc phải mời security None: {types:?}"
+    );
+    ws_send(&mut ws, &[1]).await;
+    let result = rfb.read(&mut ws, 4).await;
+    assert_eq!(result, vec![0, 0, 0, 0], "SecurityResult phải OK");
+    ws_send(&mut ws, &[1]).await;
+    let init = rfb.read(&mut ws, 24).await;
+    let width = u16::from_be_bytes([init[0], init[1]]);
+    let height = u16::from_be_bytes([init[2], init[3]]);
+    let name_len = u32::from_be_bytes([init[20], init[21], init[22], init[23]]);
+    let _name = rfb.read(&mut ws, name_len as usize).await;
+    assert_eq!(
+        (width, height),
+        (1280, 720),
+        "ServerInit đúng kích thước Xvfb"
+    );
+    // SetEncodings: chỉ Raw.
+    ws_send(&mut ws, &[2, 0, 0, 1, 0, 0, 0, 0]).await;
+    for holder in [DisplayLeaseHolder::Agent, DisplayLeaseHolder::Human] {
+        service
+            .display()
+            .set_lease(sid, holder)
+            .await
+            .expect("đặt lease màn hình");
+        // PointerEvent (bị lọc khi agent giữ quyền) rồi FramebufferUpdateRequest 16x16.
+        ws_send(&mut ws, &[5, 0, 0, 10, 0, 10]).await;
+        ws_send(&mut ws, &[3, 0, 0, 0, 0, 0, 0, 16, 0, 16]).await;
+        let header = rfb.read(&mut ws, 4).await;
+        assert_eq!(header[0], 0, "phải nhận FramebufferUpdate ({holder:?})");
+        let rects = u16::from_be_bytes([header[2], header[3]]);
+        let bpp = usize::from(init[4] / 8);
+        for _ in 0..rects {
+            let rect = rfb.read(&mut ws, 12).await;
+            let w = usize::from(u16::from_be_bytes([rect[4], rect[5]]));
+            let h = usize::from(u16::from_be_bytes([rect[6], rect[7]]));
+            let enc = i32::from_be_bytes([rect[8], rect[9], rect[10], rect[11]]);
+            assert_eq!(enc, 0, "chỉ xin Raw");
+            let _ = rfb.read(&mut ws, w * h * bpp).await;
+        }
+        eprintln!("FramebufferUpdate qua relay OK ({holder:?}, {rects} rect)");
+    }
+
     // Đóng màn hình rồi dừng dịch vụ qua định tuyến VmService.
     service.display().close(sid).await;
     let _ = ws.close(None).await;
@@ -218,4 +309,35 @@ async fn vm_g6_root_capacity_memory_va_man_hinh_reverse_vnc() {
         .await
         .expect("stop service màn hình");
     service.display().unregister_session(sid).await;
+}
+
+type E2eWs =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn ws_send(ws: &mut E2eWs, bytes: &[u8]) {
+    use futures_util::SinkExt;
+    ws.send(WsMessage::Binary(bytes.to_vec().into()))
+        .await
+        .expect("gửi byte RFB qua WebSocket");
+}
+
+/// Đọc đúng `n` byte RFB từ WebSocket (gom nhiều frame, giữ phần dư).
+struct RfbReader {
+    pending: Vec<u8>,
+}
+
+impl RfbReader {
+    async fn read(&mut self, ws: &mut E2eWs, n: usize) -> Vec<u8> {
+        while self.pending.len() < n {
+            match timeout(Duration::from_secs(30), ws.next()).await {
+                Ok(Some(Ok(WsMessage::Binary(bytes)))) => self.pending.extend_from_slice(&bytes),
+                Ok(Some(Ok(WsMessage::Close(frame)))) => panic!("relay đóng giữa RFB: {frame:?}"),
+                Ok(Some(Ok(_))) => {}
+                Ok(Some(Err(error))) => panic!("WebSocket lỗi giữa RFB: {error}"),
+                Ok(None) => panic!("WebSocket đóng giữa RFB"),
+                Err(_) => panic!("hết 30 s chờ {n} byte RFB (có {})", self.pending.len()),
+            }
+        }
+        self.pending.drain(..n).collect()
+    }
 }

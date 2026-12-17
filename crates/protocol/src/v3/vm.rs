@@ -33,6 +33,8 @@ pub const VM_SYNC_LOG: &str = "vm/sync_log";
 pub const VM_DISPLAY_OPEN: &str = "vm/display_open";
 pub const VM_DISPLAY_CLOSE: &str = "vm/display_close";
 pub const VM_DISPLAY_STATUS: &str = "vm/display_status";
+pub const VM_DISPLAY_TICKET: &str = "vm/display_ticket";
+pub const VM_DISPLAY_LEASE: &str = "vm/display_lease";
 pub const VM_ORPHANS: &str = "vm/orphans";
 pub const VM_GUI_TEMPLATE: &str = "vm/gui_template";
 
@@ -856,13 +858,57 @@ pub enum VmDisplayState {
     Connected,
 }
 
+/// Bên đang giữ quyền điều khiển (nhập liệu) màn hình máy ảo.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VmDisplayLeaseHolder {
+    /// Agent giữ quyền điều khiển (mặc định): relay bỏ thông điệp nhập của viewer.
+    #[default]
+    Agent,
+    /// Người dùng giữ quyền điều khiển: viewer nhập được, agent bị từ chối `gui_act`.
+    Human,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VmDisplayOpenResult {
     pub session_id: SessionId,
-    /// `ws://127.0.0.1:<port>/?token=<hex>` — chỉ loopback, token bắt buộc.
+    /// `ws://127.0.0.1:<port>/?token=<hex>` — chỉ loopback, vé một lần dùng
+    /// (TTL 30 giây); cần vé mới qua [`VM_DISPLAY_TICKET`] khi kết nối lại.
     pub ws_url: String,
     pub state: VmDisplayState,
+    /// Bên đang giữ quyền điều khiển màn hình của phiên.
+    #[serde(default)]
+    pub holder: VmDisplayLeaseHolder,
+}
+
+/// Xin vé WebSocket mới cho lần (tái) kết nối viewer của relay đang mở.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDisplayTicketParams {
+    pub session_id: SessionId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDisplayTicketResult {
+    /// `ws://127.0.0.1:<port>/?token=<hex>` — vé một lần dùng, TTL 30 giây.
+    pub ws_url: String,
+}
+
+/// Đổi bên giữ quyền điều khiển màn hình (người ↔ agent).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDisplayLeaseParams {
+    pub session_id: SessionId,
+    pub holder: VmDisplayLeaseHolder,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDisplayLeaseResult {
+    pub session_id: SessionId,
+    pub holder: VmDisplayLeaseHolder,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -891,6 +937,9 @@ pub struct VmDisplayStatusResult {
     pub guest_connected: bool,
     /// Có viewer WebSocket (noVNC) đang nối qua relay.
     pub viewer_connected: bool,
+    /// Bên đang giữ quyền điều khiển màn hình của phiên.
+    #[serde(default)]
+    pub holder: VmDisplayLeaseHolder,
 }
 
 // ---- G6 agent-vm · Dọn máy ảo mồ côi ----

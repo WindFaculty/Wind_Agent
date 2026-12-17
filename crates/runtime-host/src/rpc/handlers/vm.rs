@@ -127,7 +127,7 @@ async fn status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 async fn stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmStopParams = parse(params)?;
     let state = ctx.state();
-    let _actor = require_session(state, &params.session_id).await?;
+    let actor = require_session(state, &params.session_id).await?;
     let _resources = state
         .vm
         .stop_autoscale_and_lock(params.session_id.as_str())
@@ -145,6 +145,8 @@ async fn stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     .await
     .map_err(|_| ErrorCode::Internal)?
     .map_err(vm_error)?;
+    state.vm.display().reset_lease(params.session_id.as_str());
+    actor.session.set_gui_input_blocked(None);
     to_value(VmStopResult {
         session_id: params.session_id,
         state: protocol_state(st.state),
@@ -154,7 +156,7 @@ async fn stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 async fn kill(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmKillParams = parse(params)?;
     let state = ctx.state();
-    let _actor = require_session(state, &params.session_id).await?;
+    let actor = require_session(state, &params.session_id).await?;
     let _resources = state
         .vm
         .stop_autoscale_and_lock(params.session_id.as_str())
@@ -165,6 +167,8 @@ async fn kill(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .await
         .map_err(|_| ErrorCode::Internal)?
         .map_err(vm_error)?;
+    state.vm.display().reset_lease(params.session_id.as_str());
+    actor.session.set_gui_input_blocked(None);
     to_value(VmKillResult {
         session_id: params.session_id,
         state: protocol_state(st.state),
@@ -338,7 +342,7 @@ async fn resources_set(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rp
 async fn set_network(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmSetNetworkParams = parse(params)?;
     let state = ctx.state();
-    let _actor = require_session(state, &params.session_id).await?;
+    let actor = require_session(state, &params.session_id).await?;
     let mgr = manager(state);
     let sid = params.session_id.as_str().to_string();
     let preset = match params.preset {
@@ -370,6 +374,12 @@ async fn set_network(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             .map_err(|_| ErrorCode::Internal)?
             .map_err(vm_error)?
     };
+    state
+        .vm
+        .display()
+        .set_network(params.session_id.as_str(), preset);
+    state.vm.display().reset_lease(params.session_id.as_str());
+    actor.session.set_gui_input_blocked(None);
     if st.state == windagent_vm::VmState::Running {
         state
             .vm
@@ -451,8 +461,9 @@ async fn resolve_conflict(ctx: Arc<HostContext>, params: Value) -> HandlerResult
 async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmDeleteParams = parse(params)?;
     let state = ctx.state();
-    let _actor = require_session(state, &params.session_id).await?;
+    let actor = require_session(state, &params.session_id).await?;
     state.vm.cleanup_session(params.session_id.as_str()).await;
+    actor.session.set_gui_input_blocked(None);
     let mgr = manager(state);
     let sid = params.session_id.as_str().to_string();
     let delete_data = params.delete_data;

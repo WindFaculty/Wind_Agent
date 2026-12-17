@@ -28,6 +28,7 @@ import type {
   SessionUpdate,
   TurnState,
   VersionToken,
+  VmDisplayLeaseHolder,
   VmFeature,
   VmFeatureName,
 } from "../../generated/protocol";
@@ -87,6 +88,7 @@ interface MockSession {
   vmAutoscaleCpu?: boolean;
   vmAutoscaleMemory?: boolean;
   vmGui?: boolean;
+  vmNetwork?: "default" | "proxy_only" | "offline";
 }
 
 interface MockStream {
@@ -121,7 +123,15 @@ interface MockState {
   changesets: Map<string, MockChangeSet>;
   blobs: Map<string, string | Uint8Array>;
   browserRuns: Map<string, MockBrowserRun>;
-  vmDisplays: Map<string, { wsUrl: string; guestConnected: boolean; viewerConnected: boolean }>;
+  vmDisplays: Map<
+    string,
+    {
+      wsUrl: string;
+      guestConnected: boolean;
+      viewerConnected: boolean;
+      holder: VmDisplayLeaseHolder;
+    }
+  >;
   vmGuiTemplate: "missing" | "building" | "ready";
   settings: HostSettings;
   providers: ProviderInfo[];
@@ -1633,6 +1643,12 @@ export function createMockHost(): HostClient {
     };
   }
 
+  let displayTicket = 0;
+  const nextDisplayTicket = (): string => {
+    displayTicket += 1;
+    return "b".repeat(60) + displayTicket.toString(16).padStart(4, "0").slice(-4);
+  };
+
   const handlers: {
     [M in Method]?: (
       params: MethodTypes[M]["params"],
@@ -1828,6 +1844,7 @@ export function createMockHost(): HostClient {
               vmAutoscaleCpu: true,
               vmAutoscaleMemory: true,
               vmGui: params.vm.gui ?? false,
+              vmNetwork: params.vm.network ?? "default",
             }
           : {}),
       });
@@ -2603,8 +2620,16 @@ export function createMockHost(): HostClient {
       return { accepted: true };
     },
     // --- hết V6-B.
-    "vm/stop": ({ session_id }) => ({ session_id, state: "stopped" as const }),
-    "vm/kill": ({ session_id }) => ({ session_id, state: "stopped" as const }),
+    "vm/stop": ({ session_id }) => {
+      const display = state.vmDisplays.get(session_id);
+      if (display) display.holder = "agent";
+      return { session_id, state: "stopped" as const };
+    },
+    "vm/kill": ({ session_id }) => {
+      const display = state.vmDisplays.get(session_id);
+      if (display) display.holder = "agent";
+      return { session_id, state: "stopped" as const };
+    },
     "vm/resize": ({ session_id }) => ({ session_id, state: "stopped" as const }),
     "vm/resources": ({ session_id }) => vmResourcesView(session_id),
     "vm/resources_set": ({
@@ -2653,7 +2678,11 @@ export function createMockHost(): HostClient {
       }
       return vmResourcesView(session_id);
     },
-    "vm/set_network": ({ session_id }) => ({ session_id, state: "stopped" as const }),
+    "vm/set_network": ({ session_id, preset }) => {
+      const session = state.sessions.get(session_id);
+      if (session) session.vmNetwork = preset;
+      return { session_id, state: "stopped" as const };
+    },
     // --- G6 D2 (màn hình trực tiếp): giả lập relay đã có guest nối sẵn.
     "vm/display_open": ({ session_id }) => {
       const session = state.sessions.get(session_id);
@@ -2671,21 +2700,34 @@ export function createMockHost(): HostClient {
           { code: "invalid_params" },
         );
       }
+      if ((session.vmNetwork ?? "default") !== "default") {
+        throw mockError(
+          "Không mở được màn hình máy ảo: preset mạng hiện tại không phải Default nên guest không nối ngược về cổng màn hình được. Hãy đổi sang preset Default (Internet mở, chặn LAN).",
+          { code: "invalid_params" },
+        );
+      }
       const existing = state.vmDisplays.get(session_id);
       if (existing) {
         return {
           session_id,
           ws_url: existing.wsUrl,
           state: existing.guestConnected ? ("connected" as const) : ("starting" as const),
+          holder: existing.holder,
         };
       }
       const display = {
-        wsUrl: `ws://127.0.0.1:5901/?token=${"a".repeat(64)}`,
+        wsUrl: `ws://127.0.0.1:5901/?token=${nextDisplayTicket()}`,
         guestConnected: true,
         viewerConnected: true,
+        holder: "agent" as VmDisplayLeaseHolder,
       };
       state.vmDisplays.set(session_id, display);
-      return { session_id, ws_url: display.wsUrl, state: "connected" as const };
+      return {
+        session_id,
+        ws_url: display.wsUrl,
+        state: "connected" as const,
+        holder: display.holder,
+      };
     },
     "vm/display_close": ({ session_id }) => {
       state.vmDisplays.delete(session_id);
@@ -2697,7 +2739,26 @@ export function createMockHost(): HostClient {
         session_id,
         guest_connected: display?.guestConnected ?? false,
         viewer_connected: display?.viewerConnected ?? false,
+        holder: display?.holder ?? "agent",
       };
+    },
+    "vm/display_ticket": ({ session_id }) => {
+      const display = state.vmDisplays.get(session_id);
+      if (!display) {
+        throw mockError("Màn hình máy ảo chưa mở.", { code: "invalid_params" });
+      }
+      display.wsUrl = `ws://127.0.0.1:5901/?token=${nextDisplayTicket()}`;
+      return { ws_url: display.wsUrl };
+    },
+    "vm/display_lease": ({ session_id, holder }) => {
+      const display = state.vmDisplays.get(session_id);
+      if (!display) {
+        throw mockError("Phiên này không có màn hình máy ảo đang gắn.", {
+          code: "invalid_params",
+        });
+      }
+      display.holder = holder;
+      return { session_id, holder };
     },
     // --- hết G6 D2.
     // --- G6 agent-vm: P3 vm/orphans, P4 vm/gui_template (Missing → Building → Ready).
@@ -2776,7 +2837,10 @@ export function createMockHost(): HostClient {
       conflicts: [],
     }),
     "vm/export": ({ session_id }) => ({ session_id, files_changed: 0 }),
-    "vm/delete": () => ({ ok: true, state: "not_created" as const }),
+    "vm/delete": ({ session_id }) => {
+      state.vmDisplays.delete(session_id);
+      return { ok: true, state: "not_created" as const };
+    },
     "vm/log": () => ({ lines: [] }),
     "vm/resolve_conflict": ({ session_id, path }) => ({
       session_id,
