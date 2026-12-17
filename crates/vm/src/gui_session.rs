@@ -44,6 +44,10 @@ pub const GUI_SCRIPT_EXIT_CUA: i32 = 85;
 pub fn gui_exec_env() -> Vec<(String, String)> {
     [
         ("DISPLAY", GUI_DISPLAY),
+        // Locale UTF-8: ở locale C, GLib/GTK không chuyển được argv/chữ có
+        // dấu (đã đo: `zenity --text=Nhập tên` thoát ngay).
+        ("LANG", "C.UTF-8"),
+        ("LC_ALL", "C.UTF-8"),
         ("XDG_RUNTIME_DIR", GUI_RUNTIME_DIR),
         ("DBUS_SESSION_BUS_ADDRESS", GUI_DBUS_ADDRESS),
         ("GTK_MODULES", "gail:atk-bridge"),

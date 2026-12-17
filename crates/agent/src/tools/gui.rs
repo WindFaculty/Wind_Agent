@@ -46,6 +46,86 @@ const DRIVER_TOOL_NAMES: [&str; 12] = [
     "bring_to_front",
 ];
 
+/// Tool cua-driver nhận tham số `session`. Snapshot (`element_token`) thuộc
+/// về session đã đọc nó, còn mỗi lời gọi CLI không đặt tên là một session
+/// riêng kết thúc cùng lời gọi (đã đo trên VM: `stale_element_token`), nên
+/// mọi lời gọi của một phiên WindAgent phải mang cùng nhãn.
+const DRIVER_SESSION_TOOLS: &[&str] = &[
+    "get_window_state",
+    "click",
+    "double_click",
+    "right_click",
+    "type_text",
+    "press_key",
+    "hotkey",
+    "scroll",
+    "set_value",
+];
+
+/// Nhãn session cua-driver ổn định cho một phiên WindAgent: `wa-` + tối đa
+/// 24 ký tự chữ/số thường của id phiên.
+#[must_use]
+pub fn driver_session_label(session_id: &str) -> String {
+    let body: String = session_id
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .take(24)
+        .collect();
+    if body.is_empty() {
+        "wa-session".to_string()
+    } else {
+        format!("wa-{body}")
+    }
+}
+
+/// Thêm `session` vào tham số của tool nhận nó (giữ nguyên tool khác).
+#[must_use]
+pub fn with_driver_session(tool: &str, args: &Value, label: &str) -> Value {
+    let mut args = args.clone();
+    if DRIVER_SESSION_TOOLS.contains(&tool)
+        && let Value::Object(map) = &mut args
+    {
+        map.insert("session".to_string(), Value::String(label.to_string()));
+    }
+    args
+}
+
+/// Tool cua-driver nhận `delivery_mode`.
+const DRIVER_DELIVERY_TOOLS: &[&str] = &[
+    "click",
+    "double_click",
+    "right_click",
+    "type_text",
+    "press_key",
+    "hotkey",
+    "scroll",
+    "set_value",
+    "bring_to_front",
+];
+
+/// Tham số thử lại với `delivery_mode:"foreground"` khi driver từ chối vì
+/// không có đường nhập nền và khuyên foreground; `None` nếu không áp dụng.
+#[must_use]
+pub fn foreground_retry_args(tool: &str, args: &Value, stdout: &str) -> Option<Value> {
+    if !DRIVER_DELIVERY_TOOLS.contains(&tool) || args.get("delivery_mode").is_some() {
+        return None;
+    }
+    let reply: Value = serde_json::from_str(stdout.trim()).ok()?;
+    let recommended = reply
+        .pointer("/escalation/recommended")
+        .and_then(Value::as_str);
+    if reply.get("code").and_then(Value::as_str) != Some("background_unavailable")
+        && recommended != Some("foreground")
+    {
+        return None;
+    }
+    let mut args = args.clone();
+    args.as_object_mut()?
+        .insert("delivery_mode".to_string(), json!("foreground"));
+    Some(args)
+}
+
 /// Mã hóa base64 chuẩn (có padding) — không thêm crate chỉ cho một hàm.
 fn base64_encode(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -310,8 +390,9 @@ async fn run_driver(
     tool: &str,
     args: &Value,
 ) -> Result<DriverRun, String> {
+    let args = with_driver_session(tool, args, &driver_session_label(ctx.session.id().as_str()));
     let request = VmExecRequest {
-        command: driver_call_command(tool, args),
+        command: driver_call_command(tool, &args),
         cwd_host: ctx.workspace.display_root().to_path_buf(),
         timeout: GUI_DRIVER_TIMEOUT,
         session_id: ctx.session.id().clone(),
@@ -1090,12 +1171,28 @@ async fn execute_act(ctx: &ToolContext, args: Value) -> ToolOutcome {
         return ToolOutcome::error(HOST_ONLY_MESSAGE);
     };
 
-    let run = match run_driver(ctx, &vm, call.tool, &call.args).await {
+    let mut run = match run_driver(ctx, &vm, call.tool, &call.args).await {
         Ok(run) => run,
         Err(message) => return ToolOutcome::error(message),
     };
     if let Some(outcome) = driver_cancelled_or_timed_out(&run) {
         return outcome;
+    }
+    let mut foreground_retry = false;
+    if !driver_ok(&run)
+        && let Some(args) = foreground_retry_args(call.tool, &call.args, &run.stdout)
+    {
+        // Xvfb không có đường nhập nền (đã đo: press_key trả
+        // `background_unavailable`); máy ảo là màn hình riêng của phiên nên
+        // thử lại một lần ở chế độ foreground như driver khuyên.
+        run = match run_driver(ctx, &vm, call.tool, &args).await {
+            Ok(run) => run,
+            Err(message) => return ToolOutcome::error(message),
+        };
+        if let Some(outcome) = driver_cancelled_or_timed_out(&run) {
+            return outcome;
+        }
+        foreground_retry = true;
     }
     if !driver_ok(&run) {
         if is_driver_not_ready(&run) {
@@ -1131,6 +1228,9 @@ async fn execute_act(ctx: &ToolContext, args: Value) -> ToolOutcome {
             "result": driver_result,
         },
     });
+    if foreground_retry {
+        payload["delivery"]["mode"] = json!("foreground");
+    }
     if call.verify {
         match verify_act(ctx, &vm, &call).await {
             VerifyOutcome::Cancelled => return ToolOutcome::cancelled(),
@@ -1898,6 +1998,48 @@ mod tests {
             2,
             "không được gọi VM khi tham số sai"
         );
+    }
+
+    #[test]
+    fn thu_lai_foreground_khi_driver_bao_background_unavailable() {
+        let refused = r#"{"code":"background_unavailable","effect":"refused","escalation":{"recommended":"foreground"}}"#;
+        let args = foreground_retry_args("press_key", &json!({"pid": 1, "key": "Escape"}), refused)
+            .expect("phải thử lại");
+        assert_eq!(args["delivery_mode"], json!("foreground"));
+        assert!(foreground_retry_args("list_windows", &json!({}), refused).is_none());
+        assert!(
+            foreground_retry_args(
+                "press_key",
+                &json!({"delivery_mode": "foreground"}),
+                refused
+            )
+            .is_none(),
+            "không thử lại vô hạn"
+        );
+        assert!(foreground_retry_args("press_key", &json!({}), r#"{"code":"other"}"#).is_none());
+        assert!(foreground_retry_args("press_key", &json!({}), "không phải JSON").is_none());
+    }
+
+    #[test]
+    fn session_cua_driver_chi_gan_cho_tool_nhan_no_va_on_dinh_theo_phien() {
+        let label = driver_session_label("3F2a-9b_C1/xyz");
+        assert_eq!(label, "wa-3f2a9bc1xyz");
+        assert_eq!(driver_session_label("---"), "wa-session");
+        assert_eq!(driver_session_label(&"a".repeat(80)).len(), 3 + 24);
+        for tool in [
+            "get_window_state",
+            "click",
+            "type_text",
+            "press_key",
+            "set_value",
+        ] {
+            let args = with_driver_session(tool, &json!({"pid": 1}), &label);
+            assert_eq!(args["session"], json!(label), "{tool}");
+        }
+        for tool in ["list_windows", "launch_app", "bring_to_front"] {
+            let args = with_driver_session(tool, &json!({"pid": 1}), &label);
+            assert!(args.get("session").is_none(), "{tool} không nhận session");
+        }
     }
 
     #[tokio::test]

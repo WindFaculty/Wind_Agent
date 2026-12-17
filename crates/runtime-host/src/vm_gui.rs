@@ -201,7 +201,7 @@ mod tests {
         fn start_service<'a>(
             &'a self,
             _session_id: &'a str,
-            name: &'a str,
+            _name: &'a str,
             script: &'a str,
         ) -> BoxFuture<'a, Result<(), String>> {
             self.start_calls.fetch_add(1, Ordering::SeqCst);
