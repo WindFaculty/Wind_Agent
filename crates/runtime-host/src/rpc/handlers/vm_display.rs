@@ -27,7 +27,7 @@ use crate::rpc::Router;
 use crate::vm::VmOperationError;
 use crate::vm_display::{
     DISPLAY_DEFAULT_HEIGHT, DISPLAY_DEFAULT_WIDTH, DISPLAY_SERVICE_NAME, DisplayLeaseHolder,
-    HUMAN_CONTROLS_REASON, display_guest_script,
+    HUMAN_CONTROLS_REASON, display_guest_script, display_needs_reopen,
 };
 use crate::vm_gui::GuiSessionState;
 
@@ -181,7 +181,21 @@ async fn display_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rpc
     // Tuần tự hóa toàn bộ open/close/lease/ticket theo phiên: khóa giữ từ lúc
     // mở relay tới khi start dịch vụ xong để close không chen giữa.
     let _ops = display.lock_ops(&sid).await;
-    let was_open = display.is_open(&sid);
+    let mut was_open = display.is_open(&sid);
+    let guest_connected = display.status(&sid).guest_connected;
+    if was_open && !guest_connected {
+        // Relay cũ còn mở nhưng guest chưa nối: nếu dịch vụ màn hình đã chết
+        // thì đóng relay để mở lại từ đầu với token guest mới và start lại.
+        let service_running = state
+            .vm
+            .service_running(&sid, DISPLAY_SERVICE_NAME)
+            .await
+            .map_err(vm_operation_error)?;
+        if display_needs_reopen(was_open, guest_connected, service_running) {
+            display.close_locked(&sid).await;
+            was_open = false;
+        }
+    }
     let opened = display
         .open_locked(&sid)
         .await

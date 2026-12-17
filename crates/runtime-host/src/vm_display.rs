@@ -62,6 +62,8 @@ const GUEST_PREFACE_PREFIX: &str = "WAVNC1 ";
 const GUEST_PREFACE_MAX_BYTES: usize = 128;
 const IO_BUFFER_BYTES: usize = 16 * 1024;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(50);
+/// Số peer tối đa được phép xác thực preface đồng thời.
+const MAX_GUEST_AUTH_PENDING: u64 = 8;
 
 const REASON_REPLACED: &str = "Đã có viewer mới thay thế.";
 const REASON_GUEST_GONE: &str = "Máy ảo đã ngắt kết nối màn hình.";
@@ -147,6 +149,17 @@ done
         port = screen_port,
     );
     script
+}
+
+/// Relay đang mở nhưng guest chưa nối và dịch vụ màn hình không chạy: relay
+/// cũ đã hỏng, cần đóng để mở lại từ đầu (token guest mới, start dịch vụ).
+#[must_use]
+pub(crate) fn display_needs_reopen(
+    was_open: bool,
+    guest_connected: bool,
+    service_running: bool,
+) -> bool {
+    was_open && !guest_connected && !service_running
 }
 
 /// Thông tin trả về khi mở màn hình (`vm/display_open`).
@@ -246,6 +259,7 @@ impl DisplayHub {
         preferred_port: Option<u16>,
         root_workload: bool,
     ) -> std::io::Result<u16> {
+        let _guard = self.lock_ops(session_id).await;
         let listener = match preferred_port.filter(|port| *port != 0) {
             Some(port) => match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
                 Ok(listener) => listener,
@@ -262,6 +276,7 @@ impl DisplayHub {
             inner: StdMutex::new(DisplayInner::default()),
             guest_id: AtomicU64::new(0),
             guest_claim: AtomicU64::new(0),
+            auth_pending: AtomicU64::new(0),
             viewer_id: AtomicU64::new(0),
             next_guest_id: AtomicU64::new(0),
             next_viewer_id: AtomicU64::new(0),
@@ -499,7 +514,15 @@ impl DisplayHub {
         let Some(session) = self.session(session_id) else {
             return Err("Phiên này không có màn hình máy ảo đang gắn.".to_string());
         };
-        session.set_lease(holder);
+        {
+            let mut inner = session.lock();
+            // Màn hình đã đóng: chỉ trả quyền về agent (idempotent để UI
+            // trả quyền không lỗi); giành quyền khi chưa mở là lỗi.
+            if inner.ws.is_none() && holder != DisplayLeaseHolder::Agent {
+                return Err("Màn hình máy ảo chưa mở.".to_string());
+            }
+            inner.lease = holder;
+        }
         Ok(holder)
     }
 
@@ -564,8 +587,10 @@ struct DisplaySession {
     network: StdMutex<windagent_vm::VmNetworkPreset>,
     inner: StdMutex<DisplayInner>,
     guest_id: AtomicU64,
-    /// Id của peer guest đang giữ suất (đang xác thực hoặc đã nối).
+    /// Id của peer guest đã xác thực và đang giữ suất kết nối.
     guest_claim: AtomicU64,
+    /// Số peer đang xác thực preface đồng thời (giới hạn chống chiếm suất).
+    auth_pending: AtomicU64,
     viewer_id: AtomicU64,
     next_guest_id: AtomicU64,
     next_viewer_id: AtomicU64,
@@ -730,6 +755,17 @@ struct GuestConn {
     _guard: ConnGuard,
 }
 
+/// Gỡ đếm số peer đang xác thực khi tác vụ kết thúc (kể cả lỗi/hủy).
+struct AuthGuard {
+    session: Arc<DisplaySession>,
+}
+
+impl Drop for AuthGuard {
+    fn drop(&mut self) {
+        self.session.auth_pending.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 async fn accept_loop(session: Arc<DisplaySession>, cancel: CancellationToken) {
     loop {
         let accepted = tokio::select! {
@@ -747,18 +783,19 @@ async fn accept_loop(session: Arc<DisplaySession>, cancel: CancellationToken) {
             continue;
         }
         let _ = stream.set_nodelay(true);
-        let id = session.next_guest_id.fetch_add(1, Ordering::Relaxed) + 1;
-        if session
-            .guest_claim
-            .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            // Đã có một peer guest (đang xác thực hoặc đã nối): chỉ một peer.
+        let pending = session.auth_pending.fetch_add(1, Ordering::AcqRel) + 1;
+        if pending > MAX_GUEST_AUTH_PENDING {
+            session.auth_pending.fetch_sub(1, Ordering::AcqRel);
+            // Quá nhiều peer đang chờ xác thực: đóng ngay, không giữ suất.
             continue;
         }
+        let id = session.next_guest_id.fetch_add(1, Ordering::Relaxed) + 1;
         let session_auth = Arc::clone(&session);
         let cancel_auth = cancel.clone();
         tokio::spawn(async move {
+            let _auth_guard = AuthGuard {
+                session: Arc::clone(&session_auth),
+            };
             let mut stream = stream;
             let authenticated = match session_auth.expected_guest_token() {
                 Some(expected) => {
@@ -773,12 +810,14 @@ async fn accept_loop(session: Arc<DisplaySession>, cancel: CancellationToken) {
                 None => false,
             };
             if !authenticated || cancel_auth.is_cancelled() {
-                let _ = session_auth.guest_claim.compare_exchange(
-                    id,
-                    0,
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                );
+                return;
+            }
+            if session_auth
+                .guest_claim
+                .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+            {
+                // Đã có guest khác xác thực xong và đang giữ suất: đóng peer mới.
                 return;
             }
             let guard = ConnGuard {
@@ -984,28 +1023,32 @@ async fn bridge(
     end
 }
 
-/// Bộ lọc luồng RFB client→server: luôn chuyển 14 byte bắt tay
-/// (12 byte ProtocolVersion + 1 byte chọn security None + 1 byte ClientInit);
-/// sau đó phân tích thông điệp theo loại (0, 2, 3, 4, 5, 6) kể cả khi bị cắt
-/// giữa các frame WebSocket. Khi agent giữ quyền điều khiển, bỏ KeyEvent (4),
-/// PointerEvent (5), ClientCutText (6); vẫn chuyển SetPixelFormat (0),
-/// SetEncodings (2), FramebufferUpdateRequest (3). Khi người dùng giữ quyền,
-/// mọi thông điệp được chuyển nguyên vẹn.
+/// Bộ lọc luồng RFB client→server: kiểm nội dung 14 byte bắt tay
+/// (12 byte ProtocolVersion phải là `RFB 003.008\n` hoặc `RFB 003.007\n`,
+/// byte 13 phải chọn security None (`1`), byte 14 là ClientInit shared flag),
+/// sai bất kỳ byte nào thì đóng kết nối bất kể lease; sau đó phân tích thông
+/// điệp theo loại (0, 2, 3, 4, 5, 6) kể cả khi bị cắt giữa các frame
+/// WebSocket. Khi agent giữ quyền điều khiển, bỏ KeyEvent (4), PointerEvent
+/// (5), ClientCutText (6); vẫn chuyển SetPixelFormat (0), SetEncodings (2),
+/// FramebufferUpdateRequest (3). Khi người dùng giữ quyền, mọi thông điệp
+/// được chuyển nguyên vẹn (trừ bắt tay hỏng vẫn bị từ chối).
 #[derive(Debug, Clone)]
 struct RfbClientFilter {
-    handshake_left: u8,
+    handshake: Vec<u8>,
     header: Vec<u8>,
     body_left: usize,
     forward_body: bool,
     desynced: bool,
 }
 
-const RFB_HANDSHAKE_BYTES: u8 = 14;
+const RFB_HANDSHAKE_BYTES: usize = 14;
+const RFB_PROTOCOL_VERSIONS: [&[u8; 12]; 2] = [b"RFB 003.008\n", b"RFB 003.007\n"];
+const RFB_SECURITY_NONE: u8 = 1;
 
 impl Default for RfbClientFilter {
     fn default() -> Self {
         Self {
-            handshake_left: RFB_HANDSHAKE_BYTES,
+            handshake: Vec::new(),
             header: Vec::new(),
             body_left: 0,
             forward_body: true,
@@ -1019,11 +1062,26 @@ impl RfbClientFilter {
         let mut out = Vec::with_capacity(bytes.len());
         let mut index = 0;
         while index < bytes.len() {
-            if self.handshake_left > 0 {
-                let take = usize::from(self.handshake_left).min(bytes.len() - index);
-                out.extend_from_slice(&bytes[index..index + take]);
-                index += take;
-                self.handshake_left -= u8::try_from(take).map_err(|_| ())?;
+            if self.handshake.len() < RFB_HANDSHAKE_BYTES {
+                let position = self.handshake.len();
+                let byte = bytes[index];
+                let valid = match position {
+                    0..12 => RFB_PROTOCOL_VERSIONS
+                        .iter()
+                        .any(|version| version[position] == byte),
+                    12 => byte == RFB_SECURITY_NONE,
+                    // Byte 14 là ClientInit (shared flag): chuyển tiếp nguyên vẹn.
+                    _ => true,
+                };
+                if !valid {
+                    return Err(());
+                }
+                // Bắt tay RFB là tương tác (client gửi version rồi chờ server
+                // trả danh sách security): chuyển tiếp ngay từng byte đã kiểm,
+                // không gom đủ 14 byte. Byte sai bị từ chối trước khi đi tiếp.
+                self.handshake.push(byte);
+                out.push(byte);
+                index += 1;
                 continue;
             }
             if self.desynced {
@@ -1307,19 +1365,20 @@ mod tests {
         }
         wait_status(&hub, "s1", |status| status.viewer_connected).await;
 
-        // Người dùng giữ quyền điều khiển: byte client→server đi nguyên vẹn.
+        // Người dùng giữ quyền điều khiển: luồng RFB hợp lệ đi nguyên vẹn.
         hub.set_lease("s1", DisplayLeaseHolder::Human)
             .await
             .expect("lease human");
-        ws.send(WsMessage::Binary(b"client-key".to_vec().into()))
+        let payload = concat(&[&rfb_handshake(), &key_event()]);
+        ws.send(WsMessage::Binary(payload.clone().into()))
             .await
             .expect("ws gửi ngược");
-        let mut reply = [0u8; 10];
+        let mut reply = vec![0u8; payload.len()];
         timeout(Duration::from_secs(3), guest.read_exact(&mut reply))
             .await
             .expect("hạn nhận phản hồi")
             .expect("guest đọc phản hồi");
-        assert_eq!(&reply, b"client-key");
+        assert_eq!(reply, payload);
 
         hub.close("s1").await;
         assert_eq!(hub.status("s1"), DisplayStatus::default());
@@ -1720,6 +1779,20 @@ mod tests {
             Some(windagent_vm::VmNetworkPreset::Offline)
         );
         assert_eq!(hub.lease("s1"), DisplayLeaseHolder::Agent);
+        // Màn hình chưa mở: giành quyền bị từ chối, trả quyền về agent vẫn Ok.
+        assert_eq!(
+            hub.set_lease("s1", DisplayLeaseHolder::Human)
+                .await
+                .expect_err("màn hình chưa mở"),
+            "Màn hình máy ảo chưa mở."
+        );
+        assert_eq!(
+            hub.set_lease("s1", DisplayLeaseHolder::Agent)
+                .await
+                .expect("agent idempotent"),
+            DisplayLeaseHolder::Agent
+        );
+        hub.open("s1").await.expect("open");
         assert_eq!(
             hub.set_lease("s1", DisplayLeaseHolder::Human)
                 .await
@@ -1727,10 +1800,22 @@ mod tests {
             DisplayLeaseHolder::Human
         );
         assert_eq!(hub.lease("s1"), DisplayLeaseHolder::Human);
-        hub.open("s1").await.expect("open");
         hub.close("s1").await;
         assert_eq!(hub.lease("s1"), DisplayLeaseHolder::Agent);
+        assert!(
+            hub.set_lease("s1", DisplayLeaseHolder::Human)
+                .await
+                .is_err(),
+            "đã đóng màn hình thì không giành quyền được"
+        );
+        assert_eq!(
+            hub.set_lease("s1", DisplayLeaseHolder::Agent)
+                .await
+                .expect("trả quyền khi đã đóng vẫn Ok"),
+            DisplayLeaseHolder::Agent
+        );
 
+        hub.open("s1").await.expect("open 2");
         hub.set_lease("s1", DisplayLeaseHolder::Human)
             .await
             .expect("set 2");
@@ -1741,7 +1826,180 @@ mod tests {
                 .await
                 .is_err()
         );
+        assert!(
+            hub.set_lease("s1", DisplayLeaseHolder::Agent)
+                .await
+                .is_err()
+        );
         assert!(hub.ticket("s1").await.is_err());
+    }
+
+    #[test]
+    fn rfb_filter_kiem_noi_dung_bat_tay_va_tu_choi_cai_khong_hop_le() {
+        // Bắt tay tương tác: 12 byte version phải đi ngay, không chờ đủ 14 byte.
+        let mut interactive = RfbClientFilter::default();
+        assert_eq!(
+            interactive.push(b"RFB 003.008\n", false).expect("version"),
+            b"RFB 003.008\n".to_vec()
+        );
+        assert_eq!(interactive.push(&[1], false).expect("security"), vec![1]);
+        assert_eq!(interactive.push(&[1], false).expect("client init"), vec![1]);
+        // 3.8 hợp lệ cắt từng byte; 3.007 cũng chấp nhận.
+        for version in [b"RFB 003.008\n".as_slice(), b"RFB 003.007\n".as_slice()] {
+            let mut stream = version.to_vec();
+            stream.push(1); // security None
+            stream.push(1); // ClientInit shared
+            stream.extend_from_slice(&framebuffer_request());
+            let mut filter = RfbClientFilter::default();
+            let mut out = Vec::new();
+            for byte in &stream {
+                out.extend_from_slice(
+                    &filter
+                        .push(std::slice::from_ref(byte), false)
+                        .expect("bắt tay hợp lệ"),
+                );
+            }
+            assert_eq!(out, stream);
+        }
+
+        // Security type khác None (2 = VNC auth) bị từ chối bất kể lease.
+        let mut wrong_security = rfb_handshake();
+        wrong_security[12] = 2;
+        for allow_input in [false, true] {
+            assert!(
+                RfbClientFilter::default()
+                    .push(&wrong_security, allow_input)
+                    .is_err(),
+                "security 2 phải bị từ chối (allow_input={allow_input})"
+            );
+        }
+
+        // Phiên bản rác / không hỗ trợ bị từ chối.
+        let mut wrong_version = rfb_handshake();
+        wrong_version[..12].copy_from_slice(b"RFB 003.003\n");
+        assert!(
+            RfbClientFilter::default()
+                .push(&wrong_version, true)
+                .is_err()
+        );
+        let mut garbage = b"KHONG-PHAI-RFB".to_vec();
+        garbage.push(1);
+        garbage.push(1);
+        assert!(RfbClientFilter::default().push(&garbage, false).is_err());
+
+        // Lỗi giữa chừng khi bắt tay bị cắt nhiều frame.
+        let mut filter = RfbClientFilter::default();
+        assert!(filter.push(b"RFB 003.008\n", true).is_ok());
+        assert!(filter.push(&[2, 1], true).is_err());
+    }
+
+    #[tokio::test]
+    async fn dong_relay_hoi_song_roi_mo_lai_doi_token_guest() {
+        assert!(!display_needs_reopen(false, false, false));
+        assert!(display_needs_reopen(true, false, false));
+        assert!(!display_needs_reopen(true, true, false));
+        assert!(!display_needs_reopen(true, false, true));
+
+        let hub = DisplayHub::new();
+        let screen_port = hub.bind_session("s1", None, true).await.expect("bind");
+        let first = hub.open("s1").await.expect("open");
+        assert!(hub.is_open("s1"));
+        hub.close("s1").await;
+        assert!(!hub.is_open("s1"));
+        let second = hub.open("s1").await.expect("open lại");
+        assert!(hub.is_open("s1"));
+        assert_ne!(
+            second.guest_token, first.guest_token,
+            "mở lại phải sinh token guest mới"
+        );
+
+        // Token guest cũ không còn dùng được.
+        let mut old = TcpStream::connect((Ipv4Addr::LOCALHOST, screen_port))
+            .await
+            .expect("kết nối token cũ");
+        old.write_all(format!("WAVNC1 {}\n", first.guest_token).as_bytes())
+            .await
+            .expect("gửi preface cũ");
+        let mut byte = [0u8; 1];
+        let read = timeout(Duration::from_secs(2), old.read(&mut byte))
+            .await
+            .expect("hạn đọc");
+        match read {
+            Ok(0) | Err(_) => {}
+            Ok(n) => panic!("preface với token cũ phải bị đóng, nhận {n} byte"),
+        }
+        wait_status(&hub, "s1", |status| !status.guest_connected).await;
+
+        let _guest = connect_guest(screen_port, &second.guest_token).await;
+        wait_status(&hub, "s1", |status| status.guest_connected).await;
+        hub.unregister_session("s1").await;
+    }
+
+    #[tokio::test]
+    async fn peer_im_lang_khong_chan_tunnel_that_gui_preface_dung_ngay_sau() {
+        let hub = DisplayHub::new();
+        let screen_port = hub.bind_session("s1", None, true).await.expect("bind");
+        let opened = hub.open("s1").await.expect("open");
+
+        let silent = TcpStream::connect((Ipv4Addr::LOCALHOST, screen_port))
+            .await
+            .expect("peer im lặng");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        let _guest = connect_guest(screen_port, &opened.guest_token).await;
+        wait_status(&hub, "s1", |status| status.guest_connected).await;
+        drop(silent);
+        hub.unregister_session("s1").await;
+    }
+
+    #[tokio::test]
+    async fn qua_gioi_han_peer_cho_xac_thuc_thi_bi_dong_ngay() {
+        let hub = DisplayHub::new();
+        let screen_port = hub.bind_session("s1", None, true).await.expect("bind");
+        let _opened = hub.open("s1").await.expect("open");
+        let mut silent = Vec::new();
+        for _ in 0..MAX_GUEST_AUTH_PENDING {
+            silent.push(
+                TcpStream::connect((Ipv4Addr::LOCALHOST, screen_port))
+                    .await
+                    .expect("peer chờ"),
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let mut extra = TcpStream::connect((Ipv4Addr::LOCALHOST, screen_port))
+            .await
+            .expect("peer thứ chín");
+        let mut byte = [0u8; 1];
+        let read = timeout(Duration::from_secs(2), extra.read(&mut byte))
+            .await
+            .expect("hạn đọc peer thứ chín");
+        match read {
+            Ok(0) | Err(_) => {}
+            Ok(n) => panic!("peer quá giới hạn phải bị đóng, nhận {n} byte"),
+        }
+        drop(silent);
+        hub.unregister_session("s1").await;
+    }
+
+    #[tokio::test]
+    async fn bind_session_cho_khoa_thao_tac_cua_phien() {
+        let hub = Arc::new(DisplayHub::new());
+        let guard = hub.lock_ops("s1").await;
+        let hub2 = Arc::clone(&hub);
+        let mut task = tokio::spawn(async move { hub2.bind_session("s1", None, true).await });
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(
+            !task.is_finished(),
+            "bind_session phải chờ lock_ops của phiên"
+        );
+        drop(guard);
+        let port = timeout(Duration::from_secs(2), &mut task)
+            .await
+            .expect("hạn bind")
+            .expect("join")
+            .expect("bind");
+        assert_ne!(port, 0);
+        hub.unregister_session("s1").await;
     }
 
     #[tokio::test]

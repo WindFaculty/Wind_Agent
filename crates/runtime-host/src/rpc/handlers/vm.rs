@@ -84,6 +84,13 @@ fn vm_error(e: windagent_vm::VmError) -> ErrorCode {
     }
 }
 
+/// Đóng màn hình máy ảo và gỡ chặn điều khiển GUI khi VM dừng/bị kill/đổi
+/// mạng: relay và lease không được sống tiếp với một VM đã ngừng.
+async fn close_display_and_unblock(state: &HostState, actor: &SessionActor, session_id: &str) {
+    state.vm.close_display(session_id).await;
+    actor.session.set_gui_input_blocked(None);
+}
+
 fn vm_operation_rpc_error(error: VmOperationError) -> RpcError {
     eprintln!(
         "windagent-runtime-host: thao tác tài nguyên VM lỗi ({}): {}",
@@ -145,8 +152,7 @@ async fn stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     .await
     .map_err(|_| ErrorCode::Internal)?
     .map_err(vm_error)?;
-    state.vm.display().reset_lease(params.session_id.as_str());
-    actor.session.set_gui_input_blocked(None);
+    close_display_and_unblock(state, &actor, params.session_id.as_str()).await;
     to_value(VmStopResult {
         session_id: params.session_id,
         state: protocol_state(st.state),
@@ -167,8 +173,7 @@ async fn kill(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .await
         .map_err(|_| ErrorCode::Internal)?
         .map_err(vm_error)?;
-    state.vm.display().reset_lease(params.session_id.as_str());
-    actor.session.set_gui_input_blocked(None);
+    close_display_and_unblock(state, &actor, params.session_id.as_str()).await;
     to_value(VmKillResult {
         session_id: params.session_id,
         state: protocol_state(st.state),
@@ -378,8 +383,7 @@ async fn set_network(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .vm
         .display()
         .set_network(params.session_id.as_str(), preset);
-    state.vm.display().reset_lease(params.session_id.as_str());
-    actor.session.set_gui_input_blocked(None);
+    close_display_and_unblock(state, &actor, params.session_id.as_str()).await;
     if st.state == windagent_vm::VmState::Running {
         state
             .vm

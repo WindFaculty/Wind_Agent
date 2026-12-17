@@ -104,20 +104,15 @@ const DRIVER_DELIVERY_TOOLS: &[&str] = &[
     "bring_to_front",
 ];
 
-/// Tham số thử lại với `delivery_mode:"foreground"` khi driver từ chối vì
-/// không có đường nhập nền và khuyên foreground; `None` nếu không áp dụng.
+/// Tham số thử lại với `delivery_mode:"foreground"` khi driver từ chối với
+/// `code: "background_unavailable"`; `None` nếu không áp dụng.
 #[must_use]
 pub fn foreground_retry_args(tool: &str, args: &Value, stdout: &str) -> Option<Value> {
     if !DRIVER_DELIVERY_TOOLS.contains(&tool) || args.get("delivery_mode").is_some() {
         return None;
     }
     let reply: Value = serde_json::from_str(stdout.trim()).ok()?;
-    let recommended = reply
-        .pointer("/escalation/recommended")
-        .and_then(Value::as_str);
-    if reply.get("code").and_then(Value::as_str) != Some("background_unavailable")
-        && recommended != Some("foreground")
-    {
+    if reply.get("code").and_then(Value::as_str) != Some("background_unavailable") {
         return None;
     }
     let mut args = args.clone();
@@ -1175,6 +1170,11 @@ async fn execute_act(ctx: &ToolContext, args: Value) -> ToolOutcome {
         return ToolOutcome::error(HOST_ONLY_MESSAGE);
     };
 
+    // Kiểm lại quyền điều khiển ngay trước mỗi lần gọi driver thực hiện hành
+    // động (kể cả lần thử lại foreground): người dùng có thể giành quyền giữa chừng.
+    if let Err(reason) = gui_input_allowed(ctx) {
+        return ToolOutcome::error(reason);
+    }
     let mut run = match run_driver(ctx, &vm, call.tool, &call.args).await {
         Ok(run) => run,
         Err(message) => return ToolOutcome::error(message),
@@ -1186,6 +1186,9 @@ async fn execute_act(ctx: &ToolContext, args: Value) -> ToolOutcome {
     if !driver_ok(&run)
         && let Some(args) = foreground_retry_args(call.tool, &call.args, &run.stdout)
     {
+        if let Err(reason) = gui_input_allowed(ctx) {
+            return ToolOutcome::error(reason);
+        }
         // Xvfb không có đường nhập nền (đã đo: press_key trả
         // `background_unavailable`); máy ảo là màn hình riêng của phiên nên
         // thử lại một lần ở chế độ foreground như driver khuyên.
@@ -2021,6 +2024,15 @@ mod tests {
             "không thử lại vô hạn"
         );
         assert!(foreground_retry_args("press_key", &json!({}), r#"{"code":"other"}"#).is_none());
+        assert!(
+            foreground_retry_args(
+                "press_key",
+                &json!({}),
+                r#"{"escalation":{"recommended":"foreground"}}"#
+            )
+            .is_none(),
+            "chỉ thử lại khi code là background_unavailable"
+        );
         assert!(foreground_retry_args("press_key", &json!({}), "không phải JSON").is_none());
     }
 
@@ -2112,5 +2124,132 @@ mod tests {
             fake.commands().len() > 1,
             "đã trả quyền thì gui_act chạy lại"
         );
+    }
+
+    const RETRY_BLOCK_REASON: &str = "Người dùng đã giành quyền điều khiển màn hình.";
+
+    struct BlockOnFirstCallVm {
+        commands: Mutex<Vec<String>>,
+        session: Arc<Session>,
+    }
+
+    impl VmExec for BlockOnFirstCallVm {
+        fn exec<'a>(
+            &'a self,
+            request: VmExecRequest,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<VmExecOutcome, String>> {
+            Box::pin(async move {
+                self.commands
+                    .lock()
+                    .expect("commands")
+                    .push(request.command);
+                self.session
+                    .set_gui_input_blocked(Some(RETRY_BLOCK_REASON.to_string()));
+                Ok(VmExecOutcome {
+                    exit_code: Some(1),
+                    stdout: br#"{"code":"background_unavailable","escalation":{"recommended":"foreground"}}"#
+                        .to_vec(),
+                    stderr: Vec::new(),
+                    truncated: false,
+                    timed_out: false,
+                    cancelled: false,
+                    user_cancelled: false,
+                    rejected: false,
+                    duration: Duration::from_millis(1),
+                })
+            })
+        }
+
+        fn guest_cwd(&self, _cwd_host: &Path) -> String {
+            "/tmp/work".to_string()
+        }
+    }
+
+    #[tokio::test]
+    async fn gui_act_kiem_lai_lease_truoc_lan_thu_lai_foreground() {
+        let (_dir, session, mut ctx) = test_env(None).await;
+        let vm = Arc::new(BlockOnFirstCallVm {
+            commands: Mutex::new(Vec::new()),
+            session: Arc::clone(&session),
+        });
+        let vm_exec: Arc<dyn VmExec> = vm.clone();
+        ctx.vm = Some(vm_exec);
+        let outcome = GuiAct
+            .execute(
+                &ctx,
+                json!({"action": "press_key", "pid": 148, "key": "Return"}),
+            )
+            .await;
+        assert!(outcome.is_error, "{}", outcome.text);
+        assert_eq!(outcome.text, RETRY_BLOCK_REASON);
+        assert_eq!(
+            vm.commands.lock().expect("commands").len(),
+            1,
+            "bị chặn trước lần thử lại foreground thì không gửi tiếp"
+        );
+    }
+
+    #[tokio::test]
+    async fn gui_act_cua_agent_con_chia_se_co_chan_voi_cha() {
+        let reason = "Người dùng đang giữ quyền điều khiển màn hình máy ảo; chờ họ trả quyền";
+        let fake = FakeVm::with_replies(vec![
+            FakeReply::ok(json!({"pid": 150, "running": true, "name": "zenity"})),
+            FakeReply::ok(sample_list_windows()),
+        ]);
+        let vm: Arc<dyn VmExec> = fake.clone();
+        let (dir, parent, ctx) = test_env(Some(Arc::clone(&vm))).await;
+        let child = Session::create(SessionParams {
+            workspace: ctx.workspace.clone(),
+            model_ref: ModelRef {
+                provider_id: ProviderId::from("mock"),
+                model_id: ModelId::from("mock"),
+            },
+            title: Some("con".to_string()),
+            kind: SessionKind::Subagent,
+            parent_session_id: Some(parent.id().clone()),
+            sink: Arc::new(MemorySink::new()),
+            workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+            log_path: Some(dir.path().join("child.jsonl")),
+            log_dir: None,
+            record_workspace_id: None,
+            context_window: Some(128_000),
+            max_steps: None,
+            summary_model: None,
+            mode: None,
+        })
+        .await
+        .expect("tạo phiên con");
+        parent.share_gui_input_blocked(&child);
+        let child_ctx = ToolContext {
+            session: child.clone(),
+            workspace: ctx.workspace.clone(),
+            turn_id: TurnId::from("turn-1"),
+            tool_call_id: ToolCallId::from("call-child"),
+            cancel: CancellationToken::new(),
+            outside_approved: None,
+            secret_approved: false,
+            network_approved: false,
+            bash_job_only_approved: false,
+            vm: Some(vm),
+        };
+
+        parent.set_gui_input_blocked(Some(reason.to_string()));
+        let blocked = GuiAct
+            .execute(&child_ctx, json!({"action": "launch_app", "app": "zenity"}))
+            .await;
+        assert!(blocked.is_error, "{}", blocked.text);
+        assert_eq!(blocked.text, reason);
+        assert!(
+            fake.commands().is_empty(),
+            "con bị chặn không được gọi driver"
+        );
+
+        parent.set_gui_input_blocked(None);
+        let allowed = GuiAct
+            .execute(&child_ctx, json!({"action": "launch_app", "app": "zenity"}))
+            .await;
+        assert!(!allowed.is_error, "{}", allowed.text);
+        assert_eq!(fake.commands().len(), 2, "cha trả quyền thì con chạy");
     }
 }

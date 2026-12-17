@@ -1494,17 +1494,10 @@ impl GuiSessionOps for ServiceGuiOps {
         name: &'a str,
     ) -> BoxFuture<'a, Result<bool, String>> {
         Box::pin(async move {
-            let reply = self
-                .service
-                .apply_service_waiting(session_id, ServiceRequest::List, GUI_SERVICE_LOCK_WAIT)
+            self.service
+                .service_running_waiting(session_id, name, GUI_SERVICE_LOCK_WAIT)
                 .await
-                .map_err(|error| error.message)?;
-            match reply {
-                ServiceReply::States(states) => Ok(states
-                    .iter()
-                    .any(|state| state.name == name && state.running)),
-                _ => Err("guest trả lời danh sách dịch vụ không hợp lệ".to_string()),
-            }
+                .map_err(|error| error.message)
         })
     }
 
@@ -1736,6 +1729,13 @@ impl VmService {
     #[must_use]
     pub fn display(&self) -> &DisplayHub {
         &self.display
+    }
+
+    /// Đóng màn hình của phiên dưới khóa thao tác màn hình (khi VM
+    /// dừng/kill/đổi mạng): relay, viewer, guest và lease đều được dọn.
+    pub async fn close_display(&self, session_id: &str) {
+        let _guard = self.display.lock_ops(session_id).await;
+        self.display.close_locked(session_id).await;
     }
 
     /// Template GUI có đang được build trong máy ảo tạm `guitpl-` không.
@@ -2952,7 +2952,8 @@ impl VmService {
         let _ = actor.session.set_gui_enabled(spec.gui);
         self.write_gateway_file(&session_id).await;
         if let Some(limit_mib) = spec.work_quota_mib {
-            self.start_quota_watch(session_id.as_str(), limit_mib).await;
+            self.start_quota_watch(session_id.as_str(), limit_mib, Arc::downgrade(state))
+                .await;
         }
         Ok(())
     }
@@ -4090,6 +4091,36 @@ impl VmService {
         Ok(())
     }
 
+    /// Dịch vụ nền `name` của phiên có đang chạy trong guest không
+    /// (`ServiceRequest::List` qua định tuyến rảnh/exec).
+    pub async fn service_running(
+        &self,
+        owner_session_id: &str,
+        name: &str,
+    ) -> Result<bool, VmOperationError> {
+        self.service_running_waiting(owner_session_id, name, VM_RESOURCES_LOCK_WAIT)
+            .await
+    }
+
+    async fn service_running_waiting(
+        &self,
+        owner_session_id: &str,
+        name: &str,
+        lock_wait: Duration,
+    ) -> Result<bool, VmOperationError> {
+        let reply = self
+            .apply_service_waiting(owner_session_id, ServiceRequest::List, lock_wait)
+            .await?;
+        match reply {
+            ServiceReply::States(states) => Ok(states
+                .iter()
+                .any(|state| state.name == name && state.running)),
+            _ => Err(VmOperationError::internal(
+                "guest trả lời danh sách dịch vụ không hợp lệ".to_string(),
+            )),
+        }
+    }
+
     /// Dừng dịch vụ nền trong guest (SIGTERM, sau 5 s thì SIGKILL) qua định
     /// tuyến rảnh/exec như [`Self::start_service`].
     pub async fn stop_service(
@@ -4625,7 +4656,12 @@ impl VmService {
         }
     }
 
-    async fn start_quota_watch(self: &Arc<Self>, session_id: &str, limit_mib: u64) {
+    async fn start_quota_watch(
+        self: &Arc<Self>,
+        session_id: &str,
+        limit_mib: u64,
+        host: std::sync::Weak<HostState>,
+    ) {
         let sid = session_id.to_string();
         let manager = Arc::clone(&self.manager);
         let guestd = self.guestd.clone();
@@ -4669,6 +4705,12 @@ impl VmService {
                         let sid3 = sid.clone();
                         let _ = tokio::task::spawn_blocking(move || manager.kill(&sid3)).await;
                         if let Some(service) = service.upgrade() {
+                            service.close_display(&sid).await;
+                            if let Some(host) = host.upgrade()
+                                && let Some(actor) = host.session(&SessionId::from(sid.as_str()))
+                            {
+                                actor.session.set_gui_input_blocked(None);
+                            }
                             service.close_all_terminals(&sid).await;
                         }
                         guestd.unregister_session(&sid).await;
@@ -9073,5 +9115,43 @@ mod tests {
         buffer.mark_exited(Some(0));
         assert!(buffer.exited);
         assert_eq!(buffer.exit_code, Some(0));
+    }
+
+    #[tokio::test]
+    async fn close_display_dong_relay_va_tra_lease_ve_agent() {
+        let service = test_service("close-display");
+        let screen_port = service
+            .display()
+            .bind_session("s1", None, true)
+            .await
+            .expect("bind");
+        assert_ne!(screen_port, 0);
+        service.display().open("s1").await.expect("open");
+        service
+            .display()
+            .set_lease("s1", crate::vm_display::DisplayLeaseHolder::Human)
+            .await
+            .expect("lease human");
+        assert!(service.display().is_open("s1"));
+        service.close_display("s1").await;
+        assert!(!service.display().is_open("s1"));
+        assert_eq!(
+            service.display().lease("s1"),
+            crate::vm_display::DisplayLeaseHolder::Agent
+        );
+    }
+
+    #[tokio::test]
+    async fn service_running_bao_loi_khi_phien_chua_co_may_ao() {
+        let service = test_service("service-running-missing");
+        let error = service
+            .service_running("s1", "display")
+            .await
+            .expect_err("VM chưa tạo thì không có dịch vụ");
+        assert!(
+            error.message.contains("chưa chạy"),
+            "thông điệp rõ tiếng Việt: {}",
+            error.message
+        );
     }
 }
