@@ -1,0 +1,11 @@
+[package]
+name = "windagent-guestd-proto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Giao thức host ↔ windagent-guestd (daemon dài hạn trong guest microVM): khung, thông điệp, hằng số"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

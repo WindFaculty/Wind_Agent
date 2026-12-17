@@ -5977,6 +5977,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-guestd-proto"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "windagent-platform"
 version = "0.1.0"
 dependencies = [

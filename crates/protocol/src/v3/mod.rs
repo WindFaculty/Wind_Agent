@@ -298,6 +298,10 @@ pub enum ClientMethod {
     VmDisplayClose,
     #[serde(rename = "vm/display_status")]
     VmDisplayStatus,
+    #[serde(rename = "vm/orphans")]
+    VmOrphans,
+    #[serde(rename = "vm/gui_template")]
+    VmGuiTemplate,
 }
 
 impl ClientMethod {
@@ -423,6 +427,8 @@ impl ClientMethod {
             Self::VmDisplayOpen => VM_DISPLAY_OPEN,
             Self::VmDisplayClose => VM_DISPLAY_CLOSE,
             Self::VmDisplayStatus => VM_DISPLAY_STATUS,
+            Self::VmOrphans => VM_ORPHANS,
+            Self::VmGuiTemplate => VM_GUI_TEMPLATE,
         }
     }
 
@@ -554,7 +560,9 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
         | ClientMethod::VmSyncLog
         | ClientMethod::VmDisplayOpen
         | ClientMethod::VmDisplayClose
-        | ClientMethod::VmDisplayStatus => "vm",
+        | ClientMethod::VmDisplayStatus
+        | ClientMethod::VmOrphans
+        | ClientMethod::VmGuiTemplate => "vm",
     }
 }
 
@@ -684,6 +692,8 @@ mod tests {
             ClientMethod::VmDisplayOpen,
             ClientMethod::VmDisplayClose,
             ClientMethod::VmDisplayStatus,
+            ClientMethod::VmOrphans,
+            ClientMethod::VmGuiTemplate,
         ];
         let mut names = std::collections::HashSet::new();
         for method in methods {
@@ -700,6 +710,6 @@ mod tests {
                 method.as_str()
             );
         }
-        assert_eq!(names.len(), 119);
+        assert_eq!(names.len(), 121);
     }
 }

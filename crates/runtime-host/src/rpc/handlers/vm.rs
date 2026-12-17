@@ -67,6 +67,7 @@ fn status_result(session_id: &windagent_protocol::v3::SessionId, st: &VmStatus) 
         root: st.root,
         message: st.message.clone(),
         conflicts: Vec::new(),
+        features: Vec::new(),
     }
 }
 

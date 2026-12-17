@@ -254,7 +254,9 @@ export type ClientMethod =
   | "vm/sync_log"
   | "vm/display_open"
   | "vm/display_close"
-  | "vm/display_status";
+  | "vm/display_status"
+  | "vm/orphans"
+  | "vm/gui_template";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ContentBlock".
@@ -910,12 +912,38 @@ export type VmState = "creating" | "running" | "stopped" | "attaching" | "error"
  */
 export type VmDisplayState = "starting" | "connected";
 /**
+ * Tên tính năng máy ảo được báo trong `VmStatusResult.features`.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmFeatureName".
+ */
+export type VmFeatureName =
+  | "guestd"
+  | "concurrent_exec"
+  | "memory_grow"
+  | "memory_shrink"
+  | "cpu_hotplug"
+  | "display"
+  | "gui_tools"
+  | "vsock"
+  | "root";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmGuiTemplateState".
+ */
+export type VmGuiTemplateState = "missing" | "building" | "ready" | "failed";
+/**
  * Preset mạng của máy ảo (khớp preset trong `windagent-vm`).
  *
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "VmNetworkPreset".
  */
 export type VmNetworkPreset = "default" | "proxy_only" | "offline";
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmOrphanKind".
+ */
+export type VmOrphanKind = "process" | "session_dir" | "temp_dir";
 /**
  * Hướng của một lần đồng bộ.
  *
@@ -2096,6 +2124,13 @@ export interface VmSettings {
    * `WINDAGENT_VM_DATA_ROOT` hoặc mặc định trong profile của host.
    */
   data_root?: string;
+  /**
+   * Bật desktop GUI trong guest (Xvfb + openbox + D-Bus + AT-SPI +
+   * cua-driver) và công cụ GUI cho agent. Cần template GUI đã build
+   * (`vm/gui_template`); chưa có thì phiên vẫn chạy, tính năng `gui_tools`
+   * báo `supported = false` kèm lý do. Mặc định tắt.
+   */
+  gui?: boolean;
   /**
    * Preset mạng của máy ảo (khớp preset trong `windagent-vm`).
    */
@@ -3736,6 +3771,56 @@ export interface VmExportResult {
   session_id: string;
 }
 /**
+ * Một dòng khả năng: có hỗ trợ không, đang hoạt động không, và vì sao không.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmFeature".
+ */
+export interface VmFeature {
+  /**
+   * Tính năng đang chạy/đang dùng được ngay lúc này (vd. guestd đã nối).
+   */
+  active: boolean;
+  /**
+   * Lý do tiếng Việt khi `supported = false` hoặc `active = false`.
+   */
+  limitation?: string;
+  name: VmFeatureName;
+  /**
+   * Máy/gói runtime/cấu hình hiện tại hỗ trợ tính năng này.
+   */
+  supported: boolean;
+}
+/**
+ * Xem trạng thái hoặc bắt đầu build template scratch GUI (một lần: boot VM
+ * root, apt cài Xvfb/openbox/D-Bus/AT-SPI/thư viện X11, đặt binary cua-driver
+ * đã kiểm SHA256, rồi lưu scratch làm template cho phiên `gui`).
+ * `build = true` khi đang `building` thì không khởi động thêm lần nữa.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmGuiTemplateParams".
+ */
+export interface VmGuiTemplateParams {
+  build?: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmGuiTemplateResult".
+ */
+export interface VmGuiTemplateResult {
+  /**
+   * Tiến độ/lỗi gần nhất (tiếng Việt).
+   */
+  message?: string;
+  path?: string;
+  size_bytes?: SafeU64;
+  state: VmGuiTemplateState;
+  /**
+   * Phiên bản template (gồm phiên bản cua-driver), vd. `gui-1+cua-driver-0.76.7`.
+   */
+  version?: string;
+}
+/**
  * Xuất về `work\` rồi nhập vào workspace thật (đây là ranh giới duyệt của
  * người dùng; host đọc/kopi kiểu không-theo-symlink).
  *
@@ -3818,6 +3903,11 @@ export interface VmStatusResult {
    */
   conflicts?: string[];
   cpu_percent_x100?: SafeU64;
+  /**
+   * Khả năng/giới hạn của từng tính năng máy ảo cho phiên này (học từ
+   * `Feature{supported, limitation}` của cua). UI hiện lý do thay vì lỗi chung.
+   */
+  features?: VmFeature[];
   message?: string;
   pid?: SafeU64;
   preset: VmNetworkPreset;
@@ -3842,6 +3932,45 @@ export interface VmLogParams {
  */
 export interface VmLogResult {
   lines: string[];
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmOrphan".
+ */
+export interface VmOrphan {
+  bytes?: SafeU64;
+  /**
+   * `true` nếu lần gọi này (apply) đã dọn mục này.
+   */
+  cleaned: boolean;
+  kind: VmOrphanKind;
+  path?: string;
+  pid?: SafeU64;
+  /**
+   * Vì sao coi là mồ côi (tiếng Việt).
+   */
+  reason: string;
+  session_id?: string;
+}
+/**
+ * Quét (và tùy chọn dọn) máy ảo mồ côi: tiến trình OpenVMM không còn phiên
+ * sở hữu, thư mục phiên không có bản ghi hợp lệ. Mặc định chỉ liệt kê
+ * (dry-run); `apply = true` mới dừng/xóa, và chỉ những mục có bằng chứng sở
+ * hữu (pid + dòng lệnh + bản ghi) và đã quá thời gian ân hạn.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmOrphansParams".
+ */
+export interface VmOrphansParams {
+  apply?: boolean;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmOrphansResult".
+ */
+export interface VmOrphansResult {
+  freed_bytes: SafeU64;
+  orphans: VmOrphan[];
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

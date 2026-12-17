@@ -1503,7 +1503,9 @@
         "vm/sync_log",
         "vm/display_open",
         "vm/display_close",
-        "vm/display_status"
+        "vm/display_status",
+        "vm/orphans",
+        "vm/gui_template"
       ],
       "type": "string"
     },
@@ -7854,6 +7856,83 @@
       ],
       "type": "object"
     },
+    "VmFeature": {
+      "additionalProperties": false,
+      "description": "Một dòng khả năng: có hỗ trợ không, đang hoạt động không, và vì sao không.",
+      "properties": {
+        "active": {
+          "description": "Tính năng đang chạy/đang dùng được ngay lúc này (vd. guestd đã nối).",
+          "type": "boolean"
+        },
+        "limitation": {
+          "description": "Lý do tiếng Việt khi `supported = false` hoặc `active = false`.",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/VmFeatureName"
+        },
+        "supported": {
+          "description": "Máy/gói runtime/cấu hình hiện tại hỗ trợ tính năng này.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "supported",
+        "active"
+      ],
+      "type": "object"
+    },
+    "VmFeatureName": {
+      "description": "Tên tính năng máy ảo được báo trong `VmStatusResult.features`.",
+      "oneOf": [
+        {
+          "const": "guestd",
+          "description": "Daemon dài hạn trong guest (`windagent-guestd`) đã nối về host.",
+          "type": "string"
+        },
+        {
+          "const": "concurrent_exec",
+          "description": "Nhiều lệnh chạy đồng thời trong một VM (cần guestd).",
+          "type": "string"
+        },
+        {
+          "const": "memory_grow",
+          "description": "Tăng RAM khi đang chạy.",
+          "type": "string"
+        },
+        {
+          "const": "memory_shrink",
+          "description": "Giảm RAM khi đang chạy (cần kernel có MEMORY_HOTREMOVE).",
+          "type": "string"
+        },
+        {
+          "const": "cpu_hotplug",
+          "description": "Bật/tắt vCPU khi đang chạy.",
+          "type": "string"
+        },
+        {
+          "const": "display",
+          "description": "Màn hình trực tiếp (reverse VNC).",
+          "type": "string"
+        },
+        {
+          "const": "gui_tools",
+          "description": "Công cụ GUI cho agent (cua-driver + AT-SPI trong guest).",
+          "type": "string"
+        },
+        {
+          "const": "vsock",
+          "description": "Kênh virtio-vsock host↔guest.",
+          "type": "string"
+        },
+        {
+          "const": "root",
+          "description": "Root trong guest.",
+          "type": "string"
+        }
+      ]
+    },
     "VmFileChange": {
       "additionalProperties": false,
       "description": "Một tệp agent đã đổi trong máy ảo mà workspace thật chưa có.",
@@ -7886,6 +7965,52 @@
         "added",
         "modified",
         "deleted"
+      ],
+      "type": "string"
+    },
+    "VmGuiTemplateParams": {
+      "additionalProperties": false,
+      "description": "Xem trạng thái hoặc bắt đầu build template scratch GUI (một lần: boot VM\nroot, apt cài Xvfb/openbox/D-Bus/AT-SPI/thư viện X11, đặt binary cua-driver\nđã kiểm SHA256, rồi lưu scratch làm template cho phiên `gui`).\n`build = true` khi đang `building` thì không khởi động thêm lần nữa.",
+      "properties": {
+        "build": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "VmGuiTemplateResult": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "description": "Tiến độ/lỗi gần nhất (tiếng Việt).",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "state": {
+          "$ref": "#/$defs/VmGuiTemplateState"
+        },
+        "version": {
+          "description": "Phiên bản template (gồm phiên bản cua-driver), vd. `gui-1+cua-driver-0.76.7`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "VmGuiTemplateState": {
+      "enum": [
+        "missing",
+        "building",
+        "ready",
+        "failed"
       ],
       "type": "string"
     },
@@ -8036,6 +8161,89 @@
           "type": "string"
         }
       ]
+    },
+    "VmOrphan": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "cleaned": {
+          "description": "`true` nếu lần gọi này (apply) đã dọn mục này.",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/VmOrphanKind"
+        },
+        "path": {
+          "type": "string"
+        },
+        "pid": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "reason": {
+          "description": "Vì sao coi là mồ côi (tiếng Việt).",
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "reason",
+        "cleaned"
+      ],
+      "type": "object"
+    },
+    "VmOrphanKind": {
+      "oneOf": [
+        {
+          "const": "process",
+          "description": "Tiến trình OpenVMM của data root này nhưng phiên không còn gắn/không còn.",
+          "type": "string"
+        },
+        {
+          "const": "session_dir",
+          "description": "Thư mục `sessions/<id>` không có phiên tương ứng.",
+          "type": "string"
+        },
+        {
+          "const": "temp_dir",
+          "description": "Thư mục tạm của PoC/test VM còn sót.",
+          "type": "string"
+        }
+      ]
+    },
+    "VmOrphansParams": {
+      "additionalProperties": false,
+      "description": "Quét (và tùy chọn dọn) máy ảo mồ côi: tiến trình OpenVMM không còn phiên\nsở hữu, thư mục phiên không có bản ghi hợp lệ. Mặc định chỉ liệt kê\n(dry-run); `apply = true` mới dừng/xóa, và chỉ những mục có bằng chứng sở\nhữu (pid + dòng lệnh + bản ghi) và đã quá thời gian ân hạn.",
+      "properties": {
+        "apply": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "VmOrphansResult": {
+      "additionalProperties": false,
+      "properties": {
+        "freed_bytes": {
+          "$ref": "#/$defs/SafeU64"
+        },
+        "orphans": {
+          "items": {
+            "$ref": "#/$defs/VmOrphan"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "orphans",
+        "freed_bytes"
+      ],
+      "type": "object"
     },
     "VmProcess": {
       "additionalProperties": false,
@@ -8342,6 +8550,11 @@
           "description": "Gốc dữ liệu máy ảo (chứa `sessions/` và `runtime/`). Vắng =\n`WINDAGENT_VM_DATA_ROOT` hoặc mặc định trong profile của host.",
           "type": "string"
         },
+        "gui": {
+          "default": false,
+          "description": "Bật desktop GUI trong guest (Xvfb + openbox + D-Bus + AT-SPI +\ncua-driver) và công cụ GUI cho agent. Cần template GUI đã build\n(`vm/gui_template`); chưa có thì phiên vẫn chạy, tính năng `gui_tools`\nbáo `supported = false` kèm lý do. Mặc định tắt.",
+          "type": "boolean"
+        },
         "network": {
           "$ref": "#/$defs/VmNetworkPreset",
           "default": "default"
@@ -8422,6 +8635,14 @@
         },
         "cpu_percent_x100": {
           "$ref": "#/$defs/SafeU64"
+        },
+        "features": {
+          "default": [],
+          "description": "Khả năng/giới hạn của từng tính năng máy ảo cho phiên này (học từ\n`Feature{supported, limitation}` của cua). UI hiện lý do thay vì lỗi chung.",
+          "items": {
+            "$ref": "#/$defs/VmFeature"
+          },
+          "type": "array"
         },
         "message": {
           "type": "string"

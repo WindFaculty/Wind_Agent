@@ -86,6 +86,13 @@ pub struct VmSpec {
     /// đang chạy; `None` = không dự trữ (RAM cố định = `memory_mib`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_capacity_mib: Option<u64>,
+    /// Cổng TCP host-loopback nhận kết nối ngược của `windagent-guestd`
+    /// (daemon dài hạn trong guest); preset `Default` mở thêm đúng cổng này.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guestd_port: Option<u16>,
+    /// Phiên có desktop GUI + công cụ GUI cho agent (cần template GUI).
+    #[serde(default)]
+    pub gui: bool,
 }
 
 fn default_autoscale_cpu() -> bool {
@@ -113,6 +120,8 @@ impl Default for VmSpec {
             autoscale_memory: true,
             memory_capacity_mib: None,
             screen_port: None,
+            guestd_port: None,
+            gui: false,
         }
     }
 }

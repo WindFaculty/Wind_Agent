@@ -300,6 +300,10 @@ pub fn prepare_params(
         ClientMethod::VmDisplayStatus => {
             typed_params::<windagent_protocol::v3::VmDisplayStatusParams>(params)
         }
+        ClientMethod::VmOrphans => typed_params::<windagent_protocol::v3::VmOrphansParams>(params),
+        ClientMethod::VmGuiTemplate => {
+            typed_params::<windagent_protocol::v3::VmGuiTemplateParams>(params)
+        }
         ClientMethod::SessionSteer => {
             typed_params::<windagent_protocol::v3::SessionSteerParams>(params)
         }

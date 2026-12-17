@@ -206,6 +206,10 @@ import type {
   VmDisplayOpenResult,
   VmDisplayStatusParams,
   VmDisplayStatusResult,
+  VmOrphansParams,
+  VmOrphansResult,
+  VmGuiTemplateParams,
+  VmGuiTemplateResult,
   VmDiffParams,
   VmDiffResult,
   VmSyncLogParams,
@@ -421,6 +425,8 @@ export interface MethodTypes {
   "vm/display_open": { params: VmDisplayOpenParams; result: VmDisplayOpenResult };
   "vm/display_close": { params: VmDisplayCloseParams; result: VmDisplayCloseResult };
   "vm/display_status": { params: VmDisplayStatusParams; result: VmDisplayStatusResult };
+  "vm/orphans": { params: VmOrphansParams; result: VmOrphansResult };
+  "vm/gui_template": { params: VmGuiTemplateParams; result: VmGuiTemplateResult };
   "session/steer": { params: SessionSteerParams; result: SessionSteerResult };
 }
 

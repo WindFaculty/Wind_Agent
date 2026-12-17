@@ -866,6 +866,8 @@ impl VmService {
             autoscale_memory: true,
             memory_capacity_mib: Some(memory_capacity_mib),
             screen_port: None,
+            guestd_port: None,
+            gui: s.gui,
         }
     }
 

@@ -33,6 +33,8 @@ pub const VM_SYNC_LOG: &str = "vm/sync_log";
 pub const VM_DISPLAY_OPEN: &str = "vm/display_open";
 pub const VM_DISPLAY_CLOSE: &str = "vm/display_close";
 pub const VM_DISPLAY_STATUS: &str = "vm/display_status";
+pub const VM_ORPHANS: &str = "vm/orphans";
+pub const VM_GUI_TEMPLATE: &str = "vm/gui_template";
 
 /// Nơi một phiên thực thi công cụ chạy lệnh của agent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -111,6 +113,12 @@ pub struct VmSettings {
         deserialize_with = "optional::deserialize"
     )]
     pub scratch_template: Option<String>,
+    /// Bật desktop GUI trong guest (Xvfb + openbox + D-Bus + AT-SPI +
+    /// cua-driver) và công cụ GUI cho agent. Cần template GUI đã build
+    /// (`vm/gui_template`); chưa có thì phiên vẫn chạy, tính năng `gui_tools`
+    /// báo `supported = false` kèm lý do. Mặc định tắt.
+    #[serde(default)]
+    pub gui: bool,
 }
 
 fn default_root_workload() -> bool {
@@ -130,6 +138,7 @@ impl Default for VmSettings {
             data_root: None,
             runtime_root: None,
             scratch_template: None,
+            gui: false,
         }
     }
 }
@@ -200,6 +209,52 @@ pub struct VmStatusResult {
     /// giữ bản host/bản guest). Rỗng khi không có xung đột.
     #[serde(default)]
     pub conflicts: Vec<String>,
+    /// Khả năng/giới hạn của từng tính năng máy ảo cho phiên này (học từ
+    /// `Feature{supported, limitation}` của cua). UI hiện lý do thay vì lỗi chung.
+    #[serde(default)]
+    pub features: Vec<VmFeature>,
+}
+
+/// Tên tính năng máy ảo được báo trong `VmStatusResult.features`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VmFeatureName {
+    /// Daemon dài hạn trong guest (`windagent-guestd`) đã nối về host.
+    Guestd,
+    /// Nhiều lệnh chạy đồng thời trong một VM (cần guestd).
+    ConcurrentExec,
+    /// Tăng RAM khi đang chạy.
+    MemoryGrow,
+    /// Giảm RAM khi đang chạy (cần kernel có MEMORY_HOTREMOVE).
+    MemoryShrink,
+    /// Bật/tắt vCPU khi đang chạy.
+    CpuHotplug,
+    /// Màn hình trực tiếp (reverse VNC).
+    Display,
+    /// Công cụ GUI cho agent (cua-driver + AT-SPI trong guest).
+    GuiTools,
+    /// Kênh virtio-vsock host↔guest.
+    Vsock,
+    /// Root trong guest.
+    Root,
+}
+
+/// Một dòng khả năng: có hỗ trợ không, đang hoạt động không, và vì sao không.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmFeature {
+    pub name: VmFeatureName,
+    /// Máy/gói runtime/cấu hình hiện tại hỗ trợ tính năng này.
+    pub supported: bool,
+    /// Tính năng đang chạy/đang dùng được ngay lúc này (vd. guestd đã nối).
+    pub active: bool,
+    /// Lý do tiếng Việt khi `supported = false` hoặc `active = false`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub limitation: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -836,6 +891,126 @@ pub struct VmDisplayStatusResult {
     pub guest_connected: bool,
     /// Có viewer WebSocket (noVNC) đang nối qua relay.
     pub viewer_connected: bool,
+}
+
+// ---- G6 agent-vm · Dọn máy ảo mồ côi ----
+
+/// Quét (và tùy chọn dọn) máy ảo mồ côi: tiến trình OpenVMM không còn phiên
+/// sở hữu, thư mục phiên không có bản ghi hợp lệ. Mặc định chỉ liệt kê
+/// (dry-run); `apply = true` mới dừng/xóa, và chỉ những mục có bằng chứng sở
+/// hữu (pid + dòng lệnh + bản ghi) và đã quá thời gian ân hạn.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmOrphansParams {
+    #[serde(default)]
+    pub apply: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VmOrphanKind {
+    /// Tiến trình OpenVMM của data root này nhưng phiên không còn gắn/không còn.
+    Process,
+    /// Thư mục `sessions/<id>` không có phiên tương ứng.
+    SessionDir,
+    /// Thư mục tạm của PoC/test VM còn sót.
+    TempDir,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmOrphan {
+    pub kind: VmOrphanKind,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub session_id: Option<SessionId>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub pid: Option<SafeU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub path: Option<String>,
+    /// Dung lượng trên đĩa (byte) nếu là thư mục.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub bytes: Option<SafeU64>,
+    /// Vì sao coi là mồ côi (tiếng Việt).
+    pub reason: String,
+    /// `true` nếu lần gọi này (apply) đã dọn mục này.
+    pub cleaned: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmOrphansResult {
+    pub orphans: Vec<VmOrphan>,
+    pub freed_bytes: SafeU64,
+}
+
+// ---- G6 agent-vm · Template scratch GUI ----
+
+/// Xem trạng thái hoặc bắt đầu build template scratch GUI (một lần: boot VM
+/// root, apt cài Xvfb/openbox/D-Bus/AT-SPI/thư viện X11, đặt binary cua-driver
+/// đã kiểm SHA256, rồi lưu scratch làm template cho phiên `gui`).
+/// `build = true` khi đang `building` thì không khởi động thêm lần nữa.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmGuiTemplateParams {
+    #[serde(default)]
+    pub build: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VmGuiTemplateState {
+    Missing,
+    Building,
+    Ready,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmGuiTemplateResult {
+    pub state: VmGuiTemplateState,
+    /// Phiên bản template (gồm phiên bản cua-driver), vd. `gui-1+cua-driver-0.76.7`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub version: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub path: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub size_bytes: Option<SafeU64>,
+    /// Tiến độ/lỗi gần nhất (tiếng Việt).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub message: Option<String>,
 }
 
 #[cfg(test)]

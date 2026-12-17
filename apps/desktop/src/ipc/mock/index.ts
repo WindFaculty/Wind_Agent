@@ -2577,6 +2577,10 @@ export function createMockHost(): HostClient {
       };
     },
     // --- hết G6 D2.
+    // --- G6 agent-vm (stub của lead): P3 thay vm/orphans, P4 thay vm/gui_template.
+    "vm/orphans": () => ({ orphans: [], freed_bytes: 0 }),
+    "vm/gui_template": () => ({ state: "missing" }),
+    // --- hết G6 agent-vm.
     "vm/import": ({ session_id }) => ({
       session_id,
       files_changed: 0,
