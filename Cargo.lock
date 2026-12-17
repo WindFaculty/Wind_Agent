@@ -5977,6 +5977,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-guestd"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "windagent-guestd-proto",
+]
+
+[[package]]
 name = "windagent-guestd-proto"
 version = "0.1.0"
 dependencies = [
@@ -6043,6 +6052,7 @@ dependencies = [
  "windagent-agent",
  "windagent-browser",
  "windagent-gateway",
+ "windagent-guestd-proto",
  "windagent-platform",
  "windagent-policy",
  "windagent-protocol",
