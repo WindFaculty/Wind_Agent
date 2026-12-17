@@ -21,4 +21,5 @@ pub mod tool;
 pub mod vm;
 pub mod vm_display;
 pub mod vm_features;
+pub mod vm_gui;
 pub mod win32;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { VmResourcesResult } from "../../generated/protocol";
 import { activeHost } from "../../state/runtime";
 
@@ -17,10 +17,9 @@ export function useVmResources(sessionId: string | null): VmResourcesHook {
   const [resources, setResources] = useState<VmResourcesView | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [reloadTick, setReloadTick] = useState(0);
-  const alive = useRef(true);
 
   useEffect(() => {
-    alive.current = true;
+    let cancelled = false;
     setResources(undefined);
     setError(undefined);
     if (!sessionId) return;
@@ -31,21 +30,21 @@ export function useVmResources(sessionId: string | null): VmResourcesHook {
         const next = (await host.call("vm/resources", {
           session_id: sessionId,
         })) as unknown as VmResourcesView;
-        if (!alive.current) return;
+        if (cancelled || next.session_id !== sessionId) return;
         setResources(next);
         setError(undefined);
       } catch (e) {
-        if (!alive.current) return;
+        if (cancelled) return;
         setError(e instanceof Error ? e.message : String(e));
       } finally {
-        if (alive.current) {
+        if (!cancelled) {
           timer = window.setTimeout(() => void poll(), POLL_MS);
         }
       }
     };
     void poll();
     return () => {
-      alive.current = false;
+      cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [sessionId, reloadTick]);

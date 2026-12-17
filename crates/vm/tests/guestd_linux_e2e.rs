@@ -5,6 +5,7 @@
 //! Build binary test rồi chạy:
 //! `CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld cargo test -p windagent-guestd --lib --target x86_64-unknown-linux-musl --no-run`
 //! `WINDAGENT_GUESTD_TEST_BIN=<target/x86_64-unknown-linux-musl/debug/deps/windagent_guestd-*> cargo test -p windagent-vm --test guestd_linux_e2e -- --ignored --nocapture`
+//! `WINDAGENT_GUEST_TEST_ARGS` thêm tham số (vd bộ lọc test) cho binary test.
 //! (đặt `WINDAGENT_VM_G6_PKG` để ghi đè gói runtime, mặc định
 //! `D:\data\agent-research\runtime-test\pkg-g6`; nên đặt `TMP=TEMP=D:\wt`).
 
@@ -74,10 +75,14 @@ fn guestd_test_linux_chay_trong_may_ao_that() {
         .expect("ensure_vm");
     assert_eq!(status.state.as_str(), "running");
 
-    let script = "cp /work/guestd-tests /tmp/guestd-tests && chmod +x /tmp/guestd-tests \
-                  && cd /tmp && /tmp/guestd-tests --test-threads=1 2>&1";
+    // Tham số thêm cho binary test (vd bộ lọc khi chạy binary test của nvx).
+    let extra = std::env::var("WINDAGENT_GUEST_TEST_ARGS").unwrap_or_default();
+    let script = format!(
+        "cp /work/guestd-tests /tmp/guestd-tests && chmod +x /tmp/guestd-tests \
+         && cd /tmp && /tmp/guestd-tests --test-threads=1 {extra} 2>&1"
+    );
     let out = manager
-        .exec(sid, script, "/", Duration::from_secs(300), &|| false)
+        .exec(sid, &script, "/", Duration::from_secs(300), &|| false)
         .expect("exec binary test guestd");
     let text =
         String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);

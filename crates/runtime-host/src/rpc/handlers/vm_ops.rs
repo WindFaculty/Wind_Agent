@@ -38,18 +38,26 @@ async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError
     let live = crate::vm::live_session_ids(state).await;
     let manager = Arc::clone(state.vm.manager());
     let apply = params.apply;
-    let found = tokio::task::spawn_blocking(move || manager.find_orphans(&live, apply))
-        .await
-        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
-        .map_err(|error| {
-            eprintln!("windagent-runtime-host: quét máy ảo mồ côi lỗi: {error}");
-            let code = match error {
-                VmError::NotFound(_) => ErrorCode::NotFound,
-                VmError::InvalidConfig(_) => ErrorCode::InvalidParams,
-                _ => ErrorCode::Internal,
-            };
-            RpcError::from_code(code)
-        })?;
+    // Build template GUI đang chạy phiên tạm `guitpl-*`: không bao giờ dọn.
+    let protected_prefixes = if state.vm.gui_template_building() {
+        vec!["guitpl-".to_string()]
+    } else {
+        Vec::new()
+    };
+    let found = tokio::task::spawn_blocking(move || {
+        manager.find_orphans(&live, &protected_prefixes, apply)
+    })
+    .await
+    .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
+    .map_err(|error| {
+        eprintln!("windagent-runtime-host: quét máy ảo mồ côi lỗi: {error}");
+        let code = match error {
+            VmError::NotFound(_) => ErrorCode::NotFound,
+            VmError::InvalidConfig(_) => ErrorCode::InvalidParams,
+            _ => ErrorCode::Internal,
+        };
+        RpcError::from_code(code)
+    })?;
     let freed_bytes: u64 = found
         .iter()
         .filter(|orphan| orphan.cleaned)

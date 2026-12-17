@@ -56,11 +56,29 @@ const REASON_TIMEOUT: &str = "Máy ảo chưa kết nối màn hình trong 60 gi
 /// mặc định nên `DISPLAY=:1` hoạt động từ exec khác, và TCP 6001 trong guest
 /// cho `DISPLAY=127.0.0.1:1` (ingress của nvx đã chặn nên chỉ trong guest).
 #[must_use]
-pub fn display_guest_script(width: u32, height: u32, screen_port: u16) -> String {
-    let mut script = String::with_capacity(1600);
-    let _ = write!(
-        script,
-        r#"set -u
+pub fn display_guest_script(width: u32, height: u32, screen_port: u16, existing_x: bool) -> String {
+    let mut script = String::with_capacity(1800);
+    if existing_x {
+        // Phiên GUI đã dựng Xvfb `:1` + openbox: dùng chung màn hình X,
+        // không cài gói và không dựng Xvfb thứ hai.
+        let _ = write!(
+            script,
+            r#"set -u
+export DISPLAY=:1
+i=0
+while [ "$i" -lt 40 ]; do
+  if xdpyinfo -display :1 >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.5
+  i=$((i + 1))
+done
+"#
+        );
+    } else {
+        let _ = write!(
+            script,
+            r#"set -u
 # Màn hình máy ảo cần Xvfb + x11vnc + openbox; thiếu gói thì cài bằng apt
 # (chỉ root trong guest mới cài được — nếu không root, thoát mã riêng).
 if ! command -v Xvfb >/dev/null 2>&1 || ! command -v x11vnc >/dev/null 2>&1 || ! command -v openbox >/dev/null 2>&1; then
@@ -80,13 +98,20 @@ Xvfb :1 -screen 0 {width}x{height}x24 -listen tcp -ac >/tmp/xvfb.log 2>&1 &
 sleep 1
 openbox >/tmp/openbox.log 2>&1 &
 sleep 1
-while :; do
+"#,
+            not_root = DISPLAY_SCRIPT_EXIT_NOT_ROOT,
+            no_packages = DISPLAY_SCRIPT_EXIT_PACKAGES,
+            width = width,
+            height = height,
+        );
+    }
+    let _ = write!(
+        script,
+        r#"while :; do
   x11vnc -display :1 -rfbport 0 -nopw -shared -connect_or_exit {gateway}:{port} -o /tmp/x11vnc.log
   sleep 1
 done
 "#,
-        not_root = DISPLAY_SCRIPT_EXIT_NOT_ROOT,
-        no_packages = DISPLAY_SCRIPT_EXIT_PACKAGES,
         gateway = GUEST_GATEWAY_HOST,
         port = screen_port,
     );
@@ -626,7 +651,7 @@ mod tests {
 
     #[test]
     fn script_guest_kiem_tra_root_cai_goi_va_chay_reverse_vnc() {
-        let script = display_guest_script(1024, 768, 45678);
+        let script = display_guest_script(1024, 768, 45678, false);
         assert!(script.contains("id -u"), "{script}");
         assert!(script.contains(&format!("exit {DISPLAY_SCRIPT_EXIT_NOT_ROOT}")));
         assert!(script.contains("command -v Xvfb"));
@@ -645,6 +670,21 @@ mod tests {
         ));
         assert!(script.contains("sleep 1"));
         assert!(script.contains(&format!("exit {DISPLAY_SCRIPT_EXIT_PACKAGES}")));
+    }
+
+    #[test]
+    fn script_dung_chung_x_cua_phien_gui_khong_dung_xvfb_hay_cai_goi() {
+        let script = display_guest_script(1024, 768, 45678, true);
+        assert!(script.contains("xdpyinfo -display :1"), "{script}");
+        assert!(script.contains("export DISPLAY=:1"), "{script}");
+        assert!(
+            script.contains("x11vnc -display :1 -rfbport 0 -nopw -shared -connect_or_exit 10.0.0.1:45678 -o /tmp/x11vnc.log"),
+            "{script}"
+        );
+        assert!(!script.contains("apt-get"), "{script}");
+        assert!(!script.contains("Xvfb :1"), "{script}");
+        assert!(!script.contains("openbox >"), "{script}");
+        assert!(!script.contains(&format!("exit {DISPLAY_SCRIPT_EXIT_NOT_ROOT}")));
     }
 
     #[test]

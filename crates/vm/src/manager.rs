@@ -73,12 +73,13 @@ pub fn memory_plugged_target(state: &nvx::host::vmm::MemoryState, total_mib: u64
     let target = total_mib
         .checked_mul(1 << 20)
         .ok_or_else(|| VmError::invalid(format!("RAM {total_mib} MiB quá lớn")))?;
-    if target < state.active_bytes
-        || target > state.capacity_bytes
-        || !target.is_multiple_of(MEMORY_BLOCK_BYTES)
-    {
+    let in_range = target >= state.active_bytes && target <= state.capacity_bytes;
+    let on_block_grid = target >= state.active_bytes
+        && (target - state.active_bytes).is_multiple_of(MEMORY_BLOCK_BYTES);
+    if !in_range || !on_block_grid {
         return Err(VmError::invalid(format!(
-            "RAM {total_mib} MiB không hợp lệ: phải là bội 128 MiB trong [{}, {}] MiB",
+            "RAM {total_mib} MiB không hợp lệ: phải bằng {} MiB (RAM đang hoạt động) cộng bội 128 MiB, trong [{}, {}] MiB",
+            state.active_bytes >> 20,
             state.active_bytes >> 20,
             state.capacity_bytes >> 20
         )));
@@ -320,6 +321,9 @@ pub struct VmManager {
     /// Cache dung lượng `work\` cho vm/status (P2): status bị UI poll mỗi
     /// 1,5 giây, duyệt toàn cây mỗi lần là tốn I/O không cần thiết.
     work_size_cache: Mutex<HashMap<String, (Instant, u64)>>,
+    /// Khóa đọc-sửa-ghi `vm.json`: autoscale và các setter có thể ghi cùng
+    /// lúc; một mutex chung là đủ rẻ và không chặn exec/sync.
+    record_lock: Mutex<()>,
 }
 
 const WORK_SIZE_CACHE_TTL: Duration = Duration::from_secs(10);
@@ -331,6 +335,7 @@ impl VmManager {
             root,
             cpu_samples: Mutex::new(HashMap::new()),
             work_size_cache: Mutex::new(HashMap::new()),
+            record_lock: Mutex::new(()),
         }
     }
 
@@ -351,6 +356,14 @@ impl VmManager {
 
     /// Đọc bản ghi cấu hình phiên (`vm.json`) nếu có.
     pub fn record(&self, session_id: &str) -> VmResult<Option<VmSessionRecord>> {
+        let _guard = self
+            .record_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.read_record(session_id)
+    }
+
+    fn read_record(&self, session_id: &str) -> VmResult<Option<VmSessionRecord>> {
         let paths = self.paths(session_id)?;
         let path = paths.vm_json();
         if !path.is_file() {
@@ -362,22 +375,42 @@ impl VmManager {
         Ok(Some(record))
     }
 
-    fn save_record(&self, record: &VmSessionRecord) -> VmResult<()> {
+    fn write_record(&self, record: &VmSessionRecord) -> VmResult<()> {
         let paths = self.paths(&record.session_id)?;
         let bytes = serde_json::to_vec_pretty(record)
             .map_err(|e| VmError::invalid(format!("không tuần tự hóa vm.json được: {e}")))?;
         write_atomic(&paths.vm_json(), &bytes)
     }
 
-    fn update_spec(&self, session_id: &str, update: impl FnOnce(&mut VmSpec)) -> VmResult<VmSpec> {
+    fn save_record(&self, record: &VmSessionRecord) -> VmResult<()> {
+        let _guard = self
+            .record_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.write_record(record)
+    }
+
+    fn update_spec_locked(
+        &self,
+        session_id: &str,
+        update: impl FnOnce(&mut VmSpec),
+    ) -> VmResult<VmSpec> {
         let paths = self.paths(session_id)?;
         let mut record = self
-            .record(session_id)?
+            .read_record(session_id)?
             .ok_or_else(|| VmError::NotFound(paths.vm_json()))?;
         update(&mut record.spec);
         record.spec.validate().map_err(VmError::invalid)?;
-        self.save_record(&record)?;
+        self.write_record(&record)?;
         Ok(record.spec)
+    }
+
+    fn update_spec(&self, session_id: &str, update: impl FnOnce(&mut VmSpec)) -> VmResult<VmSpec> {
+        let _guard = self
+            .record_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.update_spec_locked(session_id, update)
     }
 
     /// Lưu số vCPU online mong muốn vào `vm.json` để áp lại khi boot lại.
@@ -401,10 +434,14 @@ impl VmManager {
     /// Cập nhật cổng màn hình của phiên vào `vm.json` nếu bản ghi đã có
     /// (chưa boot thì đặc tả lần boot đầu đã mang cổng mới).
     pub fn set_screen_port(&self, session_id: &str, port: u16) -> VmResult<()> {
-        if self.record(session_id)?.is_none() {
+        let _guard = self
+            .record_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.read_record(session_id)?.is_none() {
             return Ok(());
         }
-        self.update_spec(session_id, |spec| spec.screen_port = Some(port))?;
+        self.update_spec_locked(session_id, |spec| spec.screen_port = Some(port))?;
         Ok(())
     }
 
@@ -861,8 +898,12 @@ impl VmManager {
         let mut workload = Workload::new(["/bin/sh", "-c", script.as_str()]);
         // PATH mặc định của agent nvx thiếu /usr/local/bin (nơi template GUI
         // đặt cua-driver); dùng PATH chuẩn Debian như một shell đăng nhập.
-        workload.environment =
-            Environment::Layered(vec![("PATH".to_owned(), GUEST_PATH.to_owned())]);
+        // Phiên GUI nhận thêm DISPLAY/D-Bus/accessibility và tắt telemetry.
+        let mut env = vec![("PATH".to_owned(), GUEST_PATH.to_owned())];
+        if spec.gui {
+            env.extend(crate::gui_session::gui_exec_env());
+        }
+        workload.environment = Environment::Layered(env);
         let mut execn = agent.exec(&workload, deadline)?;
         let mut out: Vec<u8> = Vec::new();
         let mut err_out: Vec<u8> = Vec::new();
@@ -1248,7 +1289,23 @@ impl VmManager {
             Some(r) => r,
             None => return Err(VmError::NotFound(self.paths(session_id)?.vm_json())),
         };
-        let _ = self.stop(session_id, Duration::from_secs(120));
+        if let Err(error) = self.stop(session_id, Duration::from_secs(120)) {
+            return Err(VmError::Nvx {
+                kind: None,
+                message: format!(
+                    "không dừng được máy ảo phiên {session_id} trước khi đổi cấu hình: {error}"
+                ),
+            });
+        }
+        let stopped = self.status(session_id)?;
+        if stopped.state == VmState::Running {
+            return Err(VmError::Nvx {
+                kind: None,
+                message: format!(
+                    "máy ảo phiên {session_id} vẫn đang chạy sau khi yêu cầu dừng; chưa đổi cấu hình (dùng vm/stop hoặc vm/kill rồi thử lại)"
+                ),
+            });
+        }
         self.ensure_vm(session_id, new_spec, &record.share_specs)
     }
 
@@ -1521,10 +1578,13 @@ impl VmManager {
 
     /// Quét (và tùy chọn dọn) máy ảo mồ côi của data root này. Mặc định
     /// `apply = false` chỉ liệt kê; `apply = true` mới kill/xóa mục có đủ
-    /// bằng chứng sở hữu.
+    /// bằng chứng sở hữu. Các phiên có mã bắt đầu bằng một tiền tố trong
+    /// `protected_prefixes` (vd. `guitpl-` khi build template GUI đang chạy)
+    /// luôn được giữ nguyên.
     pub fn find_orphans(
         &self,
         live_session_ids: &std::collections::HashSet<String>,
+        protected_prefixes: &[String],
         apply: bool,
     ) -> VmResult<Vec<Orphan>> {
         let host = ManagerOrphanHost {
@@ -1536,6 +1596,7 @@ impl VmManager {
             &self.root.data_root,
             &std::env::temp_dir(),
             live_session_ids,
+            protected_prefixes,
             apply,
         ))
     }
@@ -2379,6 +2440,122 @@ mod tests {
         };
         ensure_scratch(&paths, &spec_existing, &root).expect("ensure existing");
         assert_eq!(read_head(b"existing".len()), b"existing");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn muc_tieu_ram_lech_khoi_128_mib_tinh_tu_ram_dang_hoat_dong_bi_tu_choi() {
+        let active_1024 = nvx::host::vmm::MemoryState {
+            capacity_bytes: 4096 << 20,
+            active_bytes: 1024 << 20,
+            plugged_bytes: 0,
+        };
+        assert!(memory_plugged_target(&active_1024, 1152).is_ok());
+        assert!(memory_plugged_target(&active_1024, 1100).is_err());
+        // Active không phải bội 128 (đặc tả cũ): mục tiêu phải cùng lệch khối.
+        let active_1000 = nvx::host::vmm::MemoryState {
+            capacity_bytes: 4096 << 20,
+            active_bytes: 1000 << 20,
+            plugged_bytes: 0,
+        };
+        assert!(
+            memory_plugged_target(&active_1000, 1024).is_err(),
+            "1024 - 1000 = 24 MiB không phải một khối 128 MiB"
+        );
+        assert!(memory_plugged_target(&active_1000, 1128).is_ok());
+        let error = memory_plugged_target(&active_1000, 1024).expect_err("lệch khối");
+        assert!(error.to_string().contains("bội 128"), "{error}");
+    }
+
+    #[test]
+    fn update_spec_dong_thoi_khong_mat_truong_va_verbose() {
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-vm-record-lock-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = VmRoot::new(tmp.clone());
+        let manager = std::sync::Arc::new(VmManager::new(root.clone()));
+        let paths = manager.paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let record = VmSessionRecord {
+            session_id: "s1".to_string(),
+            spec: VmSpec::default(),
+            network_desc: String::new(),
+            shares: Vec::new(),
+            share_specs: Vec::new(),
+            scratch_resized: false,
+        };
+        std::fs::write(
+            paths.vm_json(),
+            serde_json::to_vec_pretty(&record).expect("serialize"),
+        )
+        .expect("write vm.json");
+
+        let left = std::sync::Arc::clone(&manager);
+        let t1 = std::thread::spawn(move || {
+            for _ in 0..40 {
+                left.set_autoscale_cpu("s1", false).expect("set cpu");
+                left.set_online_processors("s1", Some(1))
+                    .expect("set online");
+            }
+        });
+        let right = std::sync::Arc::clone(&manager);
+        let t2 = std::thread::spawn(move || {
+            for _ in 0..40 {
+                right.set_autoscale_memory("s1", false).expect("set mem");
+                right.set_screen_port("s1", 5900).expect("set screen");
+            }
+        });
+        t1.join().expect("join t1");
+        t2.join().expect("join t2");
+        let saved = manager.record("s1").expect("record").expect("some");
+        assert!(!saved.spec.autoscale_cpu, "mất trường autoscale_cpu");
+        assert!(!saved.spec.autoscale_memory, "mất trường autoscale_memory");
+        assert_eq!(saved.spec.online_processors, Some(1));
+        assert_eq!(saved.spec.screen_port, Some(5900));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn resize_bao_loi_khi_khong_dung_duoc_may_ao_thay_vi_kill_im_lang() {
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-vm-resize-stop-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = VmRoot::new(tmp.clone());
+        let manager = VmManager::new(root);
+        let paths = manager.paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let record = VmSessionRecord {
+            session_id: "s1".to_string(),
+            spec: VmSpec::default(),
+            network_desc: String::new(),
+            shares: Vec::new(),
+            share_specs: Vec::new(),
+            scratch_resized: false,
+        };
+        std::fs::write(
+            paths.vm_json(),
+            serde_json::to_vec_pretty(&record).expect("serialize"),
+        )
+        .expect("write vm.json");
+        let error = manager
+            .resize("s1", &VmSpec::default())
+            .expect_err("không có saved-vm.json thì stop lỗi và phải báo rõ");
+        assert!(
+            error.to_string().contains("không dừng được"),
+            "thông báo rõ lỗi dừng: {error}"
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

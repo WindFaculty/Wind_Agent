@@ -149,6 +149,12 @@ impl VmSpec {
                 self.memory_mib
             ));
         }
+        if !self.memory_mib.is_multiple_of(128) {
+            return Err(format!(
+                "RAM không hợp lệ: {} MiB (phải là bội 128 MiB vì guest hotplug theo khối 128 MiB)",
+                self.memory_mib
+            ));
+        }
         if let Some(capacity) = self.memory_capacity_mib
             && (capacity < self.memory_mib || capacity > 262_144 || capacity % 128 != 0)
         {
@@ -303,6 +309,21 @@ mod tests {
             ..VmSpec::default()
         };
         assert!(too_many.validate().is_err());
+    }
+
+    #[test]
+    fn validate_tu_choi_ram_khong_boi_128() {
+        let bad = VmSpec {
+            memory_mib: 1000,
+            ..VmSpec::default()
+        };
+        let error = bad.validate().expect_err("1000 MiB không phải bội 128");
+        assert!(error.contains("bội 128"), "thông báo rõ: {error}");
+        let ok = VmSpec {
+            memory_mib: 1024,
+            ..VmSpec::default()
+        };
+        assert!(ok.validate().is_ok());
     }
 
     #[test]

@@ -128,7 +128,10 @@ async fn stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmStopParams = parse(params)?;
     let state = ctx.state();
     let _actor = require_session(state, &params.session_id).await?;
-    state.vm.stop_autoscale(params.session_id.as_str()).await;
+    let _resources = state
+        .vm
+        .stop_autoscale_and_lock(params.session_id.as_str())
+        .await;
     let mgr = manager(state);
     let sid = params.session_id.as_str().to_string();
     let force = params.force;
@@ -152,7 +155,10 @@ async fn kill(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmKillParams = parse(params)?;
     let state = ctx.state();
     let _actor = require_session(state, &params.session_id).await?;
-    state.vm.stop_autoscale(params.session_id.as_str()).await;
+    let _resources = state
+        .vm
+        .stop_autoscale_and_lock(params.session_id.as_str())
+        .await;
     let mgr = manager(state);
     let sid = params.session_id.as_str().to_string();
     let st = tokio::task::spawn_blocking(move || mgr.kill(&sid))
@@ -173,21 +179,26 @@ async fn resize(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let sid = params.session_id.as_str().to_string();
     let vcpu = params.vcpu.get();
     let ram_mib = params.ram_mib.get();
-    state.vm.stop_autoscale(params.session_id.as_str()).await;
-    let st = tokio::task::spawn_blocking(move || {
-        let record = mgr
-            .record(&sid)?
-            .ok_or_else(|| windagent_vm::VmError::NotFound(std::path::PathBuf::from("vm.json")))?;
-        let mut spec = record.spec;
-        spec.processors = u32::try_from(vcpu).unwrap_or(2);
-        spec.memory_mib = ram_mib;
-        // Đổi cấu hình khởi động lại với đủ một lượt vCPU mới online.
-        spec.online_processors = None;
-        mgr.resize(&sid, &spec)
-    })
-    .await
-    .map_err(|_| ErrorCode::Internal)?
-    .map_err(vm_error)?;
+    let st = {
+        let _resources = state
+            .vm
+            .stop_autoscale_and_lock(params.session_id.as_str())
+            .await;
+        tokio::task::spawn_blocking(move || {
+            let record = mgr.record(&sid)?.ok_or_else(|| {
+                windagent_vm::VmError::NotFound(std::path::PathBuf::from("vm.json"))
+            })?;
+            let mut spec = record.spec;
+            spec.processors = u32::try_from(vcpu).unwrap_or(2);
+            spec.memory_mib = ram_mib;
+            // Đổi cấu hình khởi động lại với đủ một lượt vCPU mới online.
+            spec.online_processors = None;
+            mgr.resize(&sid, &spec)
+        })
+        .await
+        .map_err(|_| ErrorCode::Internal)?
+        .map_err(vm_error)?
+    };
     if st.state == windagent_vm::VmState::Running {
         state
             .vm
@@ -349,11 +360,16 @@ async fn set_network(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         }
         None => None,
     };
-    state.vm.stop_autoscale(params.session_id.as_str()).await;
-    let st = tokio::task::spawn_blocking(move || mgr.set_network(&sid, preset, None, proxy_port))
-        .await
-        .map_err(|_| ErrorCode::Internal)?
-        .map_err(vm_error)?;
+    let st = {
+        let _resources = state
+            .vm
+            .stop_autoscale_and_lock(params.session_id.as_str())
+            .await;
+        tokio::task::spawn_blocking(move || mgr.set_network(&sid, preset, None, proxy_port))
+            .await
+            .map_err(|_| ErrorCode::Internal)?
+            .map_err(vm_error)?
+    };
     if st.state == windagent_vm::VmState::Running {
         state
             .vm

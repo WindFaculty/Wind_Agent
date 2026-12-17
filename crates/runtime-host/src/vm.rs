@@ -43,6 +43,7 @@ use windagent_vm::{
 use crate::actors::SessionActor;
 use crate::state::HostState;
 use crate::vm_display::DisplayHub;
+use crate::vm_gui::{GuiPoll, GuiSessionOps, GuiSessionState};
 
 /// Địa chỉ gateway nhìn từ guest (lưới 10.0.0.2/24, gateway là .1; cổng được
 /// mở duy nhất qua host-loopback outbound + `--gw-except-ports`, P8 T3).
@@ -62,6 +63,9 @@ const VM_RESOURCES_RETRY_INTERVAL: Duration = Duration::from_millis(200);
 const VM_RESOURCES_OP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Hạn cho yêu cầu đổi tài nguyên gửi kèm exec đang chạy.
 const EXEC_RESOURCES_DEADLINE: Duration = Duration::from_secs(10);
+/// Hạn chờ khoá VM/exec cho thao tác dịch vụ khởi động phiên GUI (chạy nền,
+/// có thể phải đợi exec đầu tiên của agent đăng ký xong).
+const GUI_SERVICE_LOCK_WAIT: Duration = Duration::from_secs(120);
 /// Nhịp lấy mẫu CPU/RAM của chính sách tự co giãn.
 const AUTOSCALE_SAMPLE_INTERVAL: Duration = Duration::from_secs(10);
 /// Thời gian chờ tối thiểu sau mỗi lần đổi vCPU/RAM tự động.
@@ -77,6 +81,12 @@ const MEMORY_AUTOSCALE_STEP_MIB: u64 = 512;
 /// Trần mặc định cho capacity RAM dự trữ (MiB) và tỉ lệ RAM vật lý host.
 const DEFAULT_MEMORY_CAPACITY_LIMIT_MIB: u64 = 16_384;
 const HOST_MEMORY_CAPACITY_PERCENT: u64 = 75;
+/// Khối RAM của guest hotplug (MiB): mọi mục tiêu RAM phải cùng lệch khối.
+const MEMORY_BLOCK_MIB: u64 = 128;
+
+fn align_memory_up_mib(value: u64) -> u64 {
+    value.div_ceil(MEMORY_BLOCK_MIB) * MEMORY_BLOCK_MIB
+}
 
 /// Yêu cầu điều khiển gửi từ handler async vào vòng exec đang chạy.
 enum ExecRequest {
@@ -579,6 +589,14 @@ async fn autoscale_loop(
             () = token.cancelled() => break,
             () = tokio::time::sleep(AUTOSCALE_SAMPLE_INTERVAL) => {}
         }
+        // Giữ resource lock trọn vòng mẫu + áp dụng để thao tác tay/stop
+        // không xen ngang giữa query và cắm/nạp RAM; kiểm hủy lại sau khi
+        // lấy khóa (stop_autoscale_and_lock đã hủy token rồi chờ khóa này).
+        let resource_lock = service.resource_lock(&session_id).await;
+        let _resource_guard = resource_lock.lock().await;
+        if token.is_cancelled() {
+            break;
+        }
         let mgr = Arc::clone(&manager);
         let sid = session_id.clone();
         let sampled = tokio::task::spawn_blocking(move || {
@@ -630,13 +648,22 @@ async fn autoscale_loop(
                     autoscale_step(&policy, utilization, online, possible, Instant::now());
                 policy = next_state;
                 if let Some(next_online) = decision {
-                    match service.set_resources(&session_id, Some(next_online)).await {
+                    match service
+                        .apply_resource_routed(
+                            &session_id,
+                            Some(next_online),
+                            None,
+                            VM_RESOURCES_LOCK_WAIT,
+                        )
+                        .await
+                    {
                         Ok(state) => eprintln!(
                             "windagent-runtime-host: VM {session_id} tự co giãn vCPU {online} -> {} (mức dùng {utilization:.0}%)",
                             state.online_cpus
                         ),
-                        Err(code) => eprintln!(
-                            "windagent-runtime-host: VM {session_id} đổi vCPU tự động sang {next_online} lỗi: {code:?}"
+                        Err(error) => eprintln!(
+                            "windagent-runtime-host: VM {session_id} đổi vCPU tự động sang {next_online} lỗi ({:?}): {}",
+                            error.code, error.message
                         ),
                     }
                 }
@@ -654,14 +681,19 @@ async fn autoscale_loop(
             memory_policy = MemoryAutoscaleState::default();
             continue;
         };
-        let live = match service.set_resources(&session_id, None).await {
+        let live = match service
+            .apply_resource_routed(&session_id, None, None, VM_RESOURCES_LOCK_WAIT)
+            .await
+        {
             Ok(live) => {
                 last_memory_error = None;
                 live
             }
-            Err(code) => {
-                let message =
-                    format!("VM {session_id} không đọc được RAM guest cho tự co giãn: {code:?}");
+            Err(error) => {
+                let message = format!(
+                    "VM {session_id} không đọc được RAM guest cho tự co giãn ({:?}): {}",
+                    error.code, error.message
+                );
                 if last_memory_error.as_deref() != Some(message.as_str()) {
                     eprintln!("windagent-runtime-host: {message}");
                     last_memory_error = Some(message);
@@ -710,7 +742,7 @@ async fn autoscale_loop(
                 .await
             };
             match admission {
-                Ok(Ok(())) => match service.set_memory(&session_id, next_mib).await {
+                Ok(Ok(())) => match service.set_memory_under_lock(&session_id, next_mib).await {
                     Ok(()) => eprintln!(
                         "windagent-runtime-host: VM {session_id} tự tăng RAM {current_mib} -> {next_mib} MiB (còn trống {percent:.0}%)"
                     ),
@@ -960,6 +992,10 @@ pub struct VmService {
     /// tệp của nhau qua đồng bộ. Hệ quả đã ghi tài liệu: lệnh trong một VM
     /// chạy tuần tự.
     exec_locks: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    /// Khóa tài nguyên theo phiên (R1): giữ trọn query→cắm host→nạp guest
+    /// (hoặc rút guest→rút host) để autoscale và thao tác tay không xen kẽ.
+    /// Tách khỏi `exec_locks` để exec dài không chặn đổi RAM/vCPU.
+    resource_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Sổ đăng ký các lệnh đang chạy trong VM (V6): dùng mutex đồng bộ vì
     /// vòng exec blocking đăng ký/gỡ trực tiếp.
     exec_registry: ExecRegistry,
@@ -971,6 +1007,8 @@ pub struct VmService {
     /// Trạng thái build template GUI (một build tại một thời điểm).
     gui_template_state: Arc<StdMutex<GuiTemplateState>>,
     gui_template_ops: Arc<dyn GuiTemplateOps>,
+    /// Trạng thái phiên GUI (Xvfb/D-Bus/AT-SPI/openbox/cua-driver) theo phiên.
+    gui_sessions: StdMutex<HashMap<String, GuiSessionState>>,
 }
 
 /// Số mục tối đa của nhật ký đồng bộ mỗi phiên.
@@ -1008,6 +1046,186 @@ impl SyncLog {
     }
 }
 
+/// Các bước I/O của một lần đổi RAM, tách ra để test thứ tự bằng bản giả.
+trait MemoryOps: Send + Sync {
+    fn query(&self) -> BoxFuture<'_, Result<MemoryState, VmOperationError>>;
+    fn set_plugged(&self, bytes: u64) -> BoxFuture<'_, Result<MemoryState, VmOperationError>>;
+    fn apply_guest(&self, change: MemoryChange) -> BoxFuture<'_, Result<(), VmOperationError>>;
+}
+
+/// Bản thật của [`MemoryOps`] gọi manager/service của phiên.
+struct RealMemoryOps<'a> {
+    service: &'a VmService,
+    owner_session_id: &'a str,
+}
+
+impl MemoryOps for RealMemoryOps<'_> {
+    fn query(&self) -> BoxFuture<'_, Result<MemoryState, VmOperationError>> {
+        let manager = Arc::clone(&self.service.manager);
+        let sid = self.owner_session_id.to_string();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || -> Result<MemoryState, Box<VmOperationError>> {
+                let status = manager
+                    .status(&sid)
+                    .map_err(|e| Box::new(VmOperationError::from_vm(e)))?;
+                if status.state != VmState::Running {
+                    let message = format!(
+                        "máy ảo phiên {sid} đang {} (chưa chạy)",
+                        status.state.as_str()
+                    );
+                    eprintln!("windagent-runtime-host: đổi RAM VM thất bại: {message}");
+                    return Err(Box::new(VmOperationError::not_found(message)));
+                }
+                manager
+                    .query_memory(&sid, VM_RESOURCES_OP_TIMEOUT)
+                    .map_err(|e| Box::new(VmOperationError::from_vm(e)))
+            })
+            .await
+            .map_err(|error| VmOperationError::join("tác vụ đổi RAM VM bị hủy", error))?
+            .map_err(|error| *error)
+        })
+    }
+
+    fn set_plugged(&self, bytes: u64) -> BoxFuture<'_, Result<MemoryState, VmOperationError>> {
+        let manager = Arc::clone(&self.service.manager);
+        let sid = self.owner_session_id.to_string();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                manager.set_plugged_memory(&sid, bytes, VM_RESOURCES_OP_TIMEOUT)
+            })
+            .await
+            .map_err(|error| VmOperationError::join("tác vụ cắm RAM VM bị hủy", error))?
+            .map_err(VmOperationError::from_vm)
+        })
+    }
+
+    fn apply_guest(&self, change: MemoryChange) -> BoxFuture<'_, Result<(), VmOperationError>> {
+        let service = self.service;
+        let owner = self.owner_session_id.to_string();
+        Box::pin(async move {
+            let remove = change.action == MemoryAction::Remove;
+            service
+                .apply_resource_routed(&owner, None, Some(change), VM_RESOURCES_LOCK_WAIT)
+                .await
+                .map(|_| ())
+                .map_err(|error| {
+                    if remove {
+                        VmOperationError::invalid(format!(
+                            "guest chưa nhả được RAM tại {:#x} (+{} MiB): {}. Kernel cần MEMORY_HOTREMOVE để giảm RAM khi đang chạy",
+                            change.base,
+                            change.size >> 20,
+                            error.message
+                        ))
+                    } else {
+                        error
+                    }
+                })
+        })
+    }
+}
+
+async fn run_memory_plan_with(ops: &dyn MemoryOps, total_mib: u64) -> Result<(), VmOperationError> {
+    let state = ops.query().await?;
+    let steps = memory_plan(&state, total_mib).map_err(VmOperationError::from_vm)?;
+    for step in steps {
+        match step {
+            MemoryPlanStep::SetPlugged(bytes) => {
+                ops.set_plugged(bytes).await?;
+            }
+            MemoryPlanStep::Guest(change) => {
+                ops.apply_guest(change).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn set_memory_serialized(
+    lock: &tokio::sync::Mutex<()>,
+    ops: &dyn MemoryOps,
+    total_mib: u64,
+) -> Result<(), VmOperationError> {
+    let _guard = lock.lock().await;
+    run_memory_plan_with(ops, total_mib).await
+}
+
+/// Cầu nối dịch vụ nền của VmService cho phiên GUI (định tuyến rảnh/exec).
+struct ServiceGuiOps {
+    service: Arc<VmService>,
+}
+
+impl GuiSessionOps for ServiceGuiOps {
+    fn service_running<'a>(
+        &'a self,
+        session_id: &'a str,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(async move {
+            let reply = self
+                .service
+                .apply_service_waiting(session_id, ServiceRequest::List, GUI_SERVICE_LOCK_WAIT)
+                .await
+                .map_err(|error| error.message)?;
+            match reply {
+                ServiceReply::States(states) => Ok(states
+                    .iter()
+                    .any(|state| state.name == name && state.running)),
+                _ => Err("guest trả lời danh sách dịch vụ không hợp lệ".to_string()),
+            }
+        })
+    }
+
+    fn start_service<'a>(
+        &'a self,
+        session_id: &'a str,
+        name: &'a str,
+        script: &'a str,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.service
+                .start_service(session_id, name, script)
+                .await
+                .map_err(|error| error.message)
+        })
+    }
+
+    fn service_log<'a>(
+        &'a self,
+        session_id: &'a str,
+        name: &'a str,
+        max_bytes: u32,
+    ) -> BoxFuture<'a, Result<Vec<u8>, String>> {
+        Box::pin(async move {
+            let reply = self
+                .service
+                .apply_service_waiting(
+                    session_id,
+                    ServiceRequest::Log {
+                        name: name.to_string(),
+                        max_bytes,
+                    },
+                    GUI_SERVICE_LOCK_WAIT,
+                )
+                .await
+                .map_err(|error| error.message)?;
+            match reply {
+                ServiceReply::Log(bytes) => Ok(bytes),
+                _ => Err("guest trả lời nhật ký dịch vụ không hợp lệ".to_string()),
+            }
+        })
+    }
+
+    fn install_script(&self, session_id: &str, width: u32, height: u32) -> Result<(), String> {
+        let paths = self
+            .service
+            .manager
+            .paths(session_id)
+            .map_err(|error| error.to_string())?;
+        windagent_vm::gui_session::install_gui_script(&paths.work_dir(), width, height)
+            .map_err(|error| error.to_string())
+    }
+}
+
 impl VmService {
     #[must_use]
     pub fn new(root: VmRoot) -> Self {
@@ -1023,12 +1241,14 @@ impl VmService {
             quota_tasks: Mutex::new(HashMap::new()),
             notices: Arc::new(Mutex::new(HashMap::new())),
             exec_locks: Arc::new(Mutex::new(HashMap::new())),
+            resource_locks: Mutex::new(HashMap::new()),
             sync_logs: SyncLog::default(),
             exec_registry: ExecRegistry::new(),
             autoscale_tasks: Mutex::new(HashMap::new()),
             next_autoscale_id: AtomicU64::new(0),
             gui_template_state: Arc::new(StdMutex::new(initial_gui_template)),
             gui_template_ops: Arc::new(RealGuiTemplateOps),
+            gui_sessions: StdMutex::new(HashMap::new()),
         }
     }
 
@@ -1182,12 +1402,29 @@ impl VmService {
         &self.display
     }
 
+    /// Template GUI có đang được build trong máy ảo tạm `guitpl-` không.
+    #[must_use]
+    pub fn gui_template_building(&self) -> bool {
+        matches!(
+            *self
+                .gui_template_state
+                .lock()
+                .expect("gui_template_state poisoned"),
+            GuiTemplateState::Building { .. }
+        )
+    }
+
     /// Danh sách khả năng/giới hạn của từng tính năng máy ảo cho phiên
     /// (`VmStatusResult.features`), luôn đủ 9 mục theo thứ tự enum.
     #[must_use]
     pub fn session_features(&self, session_id: &str, status: &VmStatus) -> Vec<VmFeature> {
         let record = self.manager.record(session_id).ok().flatten();
         let spec = record.map(|record| record.spec).unwrap_or_default();
+        let gui_session = if status.state == VmState::Running {
+            self.gui_session_state(session_id)
+        } else {
+            GuiSessionState::Off
+        };
         let inputs = crate::vm_features::FeatureInputs {
             state: status.state,
             root: status.root,
@@ -1196,11 +1433,94 @@ impl VmService {
             memory_capacity_mib: spec.memory_capacity_mib,
             gui: spec.gui,
             gui_template_ready: windagent_vm::gui_template::template_ready(self.manager.root()),
+            gui_session,
             display_connected: self.display.status(session_id).guest_connected,
             guestd: None,
             network: status.preset,
         };
         crate::vm_features::vm_features(&inputs)
+    }
+
+    /// Trạng thái phiên GUI hiện tại của phiên (`Off` nếu chưa khởi động).
+    #[must_use]
+    pub fn gui_session_state(&self, session_id: &str) -> GuiSessionState {
+        self.gui_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(session_id)
+            .cloned()
+            .unwrap_or(GuiSessionState::Off)
+    }
+
+    /// Xóa trạng thái phiên GUI của phiên (dùng khi VM dừng/xóa/boot lại).
+    pub fn reset_gui_session(&self, session_id: &str) {
+        self.gui_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(session_id);
+    }
+
+    /// Chờ ngắn phiên GUI đang `Starting` chuyển sang `Ready` (hoặc kết thúc
+    /// ở trạng thái khác) — dùng cho `vm/display_open` khi dùng chung X `:1`.
+    pub async fn wait_gui_session_ready(
+        &self,
+        session_id: &str,
+        timeout: Duration,
+    ) -> GuiSessionState {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let state = self.gui_session_state(session_id);
+            if state != GuiSessionState::Starting || Instant::now() >= deadline {
+                return state;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// Bắt đầu phiên GUI trong nền cho phiên `gui` (idempotent; không chặn
+    /// lệnh đầu của agent). Chỉ chạy khi đặc tả hiệu lực có `gui`, root và
+    /// template GUI sẵn sàng; lỗi ghi `Failed` + log.
+    pub async fn ensure_gui_session(self: &Arc<Self>, session_id: &str) {
+        let Ok(Some(record)) = self.manager.record(session_id) else {
+            return;
+        };
+        let template_ready = windagent_vm::gui_template::template_ready(self.manager.root());
+        if windagent_vm::gui_session::gui_supported(&record.spec, template_ready).is_err() {
+            return;
+        }
+        {
+            let mut states = self
+                .gui_sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if states.contains_key(session_id) {
+                return;
+            }
+            states.insert(session_id.to_string(), GuiSessionState::Starting);
+        }
+        let service = Arc::clone(self);
+        let sid = session_id.to_string();
+        tokio::spawn(async move {
+            let ops = ServiceGuiOps {
+                service: Arc::clone(&service),
+            };
+            let state = crate::vm_gui::run_gui_session(
+                &ops,
+                &sid,
+                windagent_vm::gui_session::GUI_SESSION_WIDTH,
+                windagent_vm::gui_session::GUI_SESSION_HEIGHT,
+                GuiPoll::default(),
+            )
+            .await;
+            if let GuiSessionState::Failed { message } = &state {
+                eprintln!("windagent-runtime-host: phiên GUI của {sid} lỗi: {message}");
+            }
+            service
+                .gui_sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(sid, state);
+        });
     }
 
     /// Quét máy ảo mồ côi một lần khi host khởi động: chỉ liệt kê (dry-run),
@@ -1211,7 +1531,8 @@ impl VmService {
     ) {
         let manager = Arc::clone(&self.manager);
         let live = live_session_ids.clone();
-        let result = tokio::task::spawn_blocking(move || manager.find_orphans(&live, false)).await;
+        let result =
+            tokio::task::spawn_blocking(move || manager.find_orphans(&live, &[], false)).await;
         match result {
             Ok(Ok(orphans)) if orphans.is_empty() => {
                 eprintln!(
@@ -1280,11 +1601,12 @@ impl VmService {
     #[must_use]
     pub fn effective_spec(host: Option<&VmSettings>, session: Option<&VmSettings>) -> VmSpec {
         let s = session.or(host).cloned().unwrap_or_default();
-        let memory_mib = s.ram_mib.get().max(512);
-        let memory_capacity_mib = s
-            .ram_max_mib
-            .map(|v| v.get())
-            .unwrap_or_else(|| default_memory_capacity_mib(memory_mib, host_total_memory_mib()));
+        let memory_mib = align_memory_up_mib(s.ram_mib.get().max(512));
+        let memory_capacity_mib =
+            align_memory_up_mib(s.ram_max_mib.map(|v| v.get()).unwrap_or_else(|| {
+                default_memory_capacity_mib(memory_mib, host_total_memory_mib())
+            }))
+            .max(memory_mib);
         VmSpec {
             processors: u32::try_from(s.processors.get()).unwrap_or(2).clamp(1, 64),
             memory_mib,
@@ -1326,6 +1648,9 @@ impl VmService {
         let mut spec = Self::effective_spec(settings.vm.as_ref(), session_vm);
         let session_id = actor.session.id().clone();
         let saved_record = self.manager.record(session_id.as_str()).ok().flatten();
+        let workspace_root = workspace_root_of(state, actor)
+            .ok_or(ErrorCode::NotFound)?
+            .to_path_buf();
         let root_workload = saved_record
             .as_ref()
             .map(|record| record.spec.root_workload)
@@ -1376,18 +1701,15 @@ impl VmService {
                 return Err(ErrorCode::Internal);
             }
         }
-        let workspace_root = workspace_root_of(state, actor)
-            .ok_or(ErrorCode::NotFound)?
-            .to_path_buf();
         actor.session.set_vm_exec(Arc::new(VmSessionExec {
             service: Arc::clone(self),
             session_id: session_id.as_str().to_string(),
             workspace_root,
             spec: spec.clone(),
         }));
-        self.write_gateway_file(&session_id);
+        self.write_gateway_file(&session_id).await;
         if let Some(limit_mib) = spec.work_quota_mib {
-            self.start_quota_watch(session_id.as_str(), limit_mib);
+            self.start_quota_watch(session_id.as_str(), limit_mib).await;
         }
         Ok(())
     }
@@ -1433,6 +1755,43 @@ impl VmService {
             .clone()
     }
 
+    /// Khóa tài nguyên theo phiên (R1): tuần tự hóa đổi RAM/vCPU giữa
+    /// autoscale và thao tác tay, không chặn exec.
+    async fn resource_lock(&self, session_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut map = self.resource_locks.lock().await;
+        map.entry(session_id.to_string())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    }
+
+    async fn lock_resources(&self, session_id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        self.resource_lock(session_id).await.lock_owned().await
+    }
+
+    /// Hủy autoscale rồi chờ vòng hiện tại của nó xong (qua resource lock)
+    /// trước khi stop/resize/xóa phiên tiếp tục.
+    pub async fn stop_autoscale_and_lock(
+        &self,
+        session_id: &str,
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        self.stop_autoscale(session_id).await;
+        self.lock_resources(session_id).await
+    }
+
+    /// Lấy khóa VM có hạn chờ (khác `vm_lock` chờ vô hạn của exec/sync):
+    /// dùng cho thao tác chạm guest từ ngoài exec để không mở kết nối thứ hai.
+    async fn lock_vm_waiting(
+        &self,
+        session_id: &str,
+        wait: Duration,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
+        let lock = self.vm_lock(session_id).await;
+        match tokio::time::timeout(wait, lock.lock_owned()).await {
+            Ok(guard) => Ok(guard),
+            Err(_) => Err("máy ảo đang chạy lệnh, thử lại sau khi lệnh xong".to_string()),
+        }
+    }
+
     /// Lưu lease gateway cho phiên, thu hồi lease cũ tường minh (M4).
     /// Token của guest vẫn đi qua gateway của host (TokenEntry gắn
     /// session/model thật) nên mọi cuộc gọi model từ guest đều bị tính
@@ -1453,7 +1812,7 @@ impl VmService {
     /// lần đầu, rồi `ensure_vm` (gắn lại nếu sống, boot nếu chưa). Khi chưa
     /// có bản ghi, dùng đặc tả ở `fallback_spec` (kèm cổng gateway đã cấp).
     async fn ensure_running(
-        &self,
+        self: &Arc<Self>,
         session_id: &str,
         workspace_root: &Path,
         fallback_spec: &VmSpec,
@@ -1462,12 +1821,12 @@ impl VmService {
         let sid = session_id.to_string();
         let ws_root = workspace_root.to_path_buf();
         let fallback = fallback_spec.clone();
-        tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let was_running = tokio::task::spawn_blocking(move || -> Result<bool, String> {
             let paths = manager.paths(&sid).map_err(|e| e.to_string())?;
             let record = manager.record(&sid).map_err(|e| e.to_string())?;
             let status = manager.status(&sid).map_err(|e| e.to_string())?;
             if status.state == VmState::Running {
-                return Ok(());
+                return Ok(true);
             }
             let spec = record.map(|r| r.spec).unwrap_or(fallback);
             let work = paths.work_dir();
@@ -1486,10 +1845,17 @@ impl VmService {
             manager
                 .ensure_vm(&sid, &spec, &shares)
                 .map_err(|e| e.to_string())?;
-            Ok(())
+            Ok(false)
         })
         .await
-        .map_err(|e| format!("tác vụ máy ảo bị hủy: {e}"))?
+        .map_err(|e| format!("tác vụ máy ảo bị hủy: {e}"))??;
+        if !was_running {
+            self.reset_gui_session(session_id);
+        }
+        // Chạy phiên GUI trong nền sau khi VM boot/gắn lại xong: không làm
+        // chậm lệnh đầu tiên của agent.
+        self.ensure_gui_session(session_id).await;
+        Ok(())
     }
 
     /// Đồng bộ đầu lượt: hợp nhất ba chiều host↔`work\` theo manifest (H1 —
@@ -1562,10 +1928,13 @@ impl VmService {
     /// hồi token gateway.
     pub async fn cleanup_session(&self, session_id: &str) {
         self.display.unregister_session(session_id).await;
+        self.reset_gui_session(session_id);
         if let Some(token) = self.quota_tasks.lock().await.remove(session_id) {
             token.cancel();
         }
         self.stop_autoscale(session_id).await;
+        let lock = self.resource_lock(session_id).await;
+        let guard = lock.lock().await;
         self.notices.lock().await.remove(session_id);
         // P4: gỡ cả mục khóa exec để map không rò rỉ theo thời gian.
         self.exec_locks.lock().await.remove(session_id);
@@ -1573,6 +1942,9 @@ impl VmService {
         if let Some(lease) = self.leases.lock().await.remove(session_id) {
             lease.release().await;
         }
+        drop(guard);
+        drop(lock);
+        self.resource_locks.lock().await.remove(session_id);
     }
 
     /// Trạng thái máy ảo của các phiên ứng viên, giữ nguyên thứ tự (khung
@@ -1736,11 +2108,27 @@ impl VmService {
             })
     }
 
+    /// Như [`Self::apply_resource_routed`] nhưng giữ resource lock theo phiên
+    /// trọn lượt (dùng cho đường đặt tay/query tài nguyên).
+    async fn apply_resource_waiting(
+        &self,
+        owner_session_id: &str,
+        online_cpus: Option<u32>,
+        memory: Option<MemoryChange>,
+        lock_wait: Duration,
+    ) -> Result<VmResourceState, VmOperationError> {
+        let lock = self.resource_lock(owner_session_id).await;
+        let _guard = lock.lock().await;
+        self.apply_resource_routed(owner_session_id, online_cpus, memory, lock_wait)
+            .await
+    }
+
     /// Gửi một yêu cầu tài nguyên tới guest: rảnh thì giữ khóa VM và gọi
     /// thẳng manager; đang exec thì đi qua control của exec mới nhất để không
     /// mở kết nối điều khiển thứ hai (sẽ giết exec). Khóa bận không có exec
-    /// thì thử lại tới `lock_wait`.
-    async fn apply_resource_waiting(
+    /// thì thử lại tới `lock_wait`. Người gọi phải giữ resource lock (hoặc
+    /// gọi qua [`Self::apply_resource_waiting`]).
+    async fn apply_resource_routed(
         &self,
         owner_session_id: &str,
         online_cpus: Option<u32>,
@@ -1850,72 +2238,33 @@ impl VmService {
     /// `set_plugged_memory`) gọi thẳng cổng quản lý bất kể có exec; bước guest
     /// (Add/Remove khối) đi đường rảnh hoặc exec control. Thứ tự an toàn do
     /// `memory_plan` quyết định: tăng = host trước rồi guest; giảm = guest
-    /// trước, chỉ rút host khi guest thành công.
+    /// trước, chỉ rút host khi guest thành công. Giữ resource lock trọn chuỗi
+    /// query→cắm host→nạp guest để không xen với autoscale/thao tác tay khác.
     pub async fn set_memory(
         &self,
         owner_session_id: &str,
         total_mib: u64,
     ) -> Result<(), VmOperationError> {
-        let manager = Arc::clone(&self.manager);
-        let sid = owner_session_id.to_string();
-        let state: MemoryState =
-            tokio::task::spawn_blocking(move || -> Result<MemoryState, Box<VmOperationError>> {
-                let status = manager
-                    .status(&sid)
-                    .map_err(|e| Box::new(VmOperationError::from_vm(e)))?;
-                if status.state != VmState::Running {
-                    let message = format!(
-                        "máy ảo phiên {sid} đang {} (chưa chạy)",
-                        status.state.as_str()
-                    );
-                    eprintln!("windagent-runtime-host: đổi RAM VM thất bại: {message}");
-                    return Err(Box::new(VmOperationError::not_found(message)));
-                }
-                manager
-                    .query_memory(&sid, VM_RESOURCES_OP_TIMEOUT)
-                    .map_err(|e| Box::new(VmOperationError::from_vm(e)))
-            })
-            .await
-            .map_err(|error| VmOperationError::join("tác vụ đổi RAM VM bị hủy", error))?
-            .map_err(|error| *error)?;
-        let steps = memory_plan(&state, total_mib).map_err(VmOperationError::from_vm)?;
-        for step in steps {
-            match step {
-                MemoryPlanStep::SetPlugged(bytes) => {
-                    let manager = Arc::clone(&self.manager);
-                    let sid = owner_session_id.to_string();
-                    tokio::task::spawn_blocking(move || {
-                        manager.set_plugged_memory(&sid, bytes, VM_RESOURCES_OP_TIMEOUT)
-                    })
-                    .await
-                    .map_err(|error| VmOperationError::join("tác vụ cắm RAM VM bị hủy", error))?
-                    .map_err(VmOperationError::from_vm)?;
-                }
-                MemoryPlanStep::Guest(change) => {
-                    let remove = change.action == MemoryAction::Remove;
-                    self.apply_resource_waiting(
-                        owner_session_id,
-                        None,
-                        Some(change),
-                        VM_RESOURCES_LOCK_WAIT,
-                    )
-                    .await
-                    .map_err(|error| {
-                        if remove {
-                            VmOperationError::invalid(format!(
-                                "guest chưa nhả được RAM tại {:#x} (+{} MiB): {}. Kernel cần MEMORY_HOTREMOVE để giảm RAM khi đang chạy",
-                                change.base,
-                                change.size >> 20,
-                                error.message
-                            ))
-                        } else {
-                            error
-                        }
-                    })?;
-                }
-            }
-        }
-        Ok(())
+        let lock = self.resource_lock(owner_session_id).await;
+        let ops = RealMemoryOps {
+            service: self,
+            owner_session_id,
+        };
+        set_memory_serialized(lock.as_ref(), &ops, total_mib).await
+    }
+
+    /// Như [`Self::set_memory`] nhưng người gọi đã giữ resource lock của phiên
+    /// (đường autoscale).
+    async fn set_memory_under_lock(
+        &self,
+        owner_session_id: &str,
+        total_mib: u64,
+    ) -> Result<(), VmOperationError> {
+        let ops = RealMemoryOps {
+            service: self,
+            owner_session_id,
+        };
+        run_memory_plan_with(&ops, total_mib).await
     }
 
     /// Chạy dịch vụ nền trong guest qua định tuyến rảnh/exec: khi đang có
@@ -2243,7 +2592,7 @@ impl VmService {
         self.sync_logs.entries(session_id, capped)
     }
 
-    fn write_gateway_file(&self, session_id: &SessionId) {
+    async fn write_gateway_file(&self, session_id: &SessionId) {
         // Đồng bộ ở đây: thư mục work nhỏ, gọi từ đường async nhưng rẻ.
         let Ok(paths) = self.manager.paths(session_id.as_str()) else {
             return;
@@ -2257,15 +2606,16 @@ impl VmService {
         if std::fs::create_dir_all(&dir).is_err() {
             return;
         }
-        // Lease được giữ trong map; đọc cổng/token qua bản ghi tạm bằng
-        // cách spawn_blocking thử lần lượt — ở đây chỉ ghi khi có lease
-        // bằng cách lấy tham chiếu qua try_lock là đủ cho best-effort.
-        if let Ok(map) = self.leases.try_lock()
-            && let Some(lease) = map.get(session_id.as_str())
-        {
+        // Chờ lock lease thay vì bỏ ghi khi lock đang bận (R1).
+        let lease_info = {
+            let map = self.leases.lock().await;
+            map.get(session_id.as_str())
+                .map(|lease| (lease.port(), lease.token().to_string()))
+        };
+        if let Some((port, token)) = lease_info {
             let body = serde_json::json!({
-                "base_url": format!("http://{GUEST_GATEWAY_HOST}:{}", lease.port()),
-                "token": lease.token(),
+                "base_url": format!("http://{GUEST_GATEWAY_HOST}:{port}"),
+                "token": token,
                 "note": "Gateway loopback của host; khóa API thật không nằm trong máy ảo.",
             });
             let _ = std::fs::write(
@@ -2275,14 +2625,15 @@ impl VmService {
         }
     }
 
-    fn start_quota_watch(&self, session_id: &str, limit_mib: u64) {
+    async fn start_quota_watch(&self, session_id: &str, limit_mib: u64) {
         let sid = session_id.to_string();
         let manager = Arc::clone(&self.manager);
         let token = CancellationToken::new();
-        if let Ok(mut map) = self.quota_tasks.try_lock()
-            && let Some(old) = map.insert(sid.clone(), token.clone())
         {
-            old.cancel();
+            let mut map = self.quota_tasks.lock().await;
+            if let Some(old) = map.insert(sid.clone(), token.clone()) {
+                old.cancel();
+            }
         }
         let limit_bytes = limit_mib * 1024 * 1024;
         let notices = Arc::clone(&self.notices);
@@ -2342,8 +2693,20 @@ impl VmService {
         session_id: &str,
         workspace: &Arc<windagent_workspace::Workspace>,
     ) -> Result<(u64, u64, Vec<String>), String> {
+        self.import_from_work_waiting(session_id, workspace, VM_RESOURCES_LOCK_WAIT)
+            .await
+    }
+
+    async fn import_from_work_waiting(
+        &self,
+        session_id: &str,
+        workspace: &Arc<windagent_workspace::Workspace>,
+        lock_wait: Duration,
+    ) -> Result<(u64, u64, Vec<String>), String> {
         let started = Instant::now();
-        let result = self.import_from_work_inner(session_id, workspace).await;
+        let result = self
+            .import_from_work_inner(session_id, workspace, lock_wait)
+            .await;
         match &result {
             Ok((changed, deleted, conflicts)) => self.record_sync(
                 session_id,
@@ -2373,7 +2736,9 @@ impl VmService {
         &self,
         session_id: &str,
         workspace: &Arc<windagent_workspace::Workspace>,
+        lock_wait: Duration,
     ) -> Result<(u64, u64, Vec<String>), String> {
+        let _guard = self.lock_vm_waiting(session_id, lock_wait).await?;
         let manager = Arc::clone(&self.manager);
         let sid = session_id.to_string();
         let sid_for_mark = sid.clone();
@@ -2615,26 +2980,49 @@ impl VmService {
     /// Xuất thay đổi guest → `work\` theo yêu cầu người dùng, trả số mục
     /// thay đổi trong `work\` và ghi nhật ký đồng bộ (kể cả khi lỗi).
     pub async fn export_to_work(&self, session_id: &str) -> Result<u64, windagent_vm::VmError> {
+        self.export_to_work_waiting(session_id, VM_RESOURCES_LOCK_WAIT)
+            .await
+    }
+
+    async fn export_to_work_waiting(
+        &self,
+        session_id: &str,
+        lock_wait: Duration,
+    ) -> Result<u64, windagent_vm::VmError> {
         let started = Instant::now();
         let manager = Arc::clone(&self.manager);
         let sid = session_id.to_string();
-        let result = tokio::task::spawn_blocking(
-            move || -> Result<(u64, u64, u64, Vec<String>), windagent_vm::VmError> {
-                manager.sync_guest_to_work(&sid)?;
-                let changes = manager.work_changes(&sid).unwrap_or_default();
-                let total = changes.len() as u64;
-                let files_deleted = changes
-                    .iter()
-                    .filter(|change| change.kind == WorkChangeKind::Deleted)
-                    .count() as u64;
-                let files_changed = total.saturating_sub(files_deleted);
-                let conflicts = manager.manifest_conflicts(&sid);
-                Ok((total, files_changed, files_deleted, conflicts))
-            },
-        )
-        .await;
+        let result: Result<(u64, u64, u64, Vec<String>), windagent_vm::VmError> =
+            match self.lock_vm_waiting(session_id, lock_wait).await {
+                Ok(_guard) => match tokio::task::spawn_blocking(
+                    move || -> Result<(u64, u64, u64, Vec<String>), windagent_vm::VmError> {
+                        manager.sync_guest_to_work(&sid)?;
+                        let changes = manager.work_changes(&sid).unwrap_or_default();
+                        let total = changes.len() as u64;
+                        let files_deleted = changes
+                            .iter()
+                            .filter(|change| change.kind == WorkChangeKind::Deleted)
+                            .count() as u64;
+                        let files_changed = total.saturating_sub(files_deleted);
+                        let conflicts = manager.manifest_conflicts(&sid);
+                        Ok((total, files_changed, files_deleted, conflicts))
+                    },
+                )
+                .await
+                {
+                    Ok(inner) => inner,
+                    Err(e) => Err(windagent_vm::VmError::Nvx {
+                        kind: None,
+                        message: format!("tác vụ xuất VM bị hủy: {e}"),
+                    }),
+                },
+                Err(message) => Err(windagent_vm::VmError::Nvx {
+                    kind: None,
+                    message,
+                }),
+            };
         match &result {
-            Ok(Ok((_, changed, deleted, conflicts))) => self.record_sync(
+            Ok((_, changed, deleted, conflicts)) => self.record_sync(
                 session_id,
                 VmSyncDirection::Export,
                 VmSyncTrigger::User,
@@ -2644,7 +3032,7 @@ impl VmService {
                 started.elapsed(),
                 None,
             ),
-            Ok(Err(e)) => {
+            Err(e) => {
                 let message = e.to_string();
                 eprintln!("windagent-runtime-host: xuất thay đổi VM về work lỗi: {message}");
                 self.record_sync(
@@ -2658,28 +3046,8 @@ impl VmService {
                     Some(message),
                 );
             }
-            Err(e) => {
-                let message = format!("tác vụ xuất VM bị hủy: {e}");
-                eprintln!("windagent-runtime-host: xuất thay đổi VM về work lỗi: {message}");
-                self.record_sync(
-                    session_id,
-                    VmSyncDirection::Export,
-                    VmSyncTrigger::User,
-                    0,
-                    0,
-                    Vec::new(),
-                    started.elapsed(),
-                    Some(message),
-                );
-            }
         }
-        match result {
-            Ok(inner) => inner.map(|(total, _, _, _)| total),
-            Err(e) => Err(windagent_vm::VmError::Nvx {
-                kind: None,
-                message: format!("tác vụ xuất VM bị hủy: {e}"),
-            }),
-        }
+        result.map(|(total, _, _, _)| total)
     }
 
     /// Liệt kê thay đổi `work\` như một lần Import sẽ mang vào workspace, kèm
@@ -4211,6 +4579,137 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    #[tokio::test]
+    async fn import_va_export_khi_khoa_vm_bi_giu_khong_cham_guest() {
+        let tmp = test_tmp("import-lock");
+        let root = VmRoot::new(tmp.join("data"));
+        let service = VmService::new(root.clone());
+        let ws = tmp.join("ws");
+        std::fs::create_dir_all(&ws).expect("mkdir ws");
+        std::fs::write(ws.join("a.rs"), b"v1").expect("write ws");
+        let workspace = open_test_workspace(&ws, &tmp.join("profile"));
+        let paths = root.session_paths("s1").expect("paths");
+        paths.create_dirs().expect("mkdir");
+        let (_id, mut rx, _guard) = register_fake(&service, "s1", "s1", "sleep 30", 1);
+        let lock = service.vm_lock("s1").await;
+        let vm_guard = lock.lock().await;
+        let import_error = service
+            .import_from_work_waiting("s1", &workspace, Duration::from_millis(50))
+            .await
+            .expect_err("khóa VM đang bị giữ thì import phải báo bận");
+        assert!(
+            import_error.contains("máy ảo đang chạy lệnh"),
+            "thông báo rõ tiếng Việt: {import_error}"
+        );
+        let export_error = service
+            .export_to_work_waiting("s1", Duration::from_millis(50))
+            .await
+            .expect_err("khóa VM đang bị giữ thì export phải báo bận");
+        assert!(
+            export_error.to_string().contains("máy ảo đang chạy lệnh"),
+            "thông báo rõ tiếng Việt: {export_error}"
+        );
+        assert!(
+            rx.try_recv().is_err(),
+            "không được gửi yêu cầu nào vào exec đang chạy"
+        );
+        drop(vm_guard);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    struct FakeMemoryOps {
+        label: &'static str,
+        state: MemoryState,
+        log: Arc<StdMutex<Vec<String>>>,
+    }
+
+    impl FakeMemoryOps {
+        fn record(&self, event: &str) {
+            self.log
+                .lock()
+                .expect("log poisoned")
+                .push(format!("{}:{event}", self.label));
+        }
+    }
+
+    impl MemoryOps for FakeMemoryOps {
+        fn query(&self) -> BoxFuture<'_, Result<MemoryState, VmOperationError>> {
+            Box::pin(async move {
+                self.record("query");
+                tokio::task::yield_now().await;
+                Ok(self.state)
+            })
+        }
+
+        fn set_plugged(&self, bytes: u64) -> BoxFuture<'_, Result<MemoryState, VmOperationError>> {
+            Box::pin(async move {
+                self.record(&format!("plug:{bytes}"));
+                tokio::task::yield_now().await;
+                Ok(self.state)
+            })
+        }
+
+        fn apply_guest(&self, change: MemoryChange) -> BoxFuture<'_, Result<(), VmOperationError>> {
+            Box::pin(async move {
+                self.record(&format!(
+                    "guest:{}:{}",
+                    change.action == MemoryAction::Add,
+                    change.size
+                ));
+                tokio::task::yield_now().await;
+                Ok(())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn hai_set_memory_dong_thoi_khong_xen_ke_buoc() {
+        let service = test_service("memory-serial");
+        let lock = service.resource_lock("s1").await;
+        let log = Arc::new(StdMutex::new(Vec::new()));
+        let state = MemoryState {
+            capacity_bytes: 4096 << 20,
+            active_bytes: 2048 << 20,
+            plugged_bytes: 0,
+        };
+        let ops_a = FakeMemoryOps {
+            label: "A",
+            state,
+            log: Arc::clone(&log),
+        };
+        let ops_b = FakeMemoryOps {
+            label: "B",
+            state,
+            log: Arc::clone(&log),
+        };
+        let (result_a, result_b) = tokio::join!(
+            set_memory_serialized(lock.as_ref(), &ops_a, 2560),
+            set_memory_serialized(lock.as_ref(), &ops_b, 3072),
+        );
+        result_a.expect("A xong");
+        result_b.expect("B xong");
+        let events = log.lock().expect("log poisoned").clone();
+        assert!(events.len() >= 4, "{events:?}");
+        for label in ["A", "B"] {
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|event| event.starts_with(&format!("{label}:query")))
+                    .count(),
+                1,
+                "mỗi lần set_memory query đúng một lần: {events:?}"
+            );
+        }
+        let transitions = events
+            .windows(2)
+            .filter(|pair| pair[0].split(':').next() != pair[1].split(':').next())
+            .count();
+        assert_eq!(
+            transitions, 1,
+            "hai lần set_memory đồng thời không được xen kẽ bước: {events:?}"
+        );
+    }
+
     fn test_service(name: &str) -> VmService {
         let tmp = std::env::temp_dir().join(format!(
             "windagent-vm-{name}-{}-{}",
@@ -4750,6 +5249,24 @@ mod tests {
             "bội 128 và không dưới RAM boot"
         );
         assert_eq!(default_memory_capacity_mib(2048, 5000), 3712);
+    }
+
+    #[test]
+    fn effective_spec_lam_tron_ram_len_boi_128() {
+        let session = VmSettings {
+            ram_mib: SafeU64::new(1000),
+            ram_max_mib: Some(SafeU64::new(2500)),
+            ..VmSettings::default()
+        };
+        let spec = VmService::effective_spec(None, Some(&session));
+        assert_eq!(spec.memory_mib, 1024, "RAM boot 1000 MiB làm tròn lên 1024");
+        assert_eq!(
+            spec.memory_capacity_mib,
+            Some(2560),
+            "capacity 2500 MiB làm tròn lên 2560"
+        );
+        let spec = VmService::effective_spec(None, None);
+        assert!(spec.memory_mib.is_multiple_of(128));
     }
 
     #[test]

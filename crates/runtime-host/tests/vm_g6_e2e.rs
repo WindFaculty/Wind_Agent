@@ -157,7 +157,7 @@ async fn vm_g6_root_capacity_memory_va_man_hinh_reverse_vnc() {
     );
 
     // Mở màn hình: dịch vụ guest + relay WebSocket loopback có token.
-    let script = display_guest_script(1280, 720, screen_port);
+    let script = display_guest_script(1280, 720, screen_port, false);
     service
         .start_service(sid, DISPLAY_SERVICE_NAME, &script)
         .await

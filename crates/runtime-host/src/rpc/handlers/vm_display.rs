@@ -8,6 +8,7 @@
 //! qua `RpcError`.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::Value;
 use windagent_protocol::v3::{
@@ -23,6 +24,7 @@ use crate::vm::VmOperationError;
 use crate::vm_display::{
     DISPLAY_DEFAULT_HEIGHT, DISPLAY_DEFAULT_WIDTH, DISPLAY_SERVICE_NAME, display_guest_script,
 };
+use crate::vm_gui::GuiSessionState;
 
 const DISPLAY_MIN_WIDTH: u64 = 320;
 const DISPLAY_MAX_WIDTH: u64 = 7680;
@@ -114,7 +116,18 @@ async fn display_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rpc
             "Màn hình máy ảo cần phiên chạy root trong guest (bật root_workload khi tạo phiên) để cài xvfb, openbox, x11vnc.",
         ));
     }
-    let script = display_guest_script(width as u32, height as u32, screen_port);
+    // Phiên GUI đã dựng sẵn Xvfb `:1` + openbox: dùng chung màn hình X đó,
+    // không cài gói/dựng Xvfb thứ hai. Nếu phiên GUI đang khởi động, chờ ngắn
+    // để tránh dựng X cạnh tranh.
+    let mut gui_session = state.vm.gui_session_state(&sid);
+    if gui_session == GuiSessionState::Starting {
+        gui_session = state
+            .vm
+            .wait_gui_session_ready(&sid, Duration::from_secs(5))
+            .await;
+    }
+    let existing_x = gui_session == GuiSessionState::Ready;
+    let script = display_guest_script(width as u32, height as u32, screen_port, existing_x);
     state
         .vm
         .start_service(&sid, DISPLAY_SERVICE_NAME, &script)

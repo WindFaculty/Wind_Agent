@@ -139,15 +139,26 @@ fn older_than(meta: &std::fs::Metadata, now: SystemTime, grace: Duration) -> boo
         .is_some_and(|elapsed| elapsed > grace)
 }
 
+fn is_protected(session_id: &str, protected_prefixes: &[String]) -> bool {
+    let lowered = session_id.to_ascii_lowercase();
+    protected_prefixes.iter().any(|prefix| {
+        let prefix = prefix.to_ascii_lowercase();
+        !prefix.is_empty() && lowered.starts_with(&prefix)
+    })
+}
+
 /// Quét (và nếu `apply` thì dọn) máy ảo mồ côi của một data root.
 ///
 /// Chỉ đụng tiến trình có đường dẫn data root này trong dòng lệnh, và chỉ
-/// xóa thư mục phiên/tạm có đủ bằng chứng và quá thời gian ân hạn.
+/// xóa thư mục phiên/tạm có đủ bằng chứng và quá thời gian ân hạn. Các phiên
+/// khớp `protected_prefixes` (vd. phiên tạm `guitpl-` của build template GUI
+/// đang chạy) không bao giờ xuất hiện hay bị dọn.
 pub fn scan_orphans(
     host: &dyn OrphanHost,
     data_root: &Path,
     temp_dir: &Path,
     live_session_ids: &HashSet<String>,
+    protected_prefixes: &[String],
     apply: bool,
 ) -> Vec<Orphan> {
     let now = SystemTime::now();
@@ -175,6 +186,9 @@ pub fn scan_orphans(
         else {
             continue;
         };
+        if is_protected(&session_id, protected_prefixes) {
+            continue;
+        }
         let reason = if live_lower.contains(&session_id) {
             match host.record_pid(&session_id) {
                 Some(pid) if pid == process.pid => continue,
@@ -219,6 +233,7 @@ pub fn scan_orphans(
             };
             if !valid_session_id(session_id)
                 || live_lower.contains(&session_id.to_ascii_lowercase())
+                || is_protected(session_id, protected_prefixes)
             {
                 continue;
             }
@@ -429,7 +444,7 @@ mod tests {
             kills: RefCell::new(Vec::new()),
         };
         let live = HashSet::new();
-        let orphans = scan_orphans(&host, &root, &base.join("tmp"), &live, false);
+        let orphans = scan_orphans(&host, &root, &base.join("tmp"), &live, &[], false);
         assert_eq!(orphans.len(), 1, "{orphans:?}");
         assert_eq!(orphans[0].kind, OrphanKind::Process);
         assert_eq!(orphans[0].pid, Some(101));
@@ -462,7 +477,7 @@ mod tests {
             kills: RefCell::new(Vec::new()),
         };
         let live: HashSet<String> = ["live-1".to_string()].into_iter().collect();
-        let orphans = scan_orphans(&host, &root, &base.join("tmp"), &live, false);
+        let orphans = scan_orphans(&host, &root, &base.join("tmp"), &live, &[], false);
         assert_eq!(orphans.len(), 1, "{orphans:?}");
         assert_eq!(orphans[0].pid, Some(333));
         assert_eq!(orphans[0].kind, OrphanKind::Process);
@@ -512,7 +527,7 @@ mod tests {
         };
         let live: HashSet<String> = ["live-1".to_string()].into_iter().collect();
 
-        let dry = scan_orphans(&host, &root, &temp_dir, &live, false);
+        let dry = scan_orphans(&host, &root, &temp_dir, &live, &[], false);
         let dry_names = names(&dry);
         assert!(
             dry_names.contains(&(OrphanKind::Process, Some("dead-used"))),
@@ -542,7 +557,7 @@ mod tests {
             "dry-run không xóa"
         );
 
-        let applied = scan_orphans(&host, &root, &temp_dir, &live, true);
+        let applied = scan_orphans(&host, &root, &temp_dir, &live, &[], true);
         let cleaned: Vec<_> = applied.iter().filter(|o| o.cleaned).collect();
         assert_eq!(cleaned.len(), 3, "{applied:?}");
         assert_eq!(host.kills.borrow().as_slice(), &[501]);
@@ -566,6 +581,54 @@ mod tests {
             })
             .expect("SessionDir orphan");
         assert!(dir_orphan.bytes.is_some_and(|bytes| bytes > 0));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn phien_tam_template_gui_duoc_bao_ve_khong_xuat_hien_hay_bi_don() {
+        let base = temp_root("protected");
+        let root = base.join("root");
+        let temp_dir = base.join("tmp");
+        std::fs::create_dir_all(&temp_dir).expect("mkdir tmp");
+        let gui_dir = make_session(&root, "guitpl-x");
+        let orphan_dir = make_session(&root, "orphan-z");
+        set_mtime(&gui_dir, old_time(20 * 60));
+        set_mtime(&orphan_dir, old_time(20 * 60));
+        let gui_cmd = format!(
+            "openvmm.exe --vm-dir {}\\sessions\\guitpl-x\\vm",
+            root.display()
+        );
+        let host = FakeHost {
+            processes: vec![process("openvmm.exe", 700, &gui_cmd)],
+            records: HashMap::new(),
+            kills: RefCell::new(Vec::new()),
+        };
+        let protected = vec!["guitpl-".to_string()];
+        let live = HashSet::new();
+        let dry = scan_orphans(&host, &root, &temp_dir, &live, &protected, false);
+        assert!(
+            !dry.iter()
+                .any(|o| o.session_id.as_deref() == Some("guitpl-x")),
+            "phiên bảo vệ không được xuất hiện: {dry:?}"
+        );
+        assert!(
+            dry.iter()
+                .any(|o| o.session_id.as_deref() == Some("orphan-z")),
+            "phiên khác vẫn phải được phát hiện: {dry:?}"
+        );
+        let applied = scan_orphans(&host, &root, &temp_dir, &live, &protected, true);
+        assert!(
+            !applied
+                .iter()
+                .any(|o| o.session_id.as_deref() == Some("guitpl-x")),
+            "{applied:?}"
+        );
+        assert!(
+            host.kills.borrow().is_empty(),
+            "không kill tiến trình bảo vệ"
+        );
+        assert!(gui_dir.exists(), "không xóa thư mục phiên bảo vệ");
+        assert!(!orphan_dir.exists(), "phiên mồ côi khác vẫn bị dọn");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -601,7 +664,7 @@ mod tests {
             kills: RefCell::new(Vec::new()),
         };
         let live = HashSet::new();
-        let dry = scan_orphans(&host, &root, &temp_dir, &live, false);
+        let dry = scan_orphans(&host, &root, &temp_dir, &live, &[], false);
         let found = dry
             .iter()
             .find(|o| o.kind == OrphanKind::SessionDir)
@@ -612,7 +675,7 @@ mod tests {
             found.bytes
         );
 
-        let applied = scan_orphans(&host, &root, &temp_dir, &live, true);
+        let applied = scan_orphans(&host, &root, &temp_dir, &live, &[], true);
         assert!(applied.iter().any(|o| o.cleaned));
         assert!(!orphan.exists(), "thư mục mồ côi bị xóa");
         assert!(sentinel.is_file(), "đích junction phải còn nguyên");

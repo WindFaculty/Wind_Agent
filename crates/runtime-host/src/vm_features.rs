@@ -5,6 +5,8 @@
 use windagent_protocol::v3::{VmFeature, VmFeatureName};
 use windagent_vm::{VmNetworkPreset, VmState};
 
+use crate::vm_gui::GuiSessionState;
+
 /// Đầu vào tính danh sách khả năng cho một phiên.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeatureInputs {
@@ -20,6 +22,8 @@ pub struct FeatureInputs {
     pub gui: bool,
     /// Template GUI đã build xong (`windagent_vm::gui_template::template_ready`).
     pub gui_template_ready: bool,
+    /// Trạng thái phiên GUI (Xvfb/D-Bus/AT-SPI/openbox/cua-driver) trong guest.
+    pub gui_session: GuiSessionState,
     /// x11vnc trong guest đang nối reverse về relay màn hình.
     pub display_connected: bool,
     /// `Some(true)` = daemon guest đã nối; `Some(false)` = bật nhưng chưa nối;
@@ -83,20 +87,34 @@ pub fn vm_features(input: &FeatureInputs) -> Vec<VmFeature> {
     let display_limitation = (!display_supported).then_some("Màn hình cần root trong guest");
 
     let (gui_supported, gui_active, gui_limitation) = if !input.gui {
-        (false, false, Some("Phiên chưa bật GUI"))
+        (false, false, "Phiên chưa bật GUI".to_string())
+    } else if !input.root {
+        (false, false, "GUI cần root trong guest".to_string())
     } else if !input.gui_template_ready {
         (
             false,
             false,
-            Some("Chưa build template GUI (vm/gui_template)"),
+            "Chưa build template GUI (vm/gui_template)".to_string(),
         )
     } else {
-        (
-            true,
-            false,
-            Some("Công cụ GUI cho agent chưa được bật trong bản này"),
-        )
+        match &input.gui_session {
+            GuiSessionState::Off => (true, false, "Phiên GUI chưa được khởi động".to_string()),
+            GuiSessionState::Starting => (true, false, "Phiên GUI đang khởi động".to_string()),
+            GuiSessionState::Ready => (
+                true,
+                running,
+                if running {
+                    String::new()
+                } else {
+                    "Máy ảo chưa chạy".to_string()
+                },
+            ),
+            GuiSessionState::Failed { message } => {
+                (true, false, format!("Phiên GUI lỗi: {message}"))
+            }
+        }
     };
+    let gui_limitation = (!gui_limitation.is_empty()).then_some(gui_limitation.as_str());
 
     vec![
         feature(
@@ -166,6 +184,7 @@ mod tests {
             memory_capacity_mib: Some(8192),
             gui: false,
             gui_template_ready: false,
+            gui_session: GuiSessionState::Off,
             display_connected: false,
             guestd: None,
             network: VmNetworkPreset::Default,
@@ -386,13 +405,53 @@ mod tests {
         let ready = vm_features(&FeatureInputs {
             gui: true,
             gui_template_ready: true,
+            gui_session: GuiSessionState::Ready,
             ..base()
         });
         let tools = find(&ready, VmFeatureName::GuiTools);
+        assert!(tools.supported && tools.active);
+        assert!(tools.limitation.is_none());
+
+        let no_root = vm_features(&FeatureInputs {
+            gui: true,
+            gui_template_ready: true,
+            root: false,
+            gui_session: GuiSessionState::Ready,
+            ..base()
+        });
+        let tools = find(&no_root, VmFeatureName::GuiTools);
+        assert!(!tools.supported && !tools.active);
+        assert_eq!(
+            tools.limitation.as_deref(),
+            Some("GUI cần root trong guest")
+        );
+
+        let starting = vm_features(&FeatureInputs {
+            gui: true,
+            gui_template_ready: true,
+            gui_session: GuiSessionState::Starting,
+            ..base()
+        });
+        let tools = find(&starting, VmFeatureName::GuiTools);
         assert!(tools.supported && !tools.active);
         assert_eq!(
             tools.limitation.as_deref(),
-            Some("Công cụ GUI cho agent chưa được bật trong bản này")
+            Some("Phiên GUI đang khởi động")
+        );
+
+        let failed = vm_features(&FeatureInputs {
+            gui: true,
+            gui_template_ready: true,
+            gui_session: GuiSessionState::Failed {
+                message: "Xvfb: lỗi".to_string(),
+            },
+            ..base()
+        });
+        let tools = find(&failed, VmFeatureName::GuiTools);
+        assert!(tools.supported && !tools.active);
+        assert_eq!(
+            tools.limitation.as_deref(),
+            Some("Phiên GUI lỗi: Xvfb: lỗi")
         );
     }
 

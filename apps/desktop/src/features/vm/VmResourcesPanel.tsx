@@ -32,8 +32,12 @@ export function VmResourcesPanel({
     if (online !== undefined) setSelected(online);
   }, [online]);
 
-  const memMin = Math.max(1, resources?.mem_min_mib ?? 1);
-  const memMax = Math.max(memMin, resources?.mem_capacity_mib ?? memMin);
+  // Bước slider neo tại RAM boot và theo khối 128 MiB của guest hotplug.
+  const memMin = Math.ceil(Math.max(1, resources?.mem_min_mib ?? 1) / 128) * 128;
+  const memMax = Math.max(
+    memMin,
+    Math.floor((resources?.mem_capacity_mib ?? memMin) / 128) * 128,
+  );
   const memCurrent = resources?.mem_target_mib ?? memMin;
   const [selectedMemory, setSelectedMemory] = useState<number>(memCurrent);
 

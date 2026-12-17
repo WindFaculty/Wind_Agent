@@ -10,6 +10,7 @@
 pub mod admission;
 pub mod error;
 pub mod export;
+pub mod gui_session;
 pub mod gui_template;
 pub mod manager;
 pub mod manifest;
