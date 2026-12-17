@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-G6-006">
+  <meta name="winddoc:type" content="implementation-report">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Báo cáo hoàn thiện agent trong máy ảo · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="vm-poc-plan.html">G6 · Máy ảo agent</a></li>
+        <li aria-current="page">Báo cáo hoàn thiện agent trong máy ảo</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="agent-vm-report.html" aria-current="page">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="../contributing/agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="../contributing/style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="../contributing/template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-G6-006" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">G6 · Máy ảo agent</p>
+          <h1>Báo cáo hoàn thiện agent trong máy ảo</h1>
+          <p class="lede">Hoàn thiện phần agent chạy trong microVM NVX mỗi phiên: daemon guest <code>windagent-guestd</code> với exec song song, công cụ GUI qua cây accessibility, màn hình và terminal có xác thực, gắn lại sau khi host khởi động lại. Trang ghi mục từng phần đã làm (P4–P9), quy trình làm việc, giới hạn còn lại và cách kiểm chứng.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-G6-006</code></dd></div>
+            <div><dt>Loại</dt><dd>implementation-report</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+
+          <section id="boi-canh-va-nguon-hoc">
+            <h2>Bối cảnh và nguồn học</h2>
+            <p>Mục tiêu của đợt này là hoàn thiện phần agent chạy trong microVM NVX (OpenVMM trên WHP, guest Ubuntu, root mặc định) mỗi phiên, theo <a data-ref="DOC-G6-003" data-relation="references" href="agent-in-vm-plan.html#DOC-G6-003">DOC-G6-003 · Kế hoạch áp dụng agent trong máy ảo</a> trên nền <a data-ref="DOC-G6-004" data-relation="references" href="implementation-report.html#DOC-G6-004">DOC-G6-004</a> và <a data-ref="ADR-G6-001" data-relation="references" href="../adr/ADR-G6-001-agent-in-microvm.html#ADR-G6-001">ADR-G6-001</a>.</p>
+            <ul>
+              <li><strong>Học từ dự án trycua/cua</strong> (báo cáo nghiên cứu tổng hợp, chỉ đọc): dùng <code>cua-driver</code> 0.76.7 (MIT) bản Linux trong guest để điều khiển GUI qua cây accessibility (AT-SPI). Không dùng phần có giấy phép FSL của cua. Không dùng chế độ <code>existing-profile</code> — không đưa credential vào VM.</li>
+              <li><strong>Quyết định của chủ dự án:</strong> phạm vi gồm daemon guest + exec song song, agent điều khiển GUI, vận hành &amp; an toàn VM (benchmark nằm ngoài phạm vi); GUI chỉ dùng cây accessibility, KHÔNG gửi ảnh chụp màn hình cho model; gói GUI dựng sẵn bằng "template scratch GUI"; kênh daemon là TCP ngược qua gateway; noVNC (MPL-2.0) được chấp nhận.</li>
+            </ul>
+          </section>
+
+          <section id="daemon-guestd">
+            <h2>Daemon guest <code>windagent-guestd</code></h2>
+            <p>Thực thi trong <code>crates/guestd</code>, hợp đồng giao thức trong <code>crates/guestd-proto</code>. Daemon chạy như dịch vụ nền nvx trong guest (root), nối TCP NGƯỢC về <code>10.0.0.1:&lt;guestd_port&gt;</code> với token theo phiên. Phía host là <code>GuestdHub</code> (<code>crates/runtime-host/src/guestd.rs</code>).</p>
+            <ul>
+              <li><strong>Ops:</strong> Spawn (tùy chọn PTY), WriteStdin, Signal, Resize, Attach, ListExecs, Forget, WatchStart/DrainChanges/WatchStop, SyncCopy, Health.</li>
+              <li><strong>Bền vững:</strong> có ledger lệnh + bộ đệm output (phát lại theo offset khi nối lại), tự nối lại khi mất kết nối.</li>
+              <li><strong>Phát hành:</strong> binary musl tĩnh chép vào <code>work\.windagent\bin\</code> (guest thấy ở <code>/work/...</code>).</li>
+            </ul>
+            <p>Kiểm: 31 test Linux chạy trong VM thật đạt (<code>guestd_linux_e2e</code>).</p>
+          </section>
+
+          <section id="exec-song-song-va-dong-bo">
+            <h2>Exec song song và đồng bộ tăng dần (P5)</h2>
+            <p><code>run_command</code> trong <code>crates/runtime-host/src/vm.rs</code> đi qua guestd khi có: nhiều lệnh chạy đồng thời, khóa VM chỉ bao bước đồng bộ thay vì trọn lượt.</p>
+            <ul>
+              <li><strong>Đồng bộ tăng dần</strong> <code>/tmp/work</code> ↔ <code>work\</code>: dùng inotify (Watch/Drain) + SyncCopy thay vì quét toàn bộ; có rào chắn flush (<code>watch_flush</code>) để tệp vừa ghi không bị lỡ. Tràn watch hoặc lỗi thì khởi động lại watch rồi đồng bộ toàn phần.</li>
+              <li><strong>Dự phòng:</strong> mất guestd thì quay về exec nvx như cũ. guestd chỉ bật khi phiên root.</li>
+              <li><strong>An toàn:</strong> biến môi trường token bị gỡ khỏi lệnh con.</li>
+            </ul>
+            <p>Kiểm: WHP e2e <code>vm_guestd_e2e</code> đạt 4 lần (2 lệnh đồng thời, tệp về <code>work\</code>, hủy lệnh, không lộ biến <code>WINDAGENT_GUESTD_*</code>).</p>
+          </section>
+
+          <section id="dich-vu-chung-namespace">
+            <h2>Dịch vụ nền dùng chung namespace (fork nvx, RG2)</h2>
+            <p>Dịch vụ chạy chung PID/mount namespace với exec (<code>ServiceSpec::with_shared_namespaces</code>); WindAgent luôn dùng qua <code>windagent_vm::service_spec</code>. Agent guest của layered/root boot là <code>/sbin/nvx-init</code> — cần đóng gói lại cả <code>nvx-init</code> và <code>nvx-managed-agent</code> trong initramfs-root.</p>
+          </section>
+
+          <section id="template-scratch-gui">
+            <h2>Template scratch GUI (P4)</h2>
+            <p><code>crates/vm/src/gui_template.rs</code>: build MỘT LẦN ảnh scratch có sẵn Xvfb, openbox, D-Bus, AT-SPI, zenity và <code>cua-driver</code>; phiên <code>gui</code> boot từ bản sao thưa của ảnh đó. RPC <code>vm/gui_template</code> quản lý việc build.</p>
+          </section>
+
+          <section id="phien-gui">
+            <h2>Phiên GUI (P6)</h2>
+            <p><code>crates/vm/src/gui_session.rs</code> và <code>crates/runtime-host/src/vm_gui.rs</code>: dịch vụ <code>gui</code> dựng Xvfb <code>:1</code> + openbox + D-Bus + AT-SPI và daemon <code>cua-driver serve</code> ở socket <code>/run/windagent/cua-driver.sock</code>.</p>
+            <ul>
+              <li>Tắt telemetry/update-check của cua-driver bằng biến môi trường.</li>
+              <li>Locale <code>C.UTF-8</code> bắt buộc: thiếu thì app GTK thoát ngay khi gặp argv không ASCII.</li>
+            </ul>
+          </section>
+
+          <section id="cong-cu-gui-cho-agent">
+            <h2>Công cụ GUI cho agent (P8)</h2>
+            <p><code>crates/agent/src/tools/gui.rs</code> đăng ký hai công cụ khi phiên có GUI:</p>
+            <ul>
+              <li><strong><code>gui_observe</code></strong> (chỉ đọc): danh sách cửa sổ, cây accessibility dạng văn bản có chỉ số phần tử; không có ảnh.</li>
+              <li><strong><code>gui_act</code></strong>: <code>launch_app</code>, <code>click</code>, <code>type_text</code>, <code>press_key</code>, <code>hotkey</code>, <code>scroll</code>, <code>set_value</code>…</li>
+              <li>Gọi <code>cua-driver call &lt;tool&gt; '&lt;json&gt;' --socket ...</code> trong guest; mỗi phiên agent có nhãn phiên driver riêng (<code>wa-&lt;id&gt;</code>) vì token phần tử thuộc snapshot của từng phiên.</li>
+              <li>Xvfb không có kênh input nền: khi driver báo <code>background_unavailable</code> thì thử lại một lần ở foreground. Kết quả được xác minh bằng diff <code>since</code>; output guest được làm sạch trước khi đưa cho model.</li>
+              <li>Chế độ chỉ đọc chặn <code>gui_act</code> như chặn <code>run_command</code>.</li>
+            </ul>
+            <p>Kiểm: WHP e2e <code>vm_gui_tools_e2e</code> (mở zenity, gõ "Xin chào WindAgent — đã gõ" bằng element token, đóng bằng Escape) đạt.</p>
+          </section>
+
+          <section id="man-hinh-an-toan">
+            <h2>Màn hình an toàn (P7 và bản sửa sau review)</h2>
+            <p><code>crates/runtime-host/src/vm_display.rs</code> và <code>crates/guestd/src/tunnel.rs</code>: x11vnc chỉ nghe <code>127.0.0.1:5900</code> trong guest; <code>windagent-guestd tunnel</code> nối ngược về listener loopback của host và gửi preface <code>WAVNC1 &lt;token&gt;</code> (token truyền qua biến môi trường dịch vụ, không nằm trên dòng lệnh). Host xác thực trước khi nhận peer (tối đa 8 kết nối chờ xác thực). Viewer noVNC trong app dùng URL có vé dùng một lần (30 s), xin vé mới qua <code>vm/display_ticket</code>. Chỉ hoạt động với preset mạng Default.</p>
+            <ul>
+              <li><strong>Quyền điều khiển</strong> <code>vm/display_lease</code> (agent/người dùng): agent giữ quyền thì bộ lọc RFB bỏ KeyEvent, PointerEvent, ClientCutText của viewer; bắt tay chỉ chấp nhận RFB 3.7/3.8 + security None, khác thì đóng (fail closed). Người dùng giữ quyền thì <code>gui_act</code> của agent (và sub-agent dùng chung VM) bị chặn kèm lý do.</li>
+              <li><strong>Trả quyền:</strong> đóng màn hình, dừng/kill VM, đổi mạng, kill do quota đều trả quyền về agent.</li>
+            </ul>
+            <p>Kiểm: WHP e2e <code>vm_g6_e2e</code> bắt tay RFB 3.8 đầy đủ qua relay và nhận FramebufferUpdate ở cả hai chế độ quyền; vé dùng lại bị 403.</p>
+          </section>
+
+          <section id="terminal-pty-cho-nguoi-dung">
+            <h2>Terminal PTY cho người dùng (P9)</h2>
+            <p>Tab Terminal trong panel VM (<code>@xterm/xterm</code>, MIT) qua <code>vm/terminal_open|read|write|resize|close</code>; chạy <code>bash -l</code> trong <code>/tmp/work</code>. Bộ đệm vòng 1 MiB/terminal, tối đa 4 terminal/phiên; không đồng bộ <code>work\</code> và agent không thấy nội dung terminal.</p>
+            <p>Kiểm: WHP e2e gửi <code>echo $((40+2))</code> thấy <code>42</code>.</p>
+          </section>
+
+          <section id="gan-lai-sau-khi-host-khoi-dong-lai">
+            <h2>Gắn lại sau khi host khởi động lại (P9)</h2>
+            <p>Token guestd lưu tại <code>&lt;thư mục phiên&gt;\guestd.token</code> (ngoài share guest, ghi nguyên tử, xóa cùng phiên). VM sống qua lần host khởi động lại; host mới bind lại đúng cổng + token và chờ guestd tự nối lại thay vì chạy lại dịch vụ, nên lệnh trong guest không bị giết.</p>
+            <ul>
+              <li>Lệnh không thuộc host hiện tại hiện trong <code>vm/exec_list</code> với <code>detached</code>; kèm <code>vm/exec_output</code>, <code>vm/exec_forget</code>, <code>vm/exec_cancel</code>.</li>
+            </ul>
+            <p>Kiểm: WHP e2e <code>vm_guestd_reattach_e2e</code> với hai tiến trình (host tắt có trật tự và host crash) đạt: lệnh cũ vẫn Running, output đúng, thoát 0, forget được.</p>
+          </section>
+
+          <section id="quy-trinh-lam-viec">
+            <h2>Quy trình làm việc</h2>
+            <p>Worker opencode (DeepSeek V4.1 Flash) làm từng giai đoạn trong worktree riêng; SubQ Savant 1.4 review chỉ đọc; lead kiểm diff, chạy lại kiểm tra và e2e WHP thật, commit cục bộ trên nhánh <code>feat/g6-agent-vm</code> (chưa gộp main, chưa push).</p>
+            <p>Review đã tìm và sửa: rv-p5 (7/8 mục), rv-p7p8 (8 mục), rv-p9 (10 mục, đang sửa).</p>
+          </section>
+
+          <section id="gioi-han-con-lai">
+            <h2>Giới hạn còn lại</h2>
+            <div class="callout warning">
+              <strong>Giới hạn còn lại</strong>
+              <ul>
+                <li>Gói runtime chính thức (<code>tools/vm-patch</code>) phải đóng gói lại <code>nvx-init</code> trước khi gộp main; fork nvx chưa push.</li>
+                <li>Ghi đè khi đẩy host→guest lúc một lệnh guestd khác đang ghi cùng tệp (rv-p5 #6) chưa xử lý.</li>
+                <li>CSP <code>ws://127.0.0.1:*</code> giữ nguyên vì cổng relay động.</li>
+                <li>Màn hình và terminal cần guestd (phiên root, preset mạng Default).</li>
+                <li>Giảm RAM khi chạy cần kernel <code>MEMORY_HOTREMOVE</code> (xem <a data-ref="DOC-G6-005" data-relation="references" href="hotplug-display-report.html#DOC-G6-005">DOC-G6-005</a>).</li>
+              </ul>
+            </div>
+          </section>
+
+          <section id="cach-kiem-chung">
+            <h2>Cách kiểm chứng</h2>
+            <p>Các test WHP thật (đánh dấu <code>#[ignore]</code>) dưới đây phủ daemon, exec song song, màn hình an toàn, công cụ GUI và gắn lại. Biến chung: <code>TMP</code>/<code>TEMP</code> trên ổ có chỗ trống, <code>WINDAGENT_VM_G6_PKG=&lt;gói runtime có nvx-init RG2&gt;</code>, <code>WINDAGENT_GUESTD_BIN=&lt;windagent-guestd musl release&gt;</code>, <code>WINDAGENT_CUA_DRIVER_TARBALL=&lt;cua-driver-rs-0.76.7 tarball&gt;</code>.</p>
+            <figure class="code">
+              <figcaption>PowerShell · thư mục gốc repo</figcaption>
+              <pre><code>cargo test -p windagent-runtime-host --test vm_guestd_e2e -- --ignored --nocapture
+cargo test -p windagent-runtime-host --test vm_guestd_reattach_e2e -- --ignored --nocapture
+cargo test -p windagent-runtime-host --test vm_g6_e2e -- --ignored --nocapture
+cargo test -p windagent-runtime-host --test vm_gui_tools_e2e -- --ignored --nocapture
+cargo test -p windagent-vm --test guestd_linux_e2e -- --ignored --nocapture</code></pre>
+            </figure>
+            <p>Biến thể host crash của test gắn lại: thêm <code>WINDAGENT_E2E_REATTACH_CRASH=1</code>.</p>
+            <p>Liên quan: <a href="agent-in-vm-plan.html#DOC-G6-003">DOC-G6-003 · Kế hoạch áp dụng agent trong máy ảo</a>, <a href="implementation-report.html#DOC-G6-004">DOC-G6-004 · Báo cáo triển khai máy ảo agent (V1–V5)</a>, <a href="hotplug-display-report.html#DOC-G6-005">DOC-G6-005 · Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a>, <a href="../adr/ADR-G6-001-agent-in-microvm.html#ADR-G6-001">ADR-G6-001 · Agent chạy trong microVM NVX</a>.</p>
+          </section>
+
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="hotplug-display-report.html"><span>← Trước</span>Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a>
+          <a class="next" href="../adr/index.html"><span>Tiếp →</span>Sổ ADR</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-G6-006</code> · rev 1 · Nguồn: <code>docs/G6/agent-vm-report.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#boi-canh-va-nguon-hoc">Bối cảnh và nguồn học</a></li>
+        <li><a href="#daemon-guestd">Daemon guest windagent-guestd</a></li>
+        <li><a href="#exec-song-song-va-dong-bo">Exec song song và đồng bộ tăng dần (P5)</a></li>
+        <li><a href="#dich-vu-chung-namespace">Dịch vụ nền dùng chung namespace (fork nvx, RG2)</a></li>
+        <li><a href="#template-scratch-gui">Template scratch GUI (P4)</a></li>
+        <li><a href="#phien-gui">Phiên GUI (P6)</a></li>
+        <li><a href="#cong-cu-gui-cho-agent">Công cụ GUI cho agent (P8)</a></li>
+        <li><a href="#man-hinh-an-toan">Màn hình an toàn (P7 và bản sửa sau review)</a></li>
+        <li><a href="#terminal-pty-cho-nguoi-dung">Terminal PTY cho người dùng (P9)</a></li>
+        <li><a href="#gan-lai-sau-khi-host-khoi-dong-lai">Gắn lại sau khi host khởi động lại (P9)</a></li>
+        <li><a href="#quy-trinh-lam-viec">Quy trình làm việc</a></li>
+        <li><a href="#gioi-han-con-lai">Giới hạn còn lại</a></li>
+        <li><a href="#cach-kiem-chung">Cách kiểm chứng</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
