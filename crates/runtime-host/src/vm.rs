@@ -2677,6 +2677,7 @@ impl VmService {
             workspace_root,
             spec: spec.clone(),
         }));
+        let _ = actor.session.set_gui_enabled(spec.gui);
         self.write_gateway_file(&session_id).await;
         if let Some(limit_mib) = spec.work_quota_mib {
             self.start_quota_watch(session_id.as_str(), limit_mib).await;
@@ -2711,6 +2712,7 @@ impl VmService {
                 actor.session.id().as_str()
             );
             actor.session.clear_vm_exec();
+            let _ = actor.session.set_gui_enabled(false);
         } else {
             self.start_autoscale_watch(actor.session.id().as_str())
                 .await;

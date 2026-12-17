@@ -308,6 +308,14 @@ mod tests {
     }
 
     #[test]
+    fn duong_dan_socket_cua_driver_khop_giua_agent_va_vm() {
+        assert_eq!(
+            windagent_agent::tools::gui::GUI_DRIVER_SOCKET,
+            windagent_vm::gui_session::CUA_DRIVER_SOCKET
+        );
+    }
+
+    #[test]
     fn parse_gui_log_nhan_ready_va_error() {
         assert_eq!(
             parse_gui_log("log trước\n@@gui-ready\n".as_bytes()),

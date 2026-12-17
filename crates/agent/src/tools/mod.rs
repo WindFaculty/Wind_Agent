@@ -9,6 +9,7 @@ pub mod browser;
 mod edit_tools;
 mod exec_tool;
 mod file_tools;
+pub mod gui;
 mod lsp;
 mod lsp_diagnostics;
 mod memory;
@@ -346,6 +347,18 @@ impl ToolRegistry {
             self.tools.remove(name);
         }
         self.tools.remove(browser::BROWSER_TASK_TOOL_NAME);
+    }
+
+    /// Registers the GUI tools (`gui_observe`, `gui_act`) for VM sessions with GUI enabled.
+    pub fn register_gui_tools(&mut self) {
+        self.register(Arc::new(gui::GuiObserve));
+        self.register(Arc::new(gui::GuiAct));
+    }
+
+    pub fn unregister_gui_tools(&mut self) {
+        for name in gui::GUI_TOOL_NAMES {
+            self.tools.remove(name);
+        }
     }
 
     /// Removes all dynamic `mcp__*` tools registered on this session.

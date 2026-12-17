@@ -1638,6 +1638,16 @@ impl Session {
         Ok(())
     }
 
+    pub fn set_gui_enabled(&self, enabled: bool) -> Result<(), SessionError> {
+        let mut tools = self.lock(&self.tools)?;
+        if enabled {
+            tools.register_gui_tools();
+        } else {
+            tools.unregister_gui_tools();
+        }
+        Ok(())
+    }
+
     /// First external-agent use in this session (confirmed point 1).
     pub fn external_agent_used(&self, name: &str) -> bool {
         self.external_agents_used
