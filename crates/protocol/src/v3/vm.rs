@@ -13,6 +13,8 @@ pub const VM_STATUS: &str = "vm/status";
 pub const VM_STOP: &str = "vm/stop";
 pub const VM_KILL: &str = "vm/kill";
 pub const VM_RESIZE: &str = "vm/resize";
+pub const VM_RESOURCES: &str = "vm/resources";
+pub const VM_RESOURCES_SET: &str = "vm/resources_set";
 pub const VM_SET_NETWORK: &str = "vm/set_network";
 pub const VM_IMPORT: &str = "vm/import";
 pub const VM_EXPORT: &str = "vm/export";
@@ -28,6 +30,9 @@ pub const VM_CONSOLE: &str = "vm/console";
 pub const VM_CHANGES: &str = "vm/changes";
 pub const VM_DIFF: &str = "vm/diff";
 pub const VM_SYNC_LOG: &str = "vm/sync_log";
+pub const VM_DISPLAY_OPEN: &str = "vm/display_open";
+pub const VM_DISPLAY_CLOSE: &str = "vm/display_close";
+pub const VM_DISPLAY_STATUS: &str = "vm/display_status";
 
 /// Nơi một phiên thực thi công cụ chạy lệnh của agent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -61,10 +66,18 @@ pub struct VmSettings {
     pub processors: SafeU64,
     /// RAM guest tính bằng MiB (mặc định 4096).
     pub ram_mib: SafeU64,
+    /// Dung lượng RAM tối đa dự trữ lúc boot cho hotplug (MiB); vắng = tự
+    /// tính `min(max(ram_mib*4, ram_mib), 16384, 75% RAM vật lý host)`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub ram_max_mib: Option<SafeU64>,
     /// Kích thước scratch khi tạo mới, GiB (mặc định 8, tệp thưa).
     pub scratch_gib: SafeU64,
-    /// Bật root trong guest bằng bản vá nvx (mặc định tắt).
-    #[serde(default)]
+    /// Bật root trong guest bằng bản vá nvx (mặc định bật).
+    #[serde(default = "default_root_workload")]
     pub root_workload: bool,
     #[serde(default)]
     pub network: VmNetworkPreset,
@@ -100,13 +113,18 @@ pub struct VmSettings {
     pub scratch_template: Option<String>,
 }
 
+fn default_root_workload() -> bool {
+    true
+}
+
 impl Default for VmSettings {
     fn default() -> Self {
         Self {
             processors: SafeU64::new(2),
             ram_mib: SafeU64::new(4096),
+            ram_max_mib: None,
             scratch_gib: SafeU64::new(8),
-            root_workload: false,
+            root_workload: true,
             network: VmNetworkPreset::Default,
             work_quota_mib: None,
             data_root: None,
@@ -226,6 +244,86 @@ pub struct VmResizeParams {
 pub struct VmResizeResult {
     pub session_id: SessionId,
     pub state: VmState,
+}
+
+/// Đọc tài nguyên trực tiếp của guest (vCPU online, RAM tổng/còn trống).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmResourcesParams {
+    pub session_id: SessionId,
+}
+
+/// Đổi số vCPU online/RAM ngay khi máy ảo đang chạy và/hoặc bật tắt tự co giãn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmResourcesSetParams {
+    pub session_id: SessionId,
+    /// Số vCPU online mong muốn (1..=`max_vcpu`); đổi trực tiếp không boot lại.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub vcpu: Option<SafeU64>,
+    /// Tổng RAM guest mong muốn (MiB, bội 128 trong [`mem_min_mib`, `mem_capacity_mib`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub memory_mib: Option<SafeU64>,
+    /// Bật/tắt tự co giãn vCPU cho phiên.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub autoscale_cpu: Option<bool>,
+    /// Bật/tắt tự co giãn RAM cho phiên.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub autoscale_memory: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmResourcesResult {
+    pub session_id: SessionId,
+    pub running: bool,
+    /// Số vCPU đang online theo guest; vắng khi máy ảo chưa chạy.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub online_vcpu: Option<SafeU64>,
+    /// Số vCPU tối đa của máy ảo (possible CPUs).
+    pub max_vcpu: SafeU64,
+    /// RAM tổng của guest (MiB).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub mem_total_mib: Option<SafeU64>,
+    /// RAM còn trống của guest (MiB).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub mem_available_mib: Option<SafeU64>,
+    /// Tổng RAM mục tiêu hiện tại (RAM boot + phần đã cắm, MiB).
+    pub mem_target_mib: SafeU64,
+    /// RAM boot tối thiểu của máy ảo (MiB).
+    pub mem_min_mib: SafeU64,
+    /// Dung lượng RAM tối đa (capacity) của máy ảo (MiB).
+    pub mem_capacity_mib: SafeU64,
+    pub autoscale_cpu: bool,
+    pub autoscale_memory: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -667,4 +765,149 @@ pub struct VmSyncLogParams {
 pub struct VmSyncLogResult {
     /// Mới trước. Giữ trong bộ nhớ host (tối đa 500 mục mỗi phiên).
     pub entries: Vec<VmSyncEntry>,
+}
+
+// ---- G6 D2 · Màn hình máy ảo trực tiếp (reverse VNC → WebSocket → noVNC) ----
+
+/// Mở màn hình trực tiếp của máy ảo: host bắt đầu dịch vụ Xvfb + x11vnc
+/// reverse trong guest và trả URL WebSocket loopback kèm token cho viewer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDisplayOpenParams {
+    pub session_id: SessionId,
+    /// Chiều rộng màn hình guest (mặc định 1280).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub width: Option<SafeU64>,
+    /// Chiều cao màn hình guest (mặc định 720).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub height: Option<SafeU64>,
+}
+
+/// Trạng thái kết nối màn hình ngay lúc mở.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VmDisplayState {
+    /// Relay đã sẵn sàng, đang chờ x11vnc trong guest nối ngược.
+    Starting,
+    /// Guest đã nối tới relay.
+    Connected,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDisplayOpenResult {
+    pub session_id: SessionId,
+    /// `ws://127.0.0.1:<port>/?token=<hex>` — chỉ loopback, token bắt buộc.
+    pub ws_url: String,
+    pub state: VmDisplayState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDisplayCloseParams {
+    pub session_id: SessionId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDisplayCloseResult {
+    pub session_id: SessionId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDisplayStatusParams {
+    pub session_id: SessionId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDisplayStatusResult {
+    pub session_id: SessionId,
+    /// x11vnc trong guest đang nối reverse tới listener màn hình của phiên.
+    pub guest_connected: bool,
+    /// Có viewer WebSocket (noVNC) đang nối qua relay.
+    pub viewer_connected: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn vm_settings_cu_thieu_field_moi_van_doc_duoc_va_root_bat_mac_dinh() {
+        let loaded: VmSettings = serde_json::from_value(json!({
+            "processors": 4,
+            "ram_mib": 2048,
+            "scratch_gib": 4
+        }))
+        .expect("old settings");
+        assert!(loaded.root_workload, "root mặc định bật cho phiên VM mới");
+        assert_eq!(loaded.ram_max_mib, None);
+        assert!(VmSettings::default().root_workload);
+
+        let configured: VmSettings = serde_json::from_value(json!({
+            "processors": 4,
+            "ram_mib": 2048,
+            "ram_max_mib": 6144,
+            "scratch_gib": 4,
+            "root_workload": false
+        }))
+        .expect("configured");
+        assert_eq!(configured.ram_max_mib, Some(SafeU64::new(6144)));
+        assert!(!configured.root_workload);
+    }
+
+    #[test]
+    fn resources_set_memory_va_autoscale_la_truong_tuy_chon() {
+        let old: VmResourcesSetParams = serde_json::from_value(json!({
+            "session_id": "s1",
+            "vcpu": 2
+        }))
+        .expect("old params");
+        assert_eq!(old.memory_mib, None);
+        assert_eq!(old.autoscale_memory, None);
+
+        let full: VmResourcesSetParams = serde_json::from_value(json!({
+            "session_id": "s1",
+            "memory_mib": 3072,
+            "autoscale_memory": false
+        }))
+        .expect("memory params");
+        assert_eq!(full.memory_mib, Some(SafeU64::new(3072)));
+        assert_eq!(full.autoscale_memory, Some(false));
+    }
+
+    #[test]
+    fn resources_result_serde_co_du_truong_ram_va_tu_co_gian_ram() {
+        let result = VmResourcesResult {
+            session_id: SessionId::from("s1"),
+            running: true,
+            online_vcpu: Some(SafeU64::new(2)),
+            max_vcpu: SafeU64::new(4),
+            mem_total_mib: Some(SafeU64::new(3072)),
+            mem_available_mib: Some(SafeU64::new(1024)),
+            mem_target_mib: SafeU64::new(3072),
+            mem_min_mib: SafeU64::new(2048),
+            mem_capacity_mib: SafeU64::new(8192),
+            autoscale_cpu: true,
+            autoscale_memory: false,
+        };
+        let value = serde_json::to_value(&result).expect("serialize");
+        assert_eq!(value["mem_target_mib"], 3072);
+        assert_eq!(value["mem_min_mib"], 2048);
+        assert_eq!(value["mem_capacity_mib"], 8192);
+        assert_eq!(value["autoscale_memory"], false);
+        let back: VmResourcesResult = serde_json::from_value(value).expect("deserialize");
+        assert_eq!(back, result);
+    }
 }

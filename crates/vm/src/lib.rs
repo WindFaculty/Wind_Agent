@@ -21,10 +21,16 @@ pub mod winproc;
 pub use error::{VmError, VmResult};
 pub use export::ShareSpec;
 pub use manager::{
-    ExecCommand, ExecCommandResult, ExecHooks, ExecOutcome, ProcessInfo, VmManager,
+    ExecCommand, ExecCommandResult, ExecHooks, ExecOutcome, MEMORY_BLOCK_BYTES, MemoryPlanStep,
+    ProcessInfo, VmManager, VmResourceState, memory_plan, memory_plugged_target,
     parse_process_probe,
 };
 pub use manifest::{FileSig, HostManifest, MergeReport, WorkChange, WorkChangeKind};
+pub use nvx::host::agent::{
+    MemoryAction, MemoryChange, ResourceRequest, ServiceReply, ServiceRequest, ServiceSpec,
+    ServiceState,
+};
+pub use nvx::host::vmm::{MemoryState, expansion_ranges};
 pub use paths::{SessionPaths, VmRoot};
 pub use saved::{SavedFile, load_saved_vm, save_saved_vm};
 pub use spec::{VmNetworkPreset, VmSessionRecord, VmSpec, VmState, VmStatus};

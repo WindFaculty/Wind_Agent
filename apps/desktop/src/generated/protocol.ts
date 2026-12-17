@@ -235,6 +235,8 @@ export type ClientMethod =
   | "vm/stop"
   | "vm/kill"
   | "vm/resize"
+  | "vm/resources"
+  | "vm/resources_set"
   | "vm/set_network"
   | "vm/import"
   | "vm/export"
@@ -249,7 +251,10 @@ export type ClientMethod =
   | "vm/console"
   | "vm/changes"
   | "vm/diff"
-  | "vm/sync_log";
+  | "vm/sync_log"
+  | "vm/display_open"
+  | "vm/display_close"
+  | "vm/display_status";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
  * via the `definition` "ContentBlock".
@@ -897,6 +902,13 @@ export type VmConflictChoice = "host" | "guest";
  * via the `definition` "VmState".
  */
 export type VmState = "creating" | "running" | "stopped" | "attaching" | "error" | "not_created";
+/**
+ * Trạng thái kết nối màn hình ngay lúc mở.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDisplayState".
+ */
+export type VmDisplayState = "starting" | "connected";
 /**
  * Preset mạng của máy ảo (khớp preset trong `windagent-vm`).
  *
@@ -2092,12 +2104,13 @@ export interface VmSettings {
    * Số vCPU (mặc định 2).
    */
   processors: number;
+  ram_max_mib?: SafeU64;
   /**
    * RAM guest tính bằng MiB (mặc định 4096).
    */
   ram_mib: number;
   /**
-   * Bật root trong guest bằng bản vá nvx (mặc định tắt).
+   * Bật root trong guest bằng bản vá nvx (mặc định bật).
    */
   root_workload?: boolean;
   /**
@@ -3551,6 +3564,66 @@ export interface VmDiffResult {
   too_large: boolean;
 }
 /**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDisplayCloseParams".
+ */
+export interface VmDisplayCloseParams {
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDisplayCloseResult".
+ */
+export interface VmDisplayCloseResult {
+  session_id: string;
+}
+/**
+ * Mở màn hình trực tiếp của máy ảo: host bắt đầu dịch vụ Xvfb + x11vnc
+ * reverse trong guest và trả URL WebSocket loopback kèm token cho viewer.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDisplayOpenParams".
+ */
+export interface VmDisplayOpenParams {
+  height?: SafeU64;
+  session_id: string;
+  width?: SafeU64;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDisplayOpenResult".
+ */
+export interface VmDisplayOpenResult {
+  session_id: string;
+  state: VmDisplayState;
+  /**
+   * `ws://127.0.0.1:<port>/?token=<hex>` — chỉ loopback, token bắt buộc.
+   */
+  ws_url: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDisplayStatusParams".
+ */
+export interface VmDisplayStatusParams {
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmDisplayStatusResult".
+ */
+export interface VmDisplayStatusResult {
+  /**
+   * x11vnc trong guest đang nối reverse tới listener màn hình của phiên.
+   */
+  guest_connected: boolean;
+  session_id: string;
+  /**
+   * Có viewer WebSocket (noVNC) đang nối qua relay.
+   */
+  viewer_connected: boolean;
+}
+/**
  * Hủy riêng một lệnh: agent nhận kết quả "người dùng đã hủy lệnh" và lượt
  * vẫn tiếp tục (khác `session/cancel` hủy cả lượt).
  *
@@ -3843,6 +3916,63 @@ export interface VmResolveConflictResult {
   path: string;
   resolved: boolean;
   session_id: string;
+}
+/**
+ * Đọc tài nguyên trực tiếp của guest (vCPU online, RAM tổng/còn trống).
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmResourcesParams".
+ */
+export interface VmResourcesParams {
+  session_id: string;
+}
+/**
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmResourcesResult".
+ */
+export interface VmResourcesResult {
+  autoscale_cpu: boolean;
+  autoscale_memory: boolean;
+  /**
+   * Số vCPU tối đa của máy ảo (possible CPUs).
+   */
+  max_vcpu: number;
+  mem_available_mib?: SafeU64;
+  /**
+   * Dung lượng RAM tối đa (capacity) của máy ảo (MiB).
+   */
+  mem_capacity_mib: number;
+  /**
+   * RAM boot tối thiểu của máy ảo (MiB).
+   */
+  mem_min_mib: number;
+  /**
+   * Tổng RAM mục tiêu hiện tại (RAM boot + phần đã cắm, MiB).
+   */
+  mem_target_mib: number;
+  mem_total_mib?: SafeU64;
+  online_vcpu?: SafeU64;
+  running: boolean;
+  session_id: string;
+}
+/**
+ * Đổi số vCPU online/RAM ngay khi máy ảo đang chạy và/hoặc bật tắt tự co giãn.
+ *
+ * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema
+ * via the `definition` "VmResourcesSetParams".
+ */
+export interface VmResourcesSetParams {
+  /**
+   * Bật/tắt tự co giãn vCPU cho phiên.
+   */
+  autoscale_cpu?: boolean;
+  /**
+   * Bật/tắt tự co giãn RAM cho phiên.
+   */
+  autoscale_memory?: boolean;
+  memory_mib?: SafeU64;
+  session_id: string;
+  vcpu?: SafeU64;
 }
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

@@ -11,6 +11,7 @@ mod misc;
 mod session;
 pub(crate) mod skills;
 mod vm;
+mod vm_display;
 mod vm_live;
 mod vm_sync;
 mod workspace;
@@ -69,6 +70,7 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, m3b::register_runs);
     register_group(&mut router, m3b::register_acp);
     register_group(&mut router, vm::register);
+    register_group(&mut router, vm_display::register);
     register_group(&mut router, vm_live::register);
     register_group(&mut router, vm_sync::register);
 

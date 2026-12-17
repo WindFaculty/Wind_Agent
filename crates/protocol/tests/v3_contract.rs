@@ -1566,3 +1566,60 @@ fn m3b_host_settings_defaults_and_backward_compat() {
     let scope: BudgetScope = serde_json::from_value(json!("background")).expect("background scope");
     assert_eq!(scope, BudgetScope::Background);
 }
+
+#[test]
+fn g6_d2_display_methods_and_types_round_trip() {
+    for (method, name) in [
+        (ClientMethod::VmDisplayOpen, "vm/display_open"),
+        (ClientMethod::VmDisplayClose, "vm/display_close"),
+        (ClientMethod::VmDisplayStatus, "vm/display_status"),
+    ] {
+        assert_eq!(method.as_str(), name);
+        assert_eq!(method.capability(), "vm");
+        assert_eq!(
+            serde_json::to_value(method).expect("serialize"),
+            json!(name)
+        );
+    }
+
+    let minimal: VmDisplayOpenParams =
+        serde_json::from_value(json!({ "session_id": "s1" })).expect("params tối thiểu");
+    assert!(minimal.width.is_none());
+    assert!(minimal.height.is_none());
+    let sized: VmDisplayOpenParams =
+        serde_json::from_value(json!({ "session_id": "s1", "width": 1024, "height": 768 }))
+            .expect("params có kích thước");
+    assert_eq!(sized.width, Some(SafeU64::new(1024)));
+    assert_eq!(sized.height, Some(SafeU64::new(768)));
+    assert!(
+        serde_json::from_value::<VmDisplayOpenParams>(json!({ "session_id": "s1", "bogus": 1 }))
+            .is_err()
+    );
+
+    let opened = VmDisplayOpenResult {
+        session_id: SessionId::from("s1"),
+        ws_url: "ws://127.0.0.1:1234/?token=ab".to_string(),
+        state: VmDisplayState::Starting,
+    };
+    let value = serde_json::to_value(&opened).expect("serialize open");
+    assert_eq!(value["state"], "starting");
+    let back: VmDisplayOpenResult = serde_json::from_value(value).expect("deserialize open");
+    assert_eq!(back, opened);
+    let connected: VmDisplayState =
+        serde_json::from_value(json!("connected")).expect("state connected");
+    assert_eq!(connected, VmDisplayState::Connected);
+
+    let status = VmDisplayStatusResult {
+        session_id: SessionId::from("s1"),
+        guest_connected: true,
+        viewer_connected: false,
+    };
+    let back: VmDisplayStatusResult =
+        serde_json::from_value(serde_json::to_value(&status).expect("serialize status"))
+            .expect("deserialize status");
+    assert_eq!(back, status);
+
+    let closed: VmDisplayCloseResult =
+        serde_json::from_value(json!({ "session_id": "s1" })).expect("close result");
+    assert_eq!(closed.session_id, SessionId::from("s1"));
+}

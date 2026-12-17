@@ -161,10 +161,13 @@ describe("orderVmAgents", () => {
 });
 
 describe("vmCreateOptions", () => {
-  it("chuyển lựa chọn form thành tùy chọn session/new", () => {
+  it("chuyển lựa chọn form thành tùy chọn session/new (root bật mặc định)", () => {
     expect(vmCreateOptions({ ...defaultVmSessionChoice, processors: 4, preset: "offline" })).toEqual({
-      preset: "offline", root_workload: false, processors: 4, ram_mib: 4096, scratch_gib: 8,
+      preset: "offline", root_workload: true, processors: 4, ram_mib: 4096, scratch_gib: 8,
     });
+    expect(
+      vmCreateOptions({ ...defaultVmSessionChoice, ramMaxMib: 16384 }),
+    ).toMatchObject({ ram_max_mib: 16384 });
   });
 });
 

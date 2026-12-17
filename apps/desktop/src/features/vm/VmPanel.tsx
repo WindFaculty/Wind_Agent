@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { activeHost } from "../../state/runtime";
 import { formatBytes, useVmStatus, type VmAction, type VmNetworkPreset } from "./useVmStatus";
+import { VmDisplaySection } from "./VmDisplayPanel";
+import { VmResourcesPanel } from "./VmResourcesPanel";
 import { VmScreen } from "./VmScreen";
 import { vmScreenText } from "./vmScreenText";
 import { VmSyncView } from "./VmSyncView";
 import { vmSyncText } from "./vmSyncText";
+import { useVmResources } from "./useVmResources";
+import { VCPU_OPTIONS } from "./VmSessionFields";
 import { vmText } from "./vmText";
 import "./vm.css";
 
@@ -76,6 +80,11 @@ export function VmPanel({ sessionId }: { sessionId: string }) {
 
 function VmOverview({ sessionId }: { sessionId: string }) {
   const { status, error, cpuHistory, ramHistory, reload } = useVmStatus(sessionId);
+  const {
+    resources,
+    error: resourcesError,
+    reload: reloadResources,
+  } = useVmResources(sessionId);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
@@ -93,6 +102,7 @@ function VmOverview({ sessionId }: { sessionId: string }) {
       await run();
       if (done) done("");
       reload();
+      reloadResources();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -304,19 +314,67 @@ function VmOverview({ sessionId }: { sessionId: string }) {
             </button>
           </div>
 
+          {running ? <VmDisplaySection sessionId={sessionId} /> : null}
+
+          <VmResourcesPanel
+            resources={resources}
+            error={resourcesError}
+            busy={busy}
+            onSetVcpu={(nextVcpu) =>
+              void act(async () => {
+                // Đặt tay là ghi đè có chủ đích: tắt tự co giãn để policy
+                // không đổi lại số vCPU người dùng vừa chọn.
+                await activeHost().call("vm/resources_set", {
+                  session_id: sessionId,
+                  vcpu: nextVcpu,
+                  autoscale_cpu: false,
+                });
+              })
+            }
+            onSetAutoscale={(enabled) =>
+              void act(async () => {
+                await activeHost().call("vm/resources_set", {
+                  session_id: sessionId,
+                  autoscale_cpu: enabled,
+                });
+              })
+            }
+            onSetMemory={(memoryMib) =>
+              void act(async () => {
+                // Đặt RAM bằng tay là ghi đè có chủ đích: tắt tự co giãn RAM.
+                await activeHost().call("vm/resources_set", {
+                  session_id: sessionId,
+                  memory_mib: memoryMib,
+                  autoscale_memory: false,
+                });
+              })
+            }
+            onSetAutoscaleMemory={(enabled) =>
+              void act(async () => {
+                await activeHost().call("vm/resources_set", {
+                  session_id: sessionId,
+                  autoscale_memory: enabled,
+                });
+              })
+            }
+          />
+
           <div className="vm-resize">
             <h5>{vmText.resize}</h5>
             <div className="vm-resize-grid">
               <label className="vm-field">
-                <span className="vm-field-label">{vmText.vcpu}</span>
-                <input
-                  className="vm-input vm-input-num"
-                  type="number"
-                  min={1}
-                  max={64}
+                <span className="vm-field-label">{vmText.vcpuMax}</span>
+                <select
+                  className="vm-select"
                   value={vcpu}
                   onChange={(e) => setVcpu(Number(e.target.value))}
-                />
+                >
+                  {VCPU_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label className="vm-field">
                 <span className="vm-field-label">{vmText.ramGib}</span>

@@ -200,6 +200,12 @@ import type {
   VmConsoleResult,
   VmChangesParams,
   VmChangesResult,
+  VmDisplayCloseParams,
+  VmDisplayCloseResult,
+  VmDisplayOpenParams,
+  VmDisplayOpenResult,
+  VmDisplayStatusParams,
+  VmDisplayStatusResult,
   VmDiffParams,
   VmDiffResult,
   VmSyncLogParams,
@@ -210,6 +216,9 @@ import type {
   VmLogResult,
   VmResizeParams,
   VmResizeResult,
+  VmResourcesParams,
+  VmResourcesResult,
+  VmResourcesSetParams,
   VmResolveConflictParams,
   VmResolveConflictResult,
   VmSetNetworkParams,
@@ -389,6 +398,8 @@ export interface MethodTypes {
   "vm/stop": { params: VmStopParams; result: VmStopResult };
   "vm/kill": { params: VmKillParams; result: VmKillResult };
   "vm/resize": { params: VmResizeParams; result: VmResizeResult };
+  "vm/resources": { params: VmResourcesParams; result: VmResourcesResult };
+  "vm/resources_set": { params: VmResourcesSetParams; result: VmResourcesResult };
   "vm/set_network": { params: VmSetNetworkParams; result: VmSetNetworkResult };
   "vm/import": { params: VmImportParams; result: VmImportResult };
   "vm/export": { params: VmExportParams; result: VmExportResult };
@@ -407,6 +418,9 @@ export interface MethodTypes {
   "vm/changes": { params: VmChangesParams; result: VmChangesResult };
   "vm/diff": { params: VmDiffParams; result: VmDiffResult };
   "vm/sync_log": { params: VmSyncLogParams; result: VmSyncLogResult };
+  "vm/display_open": { params: VmDisplayOpenParams; result: VmDisplayOpenResult };
+  "vm/display_close": { params: VmDisplayCloseParams; result: VmDisplayCloseResult };
+  "vm/display_status": { params: VmDisplayStatusParams; result: VmDisplayStatusResult };
   "session/steer": { params: SessionSteerParams; result: SessionSteerResult };
 }
 

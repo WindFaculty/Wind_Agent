@@ -13,8 +13,9 @@ describe("formatBytes", () => {
 });
 
 describe("defaultVmSessionChoice", () => {
-  it("mặc định chạy trên host như cũ", () => {
+  it("mặc định chạy trên host nhưng root trong máy ảo bật sẵn và RAM tối đa tự động", () => {
     expect(defaultVmSessionChoice.execution).toBe("host");
-    expect(defaultVmSessionChoice.rootWorkload).toBe(false);
+    expect(defaultVmSessionChoice.rootWorkload).toBe(true);
+    expect(defaultVmSessionChoice.ramMaxMib).toBe(0);
   });
 });

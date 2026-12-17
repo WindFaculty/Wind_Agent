@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -27,12 +28,15 @@ use windagent_protocol::v3::{
     VmSyncTrigger,
 };
 use windagent_vm::{
-    ExecCommand, ExecCommandResult, ExecHooks, QuotaDecision, ShareSpec, VmManager,
-    VmNetworkPreset, VmRoot, VmSpec, VmState, VmStatus, WorkChangeKind, saved::GUEST_WORK_TARGET,
+    ExecCommand, ExecCommandResult, ExecHooks, MemoryAction, MemoryChange, MemoryPlanStep,
+    MemoryState, QuotaDecision, ServiceReply, ServiceRequest, ServiceSpec, ShareSpec, VmManager,
+    VmNetworkPreset, VmResourceState, VmRoot, VmSpec, VmState, VmStatus, WorkChangeKind,
+    memory_plan, saved::GUEST_WORK_TARGET,
 };
 
 use crate::actors::SessionActor;
 use crate::state::HostState;
+use crate::vm_display::DisplayHub;
 
 /// Địa chỉ gateway nhìn từ guest (lưới 10.0.0.2/24, gateway là .1; cổng được
 /// mở duy nhất qua host-loopback outbound + `--gw-except-ports`, P8 T3).
@@ -44,6 +48,29 @@ const MIRROR_SKIP_DIRS: &[&str] = &["target", "node_modules", ".windagent"];
 const EXEC_CONTROL_TIMEOUT: Duration = Duration::from_secs(15);
 /// Hạn tối đa cho yêu cầu ghi stdin (tôn trọng flow control của guest).
 const EXEC_STDIN_DEADLINE: Duration = Duration::from_secs(10);
+/// Hạn chờ khóa VM khi chưa có exec nhưng VM đang bận (đồng bộ tệp…).
+const VM_RESOURCES_LOCK_WAIT: Duration = Duration::from_secs(10);
+/// Chu kỳ thử lại khi khóa VM đang bận mà chưa có exec.
+const VM_RESOURCES_RETRY_INTERVAL: Duration = Duration::from_millis(200);
+/// Hạn cho một lời gọi `set_resources` vào guest agent khi VM rảnh.
+const VM_RESOURCES_OP_TIMEOUT: Duration = Duration::from_secs(10);
+/// Hạn cho yêu cầu đổi tài nguyên gửi kèm exec đang chạy.
+const EXEC_RESOURCES_DEADLINE: Duration = Duration::from_secs(10);
+/// Nhịp lấy mẫu CPU/RAM của chính sách tự co giãn.
+const AUTOSCALE_SAMPLE_INTERVAL: Duration = Duration::from_secs(10);
+/// Thời gian chờ tối thiểu sau mỗi lần đổi vCPU/RAM tự động.
+const AUTOSCALE_COOLDOWN: Duration = Duration::from_secs(60);
+const AUTOSCALE_HIGH_PERCENT: f64 = 75.0;
+const AUTOSCALE_LOW_PERCENT: f64 = 25.0;
+const AUTOSCALE_HIGH_SAMPLES: u32 = 3;
+const AUTOSCALE_LOW_SAMPLES: u32 = 30;
+/// Ngưỡng MemAvailable/MemTotal (%) và số mẫu liên tiếp để tự tăng RAM.
+const MEMORY_AUTOSCALE_LOW_PERCENT: f64 = 15.0;
+const MEMORY_AUTOSCALE_LOW_SAMPLES: u32 = 3;
+const MEMORY_AUTOSCALE_STEP_MIB: u64 = 512;
+/// Trần mặc định cho capacity RAM dự trữ (MiB) và tỉ lệ RAM vật lý host.
+const DEFAULT_MEMORY_CAPACITY_LIMIT_MIB: u64 = 16_384;
+const HOST_MEMORY_CAPACITY_PERCENT: u64 = 75;
 
 /// Yêu cầu điều khiển gửi từ handler async vào vòng exec đang chạy.
 enum ExecRequest {
@@ -56,12 +83,25 @@ enum ExecRequest {
         deadline: Instant,
         reply: oneshot::Sender<Result<(usize, bool), String>>,
     },
+    Resources {
+        online_cpus: Option<u32>,
+        memory: Option<MemoryChange>,
+        deadline: Instant,
+        reply: oneshot::Sender<Result<VmResourceState, String>>,
+    },
+    Service {
+        request: ServiceRequest,
+        deadline: Instant,
+        reply: oneshot::Sender<Result<ServiceReply, String>>,
+    },
 }
 
 /// Giữ phản hồi của yêu cầu điều khiển cho tới khi vòng exec trả kết quả.
 enum PendingReply {
     Cancel(oneshot::Sender<bool>),
     Stdin(oneshot::Sender<Result<(usize, bool), String>>),
+    Resources(oneshot::Sender<Result<VmResourceState, String>>),
+    Service(oneshot::Sender<Result<ServiceReply, String>>),
 }
 
 /// Dữ liệu đăng ký một exec mới.
@@ -213,6 +253,19 @@ impl ExecRegistry {
             .map(|entry| entry.control.clone())
     }
 
+    fn latest_control(
+        &self,
+        owner_session_id: &str,
+    ) -> Option<tokio::sync::mpsc::UnboundedSender<ExecRequest>> {
+        let inner = self.lock();
+        inner
+            .entries
+            .values()
+            .filter(|entry| entry.owner_session_id == owner_session_id)
+            .max_by_key(|entry| (entry.info.started_ms.get(), entry.seq))
+            .map(|entry| entry.control.clone())
+    }
+
     fn set_stdin_open(&self, owner_session_id: &str, exec_id: &str, stdin_open: bool) {
         let mut inner = self.lock();
         if let Some(entry) = inner.entries.get_mut(exec_id)
@@ -263,6 +316,386 @@ impl LiveTail {
     }
 }
 
+/// Lỗi thao tác tài nguyên/dịch vụ VM giữ cả mã lỗi RPC lẫn thông điệp tiếng
+/// Việt sẵn sàng hiển thị (backend trả nguyên văn qua `RpcError`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VmOperationError {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+impl VmOperationError {
+    #[must_use]
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    #[must_use]
+    pub fn from_vm(error: windagent_vm::VmError) -> Self {
+        eprintln!("windagent-runtime-host: thao tác VM lỗi: {error}");
+        let code = match &error {
+            windagent_vm::VmError::NotFound(_) => ErrorCode::NotFound,
+            windagent_vm::VmError::InvalidConfig(_) => ErrorCode::InvalidParams,
+            windagent_vm::VmError::Nvx {
+                kind: Some(kind), ..
+            } if kind == "timed_out" => ErrorCode::Timeout,
+            _ => ErrorCode::Internal,
+        };
+        Self {
+            code,
+            message: error.to_string(),
+        }
+    }
+
+    #[must_use]
+    fn invalid(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InvalidParams, message)
+    }
+
+    #[must_use]
+    fn internal(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Internal, message)
+    }
+
+    #[must_use]
+    fn not_found(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::NotFound, message)
+    }
+
+    #[must_use]
+    fn timeout(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Timeout, message)
+    }
+
+    #[must_use]
+    fn join(message: &'static str, error: tokio::task::JoinError) -> Self {
+        Self::internal(format!("{message}: {error}"))
+    }
+}
+
+/// Tổng RAM vật lý của host (MiB), 0 nếu không đọc được/không phải Windows.
+fn host_total_memory_mib() -> u64 {
+    #[cfg(windows)]
+    {
+        use std::mem::size_of;
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        // SAFETY: `status` hợp lệ với `dwLength` đã đặt; gọi API Win32 đồng bộ.
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+        if ok != 0 {
+            status.ullTotalPhys / (1024 * 1024)
+        } else {
+            0
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+/// Capacity RAM mặc định (MiB) khi tạo VM: `min(max(ram*4, ram), 16384,
+/// 75% RAM vật lý host)`, làm tròn xuống bội 128 nhưng không dưới `ram`.
+#[must_use]
+pub fn default_memory_capacity_mib(ram_mib: u64, host_total_mib: u64) -> u64 {
+    let ram_mib = ram_mib.max(1);
+    let desired = ram_mib
+        .saturating_mul(4)
+        .max(ram_mib)
+        .min(DEFAULT_MEMORY_CAPACITY_LIMIT_MIB);
+    let host_cap = host_total_mib.saturating_mul(HOST_MEMORY_CAPACITY_PERCENT) / 100;
+    let target = desired.min(host_cap).max(ram_mib);
+    let rounded = (target / 128) * 128;
+    if rounded >= ram_mib {
+        rounded
+    } else {
+        ram_mib.div_ceil(128) * 128
+    }
+}
+
+/// Trạng thái thuần của chính sách tự co giãn vCPU (không I/O, dễ kiểm thử).
+#[derive(Debug, Clone, Default)]
+struct AutoscaleState {
+    high_streak: u32,
+    low_streak: u32,
+    cooldown_until: Option<Instant>,
+}
+
+/// Một bước chính sách tự co giãn (gọi mỗi mẫu 10 s). Trả trạng thái mới và
+/// số vCPU online mới nếu quyết định đổi. `utilization_percent` là CPU% của
+/// tiến trình OpenVMM chia cho số vCPU đang online.
+fn autoscale_step(
+    state: &AutoscaleState,
+    utilization_percent: f64,
+    online: u32,
+    possible: u32,
+    now: Instant,
+) -> (AutoscaleState, Option<u32>) {
+    let possible = possible.max(1);
+    let online = online.clamp(1, possible);
+    if let Some(until) = state.cooldown_until
+        && now < until
+    {
+        return (
+            AutoscaleState {
+                cooldown_until: Some(until),
+                ..AutoscaleState::default()
+            },
+            None,
+        );
+    }
+    if utilization_percent > AUTOSCALE_HIGH_PERCENT {
+        let high_streak = state.high_streak.saturating_add(1);
+        if high_streak >= AUTOSCALE_HIGH_SAMPLES {
+            if online < possible {
+                let next = online.saturating_mul(2).min(possible);
+                if next > online {
+                    return (
+                        AutoscaleState {
+                            cooldown_until: Some(now + AUTOSCALE_COOLDOWN),
+                            ..AutoscaleState::default()
+                        },
+                        Some(next),
+                    );
+                }
+            }
+            return (AutoscaleState::default(), None);
+        }
+        return (
+            AutoscaleState {
+                high_streak,
+                low_streak: 0,
+                cooldown_until: None,
+            },
+            None,
+        );
+    }
+    if utilization_percent < AUTOSCALE_LOW_PERCENT {
+        if online > 1 {
+            let low_streak = state.low_streak.saturating_add(1);
+            if low_streak >= AUTOSCALE_LOW_SAMPLES {
+                return (
+                    AutoscaleState {
+                        cooldown_until: Some(now + AUTOSCALE_COOLDOWN),
+                        ..AutoscaleState::default()
+                    },
+                    Some(online - 1),
+                );
+            }
+            return (
+                AutoscaleState {
+                    high_streak: 0,
+                    low_streak,
+                    cooldown_until: None,
+                },
+                None,
+            );
+        }
+        return (AutoscaleState::default(), None);
+    }
+    (AutoscaleState::default(), None)
+}
+
+/// Trạng thái thuần của chính sách tự co giãn RAM (không I/O, dễ kiểm thử).
+#[derive(Debug, Clone, Default)]
+struct MemoryAutoscaleState {
+    low_streak: u32,
+    cooldown_until: Option<Instant>,
+}
+
+/// Một bước chính sách tự co giãn RAM (mỗi mẫu 10 s): MemAvailable/MemTotal
+/// < 15% trong 3 mẫu liên tiếp → tăng 512 MiB (không vượt capacity); cooldown
+/// 60 s; KHÔNG tự giảm vì kernel hiện chưa có MEMORY_HOTREMOVE.
+fn memory_autoscale_step(
+    state: &MemoryAutoscaleState,
+    available_percent: f64,
+    current_mib: u64,
+    capacity_mib: u64,
+    now: Instant,
+) -> (MemoryAutoscaleState, Option<u64>) {
+    if let Some(until) = state.cooldown_until
+        && now < until
+    {
+        return (
+            MemoryAutoscaleState {
+                cooldown_until: Some(until),
+                ..MemoryAutoscaleState::default()
+            },
+            None,
+        );
+    }
+    if available_percent < MEMORY_AUTOSCALE_LOW_PERCENT {
+        let low_streak = state.low_streak.saturating_add(1);
+        if low_streak >= MEMORY_AUTOSCALE_LOW_SAMPLES {
+            if current_mib < capacity_mib {
+                let next = current_mib
+                    .saturating_add(MEMORY_AUTOSCALE_STEP_MIB)
+                    .min(capacity_mib);
+                if next > current_mib {
+                    return (
+                        MemoryAutoscaleState {
+                            cooldown_until: Some(now + AUTOSCALE_COOLDOWN),
+                            low_streak: 0,
+                        },
+                        Some(next),
+                    );
+                }
+            }
+            return (MemoryAutoscaleState::default(), None);
+        }
+        return (
+            MemoryAutoscaleState {
+                low_streak,
+                cooldown_until: None,
+            },
+            None,
+        );
+    }
+    (MemoryAutoscaleState::default(), None)
+}
+
+async fn autoscale_loop(
+    service: Arc<VmService>,
+    manager: Arc<VmManager>,
+    session_id: String,
+    token: CancellationToken,
+) {
+    let mut policy = AutoscaleState::default();
+    let mut memory_policy = MemoryAutoscaleState::default();
+    let mut last_error: Option<String> = None;
+    let mut last_memory_error: Option<String> = None;
+    loop {
+        tokio::select! {
+            () = token.cancelled() => break,
+            () = tokio::time::sleep(AUTOSCALE_SAMPLE_INTERVAL) => {}
+        }
+        let mgr = Arc::clone(&manager);
+        let sid = session_id.clone();
+        let sampled = tokio::task::spawn_blocking(move || {
+            let status = mgr.status(&sid).map_err(|e| e.to_string())?;
+            let spec = mgr.record(&sid).ok().flatten().map(|record| record.spec);
+            let memory = if spec.as_ref().is_some_and(|spec| spec.autoscale_memory) {
+                mgr.query_memory(&sid, Duration::from_secs(5)).ok()
+            } else {
+                None
+            };
+            Ok::<_, String>((status, spec, memory))
+        })
+        .await;
+        let (status, spec, memory) = match sampled {
+            Ok(Ok(value)) => value,
+            Ok(Err(error)) => {
+                let message = format!("đọc trạng thái VM {session_id} lỗi: {error}");
+                if last_error.as_deref() != Some(message.as_str()) {
+                    eprintln!("windagent-runtime-host: {message}");
+                    last_error = Some(message);
+                }
+                continue;
+            }
+            Err(error) => {
+                let message = format!("tác vụ tự co giãn VM {session_id} bị hủy: {error}");
+                if last_error.as_deref() != Some(message.as_str()) {
+                    eprintln!("windagent-runtime-host: {message}");
+                    last_error = Some(message);
+                }
+                continue;
+            }
+        };
+        last_error = None;
+        if status.state != VmState::Running {
+            break;
+        }
+        let Some(spec) = spec else {
+            break;
+        };
+        if spec.autoscale_cpu {
+            let possible = spec.processors.max(1);
+            let online = spec
+                .online_processors
+                .unwrap_or(possible)
+                .clamp(1, possible);
+            if let Some(cpu_percent) = status.cpu_percent {
+                let utilization = (cpu_percent / f64::from(online)).max(0.0);
+                let (next_state, decision) =
+                    autoscale_step(&policy, utilization, online, possible, Instant::now());
+                policy = next_state;
+                if let Some(next_online) = decision {
+                    match service.set_resources(&session_id, Some(next_online)).await {
+                        Ok(state) => eprintln!(
+                            "windagent-runtime-host: VM {session_id} tự co giãn vCPU {online} -> {} (mức dùng {utilization:.0}%)",
+                            state.online_cpus
+                        ),
+                        Err(code) => eprintln!(
+                            "windagent-runtime-host: VM {session_id} đổi vCPU tự động sang {next_online} lỗi: {code:?}"
+                        ),
+                    }
+                }
+            } else {
+                policy = AutoscaleState::default();
+            }
+        } else {
+            policy = AutoscaleState::default();
+        }
+        if !spec.autoscale_memory {
+            memory_policy = MemoryAutoscaleState::default();
+            continue;
+        }
+        let Some(memory_state) = memory else {
+            memory_policy = MemoryAutoscaleState::default();
+            continue;
+        };
+        let live = match service.set_resources(&session_id, None).await {
+            Ok(live) => {
+                last_memory_error = None;
+                live
+            }
+            Err(code) => {
+                let message =
+                    format!("VM {session_id} không đọc được RAM guest cho tự co giãn: {code:?}");
+                if last_memory_error.as_deref() != Some(message.as_str()) {
+                    eprintln!("windagent-runtime-host: {message}");
+                    last_memory_error = Some(message);
+                }
+                memory_policy = MemoryAutoscaleState::default();
+                continue;
+            }
+        };
+        if live.mem_total_kib == 0 {
+            memory_policy = MemoryAutoscaleState::default();
+            continue;
+        }
+        let percent = 100.0 * live.mem_available_kib as f64 / live.mem_total_kib as f64;
+        let current_mib = memory_state
+            .active_bytes
+            .saturating_add(memory_state.plugged_bytes)
+            >> 20;
+        let capacity_mib = memory_state.capacity_bytes >> 20;
+        let (next_state, decision) = memory_autoscale_step(
+            &memory_policy,
+            percent,
+            current_mib,
+            capacity_mib,
+            Instant::now(),
+        );
+        memory_policy = next_state;
+        if let Some(next_mib) = decision {
+            match service.set_memory(&session_id, next_mib).await {
+                Ok(()) => eprintln!(
+                    "windagent-runtime-host: VM {session_id} tự tăng RAM {current_mib} -> {next_mib} MiB (còn trống {percent:.0}%)"
+                ),
+                Err(error) => eprintln!(
+                    "windagent-runtime-host: VM {session_id} tăng RAM tự động sang {next_mib} MiB lỗi ({:?}): {}",
+                    error.code, error.message
+                ),
+            }
+        }
+    }
+}
+
 fn now_epoch_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -274,6 +707,9 @@ fn now_epoch_ms() -> u64 {
 pub struct VmService {
     manager: Arc<VmManager>,
     leases: Mutex<HashMap<String, LoopbackLease>>,
+    /// Màn hình trực tiếp theo phiên: listener TCP nhận reverse VNC (giữ mở
+    /// suốt đời phiên) và relay WebSocket loopback cho noVNC.
+    display: DisplayHub,
     quota_tasks: Mutex<HashMap<String, CancellationToken>>,
     /// Thông báo nghiệp vụ theo phiên (vd. VM bị kill do quota) để exec và
     /// vm/status hiển thị rõ nguyên nhân thay vì lỗi khó hiểu (M3 vòng review).
@@ -288,6 +724,9 @@ pub struct VmService {
     exec_registry: ExecRegistry,
     /// Nhật ký đồng bộ trong bộ nhớ theo phiên (tối đa 500 mục, mới nhất giữ).
     sync_logs: SyncLog,
+    /// Task nền tự co giãn vCPU theo phiên; một vòng cho mỗi VM đang chạy.
+    autoscale_tasks: Mutex<HashMap<String, (u64, CancellationToken)>>,
+    next_autoscale_id: AtomicU64,
 }
 
 /// Số mục tối đa của nhật ký đồng bộ mỗi phiên.
@@ -331,11 +770,14 @@ impl VmService {
         Self {
             manager: Arc::new(VmManager::new(root)),
             leases: Mutex::new(HashMap::new()),
+            display: DisplayHub::new(),
             quota_tasks: Mutex::new(HashMap::new()),
             notices: Arc::new(Mutex::new(HashMap::new())),
             exec_locks: Arc::new(Mutex::new(HashMap::new())),
             sync_logs: SyncLog::default(),
             exec_registry: ExecRegistry::new(),
+            autoscale_tasks: Mutex::new(HashMap::new()),
+            next_autoscale_id: AtomicU64::new(0),
         }
     }
 
@@ -371,6 +813,11 @@ impl VmService {
         &self.manager
     }
 
+    #[must_use]
+    pub fn display(&self) -> &DisplayHub {
+        &self.display
+    }
+
     /// Danh sách tiến trình trong guest cho `vm/processes`. Guest chỉ chạy
     /// một execution một lúc và mở phiên điều khiển thứ hai có thể kết thúc
     /// lệnh đang chạy (nvx `4.4.3 Session Semantics`), nên chỉ probe khi lấy
@@ -399,9 +846,14 @@ impl VmService {
     #[must_use]
     pub fn effective_spec(host: Option<&VmSettings>, session: Option<&VmSettings>) -> VmSpec {
         let s = session.or(host).cloned().unwrap_or_default();
+        let memory_mib = s.ram_mib.get().max(512);
+        let memory_capacity_mib = s
+            .ram_max_mib
+            .map(|v| v.get())
+            .unwrap_or_else(|| default_memory_capacity_mib(memory_mib, host_total_memory_mib()));
         VmSpec {
             processors: u32::try_from(s.processors.get()).unwrap_or(2).clamp(1, 64),
-            memory_mib: s.ram_mib.get().max(512),
+            memory_mib,
             scratch_gib: s.scratch_gib.get().max(1),
             root_workload: s.root_workload,
             network: map_preset(s.network),
@@ -409,6 +861,11 @@ impl VmService {
             proxy_port: None,
             work_quota_mib: s.work_quota_mib.map(|v| v.get()),
             scratch_template: s.scratch_template.clone().map(PathBuf::from),
+            online_processors: None,
+            autoscale_cpu: true,
+            autoscale_memory: true,
+            memory_capacity_mib: Some(memory_capacity_mib),
+            screen_port: None,
         }
     }
 
@@ -432,6 +889,34 @@ impl VmService {
         let settings = state.settings_snapshot();
         let mut spec = Self::effective_spec(settings.vm.as_ref(), session_vm);
         let session_id = actor.session.id().clone();
+        let saved_record = self.manager.record(session_id.as_str()).ok().flatten();
+        let root_workload = saved_record
+            .as_ref()
+            .map(|record| record.spec.root_workload)
+            .unwrap_or(spec.root_workload);
+        let preferred_screen_port = saved_record
+            .as_ref()
+            .and_then(|record| record.spec.screen_port);
+        let screen_port = match self
+            .display
+            .bind_session(session_id.as_str(), preferred_screen_port, root_workload)
+            .await
+        {
+            Ok(port) => port,
+            Err(error) => {
+                eprintln!("windagent-runtime-host: cấp cổng màn hình VM lỗi: {error}");
+                return Err(ErrorCode::Internal);
+            }
+        };
+        spec.screen_port = Some(screen_port);
+        if let Some(record) = saved_record.as_ref()
+            && record.spec.screen_port != Some(screen_port)
+            && let Err(error) = self
+                .manager
+                .set_screen_port(session_id.as_str(), screen_port)
+        {
+            eprintln!("windagent-runtime-host: lưu cổng màn hình VM lỗi: {error}");
+        }
         // Cổng gateway của phiên: token loopback chỉ cấp cho guest này; khóa
         // thật không rời host. Cổng được mở xuyên host-loopback qua preset.
         let turn_id = TurnId::from(format!("vm-gateway-{}", session_id.as_str()));
@@ -450,6 +935,7 @@ impl VmService {
                 self.store_lease(session_id.as_str(), lease).await;
             }
             Err(e) => {
+                self.display.unregister_session(session_id.as_str()).await;
                 eprintln!("windagent-runtime-host: cấp cổng gateway VM lỗi: {e}");
                 return Err(ErrorCode::Internal);
             }
@@ -497,6 +983,9 @@ impl VmService {
                 actor.session.id().as_str()
             );
             actor.session.clear_vm_exec();
+        } else {
+            self.start_autoscale_watch(actor.session.id().as_str())
+                .await;
         }
     }
 
@@ -636,9 +1125,11 @@ impl VmService {
     /// Dọn tài nguyên theo phiên khi xóa phiên/VM: hủy quota watcher, thu
     /// hồi token gateway.
     pub async fn cleanup_session(&self, session_id: &str) {
+        self.display.unregister_session(session_id).await;
         if let Some(token) = self.quota_tasks.lock().await.remove(session_id) {
             token.cancel();
         }
+        self.stop_autoscale(session_id).await;
         self.notices.lock().await.remove(session_id);
         // P4: gỡ cả mục khóa exec để map không rò rỉ theo thời gian.
         self.exec_locks.lock().await.remove(session_id);
@@ -774,6 +1265,405 @@ impl VmService {
                 Ok((0, false))
             }
             Err(_) => Err(ErrorCode::Internal),
+        }
+    }
+
+    /// Đổi (hoặc chỉ đọc khi `online_cpus == None`) số vCPU online của VM.
+    /// Khi VM rảnh: giữ khóa VM rồi gọi `VmManager::set_resources` (mở kết
+    /// nối điều khiển thứ hai lúc đang exec sẽ giết exec). Khi có exec đang
+    /// chạy: gửi yêu cầu vào control của exec mới nhất. Khóa bận mà không có
+    /// exec (đang đồng bộ…) thì thử lại tối đa 10 s.
+    pub async fn set_resources(
+        &self,
+        owner_session_id: &str,
+        online_cpus: Option<u32>,
+    ) -> Result<VmResourceState, ErrorCode> {
+        self.set_resources_waiting(owner_session_id, online_cpus, VM_RESOURCES_LOCK_WAIT)
+            .await
+    }
+
+    async fn set_resources_waiting(
+        &self,
+        owner_session_id: &str,
+        online_cpus: Option<u32>,
+        lock_wait: Duration,
+    ) -> Result<VmResourceState, ErrorCode> {
+        self.apply_resource_waiting(owner_session_id, online_cpus, None, lock_wait)
+            .await
+            .map_err(|error| {
+                eprintln!(
+                    "windagent-runtime-host: đổi tài nguyên VM phiên {owner_session_id} lỗi ({}): {}",
+                    error.code.as_str(),
+                    error.message
+                );
+                error.code
+            })
+    }
+
+    /// Gửi một yêu cầu tài nguyên tới guest: rảnh thì giữ khóa VM và gọi
+    /// thẳng manager; đang exec thì đi qua control của exec mới nhất để không
+    /// mở kết nối điều khiển thứ hai (sẽ giết exec). Khóa bận không có exec
+    /// thì thử lại tới `lock_wait`.
+    async fn apply_resource_waiting(
+        &self,
+        owner_session_id: &str,
+        online_cpus: Option<u32>,
+        memory: Option<MemoryChange>,
+        lock_wait: Duration,
+    ) -> Result<VmResourceState, VmOperationError> {
+        if online_cpus == Some(0) {
+            return Err(VmOperationError::invalid(
+                "số vCPU online phải từ 1 trở lên",
+            ));
+        }
+        let retry_deadline = Instant::now() + lock_wait;
+        loop {
+            let lock = self.vm_lock(owner_session_id).await;
+            if let Ok(_guard) = lock.try_lock() {
+                let manager = Arc::clone(&self.manager);
+                let sid = owner_session_id.to_string();
+                return tokio::task::spawn_blocking(
+                    move || -> Result<VmResourceState, Box<VmOperationError>> {
+                        let status = manager
+                            .status(&sid)
+                            .map_err(|e| Box::new(VmOperationError::from_vm(e)))?;
+                        if status.state != VmState::Running {
+                            let message = format!(
+                                "máy ảo phiên {sid} đang {} (chưa chạy)",
+                                status.state.as_str()
+                            );
+                            eprintln!(
+                                "windagent-runtime-host: đổi tài nguyên VM thất bại: {message}"
+                            );
+                            return Err(Box::new(VmOperationError::not_found(message)));
+                        }
+                        let state = manager
+                            .apply_resource_request(
+                                &sid,
+                                online_cpus,
+                                memory,
+                                VM_RESOURCES_OP_TIMEOUT,
+                            )
+                            .map_err(|e| Box::new(VmOperationError::from_vm(e)))?;
+                        if let Some(cpus) = online_cpus
+                            && let Err(error) = manager.set_online_processors(&sid, Some(cpus))
+                            && !matches!(error, windagent_vm::VmError::NotFound(_))
+                        {
+                            eprintln!(
+                                "windagent-runtime-host: lưu online_processors={cpus} cho VM {sid} lỗi: {error}"
+                            );
+                        }
+                        Ok(state)
+                    },
+                )
+                .await
+                .map_err(|error| {
+                    VmOperationError::join("tác vụ đổi tài nguyên VM bị hủy", error)
+                })?
+                .map_err(|error| *error);
+            }
+            if let Some(control) = self.exec_registry.latest_control(owner_session_id) {
+                let deadline = Instant::now() + EXEC_RESOURCES_DEADLINE;
+                let (reply, rx) = oneshot::channel();
+                if control
+                    .send(ExecRequest::Resources {
+                        online_cpus,
+                        memory,
+                        deadline,
+                        reply,
+                    })
+                    .is_ok()
+                {
+                    match tokio::time::timeout(EXEC_CONTROL_TIMEOUT, rx).await {
+                        Ok(Ok(Ok(state))) => {
+                            if let Some(cpus) = online_cpus {
+                                self.persist_online_processors(owner_session_id, cpus).await;
+                            }
+                            return Ok(state);
+                        }
+                        Ok(Ok(Err(error))) => {
+                            let message =
+                                format!("đổi tài nguyên VM phiên {owner_session_id} lỗi: {error}");
+                            eprintln!("windagent-runtime-host: {message}");
+                            return Err(VmOperationError::internal(message));
+                        }
+                        Ok(Err(_)) => {}
+                        Err(_) => {
+                            let message = format!(
+                                "đổi tài nguyên VM phiên {owner_session_id} quá hạn chờ exec"
+                            );
+                            eprintln!("windagent-runtime-host: {message}");
+                            return Err(VmOperationError::timeout(message));
+                        }
+                    }
+                }
+            }
+            if Instant::now() >= retry_deadline {
+                let message = format!(
+                    "VM phiên {owner_session_id} đang bận đồng bộ, không đổi được tài nguyên trong {} s",
+                    lock_wait.as_secs()
+                );
+                eprintln!("windagent-runtime-host: {message}");
+                return Err(VmOperationError::timeout(message));
+            }
+            tokio::time::sleep(VM_RESOURCES_RETRY_INTERVAL).await;
+        }
+    }
+
+    /// Đặt tổng RAM guest (MiB) khi đang chạy. Bước host (`query_memory`/
+    /// `set_plugged_memory`) gọi thẳng cổng quản lý bất kể có exec; bước guest
+    /// (Add/Remove khối) đi đường rảnh hoặc exec control. Thứ tự an toàn do
+    /// `memory_plan` quyết định: tăng = host trước rồi guest; giảm = guest
+    /// trước, chỉ rút host khi guest thành công.
+    pub async fn set_memory(
+        &self,
+        owner_session_id: &str,
+        total_mib: u64,
+    ) -> Result<(), VmOperationError> {
+        let manager = Arc::clone(&self.manager);
+        let sid = owner_session_id.to_string();
+        let state: MemoryState =
+            tokio::task::spawn_blocking(move || -> Result<MemoryState, Box<VmOperationError>> {
+                let status = manager
+                    .status(&sid)
+                    .map_err(|e| Box::new(VmOperationError::from_vm(e)))?;
+                if status.state != VmState::Running {
+                    let message = format!(
+                        "máy ảo phiên {sid} đang {} (chưa chạy)",
+                        status.state.as_str()
+                    );
+                    eprintln!("windagent-runtime-host: đổi RAM VM thất bại: {message}");
+                    return Err(Box::new(VmOperationError::not_found(message)));
+                }
+                manager
+                    .query_memory(&sid, VM_RESOURCES_OP_TIMEOUT)
+                    .map_err(|e| Box::new(VmOperationError::from_vm(e)))
+            })
+            .await
+            .map_err(|error| VmOperationError::join("tác vụ đổi RAM VM bị hủy", error))?
+            .map_err(|error| *error)?;
+        let steps = memory_plan(&state, total_mib).map_err(VmOperationError::from_vm)?;
+        for step in steps {
+            match step {
+                MemoryPlanStep::SetPlugged(bytes) => {
+                    let manager = Arc::clone(&self.manager);
+                    let sid = owner_session_id.to_string();
+                    tokio::task::spawn_blocking(move || {
+                        manager.set_plugged_memory(&sid, bytes, VM_RESOURCES_OP_TIMEOUT)
+                    })
+                    .await
+                    .map_err(|error| VmOperationError::join("tác vụ cắm RAM VM bị hủy", error))?
+                    .map_err(VmOperationError::from_vm)?;
+                }
+                MemoryPlanStep::Guest(change) => {
+                    let remove = change.action == MemoryAction::Remove;
+                    self.apply_resource_waiting(
+                        owner_session_id,
+                        None,
+                        Some(change),
+                        VM_RESOURCES_LOCK_WAIT,
+                    )
+                    .await
+                    .map_err(|error| {
+                        if remove {
+                            VmOperationError::invalid(format!(
+                                "guest chưa nhả được RAM tại {:#x} (+{} MiB): {}. Kernel cần MEMORY_HOTREMOVE để giảm RAM khi đang chạy",
+                                change.base,
+                                change.size >> 20,
+                                error.message
+                            ))
+                        } else {
+                            error
+                        }
+                    })?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Chạy dịch vụ nền trong guest qua định tuyến rảnh/exec: khi đang có
+    /// exec, yêu cầu đi qua control của exec mới nhất thay vì mở kết nối điều
+    /// khiển thứ hai (sẽ giết exec).
+    pub async fn start_service(
+        &self,
+        owner_session_id: &str,
+        name: &str,
+        script: &str,
+    ) -> Result<(), VmOperationError> {
+        let request = ServiceRequest::start(ServiceSpec::new(name, script));
+        let reply = self
+            .apply_service_waiting(owner_session_id, request, VM_RESOURCES_LOCK_WAIT)
+            .await?;
+        if let ServiceReply::State(state) = reply {
+            eprintln!(
+                "windagent-runtime-host: service {name} trong {owner_session_id}: running={} pid={:?}",
+                state.running, state.pid
+            );
+        }
+        Ok(())
+    }
+
+    /// Dừng dịch vụ nền trong guest (SIGTERM, sau 5 s thì SIGKILL) qua định
+    /// tuyến rảnh/exec như [`Self::start_service`].
+    pub async fn stop_service(
+        &self,
+        owner_session_id: &str,
+        name: &str,
+    ) -> Result<(), VmOperationError> {
+        let request = ServiceRequest::stop(name, Duration::from_secs(5));
+        self.apply_service_waiting(owner_session_id, request, VM_RESOURCES_LOCK_WAIT)
+            .await?;
+        Ok(())
+    }
+
+    async fn apply_service_waiting(
+        &self,
+        owner_session_id: &str,
+        request: ServiceRequest,
+        lock_wait: Duration,
+    ) -> Result<ServiceReply, VmOperationError> {
+        let retry_deadline = Instant::now() + lock_wait;
+        loop {
+            let lock = self.vm_lock(owner_session_id).await;
+            if let Ok(_guard) = lock.try_lock() {
+                let manager = Arc::clone(&self.manager);
+                let sid = owner_session_id.to_string();
+                let request = request.clone();
+                return tokio::task::spawn_blocking(
+                    move || -> Result<ServiceReply, Box<VmOperationError>> {
+                        let status = manager
+                            .status(&sid)
+                            .map_err(|e| Box::new(VmOperationError::from_vm(e)))?;
+                        if status.state != VmState::Running {
+                            let message = format!(
+                                "máy ảo phiên {sid} đang {} (chưa chạy)",
+                                status.state.as_str()
+                            );
+                            eprintln!("windagent-runtime-host: dịch vụ VM thất bại: {message}");
+                            return Err(Box::new(VmOperationError::not_found(message)));
+                        }
+                        manager
+                            .apply_service_request(&sid, &request, VM_RESOURCES_OP_TIMEOUT)
+                            .map_err(|e| Box::new(VmOperationError::from_vm(e)))
+                    },
+                )
+                .await
+                .map_err(|error| VmOperationError::join("tác vụ dịch vụ VM bị hủy", error))?
+                .map_err(|error| *error);
+            }
+            if let Some(control) = self.exec_registry.latest_control(owner_session_id) {
+                let deadline = Instant::now() + EXEC_RESOURCES_DEADLINE;
+                let (reply, rx) = oneshot::channel();
+                if control
+                    .send(ExecRequest::Service {
+                        request: request.clone(),
+                        deadline,
+                        reply,
+                    })
+                    .is_ok()
+                {
+                    match tokio::time::timeout(EXEC_CONTROL_TIMEOUT, rx).await {
+                        Ok(Ok(Ok(reply))) => return Ok(reply),
+                        Ok(Ok(Err(error))) => {
+                            let message =
+                                format!("dịch vụ VM phiên {owner_session_id} lỗi: {error}");
+                            eprintln!("windagent-runtime-host: {message}");
+                            return Err(VmOperationError::internal(message));
+                        }
+                        Ok(Err(_)) => {}
+                        Err(_) => {
+                            let message =
+                                format!("dịch vụ VM phiên {owner_session_id} quá hạn chờ exec");
+                            eprintln!("windagent-runtime-host: {message}");
+                            return Err(VmOperationError::timeout(message));
+                        }
+                    }
+                }
+            }
+            if Instant::now() >= retry_deadline {
+                let message = format!(
+                    "VM phiên {owner_session_id} đang bận đồng bộ, không chạy được dịch vụ trong {} s",
+                    lock_wait.as_secs()
+                );
+                eprintln!("windagent-runtime-host: {message}");
+                return Err(VmOperationError::timeout(message));
+            }
+            tokio::time::sleep(VM_RESOURCES_RETRY_INTERVAL).await;
+        }
+    }
+
+    async fn persist_online_processors(&self, owner_session_id: &str, cpus: u32) {
+        let manager = Arc::clone(&self.manager);
+        let sid = owner_session_id.to_string();
+        match tokio::task::spawn_blocking(move || manager.set_online_processors(&sid, Some(cpus)))
+            .await
+        {
+            Ok(Ok(())) => {}
+            Ok(Err(windagent_vm::VmError::NotFound(_))) => {}
+            Ok(Err(error)) => eprintln!(
+                "windagent-runtime-host: lưu online_processors={cpus} cho VM {owner_session_id} lỗi: {error}"
+            ),
+            Err(error) => eprintln!(
+                "windagent-runtime-host: tác vụ lưu online_processors cho VM {owner_session_id} bị hủy: {error}"
+            ),
+        }
+    }
+
+    /// Bật vòng tự co giãn vCPU cho phiên nếu VM đang chạy và chưa có vòng nào.
+    pub async fn start_autoscale_watch(self: &Arc<Self>, session_id: &str) {
+        {
+            let tasks = self.autoscale_tasks.lock().await;
+            if let Some((_, token)) = tasks.get(session_id)
+                && !token.is_cancelled()
+            {
+                return;
+            }
+        }
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        let running = tokio::task::spawn_blocking(move || {
+            manager
+                .status(&sid)
+                .map(|status| status.state == VmState::Running)
+                .unwrap_or(false)
+        })
+        .await
+        .unwrap_or(false);
+        if !running {
+            return;
+        }
+        let id = self.next_autoscale_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let token = CancellationToken::new();
+        {
+            let mut tasks = self.autoscale_tasks.lock().await;
+            if let Some((_, existing)) = tasks.get(session_id)
+                && !existing.is_cancelled()
+            {
+                return;
+            }
+            if let Some((_, old)) = tasks.insert(session_id.to_string(), (id, token.clone())) {
+                old.cancel();
+            }
+        }
+        let service = Arc::clone(self);
+        let manager = Arc::clone(&self.manager);
+        let sid = session_id.to_string();
+        tokio::spawn(async move {
+            autoscale_loop(Arc::clone(&service), manager, sid.clone(), token).await;
+            let mut tasks = service.autoscale_tasks.lock().await;
+            if let Some((stored_id, _)) = tasks.get(&sid)
+                && *stored_id == id
+            {
+                tasks.remove(&sid);
+            }
+        });
+    }
+
+    /// Dừng vòng tự co giãn vCPU của phiên (khi VM dừng/xóa).
+    pub async fn stop_autoscale(&self, session_id: &str) {
+        if let Some((_, token)) = self.autoscale_tasks.lock().await.get(session_id) {
+            token.cancel();
         }
     }
 
@@ -1770,6 +2660,7 @@ impl VmExec for VmSessionExec {
             self.service
                 .ensure_running(&self.session_id, &self.workspace_root, &self.spec)
                 .await?;
+            self.service.start_autoscale_watch(&self.session_id).await;
             // H2: đồng bộ hai chiều quanh MỖI exec để guest thấy sửa đổi mới
             // nhất từ công cụ tệp và host thấy thay đổi của guest ngay trong lượt.
             self.service
@@ -1840,6 +2731,38 @@ impl VmExec for VmSessionExec {
                                 },
                             ))
                         }
+                        Ok(ExecRequest::Resources {
+                            online_cpus,
+                            memory,
+                            deadline,
+                            reply,
+                        }) => {
+                            next_control_id += 1;
+                            let id = next_control_id;
+                            replies
+                                .borrow_mut()
+                                .insert(id, PendingReply::Resources(reply));
+                            Some((
+                                id,
+                                ExecCommand::Resources {
+                                    online_cpus,
+                                    memory,
+                                    deadline,
+                                },
+                            ))
+                        }
+                        Ok(ExecRequest::Service {
+                            request,
+                            deadline,
+                            reply,
+                        }) => {
+                            next_control_id += 1;
+                            let id = next_control_id;
+                            replies
+                                .borrow_mut()
+                                .insert(id, PendingReply::Service(reply));
+                            Some((id, ExecCommand::Service { request, deadline }))
+                        }
                         Err(_) => None,
                     }
                 };
@@ -1853,6 +2776,18 @@ impl VmExec for VmSessionExec {
                             let _ = reply.send(cancelled);
                         }
                         (Some(PendingReply::Stdin(reply)), ExecCommandResult::Stdin { result }) => {
+                            let _ = reply.send(result);
+                        }
+                        (
+                            Some(PendingReply::Resources(reply)),
+                            ExecCommandResult::Resources { result },
+                        ) => {
+                            let _ = reply.send(result);
+                        }
+                        (
+                            Some(PendingReply::Service(reply)),
+                            ExecCommandResult::Service { result },
+                        ) => {
                             let _ = reply.send(result);
                         }
                         _ => {}
@@ -3021,6 +3956,516 @@ mod tests {
                 .await,
             Err(ErrorCode::NotFound)
         );
+    }
+
+    #[test]
+    fn autoscale_tang_gap_doi_sau_3_mau_cao_lien_tiep_va_khong_vuot_possible() {
+        let start = Instant::now();
+        let mut state = AutoscaleState::default();
+        let mut now = start;
+        for sample in 0..2 {
+            let (next, decision) = autoscale_step(&state, 75.1, 2, 8, now);
+            assert_eq!(decision, None, "mẫu {sample} chưa đủ 3 mẫu");
+            state = next;
+            now += AUTOSCALE_SAMPLE_INTERVAL;
+        }
+        let (next, decision) = autoscale_step(&state, 80.0, 2, 8, now);
+        assert_eq!(decision, Some(4), "3 mẫu > 75% phải nhân đôi 2 → 4");
+        assert_eq!(
+            next.cooldown_until,
+            Some(now + AUTOSCALE_COOLDOWN),
+            "phải bắt đầu cooldown 60 s"
+        );
+        assert_eq!(next.high_streak, 0, "đổi xong phải xoá chuỗi đếm");
+
+        let mut state = AutoscaleState::default();
+        let mut now = start;
+        for _ in 0..2 {
+            let (next, decision) = autoscale_step(&state, 90.0, 6, 8, now);
+            assert_eq!(decision, None);
+            state = next;
+            now += AUTOSCALE_SAMPLE_INTERVAL;
+        }
+        let (_, decision) = autoscale_step(&state, 90.0, 6, 8, now);
+        assert_eq!(decision, Some(8), "nhân đôi 6 → 12 phải kẹp về possible 8");
+
+        // Đã ở possible: không còn quyết định đổi.
+        let mut state = AutoscaleState::default();
+        let mut now = start;
+        for _ in 0..3 {
+            let (next, decision) = autoscale_step(&state, 99.0, 8, 8, now);
+            assert_eq!(decision, None);
+            state = next;
+            now += AUTOSCALE_SAMPLE_INTERVAL;
+        }
+    }
+
+    #[test]
+    fn autoscale_giam_mot_sau_30_mau_thap_va_toi_thieu_1() {
+        let start = Instant::now();
+        let mut state = AutoscaleState::default();
+        let mut now = start;
+        for sample in 0..29 {
+            let (next, decision) = autoscale_step(&state, 24.9, 4, 8, now);
+            assert_eq!(decision, None, "mẫu {sample} chưa đủ 30 mẫu");
+            state = next;
+            now += AUTOSCALE_SAMPLE_INTERVAL;
+        }
+        let (next, decision) = autoscale_step(&state, 20.0, 4, 8, now);
+        assert_eq!(decision, Some(3), "30 mẫu < 25% phải bớt 1");
+        assert_eq!(next.low_streak, 0);
+        assert!(next.cooldown_until.is_some());
+
+        let mut state = AutoscaleState::default();
+        let mut now = start;
+        for _ in 0..29 {
+            let (next, decision) = autoscale_step(&state, 10.0, 2, 8, now);
+            assert_eq!(decision, None, "mẫu trước mẫu thứ 30");
+            state = next;
+            now += AUTOSCALE_SAMPLE_INTERVAL;
+        }
+        let (_, decision) = autoscale_step(&state, 10.0, 2, 8, now);
+        assert_eq!(decision, Some(1), "2 → 1");
+
+        let mut state = AutoscaleState::default();
+        let mut now = start;
+        for _ in 0..30 {
+            let (next, decision) = autoscale_step(&state, 1.0, 1, 8, now);
+            assert_eq!(decision, None, "không được giảm dưới 1");
+            state = next;
+            now += AUTOSCALE_SAMPLE_INTERVAL;
+        }
+    }
+
+    #[test]
+    fn autoscale_cooldown_60s_va_nguong_bien_khong_doi() {
+        let start = Instant::now();
+        // 2 mẫu cao, 1 mẫu giữa → chuỗi đứt, không đổi.
+        let mut state = AutoscaleState::default();
+        let (state1, decision) = autoscale_step(&state, 90.0, 2, 8, start);
+        assert_eq!(decision, None);
+        let (state2, decision) =
+            autoscale_step(&state1, 90.0, 2, 8, start + AUTOSCALE_SAMPLE_INTERVAL);
+        assert_eq!(decision, None);
+        let (state3, decision) =
+            autoscale_step(&state2, 75.0, 2, 8, start + AUTOSCALE_SAMPLE_INTERVAL * 2);
+        assert_eq!(decision, None);
+        state = state3;
+        assert_eq!(state.high_streak, 0, "đúng ngưỡng 75% không phải mẫu cao");
+        let (state4, _) = autoscale_step(&state, 25.0, 4, 8, start + AUTOSCALE_SAMPLE_INTERVAL * 3);
+        assert_eq!(state4.low_streak, 0, "đúng ngưỡng 25% không phải mẫu thấp");
+
+        // Kích hoạt tăng tại T.
+        let t_trigger = start + AUTOSCALE_SAMPLE_INTERVAL * 2;
+        let mut state = AutoscaleState::default();
+        let mut decision = None;
+        for i in 0..3 {
+            let (next, outcome) =
+                autoscale_step(&state, 80.0, 2, 8, start + AUTOSCALE_SAMPLE_INTERVAL * i);
+            state = next;
+            decision = outcome;
+        }
+        assert_eq!(decision, Some(4));
+        // Trong 60 s: các mẫu cao bị bỏ qua, không đổi và không tích luỹ chuỗi.
+        for i in 1..=5 {
+            let now = t_trigger + AUTOSCALE_SAMPLE_INTERVAL * i;
+            let (next, outcome) = autoscale_step(&state, 90.0, 4, 8, now);
+            assert_eq!(outcome, None, "còn trong cooldown tại {i}");
+            assert_eq!(next.high_streak, 0);
+            state = next;
+        }
+        // Hết cooldown tại +60 s: cần đủ 3 mẫu cao mới đổi tiếp.
+        let t_after = t_trigger + AUTOSCALE_COOLDOWN;
+        let (next, outcome) = autoscale_step(&state, 90.0, 4, 8, t_after);
+        assert_eq!(outcome, None);
+        let (next, outcome) =
+            autoscale_step(&next, 90.0, 4, 8, t_after + AUTOSCALE_SAMPLE_INTERVAL);
+        assert_eq!(outcome, None);
+        let (_, outcome) =
+            autoscale_step(&next, 90.0, 4, 8, t_after + AUTOSCALE_SAMPLE_INTERVAL * 2);
+        assert_eq!(outcome, Some(8), "hết cooldown và đủ 3 mẫu thì tăng tiếp");
+    }
+
+    #[tokio::test]
+    async fn set_resources_dinh_tuyen_qua_exec_moi_nhat_khi_co_lenh_dang_chay() {
+        let service = test_service("resources-exec");
+        let lock = service.vm_lock("s1").await;
+        let guard = lock.lock().await;
+        let (_id1, mut rx1, _g1) = register_fake(&service, "s1", "s1", "cmd1", 1);
+        let (_id2, mut rx2, _g2) = register_fake(&service, "s1", "s1", "cmd2", 2);
+        let expected = VmResourceState {
+            online_cpus: 3,
+            possible_cpus: 8,
+            mem_total_kib: 2048 * 1024,
+            mem_available_kib: 1024 * 1024,
+        };
+        let responder = tokio::spawn(async move {
+            match rx2.recv().await {
+                Some(ExecRequest::Resources {
+                    online_cpus,
+                    memory,
+                    deadline,
+                    reply,
+                }) => {
+                    assert_eq!(online_cpus, Some(3));
+                    assert_eq!(memory, None);
+                    assert!(deadline > Instant::now());
+                    let _ = reply.send(Ok(expected));
+                }
+                _ => panic!("expected resources on latest exec"),
+            }
+        });
+        assert_eq!(service.set_resources("s1", Some(3)).await, Ok(expected));
+        responder.await.expect("responder");
+        assert!(
+            rx1.try_recv().is_err(),
+            "exec cũ không được nhận yêu cầu tài nguyên"
+        );
+        drop(guard);
+    }
+
+    #[tokio::test]
+    async fn set_resources_khi_vm_ranh_khong_gui_qua_exec_registry_va_bao_loi_ro() {
+        let service = test_service("resources-idle");
+        let (_id, mut rx, _g) = register_fake(&service, "s1", "s1", "idle-cmd", 1);
+        // Không giữ khóa VM: đường rảnh chạy manager.set_resources; phiên
+        // chưa có VM nên lỗi NotFound rõ ràng, không đụng tới exec registry.
+        let result = service
+            .set_resources_waiting("s1", Some(1), Duration::from_millis(50))
+            .await;
+        assert_eq!(result, Err(ErrorCode::NotFound));
+        assert!(
+            rx.try_recv().is_err(),
+            "đường rảnh không được gửi yêu cầu qua control exec"
+        );
+    }
+
+    #[tokio::test]
+    async fn set_resources_khoa_ban_khong_co_exec_thu_lai_roi_timeout() {
+        let service = test_service("resources-busy");
+        let lock = service.vm_lock("s1").await;
+        let guard = lock.lock().await;
+        let result = service
+            .set_resources_waiting("s1", Some(2), Duration::from_millis(50))
+            .await;
+        assert_eq!(result, Err(ErrorCode::Timeout));
+        drop(guard);
+    }
+
+    #[tokio::test]
+    async fn doi_ram_dinh_tuyen_qua_exec_moi_nhat_khi_co_lenh_dang_chay() {
+        let service = test_service("memory-exec");
+        let lock = service.vm_lock("s1").await;
+        let guard = lock.lock().await;
+        let (_id1, mut rx1, _g1) = register_fake(&service, "s1", "s1", "cmd1", 1);
+        let (_id2, mut rx2, _g2) = register_fake(&service, "s1", "s1", "cmd2", 2);
+        let change = MemoryChange::new(2 << 30, 128 << 20, MemoryAction::Add);
+        let expected = VmResourceState {
+            online_cpus: 2,
+            possible_cpus: 2,
+            mem_total_kib: 2176 * 1024,
+            mem_available_kib: 1024 * 1024,
+        };
+        let responder = tokio::spawn(async move {
+            match rx2.recv().await {
+                Some(ExecRequest::Resources {
+                    online_cpus,
+                    memory,
+                    deadline,
+                    reply,
+                }) => {
+                    assert_eq!(online_cpus, None);
+                    assert_eq!(memory, Some(change));
+                    assert!(deadline > Instant::now());
+                    let _ = reply.send(Ok(expected));
+                }
+                _ => panic!("expected memory resources on latest exec"),
+            }
+        });
+        let state = service
+            .apply_resource_waiting("s1", None, Some(change), Duration::from_millis(50))
+            .await
+            .expect("memory route");
+        assert_eq!(state, expected);
+        responder.await.expect("responder");
+        assert!(
+            rx1.try_recv().is_err(),
+            "exec cũ không được nhận yêu cầu đổi RAM"
+        );
+        drop(guard);
+    }
+
+    #[tokio::test]
+    async fn doi_ram_khi_vm_ranh_khong_gui_qua_exec_registry_va_bao_loi_ro() {
+        let service = test_service("memory-idle");
+        let (_id, mut rx, _g) = register_fake(&service, "s1", "s1", "idle-cmd", 1);
+        let change = MemoryChange::new(2 << 30, 128 << 20, MemoryAction::Add);
+        let error = service
+            .apply_resource_waiting("s1", None, Some(change), Duration::from_millis(50))
+            .await
+            .expect_err("phiên chưa có VM");
+        assert_eq!(error.code, ErrorCode::NotFound);
+        assert!(
+            rx.try_recv().is_err(),
+            "đường rảnh không được gửi yêu cầu qua control exec"
+        );
+    }
+
+    #[tokio::test]
+    async fn dich_vu_dinh_tuyen_qua_exec_moi_nhat_khi_co_lenh_dang_chay() {
+        use windagent_vm::ServiceState;
+        let service = test_service("service-exec");
+        let lock = service.vm_lock("s1").await;
+        let guard = lock.lock().await;
+        let (_id1, mut rx1, _g1) = register_fake(&service, "s1", "s1", "cmd1", 1);
+        let (_id2, mut rx2, _g2) = register_fake(&service, "s1", "s1", "cmd2", 2);
+        let responder = tokio::spawn(async move {
+            match rx2.recv().await {
+                Some(ExecRequest::Service {
+                    request: ServiceRequest::Start(spec),
+                    deadline,
+                    reply,
+                }) => {
+                    assert_eq!(spec.name, "display");
+                    assert_eq!(spec.command, "echo hi");
+                    assert!(deadline > Instant::now());
+                    let _ = reply.send(Ok(ServiceReply::State(ServiceState {
+                        name: spec.name,
+                        running: true,
+                        pid: Some(42),
+                        exit_code: None,
+                        signal: None,
+                    })));
+                }
+                _ => panic!("expected service start on latest exec"),
+            }
+            match rx2.recv().await {
+                Some(ExecRequest::Service {
+                    request: ServiceRequest::Stop { name, grace },
+                    reply,
+                    ..
+                }) => {
+                    assert_eq!(name, "display");
+                    assert_eq!(grace, Duration::from_secs(5));
+                    let _ = reply.send(Ok(ServiceReply::State(ServiceState {
+                        name,
+                        running: false,
+                        pid: None,
+                        exit_code: None,
+                        signal: Some(15),
+                    })));
+                }
+                _ => panic!("expected service stop on latest exec"),
+            }
+        });
+        service
+            .start_service("s1", "display", "echo hi")
+            .await
+            .expect("start service via exec");
+        service
+            .stop_service("s1", "display")
+            .await
+            .expect("stop service via exec");
+        responder.await.expect("responder");
+        assert!(
+            rx1.try_recv().is_err(),
+            "exec cũ không được nhận yêu cầu dịch vụ"
+        );
+        drop(guard);
+    }
+
+    #[tokio::test]
+    async fn dich_vu_khi_vm_ranh_khong_gui_qua_exec_registry() {
+        let service = test_service("service-idle");
+        let (_id, mut rx, _g) = register_fake(&service, "s1", "s1", "idle-cmd", 1);
+        let error = service
+            .start_service("s1", "display", "echo hi")
+            .await
+            .expect_err("phiên chưa có VM");
+        assert_eq!(error.code, ErrorCode::NotFound);
+        assert!(
+            rx.try_recv().is_err(),
+            "đường rảnh không được gửi yêu cầu dịch vụ qua control exec"
+        );
+    }
+
+    #[test]
+    fn capacity_ram_mac_dinh_theo_ram_host_va_tran() {
+        assert_eq!(default_memory_capacity_mib(2048, 32_768), 8192);
+        assert_eq!(
+            default_memory_capacity_mib(4096, 16_384),
+            12_288,
+            "không vượt 75% RAM vật lý host"
+        );
+        assert_eq!(
+            default_memory_capacity_mib(4096, 65_536),
+            16_384,
+            "trần 16384 MiB"
+        );
+        assert_eq!(default_memory_capacity_mib(1024, 65_536), 4096);
+        assert_eq!(
+            default_memory_capacity_mib(4096, 4096),
+            4096,
+            "host nhỏ thì ít nhất bằng RAM boot"
+        );
+        assert_eq!(
+            default_memory_capacity_mib(1000, 0),
+            1024,
+            "bội 128 và không dưới RAM boot"
+        );
+        assert_eq!(default_memory_capacity_mib(2048, 5000), 3712);
+    }
+
+    #[test]
+    fn effective_spec_dat_capacity_ram_va_root_mac_dinh_bat() {
+        let spec = VmService::effective_spec(None, None);
+        assert!(spec.root_workload, "root mặc định bật");
+        assert!(spec.autoscale_memory, "tự co giãn RAM mặc định bật");
+        let capacity = spec.memory_capacity_mib.expect("capacity");
+        assert!(capacity >= spec.memory_mib);
+        assert_eq!(capacity % 128, 0);
+
+        let session = VmSettings {
+            ram_mib: SafeU64::new(2048),
+            ram_max_mib: Some(SafeU64::new(6144)),
+            root_workload: false,
+            ..VmSettings::default()
+        };
+        let spec = VmService::effective_spec(None, Some(&session));
+        assert_eq!(spec.memory_mib, 2048);
+        assert_eq!(spec.memory_capacity_mib, Some(6144));
+        assert!(!spec.root_workload, "vẫn tắt root được");
+    }
+
+    #[test]
+    fn autoscale_ram_tang_512_sau_3_mau_thap_va_khong_vuot_capacity() {
+        let start = Instant::now();
+        let mut state = MemoryAutoscaleState::default();
+        let mut now = start;
+        for sample in 0..2 {
+            let (next, decision) = memory_autoscale_step(&state, 14.9, 2048, 4096, now);
+            assert_eq!(decision, None, "mẫu {sample} chưa đủ 3 mẫu");
+            state = next;
+            now += AUTOSCALE_SAMPLE_INTERVAL;
+        }
+        let (next, decision) = memory_autoscale_step(&state, 10.0, 2048, 4096, now);
+        assert_eq!(decision, Some(2560), "3 mẫu < 15% phải tăng 512 MiB");
+        assert_eq!(next.cooldown_until, Some(now + AUTOSCALE_COOLDOWN));
+        assert_eq!(next.low_streak, 0);
+
+        let mut state = MemoryAutoscaleState::default();
+        let mut now = start;
+        for _ in 0..3 {
+            let (next, decision) = memory_autoscale_step(&state, 5.0, 3584, 4096, now);
+            state = next;
+            now += AUTOSCALE_SAMPLE_INTERVAL;
+            if now >= start + AUTOSCALE_SAMPLE_INTERVAL * 3 {
+                assert_eq!(decision, Some(4096), "không vượt capacity");
+            }
+        }
+
+        // Đã ở capacity: không còn quyết định đổi.
+        let start = Instant::now();
+        let mut state = MemoryAutoscaleState::default();
+        let mut decision = None;
+        for i in 0..3 {
+            let (next, outcome) = memory_autoscale_step(
+                &state,
+                1.0,
+                4096,
+                4096,
+                start + AUTOSCALE_SAMPLE_INTERVAL * i,
+            );
+            state = next;
+            decision = outcome;
+        }
+        assert_eq!(decision, None);
+    }
+
+    #[test]
+    fn autoscale_ram_nguong_bien_cooldown_60s_va_khong_tu_giam() {
+        let start = Instant::now();
+        // Đúng 15% không phải mẫu thấp; chuỗi đứt khi có mẫu bình thường.
+        let (state1, decision) =
+            memory_autoscale_step(&MemoryAutoscaleState::default(), 14.0, 2048, 4096, start);
+        assert_eq!(decision, None);
+        let (state2, decision) =
+            memory_autoscale_step(&state1, 14.0, 2048, 4096, start + AUTOSCALE_SAMPLE_INTERVAL);
+        assert_eq!(decision, None);
+        let (state3, decision) = memory_autoscale_step(
+            &state2,
+            15.0,
+            2048,
+            4096,
+            start + AUTOSCALE_SAMPLE_INTERVAL * 2,
+        );
+        assert_eq!(decision, None);
+        assert_eq!(state3.low_streak, 0);
+
+        // Kích hoạt tại T.
+        let mut state = MemoryAutoscaleState::default();
+        let mut decision = None;
+        for i in 0..3 {
+            let (next, outcome) = memory_autoscale_step(
+                &state,
+                10.0,
+                2048,
+                4096,
+                start + AUTOSCALE_SAMPLE_INTERVAL * i,
+            );
+            state = next;
+            decision = outcome;
+        }
+        assert_eq!(decision, Some(2560));
+        let trigger = start + AUTOSCALE_SAMPLE_INTERVAL * 2;
+        // Trong 60 s cooldown: bỏ qua mẫu thấp, không tích luỹ chuỗi.
+        for i in 1..=5 {
+            let (next, outcome) = memory_autoscale_step(
+                &state,
+                10.0,
+                2560,
+                4096,
+                trigger + AUTOSCALE_SAMPLE_INTERVAL * i,
+            );
+            assert_eq!(outcome, None, "còn trong cooldown tại {i}");
+            assert_eq!(next.low_streak, 0);
+            state = next;
+        }
+        let after = trigger + AUTOSCALE_COOLDOWN;
+        let (next, outcome) = memory_autoscale_step(&state, 10.0, 2560, 4096, after);
+        assert_eq!(outcome, None);
+        let (next, outcome) =
+            memory_autoscale_step(&next, 10.0, 2560, 4096, after + AUTOSCALE_SAMPLE_INTERVAL);
+        assert_eq!(outcome, None);
+        let (_, outcome) = memory_autoscale_step(
+            &next,
+            10.0,
+            2560,
+            4096,
+            after + AUTOSCALE_SAMPLE_INTERVAL * 2,
+        );
+        assert_eq!(
+            outcome,
+            Some(3072),
+            "hết cooldown và đủ 3 mẫu thì tăng tiếp"
+        );
+
+        // Nhiều RAM trống: KHÔNG tự giảm.
+        let mut state = MemoryAutoscaleState::default();
+        for i in 0..40 {
+            let (next, outcome) = memory_autoscale_step(
+                &state,
+                99.0,
+                3072,
+                4096,
+                start + AUTOSCALE_SAMPLE_INTERVAL * i,
+            );
+            assert_eq!(
+                outcome, None,
+                "kernel chưa hỗ trợ hotremove nên không tự giảm"
+            );
+            state = next;
+        }
     }
 
     #[test]

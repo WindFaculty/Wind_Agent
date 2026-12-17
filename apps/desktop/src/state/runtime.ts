@@ -235,6 +235,7 @@ export interface CreateSessionVmOptions {
   root_workload: boolean;
   processors: number;
   ram_mib: number;
+  ram_max_mib?: number;
   scratch_gib: number;
 }
 
@@ -258,6 +259,9 @@ export async function createSession(
           vm: {
             processors: vmOptions.processors,
             ram_mib: vmOptions.ram_mib,
+            ...(vmOptions.ram_max_mib === undefined
+              ? {}
+              : { ram_max_mib: vmOptions.ram_max_mib }),
             scratch_gib: vmOptions.scratch_gib,
             root_workload: vmOptions.root_workload,
             network: vmOptions.preset,

@@ -145,6 +145,9 @@ pub fn build_network(spec: &VmSpec) -> VmResult<Option<NetworkConfig>> {
             if let Some(p) = spec.gateway_port {
                 except.push(p);
             }
+            if let Some(p) = spec.screen_port {
+                except.push(p);
+            }
             except.sort_unstable();
             except.dedup();
             for rule in gw_port_deny_rules(gw4, &except) {

@@ -1,5 +1,11 @@
 // Chuỗi hiển thị cho bảng điều khiển máy ảo (G6 đợt V3).
 // Đặt tại đây để lượt tích hợp sau chuyển vào i18n/vi.ts theo quy ước chung.
+function formatMib(mib: number): string {
+  if (mib < 1024) return `${mib.toFixed(0)} MiB`;
+  const gib = mib / 1024;
+  return `${gib >= 100 ? gib.toFixed(0) : gib.toFixed(1)} GiB`;
+}
+
 export const vmText = {
   tab: "Máy ảo",
   overviewTab: "Tổng quan",
@@ -30,11 +36,40 @@ export const vmText = {
   cancel: "Hủy",
   log: "Log OpenVMM",
   hideLog: "Ẩn log",
-  resize: "Đổi tài nguyên (dừng rồi boot lại)",
+  resize: "Đổi cấu hình (khởi động lại máy ảo)",
   vcpu: "vCPU",
+  vcpuMax: "vCPU tối đa",
   ramGib: "RAM (GiB)",
+  ramMaxGib: "RAM tối đa (GiB)",
+  ramMaxAuto: "Tự động",
   applyResize: "Áp dụng",
   applyNetwork: "Đổi mạng (boot lại)",
+  liveResources: "Tài nguyên trực tiếp",
+  liveVcpu: "vCPU đang bật / tối đa",
+  liveVcpuValue: (online: number | undefined, max: number) =>
+    online === undefined ? `— / ${max}` : `${online} / ${max}`,
+  liveVcpuMinus: "Giảm vCPU",
+  liveVcpuPlus: "Tăng vCPU",
+  liveVcpuApply: "Đổi ngay",
+  liveRam: "RAM khách (tổng / còn trống)",
+  liveRamValue: (totalMib: number | undefined, availableMib: number | undefined) =>
+    totalMib === undefined
+      ? "—"
+      : availableMib === undefined
+        ? `${formatMib(totalMib)} / —`
+        : `${formatMib(totalMib)} / ${formatMib(availableMib)}`,
+  liveMemory: "RAM máy ảo (hiện tại / tối thiểu / tối đa)",
+  liveMemoryValue: (currentMib: number, minMib: number, maxMib: number) =>
+    `${formatMib(currentMib)} / ${formatMib(minMib)} / ${formatMib(maxMib)}`,
+  liveMemoryPick: "Chọn RAM",
+  liveMemoryPickValue: (mib: number) => formatMib(mib),
+  liveMemoryApply: "Áp dụng RAM",
+  liveRamNote: "Giảm RAM khi đang chạy cần kernel mới; hiện chỉ tăng được.",
+  autoscaleCpu: "Tự co giãn vCPU",
+  autoscaleManualHint: "Đổi số vCPU bằng tay sẽ tắt tự co giãn.",
+  autoscaleMemory: "Tự co giãn RAM",
+  autoscaleMemoryManualHint: "Đổi RAM bằng tay sẽ tắt tự co giãn RAM.",
+  resourcesFailed: "Không đọc được tài nguyên máy ảo",
   presetDefault: "Internet mở, chặn LAN",
   presetProxyOnly: "Chỉ qua proxy host",
   presetOffline: "Không có mạng ngoài",
@@ -87,6 +122,25 @@ export const vmText = {
   agentInterrupted: "Lượt bị dừng",
   todoProgress: (done: number, total: number) => `Việc: ${done}/${total}`,
   vmShort: (state: string) => `Máy ảo: ${state}`,
+  // G6 D2 · Màn hình trực tiếp (reverse VNC → WebSocket loopback → noVNC)
+  displayTitle: "Màn hình",
+  displayOpen: "Mở màn hình",
+  displayRetry: "Thử lại",
+  displayClose: "Đóng",
+  displayViewOnly: "Chỉ xem",
+  displayControl: "Điều khiển",
+  displayModeLabel: "Chế độ điều khiển màn hình",
+  displayStarting: "Đang khởi động màn hình máy ảo…",
+  displayStartingNote:
+    "Lần đầu mở màn hình, máy ảo cài gói đồ họa (xvfb, openbox, x11vnc) nên có thể mất khoảng 1–2 phút.",
+  displayConnected: "Đã kết nối màn hình máy ảo",
+  displayDisconnected: "Mất kết nối màn hình — đang tự thử lại…",
+  displayError: "Lỗi màn hình máy ảo",
+  displayFailed: "Không mở được màn hình máy ảo",
+  displayGuestConnected: "Máy ảo đã nối vào relay màn hình",
+  displayHint:
+    "Màn hình cần phiên máy ảo bật root trong guest. Có thể chuyển giữa Chỉ xem và Điều khiển; nút Đóng sẽ tắt màn hình.",
+  displayViewerLabel: "Màn hình máy ảo",
 } as const;
 
 export type VmStateLabel = keyof typeof vmText;

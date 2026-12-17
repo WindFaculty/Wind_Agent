@@ -169,6 +169,7 @@ export function vmCreateOptions(choice: VmSessionChoice): CreateSessionVmOptions
     root_workload: choice.rootWorkload,
     processors: choice.processors,
     ram_mib: choice.ramMib,
+    ...(choice.ramMaxMib > 0 ? { ram_max_mib: choice.ramMaxMib } : {}),
     scratch_gib: choice.scratchGib,
   };
 }

@@ -38,6 +38,12 @@ pub struct OutputsFile {
     pub outcome: PathBuf,
     pub endpoint: String,
     pub console: Option<String>,
+    /// Socket quản lý ttrpc của OpenVMM (fork) khi VM boot có capacity RAM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub management: Option<PathBuf>,
+    /// Đường dẫn gốc relay virtio-vsock khi VM bật vsock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vsock: Option<PathBuf>,
 }
 
 impl From<&VmOutputs> for OutputsFile {
@@ -47,6 +53,8 @@ impl From<&VmOutputs> for OutputsFile {
             outcome: o.outcome.clone(),
             endpoint: o.endpoint.clone(),
             console: o.console.clone(),
+            management: o.management.clone(),
+            vsock: o.vsock.clone(),
         }
     }
 }
@@ -58,6 +66,8 @@ impl From<&OutputsFile> for VmOutputs {
             outcome: o.outcome.clone(),
             endpoint: o.endpoint.clone(),
             console: o.console.clone(),
+            management: o.management.clone(),
+            vsock: o.vsock.clone(),
         }
     }
 }
@@ -315,6 +325,8 @@ pub fn load_saved_vm(paths: &SessionPaths) -> VmResult<(SavedFile, SavedVm)> {
         capability,
         process: file.process.clone(),
         runtime: file.runtime.clone(),
+        management: file.outputs.management.clone(),
+        vsock: file.outputs.vsock.clone(),
     };
     Ok((file, saved))
 }

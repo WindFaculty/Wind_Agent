@@ -18,7 +18,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use nvx::host::agent::{Agent, AgentErrorKind, ExecEvent, Execution, Workload};
+use nvx::host::agent::{
+    Agent, AgentErrorKind, ExecEvent, Execution, MemoryAction, MemoryChange, ResourceRequest,
+    ServiceReply, ServiceRequest, ServiceSpec, Workload,
+};
 use nvx::host::config::{
     Boot, ConsoleAttachment, LayeredRoot, RootConfig, UpperConfig, VmConfig as NvxVmConfig,
 };
@@ -47,6 +50,96 @@ const BOOT_READY_TIMEOUT: Duration = Duration::from_secs(180);
 const EXEC_SLICE: Duration = Duration::from_millis(250);
 /// Chuỗi đánh dấu dòng lệnh của probe tiến trình để loại chính nó khỏi kết quả.
 pub const PROCESS_PROBE_MARKER: &str = "WINDAGENT_PROC_PROBE";
+/// Kích thước một khối RAM của guest (OpenVMM hotplug dùng bội 128 MiB).
+pub const MEMORY_BLOCK_BYTES: u64 = 128 << 20;
+
+/// Một bước trong kế hoạch đổi RAM đang chạy: hoặc đặt phần đã cắm ở host
+/// (cổng quản lý OpenVMM), hoặc gửi một thay đổi khối cho guest agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoryPlanStep {
+    SetPlugged(u64),
+    Guest(MemoryChange),
+}
+
+/// Kiểm tra tổng RAM mục tiêu (MiB) và trả số byte phần RAM mở rộng cần cắm.
+pub fn memory_plugged_target(state: &nvx::host::vmm::MemoryState, total_mib: u64) -> VmResult<u64> {
+    let target = total_mib
+        .checked_mul(1 << 20)
+        .ok_or_else(|| VmError::invalid(format!("RAM {total_mib} MiB quá lớn")))?;
+    if target < state.active_bytes
+        || target > state.capacity_bytes
+        || !target.is_multiple_of(MEMORY_BLOCK_BYTES)
+    {
+        return Err(VmError::invalid(format!(
+            "RAM {total_mib} MiB không hợp lệ: phải là bội 128 MiB trong [{}, {}] MiB",
+            state.active_bytes >> 20,
+            state.capacity_bytes >> 20
+        )));
+    }
+    Ok(target - state.active_bytes)
+}
+
+/// Độ dài tối đa (byte) của đường dẫn socket AF_UNIX mà OpenVMM chấp nhận
+/// trên Windows (`sun_path` 108 byte, trừ ký tự kết thúc và chừa biên).
+const AF_UNIX_PATH_BUDGET: usize = 100;
+
+/// Thư mục đặt socket quản lý OpenVMM khi đường dẫn mặc định trong thư mục VM
+/// quá dài cho AF_UNIX: `%LOCALAPPDATA%\WindAgent\vs`, dự phòng thư mục
+/// tạm của người dùng. Cả hai đều chỉ người dùng hiện tại truy cập được; nvx
+/// đặt tên socket theo SHA-256 của thư mục VM nên không trùng giữa các VM.
+fn socket_directory_for(vm_dir: &Path) -> Option<PathBuf> {
+    let default_len = vm_dir.join("openvmm-mgmt.sock").as_os_str().len();
+    if default_len <= AF_UNIX_PATH_BUDGET {
+        return None;
+    }
+    std::env::var_os("LOCALAPPDATA")
+        .map(|base| PathBuf::from(base).join("WindAgent").join("vs"))
+        .filter(|dir| dir.join("0123456789abcdef.m.sock").as_os_str().len() <= AF_UNIX_PATH_BUDGET)
+        .or_else(|| Some(std::env::temp_dir().join("windagent-vs")))
+}
+
+/// Các bước đổi RAM theo đúng thứ tự an toàn: tăng thì host cắm trang trước
+/// rồi guest nạp/online từng khối; giảm thì guest nhả khối theo thứ tự ngược
+/// trước, chỉ khi guest xong mới rút trang ở host.
+///
+/// Khi tăng hoặc giữ nguyên, bước guest phủ toàn bộ vùng đã cắm (không chỉ
+/// phần mới): guest bỏ qua khối đã online, nên lần gọi sau tự vá trường hợp
+/// host đã cắm nhưng guest nạp lỗi giữa chừng.
+pub fn memory_plan(
+    state: &nvx::host::vmm::MemoryState,
+    total_mib: u64,
+) -> VmResult<Vec<MemoryPlanStep>> {
+    let want = memory_plugged_target(state, total_mib)?;
+    let have = state.plugged_bytes;
+    if want == 0 && have == 0 {
+        return Ok(Vec::new());
+    }
+    let mut steps = Vec::new();
+    if want >= have {
+        if want > have {
+            steps.push(MemoryPlanStep::SetPlugged(want));
+        }
+        for (base, size) in nvx::host::vmm::expansion_ranges(*state, 0, want) {
+            steps.push(MemoryPlanStep::Guest(MemoryChange::new(
+                base,
+                size,
+                MemoryAction::Add,
+            )));
+        }
+    } else {
+        let mut ranges = nvx::host::vmm::expansion_ranges(*state, want, have);
+        ranges.reverse();
+        for (base, size) in ranges {
+            steps.push(MemoryPlanStep::Guest(MemoryChange::new(
+                base,
+                size,
+                MemoryAction::Remove,
+            )));
+        }
+        steps.push(MemoryPlanStep::SetPlugged(want));
+    }
+    Ok(steps)
+}
 
 /// Kết quả một lần exec trong guest.
 #[derive(Debug, Clone)]
@@ -77,6 +170,38 @@ pub enum ExecCommand {
         /// Hạn chót cho việc ghi stdin.
         deadline: Instant,
     },
+    /// Đổi số vCPU đang online (hoặc chỉ đọc trạng thái khi `None`) và/hoặc
+    /// áp một thay đổi khối RAM mà không gián đoạn lệnh đang chạy.
+    Resources {
+        online_cpus: Option<u32>,
+        memory: Option<MemoryChange>,
+        deadline: Instant,
+    },
+    /// Gửi yêu cầu dịch vụ nền (start/stop/list/log) cho guest khi đang exec.
+    Service {
+        request: ServiceRequest,
+        deadline: Instant,
+    },
+}
+
+/// Tài nguyên guest theo báo cáo của guest agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VmResourceState {
+    pub online_cpus: u32,
+    pub possible_cpus: u32,
+    pub mem_total_kib: u64,
+    pub mem_available_kib: u64,
+}
+
+impl From<nvx::host::agent::ResourceState> for VmResourceState {
+    fn from(s: nvx::host::agent::ResourceState) -> Self {
+        Self {
+            online_cpus: s.online_cpus,
+            possible_cpus: s.possible_cpus,
+            mem_total_kib: s.mem_total_kib,
+            mem_available_kib: s.mem_available_kib,
+        }
+    }
 }
 
 /// Kết quả một yêu cầu điều khiển, host nhận lại theo id yêu cầu.
@@ -87,6 +212,14 @@ pub enum ExecCommandResult {
     /// Số byte stdin đã được nhận và stdin còn mở không.
     Stdin {
         result: Result<(usize, bool), String>,
+    },
+    /// Trạng thái tài nguyên sau khi guest áp dụng yêu cầu.
+    Resources {
+        result: Result<VmResourceState, String>,
+    },
+    /// Trả lời yêu cầu dịch vụ nền của guest (hoặc lỗi từ chối).
+    Service {
+        result: Result<ServiceReply, String>,
     },
 }
 
@@ -227,6 +360,118 @@ impl VmManager {
         let bytes = serde_json::to_vec_pretty(record)
             .map_err(|e| VmError::invalid(format!("không tuần tự hóa vm.json được: {e}")))?;
         write_atomic(&paths.vm_json(), &bytes)
+    }
+
+    fn update_spec(&self, session_id: &str, update: impl FnOnce(&mut VmSpec)) -> VmResult<VmSpec> {
+        let paths = self.paths(session_id)?;
+        let mut record = self
+            .record(session_id)?
+            .ok_or_else(|| VmError::NotFound(paths.vm_json()))?;
+        update(&mut record.spec);
+        record.spec.validate().map_err(VmError::invalid)?;
+        self.save_record(&record)?;
+        Ok(record.spec)
+    }
+
+    /// Lưu số vCPU online mong muốn vào `vm.json` để áp lại khi boot lại.
+    pub fn set_online_processors(&self, session_id: &str, online: Option<u32>) -> VmResult<()> {
+        self.update_spec(session_id, |spec| spec.online_processors = online)?;
+        Ok(())
+    }
+
+    /// Lưu công tắc tự co giãn vCPU của phiên vào `vm.json`.
+    pub fn set_autoscale_cpu(&self, session_id: &str, enabled: bool) -> VmResult<()> {
+        self.update_spec(session_id, |spec| spec.autoscale_cpu = enabled)?;
+        Ok(())
+    }
+
+    /// Lưu công tắc tự co giãn RAM của phiên vào `vm.json`.
+    pub fn set_autoscale_memory(&self, session_id: &str, enabled: bool) -> VmResult<()> {
+        self.update_spec(session_id, |spec| spec.autoscale_memory = enabled)?;
+        Ok(())
+    }
+
+    /// Cập nhật cổng màn hình của phiên vào `vm.json` nếu bản ghi đã có
+    /// (chưa boot thì đặc tả lần boot đầu đã mang cổng mới).
+    pub fn set_screen_port(&self, session_id: &str, port: u16) -> VmResult<()> {
+        if self.record(session_id)?.is_none() {
+            return Ok(());
+        }
+        self.update_spec(session_id, |spec| spec.screen_port = Some(port))?;
+        Ok(())
+    }
+
+    /// Chạy dịch vụ nền trong guest ngoài exec slot (guest service của fork
+    /// nvx): cùng người dùng/root fs/mạng với exec nhưng sống tới khi dừng hoặc
+    /// VM tắt. Người gọi phải giữ khoá VM (không có exec đang chạy).
+    pub fn start_service(&self, session_id: &str, name: &str, script: &str) -> VmResult<()> {
+        let request = ServiceRequest::start(ServiceSpec::new(name, script));
+        if let ServiceReply::State(state) =
+            self.apply_service_request(session_id, &request, SERVICE_TIMEOUT)?
+        {
+            eprintln!(
+                "[windagent-vm] service {name} trong {session_id}: running={} pid={:?}",
+                state.running, state.pid
+            );
+        }
+        Ok(())
+    }
+
+    /// Dừng dịch vụ nền đã chạy bằng [`Self::start_service`] (SIGTERM, sau 5 s
+    /// thì SIGKILL).
+    pub fn stop_service(&self, session_id: &str, name: &str) -> VmResult<()> {
+        let request = ServiceRequest::stop(name, Duration::from_secs(5));
+        self.apply_service_request(session_id, &request, SERVICE_TIMEOUT)?;
+        Ok(())
+    }
+
+    /// Gửi một yêu cầu dịch vụ nền tới guest agent lúc rảnh (người gọi phải
+    /// giữ khoá VM — xem [`Self::start_service`]).
+    pub fn apply_service_request(
+        &self,
+        session_id: &str,
+        request: &ServiceRequest,
+        timeout: Duration,
+    ) -> VmResult<ServiceReply> {
+        let (mut agent, deadline) = self.idle_agent(session_id, timeout)?;
+        match request {
+            ServiceRequest::Start(spec) => {
+                Ok(ServiceReply::State(agent.start_service(spec, deadline)?))
+            }
+            ServiceRequest::Stop { name, grace } => Ok(ServiceReply::State(
+                agent.stop_service(name, *grace, deadline)?,
+            )),
+            ServiceRequest::List => Ok(ServiceReply::States(agent.services(deadline)?)),
+            ServiceRequest::Log { name, max_bytes } => Ok(ServiceReply::Log(
+                agent.service_log(name, *max_bytes, deadline)?,
+            )),
+        }
+    }
+
+    /// Danh sách dịch vụ nền của guest và trạng thái từng dịch vụ.
+    pub fn services(&self, session_id: &str) -> VmResult<Vec<nvx::host::agent::ServiceState>> {
+        let (mut agent, deadline) = self.idle_agent(session_id, SERVICE_TIMEOUT)?;
+        Ok(agent.services(deadline)?)
+    }
+
+    /// Tối đa `max_bytes` cuối nhật ký (stdout+stderr) của một dịch vụ nền.
+    pub fn service_log(&self, session_id: &str, name: &str, max_bytes: u32) -> VmResult<Vec<u8>> {
+        let (mut agent, deadline) = self.idle_agent(session_id, SERVICE_TIMEOUT)?;
+        Ok(agent.service_log(name, max_bytes, deadline)?)
+    }
+
+    /// Kết nối guest agent của VM đang chạy khi KHÔNG có exec nào (kết nối điều
+    /// khiển thứ hai sẽ giết exec đang chạy): người gọi phải giữ khoá VM.
+    fn idle_agent(&self, session_id: &str, timeout: Duration) -> VmResult<(Agent, Instant)> {
+        let paths = self.paths(session_id)?;
+        let (file, saved) = load_saved_vm(&paths)?;
+        let spec = file.spec.clone().unwrap_or_default();
+        let runtime = build_runtime(&self.root, &spec, false)?;
+        let deadline = Instant::now() + timeout;
+        let attached = vm::attach(&saved, &runtime, deadline)?;
+        let mut agent = Agent::new(attached.connection);
+        agent.ping(deadline)?;
+        Ok((agent, deadline))
     }
 
     /// Trạng thái hiện tại của phiên (không boot gì cả).
@@ -410,9 +655,16 @@ impl VmManager {
             console: ConsoleAttachment::Disconnected,
             boot: Some(Boot {
                 command_line: boot_line,
-                memory_capacity_mib: None,
+                memory_capacity_mib: spec
+                    .memory_capacity_mib
+                    .filter(|capacity| *capacity > spec.memory_mib),
                 capture: None,
             }),
+            management: spec
+                .memory_capacity_mib
+                .is_some_and(|capacity| capacity > spec.memory_mib),
+            vsock: false,
+            socket_directory: socket_directory_for(&paths.vm_dir()),
         };
         let network_desc = format!(
             "{:?}",
@@ -468,7 +720,17 @@ impl VmManager {
                     e.kind()
                 )
             })
-        }).map_err(|e| {
+        }).map_err(|(exited, e)| {
+            if exited {
+                let tail = self
+                    .log_tail(session_id, 6)
+                    .unwrap_or_default()
+                    .join("\n");
+                return VmError::Nvx {
+                    kind: None,
+                    message: format!("{e}; tiến trình VM đã thoát khi boot. Cuối nhật ký OpenVMM:\n{tail}"),
+                };
+            }
             VmError::Nvx {
                 kind: None,
                 message: format!(
@@ -478,28 +740,8 @@ impl VmManager {
             }
         })?;
         drop(launched); // chỉ đóng handle tiến trình; VM tiếp tục sống (P4).
-        if needs_resize {
-            match self.exec(
-                session_id,
-                "for d in /dev/vd* /dev/sd* /dev/xvd*; do if [ -b \"$d\" ]; then resize2fs \"$d\" 2>/dev/null || true; fi; done; true",
-                "/",
-                Duration::from_secs(60),
-                &|| false,
-            ) {
-                Ok(out) => eprintln!(
-                    "[windagent-vm] resize2fs trong guest: exit={:?} {}",
-                    out.exit_code,
-                    String::from_utf8_lossy(&out.stderr)
-                ),
-                Err(e) => eprintln!("[windagent-vm] resize2fs trong guest lỗi (bỏ qua): {e}"),
-            }
-            if let Ok(mut rec) = self.record(session_id)
-                && let Some(r) = rec.as_mut()
-            {
-                r.scratch_resized = true;
-                let _ = self.save_record(r);
-            }
-        }
+        // nvx-init đã tự nới scratch lúc boot; không chạy resize2fs trong guest
+        // nữa (trường `scratch_resized` trong bản ghi được giữ để tương thích).
         // Chuẩn bị thư mục làm việc trong guest ở MỖI lần boot mới (đường
         // này chỉ chạy khi vừa spawn — reattach VM đang sống đã return sớm):
         // /tmp/work có thể là tmpfs mất sau reboot, và các thay đổi guest đã
@@ -521,6 +763,20 @@ impl VmManager {
             }
             Err(e) => {
                 eprintln!("[windagent-vm] chuẩn bị {} lỗi: {e}", GUEST_SANDBOX_WORKDIR);
+            }
+        }
+        // Khôi phục số vCPU online mong muốn sau lần boot mới (hotplug).
+        if let Some(online) = spec.online_processors
+            && online < spec.processors
+        {
+            match self.set_resources(session_id, Some(online), Duration::from_secs(10)) {
+                Ok(state) => eprintln!(
+                    "[windagent-vm] áp online_processors={online} sau boot: online={}",
+                    state.online_cpus
+                ),
+                Err(e) => eprintln!(
+                    "[windagent-vm] áp online_processors={online} sau boot lỗi (bỏ qua): {e}"
+                ),
             }
         }
         self.status(session_id)
@@ -589,6 +845,8 @@ impl VmManager {
         let mut user_cancelled = false;
         let mut pending_stdin: Option<PendingStdin> = None;
         let mut stdin_queue: VecDeque<PendingStdin> = VecDeque::new();
+        let mut pending_resources: VecDeque<u64> = VecDeque::new();
+        let mut pending_services: VecDeque<u64> = VecDeque::new();
         macro_rules! reply_pending_stdin {
             ($accepted:expr, $open:expr) => {{
                 if let Some(pending) = pending_stdin.take() {
@@ -611,6 +869,22 @@ impl VmManager {
         }
         macro_rules! finish {
             ($exit_code:expr, $timed_out:expr, $cancelled:expr, $rejected:expr) => {{
+                while let Some(id) = pending_resources.pop_front() {
+                    (hooks.on_control_result)(
+                        id,
+                        ExecCommandResult::Resources {
+                            result: Err("lệnh đã kết thúc trước khi guest trả lời".to_string()),
+                        },
+                    );
+                }
+                while let Some(id) = pending_services.pop_front() {
+                    (hooks.on_control_result)(
+                        id,
+                        ExecCommandResult::Service {
+                            result: Err("lệnh đã kết thúc trước khi guest trả lời".to_string()),
+                        },
+                    );
+                }
                 let accepted = pending_stdin.as_ref().map_or(0, |pending| pending.offset);
                 reply_pending_stdin!(accepted, false);
                 return Ok(ExecOutcome {
@@ -656,6 +930,37 @@ impl VmManager {
                             deadline,
                         });
                     }
+                    ExecCommand::Resources {
+                        online_cpus,
+                        memory,
+                        deadline,
+                    } => {
+                        let request = ResourceRequest::new(online_cpus);
+                        let request = match memory {
+                            Some(change) => request.with_memory(change),
+                            None => request,
+                        };
+                        match execn.request_resources(&request, deadline) {
+                            Ok(()) => pending_resources.push_back(id),
+                            Err(e) => (hooks.on_control_result)(
+                                id,
+                                ExecCommandResult::Resources {
+                                    result: Err(e.to_string()),
+                                },
+                            ),
+                        }
+                    }
+                    ExecCommand::Service { request, deadline } => {
+                        match execn.request_service(request, deadline) {
+                            Ok(()) => pending_services.push_back(id),
+                            Err(e) => (hooks.on_control_result)(
+                                id,
+                                ExecCommandResult::Service {
+                                    result: Err(e.to_string()),
+                                },
+                            ),
+                        }
+                    }
                 }
             }
             if pending_stdin.is_none() {
@@ -694,6 +999,28 @@ impl VmManager {
                 Ok(ExecEvent::Rejected { .. }) => {
                     finish!(None, false, false, true);
                 }
+                Ok(ExecEvent::Resources(result)) => {
+                    if let Some(id) = pending_resources.pop_front() {
+                        let result = result.map(VmResourceState::from).map_err(|r| {
+                            format!(
+                                "guest từ chối đổi tài nguyên: {} ({})",
+                                r.category, r.status
+                            )
+                        });
+                        (hooks.on_control_result)(id, ExecCommandResult::Resources { result });
+                    }
+                }
+                Ok(ExecEvent::Service(result)) => {
+                    if let Some(id) = pending_services.pop_front() {
+                        let result = result.map_err(|r| {
+                            format!(
+                                "guest từ chối yêu cầu dịch vụ: {} ({})",
+                                r.category, r.status
+                            )
+                        });
+                        (hooks.on_control_result)(id, ExecCommandResult::Service { result });
+                    }
+                }
                 Ok(_) => {}
                 Err(e) => {
                     if e.kind() == AgentErrorKind::TimedOut {
@@ -719,6 +1046,115 @@ impl VmManager {
             }
             (hooks.on_tick)();
         }
+    }
+
+    /// Đổi số vCPU online (hoặc chỉ đọc khi `None`) lúc guest agent đang
+    /// rảnh. Người gọi phải giữ khóa VM: một kết nối điều khiển thứ hai khi
+    /// đang có execution sẽ giết execution đó — khi đang exec, dùng
+    /// [`ExecCommand::Resources`] qua `exec_with`.
+    pub fn set_resources(
+        &self,
+        session_id: &str,
+        online_cpus: Option<u32>,
+        timeout: Duration,
+    ) -> VmResult<VmResourceState> {
+        self.apply_resource_request(session_id, online_cpus, None, timeout)
+    }
+
+    /// Gửi một yêu cầu tài nguyên (vCPU và/hoặc một khối RAM) tới guest agent
+    /// lúc rảnh. Người gọi phải giữ khóa VM (xem [`Self::set_resources`]).
+    pub fn apply_resource_request(
+        &self,
+        session_id: &str,
+        online_cpus: Option<u32>,
+        memory: Option<MemoryChange>,
+        timeout: Duration,
+    ) -> VmResult<VmResourceState> {
+        let (mut agent, deadline) = self.idle_agent(session_id, timeout)?;
+        let request = ResourceRequest::new(online_cpus);
+        let request = match memory {
+            Some(change) => request.with_memory(change),
+            None => request,
+        };
+        Ok(agent.set_resources(&request, deadline)?.into())
+    }
+
+    /// Đặt phần RAM mở rộng đã cắm (bội 128 MiB, tối đa capacity − RAM boot)
+    /// qua cổng quản lý của OpenVMM. Guest phải tự nhận/nhả các khối (virtio-mem
+    /// hoặc `memory/probe` + online); host chỉ commit/decommit trang.
+    pub fn set_plugged_memory(
+        &self,
+        session_id: &str,
+        plugged_bytes: u64,
+        timeout: Duration,
+    ) -> VmResult<nvx::host::vmm::MemoryState> {
+        let paths = self.paths(session_id)?;
+        let (file, _saved) = load_saved_vm(&paths)?;
+        let socket = file.outputs.management.clone().ok_or_else(|| {
+            VmError::invalid("máy ảo này không boot với dung lượng RAM dự trữ (capacity)")
+        })?;
+        let deadline = Instant::now() + timeout;
+        Ok(nvx::host::vmm::set_expansion_plugged(
+            &socket,
+            plugged_bytes,
+            deadline,
+        )?)
+    }
+
+    /// Đặt tổng RAM guest (MiB) khi đang chạy, trong khoảng [RAM boot, capacity],
+    /// bội 128 MiB. Tăng: host cắm trang rồi guest agent nạp + online các khối
+    /// mới. Giảm: guest agent offline các khối trước (theo thứ tự ngược), chỉ khi
+    /// guest nhả xong mới rút trang ở host — guest không bao giờ mất RAM đang
+    /// dùng. Kernel chưa có `MEMORY_HOTREMOVE` thì giảm báo lỗi và không đổi gì.
+    /// Người gọi phải giữ khoá VM (không có exec đang chạy).
+    pub fn set_memory(
+        &self,
+        session_id: &str,
+        total_mib: u64,
+        timeout: Duration,
+    ) -> VmResult<nvx::host::vmm::MemoryState> {
+        let state = self.query_memory(session_id, timeout)?;
+        let steps = memory_plan(&state, total_mib)?;
+        if steps.is_empty() {
+            return Ok(state);
+        }
+        let mut final_state = state;
+        for step in steps {
+            match step {
+                MemoryPlanStep::SetPlugged(bytes) => {
+                    final_state = self.set_plugged_memory(session_id, bytes, timeout)?;
+                }
+                MemoryPlanStep::Guest(change) => {
+                    self.apply_resource_request(session_id, None, Some(change), timeout)
+                        .map_err(|e| match change.action {
+                            MemoryAction::Remove => VmError::invalid(format!(
+                                "guest chưa nhả được RAM tại {:#x} (+{} MiB): {e}. Kernel cần MEMORY_HOTREMOVE để giảm RAM khi đang chạy",
+                                change.base,
+                                change.size >> 20
+                            )),
+                            MemoryAction::Add => e,
+                        })?;
+                }
+            }
+        }
+        Ok(final_state)
+    }
+
+    /// Đọc capacity/active/plugged qua cổng quản lý của OpenVMM.
+    pub fn query_memory(
+        &self,
+        session_id: &str,
+        timeout: Duration,
+    ) -> VmResult<nvx::host::vmm::MemoryState> {
+        let paths = self.paths(session_id)?;
+        let (file, _saved) = load_saved_vm(&paths)?;
+        let socket = file.outputs.management.clone().ok_or_else(|| {
+            VmError::invalid("máy ảo này không boot với dung lượng RAM dự trữ (capacity)")
+        })?;
+        Ok(nvx::host::vmm::query_memory(
+            &socket,
+            Instant::now() + timeout,
+        )?)
     }
 
     /// Dừng êm qua guest agent (grace 30 s, tối đa `timeout`).
@@ -1337,39 +1773,49 @@ fn prepare_workdir_script() -> String {
     )
 }
 
+const SERVICE_TIMEOUT: Duration = Duration::from_secs(30);
+
 fn wait_ready(
     launched: &nvx::host::vm::Launched,
     deadline: Instant,
     announce: impl Fn(&mut Agent, Instant) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<(), (bool, String)> {
     let mut attempt = 0u32;
     loop {
         attempt += 1;
         let attempt_deadline = std::cmp::min(Instant::now() + Duration::from_secs(10), deadline);
-        let ready = (|| -> Result<Agent, Box<dyn std::error::Error>> {
+        let ready = (|| -> Result<Agent, nvx::Error> {
             let conn = launched.connect(attempt_deadline)?;
             let mut agent = Agent::new(conn);
             agent.ping(attempt_deadline)?;
             Ok(agent)
-        })()
-        .map_err(|e| e.to_string());
+        })();
+        // Tiến trình VM đã thoát thì thử lại vô ích: báo ngay để người gọi
+        // đọc outcome/log thay vì chờ hết hạn boot.
+        if let Err(e) = &ready
+            && e.kind() == nvx::ErrorKind::Exited
+        {
+            return Err((true, e.to_string()));
+        }
+        let ready = ready.map_err(|e| e.to_string());
         match ready {
             Ok(mut agent) => {
                 let budget = std::cmp::min(Instant::now() + Duration::from_secs(30), deadline);
-                announce(&mut agent, budget)?;
+                announce(&mut agent, budget).map_err(|e| (false, e))?;
                 return Ok(());
             }
             Err(e) if Instant::now() < deadline => {
                 eprintln!("[windagent-vm] kết nối/ping lần {attempt} thất bại ({e}); thử lại");
                 std::thread::sleep(Duration::from_millis(250));
             }
-            Err(e) => return Err(e),
+            Err(e) => return Err((false, e)),
         }
     }
 }
 
 /// Tạo scratch khi chưa có: sao ảnh mẫu (nếu có) rồi mở rộng tệp thưa tới
-/// kích thước đích. Trả `true` nếu cần `resize2fs` trong guest.
+/// kích thước đích. Trả `true` nếu scratch cần được nới (nvx-init tự nới
+/// filesystem lúc boot; cờ này được lưu vào bản ghi).
 fn ensure_scratch(paths: &SessionPaths, spec: &VmSpec, root: &VmRoot) -> VmResult<bool> {
     let scratch = paths.scratch_img();
     let target = spec.scratch_bytes();
@@ -1377,6 +1823,7 @@ fn ensure_scratch(paths: &SessionPaths, spec: &VmSpec, root: &VmRoot) -> VmResul
         let len = std::fs::metadata(&scratch)?.len();
         if len < target {
             let f = std::fs::OpenOptions::new().write(true).open(&scratch)?;
+            mark_sparse(&f, &scratch);
             f.set_len(target)?;
             return Ok(true);
         }
@@ -1398,8 +1845,45 @@ fn ensure_scratch(paths: &SessionPaths, spec: &VmSpec, root: &VmRoot) -> VmResul
         true
     };
     let f = std::fs::OpenOptions::new().write(true).open(&scratch)?;
+    mark_sparse(&f, &scratch);
     f.set_len(target)?;
     Ok(needs_resize)
+}
+
+/// Đánh dấu tệp là sparse trên NTFS trước khi mở rộng: nếu không,
+/// `set_len` cấp phát đủ cluster và mỗi phiên chiếm trọn kích thước scratch
+/// trên đĩa dù guest chưa ghi gì. Lỗi (vd. FAT/exFAT) chỉ ghi log.
+fn mark_sparse(file: &std::fs::File, path: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::IO::DeviceIoControl;
+        const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
+        let mut returned = 0u32;
+        // SAFETY: handle hợp lệ trong suốt lời gọi; không có buffer vào/ra,
+        // lời gọi đồng bộ (không OVERLAPPED).
+        let ok = unsafe {
+            DeviceIoControl(
+                file.as_raw_handle(),
+                FSCTL_SET_SPARSE,
+                std::ptr::null(),
+                0,
+                std::ptr::null_mut(),
+                0,
+                &mut returned,
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            eprintln!(
+                "[windagent-vm] không đánh dấu sparse được {}: {}",
+                path.display(),
+                std::io::Error::last_os_error()
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (file, path);
 }
 
 /// Chặn tạo phiên khi ổ không đủ chỗ trống cho scratch mới (V5).
@@ -1559,5 +2043,136 @@ mod tests {
         assert!(script.contains(PROCESS_PROBE_MARKER), "{script}");
         assert!(script.contains("/proc/[0-9]*"), "{script}");
         assert!(script.contains("ps -eo"), "{script}");
+    }
+
+    #[test]
+    fn memory_plan_tang_cam_host_truoc_roi_moi_nap_guest() {
+        let state = nvx::host::vmm::MemoryState {
+            capacity_bytes: 4 << 30,
+            active_bytes: 2 << 30,
+            plugged_bytes: 0,
+        };
+        let steps = memory_plan(&state, 3072).expect("plan");
+        assert_eq!(steps.first(), Some(&MemoryPlanStep::SetPlugged(1 << 30)));
+        let guest: Vec<MemoryChange> = steps
+            .iter()
+            .filter_map(|step| match step {
+                MemoryPlanStep::Guest(change) => Some(*change),
+                MemoryPlanStep::SetPlugged(_) => None,
+            })
+            .collect();
+        assert!(!guest.is_empty(), "phải có bước guest nạp/online khối");
+        assert!(guest.iter().all(|c| c.action == MemoryAction::Add));
+        assert_eq!(guest.iter().map(|c| c.size).sum::<u64>(), 1 << 30);
+        assert!(
+            steps
+                .iter()
+                .position(|s| matches!(s, MemoryPlanStep::Guest(_)))
+                .unwrap()
+                > 0,
+            "host phải cắm trang trước guest"
+        );
+    }
+
+    #[test]
+    fn memory_plan_giam_guest_nha_nguoc_truoc_roi_moi_rut_host() {
+        let state = nvx::host::vmm::MemoryState {
+            capacity_bytes: 4 << 30,
+            active_bytes: 2 << 30,
+            plugged_bytes: 1536 << 20,
+        };
+        let steps = memory_plan(&state, 2560).expect("plan");
+        let last = steps.last().copied().expect("có bước");
+        assert_eq!(last, MemoryPlanStep::SetPlugged(512 << 20));
+        let mut expected = nvx::host::vmm::expansion_ranges(state, 512 << 20, 1536 << 20);
+        expected.reverse();
+        let guest: Vec<MemoryChange> = steps
+            .iter()
+            .filter_map(|step| match step {
+                MemoryPlanStep::Guest(change) => Some(*change),
+                MemoryPlanStep::SetPlugged(_) => None,
+            })
+            .collect();
+        assert_eq!(guest.len(), expected.len());
+        for (change, (base, size)) in guest.iter().zip(expected) {
+            assert_eq!(change.action, MemoryAction::Remove);
+            assert_eq!((change.base, change.size), (base, size));
+        }
+        assert!(
+            steps
+                .iter()
+                .take(steps.len() - 1)
+                .all(|s| matches!(s, MemoryPlanStep::Guest(_))),
+            "chưa guest nhả xong thì không được rút trang host"
+        );
+    }
+
+    #[test]
+    fn memory_plan_tu_choi_muc_tieu_ngoai_khoang_hoac_lech_khoi() {
+        let state = nvx::host::vmm::MemoryState {
+            capacity_bytes: 4 << 30,
+            active_bytes: 2 << 30,
+            plugged_bytes: 0,
+        };
+        assert!(memory_plan(&state, 1536).is_err());
+        assert!(memory_plan(&state, 5120).is_err());
+        assert!(memory_plan(&state, 3000).is_err());
+        assert_eq!(memory_plan(&state, 2048).expect("không đổi"), Vec::new());
+    }
+
+    #[test]
+    fn memory_plan_giu_nguyen_van_nap_lai_vung_da_cam_de_tu_va() {
+        // Host đã cắm 1 GiB nhưng guest có thể nạp lỗi ở lần trước: gọi lại
+        // cùng mục tiêu không cắm thêm mà gửi lại bước Add (guest idempotent).
+        let state = nvx::host::vmm::MemoryState {
+            capacity_bytes: 4 << 30,
+            active_bytes: 2 << 30,
+            plugged_bytes: 1 << 30,
+        };
+        let steps = memory_plan(&state, 3072).expect("plan");
+        assert!(
+            steps
+                .iter()
+                .all(|s| matches!(s, MemoryPlanStep::Guest(c) if c.action == MemoryAction::Add))
+        );
+        let total: u64 = steps
+            .iter()
+            .map(|s| match s {
+                MemoryPlanStep::Guest(c) => c.size,
+                MemoryPlanStep::SetPlugged(_) => 0,
+            })
+            .sum();
+        assert_eq!(total, 1 << 30);
+        // Tăng tiếp thì bước guest phủ cả phần đã cắm lẫn phần mới.
+        let steps = memory_plan(&state, 3584).expect("plan");
+        assert_eq!(steps.first(), Some(&MemoryPlanStep::SetPlugged(1536 << 20)));
+        let total: u64 = steps
+            .iter()
+            .map(|s| match s {
+                MemoryPlanStep::Guest(c) => c.size,
+                MemoryPlanStep::SetPlugged(_) => 0,
+            })
+            .sum();
+        assert_eq!(total, 1536 << 20);
+    }
+
+    #[test]
+    fn dich_vu_nen_bao_loi_khi_phien_chua_co_vm() {
+        let tmp = std::env::temp_dir().join(format!(
+            "windagent-vm-service-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let manager = VmManager::new(VmRoot::new(tmp));
+        assert!(manager.start_service("s1", "display", "echo hi").is_err());
+        assert!(manager.stop_service("s1", "display").is_err());
+        assert!(
+            manager
+                .set_memory("s1", 4096, Duration::from_secs(1))
+                .is_err()
+        );
     }
 }

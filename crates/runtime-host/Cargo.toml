@@ -10,8 +10,10 @@ publish.workspace = true
 g2-test-directives = []
 
 [dependencies]
+axum = { workspace = true, features = ["ws"] }
 flate2.workspace = true
 futures-util.workspace = true
+getrandom.workspace = true
 jiff.workspace = true
 lsp-types.workspace = true
 regex.workspace = true
@@ -41,4 +43,7 @@ zeroize.workspace = true
 # Enables the test-only directives (and the debug notification producer) for
 # this crate's own tests only; `cargo build`/release never activates it.
 windagent-runtime-host = { path = ".", features = ["g2-test-directives"] }
-axum.workspace = true
+tokio-tungstenite.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
