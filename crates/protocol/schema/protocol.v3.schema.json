@@ -5616,6 +5616,16 @@
           "type": "string"
         },
         {
+          "const": "gemini_live",
+          "description": "Google Gemini Live API (`BidiGenerateContent` over WebSocket).",
+          "type": "string"
+        },
+        {
+          "const": "gemini_decisions",
+          "description": "Google Gemini Decisions API (`POST /v1beta/decisions`).",
+          "type": "string"
+        },
+        {
           "const": "ollama",
           "description": "Local or remote Ollama runtime (`/api/chat`, `/api/tags`).",
           "type": "string"

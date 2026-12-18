@@ -311,6 +311,7 @@ struct Inner {
     retry_backoff_base: Duration,
     retry_backoff_cap: Duration,
     breakers: Mutex<HashMap<(ProviderId, ModelId), Breaker>>,
+    learned_protocols: Mutex<HashMap<(ProviderId, ModelId), Protocol>>,
     routing: RwLock<RoutingConfig>,
     auto_model: RwLock<Option<AutoModelSettings>>,
     selection: RwLock<Option<ModelSelection>>,
@@ -403,6 +404,7 @@ impl Gateway {
                 retry_backoff_base: config.retry_backoff_base,
                 retry_backoff_cap: config.retry_backoff_cap.max(config.retry_backoff_base),
                 breakers: Mutex::new(HashMap::new()),
+                learned_protocols: Mutex::new(HashMap::new()),
                 routing: RwLock::new(routing),
                 auto_model: RwLock::new(config.auto_model),
                 selection: RwLock::default(),
@@ -787,6 +789,11 @@ impl Gateway {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&provider_id);
+        self.inner
+            .learned_protocols
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|(id, _), _| id != &provider_id);
         Ok(())
     }
 
@@ -804,6 +811,11 @@ impl Gateway {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(provider_id);
+        self.inner
+            .learned_protocols
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|(id, _), _| id != provider_id);
         Ok(())
     }
 
@@ -848,7 +860,12 @@ impl Gateway {
         if let Some(key) = &key {
             register_secret(key);
         }
-        let protocols = provider.supported_protocols();
+        let mut seen_urls = HashSet::new();
+        let protocols: Vec<Protocol> = provider
+            .supported_protocols()
+            .into_iter()
+            .filter(|&protocol| seen_urls.insert(provider.models_url_for(protocol)))
+            .collect();
         let mut last_error: Option<GatewayError> = None;
         let mut remote_models = None;
         for (idx, protocol) in protocols.iter().copied().enumerate() {
@@ -1092,17 +1109,17 @@ impl Gateway {
             Some(key)
         };
         let client = provider.http_client()?;
-        let protocols = provider.supported_protocols();
+        let mut seen_urls = HashSet::new();
+        let protocols: Vec<Protocol> = provider
+            .supported_protocols()
+            .into_iter()
+            .filter(|&protocol| seen_urls.insert(provider.probe_url_for(protocol)))
+            .collect();
         let mut last_error: Option<GatewayError> = None;
         for (idx, protocol) in protocols.iter().copied().enumerate() {
             let mut request = client.get(provider.probe_url_for(protocol));
             if let Some(key) = &key {
-                request = match provider.auth {
-                    AuthKind::Bearer => request.bearer_auth(key.as_str()),
-                    AuthKind::XApiKey => request.header("x-api-key", key.as_str()),
-                    AuthKind::XGoogApiKey => request.header("x-goog-api-key", key.as_str()),
-                    AuthKind::None => request,
-                };
+                request = provider.apply_auth_headers(request, protocol, key.as_str());
                 if protocol == Protocol::AnthropicMessages {
                     request = request.header("anthropic-version", "2023-06-01");
                 }
@@ -1136,6 +1153,15 @@ impl ModelGateway for Gateway {
         cancel: CancellationToken,
     ) -> impl Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static {
         Gateway::stream(self, req, cancel)
+    }
+
+    fn stream_with_meta(
+        &self,
+        req: ModelRequest,
+        meta: CallMeta,
+        cancel: CancellationToken,
+    ) -> impl Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static {
+        Gateway::stream_with_meta(self, req, meta, cancel)
     }
 
     fn resolve_auto(
@@ -1193,7 +1219,10 @@ impl Inner {
             budget_started: monotonic_now(),
         };
         let mut protocol = None;
-        let (outcome, actual) = self.call(&req, &mut context, &mut protocol).await;
+        let opencode_session = opencode_session_id(&meta, &req);
+        let (outcome, actual) = self
+            .call(&req, Some(&opencode_session), &mut context, &mut protocol)
+            .await;
         let record = UsageRecord {
             call_id: req.call_id.clone(),
             source: meta.source,
@@ -1221,6 +1250,7 @@ impl Inner {
     async fn call(
         &self,
         req: &ModelRequest,
+        opencode_session: Option<&str>,
         context: &mut CallContext<'_>,
         protocol: &mut Option<Protocol>,
     ) -> (Result<(), GatewayError>, ModelRef) {
@@ -1250,7 +1280,12 @@ impl Inner {
             Ok(candidate) => candidate,
             Err(error) => return (Err(error), req.model.clone()),
         };
-        *protocol = Some(requested.resolved.provider.protocol);
+        *protocol = Some(
+            requested
+                .resolved
+                .model
+                .effective_protocol(&requested.resolved.provider),
+        );
 
         let input_tokens = estimate_input_tokens(req);
         let max_output = u64::from(
@@ -1343,11 +1378,24 @@ impl Inner {
                     }));
                 }
                 previous = candidate.reference.clone();
-                *protocol = Some(candidate.resolved.provider.protocol);
+                *protocol = Some(
+                    candidate
+                        .resolved
+                        .model
+                        .effective_protocol(&candidate.resolved.provider),
+                );
 
                 let probe = matches!(permit, Permit::Probe);
                 let outcome = self
-                    .attempts(candidate, req, context, probe, cycle, protocol)
+                    .attempts(
+                        candidate,
+                        req,
+                        opencode_session,
+                        context,
+                        probe,
+                        cycle,
+                        protocol,
+                    )
                     .await;
                 if outcome.is_ok() {
                     let actual = if context.usage.seen {
@@ -1453,13 +1501,15 @@ impl Inner {
     }
 
     /// One candidate's bounded attempts across the provider's supported
-    /// protocols (primary first; falls back to secondary protocols on
-    /// 404/405/501/unsupported before the first byte). The breaker is updated
-    /// per attempt.
+    /// protocols (learned/model-declared protocol first, then provider
+    /// protocols; falls back on 404/405/501/unsupported before the first byte).
+    /// The breaker is updated per attempt.
+    #[allow(clippy::too_many_arguments)]
     async fn attempts(
         &self,
         candidate: &Candidate,
         req: &ModelRequest,
+        opencode_session: Option<&str>,
         context: &mut CallContext<'_>,
         mut probe: bool,
         fail_fast: bool,
@@ -1479,7 +1529,9 @@ impl Inner {
         };
         let client = self.client_for(&resolved.provider)?;
         let cancel = context.cancel;
-        let protocols = resolved.provider.supported_protocols();
+        let protocols = self.protocol_order(candidate);
+        let mut attempt_req = req.clone();
+        attempt_req.model = candidate.reference.clone();
         let mut protocol_index = 0usize;
         let max_attempts = if probe || fail_fast { 1 } else { MAX_ATTEMPTS };
         let timeouts = StreamTimeouts {
@@ -1515,8 +1567,9 @@ impl Inner {
                     adapters::openai_chat::stream(
                         &client,
                         &resolved.provider,
-                        req,
+                        &attempt_req,
                         key,
+                        opencode_session,
                         timeouts,
                         cancel,
                         &mut emit,
@@ -1527,8 +1580,9 @@ impl Inner {
                     adapters::openai_responses::stream(
                         &client,
                         &resolved.provider,
-                        req,
+                        &attempt_req,
                         key,
+                        opencode_session,
                         timeouts,
                         cancel,
                         &mut emit,
@@ -1539,8 +1593,9 @@ impl Inner {
                     adapters::anthropic_messages::stream(
                         &client,
                         &resolved.provider,
-                        req,
+                        &attempt_req,
                         key,
+                        opencode_session,
                         timeouts,
                         cancel,
                         &mut emit,
@@ -1548,14 +1603,37 @@ impl Inner {
                     .await
                 }
                 Protocol::GeminiGenerateContent => {
-                    let mut gemini_req = req.clone();
-                    gemini_req.model = candidate.reference.clone();
                     adapters::gemini_generate_content::stream(
                         &client,
                         &resolved.provider,
-                        &gemini_req,
+                        &attempt_req,
                         key,
+                        opencode_session,
                         timeouts,
+                        cancel,
+                        &mut emit,
+                    )
+                    .await
+                }
+                Protocol::GeminiLive => {
+                    adapters::gemini_live::stream(
+                        &resolved.provider,
+                        &attempt_req,
+                        key,
+                        self.idle_timeout,
+                        cancel,
+                        &mut emit,
+                    )
+                    .await
+                }
+                Protocol::GeminiDecisions => {
+                    adapters::gemini_decisions::stream(
+                        &client,
+                        &resolved.provider,
+                        &attempt_req,
+                        key,
+                        opencode_session,
+                        self.idle_timeout,
                         cancel,
                         &mut emit,
                     )
@@ -1580,12 +1658,10 @@ impl Inner {
                         resolved.model.context_window,
                         candidate.owner_raised_context,
                     );
-                    let mut ollama_req = req.clone();
-                    ollama_req.model = candidate.reference.clone();
                     ollama::stream(
                         &client,
                         &ollama_provider,
-                        &ollama_req,
+                        &attempt_req,
                         num_ctx,
                         timeouts,
                         cancel,
@@ -1596,6 +1672,9 @@ impl Inner {
             };
             match result {
                 Ok(()) => {
+                    if protocol_index > 0 {
+                        self.remember_protocol(&candidate.reference, current_protocol);
+                    }
                     self.record_success(&candidate.reference, probe, &self.routing());
                     return Ok(());
                 }
@@ -1782,6 +1861,7 @@ impl Inner {
                             max_output_tokens: None,
                             supports_tools: discovered.supports_tools,
                             supports_reasoning: discovered.supports_thinking,
+                            protocol: Some(Protocol::Ollama),
                             price: None,
                         },
                     };
@@ -1872,6 +1952,14 @@ impl Inner {
 
     fn eligible_candidate(&self, req: &ModelRequest, reference: &ModelRef) -> Option<Candidate> {
         let candidate = self.candidate(reference).ok()?;
+        if candidate
+            .resolved
+            .model
+            .effective_protocol(&candidate.resolved.provider)
+            == Protocol::GeminiDecisions
+        {
+            return None;
+        }
         if !candidate.has_key {
             return None;
         }
@@ -2168,6 +2256,14 @@ impl Inner {
             return None;
         }
         let candidate = self.candidate(reference).ok()?;
+        if candidate
+            .resolved
+            .model
+            .effective_protocol(&candidate.resolved.provider)
+            == Protocol::GeminiDecisions
+        {
+            return None;
+        }
         if !candidate.has_key {
             return None;
         }
@@ -2195,10 +2291,68 @@ impl Inner {
         }
         Some(EligibleModel {
             reference: candidate.reference,
-            protocol: candidate.resolved.provider.protocol,
+            protocol: candidate
+                .resolved
+                .model
+                .effective_protocol(&candidate.resolved.provider),
             free: candidate.free,
             local: candidate.local,
         })
+    }
+
+    fn protocol_order(&self, candidate: &Candidate) -> Vec<Protocol> {
+        if candidate
+            .resolved
+            .model
+            .effective_protocol(&candidate.resolved.provider)
+            == Protocol::GeminiDecisions
+        {
+            return vec![Protocol::GeminiDecisions];
+        }
+        let mut order = Vec::new();
+        let key = (
+            candidate.reference.provider_id.clone(),
+            candidate.reference.model_id.clone(),
+        );
+        if let Some(learned) = self
+            .learned_protocols
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&key)
+            .copied()
+        {
+            order.push(learned);
+        }
+        if let Some(declared) = candidate.resolved.model.protocol
+            && !order.contains(&declared)
+        {
+            order.push(declared);
+        }
+        for protocol in candidate.resolved.provider.supported_protocols() {
+            if protocol == Protocol::GeminiDecisions {
+                continue;
+            }
+            if protocol == Protocol::GeminiLive
+                && candidate.resolved.provider.protocol != Protocol::GeminiLive
+                && candidate.resolved.model.protocol != Some(Protocol::GeminiLive)
+            {
+                continue;
+            }
+            if !order.contains(&protocol) {
+                order.push(protocol);
+            }
+        }
+        order
+    }
+
+    fn remember_protocol(&self, reference: &ModelRef, protocol: Protocol) {
+        self.learned_protocols
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                (reference.provider_id.clone(), reference.model_id.clone()),
+                protocol,
+            );
     }
 
     async fn resolve_auto(&self, input: AutoResolveInput) -> Result<AutoResolution, GatewayError> {
@@ -2696,11 +2850,16 @@ fn is_protocol_unsupported_error(error: &GatewayError) -> bool {
                 let lower = body.to_ascii_lowercase();
                 return lower.contains("unsupported")
                     || lower.contains("not supported")
+                    || lower.contains("does not support")
                     || lower.contains("unknown endpoint")
                     || lower.contains("invalid endpoint")
+                    || lower.contains("wrong endpoint")
+                    || lower.contains("not available on this endpoint")
                     || lower.contains("unknown url")
+                    || lower.contains("model not found")
                     || lower.contains("use the responses api")
                     || lower.contains("use /v1/responses")
+                    || lower.contains("use /v1/messages")
                     || lower.contains("use /v1/chat/completions")
                     || lower.contains("only supported in v1/responses")
                     || lower.contains("not a chat model");
@@ -2710,6 +2869,50 @@ fn is_protocol_unsupported_error(error: &GatewayError) -> bool {
         GatewayError::Server { status: 501 } => true,
         _ => false,
     }
+}
+
+/// Stable conversation identifier for OpenCode's `x-opencode-session` header.
+/// Uses the host session ID when available; otherwise hashes the first user
+/// message (or call ID) so every turn of a conversation stays sticky.
+fn opencode_session_id(meta: &CallMeta, req: &ModelRequest) -> String {
+    if let Some(session_id) = &meta.session_id {
+        let trimmed = session_id.as_str().trim();
+        if !trimmed.is_empty() {
+            return format!("wa-{trimmed}");
+        }
+    }
+    let first_user = req
+        .messages
+        .iter()
+        .find(|message| message.role == Role::User)
+        .map(|message| {
+            message
+                .parts
+                .iter()
+                .filter_map(|part| match part {
+                    Part::Text(text) => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .filter(|text| !text.is_empty());
+    let seed = first_user.as_deref().unwrap_or(req.call_id.as_str());
+    let (h1, h2) = fnv1a_128(seed.as_bytes());
+    format!("wa-{h1:016x}{h2:016x}")
+}
+
+fn fnv1a_128(bytes: &[u8]) -> (u64, u64) {
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    let mut a: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut b: u64 = 0xaf63_dc4c_8601_ec8c;
+    for (idx, &byte) in bytes.iter().enumerate() {
+        a ^= u64::from(byte);
+        a = a.wrapping_mul(PRIME);
+        b ^= u64::from(byte).wrapping_add(idx as u64);
+        b = b.wrapping_mul(PRIME);
+    }
+    (a, b)
 }
 
 async fn send_probe(request: reqwest::RequestBuilder) -> Result<(), GatewayError> {

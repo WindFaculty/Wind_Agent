@@ -44,6 +44,10 @@ pub struct CatalogModel {
     pub supports_tools: bool,
     #[serde(default)]
     pub supports_reasoning: bool,
+    /// Per-model protocol override for multi-protocol providers such as
+    /// OpenCode Go / Zen; absent means "use the provider's primary protocol".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<Protocol>,
     /// Per-model price override; absent means "use the bundled price table".
     #[serde(
         default,
@@ -68,6 +72,11 @@ impl CatalogModel {
     #[must_use]
     pub fn context_window_or_default(&self) -> u64 {
         self.context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW)
+    }
+
+    #[must_use]
+    pub fn effective_protocol(&self, provider: &Provider) -> Protocol {
+        self.protocol.unwrap_or(provider.protocol)
     }
 }
 
@@ -316,7 +325,7 @@ impl ModelCatalog {
                     provider_id: provider_id.clone(),
                     model_id: model_id.clone(),
                     display_name: model.display_name.clone(),
-                    protocol: provider.protocol,
+                    protocol: model.effective_protocol(provider),
                     context_window: model.context_window,
                     max_output_tokens: model.max_output_tokens,
                     supports_tools: model.supports_tools,
@@ -370,12 +379,20 @@ impl ModelCatalog {
         provider_id: &ProviderId,
         remote: &[RemoteModel],
     ) -> usize {
+        let is_opencode = self
+            .providers
+            .get(provider_id)
+            .is_some_and(Provider::is_opencode);
+        let is_google = self
+            .providers
+            .get(provider_id)
+            .is_some_and(Provider::is_google);
         let mut changed = 0usize;
         for model in remote {
             if !model.supports_generation() {
                 continue;
             }
-            let Some(raw_id) = model.effective_id() else {
+            let Some(raw_id) = model.effective_id(is_google) else {
                 continue;
             };
             let model_id = ModelId::from(raw_id.as_str());
@@ -385,6 +402,18 @@ impl ModelCatalog {
                 .unwrap_or_else(|| !is_non_tool_model_id(model_id.as_str()));
             let explicit_tools = model.explicit_supports_tools();
             let explicit_reasoning = model.explicit_supports_reasoning();
+            let explicit_protocol = model.explicit_protocol();
+            let inferred_google_protocol = if is_google {
+                infer_google_protocol(
+                    model_id.as_str(),
+                    model.supported_generation_methods.as_deref(),
+                )
+            } else {
+                None
+            };
+            let default_protocol = explicit_protocol
+                .or(inferred_google_protocol)
+                .or_else(|| is_opencode.then(|| infer_opencode_protocol(model_id.as_str())));
             let mut entry = self
                 .models
                 .get(&key)
@@ -397,8 +426,16 @@ impl ModelCatalog {
                     max_output_tokens: None,
                     supports_tools: inferred_tools,
                     supports_reasoning: explicit_reasoning.unwrap_or(false),
+                    protocol: default_protocol,
                     price: None,
                 });
+            if let Some(protocol) = explicit_protocol {
+                entry.protocol = Some(protocol);
+            } else if let Some(protocol) = inferred_google_protocol {
+                entry.protocol = Some(protocol);
+            } else if entry.protocol.is_none() && is_opencode {
+                entry.protocol = Some(infer_opencode_protocol(model_id.as_str()));
+            }
             if let Some(context) = model.context_window() {
                 entry.context_window = Some(context);
             }
@@ -409,6 +446,9 @@ impl ModelCatalog {
                 entry.supports_tools = tools;
             } else if inferred_tools {
                 entry.supports_tools = true;
+            }
+            if entry.protocol == Some(Protocol::GeminiDecisions) {
+                entry.supports_tools = false;
             }
             if let Some(reasoning) = explicit_reasoning {
                 entry.supports_reasoning = reasoning;
@@ -491,9 +531,23 @@ pub(crate) struct RemoteModel {
     #[serde(default)]
     reasoning: Option<bool>,
     #[serde(default)]
+    thinking: Option<bool>,
+    #[serde(default)]
     supported_parameters: Option<serde_json::Value>,
     #[serde(default)]
     capabilities: Option<serde_json::Value>,
+    #[serde(default)]
+    protocol: Option<String>,
+    #[serde(default)]
+    api: Option<serde_json::Value>,
+    #[serde(default)]
+    sdk: Option<String>,
+    #[serde(default)]
+    npm: Option<String>,
+    #[serde(default)]
+    endpoint: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -536,6 +590,7 @@ fn is_non_tool_model_id(model_id: &str) -> bool {
         "tts-",
         "bge-",
         "e5-",
+        "-decision",
     ];
     NON_TOOL_TOKENS.iter().any(|token| lower.contains(token))
 }
@@ -556,9 +611,12 @@ fn zero_model_price() -> ModelPrice {
 }
 
 impl RemoteModel {
-    fn effective_id(&self) -> Option<String> {
+    fn effective_id(&self, strip_models_prefix: bool) -> Option<String> {
         let direct = self.id.trim();
         if !direct.is_empty() {
+            if strip_models_prefix {
+                return Some(direct.strip_prefix("models/").unwrap_or(direct).to_string());
+            }
             return Some(direct.to_string());
         }
         let name = self.name.as_deref()?.trim();
@@ -570,9 +628,13 @@ impl RemoteModel {
 
     fn supports_generation(&self) -> bool {
         match &self.supported_generation_methods {
-            Some(methods) if !methods.is_empty() => methods
-                .iter()
-                .any(|method| method.eq_ignore_ascii_case("generateContent")),
+            Some(methods) if !methods.is_empty() => methods.iter().any(|method| {
+                method.eq_ignore_ascii_case("generateContent")
+                    || method.eq_ignore_ascii_case("bidiGenerateContent")
+                    || method.eq_ignore_ascii_case("decide")
+                    || method.eq_ignore_ascii_case("generateDecision")
+                    || method.eq_ignore_ascii_case("decisions")
+            }),
             _ => true,
         }
     }
@@ -707,9 +769,170 @@ impl RemoteModel {
     fn explicit_supports_reasoning(&self) -> Option<bool> {
         self.supports_reasoning
             .or(self.reasoning)
+            .or(self.thinking)
             .or_else(|| self.capability_flag(&["reasoning", "thinking"]))
             .or_else(|| self.supported_param_flag(&["reasoning", "include_reasoning"]))
     }
+
+    fn explicit_protocol(&self) -> Option<Protocol> {
+        let candidates = [
+            self.protocol.as_deref(),
+            self.sdk.as_deref(),
+            self.npm.as_deref(),
+            self.endpoint.as_deref(),
+            self.path.as_deref(),
+            self.api.as_ref().and_then(serde_json::Value::as_str),
+            self.api
+                .as_ref()
+                .and_then(|v| v.get("npm"))
+                .and_then(serde_json::Value::as_str),
+            self.api
+                .as_ref()
+                .and_then(|v| v.get("url"))
+                .and_then(serde_json::Value::as_str),
+        ];
+        for hint in candidates.into_iter().flatten() {
+            if let Some(protocol) = parse_protocol_hint(hint) {
+                return Some(protocol);
+            }
+        }
+        None
+    }
+}
+
+/// Parses an AI SDK package name, endpoint URL/path, or protocol identifier
+/// into a WindAgent [`Protocol`].
+#[must_use]
+pub fn parse_protocol_hint(hint: &str) -> Option<Protocol> {
+    let lower = hint.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    if lower == "openai_chat"
+        || lower.contains("openai-compatible")
+        || lower.contains("/chat/completions")
+    {
+        return Some(Protocol::OpenaiChat);
+    }
+    if lower == "openai_responses" || lower == "@ai-sdk/openai" || lower.contains("/responses") {
+        return Some(Protocol::OpenaiResponses);
+    }
+    if lower == "anthropic_messages"
+        || lower.contains("@ai-sdk/anthropic")
+        || lower.contains("/anthropic/")
+        || lower.ends_with("/messages")
+    {
+        return Some(Protocol::AnthropicMessages);
+    }
+    if lower == "gemini_live"
+        || lower.contains("bidigeneratecontent")
+        || lower.contains("live-api")
+        || lower.contains("live_api")
+    {
+        return Some(Protocol::GeminiLive);
+    }
+    if lower == "gemini_decisions"
+        || lower.contains("/decisions")
+        || lower.contains("generatedecision")
+    {
+        return Some(Protocol::GeminiDecisions);
+    }
+    if lower == "gemini_generate_content"
+        || lower.contains("@ai-sdk/google")
+        || lower.contains("/google/")
+        || lower.contains("generatecontent")
+    {
+        return Some(Protocol::GeminiGenerateContent);
+    }
+    if lower == "ollama" {
+        return Some(Protocol::Ollama);
+    }
+    None
+}
+
+/// Infers the Google Generative Language protocol for a model from its
+/// `supportedGenerationMethods` metadata and model ID.
+///
+/// - Models supporting `decide` / `generateDecision` / `decisions` (or with
+///   `-decision` / `decision-` in the ID) route to [`Protocol::GeminiDecisions`].
+/// - Models supporting `bidiGenerateContent` without standard `generateContent`
+///   (or Live-only IDs containing `-live` / `native-audio`) route to
+///   [`Protocol::GeminiLive`].
+/// - Standard `generateContent` models route to [`Protocol::GeminiGenerateContent`].
+#[must_use]
+pub fn infer_google_protocol(model_id: &str, methods: Option<&[String]>) -> Option<Protocol> {
+    let id = model_id
+        .trim()
+        .strip_prefix("models/")
+        .unwrap_or(model_id.trim())
+        .to_ascii_lowercase();
+    let has_method = |needle: &str| {
+        methods.is_some_and(|list| {
+            list.iter()
+                .any(|method| method.eq_ignore_ascii_case(needle))
+        })
+    };
+    let is_decisions = has_method("decide")
+        || has_method("generateDecision")
+        || has_method("decisions")
+        || id.contains("-decision")
+        || id.starts_with("decision-");
+    if is_decisions {
+        return Some(Protocol::GeminiDecisions);
+    }
+    let has_bidi = has_method("bidiGenerateContent");
+    let has_generate = has_method("generateContent");
+    let is_live_id =
+        id.contains("-live") || id.contains("native-audio") || id.starts_with("gemini-live");
+    if (has_bidi && !has_generate) || is_live_id {
+        return Some(Protocol::GeminiLive);
+    }
+    if has_generate {
+        return Some(Protocol::GeminiGenerateContent);
+    }
+    None
+}
+
+/// Infers the native protocol for an OpenCode Go / Zen model ID when the
+/// remote `/models` payload does not declare an SDK or endpoint path.
+#[must_use]
+pub fn infer_opencode_protocol(model_id: &str) -> Protocol {
+    let id = model_id
+        .trim()
+        .strip_prefix("models/")
+        .unwrap_or(model_id.trim())
+        .to_ascii_lowercase();
+    match id.as_str() {
+        // Explicit OpenCode Go / Zen overrides where family alone is ambiguous.
+        "minimax-m3" => return Protocol::AnthropicMessages,
+        "minimax-m4" | "minimax-m3.1-flash" => return Protocol::OpenaiChat,
+        "grok-4.7" | "muse-ember-1.1" | "subq-savant-1.4-free" => {
+            return Protocol::OpenaiResponses;
+        }
+        _ => {}
+    }
+    if id.starts_with("gemini-") || id.starts_with("gemini/") {
+        return Protocol::GeminiGenerateContent;
+    }
+    if id.starts_with("claude-")
+        || id.starts_with("claude/")
+        || id.starts_with("qwen3.7-")
+        || id.starts_with("qwen3.8-")
+        || id.starts_with("qwen4-")
+    {
+        return Protocol::AnthropicMessages;
+    }
+    if id.starts_with("gpt-")
+        || id.starts_with("codex")
+        || id.starts_with("o1-")
+        || id.starts_with("o3-")
+        || id.starts_with("o4-")
+        || id.starts_with("muse-ember")
+        || id.starts_with("subq-savant")
+    {
+        return Protocol::OpenaiResponses;
+    }
+    Protocol::OpenaiChat
 }
 
 pub(crate) async fn fetch_remote_models_for_protocol(
@@ -723,14 +946,14 @@ pub(crate) async fn fetch_remote_models_for_protocol(
     if protocol == Protocol::AnthropicMessages {
         request = request.query(&[("limit", "1000")]);
         request = request.header("anthropic-version", "2023-06-01");
+    } else if matches!(
+        protocol,
+        Protocol::GeminiGenerateContent | Protocol::GeminiLive | Protocol::GeminiDecisions
+    ) {
+        request = request.query(&[("pageSize", "1000")]);
     }
     if let Some(key) = key {
-        request = match provider.auth {
-            AuthKind::Bearer => request.bearer_auth(key),
-            AuthKind::XApiKey => request.header("x-api-key", key),
-            AuthKind::XGoogApiKey => request.header("x-goog-api-key", key),
-            AuthKind::None => request,
-        };
+        request = provider.apply_auth_headers(request, protocol, key);
     }
 
     let response = tokio::time::timeout(timeout, request.send())
@@ -786,8 +1009,15 @@ pub(crate) fn remote_from_ollama(models: &[crate::ollama::OllamaModelInfo]) -> V
             supports_function_calling: None,
             supports_reasoning: Some(model.supports_thinking),
             reasoning: None,
+            thinking: None,
             supported_parameters: None,
             capabilities: None,
+            protocol: Some("ollama".to_string()),
+            api: None,
+            sdk: None,
+            npm: None,
+            endpoint: None,
+            path: None,
         })
         .collect()
 }

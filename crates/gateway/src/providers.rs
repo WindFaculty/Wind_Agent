@@ -9,6 +9,8 @@ use crate::error::GatewayError;
 
 /// Default idle timeout between stream chunks, including the first byte.
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// User-Agent sent to OpenCode inference endpoints to identify coding-agent traffic.
+pub const OPENCODE_USER_AGENT: &str = concat!("windagent/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provider {
@@ -101,9 +103,37 @@ impl Provider {
                 "gemini",
                 "Gemini",
                 Protocol::GeminiGenerateContent,
-                &[],
+                &[
+                    Protocol::OpenaiChat,
+                    Protocol::GeminiLive,
+                    Protocol::GeminiDecisions,
+                ],
                 "https://generativelanguage.googleapis.com",
                 AuthKind::XGoogApiKey,
+            ),
+            Self::builtin(
+                "opencode-go",
+                "OpenCode Go",
+                Protocol::OpenaiChat,
+                &[
+                    Protocol::OpenaiResponses,
+                    Protocol::AnthropicMessages,
+                    Protocol::GeminiGenerateContent,
+                ],
+                "https://opencode.ai/inference/go",
+                AuthKind::Bearer,
+            ),
+            Self::builtin(
+                "opencode-zen",
+                "OpenCode Zen",
+                Protocol::OpenaiChat,
+                &[
+                    Protocol::OpenaiResponses,
+                    Protocol::AnthropicMessages,
+                    Protocol::GeminiGenerateContent,
+                ],
+                "https://opencode.ai/zen/v1",
+                AuthKind::Bearer,
             ),
             // Local runtime; models arrive through discovery in a later phase.
             Self::builtin(
@@ -117,6 +147,142 @@ impl Provider {
         ]
     }
 
+    /// True for built-in OpenCode providers (`opencode-go`, `opencode-zen`) or
+    /// custom providers targeting OpenCode's inference / Zen endpoints.
+    #[must_use]
+    pub fn is_opencode(&self) -> bool {
+        matches!(self.id.as_str(), "opencode-go" | "opencode-zen")
+            || is_opencode_host(&self.base_url)
+            || self.opencode_inference_root().is_some()
+            || self.opencode_zen_base().is_some()
+    }
+
+    /// Returns `{origin}/inference/go` or `{origin}/inference` when this
+    /// provider uses OpenCode's per-protocol `/inference` path layout
+    /// (`/openai/v1/...`, `/anthropic/v1/...`, `/google/v1beta/...`).
+    #[must_use]
+    pub fn opencode_inference_root(&self) -> Option<String> {
+        let url = reqwest::Url::parse(self.base_url.trim()).ok()?;
+        let origin = url_origin(&url)?;
+        let path = url.path().trim_end_matches('/');
+        if is_opencode_inference_subpath(path, "/inference/go") {
+            return Some(format!("{origin}/inference/go"));
+        }
+        let opencode_hint =
+            self.id.as_str().starts_with("opencode") || is_opencode_host(&self.base_url);
+        if opencode_hint && is_opencode_inference_subpath(path, "/inference") {
+            return Some(format!("{origin}/inference"));
+        }
+        None
+    }
+
+    /// Returns `{origin}/zen/v1` when this provider uses OpenCode Zen's
+    /// unified `/zen/v1` path layout.
+    #[must_use]
+    pub fn opencode_zen_base(&self) -> Option<String> {
+        let url = reqwest::Url::parse(self.base_url.trim()).ok()?;
+        let origin = url_origin(&url)?;
+        let path = url.path().trim_end_matches('/');
+        let opencode_hint =
+            self.id.as_str().starts_with("opencode") || is_opencode_host(&self.base_url);
+        if opencode_hint && matches!(path, "/zen" | "/zen/v1") {
+            return Some(format!("{origin}/zen/v1"));
+        }
+        None
+    }
+
+    /// True for the built-in Google Gemini provider or a custom provider
+    /// targeting Google's Generative Language API (`generativelanguage.googleapis.com`).
+    #[must_use]
+    pub fn is_google(&self) -> bool {
+        self.id.as_str() == "gemini"
+            || is_google_genai_host(&self.base_url)
+            || self.google_genai_root().is_some()
+    }
+
+    /// Returns `(origin, api_version)` (e.g. `("https://generativelanguage.googleapis.com", "v1beta")`)
+    /// when this provider uses Google's Generative Language API layout so both
+    /// native `/{ver}/models/{model}:streamGenerateContent` and OpenAI-compat
+    /// `/{ver}/openai/chat/completions` resolve cleanly regardless of which
+    /// base URL variant the user entered.
+    #[must_use]
+    pub fn google_genai_root(&self) -> Option<(String, &'static str)> {
+        let url = reqwest::Url::parse(self.base_url.trim()).ok()?;
+        let origin = url_origin(&url)?;
+        let path = url.path().trim_end_matches('/');
+        let google_hint = self.id.as_str() == "gemini"
+            || self.id.as_str().starts_with("gemini-")
+            || self.id.as_str().starts_with("google-")
+            || self.id.as_str() == "google"
+            || is_google_genai_host(&self.base_url);
+        if !google_hint {
+            return None;
+        }
+        match path {
+            "" | "/v1beta" | "/v1beta/openai" => Some((origin, "v1beta")),
+            "/v1" | "/v1/openai" => Some((origin, "v1")),
+            _ => None,
+        }
+    }
+
+    /// Effective auth scheme for `protocol`. Multi-protocol OpenCode and Google
+    /// endpoints use each upstream SDK's native auth header (`Bearer` for OpenAI,
+    /// `x-api-key` for Anthropic, `x-goog-api-key` for Gemini).
+    #[must_use]
+    pub fn auth_for(&self, protocol: Protocol) -> AuthKind {
+        if self.auth == AuthKind::None {
+            return AuthKind::None;
+        }
+        if self.is_opencode() || self.is_google() {
+            return match protocol {
+                Protocol::OpenaiChat | Protocol::OpenaiResponses => AuthKind::Bearer,
+                Protocol::AnthropicMessages => AuthKind::XApiKey,
+                Protocol::GeminiGenerateContent
+                | Protocol::GeminiLive
+                | Protocol::GeminiDecisions => AuthKind::XGoogApiKey,
+                Protocol::Ollama => AuthKind::None,
+            };
+        }
+        self.auth
+    }
+
+    /// Attaches authentication headers for `protocol`.
+    pub fn apply_auth_headers(
+        &self,
+        builder: reqwest::RequestBuilder,
+        protocol: Protocol,
+        key: &str,
+    ) -> reqwest::RequestBuilder {
+        if key.is_empty() {
+            return builder;
+        }
+        match self.auth_for(protocol) {
+            AuthKind::Bearer => builder.bearer_auth(key),
+            AuthKind::XApiKey => builder.header("x-api-key", key),
+            AuthKind::XGoogApiKey => builder.header("x-goog-api-key", key),
+            AuthKind::None => builder,
+        }
+    }
+
+    /// Attaches authentication headers plus OpenCode session routing headers
+    /// (`x-opencode-session`) for inference requests.
+    pub fn apply_inference_headers(
+        &self,
+        mut builder: reqwest::RequestBuilder,
+        protocol: Protocol,
+        key: &str,
+        opencode_session: Option<&str>,
+    ) -> reqwest::RequestBuilder {
+        builder = self.apply_auth_headers(builder, protocol, key);
+        if self.is_opencode()
+            && let Some(session) = opencode_session
+            && !session.is_empty()
+        {
+            builder = builder.header("x-opencode-session", session);
+        }
+        builder
+    }
+
     /// One pooled client per provider. Redirects are disabled so a request can
     /// only ever reach the configured base URL.
     pub fn http_client(&self) -> Result<reqwest::Client, GatewayError> {
@@ -126,24 +292,51 @@ impl Provider {
                 self.id
             )));
         }
-        reqwest::Client::builder()
-            .redirect(Policy::none())
+        let mut builder = reqwest::Client::builder().redirect(Policy::none());
+        if self.is_opencode() {
+            builder = builder.user_agent(OPENCODE_USER_AGENT);
+        }
+        builder
             .build()
             .map_err(|error| GatewayError::Network(error.to_string()))
     }
 
     #[must_use]
     pub fn chat_completions_url(&self) -> String {
+        if let Some(root) = self.opencode_inference_root() {
+            return format!("{root}/openai/v1/chat/completions");
+        }
+        if let Some(zen) = self.opencode_zen_base() {
+            return format!("{zen}/chat/completions");
+        }
+        if let Some((origin, ver)) = self.google_genai_root() {
+            return format!("{origin}/{ver}/openai/chat/completions");
+        }
         format!("{}/chat/completions", self.base_url.trim_end_matches('/'))
     }
 
     #[must_use]
     pub fn responses_url(&self) -> String {
+        if let Some(root) = self.opencode_inference_root() {
+            return format!("{root}/openai/v1/responses");
+        }
+        if let Some(zen) = self.opencode_zen_base() {
+            return format!("{zen}/responses");
+        }
+        if let Some((origin, ver)) = self.google_genai_root() {
+            return format!("{origin}/{ver}/openai/responses");
+        }
         format!("{}/responses", self.base_url.trim_end_matches('/'))
     }
 
     #[must_use]
     pub fn messages_url(&self) -> String {
+        if let Some(root) = self.opencode_inference_root() {
+            return format!("{root}/anthropic/v1/messages");
+        }
+        if let Some(zen) = self.opencode_zen_base() {
+            return format!("{zen}/messages");
+        }
         let base = self.base_url.trim_end_matches('/');
         if base.ends_with("/v1") {
             format!("{base}/messages")
@@ -154,15 +347,73 @@ impl Provider {
 
     #[must_use]
     pub fn gemini_stream_url(&self, model_id: &str) -> String {
-        let base = self.base_url.trim_end_matches('/');
         let model = model_id
             .trim()
             .strip_prefix("models/")
             .unwrap_or(model_id.trim());
+        if let Some(root) = self.opencode_inference_root() {
+            return format!("{root}/google/v1beta/models/{model}:streamGenerateContent?alt=sse");
+        }
+        if let Some(zen) = self.opencode_zen_base() {
+            return format!("{zen}/models/{model}:streamGenerateContent?alt=sse");
+        }
+        if let Some((origin, ver)) = self.google_genai_root() {
+            return format!("{origin}/{ver}/models/{model}:streamGenerateContent?alt=sse");
+        }
+        let base = self.base_url.trim_end_matches('/');
         if base.ends_with("/v1beta") || base.ends_with("/v1") {
             format!("{base}/models/{model}:streamGenerateContent?alt=sse")
         } else {
             format!("{base}/v1beta/models/{model}:streamGenerateContent?alt=sse")
+        }
+    }
+
+    /// WebSocket endpoint for the Google Gemini Live API (`BidiGenerateContent`).
+    #[must_use]
+    pub fn gemini_live_ws_url(&self) -> String {
+        let to_ws = |url: &str| {
+            if let Some(rest) = url.strip_prefix("https://") {
+                format!("wss://{rest}")
+            } else if let Some(rest) = url.strip_prefix("http://") {
+                format!("ws://{rest}")
+            } else {
+                url.to_string()
+            }
+        };
+        if let Some((origin, ver)) = self.google_genai_root() {
+            let ws_origin = to_ws(&origin);
+            return format!(
+                "{ws_origin}/ws/google.ai.generativelanguage.{ver}.GenerativeService.BidiGenerateContent"
+            );
+        }
+        let base = self.base_url.trim().trim_end_matches('/');
+        if base.contains("/ws/") {
+            return to_ws(base);
+        }
+        let (stripped, ver) = if let Some(prefix) = base.strip_suffix("/v1beta") {
+            (prefix, "v1beta")
+        } else if let Some(prefix) = base.strip_suffix("/v1") {
+            (prefix, "v1")
+        } else {
+            (base, "v1beta")
+        };
+        let ws_base = to_ws(stripped);
+        format!(
+            "{ws_base}/ws/google.ai.generativelanguage.{ver}.GenerativeService.BidiGenerateContent"
+        )
+    }
+
+    /// HTTP endpoint for the Google Gemini Decisions API (`POST /{ver}/decisions`).
+    #[must_use]
+    pub fn gemini_decisions_url(&self) -> String {
+        if let Some((origin, ver)) = self.google_genai_root() {
+            return format!("{origin}/{ver}/decisions");
+        }
+        let base = self.base_url.trim().trim_end_matches('/');
+        if base.ends_with("/v1beta") || base.ends_with("/v1") {
+            format!("{base}/decisions")
+        } else {
+            format!("{base}/v1beta/decisions")
         }
     }
 
@@ -179,6 +430,35 @@ impl Provider {
 
     #[must_use]
     pub fn models_url_for(&self, protocol: Protocol) -> String {
+        if let Some(root) = self.opencode_inference_root() {
+            return match protocol {
+                Protocol::OpenaiChat => format!("{root}/v1/models"),
+                Protocol::OpenaiResponses => format!("{root}/openai/v1/models"),
+                Protocol::AnthropicMessages => format!("{root}/anthropic/v1/models"),
+                Protocol::GeminiGenerateContent
+                | Protocol::GeminiLive
+                | Protocol::GeminiDecisions => format!("{root}/google/v1beta/models"),
+                Protocol::Ollama => format!("{}/api/tags", self.ollama_base_url()),
+            };
+        }
+        if let Some(zen) = self.opencode_zen_base() {
+            return match protocol {
+                Protocol::Ollama => format!("{}/api/tags", self.ollama_base_url()),
+                _ => format!("{zen}/models"),
+            };
+        }
+        if let Some((origin, ver)) = self.google_genai_root() {
+            return match protocol {
+                Protocol::GeminiGenerateContent
+                | Protocol::GeminiLive
+                | Protocol::GeminiDecisions => format!("{origin}/{ver}/models"),
+                Protocol::OpenaiChat | Protocol::OpenaiResponses => {
+                    format!("{origin}/{ver}/openai/models")
+                }
+                Protocol::AnthropicMessages => format!("{origin}/{ver}/messages/models"),
+                Protocol::Ollama => format!("{}/api/tags", self.ollama_base_url()),
+            };
+        }
         let base = self.base_url.trim_end_matches('/');
         match protocol {
             Protocol::OpenaiChat | Protocol::OpenaiResponses => format!("{base}/models"),
@@ -189,7 +469,7 @@ impl Provider {
                     format!("{base}/v1/models")
                 }
             }
-            Protocol::GeminiGenerateContent => {
+            Protocol::GeminiGenerateContent | Protocol::GeminiLive | Protocol::GeminiDecisions => {
                 if base.ends_with("/v1beta") || base.ends_with("/v1") {
                     format!("{base}/models")
                 } else {
@@ -210,11 +490,8 @@ impl Provider {
     pub fn probe_url_for(&self, protocol: Protocol) -> String {
         match protocol {
             Protocol::Ollama => format!("{}/api/version", self.ollama_base_url()),
-            Protocol::GeminiGenerateContent => {
-                format!(
-                    "{}?pageSize=1",
-                    self.models_url_for(Protocol::GeminiGenerateContent)
-                )
+            Protocol::GeminiGenerateContent | Protocol::GeminiLive | Protocol::GeminiDecisions => {
+                format!("{}?pageSize=1", self.models_url_for(protocol))
             }
             Protocol::OpenaiChat | Protocol::OpenaiResponses | Protocol::AnthropicMessages => {
                 self.models_url_for(protocol)
@@ -235,6 +512,52 @@ impl Provider {
     }
 }
 
+fn is_google_genai_host(base_url: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(base_url.trim()) else {
+        return false;
+    };
+    url.host_str()
+        .is_some_and(|host| host.eq_ignore_ascii_case("generativelanguage.googleapis.com"))
+}
+
+fn is_opencode_host(base_url: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(base_url.trim()) else {
+        return false;
+    };
+    url.host_str().is_some_and(|host| {
+        host.eq_ignore_ascii_case("opencode.ai")
+            || host.to_ascii_lowercase().ends_with(".opencode.ai")
+    })
+}
+
+fn url_origin(url: &reqwest::Url) -> Option<String> {
+    let host = url.host_str()?;
+    let scheme = url.scheme();
+    match url.port() {
+        Some(port) => Some(format!("{scheme}://{host}:{port}")),
+        None => Some(format!("{scheme}://{host}")),
+    }
+}
+
+fn is_opencode_inference_subpath(path: &str, root: &str) -> bool {
+    if path == root {
+        return true;
+    }
+    let Some(rest) = path.strip_prefix(root).and_then(|s| s.strip_prefix('/')) else {
+        return false;
+    };
+    matches!(
+        rest,
+        "v1" | "openai"
+            | "openai/v1"
+            | "anthropic"
+            | "anthropic/v1"
+            | "google"
+            | "google/v1beta"
+            | "google/v1"
+    )
+}
+
 /// HTTPS everywhere; plain HTTP only for loopback custom providers.
 #[must_use]
 pub fn is_secure_base_url(base_url: &str) -> bool {
@@ -242,8 +565,8 @@ pub fn is_secure_base_url(base_url: &str) -> bool {
         return false;
     };
     match url.scheme() {
-        "https" => true,
-        "http" => url.host_str().is_some_and(|host| {
+        "https" | "wss" => true,
+        "http" | "ws" => url.host_str().is_some_and(|host| {
             let host = host
                 .strip_prefix('[')
                 .and_then(|host| host.strip_suffix(']'))
@@ -288,10 +611,55 @@ mod tests {
         );
         assert_eq!(find("anthropic").auth, AuthKind::XApiKey);
         assert_eq!(find("gemini").protocol, Protocol::GeminiGenerateContent);
+        assert_eq!(
+            find("gemini").supported_protocols(),
+            vec![
+                Protocol::GeminiGenerateContent,
+                Protocol::OpenaiChat,
+                Protocol::GeminiLive,
+                Protocol::GeminiDecisions,
+            ]
+        );
         assert_eq!(find("gemini").auth, AuthKind::XGoogApiKey);
+        assert_eq!(
+            find("gemini").auth_for(Protocol::GeminiGenerateContent),
+            AuthKind::XGoogApiKey
+        );
+        assert_eq!(
+            find("gemini").auth_for(Protocol::GeminiLive),
+            AuthKind::XGoogApiKey
+        );
+        assert_eq!(
+            find("gemini").auth_for(Protocol::GeminiDecisions),
+            AuthKind::XGoogApiKey
+        );
+        assert_eq!(
+            find("gemini").auth_for(Protocol::OpenaiChat),
+            AuthKind::Bearer
+        );
         assert_eq!(
             find("gemini").gemini_stream_url("gemini-2.5-flash"),
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse"
+        );
+        assert_eq!(
+            find("gemini").gemini_live_ws_url(),
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+        );
+        assert_eq!(
+            find("gemini").gemini_decisions_url(),
+            "https://generativelanguage.googleapis.com/v1beta/decisions"
+        );
+        assert_eq!(
+            find("gemini").chat_completions_url(),
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        );
+        assert_eq!(
+            find("gemini").models_url_for(Protocol::GeminiGenerateContent),
+            "https://generativelanguage.googleapis.com/v1beta/models"
+        );
+        assert_eq!(
+            find("gemini").models_url_for(Protocol::OpenaiChat),
+            "https://generativelanguage.googleapis.com/v1beta/openai/models"
         );
         assert_eq!(find("ollama").protocol, Protocol::Ollama);
         assert_eq!(find("ollama").base_url, "http://127.0.0.1:11434");
@@ -300,7 +668,193 @@ mod tests {
             find("openai").supported_protocols(),
             vec![Protocol::OpenaiResponses, Protocol::OpenaiChat]
         );
+        let go = find("opencode-go");
+        assert!(go.is_opencode());
+        assert_eq!(
+            go.supported_protocols(),
+            vec![
+                Protocol::OpenaiChat,
+                Protocol::OpenaiResponses,
+                Protocol::AnthropicMessages,
+                Protocol::GeminiGenerateContent,
+            ]
+        );
+        assert_eq!(
+            go.chat_completions_url(),
+            "https://opencode.ai/inference/go/openai/v1/chat/completions"
+        );
+        assert_eq!(
+            go.responses_url(),
+            "https://opencode.ai/inference/go/openai/v1/responses"
+        );
+        assert_eq!(
+            go.messages_url(),
+            "https://opencode.ai/inference/go/anthropic/v1/messages"
+        );
+        assert_eq!(
+            go.gemini_stream_url("gemini-4-argon"),
+            "https://opencode.ai/inference/go/google/v1beta/models/gemini-4-argon:streamGenerateContent?alt=sse"
+        );
+        assert_eq!(
+            go.models_url_for(Protocol::OpenaiChat),
+            "https://opencode.ai/inference/go/v1/models"
+        );
+        assert_eq!(
+            go.models_url_for(Protocol::OpenaiResponses),
+            "https://opencode.ai/inference/go/openai/v1/models"
+        );
+        assert_eq!(go.auth_for(Protocol::OpenaiChat), AuthKind::Bearer);
+        assert_eq!(go.auth_for(Protocol::OpenaiResponses), AuthKind::Bearer);
+        assert_eq!(go.auth_for(Protocol::AnthropicMessages), AuthKind::XApiKey);
+        assert_eq!(
+            go.auth_for(Protocol::GeminiGenerateContent),
+            AuthKind::XGoogApiKey
+        );
+
+        let zen = find("opencode-zen");
+        assert!(zen.is_opencode());
+        assert_eq!(
+            zen.chat_completions_url(),
+            "https://opencode.ai/zen/v1/chat/completions"
+        );
+        assert_eq!(zen.responses_url(), "https://opencode.ai/zen/v1/responses");
+        assert_eq!(zen.messages_url(), "https://opencode.ai/zen/v1/messages");
+        assert_eq!(
+            zen.gemini_stream_url("gemini-4-argon"),
+            "https://opencode.ai/zen/v1/models/gemini-4-argon:streamGenerateContent?alt=sse"
+        );
+        assert_eq!(
+            zen.models_url_for(Protocol::OpenaiChat),
+            "https://opencode.ai/zen/v1/models"
+        );
         assert!(providers.iter().all(|provider| provider.include_usage));
+    }
+
+    #[test]
+    fn custom_opencode_subpaths_normalize_to_all_protocol_endpoints() {
+        let custom_go = Provider {
+            id: ProviderId::from("my-ocgo"),
+            name: "My OpenCode Go".into(),
+            protocol: Protocol::OpenaiChat,
+            protocols: vec![
+                Protocol::OpenaiChat,
+                Protocol::OpenaiResponses,
+                Protocol::AnthropicMessages,
+                Protocol::GeminiGenerateContent,
+            ],
+            base_url: "https://opencode.ai/inference/go/openai/v1".into(),
+            auth: AuthKind::Bearer,
+            include_usage: true,
+        };
+        assert_eq!(
+            custom_go.chat_completions_url(),
+            "https://opencode.ai/inference/go/openai/v1/chat/completions"
+        );
+        assert_eq!(
+            custom_go.responses_url(),
+            "https://opencode.ai/inference/go/openai/v1/responses"
+        );
+        assert_eq!(
+            custom_go.messages_url(),
+            "https://opencode.ai/inference/go/anthropic/v1/messages"
+        );
+        assert_eq!(
+            custom_go.gemini_stream_url("gemini-4-argon"),
+            "https://opencode.ai/inference/go/google/v1beta/models/gemini-4-argon:streamGenerateContent?alt=sse"
+        );
+
+        let custom_inference = Provider {
+            base_url: "https://opencode.ai/inference".into(),
+            ..custom_go.clone()
+        };
+        assert_eq!(
+            custom_inference.chat_completions_url(),
+            "https://opencode.ai/inference/openai/v1/chat/completions"
+        );
+        assert_eq!(
+            custom_inference.messages_url(),
+            "https://opencode.ai/inference/anthropic/v1/messages"
+        );
+        assert_eq!(
+            custom_inference.gemini_stream_url("gemini-4-argon"),
+            "https://opencode.ai/inference/google/v1beta/models/gemini-4-argon:streamGenerateContent?alt=sse"
+        );
+
+        let custom_zen = Provider {
+            base_url: "https://opencode.ai/zen".into(),
+            ..custom_go
+        };
+        assert_eq!(
+            custom_zen.chat_completions_url(),
+            "https://opencode.ai/zen/v1/chat/completions"
+        );
+        assert_eq!(
+            custom_zen.messages_url(),
+            "https://opencode.ai/zen/v1/messages"
+        );
+        assert_eq!(
+            custom_zen.gemini_stream_url("gemini-4-argon"),
+            "https://opencode.ai/zen/v1/models/gemini-4-argon:streamGenerateContent?alt=sse"
+        );
+    }
+
+    #[test]
+    fn custom_google_subpaths_normalize_native_and_openai_compat_endpoints() {
+        let custom_openai_url = Provider {
+            id: ProviderId::from("my-google"),
+            name: "Google OpenAI URL".into(),
+            protocol: Protocol::OpenaiChat,
+            protocols: vec![Protocol::OpenaiChat, Protocol::GeminiGenerateContent],
+            base_url: "https://generativelanguage.googleapis.com/v1beta/openai/".into(),
+            auth: AuthKind::Bearer,
+            include_usage: true,
+        };
+        assert!(custom_openai_url.is_google());
+        assert_eq!(
+            custom_openai_url.chat_completions_url(),
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        );
+        assert_eq!(
+            custom_openai_url.gemini_stream_url("gemini-2.5-flash"),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse"
+        );
+        assert_eq!(
+            custom_openai_url.models_url_for(Protocol::OpenaiChat),
+            "https://generativelanguage.googleapis.com/v1beta/openai/models"
+        );
+        assert_eq!(
+            custom_openai_url.models_url_for(Protocol::GeminiGenerateContent),
+            "https://generativelanguage.googleapis.com/v1beta/models"
+        );
+        assert_eq!(
+            custom_openai_url.auth_for(Protocol::OpenaiChat),
+            AuthKind::Bearer
+        );
+        assert_eq!(
+            custom_openai_url.auth_for(Protocol::GeminiGenerateContent),
+            AuthKind::XGoogApiKey
+        );
+
+        let v1_google = Provider {
+            base_url: "https://generativelanguage.googleapis.com/v1".into(),
+            ..custom_openai_url
+        };
+        assert_eq!(
+            v1_google.chat_completions_url(),
+            "https://generativelanguage.googleapis.com/v1/openai/chat/completions"
+        );
+        assert_eq!(
+            v1_google.gemini_stream_url("gemini-2.5-pro"),
+            "https://generativelanguage.googleapis.com/v1/models/gemini-2.5-pro:streamGenerateContent?alt=sse"
+        );
+        assert_eq!(
+            v1_google.gemini_live_ws_url(),
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1.GenerativeService.BidiGenerateContent"
+        );
+        assert_eq!(
+            v1_google.gemini_decisions_url(),
+            "https://generativelanguage.googleapis.com/v1/decisions"
+        );
     }
 
     #[test]

@@ -211,8 +211,11 @@ dependencies = [
  "futures-util",
  "log",
  "pin-project-lite",
+ "rustls-pki-types",
  "tokio",
+ "tokio-rustls",
  "tungstenite 0.28.0",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -5416,6 +5419,8 @@ dependencies = [
  "httparse",
  "log",
  "rand 0.9.5",
+ "rustls",
+ "rustls-pki-types",
  "sha1",
  "thiserror 2.0.21",
  "utf-8",
@@ -5963,6 +5968,7 @@ dependencies = [
 name = "windagent-gateway"
 version = "0.1.0"
 dependencies = [
+ "async-tungstenite",
  "axum",
  "futures-util",
  "getrandom 0.4.3",

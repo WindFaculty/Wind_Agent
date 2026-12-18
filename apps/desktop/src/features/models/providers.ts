@@ -27,6 +27,8 @@ export const ALL_PROTOCOLS: readonly Protocol[] = [
   "openai_responses",
   "anthropic_messages",
   "gemini_generate_content",
+  "gemini_live",
+  "gemini_decisions",
   "ollama",
 ];
 const AUTH_KINDS: readonly AuthKind[] = ["bearer", "x-api-key", "x-goog-api-key", "none"];
@@ -55,8 +57,8 @@ export function isAllowedBaseUrl(value: string): boolean {
   } catch {
     return false;
   }
-  if (url.protocol === "https:") return true;
-  return url.protocol === "http:" && isLoopback(url.hostname);
+  if (url.protocol === "https:" || url.protocol === "wss:") return true;
+  return (url.protocol === "http:" || url.protocol === "ws:") && isLoopback(url.hostname);
 }
 
 /** Returns field error *keys* so the component can render localized text. */

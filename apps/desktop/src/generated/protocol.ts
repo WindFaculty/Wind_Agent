@@ -644,6 +644,8 @@ export type ModeSource = "user" | "approve" | "execute";
 export type Protocol =
   | ("openai_chat" | "openai_responses" | "anthropic_messages")
   | "gemini_generate_content"
+  | "gemini_live"
+  | "gemini_decisions"
   | "ollama";
 /**
  * This interface was referenced by `HttpsWindagentInvalidProtocolV3SchemaJson`'s JSON-Schema

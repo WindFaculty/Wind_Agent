@@ -1087,7 +1087,15 @@ impl Session {
         let allow_plan_tag_fallback = self.mode()? == windagent_protocol::v3::SessionMode::Plan
             && !self.turn_write_plan_called(turn_id);
         let mut tag_filter = allow_plan_tag_fallback.then(PlanTagFilter::new);
-        let mut stream = pin!(gateway.stream(request, cancel.child_token()));
+        let mut stream = pin!(gateway.stream_with_meta(
+            request,
+            windagent_gateway::CallMeta {
+                source: windagent_gateway::UsageSource::Internal,
+                session_id: Some(self.id().clone()),
+                turn_id: Some(turn_id.clone()),
+            },
+            cancel.child_token(),
+        ));
         loop {
             tokio::select! {
                 item = stream.next() => match item {

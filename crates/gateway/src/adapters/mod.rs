@@ -2,7 +2,9 @@
 //! retries; retry policy lives in the scheduler.
 
 pub mod anthropic_messages;
+pub mod gemini_decisions;
 pub mod gemini_generate_content;
+pub mod gemini_live;
 pub mod openai_chat;
 pub mod openai_responses;
 
